@@ -42,7 +42,7 @@ use smithay::{
     },
     xwayland::{
         X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
-        xwm::{Reorder, ResizeEdge, XwmId},
+        xwm::{Reorder, ResizeEdge, WmWindowProperty, WmWindowType, XwmId},
     },
 };
 
@@ -240,40 +240,50 @@ impl XwmHandler for State {
             tracing::warn!("mapping the X11 window: {err}");
             return;
         }
-        // Steam's own windows are mapped for the X server, never for the desktop (ADR 0062):
-        // not in the space, they never draw nor take the keyboard.
-        let (class, instance) = (surface.class(), surface.instance());
-        if crate::steam::hides([class.as_str(), instance.as_str()]) {
-            tracing::info!(app = %class, "a window of Steam is not shown");
+        // Steam's library and views are mapped for the X server only (ADR 0062, `steam.rs`):
+        // not in the space, they never draw nor take the keyboard. Its questions show.
+        if steam_hides(&surface) {
+            tracing::info!(
+                app = %surface.class(),
+                title = surface.title(),
+                "a window of Steam is not shown"
+            );
             return;
         }
-        let window = Window::new_x11_window(surface.clone());
-        let area = self.output_area();
-        // Never larger than the work area: its edges and corners stay in reach (lot C-01).
-        let mut size = surface.geometry().size;
-        // A window asking for its whole screen, or already fullscreen through its
-        // `_NET_WM_STATE` (a game's borderless window): fullscreen, not clamped to the work area.
-        let screen = self
-            .pointer_output()
-            .and_then(|o| self.space.output_geometry(&o));
-        let asks_screen = screen.is_some_and(|screen| covers(size, screen));
-        let fullscreen = surface.is_fullscreen() || asks_screen;
-        if !fullscreen && let Some(room) = area.map(|area| crate::handlers::room(&window, area)) {
-            size = Size::from((size.w.min(room.w), size.h.min(room.h)));
+        self.show_x11(surface);
+    }
+
+    /// A window of Steam hidden at its map shows once it is known to ask something (its title,
+    /// parent or type came later), and goes when it becomes one of Steam's views (`steam.rs`).
+    fn property_notify(&mut self, _xwm: XwmId, surface: X11Surface, property: WmWindowProperty) {
+        use WmWindowProperty::{Title, TransientFor, WindowType};
+        if !matches!(property, Title | TransientFor | WindowType)
+            || surface.is_override_redirect()
+            || !surface.is_mapped()
+            || !crate::steam::is_steam_window([
+                surface.class().as_str(),
+                surface.instance().as_str(),
+            ])
+        {
+            return;
         }
-        let loc = area
-            .map(|area| decorations::centered(&window, area, size))
-            .unwrap_or_default();
-        tracing::debug!(title = surface.title(), ?loc, ?size, "X11 window");
-        // The journey of the bench waits for this line (docs/user-journey.md).
-        tracing::info!(app = %surface.class(), "X11 window shown");
-        self.space.map_element(window.clone(), loc, false);
-        configure_x11(&surface, Rectangle::new(loc, size));
-        if fullscreen {
-            window_data(&window)
-                .inferred_fullscreen
-                .set(!surface.is_fullscreen());
-            self.rearrange(&window, |a, _| a.fullscreen = true);
+        match (self.x11_window(&surface), steam_hides(&surface)) {
+            (None, false) => {
+                tracing::info!(title = surface.title(), "a question of Steam is shown");
+                self.show_x11(surface.clone());
+                if let Some(window) = self.x11_window(&surface) {
+                    self.x11_window_shown(window, &surface);
+                }
+            }
+            (Some(window), true) => {
+                tracing::info!(title = surface.title(), "a window of Steam is hidden again");
+                let focused = self.focused_window().as_ref() == Some(&window);
+                self.space.unmap_elem(&window);
+                if focused {
+                    self.focus(self.top_window());
+                }
+            }
+            _ => {}
         }
     }
 
@@ -516,6 +526,81 @@ impl XwmHandler for State {
     }
 }
 
+impl State {
+    /// Puts a managed X11 window in the space, centered, at the size it asks for.
+    fn show_x11(&mut self, surface: X11Surface) {
+        let window = Window::new_x11_window(surface.clone());
+        let area = self.output_area();
+        // Never larger than the work area: its edges and corners stay in reach (lot C-01).
+        let mut size = surface.geometry().size;
+        // A window asking for its whole screen, or already fullscreen through its
+        // `_NET_WM_STATE` (a game's borderless window): fullscreen, not clamped to the work area.
+        let screen = self
+            .pointer_output()
+            .and_then(|o| self.space.output_geometry(&o));
+        let asks_screen = screen.is_some_and(|screen| covers(size, screen));
+        let fullscreen = surface.is_fullscreen() || asks_screen;
+        if !fullscreen && let Some(room) = area.map(|area| crate::handlers::room(&window, area)) {
+            size = Size::from((size.w.min(room.w), size.h.min(room.h)));
+        }
+        let loc = area
+            .map(|area| decorations::centered(&window, area, size))
+            .unwrap_or_default();
+        tracing::debug!(title = surface.title(), ?loc, ?size, "X11 window");
+        // The journey of the bench waits for this line (docs/user-journey.md).
+        tracing::info!(app = %surface.class(), "X11 window shown");
+        self.space.map_element(window.clone(), loc, false);
+        configure_x11(&surface, Rectangle::new(loc, size));
+        if fullscreen {
+            window_data(&window)
+                .inferred_fullscreen
+                .set(!surface.is_fullscreen());
+            self.rearrange(&window, |a, _| a.fullscreen = true);
+        }
+    }
+
+    /// The X11 window has its surface and is in the space: it joins the workspace and takes the
+    /// keyboard, at once if it has its first buffer, with it otherwise (lot C-01).
+    fn x11_window_shown(&mut self, window: Window, surface: &X11Surface) {
+        let data = window_data(&window);
+        if surface.is_override_redirect() || data.shown.get() || surface.wl_surface().is_none() {
+            return;
+        }
+        data.shown.set(true);
+        self.join_active_workspace(&window);
+        if crate::has_buffer(&window) {
+            self.focus(Some(window));
+        } else {
+            data.focus_on_content.set(true);
+        }
+    }
+}
+
+/// Whether Steam's rule keeps this X11 window out of the space now (`steam.rs`).
+fn steam_hides(surface: &X11Surface) -> bool {
+    let (class, instance, title) = (surface.class(), surface.instance(), surface.title());
+    let size = surface.geometry().size;
+    let kind = surface.window_type();
+    let seen = crate::steam::Seen {
+        title: &title,
+        child: surface.is_transient_for().is_some(),
+        dialog: surface.is_popup()
+            || matches!(kind, Some(WmWindowType::Dialog | WmWindowType::Utility)),
+        notification: kind == Some(WmWindowType::Notification),
+        size: (size.w, size.h),
+    };
+    // The X server's own view of the client (X-Resource) first: `_NET_WM_PID` is the pid in the
+    // client's namespace, another one in a Flatpak sandbox.
+    let pid = || {
+        surface
+            .get_client_pid()
+            .ok()
+            .filter(|pid| *pid != 0)
+            .or_else(|| surface.pid())
+    };
+    crate::steam::hides([class.as_str(), instance.as_str()], &seen, pid)
+}
+
 impl XWaylandShellHandler for State {
     fn xwayland_shell_state(&mut self) -> &mut XWaylandShellState {
         &mut self.xwayland_shell_state
@@ -527,17 +612,7 @@ impl XWaylandShellHandler for State {
         let Some(window) = self.x11_window(&surface) else {
             return;
         };
-        let data = window_data(&window);
-        if !surface.is_override_redirect() && !data.shown.get() {
-            data.shown.set(true);
-            self.join_active_workspace(&window);
-            // Not drawn before its first buffer, it takes no key before it either (lot C-01).
-            if crate::has_buffer(&window) {
-                self.focus(Some(window));
-            } else {
-                data.focus_on_content.set(true);
-            }
-        }
+        self.x11_window_shown(window, &surface);
     }
 }
 

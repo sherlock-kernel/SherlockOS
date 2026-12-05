@@ -2257,7 +2257,8 @@ fn sort(games: &mut [Listed]) {
     });
 }
 
-/// Starts a game's launcher, in a process group of its own, reaped on a thread.
+/// Starts a game's launcher, in a process group of its own, reaped on a thread. A Steam client
+/// it starts is a background one: its library stays hidden on the desktop too.
 fn spawn(launch: &source::Launch) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new(&launch.program);
@@ -2267,6 +2268,7 @@ fn spawn(launch: &source::Launch) -> Result<(), String> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     sherlock_ui::gpu::for_child(&mut command);
+    command.env(games::client::BACKGROUND_VAR, "1");
     let mut child = command
         .process_group(0)
         .spawn()

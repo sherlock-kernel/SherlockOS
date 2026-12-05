@@ -404,6 +404,12 @@ The first part of « Integrate, never restrict » (ADR 0062, amended by lot J-32
   interface creates `$XDG_RUNTIME_DIR/sherlockos-steam-shown`, which lets the compositor map
   Steam's windows (as the sign-in mark does); the next « Jouer » and the next start of the
   interface remove it.
+- **Steam's questions** (lot Q-214, issue #865): without the mark too, a window of Steam that
+  asks something (licence, launch choice, cloud conflict, product key, its update) shows in front
+  of the interface with the keyboard, and the keyboard comes back when it closes; only Steam's
+  library and views stay hidden (`docs/compositor.md`). The clients this interface starts carry
+  `SHERLOCKOS_STEAM_BACKGROUND=1` (`games::client::BACKGROUND_VAR`), which tells the compositor
+  that their library stays hidden on the desktop too, where a Steam the user started shows.
 - Left for beta 4: the other sources' entries, the desktop setting « Afficher les jeux et
   lanceurs sur le Bureau », the virtual pointer on the stick, the launch screen.
 

@@ -2556,20 +2556,35 @@ Games interface's Quick Access menu (lot J-29, `docs/games.md`); while locked, i
 file also looks for `$XDG_RUNTIME_DIR/sherlockos-screenshot-request` twice a second; when it is
 there, it is removed and the screen is captured as Print Screen captures it (never while locked).
 
-**Steam's windows** (`steam.rs`): a toplevel whose Wayland app id, or X11 class or instance, is
-exactly `steam` or `steamwebhelper` (case does not matter) is never shown nor given the keyboard,
-in both modes: an X11 one is mapped for the X server only, a Wayland one is taken out of the
-space at its first configure. The games Steam starts have their own class (`steam_app_<id>`) and
-are not matched. The exception is the sign-in: if `$XDG_RUNTIME_DIR/sherlockos-steam-signin` exists
-when the window maps, it shows like any window, centered. The Games interface creates that file
-while no account is signed in (ADR 0062). The other is Steam opened by the user (lot J-33): while
-`$XDG_RUNTIME_DIR/sherlockos-steam-shown` exists, Steam's windows show too; the Games interface
-creates it when the user opens Steam from « Lanceurs » or « Ouvrir dans Steam », and removes it
-at its next direct « Jouer » (ADR 0062, amended by lot J-32).
+**Steam's windows** (`steam.rs`, lots J-23, J-32 and Q-214): a toplevel whose Wayland app id, or
+X11 class or instance, is exactly `steam` or `steamwebhelper` (case does not matter) is one of
+Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are not matched.
+
+- While `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (no account signed in, ADR 0062) or
+  `$XDG_RUNTIME_DIR/sherlockos-steam-shown` (Steam opened by the user from « Lanceurs » or
+  « Ouvrir dans Steam », removed at the next direct « Jouer ») exists, every window of Steam
+  shows like any window, centered.
+- On the desktop, a Steam the user started shows as it is. Only the client the Games interface
+  started (its process carries `SHERLOCKOS_STEAM_BACKGROUND=1`, read in `/proc/<pid>/environ`
+  of the X client as the X server knows it, else of `_NET_WM_PID`) follows the game mode's rule.
+- In the game mode, the windows that ask something show, in front of the Games interface and
+  with the keyboard; closed, the keyboard goes back to the Games interface (the window that had
+  it last). Steam waits on them for its licence, a launch choice, a cloud conflict, a product
+  key, going offline, its update. Steam's own views stay hidden: the library (titled `Steam`,
+  640 × 480 or more), the friends list, the special offers (their English and French titles)
+  and the notification toasts (`notificationtoasts_…`, or `_NET_WM_WINDOW_TYPE_NOTIFICATION`).
+  A dialog by its type (`_NET_WM_WINDOW_TYPE_DIALOG` or `_UTILITY`, `_NET_WM_STATE_MODAL`) or by
+  its parent (`WM_TRANSIENT_FOR`, an xdg parent) shows whatever its title.
+- A hidden X11 window is mapped for the X server only: it never draws nor takes the keyboard. A
+  window still without a title is hidden and decided again when its title, its parent or its
+  type changes; a window shown that becomes one of Steam's views goes. A Wayland one is decided
+  once, at its first configure.
 
 Tests: `tests/session.rs` runs the script with fake programs (the game mode alone, the fallback,
 the loop and the invalid file, the mode script); `steam.rs` and `mode_switch.rs` hold the unit
-tests of the matching rule and of the lock guard.
+tests of the matching rule, of which window of Steam shows where, and of the lock guard;
+`tests/xwayland.rs` (`a_question_of_steam_shows_in_front_and_gives_the_keyboard_back`) maps a
+question of Steam over a window covering the screen with a real XWayland.
 
 ### D-Bus session bus (lot D-18d)
 

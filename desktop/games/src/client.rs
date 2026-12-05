@@ -11,6 +11,11 @@ use crate::steam::{FLATPAK, Steam};
 /// How long the client may take to stop.
 const STOP_TIMEOUT: Duration = Duration::from_secs(40);
 
+/// The variable, set to `1`, that tells the compositor a Steam client is the one this interface
+/// started in the background: on the desktop, its library stays hidden while a Steam the user
+/// started shows (the compositor's `steam.rs`).
+pub const BACKGROUND_VAR: &str = "SHERLOCKOS_STEAM_BACKGROUND";
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("cannot start {program}: {source}")]
@@ -116,6 +121,7 @@ impl Client {
             source: std::io::ErrorKind::NotFound.into(),
         })?;
         (self.prepare)(&mut command);
+        command.env(BACKGROUND_VAR, "1");
         if offload {
             command.envs(self.offload.iter().map(|(k, v)| (k, v)));
         }

@@ -739,4 +739,112 @@ mod tests {
             });
         }
     }
+
+    /// Opens a window covering the screen (the Games interface), then, at each step asked, a
+    /// window of Steam's web helper asking something, then closes it.
+    fn steam_client(display: u32, steps: mpsc::Receiver<()>) {
+        let (conn, screen) = RustConnection::connect(Some(&format!(":{display}"))).unwrap();
+        let root = conn.setup().roots[screen].root;
+        open(&conn, root, (0, 0, 800, 600), false);
+        conn.flush().unwrap();
+        steps.recv().unwrap();
+        let question = conn.generate_id().unwrap();
+        let aux = CreateWindowAux::new().background_pixel(conn.setup().roots[screen].white_pixel);
+        conn.create_window(
+            0,
+            question,
+            root,
+            0,
+            0,
+            400,
+            200,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            0,
+            &aux,
+        )
+        .unwrap();
+        conn.change_property8(
+            PropMode::REPLACE,
+            question,
+            AtomEnum::WM_CLASS,
+            AtomEnum::STRING,
+            b"steamwebhelper\0steam\0",
+        )
+        .unwrap();
+        conn.change_property8(
+            PropMode::REPLACE,
+            question,
+            AtomEnum::WM_NAME,
+            AtomEnum::STRING,
+            b"Launch Options",
+        )
+        .unwrap();
+        conn.map_window(question).unwrap();
+        conn.flush().unwrap();
+        steps.recv().unwrap();
+        conn.unmap_window(question).unwrap();
+        conn.flush().unwrap();
+        // Open until the test is done.
+        let _ = steps.recv();
+    }
+
+    /// Issue #865: a question of a Steam the user started shows in front of the window covering
+    /// the screen, with the keyboard; once answered, the keyboard goes back to that window. Which
+    /// window of Steam shows in the game mode is tested in `steam.rs`.
+    #[test]
+    fn a_question_of_steam_shows_in_front_and_gives_the_keyboard_back() {
+        let event_loop = EventLoop::try_new().unwrap();
+        let mut state = State::new(&event_loop).unwrap();
+        let output = state.add_output((800, 600).into(), 1.0);
+        let socket =
+            std::env::temp_dir().join(format!("compositor-xwayland-steam-{}", std::process::id()));
+        state.listen_at(socket, &event_loop).unwrap();
+        let started = Rc::new(Cell::new(None));
+        let done = started.clone();
+        state.set_first_x_display(compositor::TEST_X_DISPLAY);
+        state
+            .start_xwayland(&event_loop, move |_, display| done.set(Some(display)))
+            .unwrap();
+        let mut h = Harness {
+            event_loop,
+            state,
+            time: 0,
+        };
+        h.run_within(XWAYLAND_STARTUP_BUDGET, "XWayland startup", |_| {
+            started.get().is_some()
+        });
+        let display = started.get().flatten().expect("XWayland did not start");
+        let (steps, receiver) = mpsc::channel();
+        let client = thread::spawn(move || steam_client(display, receiver));
+        h.run_until("the window covering the screen, with the keyboard", |s| {
+            s.fullscreen_on(&output)
+                .is_some_and(|w| s.focused_window() == Some(w))
+        });
+        let behind = h.state.fullscreen_on(&output).unwrap();
+
+        steps.send(()).unwrap();
+        let steam = |s: &State| {
+            s.space
+                .elements()
+                .find(|w| w.x11_surface().is_some_and(|x| x.class() == "steam"))
+                .cloned()
+        };
+        h.run_until("Steam's question with the keyboard", |s| {
+            steam(s).is_some_and(|w| s.focused_window() == Some(w))
+        });
+        let question = steam(&h.state).unwrap();
+        assert_eq!(h.state.space.elements().last(), Some(&question));
+
+        steps.send(()).unwrap();
+        h.run_until("the keyboard back on the window behind", |s| {
+            steam(s).is_none() && s.focused_window().as_ref() == Some(&behind)
+        });
+        drop(steps);
+        client.join().unwrap();
+        h.state.shutdown();
+        h.run_until("XWayland stopped", |_| {
+            !Path::new(&format!("/tmp/.X11-unix/X{display}")).exists()
+        });
+    }
 }
