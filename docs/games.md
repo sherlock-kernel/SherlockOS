@@ -189,6 +189,15 @@ starts it with `--session` (lot J-23); started from a terminal it is an ordinary
 follows the « Mode jeu » board (`docs/design/planches/Jeu.dc.html`); sizes, colors and texts are
 in `sherlock_ui::games` and `locales/*/games.ftl`.
 
+**Its window on the desktop** (lot Q-210): it opens at `games::WINDOW` (1280 by 800, fitted to
+the work area by the compositor), then asks to be maximized, once the runtime knows the window
+(a maximize asked in the same batch as the window was dropped, and the window kept the runtime's
+300 by 300). `games::MIN_WINDOW` (1152 by 680) is the smallest size the interface lays out
+without cutting a text: the sign-in screen and every step of the onboarding are checked there
+(`the_desktop_window_shows_the_onboarding_whole`). The runtime cannot send it to the compositor
+as the window's minimum (`xdg_toplevel.set_min_size`), as for Control Room and Evidence: a
+window made smaller by hand cuts. In the game mode's session the compositor shows it full screen.
+
 - **Header**: « Bureau » (in the session: `sherlockos-mode desktop`; otherwise the window
   closes), the tabs « Bibliothèque », « Récents », « Favoris » and « Téléchargements » (with the
   number under way), « Mode jeu actif » and the time. The board's « Manettes » comes with the
