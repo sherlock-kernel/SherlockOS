@@ -260,3 +260,44 @@ fn signed_out_without_a_remembered_account() {
     assert!(!steam.signed_in());
     assert!(steam.account().is_none());
 }
+
+/// One user of `loginusers.vdf`, as Steam 1.0.0.87 writes it: no `MostRecent`, `AutoLogin`.
+fn user_now(id: u64, name: &str, auto_login: &str, remember: &str, timestamp: u64) -> String {
+    format!(
+        "\t\"{id}\"\n\t{{\n\t\t\"AccountName\"\t\t\"{name}\"\n\t\t\"PersonaName\"\t\t\"{name}\"\n\t\t\"RememberPassword\"\t\t\"{remember}\"\n\t\t\"WantsOfflineMode\"\t\t\"0\"\n\t\t\"SkipOfflineModeWarning\"\t\t\"0\"\n\t\t\"AutoLogin\"\t\t\"{auto_login}\"\n\t\t\"timestamp\"\t\t\"{timestamp}\"\n\t}}\n"
+    )
+}
+
+#[test]
+fn signed_in_without_most_recent_as_the_client_writes_it_now() {
+    // Issue #841: the file of a sign-in with « remember me », exactly as the client wrote it.
+    let home = home("no-most-recent");
+    let steam = Steam::find(&home.dir).unwrap();
+    let file = steam.root.join("config/loginusers.vdf");
+    write(
+        &file,
+        format!(
+            "\"users\"\n{{\n{}}}\n",
+            user_now(76561197960265738, "someone", "1", "1", 1796483604)
+        ),
+    );
+    let account = steam.account().unwrap();
+    assert_eq!(account.id, 76561197960265738);
+    assert_eq!(account.persona, "someone");
+    assert!(account.remembered);
+    assert!(steam.signed_in());
+    assert!(steam.account_apps(&account).contains(&620));
+
+    // Two accounts, none marked: the latest sign-in is the account.
+    write(
+        &file,
+        format!(
+            "\"users\"\n{{\n{}{}}}\n",
+            user_now(76561197960265738, "someone", "1", "1", 1796483604),
+            user_now(76561197960265739, "other", "0", "0", 1796490000)
+        ),
+    );
+    let account = steam.account().unwrap();
+    assert_eq!(account.persona, "other");
+    assert!(!steam.signed_in(), "the last one asks for its password");
+}

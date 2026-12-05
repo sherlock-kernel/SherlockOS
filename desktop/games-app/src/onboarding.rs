@@ -404,6 +404,24 @@ mod tests {
     }
 
     #[test]
+    fn steam_signed_in_as_the_client_writes_it_now() {
+        // `loginusers.vdf` as Steam 1.0.0.87 writes it at a sign-in with « remember me »:
+        // no `MostRecent`, `AutoLogin` rather than `AllowAutoLogin` (issue #841).
+        let dir = temp("steam-now");
+        let places = places(&dir);
+        let root = places.home.join(".local/share/Steam");
+        std::fs::create_dir_all(root.join("steamapps")).unwrap();
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::write(
+            root.join("config/loginusers.vdf"),
+            "\"users\"\n{\n\t\"76561197960265738\"\n\t{\n\t\t\"AccountName\"\t\t\"someone\"\n\t\t\"PersonaName\"\t\t\"Watson\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"WantsOfflineMode\"\t\t\"0\"\n\t\t\"SkipOfflineModeWarning\"\t\t\"0\"\n\t\t\"AutoLogin\"\t\t\"1\"\n\t\t\"timestamp\"\t\t\"1796483604\"\n\t}\n}\n",
+        )
+        .unwrap();
+        assert_eq!(steam(&places), Presence::SignedIn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn discord_is_open_when_its_socket_is_there() {
         let dir = temp("discord");
         let places = places(&dir);
