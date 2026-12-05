@@ -802,6 +802,36 @@ pub fn vconsole(current: &str, keymap: &str) -> String {
     out
 }
 
+/// Where NetworkManager keeps its connections, on the key and in the installed system.
+pub const NETWORK_CONNECTIONS: &str = "/etc/NetworkManager/system-connections";
+
+/// The largest connection file carried into the installed system: a Wi-Fi profile is a few
+/// hundred bytes.
+pub const MAX_CONNECTION_BYTES: usize = 64 * 1024;
+
+/// Whether a NetworkManager connection file (keyfile, `.nmconnection`) is a Wi-Fi profile the
+/// installed system takes from the key (issue #832): a network joined on the installer's network
+/// page, open or with its password. A wired profile belongs to the key's machine as it booted; an
+/// enterprise one (802.1X) names files of the key's, and the installer never makes one.
+pub fn carried_connection(keyfile: &str) -> bool {
+    let mut section = "";
+    let mut wifi = false;
+    for line in keyfile.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name.trim();
+            if section == "802-1x" {
+                return false;
+            }
+        } else if section == "connection"
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "type"
+        {
+            wifi = matches!(value.trim(), "wifi" | "802-11-wireless");
+        }
+    }
+    wifi
+}
+
 #[cfg(test)]
 mod tests {
     /// grub-btrfs's submenu in the system's language: « Snapshots », « Instantanés ».
