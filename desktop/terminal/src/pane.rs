@@ -443,17 +443,18 @@ impl Pane {
         self.write(format!("\x05\x15{command}\r").into_bytes());
     }
 
-    /// The name shown in a tab: the program's title, else the shell's folder.
+    /// The name shown in a tab: the program's title, else the shell's folder by its name (the
+    /// home folder's too). A title that only says the home folder (`~`, `user@host:~`) is not
+    /// a name: a tab read « ~ » as if it had none (#833).
     pub fn label(&self) -> Option<String> {
-        if let Some(title) = self.title.as_ref().filter(|t| !t.trim().is_empty()) {
+        if let Some(title) = self
+            .title
+            .as_ref()
+            .filter(|t| !t.trim().is_empty() && !names_home(t))
+        {
             return Some(title.clone());
         }
-        let directory = self.directory()?;
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        if home.as_deref() == Some(directory.as_path()) {
-            return Some("~".into());
-        }
-        directory
+        self.directory()?
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
     }
@@ -471,11 +472,37 @@ impl Pane {
     }
 }
 
+/// Whether `title` only says the home folder, as shells write it: `~`, `user@host:~`,
+/// `user@host: ~`.
+fn names_home(title: &str) -> bool {
+    let title = title.trim();
+    let folder = title
+        .rsplit_once(':')
+        .filter(|(who, _)| who.contains('@'))
+        .map_or(title, |(_, folder)| folder.trim());
+    folder == "~"
+}
+
 impl Drop for Pane {
     fn drop(&mut self) {
         // The reading thread ends, the pseudo-terminal closes: the shell gets its hang-up.
         if let Some(writer) = &self.writer {
             writer.send(Input::Shutdown);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_home;
+
+    #[test]
+    fn a_title_that_only_says_home_is_not_a_name() {
+        for title in ["~", " ~ ", "lea@portable:~", "lea@portable: ~"] {
+            assert!(names_home(title), "{title}");
+        }
+        for title in ["vim notes.md", "lea@portable:~/Projets", "htop", "a:~"] {
+            assert!(!names_home(title), "{title}");
         }
     }
 }

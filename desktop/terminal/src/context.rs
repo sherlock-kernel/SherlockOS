@@ -21,12 +21,10 @@ pub struct Context {
 }
 
 impl Context {
-    /// The project's name: its root's folder, as the tabs of the board name them.
+    /// The project's name: its root's folder, as the tabs of the board name them. The home
+    /// folder too goes by its name: written `~`, a tab looked nameless (#833).
     pub fn project(&self) -> Option<String> {
         let root = self.root.as_ref().or(self.directory.as_ref())?;
-        if home().as_deref() == Some(root.as_path()) {
-            return Some("~".into());
-        }
         root.file_name().map(|n| n.to_string_lossy().into_owned())
     }
 
@@ -129,5 +127,20 @@ mod tests {
         };
         assert_eq!(context.project().as_deref(), Some("api"));
         assert_eq!(tilde(Path::new("/srv/x")), "/srv/x");
+    }
+
+    /// #833: a tab in the home folder read « ~ », as if it had no name.
+    #[test]
+    fn the_home_folder_is_named_not_written_tilde() {
+        let Some(home) = home().filter(|h| h.file_name().is_some()) else {
+            return;
+        };
+        let context = Context {
+            directory: Some(home.clone()),
+            ..Context::default()
+        };
+        let name = context.project().unwrap();
+        assert_ne!(name, "~");
+        assert_eq!(Some(name.as_ref()), home.file_name());
     }
 }

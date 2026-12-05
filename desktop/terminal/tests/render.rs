@@ -510,6 +510,53 @@ mod tests {
         color::set_active(Theme::Dark);
     }
 
+    /// #833 on the laptop: two tabs in the home folder, one with our integration (its project
+    /// is the home folder), one whose shell titles it `lea@portable:~`, read « ~ » and « ● ~ ».
+    /// The first takes the home folder's name, the title names neither.
+    #[test]
+    fn a_tab_in_the_home_folder_shows_its_name_not_a_tilde() {
+        let home_name = PathBuf::from(home())
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "lea".into());
+        let mut app = App::new(Launch::default(), None);
+        let grid = GridSize {
+            columns: 100,
+            lines: 22,
+        };
+        let cell = cell_size(look::FONT_SIZE);
+        let mut integrated = Pane::detached(1, grid, cell);
+        integrated.context.directory = Some(home().into());
+        app.add_tab(integrated);
+        marked(&mut app, 1, b"\x1b]133;A\x07");
+        let mut titled = Pane::detached(2, grid, cell);
+        titled.title = Some("lea@portable:~".into());
+        app.add_tab(titled);
+        let _ = app.update(Message::SelectTab(0));
+        for (size, label) in [(LAPTOP, "1920x1080"), (size(), "small")] {
+            settle_at(&mut app, size);
+            for theme in [Theme::Dark, Theme::Light] {
+                color::set_active(theme);
+                let name = format!("terminal-tab-home-{label}-{theme:?}").to_lowercase();
+                capture_at(&app, &name, size);
+                let image = captured(&name);
+                for tab in [home_name.as_str(), "Onglet 2"] {
+                    let bounds = name_bounds(&app, tab, size)
+                        .unwrap_or_else(|| panic!("{tab} not in the tab bar at {label}"));
+                    let drawn = ink(&image, bounds);
+                    assert!(drawn > 50, "{tab} not drawn at {label} {theme:?}: {drawn}");
+                }
+                for nameless in ["~", "lea@portable:~"] {
+                    assert!(
+                        name_bounds(&app, nameless, size).is_none(),
+                        "a tab named {nameless} at {label}"
+                    );
+                }
+            }
+        }
+        color::set_active(Theme::Dark);
+    }
+
     /// Where the cross of the tab named `name` sits: after its name.
     fn cross_of(app: &App, name: &str, size: (f32, f32)) -> iced::Rectangle {
         let bounds = name_bounds(app, name, size).unwrap();
