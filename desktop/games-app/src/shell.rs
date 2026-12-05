@@ -1,9 +1,11 @@
 //! The interface on Wayland: one `xdg_toplevel` window made by `iced_exwlshell`, maximized. In
 //! the game mode's session nothing else is on the screen, so it covers it; the compositor shows
-//! it full screen there (lot J-23).
+//! it full screen there (lot J-23). On the desktop it opens at `WINDOW`, then maximizes (lot
+//! Q-210): without a size, the runtime would open it at 300 by 300.
 
 use iced::Task;
 use iced_exwlshell::actions::IcedXdgWindowSettings;
+use iced_exwlshell::reexport::PixelSize;
 use iced_exwlshell::settings::{ExWlSettings, LayerShellSettings, StartMode};
 use sherlock_ui::theme;
 
@@ -12,8 +14,11 @@ use crate::app::App;
 /// The window's app id, which the compositor knows the Games interface by.
 pub const APP_ID: &str = "sherlockos-games";
 
-fn window() -> IcedXdgWindowSettings {
+pub(crate) fn window() -> IcedXdgWindowSettings {
+    let (width, height) = sherlock_ui::games::WINDOW;
     IcedXdgWindowSettings {
+        // Surface-local (logical) pixels: the runtime scales them to the output.
+        size: PixelSize::try_px(width as u32, height as u32),
         client_side_decorations: true,
         app_id: Some(APP_ID.to_owned()),
         ..IcedXdgWindowSettings::default()
