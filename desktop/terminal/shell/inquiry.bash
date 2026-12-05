@@ -69,7 +69,11 @@ __inquiry_arm() {
 # DEBUG trap: runs before each simple command, but only the first of a command line opens a block.
 __inquiry_debug() {
   local status=$?
-  if [ -n "$__inquiry_armed" ] && [ -z "${COMP_LINE-}" ]; then
+  if [ -n "$__inquiry_armed" ] && [[ $BASH_COMMAND == __inquiry_* ]]; then
+    # A prompt left with Ctrl+C or an empty line runs PROMPT_COMMAND again with the trap still
+    # armed: its first entry is ours, never a command line of the user's.
+    __inquiry_armed=
+  elif [ -n "$__inquiry_armed" ] && [ -z "${COMP_LINE-}" ]; then
     __inquiry_armed=
     local line=
     if [ -o history ]; then
