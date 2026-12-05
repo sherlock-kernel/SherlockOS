@@ -48,11 +48,12 @@ it (« Flèche droite pour accepter »; fish suggests by itself, so not there).
   running container. The sidebar shows when the folder has recipes or containers.
 - **Tabs** are named by their project (the root of the git repository, else the folder), a
   container's or sandbox's by it (« bac à sable : essai-smithay », with the flask), else by the
-  title the shell gives, its folder, or its number (« Onglet 3 »). A name too long for a tab ends
-  with « … ». A cross closes a tab: on the active tab, and on the one under the pointer, where it
-  fades in and out (`motion::FADE`), with its tooltip « Fermer l'onglet » and its focus; a hidden
-  cross keeps its room, so the name does not move. The middle click and Ctrl+Shift+W still close
-  a tab. The Terminal board has no cross; it was added for #833 (a touchpad has no middle button).
+  title the shell gives, its folder, or its number (« Onglet 3 »). A folder goes by its name, the
+  home folder too (`lea`, never `~`, which read as no name, #833); a title that only says the home
+  folder (`~`, `user@host:~`) is passed over for it. A name too long for a tab ends with « … ».
+  A cross closes a tab: on the active tab, and on the one under the pointer, where it fades in and
+  out (`motion::FADE`), with its tooltip « Fermer l'onglet » and its focus; a hidden cross keeps
+  its room, so the name does not move. The middle click and Ctrl+Shift+W still close a tab. The Terminal board has no cross; it was added for #833 (a touchpad has no middle button).
 - **Palette** (Ctrl+K at the prompt): the recipes and the window's actions, filtered as typed.
   **History** (Ctrl+R at the prompt): the shell's history, searched; Enter puts the command on the
   line without running it. **Ctrl+Shift+S**: a question to Sherlock, with the folder and the last
@@ -87,6 +88,10 @@ it (« Flèche droite pour accepter »; fish suggests by itself, so not there).
 ![The cross of the tab under the pointer and of the active one, 1920 × 1080, dark](terminal/terminal-tab-cross-dark.png)
 
 ![The same at 980 × 620, light](terminal/terminal-tab-cross-light.png)
+
+![A tab in the home folder by its name, the other's `user@host:~` title passed over, 1920 × 1080, dark](terminal/terminal-tab-home-dark.png)
+
+![The same at 980 × 620, light](terminal/terminal-tab-home-light.png)
 
 A shell that exits with 0 closes its pane (its tab, the window with the last); one that fails
 leaves its pane open with « The program stopped (code n). », so that the error of a `-e` command
@@ -210,10 +215,10 @@ fish), git's status, the toolchain, compose; the snippets in a real bash; the me
 drawn without a screen (`tests/render.rs`: the board's blocks in both themes, an unfolded output,
 a fix waiting for « Lancer », the palette, the history, a running command with drawn frames,
 colors and styles, wide characters, a selection, the search, tabs, split panes, the menu, the
-tabs' names read back from the pixels at 1920 × 1080 and 980 × 620 in both themes, the cross of
-the tab under the pointer and of the active one (drawn, clicked, gone when the pointer leaves),
-Sherlock's panel, a real bash making its blocks). Four captures are visual references
-(`desktop/visual-check/references/terminal-*.png`).
+tabs' names read back from the pixels at 1920 × 1080 and 980 × 620 in both themes (a tab in the
+home folder by its name, not `~`), the cross of the tab under the pointer and of the active one
+(drawn, clicked, gone when the pointer leaves), Sherlock's panel, a real bash making its blocks).
+Four captures are visual references (`desktop/visual-check/references/terminal-*.png`).
 
 ## Not yet
 
