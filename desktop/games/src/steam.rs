@@ -374,23 +374,37 @@ impl Steam {
         manifests
     }
 
-    /// The account the client signed in with last, from `config/loginusers.vdf`.
+    /// The account the client signed in with last, from `config/loginusers.vdf`: the one marked
+    /// `MostRecent`, or, when none is (the client of 2026 no longer writes the key), the one
+    /// with the latest `timestamp`.
     pub fn account(&self) -> Option<Account> {
         let doc = document(&self.root.join("config/loginusers.vdf"))?;
-        doc.value.entries().iter().find_map(|(id, user)| {
-            let flag = |key| user.text_at(&[key]) == Some("1");
-            if !flag("MostRecent") {
-                return None;
-            }
-            Some(Account {
-                id: id.parse().ok()?,
-                persona: user
-                    .text_at(&["PersonaName"])
-                    .or(user.text_at(&["AccountName"]))
-                    .unwrap_or_default()
-                    .to_owned(),
-                remembered: flag("AllowAutoLogin") || flag("RememberPassword"),
-            })
+        let users: Vec<_> = doc
+            .value
+            .entries()
+            .iter()
+            .take(MAX_USERS)
+            .filter_map(|(id, user)| Some((id.parse::<u64>().ok()?, user)))
+            .collect();
+        let flag = |user: &Vdf, key| user.text_at(&[key]) == Some("1");
+        let (id, user) = users
+            .iter()
+            .find(|(_, user)| flag(user, "MostRecent"))
+            .or_else(|| {
+                users
+                    .iter()
+                    .max_by_key(|(_, user)| user.number_at(&["timestamp"]).unwrap_or(0))
+            })?;
+        Some(Account {
+            id: *id,
+            persona: user
+                .text_at(&["PersonaName"])
+                .or(user.text_at(&["AccountName"]))
+                .unwrap_or_default()
+                .to_owned(),
+            remembered: flag(user, "AllowAutoLogin")
+                || flag(user, "AutoLogin")
+                || flag(user, "RememberPassword"),
         })
     }
 
