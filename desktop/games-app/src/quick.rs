@@ -377,6 +377,88 @@ pub fn discord_command(places: &Places, how: Discord) -> Option<(PathBuf, Vec<St
     }
 }
 
+/// Where Flathub describes itself, for the user installation.
+pub const FLATHUB_REPO: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+/// The longest reason shown for a failed install, in characters.
+const MAX_REASON: usize = 200;
+/// The end of flatpak's errors kept while it runs, in bytes.
+const MAX_STDERR: usize = 16 * 1024;
+
+/// Installs Discord's Flatpak: `install` is the command `discord_command` gives when Discord is
+/// absent. Flathub comes with the system installation only (Arch's `flatpak` package), so it is
+/// added to the user installation first. Blocking: off the interface thread. On failure, the
+/// last line flatpak wrote, logged too.
+pub fn install_discord(flatpak: &Path, install: &[String]) -> Result<(), String> {
+    let remote: Vec<String> = [
+        "remote-add",
+        "--user",
+        "--if-not-exists",
+        "flathub",
+        FLATHUB_REPO,
+    ]
+    .map(String::from)
+    .into();
+    let done = run_flatpak(flatpak, &remote).and_then(|()| run_flatpak(flatpak, install));
+    match &done {
+        Ok(()) => tracing::info!("Discord's Flatpak installed from Flathub"),
+        Err(reason) => tracing::warn!(%reason, "Discord's Flatpak is not installed"),
+    }
+    done
+}
+
+/// Runs flatpak; on failure, the last line of its errors, or its exit code when it wrote none.
+fn run_flatpak(flatpak: &Path, args: &[String]) -> Result<(), String> {
+    use std::io::Read as _;
+    let mut child = std::process::Command::new(flatpak)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("flatpak: {e}"))?;
+    // Read to its end, so that flatpak never waits on a full pipe, keeping only the end.
+    let mut tail = Vec::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let mut chunk = [0u8; 4096];
+        loop {
+            match stderr.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    tail.extend_from_slice(&chunk[..n]);
+                    if tail.len() > MAX_STDERR {
+                        tail.drain(..tail.len() - MAX_STDERR);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    }
+    let status = child.wait().map_err(|e| format!("flatpak: {e}"))?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(last_line(&String::from_utf8_lossy(&tail))
+        .unwrap_or_else(|| format!("flatpak {}", status.code().unwrap_or(-1))))
+}
+
+/// The last line that says something, bounded (flatpak rewrites its progress with `\r`).
+fn last_line(text: &str) -> Option<String> {
+    let line = text
+        .split(['\n', '\r'])
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())?;
+    let mut bounded: String = line
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_REASON)
+        .collect();
+    if line.chars().count() > MAX_REASON {
+        bounded.push('…');
+    }
+    Some(bounded)
+}
+
 /// The terminal opened over the game: SherlockOS's own when it is there, the session's
 /// default otherwise.
 pub fn terminal(places: &Places) -> Option<PathBuf> {
@@ -627,5 +709,92 @@ mod tests {
         assert_eq!(link_discord_sockets(&places), 0, "already there");
         assert!(dir.join("discord-ipc-0").is_symlink());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A `flatpak` as on a fresh system: Flathub is a remote of the system installation only,
+    /// the user installation has none until `remote-add --user` adds it. Next to an `offline`
+    /// file, Flathub cannot be reached.
+    const FLATPAK: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+echo "$*" >> "$here/calls"
+case "$1 $2" in
+"remote-add --user")
+    [ "$3" = --if-not-exists ] || [ ! -e "$here/user-flathub" ] || exit 1
+    [ -e "$here/offline" ] && { printf 'Adding…\nerror: Unable to load summary from remote flathub: Could not resolve hostname\n\n' >&2; exit 1; }
+    touch "$here/user-flathub"; exit 0 ;;
+"install --user")
+    [ -e "$here/user-flathub" ] || { echo 'error: Remote "flathub" not found in the user installation' >&2; exit 1; }
+    echo "Installing $5"; exit 0 ;;
+esac
+exit 2
+"#;
+
+    #[test]
+    fn discord_installs_from_flathub_into_an_empty_user_installation() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("games-flathub-{}", std::process::id()));
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let flatpak = bin.join("flatpak");
+        std::fs::write(&flatpak, FLATPAK).unwrap();
+        std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let places = Places {
+            runtime: dir.clone(),
+            home: dir.join("home"),
+            path: vec![bin.clone()],
+        };
+        let (program, args) = discord_command(&places, Discord::Absent).unwrap();
+        assert_eq!(
+            std::process::Command::new(&program)
+                .args(&args)
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .code(),
+            Some(1),
+            "the install alone fails, as on the machine"
+        );
+
+        assert_eq!(install_discord(&program, &args), Ok(()));
+        let calls = std::fs::read_to_string(bin.join("calls")).unwrap();
+        assert!(
+            calls.ends_with(&format!(
+                "remote-add --user --if-not-exists flathub {FLATHUB_REPO}\n\
+                 install --user --noninteractive flathub {DISCORD_FLATPAK}\n"
+            )),
+            "{calls}"
+        );
+        assert_eq!(install_discord(&program, &args), Ok(()), "once more");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_install_says_flatpaks_last_line() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("games-flathub-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let flatpak = dir.join("flatpak");
+        std::fs::write(&flatpak, FLATPAK).unwrap();
+        std::fs::write(dir.join("offline"), "").unwrap();
+        std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let install = [
+            "install",
+            "--user",
+            "--noninteractive",
+            "flathub",
+            DISCORD_FLATPAK,
+        ]
+        .map(String::from);
+        assert_eq!(
+            install_discord(&flatpak, &install),
+            Err(
+                "error: Unable to load summary from remote flathub: Could not resolve hostname"
+                    .into()
+            )
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(last_line(" \r\n"), None);
+        let long = last_line(&"x".repeat(1000)).unwrap();
+        assert_eq!(long.chars().count(), MAX_REASON + 1, "bounded, then …");
     }
 }
