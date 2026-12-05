@@ -229,6 +229,8 @@ pub struct Full {
     pub capabilities: HashMap<String, Capabilities>,
     /// Proton or native, the Documents' link, of each game, read with the library.
     pub details: HashMap<Id, source::Details>,
+    /// A notification would show now; unknown without a session bus (`surroundings`).
+    pub notifications: Option<bool>,
 }
 
 /// What is read every second.
@@ -574,6 +576,7 @@ impl App {
             async move {
                 let mut full = Full {
                     signed_in: sources.iter().all(|s| s.signed_in()),
+                    notifications: crate::surroundings::notifications_shown(),
                     ..Full::default()
                 };
                 for source in sources.iter() {

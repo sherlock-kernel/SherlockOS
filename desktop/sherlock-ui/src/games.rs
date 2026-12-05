@@ -75,9 +75,6 @@ pub const CHIP_RADIUS: f32 = 8.0;
 pub const CHIP_SIZE: f32 = 13.0;
 /// A line of the side panel.
 pub const ROW_HEIGHT: f32 = 48.0;
-/// The two cards' choice: its radius, each choice's.
-pub const SEGMENTS_RADIUS: f32 = 11.0;
-pub const SEGMENT_RADIUS: f32 = 8.0;
 /// The library's grid: columns, the gap.
 pub const COLUMNS: usize = 6;
 pub const GRID_GAP: f32 = 16.0;
@@ -424,35 +421,6 @@ mod style {
         container::Style {
             background: Some(Background::Color(palette(theme).divider.into())),
             ..container::Style::default()
-        }
-    }
-
-    /// The two cards' choice of the side panel, as the board draws it.
-    pub fn segments(theme: &Theme) -> container::Style {
-        container::Style {
-            background: Some(Background::Color(palette(theme).neutral_soft.into())),
-            border: border::rounded(SEGMENTS_RADIUS),
-            ..container::Style::default()
-        }
-    }
-
-    /// One of them, cream when it is the one the games run on.
-    pub fn segment(chosen: bool) -> impl Fn(&Theme) -> container::Style {
-        move |theme| {
-            let p = palette(theme);
-            container::Style {
-                background: chosen.then(|| Background::Color(p.cream.into())),
-                text_color: Some(
-                    if chosen {
-                        p.text_on_cream
-                    } else {
-                        p.text_secondary
-                    }
-                    .into(),
-                ),
-                border: border::rounded(SEGMENT_RADIUS),
-                ..container::Style::default()
-            }
         }
     }
 
@@ -1035,11 +1003,11 @@ pub mod text {
     pub const WHILE_PLAYING: Tr = Tr("games-while-playing");
     pub const NOTIFICATIONS: Tr = Tr("games-notifications");
     pub const MUTED: Tr = Tr("games-muted");
+    pub const NOTIFICATIONS_SHOWN: Tr = Tr("games-notifications-shown");
     pub const CONTAINERS: Tr = Tr("games-containers");
-    pub const PAUSED_DURING: Tr = Tr("games-paused-during");
+    pub const NONE_PAUSED: Tr = Tr("games-none-paused");
     pub const GRAPHICS: Tr = Tr("games-graphics");
     pub const INTEGRATED_ONLY: Tr = Tr("games-integrated-only");
-    pub const SHERLOCK_HINT: Tr = Tr("games-sherlock-hint");
     pub const LIBRARY_LINE: Tr = Tr("games-library-line");
     pub const EMPTY: Tr = Tr("games-empty");
     pub const NO_DOWNLOAD: Tr = Tr("games-no-download");

@@ -121,10 +121,11 @@ fn library() -> App {
     app.dedicated = true;
     app.cards = (Some("AMD"), Some("NVIDIA"));
     app.favorites = vec![id(2), id(4)];
-    app.controller = true;
     let mut full = Full {
         games: games.clone(),
         signed_in: true,
+        // The game mode's session: no notification daemon.
+        notifications: Some(false),
         libraries: vec![games::source::Library {
             path: PathBuf::from("/games"),
             label: None,
@@ -198,6 +199,17 @@ fn backdrops(app: &mut App) {
 /// Everything still: the movements over.
 fn settle(app: &mut App) {
     app.motion.now += Duration::from_secs(5);
+}
+
+/// An Xbox controller plugged in.
+fn plug(app: &mut App) {
+    let _ = app.update(Message::Pad(PadEvent::Connected(Controller {
+        device: "event7".into(),
+        name: "Xbox Wireless Controller".into(),
+        kind: Kind::Xbox,
+        battery: None,
+        rumble: true,
+    })));
 }
 
 fn press(app: &mut App, press: Press) {
@@ -303,6 +315,7 @@ fn captures_of_the_screens() {
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(which);
         let mut app = library();
+        plug(&mut app);
         app.focus = Focus::at(1, 0);
         press(&mut app, Press::Move(Direction::Left));
         settle(&mut app);
@@ -487,6 +500,7 @@ fn captures_of_the_screens() {
     let mut small = crate::app::tests::app();
     small.screen_size = iced::Size::new(1280.0, 720.0);
     let mut app = library();
+    plug(&mut app);
     app.screen_size = small.screen_size;
     settle(&mut app);
     capture(&app, "home-1280x720", (1280.0, 720.0));
@@ -649,6 +663,138 @@ fn cut_of(app: &App, size: (f32, f32)) -> Vec<String> {
     };
     let mut ui = Simulator::with_size(settings, size, app.view());
     cut_texts(&mut ui, size)
+}
+
+/// Whether `text` is drawn in `app`'s window at `size`.
+fn shows(app: &App, text: &str, size: (f32, f32)) -> bool {
+    shows_in(app.view(), text, size)
+}
+
+/// Whether `text` is drawn in `view` at `size`.
+fn shows_in(view: iced::Element<'_, Message>, text: &str, size: (f32, f32)) -> bool {
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    Simulator::with_size(settings, size, view)
+        .find(text)
+        .is_ok()
+}
+
+/// Issue #870: « Pendant que tu joues » and the hero's chips say only what is true now. On the
+/// reference laptop: no game installed, no controller, no notification daemon asked yet, no
+/// game running; the panel said « Coupées » and « En pause » anyway, drew the two cards as a
+/// switch, and the hero showed « Carte NVIDIA » and « Manette prête ». Sherlock's word is the
+/// Quick Access menu's. Captures `while-playing-<theme>-<size>`: a game running, two containers
+/// paused for it, a controller plugged in.
+#[test]
+fn the_side_panel_and_the_chips_say_only_what_is_true() {
+    use sherlock_ui::games::text as t;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let size = (1920.0, 1080.0);
+    let mut app = library();
+    for game in &mut app.full.games {
+        game.installed = false;
+    }
+    app.full.details.clear();
+    app.full.notifications = None;
+    // A controller seen once, none plugged in now.
+    app.controller = true;
+    settle(&mut app);
+    assert!(app.hero().is_some_and(|g| !g.installed));
+    let hero = app.hero().map(|g| g.id.clone()).expect("a hero");
+    assert!(
+        app.chip_words(&hero).is_empty(),
+        "{:?}",
+        app.chip_words(&hero)
+    );
+    for gone in [
+        "Manette connectée",
+        "Carte graphique NVIDIA",
+        "Notifications",
+        "Coupées",
+        "En pause",
+    ] {
+        assert!(!shows(&app, gone, size), "« {gone} » shown");
+    }
+    for said in ["Aucun en pause", "Dédiée NVIDIA", t::QUICK_SHERLOCK.get()] {
+        assert!(shows(&app, said, size), "« {said} » not shown");
+    }
+    // The Quick Access menu says nothing of the notifications either.
+    app.quick.running = Some(id(1));
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.menu.is_some());
+    assert!(!shows_in(
+        app.quick_view(),
+        t::NOTIFICATIONS_MUTED.get(),
+        size
+    ));
+    assert!(shows_in(app.quick_view(), t::QUICK_SHERLOCK.get(), size));
+    let _ = app.update(Message::Press(Press::Home));
+
+    // The driver missing: the games start on the integrated card.
+    app.dedicated = false;
+    assert_eq!(
+        app.while_playing().last().map(|(_, card)| card.as_str()),
+        Some("Intégrée AMD")
+    );
+
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            let mut app = library();
+            // The window at the screen's size, laid out as the interface lays it out there.
+            let main = iced::window::Id::unique();
+            app.window = Some(main);
+            let opened = iced::Event::Window(iced::window::Event::Opened {
+                position: None,
+                size: iced::Size::new(screen.0, screen.1),
+            });
+            if let Some(message) = crate::app::on_event(opened, iced::event::Status::Ignored, main)
+            {
+                let _ = app.update(message);
+            }
+            plug(&mut app);
+            app.quick.running = Some(id(1));
+            let _ = app.update(Message::Entered(crate::surroundings::Kept {
+                profile: None,
+                containers: vec!["3f2a1b".into(), "9c0d".into()],
+            }));
+            settle(&mut app);
+            let hero = app.hero().map(|g| g.id.clone()).expect("a hero");
+            assert!(app.playable(&hero));
+            let chips = app.chip_words(&hero);
+            assert!(chips.iter().any(|c| c == "Manette connectée"), "{chips:?}");
+            assert!(
+                chips.iter().any(|c| c == "Carte graphique NVIDIA"),
+                "{chips:?}"
+            );
+            assert_eq!(
+                app.while_playing(),
+                [
+                    ("Notifications", "Coupées".to_owned()),
+                    ("Bacs à sable", "2 en pause".to_owned()),
+                    ("Carte graphique", "Dédiée NVIDIA".to_owned()),
+                ]
+            );
+            let scale = app.scale_factor();
+            capture(
+                &app,
+                &format!("while-playing-{theme_name}-{size_name}"),
+                (screen.0 / scale, screen.1 / scale),
+            );
+        }
+    }
+    let mut app = library();
+    app.full.notifications = Some(true);
+    assert_eq!(
+        app.while_playing().first(),
+        Some(&("Notifications", "Affichées".to_owned()))
+    );
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
 }
 
 /// The onboarding of the game mode (lot J-34), every screen in both themes, at 1080p (laid out

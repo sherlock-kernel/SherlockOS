@@ -237,12 +237,18 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   controller lot (J-28).
 - **Home** (« Bibliothèque »): « Reprendre », the last game played that is installed, over its
   hero picture, with « Jouer » and « Options » and the chips « Proton » or « Natif », « Carte
-  NVIDIA » (the dedicated card's maker) and « Manette prête ». Nothing installed yet, the hero
+  graphique NVIDIA » (the dedicated card's maker, once the game is installed: every game starts on it) and
+  « Manette connectée » (only while a controller is plugged in). Nothing installed yet, the hero
   shows the library's first game (the last played first) under « Commencer », with its state
   (« Pas installé »…) and « Détails », which opens its page; the empty text only with no game at
-  all. « Pendant que tu joues » with the
-  notifications, the containers paused while a game runs, the two cards (the dedicated one, on
-  which the games run, in cream) and Sherlock's word; then the grid of covers, six per line, its
+  all. « Pendant que tu joues » says only what is read (issue #870): « Notifications »,
+  « Coupées » when no notification daemon owns `org.freedesktop.Notifications` on the session
+  bus (the game mode) or Do not disturb is on, « Affichées » otherwise, the line absent without a
+  session bus (read with the library, every minute); « Bacs à sable », the
+  containers paused for the game running (« 2 en pause ») or « Aucun en pause »; « Carte
+  graphique », the card games start on (« Dédiée NVIDIA », or the integrated one when there is
+  no dedicated card or no driver for it: a statement, not a switch, since the card is not a
+  setting); and Sherlock's word, the Quick Access menu's. Then the grid of covers, six per line, its
   first line under the hero and the next one peeking, with the state beside each name
   (« Proton » or « Natif », the percentage of a download, with its bar on the cover,
   « En attente », « Pas installé »…).
@@ -413,7 +419,8 @@ closing it gives the game its focus back. B, the guide button or Super + G close
 | « Quitter le jeu » | Held 1.2 s: Steam's `reaper` of the game (`SteamLaunch AppId=<appid>`) is told to end, as Steam's « Arrêter » | `Source::stop` |
 
 The battery and the time are in its header; « Notifications coupées pendant le jeu » at its
-bottom (the game mode runs no notification daemon).
+bottom when the notifications are read as muted (the game mode runs no notification daemon), and
+Sherlock's word, the same as the home's side panel.
 
 - **Frame limit**: the gaming module brings MangoHud (`mangohud`, `lib32-mangohud`). Steam's
   client starts with `MANGOHUD=1` and `MANGOHUD_CONFIGFILE=$XDG_RUNTIME_DIR/sherlockos-mangohud.conf`
