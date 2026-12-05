@@ -133,7 +133,7 @@ fn lays_the_home_out_as_the_board() {
     assert_eq!(
         targets[0].len(),
         8,
-        "the way back, the five tabs, the search, « Comptes et services »"
+        "the way back, the five tabs, the search, the account menu"
     );
     assert_eq!(targets[1], [Target::Play(id(1)), Target::Open(id(1))]);
     assert_eq!(app.grid_start(), 2);
@@ -634,11 +634,69 @@ fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     assert!(app.onboarding.is_none());
     assert!(app.saved.done);
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    // Again from the header, from « Tes comptes »; B leaves it there.
+    // Again from the header's account menu, from « Tes comptes »; B leaves it there.
     let _ = app.update(Message::Activate(Target::Accounts));
+    let _ = app.update(Message::Activate(Target::Account(
+        super::accounts::Action::Presentation,
+    )));
+    assert!(app.account_menu.is_none());
     assert_eq!(step(&app), Some(Step::Accounts));
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.onboarding.is_none());
+}
+
+/// Issue #868: the person icon opened the onboarding again. It opens the account menu: Steam's
+/// account by its name, Discord, « Revoir la présentation », « Fermer »; B closes it.
+#[test]
+fn the_person_icon_opens_the_account_menu() {
+    use super::accounts::Action;
+    use crate::onboarding::{Presence, Service};
+    let mut app = app();
+    let header = app.targets()[0].clone();
+    let icon = header.iter().position(|t| *t == Target::Accounts).unwrap();
+    app.focus = Focus::at(0, icon);
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.onboarding.is_none(), "not the onboarding");
+    assert!(app.account_menu.is_some(), "the account menu");
+    let _ = app.update(Message::Probed(vec![
+        (Service::Steam, Presence::SignedIn),
+        (Service::Discord, Presence::Installed),
+    ]));
+    let _ = app.update(Message::Persona(Some("Watson".into())));
+    assert_eq!(
+        app.account_menu.as_ref().and_then(|m| m.persona.as_deref()),
+        Some("Watson")
+    );
+    assert_eq!(
+        app.targets(),
+        [
+            vec![Target::Account(Action::Steam)],
+            vec![Target::Account(Action::Discord)],
+            vec![Target::Account(Action::Presentation)],
+            vec![Target::Back],
+        ]
+    );
+    assert_eq!(app.focused(), Some(Target::Account(Action::Steam)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert_eq!(app.focused(), Some(Target::Account(Action::Discord)));
+    // B closes it, the focus back on the icon; the library's keys act again.
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.account_menu.is_none());
+    assert_eq!(app.focused(), Some(Target::Accounts));
+    // « Fermer » too.
+    let _ = app.update(Message::Activate(Target::Accounts));
+    let _ = app.update(Message::Activate(Target::Back));
+    assert!(app.account_menu.is_none());
+    // Discord being installed from the menu: no line to choose until it is there.
+    let _ = app.update(Message::Activate(Target::Accounts));
+    let _ = app.update(Message::Probed(vec![
+        (Service::Steam, Presence::SignedOut),
+        (Service::Discord, Presence::Installing),
+    ]));
+    assert!(
+        !app.targets()
+            .contains(&vec![Target::Account(Action::Discord)])
+    );
 }
 
 /// A library of twelve games owned, none installed, two of them played once (issue #854).

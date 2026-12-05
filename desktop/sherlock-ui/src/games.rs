@@ -153,7 +153,7 @@ pub const QUICK_TOOL_HEIGHT: f32 = 92.0;
 pub const QUICK_ICON: f32 = 20.0;
 pub const FOOTER_HEIGHT: f32 = 32.0;
 /// The onboarding of the game mode (lot J-34): its column, Sherlock's tile, a service's card,
-/// a tile « Bientôt », the frame left for a service's own sign-in window, a button tried, the
+/// the frame left for a service's own sign-in window, a button tried, the
 /// steps' marks, and how long « Connecté » glows.
 pub const ONBOARD_WIDTH: f32 = 920.0;
 pub const SHERLOCK_TILE: f32 = 120.0;
@@ -161,8 +161,6 @@ pub const WELCOME_TITLE_SIZE: f32 = 40.0;
 pub const SERVICE_HEIGHT: f32 = 96.0;
 pub const SERVICE_ICON: f32 = 28.0;
 pub const SERVICE_BADGE: f32 = 52.0;
-pub const SOON_HEIGHT: f32 = 56.0;
-pub const SOON_COLUMNS: usize = 3;
 pub const CONNECT_SLOT: (f32, f32) = (820.0, 470.0);
 pub const TRY_GLYPH: f32 = 58.0;
 pub const STEP_MARK: f32 = 28.0;
@@ -821,17 +819,6 @@ mod style {
         }
     }
 
-    /// A service of « Bientôt »: a quiet tile, no action.
-    pub fn soon(theme: &Theme) -> container::Style {
-        let p = palette(theme);
-        container::Style {
-            background: Some(Background::Color(p.terminal_block.into())),
-            text_color: Some(p.text_secondary.into()),
-            border: border::width(1.0).color(p.divider).rounded(16.0),
-            ..container::Style::default()
-        }
-    }
-
     /// The dot of a service's state: `fine` the accent, the amber otherwise.
     pub fn presence(fine: bool) -> impl Fn(&Theme) -> container::Style {
         move |theme| {
@@ -1121,8 +1108,6 @@ pub mod text {
     pub const ACCOUNTS: Tr = Tr("games-accounts");
     pub const ACCOUNTS_AGAIN: Tr = Tr("games-accounts-again");
     pub const ACCOUNTS_LINE: Tr = Tr("games-accounts-line");
-    pub const SOON: Tr = Tr("games-soon");
-    pub const SOON_LINE: Tr = Tr("games-soon-line");
     pub const SIGNED_IN: Tr = Tr("games-presence-signed-in");
     pub const SIGNED_OUT: Tr = Tr("games-presence-signed-out");
     pub const ABSENT: Tr = Tr("games-presence-absent");
@@ -1152,6 +1137,12 @@ pub mod text {
     pub const CHECK_INTEGRATED: Tr = Tr("games-check-integrated");
     pub const CHECK_NO_LIBRARY: Tr = Tr("games-check-no-library");
     pub const HINT_LATER: Tr = Tr("games-hint-later");
+    // The account menu of the header's person icon (issue #868).
+    pub const ACCOUNT_MENU: Tr = Tr("games-account-menu");
+    pub const ACCOUNT_STEAM_MANAGE: Tr = Tr("games-account-steam-manage");
+    pub const ACCOUNT_STEAM_WHERE: Tr = Tr("games-account-steam-where");
+    pub const ACCOUNT_OPEN: Tr = Tr("games-account-open");
+    pub const ACCOUNT_PRESENTATION: Tr = Tr("games-account-presentation");
 }
 
 /// « 12,4 Go » (French), « 12.4 GB » (English).

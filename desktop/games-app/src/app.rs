@@ -187,8 +187,10 @@ pub enum Target {
     ConnectDone,
     /// « Réessayer » under Steam's sign-in, once it is late.
     ConnectRetry,
-    /// « Comptes et services » in the header: the onboarding again, from « Tes comptes ».
+    /// The person icon in the header: the account menu.
     Accounts,
+    /// A line of the account menu.
+    Account(accounts::Action),
     /// A library chosen in « Où installer tes jeux », by its index.
     Place(usize),
     /// « Réessayer » once the background launcher crashed or hung.
@@ -307,6 +309,8 @@ pub enum Message {
     Opened(onboard::Opening),
     /// A service installed from its card.
     Installed(Service, Result<(), String>),
+    /// The persona name of Steam's account, read for the account menu.
+    Persona(Option<String>),
 }
 
 pub struct App {
@@ -401,6 +405,8 @@ pub struct App {
     pub connected: Option<(Service, Instant)>,
     /// The variables Steam's client gets, for the sources found again.
     offload: Vec<(String, String)>,
+    /// The account menu of the person icon, while it shows.
+    pub account_menu: Option<accounts::Menu>,
 }
 
 impl App {
@@ -526,6 +532,7 @@ impl App {
             opening: onboard::Opening::default(),
             connected: None,
             offload: Vec::new(),
+            account_menu: None,
         }
     }
 
@@ -750,6 +757,9 @@ impl App {
         }
         if let Some(onboarding) = &self.onboarding {
             return self.onboarding_targets(onboarding);
+        }
+        if self.account_menu.is_some() {
+            return self.account_targets();
         }
         if self.keyboard.is_some() {
             return osk::LAYOUT
@@ -1212,9 +1222,19 @@ impl App {
             }
             Message::Probed(accounts) => return self.probed(accounts),
             Message::Opened(opening) => self.opened(opening),
+            Message::Installed(service, Ok(())) if self.account_menu.is_some() => {
+                // From the account menu: « Ouvrir » once it is read there.
+                self.accounts.retain(|(s, _)| *s != service);
+                return self.probe();
+            }
             Message::Installed(service, Ok(())) => {
                 self.accounts.retain(|(s, _)| *s != service);
                 return self.connect(service);
+            }
+            Message::Persona(persona) => {
+                if let Some(menu) = &mut self.account_menu {
+                    menu.persona = persona;
+                }
             }
             Message::Installed(service, Err(reason)) => {
                 self.accounts.retain(|(s, _)| *s != service);
@@ -1401,6 +1421,9 @@ impl App {
         if self.onboarding.is_some() || self.connecting.is_some() {
             return self.onboarding_press(press);
         }
+        if self.account_menu.is_some() {
+            return self.account_press(press);
+        }
         match press {
             Press::Move(direction) => {
                 let moved = self.focus.moved(&self.rows(), direction);
@@ -1581,6 +1604,7 @@ impl App {
                 }
             }
             Target::Back if self.connecting.is_some() => return self.end_connect(true),
+            Target::Back if self.account_menu.is_some() => return self.close_accounts(),
             Target::Back => return self.back(),
             Target::SignIn => return self.connect(Service::Steam),
             Target::Retry => {
@@ -1599,12 +1623,8 @@ impl App {
             Target::Connect(service) => return self.connect(service),
             Target::ConnectDone => return self.end_connect(false),
             Target::ConnectRetry => return self.retry_connect(),
-            Target::Accounts => {
-                self.onboarding = Some(Onboarding::again(self.saved.library.clone()));
-                self.focus = Focus::at(0, 0).clamp(&self.rows());
-                self.motion.screen_changed();
-                return self.probe();
-            }
+            Target::Accounts => return self.open_accounts(),
+            Target::Account(action) => return self.account_action(action),
             Target::Place(index) => {
                 let path = self.full.libraries.get(index).map(|l| l.path.clone());
                 if let (Some(onboarding), Some(path)) = (&mut self.onboarding, path) {
@@ -2447,6 +2467,7 @@ fn stamp() -> String {
     }
 }
 
+pub(crate) mod accounts;
 pub(crate) mod steps;
 #[cfg(test)]
 pub(crate) mod tests;

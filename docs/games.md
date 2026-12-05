@@ -486,14 +486,14 @@ At the first start of the game mode's session (`--session`), the Games interface
 onboarding before the library, driven by the controller like the rest. Every step has
 « Plus tard »; « Plus tard » on the welcome skips the whole of it. It shows by itself only once:
 leaving it, done or skipped, writes `done=1` to `$XDG_STATE_HOME/sherlockos/games-onboarding`
-(`~/.local/state` by default), with the library chosen (`library=<path>`). The person icon of
-the header, « Comptes et services », opens it again from « Tes comptes »; B there goes back to
-the library.
+(`~/.local/state` by default), with the library chosen (`library=<path>`). « Revoir la
+présentation » in the account menu (below) opens it again from « Tes comptes »; B there goes back
+to the library.
 
 | Step | What it shows |
 | --- | --- |
 | Welcome | Sherlock's tile and his sentence, « Commencer », « Plus tard » |
-| « Tes comptes » | A card per service: its name (no maker's logo, our generic icons), its state, its action. Steam and Discord now; Epic Games, GOG, Battle.net, EA app, Ubisoft Connect and Minecraft listed under « Bientôt », without a button (their sources come with beta 4) |
+| « Tes comptes » | A card per service: its name (no maker's logo, our generic icons), its state, its action. Steam and Discord; the other services come with their sources, not before (a card without an action was a promise, issue #868) |
 | « Ta manette » | The controller seen last, its charge, « Tester la vibration », and its buttons in its own marks, lit once tried: a button's first press there only lights it (B tried does not leave the step) |
 | « Où installer tes jeux » | Steam's libraries with their free space; « Continuer » keeps the one chosen, which the install sheet then focuses first |
 | « Prêt » | Steam signed in, a controller, the card the games run on (or the dedicated card without its driver), the free space where they install; « Aller à la bibliothèque » |
@@ -515,7 +515,7 @@ frame. With the controller, the QR code needs no input; Steam Input's desktop co
 the pointer for the other way.
 
 The header makes room for its icon: narrower than 1400 pixels at its scale (1280 by 720), it
-leaves the « Mode jeu actif » pill out; focused, its hint says « Comptes et services ».
+leaves the « Mode jeu actif » pill out; focused, its hint says « Comptes », as its tooltip.
 
 Without any source of games but with the program `steam`, the interface shows the sign-in screen
 (not « Steam n'est pas installé »), whose button opens the same frame.
@@ -532,8 +532,8 @@ alone, an account that asks each time, one that signs in by itself), Discord fro
 runtime folder (absent, Flatpak alone, installed, its socket), its install against a fake
 `flatpak` whose user installation has no remote (`quick.rs`: installed once Flathub is added,
 flatpak's last line when Flathub cannot be reached); in the interface, a whole
-onboarding with Steam's frame cancelled, then signed in under it, Discord's « Terminé », and the
-header's entry; Steam's wait late without a window, longer with its web helper, its update with
+onboarding with Steam's frame cancelled, then signed in under it, Discord's « Terminé », and
+« Revoir la présentation » from the account menu; Steam's wait late without a window, longer with its web helper, its update with
 its percentage (`games::steam::update`: the updater's lines of a first start, a start without
 update, a log left halfway, the web helper by its name in a fake `/proc`).
 
@@ -541,3 +541,35 @@ update, a log left halfway, the web helper by its name in a fake `/proc`).
 under the game mode's compositor (its size, its place over our frame, the QR code in it), the
 client stopped and started again for it, Steam Input's pointer in it, Discord's window over our
 frame and its socket as the sign of it open.
+
+## The account menu (issue #868)
+
+The person icon of the header opens a sheet over the screen, as a game's sheets: « Tes comptes »,
+then a card per service, « Revoir la présentation » and « Fermer ». The controller goes from line
+to line, A chooses, B or Escape closes it and gives the focus back to the icon
+(`app/accounts.rs`, `view/accounts.rs`). The services are read every second while it shows.
+
+| Card | What it shows | Its button |
+| --- | --- | --- |
+| Steam | « Connecté en tant que <nom> »: the persona name (`PersonaName`, else `AccountName`) of the account `Steam::account` finds in `config/loginusers.vdf`, control characters taken out, 64 characters at most, cut with « … » when it does not fit; otherwise « Non connecté » or « Pas installé » | Signed in: « Changer de compte ou se déconnecter », which shows Steam's own window (`steam://open/games`, the mark `sherlockos-steam-shown` as « Ouvrir dans Steam »), with the line saying where: under the account's name, at the top right. Signed out: « Se connecter », the frame of the onboarding. Absent: « Installer », Control Room's Modules page |
+| Discord | « Pas installé », « Installé » or « Ouvert », as the onboarding reads them | « Ouvrir » or « Afficher » start it as the Quick Access menu does, and the menu closes; « Installer » installs its Flatpak, a spinner while it does, then « Ouvrir » |
+
+**SherlockOS never changes a launcher's account.** Steam's client has no address or option that
+switches or signs out an account: its `steam://` addresses (`open/…`, `settings/…`, `nav/…`)
+and its options were looked through in the client of December 2026, and its change of account
+and sign-out are only in its own menus (« Steam » at the top left, and the account's name at the
+top right). The menu therefore opens Steam's window rather than writing its files. Locking the
+session or turning the machine off are not in the menu (stability rule 9).
+
+**Tests**: the persona name read from a fake home (`app/accounts.rs`); the icon opens the menu,
+not the onboarding, its lines in order, the cross, B and « Fermer », Discord without a line while
+it installs (`app/tests.rs`). **Captures** (`captures_of_the_account_menu`):
+`games-account-menu-<theme>-<size>` (Steam signed in, Discord open) and
+`games-account-menu-signed-out-<theme>-<size>` (Steam signed out, Discord installing), in `dark`
+and `light`, at `1080p` (laid out at 1600 by 900) and `720p`; the persona name found in the
+rendering, none of the menu's texts cut. References: `games-account-menu-dark-1080p` and
+`games-account-menu-light-720p` (not the signed-out ones: their spinner turns with the clock).
+
+**Not verified on a machine**: Steam's window shown from the menu under the game mode's
+compositor, its account menu reached with Steam Input's pointer, the change of account through
+it (Steam restarts on the new account, which the library reads at its next full reading).

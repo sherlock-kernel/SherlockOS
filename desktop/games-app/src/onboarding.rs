@@ -1,6 +1,6 @@
 //! The first start of the game mode (lot J-34): a welcome, « Tes comptes », « Ta manette »,
 //! « Où installer tes jeux », « Prêt », each one skippable. It shows by itself once, at the
-//! first start of the game mode's session, and again from « Comptes et services » in the header.
+//! first start of the game mode's session, and again from the header's account menu.
 //!
 //! A service is always signed in through its own window: SherlockOS never asks for a password.
 //! Steam's sign-in window shows over our frame while the compositor's mark is there; Discord's
@@ -47,43 +47,23 @@ impl Step {
     }
 }
 
-/// A game service of « Tes comptes ».
+/// A game service of « Tes comptes ». The others come with their sources, not before: a
+/// service shown without an action is a promise (issue #868).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Service {
     Steam,
     Discord,
-    Epic,
-    Gog,
-    BattleNet,
-    Ea,
-    Ubisoft,
-    Minecraft,
 }
 
 impl Service {
     /// The services that work in this version.
     pub const NOW: [Self; 2] = [Self::Steam, Self::Discord];
-    /// Those whose sources come with beta 4: shown « Bientôt », without an action.
-    pub const SOON: [Self; 6] = [
-        Self::Epic,
-        Self::Gog,
-        Self::BattleNet,
-        Self::Ea,
-        Self::Ubisoft,
-        Self::Minecraft,
-    ];
 
     /// Its name, as its maker writes it: never translated, never its logo.
     pub fn name(self) -> &'static str {
         match self {
             Self::Steam => "Steam",
             Self::Discord => "Discord",
-            Self::Epic => "Epic Games",
-            Self::Gog => "GOG",
-            Self::BattleNet => "Battle.net",
-            Self::Ea => "EA app",
-            Self::Ubisoft => "Ubisoft Connect",
-            Self::Minecraft => "Minecraft",
         }
     }
 }
@@ -279,7 +259,7 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Onboarding {
     pub step: Step,
-    /// Opened from « Comptes et services »: it starts at « Tes comptes ».
+    /// Opened from the account menu (« Revoir la présentation »): it starts at « Tes comptes ».
     pub again: bool,
     /// The buttons pressed in « Ta manette », lit as they are tried.
     pub tried: Vec<Button>,
@@ -298,7 +278,7 @@ impl Onboarding {
         }
     }
 
-    /// From « Comptes et services ».
+    /// From the account menu's « Revoir la présentation ».
     pub fn again(library: Option<PathBuf>) -> Self {
         Self {
             step: Step::Accounts,
@@ -388,7 +368,7 @@ mod tests {
         // « Plus tard » on the welcome skips everything.
         let mut o = Onboarding::first(None);
         assert_eq!(o.choose(Choice::Later), Outcome::Leave);
-        // From « Comptes et services »: B on « Tes comptes » goes out.
+        // From the account menu: B on « Tes comptes » goes out.
         let mut o = Onboarding::again(None);
         assert_eq!(o.step, Step::Accounts);
         assert_eq!(o.choose(Choice::Back), Outcome::Leave);
