@@ -315,6 +315,7 @@ test-update:
     distro/packages/sherlockos/hardware/tests/test-hardware-offer.sh
     distro/packages/sherlockos/hardware/tests/test-hardware-report.sh
     distro/packages/sherlockos/hardware/tests/test-charge-limit.sh
+    distro/packages/tests/test-installed-set.sh
     distro/packages/sherlockos/containers/tests/test-docker-group.sh
     distro/update/tests/test-pacnew.sh
     distro/arch/container.sh distro/update/tests/test-check.sh
