@@ -258,7 +258,8 @@ pub enum Message {
     /// The machine made ready for a game (J-25), and put back.
     Entered(crate::surroundings::Kept),
     Left,
-    Resized(Size),
+    /// A window's size, when it opens and when it changes.
+    Resized(window::Id, Size),
     Closed(window::Id),
     /// A controller pressed, released, came or went.
     Pad(pad::Event),
@@ -357,7 +358,7 @@ pub struct App {
     pub clock: Option<String>,
     /// The pictures cropped to the boxes they fill, by picture and size.
     crops: std::cell::RefCell<HashMap<(usize, u32, u32), iced::widget::image::Handle>>,
-    window: Option<window::Id>,
+    pub window: Option<window::Id>,
     /// Started by the session of the game mode: « Bureau » switches the session.
     session: bool,
     /// The onboarding, while shown (lot J-34), and what it keeps between two starts.
@@ -630,13 +631,25 @@ impl App {
         }
     }
 
-    /// The game of the hero: the last played that is ready.
+    /// Whether the home shows its hero: while the focus is above the grid, or on its first line
+    /// when that line still fits whole under it; on a small screen the hero leaves the room to
+    /// the line, its names included (issue #854).
+    pub fn hero_shown(&self) -> bool {
+        let start = self.grid_start();
+        let left = self.page_room() - look::HERO_HEIGHT - look::GAP - look::GRID_TITLE;
+        self.focus.row < start
+            || (self.focus.row == start && left >= look::COVER_HEIGHT + look::UNDER_COVER)
+    }
+
+    /// The game of the hero: the last played that is ready, else the first ready, else the
+    /// library's first (none installed yet: the hero shows what there is, issue #854).
     pub fn hero(&self) -> Option<&Listed> {
         self.full
             .games
             .iter()
             .find(|g| g.last_played.is_some() && self.playable(&g.id))
             .or_else(|| self.full.games.iter().find(|g| self.playable(&g.id)))
+            .or_else(|| self.full.games.first())
     }
 
     /// The downloads, the one under way first, then the queue.
@@ -685,9 +698,11 @@ impl App {
                 let mut rows = vec![header()];
                 if *tab == Tab::Library {
                     rows.push(match self.hero() {
-                        Some(hero) => {
+                        Some(hero) if self.playable(&hero.id) => {
                             vec![Target::Play(hero.id.clone()), Target::Open(hero.id.clone())]
                         }
+                        // Not ready: its page, where it installs.
+                        Some(hero) => vec![Target::Open(hero.id.clone())],
                         None => Vec::new(),
                     });
                 }
@@ -920,7 +935,7 @@ impl App {
             let start = self.grid_start();
             let line = look::COVER_HEIGHT + look::UNDER_COVER + look::GRID_GAP;
             let mut room = self.page_room() - look::GRID_TITLE;
-            if tab == Tab::Library && self.focus.row <= start {
+            if tab == Tab::Library && self.hero_shown() {
                 room -= look::HERO_HEIGHT + look::GAP;
             }
             let launchers = usize::from(tab == Tab::Library && !self.launchers().is_empty());
@@ -1040,11 +1055,13 @@ impl App {
                 }
             }
             Message::Left => {}
-            Message::Resized(size) => {
+            // Only the main window's: the Quick Access menu's surface says nothing of the screen.
+            Message::Resized(id, size) if Some(id) == self.window => {
                 // The size at a scale of 1, whatever scale the window has now.
                 let scale = self.scale_factor();
                 self.screen_size = Size::new(size.width * scale, size.height * scale);
             }
+            Message::Resized(..) => {}
             Message::Closed(id) if Some(id) == self.window => return iced::exit(),
             Message::Pad(pad::Event::Press(press, kind)) => {
                 self.kind = kind;
@@ -2118,37 +2135,7 @@ impl App {
         } else {
             Subscription::none()
         };
-        let keys = event::listen_with(|event, status, id| match event {
-            Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
-                if status == event::Status::Ignored =>
-            {
-                use keyboard::key::Named;
-                let press = match key.as_ref() {
-                    keyboard::Key::Named(Named::ArrowUp) => Press::Move(Direction::Up),
-                    keyboard::Key::Named(Named::ArrowDown) => Press::Move(Direction::Down),
-                    keyboard::Key::Named(Named::ArrowLeft) => Press::Move(Direction::Left),
-                    keyboard::Key::Named(Named::ArrowRight) => Press::Move(Direction::Right),
-                    keyboard::Key::Named(Named::Enter | Named::Space) => Press::Select,
-                    keyboard::Key::Named(Named::Escape) => Press::Back,
-                    keyboard::Key::Named(Named::Backspace) => Press::Erase,
-                    keyboard::Key::Named(Named::ContextMenu) => Press::Options,
-                    keyboard::Key::Named(Named::PageUp) => Press::Previous,
-                    keyboard::Key::Named(Named::PageDown) => Press::Next,
-                    keyboard::Key::Character(c) => return Some(Message::Typed(c.to_string())),
-                    _ => return None,
-                };
-                Some(Message::Key(press))
-            }
-            Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => match key.as_ref() {
-                keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space) => {
-                    Some(Message::Released(Press::Select))
-                }
-                _ => None,
-            },
-            Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
-            Event::Window(window::Event::Closed) => Some(Message::Closed(id)),
-            _ => None,
-        });
+        let keys = event::listen_with(on_event);
         let service = match &self.service {
             Some(inbox) => Subscription::run_with(inbox.clone(), launcher::service::Inbox::stream)
                 .map(Message::Service),
@@ -2181,6 +2168,45 @@ pub fn first_shown(focus: usize, count: usize, shown: usize) -> usize {
     }
     let keep = shown.saturating_sub(2);
     focus.saturating_sub(keep).min(count - shown)
+}
+
+/// What the interface makes of an event of its windows: keys, sizes, closing.
+pub(crate) fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
+    match event {
+        Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
+            if status == event::Status::Ignored =>
+        {
+            use keyboard::key::Named;
+            let press = match key.as_ref() {
+                keyboard::Key::Named(Named::ArrowUp) => Press::Move(Direction::Up),
+                keyboard::Key::Named(Named::ArrowDown) => Press::Move(Direction::Down),
+                keyboard::Key::Named(Named::ArrowLeft) => Press::Move(Direction::Left),
+                keyboard::Key::Named(Named::ArrowRight) => Press::Move(Direction::Right),
+                keyboard::Key::Named(Named::Enter | Named::Space) => Press::Select,
+                keyboard::Key::Named(Named::Escape) => Press::Back,
+                keyboard::Key::Named(Named::Backspace) => Press::Erase,
+                keyboard::Key::Named(Named::ContextMenu) => Press::Options,
+                keyboard::Key::Named(Named::PageUp) => Press::Previous,
+                keyboard::Key::Named(Named::PageDown) => Press::Next,
+                keyboard::Key::Character(c) => return Some(Message::Typed(c.to_string())),
+                _ => return None,
+            };
+            Some(Message::Key(press))
+        }
+        Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => match key.as_ref() {
+            keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space) => {
+                Some(Message::Released(Press::Select))
+            }
+            _ => None,
+        },
+        // A window made at the screen's size (the game mode's session, full screen from its
+        // first frame) is never resized: its size is read when it opens (issue #854).
+        Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => {
+            Some(Message::Resized(id, size))
+        }
+        Event::Window(window::Event::Closed) => Some(Message::Closed(id)),
+        _ => None,
+    }
 }
 
 /// The sources of the session, each configured with `variables` (the dedicated card's, the
