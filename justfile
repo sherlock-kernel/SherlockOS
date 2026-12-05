@@ -298,6 +298,10 @@ test-reuse:
 test-recipe:
     distro/disk/tests/test-recipe.sh
 
+# Tests the kernel command line of the install key's boot menu: a quiet start (docs/image.md)
+test-key-boot:
+    distro/image/tests/test-key-boot.sh
+
 # Tests the tags of the version releases, then release.sh against a fake GitHub (docs/releases.md)
 test-release:
     distro/packages/tests/test-release-tag.sh
@@ -355,6 +359,7 @@ check-scripts:
     shellcheck -x distro/tests/upgrade.sh distro/tests/upgrade/*.sh
     shellcheck -x distro/tests/journey.sh distro/tests/journey/*.sh
     shellcheck -x distro/disk/build.sh distro/disk/sherlockos-install-recipe distro/disk/recipe-files.sh distro/disk/tests/*.sh
+    shellcheck -x distro/image/tests/*.sh
     shellcheck -x distro/packages/sherlockos/installer/sherlockos-installer-update distro/packages/sherlockos/installer/tests/*.sh
     shellcheck -s sh distro/packages/sherlockos/installer/sherlockos-install-auto
     shellcheck -s sh distro/tests/laptop/guest-sleep.sh
