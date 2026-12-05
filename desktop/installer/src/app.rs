@@ -1128,13 +1128,19 @@ impl Installer {
             return Space::new().into();
         };
         let palette = color::palette();
-        container(
-            column![
-                text(Tr("installer-recovery-title").get()).color(palette.text_on_cream),
-                text(key.clone())
+        let mut lines = column![].spacing(ui::ROW_GAP / 2.0);
+        for line in ui::recovery_key_lines(key) {
+            lines = lines.push(
+                text(line)
                     .font(typography::CODE)
                     .size(ui::RECOVERY_KEY_SIZE)
                     .color(palette.text_on_cream),
+            );
+        }
+        container(
+            column![
+                text(Tr("installer-recovery-title").get()).color(palette.text_on_cream),
+                lines,
                 text(Tr("installer-recovery-text").get())
                     .size(ui::LEGEND_SIZE)
                     .color(palette.text_on_cream),
