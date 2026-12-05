@@ -493,6 +493,55 @@ fn captures_of_the_screens() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
+/// The library of issue #854: twelve games owned, none installed, each with its cover and its
+/// hero picture, in the game mode's session at 1920 by 1080 and on a small laptop. The window
+/// comes at the screen's size and is never resized: it is laid out at what it read when it
+/// opened, and drawn at the size the screen gives it.
+#[test]
+fn captures_of_a_library_to_install() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            let mut app = library();
+            for game in &mut app.full.games {
+                game.installed = false;
+            }
+            app.full.details.clear();
+            app.quick.downloads.clear();
+            app.queue.clear();
+            app.full.games.truncate(12);
+            let main = iced::window::Id::unique();
+            app.window = Some(main);
+            let opened = iced::Event::Window(iced::window::Event::Opened {
+                position: None,
+                size: iced::Size::new(screen.0, screen.1),
+            });
+            if let Some(message) = crate::app::on_event(opened, iced::event::Status::Ignored, main)
+            {
+                let _ = app.update(message);
+            }
+            // The focus on the grid's first cover, as on the screen of the issue.
+            app.focus = Focus::at(2, 1);
+            press(&mut app, Press::Move(Direction::Left));
+            settle(&mut app);
+            assert_eq!(app.focused(), Some(Target::Open(id(1))));
+            let scale = app.scale_factor();
+            let drawn = (screen.0 / scale, screen.1 / scale);
+            capture(&app, &format!("to-install-{theme_name}-{size_name}"), drawn);
+            assert!(app.hero().is_some(), "twelve games: the hero shows one");
+            let laid = app.logical();
+            assert_eq!(
+                (laid.width.round(), laid.height.round()),
+                (drawn.0.round(), drawn.1.round()),
+                "laid out at the size it is drawn"
+            );
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
 /// The onboarding of the game mode (lot J-34), every screen in both themes, at 1080p (laid out
 /// as the interface lays it out there: 1600 by 900 at a scale of 1.2) and at 1280 by 720.
 #[test]
