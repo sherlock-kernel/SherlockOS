@@ -91,6 +91,15 @@ cursor keys in normal or application mode, with modifiers (`ESC [1;5A`), F1 to F
 letter as its control character, Alt as an escape before the key. Letters are read on the layout
 (AZERTY by default); Alt+1 to Alt+9 go to the tabs by the physical row of digits.
 
+The numeric keypad follows Num Lock. iced gives each key as the layout's first level, before any
+modifier, Num Lock included: on the keypad that is the key under the digit (Home under 7, the up
+arrow under 8, Insert under 0, Delete under the decimal mark), whatever Num Lock says. With Num
+Lock on, a keypad key that writes a digit, the decimal mark (a comma or a full stop, as the layout
+says) or + - * / is read as that character, by the shell, the shortcuts, the history's suggestion
+and the palette alike: Ctrl+3 of the keypad is not Ctrl+PageDown, 6 does not accept a suggestion.
+With Num Lock off it writes nothing and stays the key under the digit. Keypad Enter is Enter.
+Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num Lock on.
+
 | Keys | Action |
 | --- | --- |
 | Ctrl+Shift+T / Ctrl+Shift+N | New tab / new window |
@@ -203,4 +212,6 @@ Sherlock's panel, a real bash making its blocks). Four captures are visual refer
 - zsh and fish integration is tested by its scripts only when the shells are installed (the CI
   has bash). The diagonals `╱╲╳` and Powerline glyphs come from the font.
 - The kitty keyboard protocol, the input method's preedit (compose works), images, ligatures.
+- The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
+  Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).
