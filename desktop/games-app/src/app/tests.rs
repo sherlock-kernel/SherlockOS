@@ -582,3 +582,101 @@ fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.onboarding.is_none());
 }
+
+/// A library of twelve games owned, none installed, two of them played once (issue #854).
+pub fn to_install() -> App {
+    let games: Vec<Listed> = (1..=12)
+        .map(|i| {
+            let played = if i <= 2 {
+                1_795_000_000 - u64::from(i)
+            } else {
+                0
+            };
+            listed(i, &format!("Jeu {i}"), false, played)
+        })
+        .collect();
+    let fake = Fake {
+        games: games.clone(),
+        downloads: Vec::new(),
+    };
+    let mut app = App::with_sources(Arc::new(vec![Box::new(fake)]), false);
+    let mut full = Full {
+        games,
+        signed_in: true,
+        ..Full::default()
+    };
+    full.capabilities
+        .insert("steam".into(), Fake::default().capabilities());
+    let _ = app.loaded(full);
+    app
+}
+
+#[test]
+fn a_library_with_nothing_installed_still_has_its_hero() {
+    let app = to_install();
+    let hero = app.hero().map(|g| g.id.clone());
+    assert_eq!(
+        hero,
+        Some(id(1)),
+        "the last game played, even not installed"
+    );
+    assert_eq!(app.targets()[1], [Target::Open(id(1))]);
+    // None at all: the empty hero, nothing to reach in its row.
+    let mut empty = to_install();
+    empty.full.games.clear();
+    assert!(empty.hero().is_none());
+    assert!(empty.targets()[1].is_empty());
+}
+
+#[test]
+fn the_window_opened_full_screen_lays_out_at_its_size() {
+    // The game mode's session: the window comes at the screen's size from its first frame, and
+    // is never resized after (issue #854).
+    let mut app = to_install();
+    let main = window::Id::unique();
+    app.window = Some(main);
+    let opened = |size: Size| {
+        Event::Window(window::Event::Opened {
+            position: None,
+            size,
+        })
+    };
+    // The Quick Access menu's surface opening says nothing of the screen.
+    let other = on_event(
+        opened(Size::new(480.0, 1080.0)),
+        event::Status::Ignored,
+        window::Id::unique(),
+    );
+    if let Some(message) = other {
+        let _ = app.update(message);
+    }
+    assert_eq!(
+        app.screen_size,
+        Size::new(look::REFERENCE.0, look::REFERENCE.1)
+    );
+    let message = on_event(
+        opened(Size::new(1920.0, 1080.0)),
+        event::Status::Ignored,
+        main,
+    )
+    .expect("the window's size is read when it opens");
+    let _ = app.update(message);
+    assert_eq!(app.screen_size, Size::new(1920.0, 1080.0));
+    let laid = app.logical();
+    assert!((laid.width - 1600.0).abs() < 1.0, "{laid:?}");
+    assert!((laid.height - 900.0).abs() < 1.0, "{laid:?}");
+}
+
+#[test]
+fn the_first_line_of_the_grid_is_never_cut_under_the_hero() {
+    let mut app = to_install();
+    app.focus = Focus::at(app.grid_start(), 0);
+    // 1920 by 1080: the first line fits whole under the hero.
+    app.screen_size = Size::new(1920.0, 1080.0);
+    assert!(app.hero_shown());
+    // A small laptop: it would be cut, the hero leaves it the room.
+    app.screen_size = Size::new(1280.0, 720.0);
+    assert!(!app.hero_shown());
+    app.focus = Focus::at(1, 0);
+    assert!(app.hero_shown(), "the focus on the hero: it shows");
+}

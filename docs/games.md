@@ -195,7 +195,10 @@ in `sherlock_ui::games` and `locales/*/games.ftl`.
   controller lot (J-28).
 - **Home** (« Bibliothèque »): « Reprendre », the last game played that is installed, over its
   hero picture, with « Jouer » and « Options » and the chips « Proton » or « Natif », « Carte
-  NVIDIA » (the dedicated card's maker) and « Manette prête »; « Pendant que tu joues » with the
+  NVIDIA » (the dedicated card's maker) and « Manette prête ». Nothing installed yet, the hero
+  shows the library's first game (the last played first) under « Commencer », with its state
+  (« Pas installé »…) and « Détails », which opens its page; the empty text only with no game at
+  all. « Pendant que tu joues » with the
   notifications, the containers paused while a game runs, the two cards (the dedicated one, on
   which the games run, in cream) and Sherlock's word; then the grid of covers, six per line, its
   first line under the hero and the next one peeking, with the state beside each name
@@ -274,20 +277,27 @@ its Documents' link come from `Source::details`, read with the library.
   are asked for only while something moves.
 - **Scrolling**: the grid is a scrollable without bars that the focus moves (a 220 ms slide,
   `iced::widget::operation::scroll_to`), so that its lines are laid out whole and clipped; the hero
-  leaves room once the focus is below the grid's first line.
+  leaves room once the focus is below the grid's first line, or on it when that line would not
+  fit whole under the hero (a small laptop).
 - **Loading**: until the library is read once, placeholders of the hero, the panel and a line of
   covers breathe between two opacities.
 - **Pictures** are cropped to the box they fill, with their corners rounded, by the interface
   itself (`picture.rs`): the renderers neither crop nor round a picture.
 - **Size**: the board's sizes, scaled with the screen (at 1920 by 1080, 1.2: read from a sofa),
-  never below 1 nor above 2. Texts of 14 to 16 pixels, titles of 20 to 44.
+  never below 1 nor above 2. Texts of 14 to 16 pixels, titles of 20 to 44. The screen's size is
+  read when the window opens (`window::Event::Opened`) and whenever it changes: in the game mode's
+  session the window is full screen from its first frame and never resized, and without the
+  first it was laid out at the board's 1440 by 900 on a larger screen (issue #854). Only the main
+  window's size counts, not the Quick Access menu's.
 
 **Captures** (`src/captures.rs`, fictional games drawn as discs on a color, no game's real art):
 `games-home-dark`, `games-home-light`, `games-grid-dark`, `games-grid-light`, `games-page-dark`,
 `games-page-light`, `games-recent-dark`, `games-downloads-dark`, `games-page-to-install-dark`,
 `games-uninstall-dark`, `games-home-1280x720`, `games-loading-1280x720`, and since J-28
 `games-keyboard-dark`, `games-search-dark`, `games-controllers-playstation`,
-`games-controllers-nintendo`, `games-uninstall-held`, written to
+`games-controllers-nintendo`, `games-uninstall-held`, and since issue #854
+`games-to-install-<theme>-<1080p|720p>` (`captures_of_a_library_to_install`: twelve games, none
+installed, the window opened at the screen's size; two of them in `docs/games/`), written to
 `target/tmp/`. The first six are visual references (`desktop/visual-check/references`).
 
 ## The Quick Access menu (lot J-29)

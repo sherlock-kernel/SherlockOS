@@ -320,7 +320,8 @@ impl App {
 
     /// The home, after the board: « Reprendre » and « Pendant que tu joues », then
     /// « Bibliothèque » and its grid (a download shows its progress on its cover). Once the focus
-    /// is in the grid below its first line, the hero leaves room and the grid comes up.
+    /// is in the grid below its first line (or on it, when it does not fit whole under the
+    /// hero), the hero leaves room and the grid comes up.
     fn home(&self) -> Part<'_> {
         if !self.loaded {
             return self.skeleton();
@@ -328,7 +329,7 @@ impl App {
         let start = self.grid_start();
         let mut parts = column![].spacing(look::GAP);
         let mut room = self.page_room();
-        if self.focus.row <= start {
+        if self.hero_shown() {
             let hero = match self.hero() {
                 Some(game) => self.hero_panel(game),
                 None => self.empty_hero(),
@@ -612,32 +613,58 @@ impl App {
         }
     }
 
-    /// « Reprendre »: the last game played, its picture, its buttons.
+    /// « Reprendre »: the last game played, its picture, its buttons. A game not ready yet
+    /// (nothing installed) shows under « Commencer » with where it stands, and its page.
     fn hero_panel<'a>(&'a self, game: &'a Listed) -> Part<'a> {
         let play = Target::Play(game.id.clone());
         let details = Target::Open(game.id.clone());
-        let buttons = row![
-            button(label(t::PLAY.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
-                .height(look::PLAY_HEIGHT)
-                .padding(look::PLAY_PADDING)
-                .on_press(Message::Activate(play.clone()))
-                .style(look::play(self.is_focused(&play))),
-            button(label(t::OPTIONS.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
-                .height(look::PLAY_HEIGHT)
-                .padding(look::ACTION_PADDING)
-                .on_press(Message::Activate(details.clone()))
-                .style(look::action(self.is_focused(&details))),
-        ]
+        let ready = self.playable(&game.id);
+        let buttons = if ready {
+            row![
+                button(label(t::PLAY.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                    .height(look::PLAY_HEIGHT)
+                    .padding(look::PLAY_PADDING)
+                    .on_press(Message::Activate(play.clone()))
+                    .style(look::play(self.is_focused(&play))),
+                button(label(t::OPTIONS.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
+                    .height(look::PLAY_HEIGHT)
+                    .padding(look::ACTION_PADDING)
+                    .on_press(Message::Activate(details.clone()))
+                    .style(look::action(self.is_focused(&details))),
+            ]
+        } else {
+            row![
+                button(label(t::DETAILS.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                    .height(look::PLAY_HEIGHT)
+                    .padding(look::PLAY_PADDING)
+                    .on_press(Message::Activate(details.clone()))
+                    .style(look::play(self.is_focused(&details))),
+            ]
+        }
         .spacing(look::TIGHT + 2.0);
+        let chips: Part<'a> = if ready {
+            self.chips(&game.id)
+        } else {
+            row![
+                container(
+                    label(self.state_line(&game.id), look::CHIP_SIZE).font(typography::UI_MEDIUM)
+                )
+                .padding(look::CHIP_PADDING)
+                .style(look::chip),
+                self.chips(&game.id),
+            ]
+            .spacing(look::TIGHT)
+            .into()
+        };
         let starting = self
             .starting
             .as_ref()
             .filter(|(id, _)| *id == game.id)
             .map(|_| sherlock_ui::t!("games-starting", game = game.name.as_str()));
         let mut words = column![
-            overline(t::RESUME.get()),
+            overline(if ready { t::RESUME } else { t::START }.get()),
             self.name_mark(game),
-            self.chips(&game.id),
+            chips,
             buttons,
         ]
         .spacing(look::SMALL_GAP)
