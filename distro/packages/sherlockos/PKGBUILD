@@ -624,13 +624,16 @@ package_sherlockos-hardware() {
   # mostly server network cards and phone chips); -ti and -other for the speaker amplifiers of
   # recent laptops (TI TAS2781, Awinic) and USB Wi-Fi keys (AIC8800). Those of nouveau and
   # Marvell's are proposed to the machines that need them (sherlockos-hardware-packages): NVIDIA
-  # cards from Turing on take their GSP firmware from nvidia-utils (ADR 0042). docs/hardware.md.
+  # cards from Turing on take their GSP firmware from nvidia-utils (ADR 0042). wireless-regdb is
+  # the Wi-Fi's regulatory database, which cfg80211 loads at every start (#839): here rather than
+  # in the disk's list, so it reaches the systems already installed with their next update.
+  # docs/hardware.md.
   depends=(
     amd-ucode intel-ucode
     linux-firmware-amd linux-firmware-amdgpu linux-firmware-radeon linux-firmware-intel
     linux-firmware-mediatek linux-firmware-realtek linux-firmware-atheros
     linux-firmware-broadcom linux-firmware-cirrus linux-firmware-ti linux-firmware-other
-    sof-firmware alsa-ucm-conf bluez bluez-utils power-profiles-daemon fwupd
+    wireless-regdb sof-firmware alsa-ucm-conf bluez bluez-utils power-profiles-daemon fwupd
     libnotify polkit pciutils usbutils xdg-user-dirs
   )
   cd "sherlockos-$pkgver"
