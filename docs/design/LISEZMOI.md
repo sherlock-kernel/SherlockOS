@@ -27,6 +27,29 @@ Ces fichiers viennent d'un outil de design. Ils ne s'ouvrent pas tels quels dans
 | `InstalleurProfil.dc.html` | Installeur, étape 4 : profil |
 | `InstalleurInstallation.dc.html` | Installeur, étape 6 : installation |
 
+## Mode jeu : planches proposées (lot Q-221)
+
+Les planches `Jeu<Écran>.dc.html` ci-dessous sont une **proposition** pour tout le mode jeu, décrite dans `game-mode-ux.md`. Tant que l'auteur ne l'a pas validée, `Jeu.dc.html` reste la référence. Elles sont écrites par `game-mode/boards.py`, à la taille de référence (1440 × 900), en sombre ici et en clair dans `planches-clair/` (suffixe `Clair`). `game-mode/renders/` en donne des rendus à 1920 × 1080 (sombre) et à 1280 × 720 (clair).
+
+| Fichier | Écran |
+| --- | --- |
+| `JeuAccueil.dc.html` | Accueil : reprendre, récents, favoris |
+| `JeuBibliotheque.dc.html` | Bibliothèque : filtre, tri, états des jeux |
+| `JeuRecherche.dc.html` | Recherche et clavier à l'écran |
+| `JeuFiche.dc.html` | Fiche d'un jeu installé |
+| `JeuFicheTelechargement.dc.html` | Fiche d'un jeu en téléchargement |
+| `JeuOptions.dc.html` | Options d'un jeu |
+| `JeuTelechargements.dc.html` | Téléchargements |
+| `JeuLancement.dc.html` | Lancement : Steam attend une réponse |
+| `JeuLancementEchec.dc.html` | Lancement échoué |
+| `JeuAccesRapide.dc.html` | Accès rapide pendant un jeu |
+| `JeuMenu.dc.html` | Menu et compte |
+| `JeuManettes.dc.html` | Manettes |
+| `JeuPremierDemarrage.dc.html` | Premier démarrage : connexion à Steam |
+| `JeuPremierDemarrageManette.dc.html` | Premier démarrage : les boutons |
+| `JeuSteamArrete.dc.html` | Steam s'est arrêté (modèle des écrans de message) |
+| `JeuSherlock.dc.html` | Sherlock et les correctifs |
+
 ## Images de Sherlock
 
 Dans les planches, les images sont appelées par une adresse `/_blob/<identifiant>`. Voici la correspondance avec les fichiers de `images/`.
