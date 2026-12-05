@@ -1,12 +1,12 @@
 //! What the Games interface changes in Steam's files (ADR 0062), always with the client stopped
-//! (`client::Client::stop`) except the install, which the client finds when it starts again:
-//! a manifest written in the chosen library, a game removed or moved to another library, the
-//! Proton version chosen for a game, a prefix put aside for Proton to make it again.
+//! (`client::Client::stop`): a game removed or moved to another library, the Proton version
+//! chosen for a game, a prefix put aside for Proton to make it again. A manifest is never
+//! written here: the client writes its own when it installs a game (`steam://install`, #862).
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::steam::{self, Manifest};
+use crate::steam::Manifest;
 use crate::vdf::{self, Document, Vdf};
 
 #[derive(Debug, thiserror::Error)]
@@ -33,24 +33,6 @@ pub(crate) fn write_whole(path: &Path, text: &str) -> Result<(), Error> {
 /// The manifest's path of `appid` in `library`.
 pub fn manifest_path(library: &Path, appid: u32) -> PathBuf {
     library.join(format!("steamapps/appmanifest_{appid}.acf"))
-}
-
-/// Asks the client to install `appid` in `library`: its manifest, written there.
-pub fn queue_install(
-    library: &Path,
-    appid: u32,
-    name: &str,
-    installdir: &str,
-) -> Result<PathBuf, Error> {
-    if installdir.is_empty() || installdir.contains('/') || installdir == ".." {
-        return Err(Error::Format(installdir.to_owned()));
-    }
-    let path = manifest_path(library, appid);
-    if path.exists() {
-        return Err(Error::Exists(library.display().to_string()));
-    }
-    write_whole(&path, &steam::install_manifest(appid, name, installdir))?;
-    Ok(path)
 }
 
 /// What a game leaves when removed: its folder, its manifest, its partial download. Its prefix
@@ -205,7 +187,6 @@ pub fn repair_prefix(library: &Path, appid: u32, stamp: &str) -> Result<Option<P
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::steam::Status;
 
     fn dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("games-ops-{tag}-{}", std::process::id()));
@@ -217,31 +198,19 @@ mod tests {
 
     fn installed(root: &Path) -> Manifest {
         let library = root.join("a");
-        queue_install(&library, 620, "Portal 2", "Portal 2").unwrap();
+        // As the client writes it once a game is installed.
+        std::fs::write(
+            manifest_path(&library, 620),
+            "\"AppState\" { \"appid\" \"620\" \"name\" \"Portal 2\" \"StateFlags\" \"4\" \
+             \"installdir\" \"Portal 2\" }",
+        )
+        .unwrap();
         let game = library.join("steamapps/common/Portal 2");
         std::fs::create_dir_all(game.join("bin")).unwrap();
         std::fs::write(game.join("bin/portal2"), vec![7u8; 4096]).unwrap();
         std::os::unix::fs::symlink("bin/portal2", game.join("run")).unwrap();
         let text = std::fs::read_to_string(manifest_path(&library, 620)).unwrap();
         Manifest::parse(&text, &library).unwrap()
-    }
-
-    #[test]
-    fn queues_an_install_once() {
-        let root = dir("queue");
-        let library = root.join("b");
-        let path = queue_install(&library, 620, "Portal 2", "Portal 2").unwrap();
-        let manifest = Manifest::parse(&std::fs::read_to_string(&path).unwrap(), &library).unwrap();
-        assert_eq!(manifest.status(), Status::Queued);
-        assert!(matches!(
-            queue_install(&library, 620, "Portal 2", "Portal 2"),
-            Err(Error::Exists(_))
-        ));
-        assert!(matches!(
-            queue_install(&library, 1, "x", "../x"),
-            Err(Error::Format(_))
-        ));
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

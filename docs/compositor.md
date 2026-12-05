@@ -2579,6 +2579,8 @@ Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are 
   window still without a title is hidden and decided again when its title, its parent or its
   type changes; a window shown that becomes one of Steam's views goes. A Wayland one is decided
   once, at its first configure.
+- Steam's install dialog (titled `Install`, issue #862) is one of its questions: it shows by the
+  rule above, with no mark.
 
 Tests: `tests/session.rs` runs the script with fake programs (the game mode alone, the fallback,
 the loop and the invalid file, the mode script); `steam.rs` and `mode_switch.rs` hold the unit

@@ -131,7 +131,6 @@ pub enum Screen {
 /// A sheet over a game's page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
-    Install,
     Move,
     Proton,
     Repair,
@@ -149,8 +148,10 @@ pub enum Target {
     Tab(Tab),
     Open(Id),
     Play(Id),
-    /// A library chosen in the install or move sheet, by its index.
+    /// A library chosen in the move sheet, by its index.
     Library(usize),
+    /// « Installer »: the game's launcher asks where in its own dialog (#862).
+    Install(Id),
     Pause,
     Continue,
     CancelDownload(Id),
@@ -326,8 +327,9 @@ pub struct App {
     asked: std::collections::HashSet<(Id, Picture)>,
     pub busy: Option<Busy>,
     pub notice: Option<String>,
-    /// Installs waiting for the one under way: the game and its library.
-    pub queue: VecDeque<(Id, PathBuf)>,
+    /// Installs asked while a change is under way or the downloads are paused: handed to the
+    /// launcher once it is free again.
+    pub queue: VecDeque<Id>,
     /// The downloads paused by « Mettre en pause ».
     pub paused: bool,
     pub rates: HashMap<Id, Rate>,
@@ -669,7 +671,7 @@ impl App {
     }
 
     pub fn queued(&self, id: &Id) -> bool {
-        self.queue.iter().any(|(q, _)| q == id)
+        self.queue.iter().any(|q| q == id)
     }
 
     /// Ready to play: installed, and no download of it under way.
@@ -731,7 +733,7 @@ impl App {
             .iter()
             .filter_map(|(id, _)| self.game(id))
             .collect();
-        shown.extend(self.queue.iter().filter_map(|(id, _)| self.game(id)));
+        shown.extend(self.queue.iter().filter_map(|id| self.game(id)));
         shown
     }
 
@@ -860,7 +862,7 @@ impl App {
                 ];
                 more.extend(offered.into_iter().filter(|(ok, _)| *ok).map(|(_, t)| t));
             }
-            None if can.install => main.push(Target::Sheet(Sheet::Install)),
+            None if can.install => main.push(Target::Install(id.clone())),
             None => {}
             Some(Status::Damaged) => {
                 if can.verify {
@@ -900,9 +902,6 @@ impl App {
 
     fn sheet_targets(&self, id: &Id, sheet: Sheet) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match sheet {
-            Sheet::Install => (0..self.full.libraries.len())
-                .map(|i| vec![Target::Library(i)])
-                .collect(),
             Sheet::Move => {
                 let here = self.installed_in(id);
                 self.full
@@ -1377,13 +1376,13 @@ impl App {
         if new_game || finished || signed_in_now {
             tasks.push(self.load());
         }
-        // The next install of the queue, once nothing downloads.
-        if self.quick.downloads.is_empty()
-            && !self.paused
+        // The next install of the queue, once the launcher is free: it queues the downloads
+        // itself.
+        if !self.paused
             && self.busy.is_none()
-            && let Some((id, library)) = self.queue.pop_front()
+            && let Some(id) = self.queue.pop_front()
         {
-            tasks.push(self.install_now(id, library));
+            tasks.push(self.install_now(id));
         }
         self.focus = self.focus.clamp(&self.rows());
         Task::batch(tasks)
@@ -1483,19 +1482,18 @@ impl App {
             }
             Target::Open(id) => return self.open_game(id),
             Target::Play(id) => return self.play(id),
-            Target::Sheet(sheet) => {
-                self.open_sheet(sheet);
-                // The library chosen in the onboarding comes first.
-                if let (Sheet::Install, Some(at)) = (
-                    sheet,
-                    self.saved.library.as_ref().and_then(|chosen| {
-                        self.full.libraries.iter().position(|l| &l.path == chosen)
-                    }),
-                ) {
-                    self.focus = Focus::at(at, 0).clamp(&self.rows());
+            Target::Sheet(sheet) => self.open_sheet(sheet),
+            Target::Library(index) => return self.library_chosen(index),
+            Target::Install(id) => {
+                if self.busy.is_some() || self.paused {
+                    if !self.queued(&id) {
+                        self.queue.push_back(id);
+                    }
+                    self.notice = Some(t::QUEUED.get().to_owned());
+                } else {
+                    return self.install_now(id);
                 }
             }
-            Target::Library(index) => return self.library_chosen(index),
             Target::Pause => {
                 self.paused = true;
                 return self.on_sources(
@@ -1515,7 +1513,7 @@ impl App {
                 );
             }
             Target::CancelDownload(id) => {
-                self.queue.retain(|(q, _)| *q != id);
+                self.queue.retain(|q| *q != id);
                 if self.progress(&id).is_some() {
                     return self.change(id, t::CANCEL.get().to_owned(), None, |s, id| {
                         s.uninstall(id).map(|()| t::DONE)
@@ -1931,15 +1929,6 @@ impl App {
         };
         self.sheet = None;
         match sheet {
-            Sheet::Install => {
-                if !self.quick.downloads.is_empty() || self.busy.is_some() || self.paused {
-                    self.queue.push_back((id, library));
-                    self.notice = Some(t::QUEUED.get().to_owned());
-                    Task::none()
-                } else {
-                    self.install_now(id, library)
-                }
-            }
             Sheet::Move => {
                 let total = self.game(&id).and_then(|g| g.size).unwrap_or(0);
                 let done = Arc::new(AtomicU64::new(0));
@@ -1960,10 +1949,12 @@ impl App {
         }
     }
 
-    /// Asks the source of `id` to install it in `library`.
-    fn install_now(&mut self, id: Id, library: PathBuf) -> Task<Message> {
-        self.change(id, t::STEAM_RESTART.get().to_owned(), None, move |s, id| {
-            s.install_game(id, &library).map(|()| t::QUEUED)
+    /// Asks the source of `id` to install it. Steam's install dialog (library, size,
+    /// « Installer ») is one of its questions: the compositor shows it in front of the interface
+    /// (ADR 0062, amended for #862 and #865).
+    fn install_now(&mut self, id: Id) -> Task<Message> {
+        self.change(id, t::WORKING.get().to_owned(), None, |s, id| {
+            s.install_game(id).map(|()| t::INSTALL_ASKED)
         })
     }
 

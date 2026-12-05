@@ -1119,9 +1119,7 @@ impl App {
         let focused = self.is_focused(&target);
         let (words, style, big): (String, Style, bool) = match &target {
             Target::Play(_) => (t::PLAY.get().into(), Box::new(look::play(focused)), true),
-            Target::Sheet(Sheet::Install) => {
-                (t::INSTALL.get().into(), Box::new(look::play(focused)), true)
-            }
+            Target::Install(_) => (t::INSTALL.get().into(), Box::new(look::play(focused)), true),
             Target::Pause => (
                 t::PAUSE.get().into(),
                 Box::new(look::action(focused)),
@@ -1227,12 +1225,6 @@ impl App {
     fn sheet(&self, id: &Id, sheet: Sheet) -> Part<'_> {
         let name = self.game(id).map(|g| g.name.as_str()).unwrap_or_default();
         let (heading, line): (String, Option<String>) = match sheet {
-            Sheet::Install => (
-                sherlock_ui::t!("games-install-where", game = name),
-                self.game(id)
-                    .and_then(|g| g.size)
-                    .map(|size| sherlock_ui::t!("games-needs", size = look::bytes(size))),
-            ),
             Sheet::Move => (sherlock_ui::t!("games-move-where", game = name), None),
             Sheet::Proton => (
                 t::PROTON_CHOICE.get().to_owned(),

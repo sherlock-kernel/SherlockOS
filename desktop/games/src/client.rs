@@ -50,7 +50,7 @@ pub enum Error {
 pub enum Address {
     Run(u32),
     Validate(u32),
-    /// Steam's own install dialog: the fall back when a written manifest is ignored.
+    /// Steam's own install dialog: how a game is installed (#862).
     Install(u32),
 }
 

@@ -68,7 +68,8 @@ Decky Loader does, but that port lets any program of the user drive the Steam ac
   `localconfig.vdf` (the apps of the account) with their names and types from
   `appcache/appinfo.vdf` (Valve's binary KeyValues, versions 28 and 29, read within bounds),
   the covers from `appcache/librarycache`. Each library's free space comes from `statvfs`.
-- **Installing without Steam's dialog**: the interface writes a minimal
+- **Installing without Steam's dialog** (replaced on 2026-12-05, issue #862: see the amendment
+  below): the interface writes a minimal
   `appmanifest_<appid>.acf` (`StateFlags` 1026, update required, its `installdir` and the chosen
   library) in the library the user chose, then starts the client again (`steam -shutdown`, then
   the silent start): the client takes the manifest as a game to update and downloads it there.
@@ -79,7 +80,8 @@ Decky Loader does, but that port lets any program of the user drive the Steam ac
   written): if the client ignores the manifest, the interface falls back on
   `steam://install/<appid>`, whose dialog the compositor then shows inside our frame, like the
   sign-in.
-- **The queue is ours**: one download at a time in Steam, the next manifest written when the
+- **The queue is ours** (for installs, replaced by Steam's own queue on 2026-12-05, issue #862):
+  one download at a time in Steam, the next manifest written when the
   previous game is installed. « Pause » stops the client (`steam -shutdown`), which keeps the
   download's state in its manifest; « Reprendre » starts it again. Pausing therefore pauses the
   whole client, never one game while another downloads.
@@ -170,6 +172,24 @@ and notification toasts stay hidden. The compositor tells them apart by what it 
 and the parent of a dialog, otherwise the title (`docs/compositor.md`). On the desktop, a Steam
 the user started shows as it is; only the client the Games interface started, whose process
 carries `SHERLOCKOS_STEAM_BACKGROUND=1`, follows the game mode's rule.
+**Amended on 2026-12-05 (lot Q-212, issue #862): a game is installed by Steam's own dialog.** The
+written manifest failed on the reference laptop: with it present, every start of the client died
+4 to 7 s in (a segfault in `steamclient.so`, after « missing required app » for the
+compatibility tools of the Windows game), and nothing downloaded. The fallback this record named
+becomes the only way:
+
+- « Installer » hands the running client `steam://install/<appid>`, as `steam://rungameid/`
+  starts a game; a client not running is started silent with it. No sheet of ours chooses the
+  library first: Steam's dialog does (library, size, free space, « Installer »).
+- That dialog is a window of Steam titled `Install`: it is one of Steam's questions, which show
+  in front of the Games interface since the amendment of lot Q-214 above, while Steam's main
+  window, opened with it on the reference laptop, stays hidden. No mark is created for it.
+- Steam writes the game's manifest itself, installs what the game needs first (Proton, the
+  runtime) and queues the downloads: « Téléchargements » reads the progress from that manifest as
+  before. The interface keeps an install asked while another change runs, or while the downloads
+  are paused, until it is free; it no longer waits for a download to end.
+- No manifest is written by us any more (`ops::queue_install` and `steam::install_manifest` are
+  gone); removing, moving, pausing and Proton keep their way until issue #864.
 
 ## Consequences
 
@@ -193,8 +213,8 @@ carries `SHERLOCKOS_STEAM_BACKGROUND=1`, follows the game mode's rule.
 
 ## What would make us reconsider
 
-- The client ignores a written manifest on the reference laptop: installs go through Steam's
-  dialog, shown in our frame.
+- ~~The client ignores a written manifest on the reference laptop~~: it happened worse (the
+  client crashed), and installs go through Steam's dialog since 2026-12-05 (issue #862).
 - Valve gives the client an interface for downloads (a D-Bus service, a documented URL).
 - gamescope stable on NVIDIA (ADR 0007): the game mode could run in it.
 - The loss of open windows when switching is felt too often: the compositor would then hide the

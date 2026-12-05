@@ -23,8 +23,8 @@ changes Steam's files; the interface itself is lot J-24.
 Every text file is read within 32 MiB, KeyValues within 32 levels and 200 000 entries; an app of
 `appinfo.vdf` beyond 64 MiB stops the reading. A manifest whose `installdir` is a path is left out.
 
-A game's state comes from its `StateFlags`: installed, downloading, paused, waiting (a manifest
-written, an update not started), verifying, uninstalling, damaged (files missing or corrupt).
+A game's state comes from its `StateFlags`: installed, downloading, paused, waiting (an update
+required, not started), verifying, uninstalling, damaged (files missing or corrupt).
 The progress is `BytesDownloaded` and `BytesStaged` against `BytesToDownload` and `BytesToStage`.
 
 The size of a game not installed is the sum of its public depots in `appinfo.vdf`: those for
@@ -45,6 +45,25 @@ without Linux), any other runs with Proton, before its first start too. A game `
 not describe is told by its prefix, `compatdata/<appid>/pfx`, which Proton makes at the first
 start.
 
+## How a game is installed (issue #862)
+
+Through Steam itself, never a file of ours: « Installer » hands the running client
+`steam://install/<appid>` (`steam steam://install/<appid>`, the way `steam://rungameid/` starts a
+game; a client not running is started silent with it). Steam opens its own install dialog: the
+library, the size, the free space, « Installer ». That dialog, titled `Install`, is one of
+Steam's questions: the compositor shows it in front of the interface with the keyboard, while
+Steam's main window, opened with it, stays hidden (`docs/compositor.md`, issue #865). Once the
+user confirms, Steam writes
+the game's manifest, installs what the game needs first (Proton, the Steam Linux Runtime, for a
+Windows game) and downloads; « Téléchargements » follows the download from that manifest. An
+install asked while another change is under way, or while the downloads are paused, waits in the
+interface's queue (« En attente », « Annuler ») and is handed to Steam once it is free; Steam
+queues the downloads themselves.
+
+A manifest written by hand (`StateFlags` 1026, what the interface did before) made the client
+crash at every start, 4 to 7 s in, without downloading anything: the game was a Windows game and
+the client found the compatibility tools missing while reconfiguring it.
+
 ## What is changed
 
 Always with the client stopped (`steam -shutdown`, then waiting for `~/.steam/steam.pid` to
@@ -52,9 +71,6 @@ name no process; a client still there after 40 s, or hung, is ended, see below),
 started again after (`steam -silent -cef-disable-gpu`, with the
 dedicated card's variables so that its games get them):
 
-- **install**: a manifest written in the chosen library, `StateFlags` 1026 (update required,
-  update started), the game's `installdir`; the client downloads it once started again. Not a
-  contract of Valve's: ADR 0062 says what happens if a client ignores it;
 - **remove**: the game's folder, its partial download and its manifest; its prefix and shader
   cache stay;
 - **move**: a rename on the same file system, a copy then the removal otherwise, the manifest
@@ -192,7 +208,8 @@ The game mode leads to the games; it never stands in front of them.
 after its log, Heroic's Epic and GOG games, Steam as a source (its games, a download's progress,
 Proton's log, its launch); KeyValues read and written back, `appinfo.vdf` of versions 27, 28 and 29,
 a whole Steam folder made in a temporary home (two libraries, a game installed, one downloading,
-an owned game, tools, covers in both layouts, an account), the manifest written for an install,
+an owned game, tools, covers in both layouts, an account), an install handed to the client as
+`steam://install/<appid>` with no manifest written (`installs_through_the_client_never_a_manifest_of_ours`),
 the moves, removals and repairs, the Documents' merge with every conflict; « Rendre compatible »
 on fake logs (each cause, the kernel anti-cheats that block every fix, Easy Anti-Cheat refused
 with its runtime, the launch options joined, saved and restored, a shader cache put aside). Nothing here was run
@@ -239,9 +256,8 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   « Installer », « Mettre en pause » or « Reprendre », « Annuler », « Vérifier les fichiers »,
   « Déplacer », the Proton version, « Réparer », « Désinstaller ». Removing and repairing ask
   first.
-- **Install**: a sheet lists the libraries with their free space against the game's estimated
-  size; a library without room cannot be chosen. One download at a time: the next install waits
-  in the interface's queue and starts when Steam downloads nothing.
+- **Install**: « Installer » opens Steam's own install dialog in our frame, which chooses the
+  library (« How a game is installed » above); no sheet of ours before it.
 - **Pause**: stops Steam's client, which pauses every download (said under the progress);
   « Reprendre » starts it again.
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
@@ -366,7 +382,9 @@ its Documents' link come from `Source::details`, read with the library.
 `games-keyboard-dark`, `games-search-dark`, `games-controllers-playstation`,
 `games-controllers-nintendo`, `games-uninstall-held`, and since issue #854
 `games-to-install-<theme>-<1080p|720p>` (`captures_of_a_library_to_install`: twelve games, none
-installed, the window opened at the screen's size; two of them in `docs/games/`), written to
+installed, the window opened at the screen's size; two of them in `docs/games/`), since issue
+#862 `games-install-asked-<theme>-<1080p|720p>` (`captures_of_an_install_asked`: « Installer »
+handed to Steam, no sheet of ours; two of them in `docs/games/`), written to
 `target/tmp/`. The first six are visual references (`desktop/visual-check/references`).
 
 ## The Quick Access menu (lot J-29)

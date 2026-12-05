@@ -1,5 +1,6 @@
-//! Steam as a source of games (ADR 0062): its games read from its files (`crate::steam`), its
-//! changes made with its client stopped (`crate::client`, `crate::ops`), Proton chosen per game.
+//! Steam as a source of games (ADR 0062): its games read from its files (`crate::steam`),
+//! installed through the client's own dialog, its other changes made with its client stopped
+//! (`crate::client`, `crate::ops`), Proton chosen per game.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -325,20 +326,13 @@ impl Source for SteamSource {
         )
     }
 
-    /// Writes the game's manifest in `library` (ADR 0062); without its folder's name, Steam's
-    /// own dialog asks it.
-    fn install_game(&self, id: &Id, library: &Path) -> Result<(), Error> {
+    /// Hands the running client `steam://install/<appid>` (ADR 0062, amended for #862): its
+    /// install dialog (library, size, « Installer ») shows in our frame, and the client writes
+    /// the game's manifest itself. Never a manifest of ours: one written by hand made the client
+    /// crash at every start and downloaded nothing.
+    fn install_game(&self, id: &Id) -> Result<(), Error> {
         let appid = appid(id).ok_or_else(|| Error::NotFound(id.to_string()))?;
-        let game = self
-            .steam
-            .games()
-            .into_iter()
-            .find(|g| g.appid == appid)
-            .ok_or_else(|| Error::NotFound(id.to_string()))?;
-        let Some(installdir) = game.installdir else {
-            return self.client.open(Address::Install(appid)).map_err(failed);
-        };
-        self.stopped(|| ops::queue_install(library, appid, &game.name, &installdir).map(|_| ()))
+        self.client.open(Address::Install(appid)).map_err(failed)
     }
 
     fn uninstall(&self, id: &Id) -> Result<(), Error> {
@@ -577,6 +571,82 @@ mod tests {
             write(&proc.join(pid).join("cmdline"), line);
         }
         assert_eq!(reapers(&proc, 1_145_360), [4242]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #862: a game the account owns, not installed, is installed by Steam's own dialog: the
+    /// client is handed `steam://install/<appid>` and no manifest is written by us.
+    #[test]
+    fn installs_through_the_client_never_a_manifest_of_ours() {
+        let dir = std::env::temp_dir().join(format!("games-install-steam-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bin = dir.join("bin");
+        let root = home.join(".local/share/Steam");
+        write(
+            &root.join("steamapps/libraryfolders.vdf"),
+            &format!(
+                "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}",
+                root.display()
+            ),
+        );
+        write(
+            &root.join("config/loginusers.vdf"),
+            "\"users\" { \"76561197960265738\" { \"AccountName\" \"someone\" \
+             \"PersonaName\" \"Watson\" \"RememberPassword\" \"1\" \"MostRecent\" \"1\" } }",
+        );
+        write(
+            &root.join("userdata/10/config/localconfig.vdf"),
+            "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \
+             \"620\" { } } } } } }",
+        );
+        std::fs::create_dir_all(root.join("appcache")).unwrap();
+        std::fs::write(
+            root.join("appcache/appinfo.vdf"),
+            crate::appinfo::tests::file(29, &[(620, "Portal 2", "Game", "Portal 2")]),
+        )
+        .unwrap();
+        // A client that writes down what it is asked.
+        let asked = dir.join("asked");
+        write(
+            &bin.join("steam"),
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n",
+                asked.display()
+            ),
+        );
+        std::fs::set_permissions(
+            bin.join("steam"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let source = SteamSource::find(&Places::at(&home, &dir, &bin)).unwrap();
+        let portal = id(620);
+        assert!(
+            source
+                .games()
+                .iter()
+                .any(|g| g.id == portal && !g.installed),
+            "owned, not installed"
+        );
+        source.install_game(&portal).unwrap();
+        let start = std::time::Instant::now();
+        let words = loop {
+            let words = std::fs::read_to_string(&asked).unwrap_or_default();
+            if words.contains("steam://") || start.elapsed().as_secs() > 10 {
+                break words;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert!(
+            words.lines().any(|w| w == "steam://install/620"),
+            "the client is asked to install: {words:?}"
+        );
+        assert!(
+            !root.join("steamapps/appmanifest_620.acf").exists(),
+            "no manifest written by us"
+        );
+        assert!(source.downloads().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
