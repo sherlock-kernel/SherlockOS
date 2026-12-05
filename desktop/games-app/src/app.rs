@@ -261,6 +261,8 @@ pub enum Message {
     /// A window's size, when it opens and when it changes.
     Resized(window::Id, Size),
     Closed(window::Id),
+    /// A window got the keyboard, or lost it.
+    Front(window::Id, bool),
     /// A controller pressed, released, came or went.
     Pad(pad::Event),
     /// A button or key let go.
@@ -321,6 +323,8 @@ pub struct App {
     pub dedicated: bool,
     /// A controller was seen.
     pub controller: bool,
+    /// The main window has the keyboard: no game nor other window in front (issue #867).
+    pub front: bool,
     last_pad: Option<(Press, Instant)>,
     last_full: Instant,
     pub documents: PathBuf,
@@ -462,6 +466,7 @@ impl App {
             kept: None,
             dedicated: false,
             controller: false,
+            front: true,
             last_pad: None,
             last_full: now,
             documents: PathBuf::new(),
@@ -1065,6 +1070,17 @@ impl App {
             }
             Message::Resized(..) => {}
             Message::Closed(id) if Some(id) == self.window => return iced::exit(),
+            Message::Front(id, front) if Some(id) == self.window => self.front = front,
+            Message::Front(..) => {}
+            // The game reads the controller too: over it, only the guide button. Steam's
+            // sign-in window, in our frame, has the keyboard: B still cancels it.
+            Message::Pad(pad::Event::Press(press, _))
+                if !pad::heeded(
+                    press,
+                    self.front || self.connecting.is_some(),
+                    self.quick_running(),
+                    self.menu.is_some(),
+                ) => {}
             Message::Pad(pad::Event::Press(press, kind)) => {
                 self.kind = kind;
                 // « Ta manette »: a button's first press only lights it.
@@ -2207,6 +2223,8 @@ pub(crate) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
             Some(Message::Resized(id, size))
         }
         Event::Window(window::Event::Closed) => Some(Message::Closed(id)),
+        Event::Window(window::Event::Focused) => Some(Message::Front(id, true)),
+        Event::Window(window::Event::Unfocused) => Some(Message::Front(id, false)),
         _ => None,
     }
 }

@@ -701,3 +701,52 @@ fn the_window_is_asked_for_before_it_is_maximized() {
         .collect();
     assert_eq!(actions, ["open", "maximize"]);
 }
+
+#[test]
+fn the_controller_leaves_the_interface_alone_over_a_game_or_another_window() {
+    let press = |games: &mut App, press: Press| {
+        let _ = games.update(Message::Pad(crate::pad::Event::Press(
+            press,
+            crate::pad::Kind::Xbox,
+        )));
+    };
+    // A game runs: the cross and A do not move nor choose behind it (issue #867).
+    let mut playing = app();
+    let before = playing.focus;
+    playing.quick.running = Some(id(1));
+    press(&mut playing, Press::Move(Direction::Right));
+    press(&mut playing, Press::Next);
+    press(&mut playing, Press::Select);
+    assert_eq!(playing.focus, before);
+    assert_eq!(playing.screen, Screen::Tab(Tab::Library));
+    assert!(playing.busy.is_none() && playing.starting.is_none());
+    // The guide button still opens the Quick Access menu, which the controller then drives.
+    press(&mut playing, Press::Home);
+    assert!(playing.menu.is_some());
+    let _ = playing.update(Message::QuickRead(Box::default()));
+    let menu = playing.menu.as_ref().map(|m| m.focus);
+    press(&mut playing, Press::Move(Direction::Down));
+    assert_ne!(playing.menu.as_ref().map(|m| m.focus), menu);
+    press(&mut playing, Press::Back);
+    assert!(playing.menu.is_none());
+
+    // Another window in front, no game: the same; back in front, the controller drives again.
+    let mut behind = app();
+    let main = window::Id::unique();
+    behind.window = Some(main);
+    let _ = behind.update(Message::Front(window::Id::unique(), false));
+    assert!(
+        behind.front,
+        "another window of ours says nothing of the main one"
+    );
+    let _ = behind.update(Message::Front(main, false));
+    press(&mut behind, Press::Move(Direction::Right));
+    assert_eq!(behind.focus, before);
+    // Steam's sign-in window in our frame has the keyboard: B still cancels it.
+    behind.connecting = Some((Service::Steam, Instant::now()));
+    press(&mut behind, Press::Back);
+    assert!(behind.connecting.is_none());
+    let _ = behind.update(Message::Front(main, true));
+    press(&mut behind, Press::Move(Direction::Right));
+    assert_ne!(behind.focus, before);
+}
