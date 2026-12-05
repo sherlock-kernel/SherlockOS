@@ -357,7 +357,7 @@ check-scripts:
     shellcheck -x distro/disk/build.sh distro/disk/sherlockos-install-recipe distro/disk/recipe-files.sh distro/disk/tests/*.sh
     shellcheck -x distro/packages/sherlockos/installer/sherlockos-installer-update distro/packages/sherlockos/installer/tests/*.sh
     shellcheck -s sh distro/packages/sherlockos/installer/sherlockos-install-auto
-    shellcheck -s sh distro/tests/laptop/guest-sleep.sh
+    shellcheck -s sh distro/tests/laptop/guest-sleep.sh distro/tests/install/wifi-check.sh
 
 # Builds the disk image of an installed system (GRUB, btrfs, snapper) from distro/output/repo, in the privileged Arch container: distro/output/disk (docs/disk.md)
 disk:
