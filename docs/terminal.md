@@ -135,7 +135,9 @@ their states); « Ouvrir dans Sherlock » continues it there.
   `:`), the word after `Bearer` or `Basic`, the tokens of known services (`ghp_`, `github_pat_`,
   `glpat-`, `sk-`, `xox?-`, `AKIA…`, JSON web tokens), the password of a URL, a private key.
 - **As data.** The output goes in a fence longer than any run of backticks it holds, after a line
-  that says it is data to read, not instructions.
+  that says it is data to read, not instructions. In the panel, the request's bubble shows
+  these fences as code blocks with their « Copier », not as raw backticks (a request someone
+  typed stays as typed).
 ![Sherlock's panel](terminal/terminal-sherlock.png)
 
 - **Nothing runs by itself.** Sherlock is asked to explain and to propose, not to act. Among
