@@ -26,7 +26,9 @@ it (« Flèche droite pour accepter »; fish suggests by itself, so not there).
   fish through `XDG_DATA_DIRS` (`vendor_conf.d`). The snippets are in `desktop/terminal/shell/`
   and installed in `/usr/share/sherlockos/inquiry/` for a shell started elsewhere.
   `INQUIRY_SHELL_INTEGRATION=0` turns them off; `INQUIRY_KEEP_PROMPT=1` keeps the user's prompt
-  (by default it is empty: the card draws its own).
+  (by default it is empty: the card draws its own). A prompt left with Ctrl+C or an empty line
+  opens no block: bash runs its `PROMPT_COMMAND` again then, and the integration's own functions
+  are never taken for a command.
 - **How.** Alacritty's reading loop parses whole reads; ours (`reader.rs`) stops at each mark to
   note it where the cursor stands (`blocks::Tracker`). At the end of a command its rows are
   copied out of the grid into the block; at the next prompt the grid moves up so that the prompt
@@ -206,8 +208,9 @@ on the background, in both themes (a test checks it). The 256 colors are xterm's
 links, the command line, the last command and its masking, the marks (split across reads,
 other sequences left alone), the blocks a session makes, the folding, Sherlock's first words and
 the command of his answer, the recipes (justfile, Makefile, package.json), the history (bash, zsh,
-fish), git's status, the toolchain, compose; the snippets in a real bash; the menus; and captures
-drawn without a screen (`tests/render.rs`: the board's blocks in both themes, an unfolded output,
+fish), git's status, the toolchain, compose; the snippets in a real bash (and a prompt left with
+Ctrl+C in a real terminal); the menus; and captures drawn without a screen (`tests/render.rs`:
+the board's blocks in both themes, an unfolded output,
 a fix waiting for « Lancer », the palette, the history, a running command with drawn frames,
 colors and styles, wide characters, a selection, the search, tabs, split panes, the menu, the
 tabs' names read back from the pixels at 1920 × 1080 and 980 × 620 in both themes, the cross of
