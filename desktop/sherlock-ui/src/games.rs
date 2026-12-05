@@ -11,6 +11,11 @@ use crate::i18n::Tr;
 /// (a television at 1080p and two metres reads them as the board at 50 cm).
 pub const REFERENCE: (f32, f32) = (1440.0, 900.0);
 pub const MAX_SCALE: f32 = 2.0;
+/// The window on the desktop (lot Q-210): the size it opens at before the compositor maximizes
+/// it, and the smallest one the interface lays out without cutting anything. The game mode's
+/// session shows it full screen instead.
+pub const WINDOW: (f32, f32) = (1280.0, 800.0);
+pub const MIN_WINDOW: (f32, f32) = (1152.0, 680.0);
 /// The veil of the board's chips and of the texts over a game's picture.
 pub const VEIL: Color = Color::rgba(8, 15, 28, 0.55);
 /// The chips and the secondary buttons on a picture, in the light board.

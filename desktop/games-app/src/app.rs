@@ -503,7 +503,9 @@ impl App {
     ) -> Task<Message> {
         let (id, open) = Message::base_window_open(settings);
         self.window = Some(id);
-        Task::batch([open, window::maximize(id, true)])
+        // After the window is asked for: the runtime drops a maximize for a window it does not
+        // know yet, and a batch could give it first (lot Q-210).
+        open.chain(window::maximize(id, true))
     }
 
     /// The interface's scale: the board's sizes grow with the screen (a television at 1080p),

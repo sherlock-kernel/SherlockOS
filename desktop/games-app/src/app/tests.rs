@@ -680,3 +680,24 @@ fn the_first_line_of_the_grid_is_never_cut_under_the_hero() {
     app.focus = Focus::at(1, 0);
     assert!(app.hero_shown(), "the focus on the hero: it shows");
 }
+
+/// Lot Q-210: the window is asked for before it is maximized. The runtime drops a maximize for
+/// a window it does not know yet (`window::maximize: unknown window Id(1), dropping` on the
+/// reference laptop): the window then kept the runtime's own size, 300 by 300, on the desktop.
+#[test]
+fn the_window_is_asked_for_before_it_is_maximized() {
+    use iced::futures::{StreamExt, executor::block_on};
+    use iced_runtime::Action;
+    let mut app = App::with_sources(Arc::new(Vec::new()), false);
+    let stream = iced_runtime::task::into_stream(app.open_window(crate::shell::window()))
+        .expect("the window's tasks");
+    let actions: Vec<&str> = block_on(stream.collect::<Vec<_>>())
+        .iter()
+        .map(|action| match action {
+            Action::Output(Message::NewBaseWindow { .. }) => "open",
+            Action::Window(iced_runtime::window::Action::Maximize(_, true)) => "maximize",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(actions, ["open", "maximize"]);
+}
