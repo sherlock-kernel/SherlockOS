@@ -88,6 +88,9 @@ mod tests {
         let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
         let snapshot = ui.snapshot(&theme::theme()).unwrap();
         let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
+        // `matches_image` only writes a capture that is not there yet: one left by an older
+        // run would be read back instead of this one.
+        let _ = std::fs::remove_file(path.with_file_name(format!("{name}-tiny-skia.png")));
         let _ = snapshot.matches_image(&path);
         assert!(
             path.with_file_name(format!("{name}-tiny-skia.png"))
@@ -392,6 +395,230 @@ mod tests {
 
     /// The Terminal board's window.
     const BOARD: (f32, f32) = (1140.0, 676.0);
+
+    /// A folder whose name is longer than a tab (`look::TAB_MAX_WIDTH`).
+    const LONG_NAME: &str = "un-dossier-au-nom-bien-trop-long-pour-tenir-dans-un-onglet";
+
+    /// The screen of the laptop of issue #833.
+    const LAPTOP: (f32, f32) = (1920.0, 1080.0);
+
+    /// Three tabs as bash with our integration names them (#833): a project, a folder whose
+    /// name is too long for a tab, a pane without folder (its number); the second one active.
+    fn named_tabs() -> App {
+        let mut app = App::new(Launch::default(), None);
+        let size = GridSize {
+            columns: 100,
+            lines: 22,
+        };
+        let cell = cell_size(look::FONT_SIZE);
+        let mut project = Pane::detached(1, size, cell);
+        project.context.root = Some(format!("{}/Projets/api", home()).into());
+        app.add_tab(project);
+        marked(&mut app, 1, b"\x1b]133;A\x07");
+        let mut long = Pane::detached(2, size, cell);
+        long.title = Some(LONG_NAME.into());
+        app.add_tab(long);
+        app.add_tab(Pane::detached(3, size, cell));
+        let _ = app.update(Message::SelectTab(1));
+        app
+    }
+
+    /// The capture `name`, as written by `capture_at`.
+    fn captured(name: &str) -> image::RgbaImage {
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-tiny-skia.png"));
+        image::open(&path).unwrap().to_rgba8()
+    }
+
+    /// The pixels of `bounds` (logical, the capture being at scale 2) that stand out from the
+    /// most common color there, the background: the ink of a text.
+    fn ink(image: &image::RgbaImage, bounds: iced::Rectangle) -> usize {
+        let scale = 2.0;
+        let x0 = (bounds.x * scale).floor().max(0.0) as u32;
+        let y0 = (bounds.y * scale).floor().max(0.0) as u32;
+        let x1 = (((bounds.x + bounds.width) * scale).ceil() as u32).min(image.width());
+        let y1 = (((bounds.y + bounds.height) * scale).ceil() as u32).min(image.height());
+        let mut counts = std::collections::HashMap::new();
+        for y in y0..y1 {
+            for x in x0..x1 {
+                *counts.entry(image.get_pixel(x, y).0).or_insert(0usize) += 1;
+            }
+        }
+        let Some((background, _)) = counts.iter().max_by_key(|(_, n)| **n) else {
+            return 0;
+        };
+        let far = |p: &[u8; 4]| {
+            (0..3)
+                .map(|i| i32::from(p[i]).abs_diff(i32::from(background[i])))
+                .sum::<u32>()
+                > 96
+        };
+        counts.iter().filter(|(p, _)| far(p)).map(|(_, n)| n).sum()
+    }
+
+    /// The tab bar's band, from the top of the window.
+    fn tab_bar() -> std::ops::Range<f32> {
+        let top = sherlock_ui::metrics::TITLE_BAR_HEIGHT;
+        top..top + look::TAB_BAR_HEIGHT
+    }
+
+    /// Where a tab's name is laid out in the tab bar (the title bar shows the active one too):
+    /// its whole text, even when « … » cuts it.
+    fn name_bounds(app: &App, name: &str, size: (f32, f32)) -> Option<iced::Rectangle> {
+        use iced_test::selector::Candidate;
+        let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
+        let band = tab_bar();
+        ui.find(move |candidate: Candidate<'_>| match candidate {
+            Candidate::Text {
+                bounds,
+                visible_bounds,
+                content,
+                ..
+            } if content == name && band.contains(&bounds.center_y()) => {
+                Some(visible_bounds.unwrap_or_default())
+            }
+            _ => None,
+        })
+        .ok()
+    }
+
+    #[test]
+    fn every_tab_shows_its_name_in_both_themes() {
+        let mut app = named_tabs();
+        assert_eq!(app.tabs.len(), 3);
+        for (size, label) in [(LAPTOP, "1920x1080"), (size(), "small")] {
+            settle_at(&mut app, size);
+            for theme in [Theme::Dark, Theme::Light] {
+                color::set_active(theme);
+                let name = format!("terminal-tab-names-{label}-{theme:?}").to_lowercase();
+                capture_at(&app, &name, size);
+                let image = captured(&name);
+                for tab in ["api", LONG_NAME, "Onglet 3"] {
+                    let bounds = name_bounds(&app, tab, size)
+                        .unwrap_or_else(|| panic!("{tab} not in the tab bar at {label}"));
+                    assert!(
+                        bounds.width > 10.0 && bounds.width <= look::TAB_MAX_WIDTH,
+                        "{tab} at {label}: {bounds:?}"
+                    );
+                    let drawn = ink(&image, bounds);
+                    assert!(
+                        drawn > 100,
+                        "{tab} not drawn at {label} {theme:?}: {drawn} pixels"
+                    );
+                }
+            }
+        }
+        color::set_active(Theme::Dark);
+    }
+
+    /// Where the cross of the tab named `name` sits: after its name.
+    fn cross_of(app: &App, name: &str, size: (f32, f32)) -> iced::Rectangle {
+        let bounds = name_bounds(app, name, size).unwrap();
+        let side = look::TAB_CLOSE;
+        iced::Rectangle {
+            x: bounds.x + bounds.width + look::TAB_CLOSE_GAP,
+            y: bounds.center_y() - side / 2.0,
+            width: side,
+            height: side,
+        }
+    }
+
+    /// What the window asks for when the pointer moves to `at`, then `events` happen there.
+    fn pointer_at(app: &App, at: iced::Point, size: (f32, f32), events: &[Event]) -> Vec<Message> {
+        let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
+        ui.point_at(at);
+        let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: at })]);
+        let _ = ui.simulate(events.iter().cloned());
+        ui.into_messages().collect()
+    }
+
+    fn button(event: fn(mouse::Button) -> mouse::Event, which: mouse::Button) -> Event {
+        Event::Mouse(event(which))
+    }
+
+    #[test]
+    fn a_cross_closes_the_tab_under_the_pointer_and_the_active_one() {
+        let mut app = named_tabs();
+        settle_at(&mut app, LAPTOP);
+        let press = [
+            button(mouse::Event::ButtonPressed, mouse::Button::Left),
+            button(mouse::Event::ButtonReleased, mouse::Button::Left),
+        ];
+        // A click on the cross of the tab under the pointer closes it, without choosing it: the
+        // pointer comes over the tab first, as it always does.
+        let cross = cross_of(&app, "api", LAPTOP).center();
+        for message in pointer_at(&app, cross, LAPTOP, &[]) {
+            let _ = app.update(message);
+        }
+        let messages = pointer_at(&app, cross, LAPTOP, &press);
+        assert!(messages.iter().any(|m| matches!(m, Message::CloseTab(0))));
+        assert!(!messages.iter().any(|m| matches!(m, Message::SelectTab(_))));
+        // The active tab's cross, the pointer coming straight to it.
+        let cross = cross_of(&app, LONG_NAME, LAPTOP).center();
+        let messages = pointer_at(&app, cross, LAPTOP, &press);
+        assert!(messages.iter().any(|m| matches!(m, Message::CloseTab(1))));
+        for (size, label) in [(LAPTOP, "1920x1080"), (size(), "small")] {
+            settle_at(&mut app, size);
+            // The pointer over « api », which is not the active tab: its cross fades in.
+            let over = name_bounds(&app, "api", size).unwrap().center();
+            for message in pointer_at(&app, over, size, &[]) {
+                let _ = app.update(message);
+            }
+            assert!(app.tabs[0].hovered.on() && !app.tabs[2].hovered.on());
+            std::thread::sleep(sherlock_ui::motion::FADE + Duration::from_millis(50));
+            for theme in [Theme::Dark, Theme::Light] {
+                color::set_active(theme);
+                let name = format!("terminal-tab-cross-{label}-{theme:?}").to_lowercase();
+                let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
+                ui.point_at(over);
+                let snapshot = ui.snapshot(&theme::theme()).unwrap();
+                let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
+                let _ = std::fs::remove_file(path.with_file_name(format!("{name}-tiny-skia.png")));
+                let _ = snapshot.matches_image(&path);
+                let image = captured(&name);
+                for tab in ["api", LONG_NAME] {
+                    let drawn = ink(&image, cross_of(&app, tab, size));
+                    assert!(
+                        drawn > 20,
+                        "no cross on {tab} at {label} {theme:?}: {drawn}"
+                    );
+                }
+                // Neither active nor under the pointer: no cross.
+                let hidden = ink(&image, cross_of(&app, "Onglet 3", size));
+                assert!(
+                    hidden < 5,
+                    "a cross on « Onglet 3 » at {label} {theme:?}: {hidden}"
+                );
+                // The names keep their room beside the crosses.
+                for tab in ["api", LONG_NAME, "Onglet 3"] {
+                    let bounds = name_bounds(&app, tab, size).unwrap();
+                    assert!(ink(&image, bounds) > 100, "{tab} at {label} {theme:?}");
+                }
+            }
+            color::set_active(Theme::Dark);
+        }
+        let size = LAPTOP;
+        settle_at(&mut app, size);
+        // The middle click still closes a tab, anywhere on it.
+        let middle = [button(mouse::Event::ButtonPressed, mouse::Button::Middle)];
+        let on = name_bounds(&app, "Onglet 3", size).unwrap().center();
+        let messages = pointer_at(&app, on, size, &middle);
+        assert!(messages.iter().any(|m| matches!(m, Message::CloseTab(2))));
+        // The pointer leaving takes the cross away.
+        let over = name_bounds(&app, "api", size).unwrap().center();
+        let below = iced::Point::new(over.x, size.1 / 2.0);
+        let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
+        for at in [over, below] {
+            ui.point_at(at);
+            let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: at })]);
+        }
+        let messages: Vec<Message> = ui.into_messages().collect();
+        for message in messages {
+            let _ = app.update(message);
+        }
+        assert!(!app.tabs[0].hovered.on());
+        let _ = app.update(Message::CloseTab(0));
+        assert_eq!(app.tabs.len(), 2);
+    }
 
     fn home() -> String {
         std::env::var("HOME").unwrap_or_else(|_| "/home/lea".into())

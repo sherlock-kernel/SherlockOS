@@ -48,6 +48,8 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 [dev-dependencies]
 # Headless rendering for the captures, as Sherlock's application.
 iced_test = "=0.14.0"
+# Reads the captures back, to check what the tab bar draws (as the bar's tests).
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
 
 [lints]
 workspace = true
