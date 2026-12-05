@@ -13,6 +13,7 @@ use sherlock_ui::typography;
 use super::{label, muted, title};
 use crate::app::{App, Message, Target};
 use crate::onboarding::{Choice, Onboarding, Presence, Service, Step, Wait};
+use crate::quick::Panel;
 
 type Part<'a> = Element<'a, Message>;
 
@@ -86,6 +87,9 @@ impl App {
                 container(Space::new().width(Length::Fill).height(Length::Fill))
                     .style(look::veil(1.0 - entered)),
             );
+        }
+        if let Some(band) = self.discord_band() {
+            layers = layers.push(band);
         }
         layers.into()
     }
@@ -276,7 +280,13 @@ impl App {
         let state = row![
             container(Space::new().width(look::DOT).height(look::DOT))
                 .style(look::presence(presence.fine())),
-            muted(presence_words(presence), look::META_SIZE),
+            muted(
+                match self.discord_installing() {
+                    Some(words) if service == Service::Discord => words,
+                    _ => presence_words(presence).to_owned(),
+                },
+                look::META_SIZE
+            ),
         ]
         .spacing(look::TIGHT)
         .align_y(Alignment::Center);
@@ -634,13 +644,29 @@ impl App {
 
     /// The place the compositor centers the service's window on: until it maps, a spinner,
     /// or Steam updating itself, or that it does not open (issue #876); under it, that the
-    /// password stays with the service.
+    /// password stays with the service. Discord's window shows over the screen instead (lot
+    /// Q-220): the slot says where it stands.
     fn connect_frame(&self, service: Service) -> Part<'_> {
         let (w, h) = look::CONNECT_SLOT;
         let name = service.name();
         let spinner = || sherlock_ui::component::spinner(look::EMPTY_ICON / 1.5);
-        let waiting: Part<'_> = match self.steam_wait() {
-            Some(Wait::Late) => column![
+        let discord = match (service, self.discord_panel, self.connecting) {
+            (Service::Discord, Panel::Shown, _) => Some(t::CONNECT_DISCORD_SHOWN),
+            (Service::Discord, Panel::Hidden, _) => Some(t::CONNECT_DISCORD_HIDDEN),
+            (Service::Discord, Panel::Closed, Some((_, since)))
+                if since.elapsed() > look::DISCORD_WAIT =>
+            {
+                Some(t::CONNECT_DISCORD_MISSING)
+            }
+            _ => None,
+        };
+        let waiting: Part<'_> = match (discord, self.steam_wait()) {
+            (Some(words), _) => text(words.get())
+                .size(look::BODY_SIZE)
+                .width(w - 2.0 * look::PANEL_PADDING)
+                .align_x(Alignment::Center)
+                .into(),
+            (None, Some(Wait::Late)) => column![
                 icon(Icon::Warning, look::EMPTY_ICON / 1.5, palette_now().amber),
                 label(
                     sherlock_ui::t!("games-connect-late", service = name),
@@ -653,7 +679,7 @@ impl App {
             .align_x(Alignment::Center)
             .max_width(w - 2.0 * look::PANEL_PADDING)
             .into(),
-            Some(Wait::Updating(percent)) => column![
+            (None, Some(Wait::Updating(percent))) => column![
                 spinner(),
                 muted(
                     match percent {

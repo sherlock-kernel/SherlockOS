@@ -296,6 +296,60 @@ fn capture_over_game(app: &App, name: &str, size: (f32, f32)) {
     write(view, &format!("games-{name}"), size);
 }
 
+/// `app`'s view under a stand-in for Discord's window, where the compositor puts it (lot
+/// Q-220): the simulator has no other program's window.
+fn capture_under_discord(app: &App, name: &str) {
+    use iced::widget::{Space, container, stack};
+    let size = app.logical();
+    let (w, h) = sherlock_ui::games::DISCORD_PANEL;
+    let stand_in =
+        container(Space::new().width(size.width * w).height(size.height * h)).style(|_| {
+            container::Style {
+                background: Some(iced::Color::from_rgb8(0x2A, 0x2D, 0x34).into()),
+                ..container::Style::default()
+            }
+        });
+    let view: iced::Element<'_, Message> =
+        stack![app.view(), container(stand_in).center(iced::Length::Fill)].into();
+    write(view, &format!("games-{name}"), (size.width, size.height));
+}
+
+/// Discord's window over the home screen, the band under it, in both themes at 1080p and on a
+/// small laptop; the Quick Access tile that hides it (lot Q-220).
+#[test]
+fn captures_of_discord_over_the_screen() {
+    use crate::quick::{Discord, Item, Panel};
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("laptop", (1366.0, 768.0))] {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.discord_panel = Panel::Shown;
+            settle(&mut app);
+            capture_under_discord(&app, &format!("discord-over-{theme_name}-{size_name}"));
+        }
+    }
+    color::set_active(Theme::Dark);
+    let mut app = library();
+    app.discord_panel = Panel::Shown;
+    let _ = app.update(Message::Press(Press::Home));
+    let status = crate::quick::Status {
+        discord: Discord::Flatpak,
+        ..quick_status()
+    };
+    let _ = app.update(Message::QuickRead(Box::new(status)));
+    let at = |app: &App| app.menu.as_ref().and_then(|m| m.focused(false));
+    while at(&app) != Some(Item::Screenshot) {
+        let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    }
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(at(&app), Some(Item::Discord));
+    settle(&mut app);
+    capture_over_game(&app, "quick-access-discord-shown", BOARD);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
 /// Every main screen, dark then light, and the home screen on a small laptop.
 #[test]
 fn captures_of_the_screens() {
@@ -694,6 +748,16 @@ fn captures_of_the_onboarding() {
             let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
             assert_eq!(app.focused(), Some(Target::Connect(Service::Steam)));
             shot(&mut app, "accounts");
+            // Discord installing from its card: for how long (lot Q-220).
+            let discord = |app: &mut App, presence| {
+                app.accounts.retain(|(s, _)| *s != Service::Discord);
+                app.accounts.push((Service::Discord, presence));
+            };
+            discord(&mut app, Presence::Installing);
+            app.discord_install = Some(std::time::Instant::now() - Duration::from_secs(75));
+            shot(&mut app, "accounts-installing");
+            app.discord_install = None;
+            discord(&mut app, Presence::Absent);
 
             // Steam's own sign-in window, framed (no window in the simulator: the place left).
             app.connecting = Some((Service::Steam, std::time::Instant::now()));
@@ -733,6 +797,14 @@ fn captures_of_the_onboarding() {
             app.connecting = Some((Service::Discord, std::time::Instant::now()));
             app.focus = Focus::at(0, 0);
             shot(&mut app, "connect-discord");
+            // Its window over the screen: the slot says what to do, the band under it ends.
+            app.discord_panel = crate::quick::Panel::Shown;
+            settle(&mut app);
+            capture_under_discord(
+                &app,
+                &format!("onboarding-connect-discord-shown-{theme_name}-{size_name}"),
+            );
+            app.discord_panel = crate::quick::Panel::Closed;
             let _ = app.update(Message::Activate(Target::ConnectDone));
             assert!(app.connecting.is_none());
 

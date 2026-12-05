@@ -10,6 +10,7 @@ use super::{App, Message, Target, sign_in_mark};
 use crate::focus::Focus;
 use crate::onboarding::{self as onboard, Choice, Onboarding, Outcome, Presence, Service, Step};
 use crate::pad::Press;
+use crate::quick::Panel;
 
 impl App {
     /// The parts of a step, in rows: the cards' actions, the controllers that vibrate, the
@@ -250,6 +251,7 @@ impl App {
                     // From Flathub first, then opened as below.
                     self.accounts.retain(|(s, _)| *s != Service::Discord);
                     self.accounts.push((Service::Discord, Presence::Installing));
+                    self.discord_install = Some(Instant::now());
                     return Task::perform(
                         async move { crate::quick::install_discord(&program, &args) },
                         |done| Message::Installed(Service::Discord, done),
@@ -258,6 +260,10 @@ impl App {
                 self.connecting = Some((Service::Discord, Instant::now()));
                 self.motion.screen_changed();
                 self.focus = Focus::at(0, 0);
+                // Hidden by us, Discord's window is still open for Discord: shown again.
+                if self.discord_panel == Panel::Hidden {
+                    return self.discord_panel_to(true);
+                }
                 super::run(program, args)
             }
         }
@@ -269,10 +275,16 @@ impl App {
         let Some((service, _)) = self.connecting.take() else {
             return Task::none();
         };
+        // Signed in in Discord's window: it goes out of sight, Discord running (lot Q-220).
+        let hide = if service == Service::Discord && self.discord_panel == Panel::Shown {
+            self.discord_panel_to(false)
+        } else {
+            Task::none()
+        };
         self.motion.screen_changed();
         self.focus = Focus::at(0, 0).clamp(&self.rows());
         if service != Service::Steam || !cancel {
-            return self.probe();
+            return Task::batch([hide, self.probe()]);
         }
         sign_in_mark(false);
         let sources = self.sources.clone();

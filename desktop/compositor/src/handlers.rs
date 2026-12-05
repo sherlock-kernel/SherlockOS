@@ -173,6 +173,8 @@ impl State {
                 toplevel.with_pending_state(|s| s.bounds = Some(room));
             }
             self.greeter_window(&window);
+            // Discord's window in the game mode: the panel, above the others (lot Q-220).
+            self.adopt_panel(&window);
             toplevel.send_configure();
             // Steam's library and views are not shown (ADR 0062, `steam.rs`): left out of the
             // space, they never draw nor take the keyboard. Its questions show.

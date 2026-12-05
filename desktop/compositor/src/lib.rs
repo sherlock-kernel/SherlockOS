@@ -27,6 +27,7 @@ pub mod dock_previews;
 pub mod edid;
 pub mod focus;
 pub mod fullscreen;
+pub mod game_panel;
 pub mod genie;
 pub mod gestures;
 mod greeter;
@@ -347,6 +348,8 @@ pub struct State {
     power: power::Power,
     /// What was copied, for Super + V (lot D-42).
     clipboard: clipboard_history::ClipboardHistory,
+    /// Discord's window in the game mode, shown over the screen or hidden (lot Q-220).
+    game_panel: game_panel::Panel,
 }
 
 /// Delay before a held key repeats, in milliseconds, and repeats per second, until the keyboard
@@ -537,6 +540,7 @@ impl State {
             keep_awake: keep_awake::KeepAwake::new(&dh),
             power: power::Power::new(),
             clipboard: clipboard_history::ClipboardHistory::default(),
+            game_panel: game_panel::Panel::default(),
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             start_time: Instant::now(),

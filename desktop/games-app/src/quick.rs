@@ -69,6 +69,37 @@ pub enum Discord {
     Native,
 }
 
+/// Discord's window in the game mode, as the compositor says (lot Q-220).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Panel {
+    /// Discord has no window.
+    #[default]
+    Closed,
+    /// Over the screen, with the keyboard.
+    Shown,
+    /// Out of sight, Discord running: a call goes on.
+    Hidden,
+}
+
+/// What the tile « Discord » does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscordPress {
+    Install,
+    Open,
+    Show,
+    Hide,
+}
+
+/// The tile « Discord »: installs it, opens it, or shows and hides its window.
+pub fn discord_press(how: Discord, panel: Panel) -> DiscordPress {
+    match (how, panel) {
+        (_, Panel::Shown) => DiscordPress::Hide,
+        (_, Panel::Hidden) => DiscordPress::Show,
+        (Discord::Absent, Panel::Closed) => DiscordPress::Install,
+        (_, Panel::Closed) => DiscordPress::Open,
+    }
+}
+
 /// The menu: what it shows and where its focus is.
 #[derive(Debug, Clone, Default)]
 pub struct Quick {
@@ -358,6 +389,32 @@ pub fn link_discord_sockets(places: &Places) -> usize {
     made
 }
 
+/// The file where the compositor says where Discord's window stands: `shown`, `hidden`, or no
+/// file while Discord has no window (`desktop/compositor/src/game_panel.rs`).
+pub const DISCORD_PANEL_FILE: &str = "sherlockos-discord-panel";
+/// The file that asks the compositor to `show` or `hide` Discord's window.
+pub const DISCORD_REQUEST_FILE: &str = "sherlockos-discord-request";
+
+/// Where Discord's window stands, as the compositor wrote it: for the Quick Access menu, the
+/// hint over Discord and the account menu.
+pub fn discord_panel(places: &Places) -> Panel {
+    use std::io::Read as _;
+    let mut word = String::new();
+    let read = std::fs::File::open(places.runtime.join(DISCORD_PANEL_FILE))
+        .and_then(|file| file.take(16).read_to_string(&mut word));
+    match (read, word.trim()) {
+        (Ok(_), "shown") => Panel::Shown,
+        (Ok(_), "hidden") => Panel::Hidden,
+        _ => Panel::Closed,
+    }
+}
+
+/// Asks the compositor to show Discord's window again, or to hide it.
+pub fn ask_panel(places: &Places, show: bool) -> std::io::Result<()> {
+    let word = if show { "show" } else { "hide" };
+    std::fs::write(places.runtime.join(DISCORD_REQUEST_FILE), word)
+}
+
 /// The command that opens Discord, or installs its Flatpak from Flathub when it is absent.
 pub fn discord_command(places: &Places, how: Discord) -> Option<(PathBuf, Vec<String>)> {
     let flatpak = || places.program("flatpak");
@@ -594,6 +651,45 @@ mod tests {
             fps: 0,
             discord: Discord::Absent,
         }
+    }
+
+    /// The tile « Discord » hides Discord's window shown over the screen, shows it again once
+    /// hidden, and opens Discord only when it has no window (lot Q-220).
+    #[test]
+    fn the_discord_tile_shows_and_hides_its_window() {
+        let dir = std::env::temp_dir().join(format!("games-panel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let places = Places {
+            runtime: dir.clone(),
+            home: dir.join("home"),
+            path: Vec::new(),
+        };
+        assert_eq!(discord_panel(&places), Panel::Closed);
+        let flatpak = Discord::Flatpak;
+        assert_eq!(discord_press(flatpak, Panel::Closed), DiscordPress::Open);
+        assert_eq!(
+            discord_press(Discord::Absent, Panel::Closed),
+            DiscordPress::Install
+        );
+
+        std::fs::write(dir.join(DISCORD_PANEL_FILE), "shown").unwrap();
+        let panel = discord_panel(&places);
+        assert_eq!(panel, Panel::Shown);
+        assert_eq!(discord_press(flatpak, panel), DiscordPress::Hide);
+        ask_panel(&places, false).unwrap();
+        let request = dir.join(DISCORD_REQUEST_FILE);
+        assert_eq!(std::fs::read_to_string(&request).unwrap(), "hide");
+
+        std::fs::write(dir.join(DISCORD_PANEL_FILE), "hidden").unwrap();
+        let panel = discord_panel(&places);
+        assert_eq!(panel, Panel::Hidden);
+        assert_eq!(discord_press(flatpak, panel), DiscordPress::Show);
+        ask_panel(&places, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&request).unwrap(), "show");
+
+        std::fs::write(dir.join(DISCORD_PANEL_FILE), "anything").unwrap();
+        assert_eq!(discord_panel(&places), Panel::Closed);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

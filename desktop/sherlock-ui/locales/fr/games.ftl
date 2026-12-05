@@ -164,6 +164,14 @@ games-screenshot = Capture
 games-discord = Discord
 games-discord-install = Installer Discord
 games-discord-installing = Installation de Discord…
+games-discord-installing-for = { $minutes ->
+    [0] Installation… { $seconds } s
+   *[other] Installation… { $minutes } min { $seconds } s
+}
+games-discord-hide = Masquer Discord
+games-discord-show = Afficher Discord
+games-discord-over = Discord est ouvert par-dessus. Masqué, il continue de tourner, un appel en cours aussi.
+games-discord-pointer = Discord se pilote à la souris et au clavier : la manette ne peut que le masquer.
 games-terminal = Terminal
 games-back-to-desktop = Revenir au bureau
 games-quit-game = Quitter le jeu
@@ -242,6 +250,9 @@ games-connect-updating-line = Sa fenêtre de connexion s'ouvre juste après.
 games-connect-late = { $service } ne s'ouvre pas
 games-connect-late-line = Il ne répond pas. Réessaie, ou connecte-toi plus tard depuis « Comptes et services ».
 games-connect-retry = Réessayer
+games-connect-discord-shown = Connecte-toi dans la fenêtre de Discord, puis choisis « Terminé ».
+games-connect-discord-hidden = Discord est masqué et continue de tourner. « Afficher Discord », dans Accès rapide, le ramène.
+games-connect-discord-missing = La fenêtre de Discord n'est pas apparue. Choisis « Terminé », puis réessaie depuis sa carte.
 games-connect-private = La connexion se fait chez { $service }. SherlockOS ne voit pas ton mot de passe.
 games-connected = Connecté à { $service }
 games-check-card = Les jeux utilisent la carte graphique dédiée { $card }.

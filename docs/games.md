@@ -407,7 +407,7 @@ closing it gives the game its focus back. B, the guide button or Super + G close
 | « Limite d'images » | None, 30, 40, 60, 90, 120 frames per second, at once in the game running | MangoHud |
 | « Énergie » | « Économie », « Équilibré », « Performance » | power-profiles-daemon |
 | « Capture » | The menu closes, then a screenshot of the screen, as Print Screen | the compositor |
-| « Discord » | Opens Discord over the game; absent, installs its Flatpak from Flathub first | `flatpak` |
+| « Discord » | Opens Discord over the game; « Masquer Discord » while its window shows, « Afficher Discord » once hidden (lot Q-220); absent, installs its Flatpak from Flathub first (« Installation… » and the time it has taken) | `flatpak`, the compositor |
 | « Terminal » | Opens SherlockOS's terminal when it is there (`sherlockos-terminal`), the session's otherwise, over the game | — |
 | « Revenir au bureau » | `sherlockos-mode desktop` | the session |
 | « Quitter le jeu » | Held 1.2 s: Steam's `reaper` of the game (`SteamLaunch AppId=<appid>`) is told to end, as Steam's « Arrêter » | `Source::stop` |
@@ -426,8 +426,15 @@ bottom (the game mode runs no notification daemon).
   (`flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`),
   then runs `flatpak install --user --noninteractive flathub com.discordapp.Discord`. When one of
   them fails, the notice gives flatpak's own last error line (200 characters at most), also
-  logged as a warning; its exit code only when it wrote nothing. Its window opens over the game
-  like any other and stays open behind it, the voice chat with it. For the games' « Rich
+  logged as a warning; its exit code only when it wrote nothing. Its window is the game mode's
+  panel (lot Q-220, `docs/compositor.md`): the compositor puts it over everything, centred, and
+  says in `$XDG_RUNTIME_DIR/sherlockos-discord-panel` whether it is shown or hidden; the
+  interface reads that file each second (`quick::discord_panel`, shared with the account menu)
+  and asks `show` or `hide` in `sherlockos-discord-request` (`quick::ask_panel`). While it shows,
+  the band under it says that Discord runs on once hidden and that it is used with a mouse and
+  keyboard (a controller can only hide it), with « Masquer Discord »; B hides it too, and the
+  controller's other presses do nothing unseen behind it. Hidden, Discord runs on, a call with
+  it. For the games' « Rich
   Presence », the Flatpak's sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`)
   are linked at the top of the runtime folder, where the games look for them; Steam's container
   for Linux games shares that folder.
@@ -438,6 +445,17 @@ bottom (the game mode runs no notification daemon).
 its own overlay on the guide button when Steam Input handles the controller; MangoHud reading
 its file again under Proton; the Rich Presence of a Proton game through the link; Discord's
 window over a game in full screen and the focus coming back to the game when it closes.
+
+**Discord's panel** (lot Q-220). Tests: the compositor's decision (`game_panel.rs`: only Discord
+in the game mode, its place at 1080p and on a laptop, the state file) and, headless, a Discord
+window hidden then shown again at its place, sized, with the keyboard (`tests/headless.rs`); the
+tile's choice and the files (`quick.rs`); in the interface, B over Discord, the tile showing and
+hiding it, A ending its sign-in frame (`app/tests.rs`). Captures (`captures_of_discord_over_the_screen`):
+`games-discord-over-<theme>-<1080p|laptop>` under a stand-in for Discord's window, and
+`games-quick-access-discord-shown`. **Not verified on a machine**: Discord's own window taking the
+size asked (it may keep its saved size: it is then centred at it), Discord's sign-in under the
+game mode, a call going on while hidden, and its X11 window (the Flatpak maps on Wayland on the
+reference laptop).
 
 ## Sherlock and « Prêt à jouer » in the Games interface (lot J-31)
 
@@ -507,7 +525,7 @@ that SherlockOS does not see the password, and B to cancel.
 | Service | State read | « Se connecter » |
 | --- | --- | --- |
 | Steam | `config/loginusers.vdf`: the last account (`MostRecent`, or, the client of 2026 no longer writing it, the latest `timestamp`) that signs in by itself (`AllowAutoLogin`, `AutoLogin` or `RememberPassword`) is « Connecté »; the folder or the program `steam` alone is « Non connecté »; neither is « Pas installé » | Creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the compositor then maps Steam's windows, lot J-23), and `Source::sign_in(true)`: Steam's client stopped if it runs without an account (its sign-in window was hidden when it mapped) and started again, silent, so that only its sign-in window shows. Never started before: `steam -silent`, its first start making its folder. The interface reads the services every second; once signed in, the mark goes, the frame fades out, the card glows and says « Connecté », and the library is read (the sources found again when Steam had no folder). The wait has an end (issue #876): while the updater's log, written in the last 2 minutes, ends in an update under way, the frame says « Steam se met à jour… » with its percentage once the log gives it, and the wait starts again once it ends; otherwise, after 60 seconds without Steam's web helper (`steamwebhelper` in `/proc`, which draws its windows) or 5 minutes with it (the user may be signing in), the frame says « Steam ne s'ouvre pas » with « Réessayer » (the client stopped and started again, as at first) and « Plus tard » (as B, cancelled). Cancelled: `Source::sign_in(false)` stops the client without an account, its window with it. « Installer »: Control Room's Modules page (the Gaming module brings Steam) |
-| Discord | Installed (`quick::discord`), « Ouvert » when one of its sockets (`discord-ipc-N`, native or the Flatpak's) is there. Whether an account is signed in is never read: Discord keeps it with a token | Opens Discord (its window is an ordinary one, over our frame); « Terminé » or B end the frame. « Installer »: its Flatpak from Flathub (`--user`, Flathub added to the user installation first, as for the Quick Access menu), then opened; a failure shows flatpak's last error line |
+| Discord | Installed (`quick::discord`), « Ouvert » when one of its sockets (`discord-ipc-N`, native or the Flatpak's) is there. Whether an account is signed in is never read: Discord keeps it with a token | Opens Discord: its window shows over the screen (lot Q-220); the slot says « La fenêtre de Discord s'ouvre… », then to sign in in its window and choose « Terminé », or that it is hidden, or after 30 s that it did not open. « Terminé » (in the band under Discord's window), A or B end the frame and hide the window, Discord running on; hidden by us, « Afficher » shows it again. « Installer »: its Flatpak from Flathub (`--user`, Flathub added to the user installation first, as for the Quick Access menu), then opened; a failure shows flatpak's last error line |
 
 The window chosen for Steam is its desktop sign-in dialog, not Big Picture's (`-gamepadui`):
 both show the QR code of the Steam app, but Big Picture takes the whole screen and would hide our
@@ -521,7 +539,8 @@ Without any source of games but with the program `steam`, the interface shows th
 (not « Steam n'est pas installé »), whose button opens the same frame.
 
 **Captures** (`captures_of_the_onboarding`): `games-onboarding-<screen>-<theme>-<size>`, the
-screens `welcome`, `accounts`, `connect-steam`, `accounts-connected`, `connect-discord`,
+screens `welcome`, `accounts`, `accounts-installing`, `connect-steam`, `accounts-connected`,
+`connect-discord`, `connect-discord-shown` (under a stand-in for Discord's window),
 `controller`, `library`, `ready`, in `dark` and `light`, at `1080p` (laid out at 1600 by 900, the
 interface's scale of 1.2) and `720p`. The references are those of the welcome, « Tes comptes »,
 « Ta manette » and « Prêt ».

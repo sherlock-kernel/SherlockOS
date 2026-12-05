@@ -311,6 +311,10 @@ pub enum Message {
     Installed(Service, Result<(), String>),
     /// The persona name of Steam's account, read for the account menu.
     Persona(Option<String>),
+    /// Discord installed from the Quick Access menu: opened then.
+    DiscordInstalled(Result<(), String>),
+    /// Discord's window shown again (`true`) or hidden, from the band under it.
+    DiscordPanel(bool),
 }
 
 pub struct App {
@@ -403,6 +407,10 @@ pub struct App {
     pub opening: onboard::Opening,
     /// A service just signed in: its card glows.
     pub connected: Option<(Service, Instant)>,
+    /// Discord's window in the game mode, as the compositor said last (lot Q-220).
+    pub discord_panel: quick::Panel,
+    /// Discord's Flatpak installing, since then.
+    pub discord_install: Option<Instant>,
     /// The variables Steam's client gets, for the sources found again.
     offload: Vec<(String, String)>,
     /// The account menu of the person icon, while it shows.
@@ -530,6 +538,8 @@ impl App {
             accounts: Vec::new(),
             connecting: None,
             opening: onboard::Opening::default(),
+            discord_panel: quick::Panel::Closed,
+            discord_install: None,
             connected: None,
             offload: Vec::new(),
             account_menu: None,
@@ -1069,6 +1079,7 @@ impl App {
             Message::Tick(now) if self.menu.is_some() => {
                 if let Some(places) = &self.quick_places {
                     quick::link_discord_sockets(places);
+                    self.discord_panel = quick::discord_panel(places);
                 }
                 let _ = now;
                 return Task::batch([self.refresh(), self.read_quick()]);
@@ -1076,6 +1087,7 @@ impl App {
             Message::Tick(now) => {
                 if let Some(places) = &self.quick_places {
                     quick::link_discord_sockets(places);
+                    self.discord_panel = quick::discord_panel(places);
                 }
                 if let Some((_, since)) = &self.starting
                     && now.duration_since(*since) > START_TIMEOUT
@@ -1152,11 +1164,14 @@ impl App {
             Message::Front(id, front) if Some(id) == self.window => self.front = front,
             Message::Front(..) => {}
             // The game reads the controller too: over it, only the guide button. Steam's
-            // sign-in window, in our frame, has the keyboard: B still cancels it.
+            // sign-in window, in our frame, has the keyboard: B still cancels it. So has
+            // Discord's window over the screen: B hides it (lot Q-220).
             Message::Pad(pad::Event::Press(press, _))
                 if !pad::heeded(
                     press,
-                    self.front || self.connecting.is_some(),
+                    self.front
+                        || self.connecting.is_some()
+                        || self.discord_panel == quick::Panel::Shown,
                     self.quick_running(),
                     self.menu.is_some(),
                 ) => {}
@@ -1228,6 +1243,7 @@ impl App {
                 return self.probe();
             }
             Message::Installed(service, Ok(())) => {
+                self.discord_install = None;
                 self.accounts.retain(|(s, _)| *s != service);
                 return self.connect(service);
             }
@@ -1237,9 +1253,21 @@ impl App {
                 }
             }
             Message::Installed(service, Err(reason)) => {
+                self.discord_install = None;
                 self.accounts.retain(|(s, _)| *s != service);
                 self.notice = Some(sherlock_ui::t!("games-failed", reason = reason));
                 return self.probe();
+            }
+            Message::DiscordPanel(show) => return self.discord_panel_to(show),
+            Message::DiscordInstalled(done) => {
+                self.discord_install = None;
+                return match done {
+                    Ok(()) => self.quick_discord(quick::Discord::Flatpak),
+                    Err(reason) => {
+                        self.notice = Some(sherlock_ui::t!("games-failed", reason = reason));
+                        self.read_quick()
+                    }
+                };
             }
             Message::QuickItem(item) => return self.quick_at(item, None),
             Message::QuickAdjust(item, up) => return self.quick_at(item, Some(up)),
@@ -1417,6 +1445,16 @@ impl App {
         }
         if self.keyboard.is_some() {
             return self.keyboard_press(press);
+        }
+        if self.discord_panel == quick::Panel::Shown {
+            // Discord's window covers the screen: B hides it, and so does A in its sign-in frame,
+            // which it ends. Nothing moves unseen behind it.
+            let signing_in = matches!(self.connecting, Some((Service::Discord, _)));
+            return match press {
+                Press::Back | Press::Erase | Press::Select if signing_in => self.end_connect(false),
+                Press::Back | Press::Erase => self.discord_panel_to(false),
+                _ => Task::none(),
+            };
         }
         if self.onboarding.is_some() || self.connecting.is_some() {
             return self.onboarding_press(press);
@@ -1685,6 +1723,72 @@ impl App {
         Task::batch([open, self.read_quick()])
     }
 
+    /// The tile « Discord »: installs it from Flathub, then opens it; shows or hides its
+    /// window over the screen (lot Q-220).
+    fn quick_discord(&mut self, how: quick::Discord) -> Task<Message> {
+        if self.discord_install.is_some() {
+            return Task::none();
+        }
+        let places = self.quick_places.clone();
+        match quick::discord_press(how, self.discord_panel) {
+            quick::DiscordPress::Show => {
+                let close = self.toggle_quick();
+                Task::batch([close, self.discord_panel_to(true)])
+            }
+            quick::DiscordPress::Hide => {
+                let close = self.toggle_quick();
+                Task::batch([close, self.discord_panel_to(false)])
+            }
+            press => {
+                let command = places.as_ref().and_then(|p| quick::discord_command(p, how));
+                let Some((program, args)) = command else {
+                    self.notice = Some(t::NO_FLATPAK.get().to_owned());
+                    return Task::none();
+                };
+                if press == quick::DiscordPress::Install {
+                    self.discord_install = Some(Instant::now());
+                    return Task::perform(
+                        async move { quick::install_discord(&program, &args) },
+                        Message::DiscordInstalled,
+                    );
+                }
+                let close = if self.menu.is_some() {
+                    self.toggle_quick()
+                } else {
+                    Task::none()
+                };
+                Task::batch([close, run(program, args)])
+            }
+        }
+    }
+
+    /// How long Discord's Flatpak has been installing, as shown (lot Q-220).
+    pub fn discord_installing(&self) -> Option<String> {
+        let seconds = self.discord_install?.elapsed().as_secs();
+        Some(sherlock_ui::t!(
+            "games-discord-installing-for",
+            minutes = seconds / 60,
+            seconds = seconds % 60
+        ))
+    }
+
+    /// Asks the compositor to show Discord's window again, or to hide it; Discord runs on.
+    pub(crate) fn discord_panel_to(&mut self, show: bool) -> Task<Message> {
+        let Some(places) = self.quick_places.clone() else {
+            return Task::none();
+        };
+        // At once here; the compositor's file says it again at the next tick.
+        self.discord_panel = if show {
+            quick::Panel::Shown
+        } else {
+            quick::Panel::Hidden
+        };
+        Task::perform(
+            async move { quick::ask_panel(&places, show).map_err(|e| e.to_string()) },
+            Message::QuickDone,
+        )
+    }
+
     fn read_quick(&self) -> Task<Message> {
         if self.menu.is_none() {
             return Task::none();
@@ -1816,21 +1920,7 @@ impl App {
             }
             Ask::Discord => {
                 let how = menu.status.discord;
-                let command = places.as_ref().and_then(|p| quick::discord_command(p, how));
-                let Some((program, args)) = command else {
-                    self.notice = Some(t::NO_FLATPAK.get().to_owned());
-                    return Task::none();
-                };
-                if how == quick::Discord::Absent {
-                    // Installed from Flathub, then opened.
-                    self.notice = Some(t::DISCORD_INSTALLING.get().to_owned());
-                    return Task::perform(
-                        async move { quick::install_discord(&program, &args) },
-                        Message::QuickDone,
-                    );
-                }
-                let close = self.toggle_quick();
-                Task::batch([close, run(program, args)])
+                self.quick_discord(how)
             }
             Ask::Terminal => {
                 let Some(program) = places.as_ref().and_then(quick::terminal) else {
