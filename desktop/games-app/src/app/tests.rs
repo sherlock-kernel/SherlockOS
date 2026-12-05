@@ -825,9 +825,12 @@ fn a_download_without_a_byte_says_it_is_stuck() {
     // Nothing for the whole wait.
     app.moved.get_mut(&id(5)).unwrap().1 -= DOWNLOAD_STALL + Duration::from_secs(60);
     let _ = app.refreshed(quick(Health::Fine));
-    assert_eq!(app.state_line(&id(5)), "Bloqué : rien reçu depuis 4 min");
+    assert_eq!(
+        app.state_line(&id(5)),
+        "Bloqué\u{a0}: rien reçu depuis 4 min"
+    );
     let _ = app.refreshed(quick(Health::Stalled));
-    assert_eq!(app.state_line(&id(5)), "Bloqué : Steam ne répond plus");
+    assert_eq!(app.state_line(&id(5)), "Bloqué\u{a0}: Steam ne répond plus");
     // Paused by the user: nothing expected.
     app.paused = true;
     let _ = app.refreshed(quick(Health::Stopped));
