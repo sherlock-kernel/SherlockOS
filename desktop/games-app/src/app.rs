@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use games::source::{self, Art, Capabilities, Id, Library, Listed, Progress, Source, Status, Tool};
+use games::source::{
+    self, Art, Capabilities, Health, Id, Library, Listed, Progress, Source, Status, Tool,
+};
 use iced::{Event, Size, Subscription, Task, event, keyboard, window};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::i18n::Tr;
@@ -23,6 +25,8 @@ use crate::quick::{self, Ask, Item, Quick as Menu};
 /// How often the downloads are read again, and the whole library.
 const QUICK: Duration = Duration::from_secs(1);
 const FULL: Duration = Duration::from_secs(60);
+/// How long a download may stay without a byte before its card says it is stuck, and why.
+pub const DOWNLOAD_STALL: Duration = Duration::from_secs(180);
 /// How long a game may take to show up as running before the interface gives up waiting.
 const START_TIMEOUT: Duration = Duration::from_secs(90);
 /// A keyboard arrow this soon after the same move of a controller is Steam's copy of it (its
@@ -118,6 +122,8 @@ pub enum Screen {
     NoSource,
     /// No account signed in yet (Steam).
     SignIn,
+    /// The launcher running in the background crashed twice in a row or hung (issue #863).
+    LauncherDown,
     Tab(Tab),
     Game(Id),
 }
@@ -184,6 +190,10 @@ pub enum Target {
     Accounts,
     /// A library chosen in « Où installer tes jeux », by its index.
     Place(usize),
+    /// « Réessayer » once the background launcher crashed or hung.
+    Retry,
+    /// « Plus tard »: the library without it, until it comes back.
+    Later,
 }
 
 /// What « Prêt à jouer » found before a launch.
@@ -224,6 +234,8 @@ pub struct Quick {
     pub downloads: Vec<(Id, Progress)>,
     pub running: Option<Id>,
     pub signed_in: bool,
+    /// How each source's background launcher is doing, by the source's key.
+    pub health: Vec<(&'static str, Health)>,
 }
 
 /// The speed of a download, from the bytes seen a moment ago.
@@ -319,6 +331,10 @@ pub struct App {
     /// The downloads paused by « Mettre en pause ».
     pub paused: bool,
     pub rates: HashMap<Id, Rate>,
+    /// Each download's bytes as last seen changing, and since when.
+    pub moved: HashMap<Id, (u64, Instant)>,
+    /// « Plus tard » chosen on the screen of a launcher down: not shown again until it is back.
+    pub down_later: bool,
     /// A game asked to start, since when.
     pub starting: Option<(Id, Instant)>,
     /// What was changed for the game running, to be put back when it ends.
@@ -468,6 +484,8 @@ impl App {
             queue: VecDeque::new(),
             paused: false,
             rates: HashMap::new(),
+            moved: HashMap::new(),
+            down_later: false,
             starting: None,
             kept: None,
             dedicated: false,
@@ -579,6 +597,7 @@ impl App {
                     downloads: sources.iter().flat_map(|s| s.downloads()).collect(),
                     running: sources.iter().find_map(|s| s.running()),
                     signed_in: sources.iter().all(|s| s.signed_in()),
+                    health: sources.iter().map(|s| (s.key(), s.health())).collect(),
                 })
             },
             Message::Refreshed,
@@ -600,6 +619,44 @@ impl App {
     /// The game of `id`, as last read.
     pub fn game(&self, id: &Id) -> Option<&Listed> {
         self.full.games.iter().find(|g| &g.id == id)
+    }
+
+    /// The name of the first source whose background launcher crashed or hung, and how.
+    pub fn trouble(&self) -> Option<(&'static str, Health)> {
+        self.quick.health.iter().find_map(|(key, health)| {
+            matches!(health, Health::Stalled | Health::Crashing).then(|| {
+                let name = self.sources.iter().find(|s| s.key() == *key);
+                (name.map_or("Steam", |s| s.name()), *health)
+            })
+        })
+    }
+
+    /// How the background launcher of `id`'s source is doing.
+    pub fn health(&self, id: &Id) -> Health {
+        self.quick
+            .health
+            .iter()
+            .find(|(key, _)| *key == id.source())
+            .map_or(Health::Fine, |(_, h)| *h)
+    }
+
+    /// How long the download of `id` has received nothing, once that is `DOWNLOAD_STALL` or more
+    /// and no other download moves meanwhile (it would only wait its turn).
+    pub fn stalled(&self, id: &Id) -> Option<Duration> {
+        if self.paused
+            || !matches!(
+                self.progress(id).map(|p| p.status),
+                Some(Status::Downloading | Status::Queued)
+            )
+        {
+            return None;
+        }
+        let since = self.moved.get(id)?.1.elapsed();
+        let others_move = self
+            .moved
+            .iter()
+            .any(|(other, (_, at))| other != id && at.elapsed() < DOWNLOAD_STALL);
+        (since >= DOWNLOAD_STALL && !others_move).then_some(since)
     }
 
     /// Where the download of `id` stands, as read a second ago.
@@ -711,6 +768,7 @@ impl App {
         match &self.screen {
             Screen::NoSource => vec![vec![Target::Desktop]],
             Screen::SignIn => vec![vec![Target::Desktop], vec![Target::SignIn]],
+            Screen::LauncherDown => vec![vec![Target::Desktop], vec![Target::Retry, Target::Later]],
             Screen::Tab(tab @ (Tab::Library | Tab::Recent | Tab::Favorites)) => {
                 let mut rows = vec![header()];
                 if *tab == Tab::Library {
@@ -935,6 +993,8 @@ impl App {
             self.motion.focus_moved();
         } else if let Screen::Game(_) = self.screen {
             return self.show(Screen::Tab(self.last_tab));
+        } else if self.screen == Screen::LauncherDown {
+            return self.activate(Target::Later);
         }
         Task::none()
     }
@@ -1232,6 +1292,15 @@ impl App {
 
     pub fn refreshed(&mut self, quick: Quick) -> Task<Message> {
         let now = Instant::now();
+        self.moved
+            .retain(|id, _| quick.downloads.iter().any(|(d, _)| d == id));
+        for (id, progress) in &quick.downloads {
+            let moved = self.moved.entry(id.clone()).or_insert((progress.done, now));
+            // Paused, nothing is expected: the wait starts again at « Reprendre ».
+            if moved.0 != progress.done || self.paused {
+                *moved = (progress.done, now);
+            }
+        }
         for (id, progress) in &quick.downloads {
             if progress.total == 0 {
                 self.rates.remove(id);
@@ -1292,6 +1361,18 @@ impl App {
         if self.screen == Screen::SignIn && self.quick.signed_in {
             sign_in_mark(false);
             tasks.push(self.show(Screen::Tab(Tab::Library)));
+        }
+        match self.trouble() {
+            Some(_) if !self.down_later && matches!(self.screen, Screen::Tab(_)) => {
+                tasks.push(self.show(Screen::LauncherDown));
+            }
+            Some(_) => {}
+            None => {
+                self.down_later = false;
+                if self.screen == Screen::LauncherDown {
+                    tasks.push(self.show(Screen::Tab(Tab::Library)));
+                }
+            }
         }
         if new_game || finished || signed_in_now {
             tasks.push(self.load());
@@ -1504,6 +1585,18 @@ impl App {
             Target::Back if self.connecting.is_some() => return self.end_connect(true),
             Target::Back => return self.back(),
             Target::SignIn => return self.connect(Service::Steam),
+            Target::Retry => {
+                return self.on_sources(
+                    "",
+                    |s| matches!(s.health(), Health::Stalled | Health::Crashing),
+                    |s| s.retry_background(),
+                    t::DONE,
+                );
+            }
+            Target::Later => {
+                self.down_later = true;
+                return self.show(Screen::Tab(Tab::Library));
+            }
             Target::Onboard(choice) => return self.onboard(choice),
             Target::Connect(service) => return self.connect(service),
             Target::ConnectDone => return self.end_connect(false),

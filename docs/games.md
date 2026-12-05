@@ -48,7 +48,8 @@ start.
 ## What is changed
 
 Always with the client stopped (`steam -shutdown`, then waiting for `~/.steam/steam.pid` to
-name no process), and the client started again after (`steam -silent -cef-disable-gpu`, with the
+name no process; a client still there after 40 s, or hung, is ended, see below), and the client
+started again after (`steam -silent -cef-disable-gpu`, with the
 dedicated card's variables so that its games get them):
 
 - **install**: a manifest written in the chosen library, `StateFlags` 1026 (update required,
@@ -254,6 +255,39 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   it creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin`, which lets the compositor show Steam's
   sign-in window (lot J-23), and removes it once `loginusers.vdf` names an account that signs in
   by itself. Without Steam installed, a screen says to add the Game module.
+
+**A client that crashes or hangs (issue #863).** `games::client` watches the client it starts:
+
+- **Its end** is seen on the process spawned (`steam`, then `steam.sh`, which stays the parent
+  of the client while it runs), reaped with `try_wait` at each look, not only on `steam.pid`. A
+  client that ends less than 90 s after its start while `steam.pid` names no live client is a
+  crash; one that lived longer resets the count. After **two crashes in a row** the interface no
+  longer starts it by itself (it used to every 60 s, without end): a screen says « Steam s'est
+  arrêté », that it closed twice right after starting, that its logs are in its `logs` folder,
+  with « Réessayer » (the count forgotten, started again) and « Plus tard » (the library, the
+  screen not shown again until Steam is back). « Bureau » stays in the header.
+- **"Running" means answering.** The client's main thread (`/proc/<pid>/task/<pid>`) wakes about
+  25 times a second when it answers (measured on the reference laptop, idle). Its context
+  switches (`status`) and processor time (`stat`) are read at each look, every second; when
+  none of them moved for 30 s the client is **hung** (Steam's own watchdog complains after 15 s,
+  « BMainLoop appears to have stalled »). Chosen over Steam's pipe (`steam.pipe` takes commands,
+  answers nothing), `steam -ifrunning` (it only checks the pid file, as we did), the web helper
+  (alive while the client is hung) and Steam's logs (their wording is Valve's to change): it
+  costs two small reads, needs nothing from Steam, and a hung main thread cannot fake it. The
+  screen then says « Steam ne répond plus »; « Réessayer » ends it and starts it again. A zombie
+  is not running.
+- **Ending the client**: told `-shutdown` when it answers, ended at once when hung, ended when
+  still there after 40 s. Ended means `SIGTERM`, then `SIGKILL` after 5 s, sent only to the
+  process spawned and everything under it, and to the process of `steam.pid` and everything
+  under it (read from the parents in `/proc`): never another process of the user. « Annuler »
+  and « Mettre en pause » no longer fail with « Steam's client did not stop within 40s ».
+- **A download stuck**: a download (or one in Steam's queue) that received no byte for 3 min,
+  while nothing else downloads and the downloads are not paused, says on its card « Bloqué :
+  Steam ne répond plus », « Bloqué : Steam est fermé », or « Bloqué : rien reçu depuis 4 min »
+  instead of « En attente » forever.
+
+Not tried on the reference laptop: a real crash or hang of Steam's client (the tests use a
+fake `steam` program, the hang a script blocked in a read that ignores `SIGTERM`).
 
 **Controller.** The event devices udev marks `ID_INPUT_JOYSTICK` are read directly
 (`pad.rs`, found again every 2 s): the cross and the left stick move the focus (the stick with a

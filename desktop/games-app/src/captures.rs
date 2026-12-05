@@ -114,6 +114,7 @@ fn library() -> App {
     let fake = Fake {
         games: games.clone(),
         downloads: vec![downloading.clone()],
+        ..Fake::default()
     };
     let mut app = App::with_sources(Arc::new(vec![Box::new(fake)]), false);
     app.clock = Some("21:46".into());
@@ -162,6 +163,7 @@ fn library() -> App {
         downloads: vec![downloading],
         running: None,
         signed_in: true,
+        health: Vec::new(),
     })));
     app.queue.push_back((id(8), PathBuf::from("/games")));
     app.rates.insert(
@@ -540,6 +542,76 @@ fn captures_of_a_library_to_install() {
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// Issue #863: Steam crashed twice in a row, Steam hung, and a download stuck because of it, in
+/// both themes, at 1920 by 1080 and on a small laptop, no text cut.
+#[test]
+fn captures_of_steam_down() {
+    use games::source::Health;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            for (shot, health) in [("crashed", Health::Crashing), ("stalled", Health::Stalled)] {
+                let mut app = library();
+                app.screen_size = iced::Size::new(screen.0, screen.1);
+                app.notice = None;
+                app.screen = Screen::Tab(Tab::Library);
+                let downloads = app.quick.downloads.clone();
+                let _ = app.update(Message::Refreshed(Box::new(Quick {
+                    downloads,
+                    signed_in: true,
+                    health: vec![("steam", health)],
+                    ..Quick::default()
+                })));
+                assert_eq!(app.screen, Screen::LauncherDown);
+                settle(&mut app);
+                let scale = app.scale_factor();
+                let drawn = (screen.0 / scale, screen.1 / scale);
+                let name = format!("steam-{shot}-{theme_name}-{size_name}");
+                capture(&app, &name, drawn);
+                cut.extend(
+                    cut_of(&app, drawn)
+                        .into_iter()
+                        .map(|t| format!("{name}: {t}")),
+                );
+                if health == Health::Stalled {
+                    // « Plus tard », then the downloads: the one under way says why it is stuck.
+                    let _ = app.update(Message::Activate(Target::Later));
+                    let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+                    app.rates.clear();
+                    if let Some(moved) = app.moved.get_mut(&id(7)) {
+                        moved.1 -= crate::app::DOWNLOAD_STALL;
+                    }
+                    settle(&mut app);
+                    let name = format!("download-stuck-{theme_name}-{size_name}");
+                    capture(&app, &name, drawn);
+                    cut.extend(
+                        cut_of(&app, drawn)
+                            .into_iter()
+                            .map(|t| format!("{name}: {t}")),
+                    );
+                }
+            }
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// The texts of `app`'s window cut at `size`.
+fn cut_of(app: &App, size: (f32, f32)) -> Vec<String> {
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let mut ui = Simulator::with_size(settings, size, app.view());
+    cut_texts(&mut ui, size)
 }
 
 /// The onboarding of the game mode (lot J-34), every screen in both themes, at 1080p (laid out

@@ -1,15 +1,31 @@
 //! Steam's client, driven without a window (ADR 0062): started silent with the dedicated card's
 //! variables (the games it starts inherit them) and its web views off the card, stopped and
 //! waited for before its files are changed, handed `steam://` addresses.
+//!
+//! The client started here is watched (issue #863): its end is seen on the process spawned, not
+//! only on `steam.pid`; two ends in a row soon after the start stop the automatic starts; a
+//! client whose main thread no longer wakes is taken for hung, not for running; one that does not
+//! stop when told is ended, its own processes only.
 
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::steam::{FLATPAK, Steam};
 
-/// How long the client may take to stop.
+/// How long the client may take to stop when told, before it is ended.
 const STOP_TIMEOUT: Duration = Duration::from_secs(40);
+/// How long the client's processes have after `SIGTERM`, before `SIGKILL`.
+const TERM_TIMEOUT: Duration = Duration::from_secs(5);
+/// A client that ends sooner than this after its start crashed.
+const SHORT_LIFE: Duration = Duration::from_secs(90);
+/// Crashes in a row after which the client is no longer started by itself.
+pub const CRASHES: u32 = 2;
+/// How long the client's main thread may stay without running before the client is taken for
+/// hung. It wakes about 25 times a second when it answers; Steam's own watchdog complains after
+/// 15 s (« BMainLoop appears to have stalled »).
+pub const STALL: Duration = Duration::from_secs(30);
 
 /// The variable, set to `1`, that tells the compositor a Steam client is the one this interface
 /// started in the background: on the desktop, its library stays hidden while a Steam the user
@@ -23,8 +39,8 @@ pub enum Error {
         program: String,
         source: std::io::Error,
     },
-    #[error("Steam's client did not stop within {0:?}")]
-    Stuck(Duration),
+    #[error("Steam's client still runs after it was killed")]
+    Stuck,
     #[error("{0} is not an address this interface hands Steam")]
     Address(String),
 }
@@ -48,6 +64,30 @@ impl Address {
     }
 }
 
+/// Where the client stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Stopped,
+    /// Started here, `steam.pid` not naming it yet (its runtime and its update come first).
+    Starting,
+    Answering,
+    /// Its process is there, its main thread has not run for `STALL`.
+    Stalled,
+    /// It ended `CRASHES` times in a row soon after its start: not started again by itself.
+    Crashing,
+}
+
+/// What is kept of the client between two looks: shared by the clones of a `Client`.
+#[derive(Debug, Default)]
+struct Watch {
+    /// The client started here, and when.
+    child: Option<(Child, Instant)>,
+    /// Ends in a row soon after the start.
+    crashes: u32,
+    /// The client's pid, its main thread's activity, since when that activity is the same.
+    activity: Option<(u32, u64, Instant)>,
+}
+
 /// The client of a `Steam`, and the variables its games get.
 #[derive(Debug, Clone)]
 pub struct Client {
@@ -59,6 +99,9 @@ pub struct Client {
     /// Gives the client's command the environment the interface was started with, before the
     /// interface narrowed its own renderer down (ADR 0018): the games must see every card.
     pub prepare: fn(&mut Command) -> &mut Command,
+    /// Where the processes are read: `/proc`, a fake in the tests.
+    pub proc: PathBuf,
+    watch: Arc<Mutex<Watch>>,
 }
 
 impl Client {
@@ -71,7 +114,13 @@ impl Client {
             offload,
             path,
             prepare: |command| command,
+            proc: PathBuf::from("/proc"),
+            watch: Arc::default(),
         }
+    }
+
+    fn watch(&self) -> std::sync::MutexGuard<'_, Watch> {
+        self.watch.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn program(&self, name: &str) -> Option<PathBuf> {
@@ -98,19 +147,74 @@ impl Client {
         Some(command)
     }
 
-    /// Whether the client runs: the process of `~/.steam/steam.pid` is alive and is Steam.
-    pub fn running(&self) -> bool {
-        let Some(pid) = std::fs::read_to_string(self.steam.dot_steam.join("steam.pid"))
-            .ok()
-            .and_then(|p| p.trim().parse::<u32>().ok())
-        else {
-            return false;
-        };
-        std::fs::read_to_string(format!("/proc/{pid}/comm"))
-            .is_ok_and(|comm| comm.trim().starts_with("steam"))
+    /// The process of `~/.steam/steam.pid`, if it is alive and is Steam.
+    fn pid(&self) -> Option<u32> {
+        let pid = std::fs::read_to_string(self.steam.dot_steam.join("steam.pid"))
+            .ok()?
+            .trim()
+            .parse::<u32>()
+            .ok()?;
+        let comm = std::fs::read_to_string(self.proc.join(pid.to_string()).join("comm")).ok()?;
+        (comm.trim().starts_with("steam") && activity(&self.proc, pid).is_some()).then_some(pid)
     }
 
-    fn spawn(&self, args: &[&str], offload: bool) -> Result<(), Error> {
+    /// Whether the client's process is there, answering or not.
+    pub fn running(&self) -> bool {
+        self.pid().is_some()
+    }
+
+    /// Where the client stands now.
+    pub fn state(&self) -> State {
+        self.state_at(Instant::now())
+    }
+
+    /// Where the client stands at `now`: the client started here reaped if it ended, counted as
+    /// a crash if that was soon after its start.
+    pub fn state_at(&self, now: Instant) -> State {
+        let pid = self.pid();
+        let mut watch = self.watch();
+        if let Some((child, started)) = &mut watch.child
+            && let Ok(Some(status)) = child.try_wait()
+        {
+            let life = now.saturating_duration_since(*started);
+            watch.child = None;
+            // A child that ends while the client answers only handed it its arguments.
+            if pid.is_none() {
+                tracing::warn!(?life, %status, "Steam's client ended");
+                watch.crashes = if life < SHORT_LIFE {
+                    watch.crashes + 1
+                } else {
+                    0
+                };
+            }
+        }
+        let Some(pid) = pid else {
+            watch.activity = None;
+            return if watch.child.is_some() {
+                State::Starting
+            } else if watch.crashes >= CRASHES {
+                State::Crashing
+            } else {
+                State::Stopped
+            };
+        };
+        let Some(seen) = activity(&self.proc, pid) else {
+            return State::Stopped;
+        };
+        match watch.activity {
+            Some((p, last, since)) if p == pid && last == seen => {
+                if now.saturating_duration_since(since) >= STALL {
+                    return State::Stalled;
+                }
+            }
+            _ => watch.activity = Some((pid, seen, now)),
+        }
+        State::Answering
+    }
+
+    /// Spawns the client's program with `args`; `keep` keeps the child to watch it, the client
+    /// it starts being this one.
+    fn spawn(&self, args: &[&str], offload: bool, keep: bool) -> Result<(), Error> {
         let program = if self.steam.flatpak {
             "flatpak"
         } else {
@@ -126,38 +230,111 @@ impl Client {
             command.envs(self.offload.iter().map(|(k, v)| (k, v)));
         }
         use std::os::unix::process::CommandExt;
-        let mut child = command
+        let child = command
             .process_group(0)
             .spawn()
             .map_err(|source| Error::Spawn {
                 program: program.into(),
                 source,
             })?;
-        // The client forks and stays: reaped on a thread of its own.
-        std::thread::spawn(move || child.wait());
+        if keep {
+            let before = self.watch().child.replace((child, Instant::now()));
+            reap(before);
+        } else {
+            // Hands its arguments to the client and ends.
+            reap(Some((child, Instant::now())));
+        }
         Ok(())
     }
 
-    /// Starts the client without a window, its games on the dedicated card.
+    /// Starts the client without a window, its games on the dedicated card. Nothing when it runs,
+    /// is starting, or is hung (`retry` ends that one).
     pub fn start(&self) -> Result<(), Error> {
-        if self.running() {
+        if !matches!(self.state(), State::Stopped | State::Crashing) {
             return Ok(());
         }
-        self.spawn(&["-silent", "-cef-disable-gpu"], true)
+        self.spawn(&["-silent", "-cef-disable-gpu"], true, true)
     }
 
-    /// Stops the client and waits until it is gone: its files can be changed then.
-    pub fn stop(&self) -> Result<(), Error> {
-        if !self.running() {
+    /// Starts the client unless it crashed `CRASHES` times in a row: what the interface does by
+    /// itself, never again until the user retries.
+    pub fn start_by_itself(&self) -> Result<(), Error> {
+        if self.state() == State::Crashing {
             return Ok(());
         }
-        self.spawn(&["-shutdown"], false)?;
+        self.start()
+    }
+
+    /// The user's « Réessayer »: the crashes forgotten, a hung client ended, the client started.
+    pub fn retry(&self) -> Result<(), Error> {
+        if self.state() == State::Stalled {
+            self.end()?;
+        }
+        self.watch().crashes = 0;
+        self.start()
+    }
+
+    /// Stops the client and waits until it is gone: its files can be changed then. Told by
+    /// `steam -shutdown`; ended when it is hung or does not stop within `STOP_TIMEOUT`.
+    pub fn stop(&self) -> Result<(), Error> {
+        let state = self.state();
+        // Asked to end: its end is no crash.
+        let child = self.watch().child.take();
+        let stopped = match state {
+            State::Stopped | State::Crashing => Ok(()),
+            // Hung, it would not hear `-shutdown`; starting, it has nothing to save yet.
+            State::Stalled | State::Starting => self.end_with(child.as_ref()),
+            State::Answering => match self.spawn(&["-shutdown"], false, false) {
+                Err(error) => Err(error),
+                Ok(()) => {
+                    let start = Instant::now();
+                    loop {
+                        if !self.running() {
+                            break Ok(());
+                        }
+                        if start.elapsed() > STOP_TIMEOUT {
+                            tracing::warn!(?STOP_TIMEOUT, "Steam's client did not stop: ended");
+                            break self.end_with(child.as_ref());
+                        }
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                }
+            },
+        };
+        reap(child);
+        stopped
+    }
+
+    /// Ends the client: `SIGTERM`, then `SIGKILL` after `TERM_TIMEOUT`.
+    fn end(&self) -> Result<(), Error> {
+        let child = self.watch().child.take();
+        let ended = self.end_with(child.as_ref());
+        reap(child);
+        ended
+    }
+
+    /// Ends the processes of the client: the child started here and what it started, the process
+    /// of `steam.pid` and what it started. Nothing else.
+    fn end_with(&self, child: Option<&(Child, Instant)>) -> Result<(), Error> {
+        let roots: Vec<u32> = child
+            .map(|(c, _)| c.id())
+            .into_iter()
+            .chain(self.pid())
+            .collect();
+        let pids = tree(&self.proc, &roots);
+        signal(&pids, libc::SIGTERM);
         let start = Instant::now();
-        while self.running() {
-            if start.elapsed() > STOP_TIMEOUT {
-                return Err(Error::Stuck(STOP_TIMEOUT));
+        while pids.iter().any(|p| alive(&self.proc, *p)) {
+            if start.elapsed() > TERM_TIMEOUT {
+                signal(&pids, libc::SIGKILL);
+                std::thread::sleep(Duration::from_millis(250));
+                break;
             }
-            std::thread::sleep(Duration::from_millis(250));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.watch().activity = None;
+        if self.running() {
+            return Err(Error::Stuck);
         }
         Ok(())
     }
@@ -166,10 +343,94 @@ impl Client {
     pub fn open(&self, address: Address) -> Result<(), Error> {
         let url = address.url();
         if self.running() {
-            self.spawn(&[&url], true)
+            self.spawn(&[&url], true, false)
         } else {
-            self.spawn(&["-silent", "-cef-disable-gpu", &url], true)
+            self.spawn(&["-silent", "-cef-disable-gpu", &url], true, true)
         }
+    }
+}
+
+/// Waits for a child that is no longer watched, on a thread of its own.
+fn reap(child: Option<(Child, Instant)>) {
+    if let Some((mut child, _)) = child {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// What a process's main thread did so far: its wake-ups and its time on a processor, which
+/// change as long as it runs. `None` when the process is gone or a zombie.
+fn activity(proc: &Path, pid: u32) -> Option<u64> {
+    let task = proc
+        .join(pid.to_string())
+        .join("task")
+        .join(pid.to_string());
+    let stat = std::fs::read_to_string(task.join("stat")).ok()?;
+    // After the name in parentheses: the state, then from the 12th field utime and stime.
+    let fields: Vec<&str> = stat
+        .get(stat.rfind(')')? + 1..)?
+        .split_whitespace()
+        .collect();
+    if matches!(fields.first(), Some(&("Z" | "X" | "x")) | None) {
+        return None;
+    }
+    let time: u64 = fields
+        .get(11..13)?
+        .iter()
+        .map(|f| f.parse::<u64>().unwrap_or(0))
+        .sum();
+    let status = std::fs::read_to_string(task.join("status")).ok()?;
+    let switches: u64 = status
+        .lines()
+        .filter(|l| l.contains("ctxt_switches:"))
+        .filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .sum();
+    Some(time.wrapping_add(switches))
+}
+
+fn alive(proc: &Path, pid: u32) -> bool {
+    activity(proc, pid).is_some()
+}
+
+/// `roots` and every process under them, read from the parents in `proc`.
+fn tree(proc: &Path, roots: &[u32]) -> Vec<u32> {
+    let parents: Vec<(u32, u32)> = std::fs::read_dir(proc)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let pid = e.file_name().to_str()?.parse::<u32>().ok()?;
+            let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+            let ppid = stat
+                .get(stat.rfind(')')? + 1..)?
+                .split_whitespace()
+                .nth(1)?;
+            Some((pid, ppid.parse().ok()?))
+        })
+        .collect();
+    let mut found: Vec<u32> = roots.to_vec();
+    let mut at = 0;
+    while let Some(&parent) = found.get(at) {
+        for (pid, ppid) in &parents {
+            if *ppid == parent && !found.contains(pid) {
+                found.push(*pid);
+            }
+        }
+        at += 1;
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+fn signal(pids: &[u32], signal: i32) {
+    let me = std::process::id();
+    for &pid in pids.iter().filter(|&&p| p > 1 && p != me) {
+        let Ok(pid) = i32::try_from(pid) else {
+            continue;
+        };
+        // SAFETY: `kill` takes a pid and a signal number, no memory; a pid gone since, or not
+        // the user's, is only an error.
+        let _ = unsafe { libc::kill(pid, signal) };
     }
 }
 
@@ -201,6 +462,121 @@ mod tests {
         assert!(!client.running());
         assert!(client.command(&["-silent"]).is_none());
         assert!(client.stop().is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A client in a temporary home, its program `steam` the script `body`.
+    fn fake(name: &str, body: &str) -> (Client, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("games-client-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let program = dir.join("bin/steam");
+        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let steam = Steam {
+            root: dir.join("Steam"),
+            dot_steam: dir.clone(),
+            flatpak: false,
+        };
+        let mut client = Client::new(steam, Vec::new());
+        client.path = vec![dir.join("bin")];
+        (client, dir)
+    }
+
+    /// Waits until the client started here is no longer starting.
+    fn settled(client: &Client) -> State {
+        let start = Instant::now();
+        loop {
+            let state = client.state();
+            if state != State::Starting || start.elapsed() > Duration::from_secs(10) {
+                return state;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Issue #863: a client dying a few seconds after each start was started again every
+    /// minute, without end.
+    #[test]
+    fn a_client_that_crashes_twice_is_not_started_again_by_itself() {
+        let (client, dir) = fake(
+            "crash",
+            "echo start >> \"$(dirname \"$0\")/starts\"\nexit 1",
+        );
+        let starts =
+            || std::fs::read_to_string(dir.join("bin/starts")).map_or(0, |s| s.lines().count());
+        client.start_by_itself().unwrap();
+        assert_eq!(settled(&client), State::Stopped, "one crash only");
+        client.start_by_itself().unwrap();
+        assert_eq!(settled(&client), State::Crashing);
+        // The next minute's start: nothing.
+        client.start_by_itself().unwrap();
+        assert_eq!(client.state(), State::Crashing);
+        assert_eq!(starts(), 2);
+        // « Réessayer »: started again, the crashes forgotten.
+        client.retry().unwrap();
+        assert_eq!(settled(&client), State::Stopped);
+        assert_eq!(starts(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Issue #863: a client that hung after a crash kept its process, was taken for running,
+    /// and « Annuler » waited 40 s for it to stop before failing.
+    #[test]
+    fn a_hung_client_is_seen_and_ended() {
+        // `steam` that ignores `SIGTERM` and sleeps in a read that never ends: its main thread
+        // never runs again.
+        let (client, dir) = fake("hung", "trap '' TERM\nread line");
+        let mut hung = Command::new(dir.join("bin/steam"))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::fs::write(dir.join("steam.pid"), hung.id().to_string()).unwrap();
+        // An unrelated process of the user's: left alone.
+        let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(client.running());
+        assert_eq!(
+            client.state(),
+            State::Answering,
+            "given the benefit of the doubt"
+        );
+        let now = Instant::now();
+        assert_eq!(client.state_at(now + STALL / 2), State::Answering);
+        assert_eq!(client.state_at(now + STALL), State::Stalled);
+        // Its last look at it `STALL` ago: `stop` ends it without asking it.
+        if let Some((_, _, since)) = &mut client.watch().activity {
+            *since = now.checked_sub(STALL).unwrap();
+        }
+        let asked = Instant::now();
+        client.stop().unwrap();
+        assert!(asked.elapsed() < STOP_TIMEOUT, "not told to shut down");
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(hung.wait().unwrap().signal(), Some(libc::SIGKILL));
+        assert!(!client.running());
+        assert_eq!(client.state(), State::Stopped);
+        assert!(
+            other.try_wait().unwrap().is_none(),
+            "only Steam's processes"
+        );
+        other.kill().unwrap();
+        other.wait().unwrap();
+        drop(hung.stdin.take());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_tree_follows_the_parents() {
+        let dir = std::env::temp_dir().join(format!("games-client-tree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (pid, ppid) in [(10, 1), (11, 10), (12, 11), (13, 1), (14, 12)] {
+            let at = dir.join(pid.to_string());
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join("stat"), format!("{pid} (steam (x)) S {ppid} 0 0")).unwrap();
+        }
+        assert_eq!(tree(&dir, &[10]), [10, 11, 12, 14]);
+        assert_eq!(tree(&dir, &[]), Vec::<u32>::new());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

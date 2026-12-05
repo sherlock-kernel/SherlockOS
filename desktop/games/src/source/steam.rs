@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
-    Art, Capabilities, Details, Error, Id, Install, LastPlayed, Launch, Library, Listed, Places,
-    Played, Progress, Runtime, Settings, Source, Status, Tool,
+    Art, Capabilities, Details, Error, Health, Id, Install, LastPlayed, Launch, Library, Listed,
+    Places, Played, Progress, Runtime, Settings, Source, Status, Tool,
 };
-use crate::client::{Address, Client};
+use crate::client::{self, Address, Client};
 use crate::steam::{FLATPAK, Manifest, Steam};
 use crate::{documents, ops, proton};
 
@@ -192,11 +192,26 @@ impl Source for SteamSource {
         Ok(())
     }
 
+    /// Never again by itself once the client crashed twice in a row (issue #863).
     fn start_background(&self) -> Result<(), Error> {
         if self.paused.load(Ordering::Relaxed) {
             return Ok(());
         }
-        self.client.start().map_err(failed)
+        self.client.start_by_itself().map_err(failed)
+    }
+
+    fn health(&self) -> Health {
+        match self.client.state() {
+            client::State::Starting | client::State::Answering => Health::Fine,
+            client::State::Stopped => Health::Stopped,
+            client::State::Stalled => Health::Stalled,
+            client::State::Crashing => Health::Crashing,
+        }
+    }
+
+    fn retry_background(&self) -> Result<(), Error> {
+        self.paused.store(false, Ordering::Relaxed);
+        self.client.retry().map_err(failed)
     }
 
     fn name(&self) -> &'static str {
