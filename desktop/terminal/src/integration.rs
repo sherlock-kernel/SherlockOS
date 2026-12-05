@@ -388,6 +388,91 @@ mod tests {
         assert!(output.contains("hi\n"));
     }
 
+    /// Reads the pseudo-terminal into `output` until `needle` shows up after `from`, and returns
+    /// where it ends; panics after a few seconds without it.
+    fn read_until(
+        pty: &mut alacritty_terminal::tty::Pty,
+        output: &mut String,
+        from: usize,
+        needle: &str,
+    ) -> usize {
+        use alacritty_terminal::tty::EventedReadWrite;
+        use std::io::Read;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut buffer = [0u8; 4096];
+        loop {
+            if let Some(at) = output.get(from..).and_then(|rest| rest.find(needle)) {
+                return from + at + needle.len();
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {needle:?} in {output:?}"
+            );
+            match pty.reader().read(&mut buffer) {
+                Ok(n) if n > 0 => output.push_str(&String::from_utf8_lossy(&buffer[..n])),
+                Ok(_) => panic!("the shell ended before {needle:?}: {output:?}"),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(error) => panic!("{error}: {output:?}"),
+            }
+        }
+    }
+
+    /// Issue #855: Ctrl+C at the prompt runs PROMPT_COMMAND again while the trap waits for the
+    /// next command line, and the integration's own `__inquiry_precmd` made a block (code 130).
+    #[test]
+    fn bash_interrupted_prompt_opens_no_block() {
+        use alacritty_terminal::event::WindowSize;
+        use alacritty_terminal::tty::{self, EventedReadWrite};
+        let Some(bash) = ["/bin/bash", "/usr/bin/bash"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+        else {
+            return;
+        };
+        let scratch = Scratch::new();
+        let launch = prepare(bash, &scratch.dir()).unwrap().unwrap();
+        let mut env: std::collections::HashMap<String, String> = launch.env.into_iter().collect();
+        env.insert("HOME".into(), scratch.home().to_string_lossy().into_owned());
+        env.insert("PROMPT_COMMAND".into(), String::new());
+        env.insert("INQUIRY_KEEP_PROMPT".into(), String::new());
+        let history = scratch.home().join("history");
+        env.insert("HISTFILE".into(), history.to_string_lossy().into_owned());
+        let options = tty::Options {
+            shell: Some(tty::Shell::new(bash.to_owned(), launch.args)),
+            working_directory: Some(scratch.home()),
+            drain_on_exit: false,
+            env,
+        };
+        let size = WindowSize {
+            num_lines: 24,
+            num_cols: 80,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let mut pty = tty::new(&options, size, 0).unwrap();
+        let mut output = String::new();
+        let prompt = "\x1b]133;B\x07";
+        let mut at = read_until(&mut pty, &mut output, 0, prompt);
+        for (input, end) in [
+            ("false\r", "\x1b]133;D;1\x07"),
+            // Ctrl+C at the prompt, then an empty line: both draw the prompt again.
+            ("\x03", prompt),
+            ("\r", prompt),
+            ("echo ok\r", "\x1b]133;D;0\x07"),
+        ] {
+            pty.writer().write_all(input.as_bytes()).unwrap();
+            at = read_until(&mut pty, &mut output, at, end);
+            if end != prompt {
+                at = read_until(&mut pty, &mut output, at, prompt);
+            }
+        }
+        assert!(!output.contains("cmdline_url=__inquiry"), "{output:?}");
+        assert_eq!(output.matches("\x1b]133;C").count(), 2, "{output:?}");
+        assert_eq!(output.matches("\x1b]133;D").count(), 2, "{output:?}");
+    }
+
     #[test]
     fn zsh_emits_the_marks() {
         let Some(zsh) = ["/bin/zsh", "/usr/bin/zsh"]
