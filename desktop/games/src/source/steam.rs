@@ -259,20 +259,29 @@ impl Source for SteamSource {
             .map_err(failed)
     }
 
+    /// Proton or native from the game's systems in `appinfo.vdf` (issue #876): a Linux game
+    /// runs natively unless a Proton version is chosen for it, any other with Proton. A game the
+    /// client has not described is told by its prefix, which Proton makes at the first start.
     fn details(&self, id: &Id) -> Details {
         let Ok(manifest) = self.manifest(id) else {
             return Details::default();
         };
         let compatdata = ops::prefix(&manifest.library, manifest.appid);
-        if !compatdata.join("pfx").is_dir() {
-            return Details {
-                runtime: Runtime::Native,
-                documents_linked: None,
-            };
-        }
+        let prefix = compatdata.join("pfx").is_dir();
+        let native = match self.steam.native(manifest.appid) {
+            Some(true) => {
+                proton::chosen_for(&proton::config_file(&self.steam), manifest.appid).is_none()
+            }
+            Some(false) => false,
+            None => !prefix,
+        };
         Details {
-            runtime: Runtime::Compat,
-            documents_linked: Some(documents::of_prefix(&compatdata).is_symlink()),
+            runtime: if native {
+                Runtime::Native
+            } else {
+                Runtime::Compat
+            },
+            documents_linked: prefix.then(|| documents::of_prefix(&compatdata).is_symlink()),
         }
     }
 
@@ -413,6 +422,76 @@ mod tests {
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    /// A Windows game installed and never started has no prefix yet: it runs with Proton all
+    /// the same (issue #876). A Linux game runs natively unless a Proton version is chosen.
+    #[test]
+    fn proton_or_native_from_the_systems_of_the_game() {
+        let dir = std::env::temp_dir().join(format!("games-source-os-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bin = dir.join("bin");
+        let root = home.join(".local/share/Steam");
+        for (appid, name) in [
+            (2001, "Windows Quest"),
+            (2002, "Linux Quest"),
+            (2003, "Forced Quest"),
+            (2004, "Unknown Quest"),
+            (2005, "Ran Quest"),
+        ] {
+            write(
+                &root.join(format!("steamapps/appmanifest_{appid}.acf")),
+                &format!(
+                    "\"AppState\" {{ \"appid\" \"{appid}\" \"name\" \"{name}\" \
+                     \"installdir\" \"{name}\" \"StateFlags\" \"4\" }}"
+                ),
+            );
+        }
+        std::fs::create_dir_all(root.join("steamapps/compatdata/2005/pfx")).unwrap();
+        std::fs::create_dir_all(root.join("appcache")).unwrap();
+        std::fs::write(
+            root.join("appcache/appinfo.vdf"),
+            crate::appinfo::tests::file_with(
+                29,
+                &[
+                    (2001, "Windows Quest", "Game", "Windows Quest", "windows"),
+                    (2002, "Linux Quest", "Game", "Linux Quest", "windows,linux"),
+                    (2003, "Forced Quest", "Game", "Forced Quest", "linux"),
+                    (2005, "Ran Quest", "Game", "Ran Quest", "windows"),
+                ],
+            ),
+        )
+        .unwrap();
+        write(
+            &root.join("config/config.vdf"),
+            "\"InstallConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \
+             \"CompatToolMapping\" { \"0\" { \"name\" \"proton_experimental\" } \
+             \"2003\" { \"name\" \"proton_9\" } } } } } }",
+        );
+        write(&bin.join("steam"), "");
+        let source = SteamSource::find(&Places::at(&home, &dir, &bin)).unwrap();
+        let details = |appid: u32| source.details(&id(appid));
+        assert_eq!(
+            details(2001).runtime,
+            Runtime::Compat,
+            "before its first start"
+        );
+        assert_eq!(details(2001).documents_linked, None, "no prefix yet");
+        assert_eq!(
+            details(2002).runtime,
+            Runtime::Native,
+            "the default tool is not for it"
+        );
+        assert_eq!(details(2003).runtime, Runtime::Compat, "Proton chosen");
+        assert_eq!(
+            details(2004).runtime,
+            Runtime::Native,
+            "not described, no prefix"
+        );
+        assert_eq!(details(2005).runtime, Runtime::Compat);
+        assert_eq!(details(2005).documents_linked, Some(false));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

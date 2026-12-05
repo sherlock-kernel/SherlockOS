@@ -97,7 +97,8 @@ impl App {
         Task::batch([self.load(), self.focus_changed()])
     }
 
-    /// The services read again, off the interface thread, while they are shown.
+    /// The services read again, off the interface thread, while they are shown; Steam's
+    /// updater and web helper while its sign-in window is awaited.
     pub(super) fn probe(&self) -> Task<Message> {
         if self.onboarding.is_none() && self.connecting.is_none() {
             return Task::none();
@@ -105,7 +106,43 @@ impl App {
         let Some(places) = self.quick_places.clone() else {
             return Task::none();
         };
-        Task::perform(async move { onboard::read(&places) }, Message::Probed)
+        let opening = matches!(self.connecting, Some((Service::Steam, _))).then(|| {
+            let places = places.clone();
+            Task::perform(async move { onboard::opening(&places) }, Message::Opened)
+        });
+        let read = Task::perform(async move { onboard::read(&places) }, Message::Probed);
+        Task::batch([Some(read), opening].into_iter().flatten())
+    }
+
+    /// What Steam does under its sign-in: while it updates, the wait starts again.
+    pub(super) fn opened(&mut self, opening: onboard::Opening) {
+        if let Some((Service::Steam, since)) = &mut self.connecting {
+            if opening.update.is_some() {
+                *since = Instant::now();
+            }
+            self.opening = opening;
+            self.focus = self.focus.clamp(&self.rows());
+        }
+    }
+
+    /// What the frame over Steam's sign-in says now (issue #876).
+    pub fn steam_wait(&self) -> Option<onboard::Wait> {
+        match self.connecting {
+            Some((Service::Steam, since)) => Some(
+                self.opening
+                    .wait(Instant::now().saturating_duration_since(since)),
+            ),
+            _ => None,
+        }
+    }
+
+    /// « Réessayer » once Steam's sign-in is late: its client started again, the wait anew.
+    pub(super) fn retry_connect(&mut self) -> Task<Message> {
+        if !matches!(self.connecting, Some((Service::Steam, _))) {
+            return Task::none();
+        }
+        self.connecting = None;
+        self.connect(Service::Steam)
     }
 
     /// How a service stands, as read last.
@@ -169,6 +206,7 @@ impl App {
                 // The compositor shows Steam's windows that map while the mark is there.
                 sign_in_mark(true);
                 self.connecting = Some((Service::Steam, Instant::now()));
+                self.opening = onboard::Opening::default();
                 self.motion.screen_changed();
                 self.focus = Focus::at(0, 0);
                 let steam = self

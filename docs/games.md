@@ -12,8 +12,9 @@ changes Steam's files; the interface itself is lot J-24.
 | `steamapps/libraryfolders.vdf` | The libraries (16 at most), their labels; each library's free space from `statvfs` |
 | `steamapps/appmanifest_<appid>.acf` | An installed game: its folder, `StateFlags`, size, the bytes of its download |
 | `config/loginusers.vdf` | The account signed in last, and whether it signs in by itself |
-| `userdata/<account>/config/localconfig.vdf`, `userdata/<account>/7/remote/sharedconfig.vdf`, `appcache/librarycache` | The apps the account has a trace of: its games not installed |
-| `appcache/appinfo.vdf` | Binary KeyValues, versions 27 to 29: the name, type, install folder and size of those apps, decoded only for them |
+| `userdata/<account>/config/localconfig.vdf`, `userdata/<account>/7/remote/sharedconfig.vdf`, `appcache/librarycache` | The apps the account has a trace of: its games not installed (see below: not its licences) |
+| `appcache/appinfo.vdf` | Binary KeyValues, versions 27 to 29: the name, type, install folder, size and systems (`common/oslist`) of those apps, decoded only for them |
+| `logs/bootstrap_log.txt` | The end of the updater's log (16 KiB), while the sign-in window is awaited: whether the client updates itself, and how far |
 | `appcache/librarycache` | The covers (`library_600x900`, or `library_capsule` (300 × 450) where the client of 2026 keeps only that one), heroes, headers and logos, in the flat layout (`<appid>_library_600x900.jpg`) and the newer folders (`<appid>/…`, `<appid>/<checksum>/…`) |
 | `~/.steam/registry.vdf` | `RunningAppID`: the game running now |
 | `steamapps/common/Proton*`, `compatibilitytools.d/*/compatibilitytool.vdf` | The Proton versions: Valve's (`proton_experimental`, `proton_9`…) and the others (GE-Proton) |
@@ -29,6 +30,20 @@ The progress is `BytesDownloaded` and `BytesStaged` against `BytesToDownload` an
 The size of a game not installed is the sum of its public depots in `appinfo.vdf`: those for
 Linux when it has some, for Windows otherwise, in English or for every language, without the
 depots of a DLC. It is shown as « environ ».
+
+**The library is a guess, not the licences.** The client keeps what the account owns on Valve's
+servers; on disk there are only traces: the apps of `localconfig.vdf` and `sharedconfig.vdf`
+(started, configured) and the covers of `appcache/librarycache`, kept when `appinfo.vdf` says
+they are games. An owned game this client never showed nor started can be missing from the
+list until it does, and a game it showed without the account owning it can be listed (not
+seen on a machine). Reading the licences would mean talking to Valve's servers or decoding the client's private caches: not done.
+
+**Proton or native** (issue #876) comes from the game's systems in `appinfo.vdf`
+(`common/oslist`, `windows`, `windows,linux`…): a game with `linux` runs natively unless a Proton
+version is chosen for it in `config.vdf` (its own entry: the default, `0`, is only for games
+without Linux), any other runs with Proton, before its first start too. A game `appinfo.vdf` does
+not describe is told by its prefix, `compatdata/<appid>/pfx`, which Proton makes at the first
+start.
 
 ## What is changed
 
@@ -422,7 +437,7 @@ that SherlockOS does not see the password, and B to cancel.
 
 | Service | State read | « Se connecter » |
 | --- | --- | --- |
-| Steam | `config/loginusers.vdf`: the last account (`MostRecent`, or, the client of 2026 no longer writing it, the latest `timestamp`) that signs in by itself (`AllowAutoLogin`, `AutoLogin` or `RememberPassword`) is « Connecté »; the folder or the program `steam` alone is « Non connecté »; neither is « Pas installé » | Creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the compositor then maps Steam's windows, lot J-23), and `Source::sign_in(true)`: Steam's client stopped if it runs without an account (its sign-in window was hidden when it mapped) and started again, silent, so that only its sign-in window shows. Never started before: `steam -silent`, its first start making its folder. The interface reads the services every second; once signed in, the mark goes, the frame fades out, the card glows and says « Connecté », and the library is read (the sources found again when Steam had no folder). Cancelled: `Source::sign_in(false)` stops the client without an account, its window with it. « Installer »: Control Room's Modules page (the Gaming module brings Steam) |
+| Steam | `config/loginusers.vdf`: the last account (`MostRecent`, or, the client of 2026 no longer writing it, the latest `timestamp`) that signs in by itself (`AllowAutoLogin`, `AutoLogin` or `RememberPassword`) is « Connecté »; the folder or the program `steam` alone is « Non connecté »; neither is « Pas installé » | Creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the compositor then maps Steam's windows, lot J-23), and `Source::sign_in(true)`: Steam's client stopped if it runs without an account (its sign-in window was hidden when it mapped) and started again, silent, so that only its sign-in window shows. Never started before: `steam -silent`, its first start making its folder. The interface reads the services every second; once signed in, the mark goes, the frame fades out, the card glows and says « Connecté », and the library is read (the sources found again when Steam had no folder). The wait has an end (issue #876): while the updater's log, written in the last 2 minutes, ends in an update under way, the frame says « Steam se met à jour… » with its percentage once the log gives it, and the wait starts again once it ends; otherwise, after 60 seconds without Steam's web helper (`steamwebhelper` in `/proc`, which draws its windows) or 5 minutes with it (the user may be signing in), the frame says « Steam ne s'ouvre pas » with « Réessayer » (the client stopped and started again, as at first) and « Plus tard » (as B, cancelled). Cancelled: `Source::sign_in(false)` stops the client without an account, its window with it. « Installer »: Control Room's Modules page (the Gaming module brings Steam) |
 | Discord | Installed (`quick::discord`), « Ouvert » when one of its sockets (`discord-ipc-N`, native or the Flatpak's) is there. Whether an account is signed in is never read: Discord keeps it with a token | Opens Discord (its window is an ordinary one, over our frame); « Terminé » or B end the frame. « Installer »: its Flatpak from Flathub (`--user`, Flathub added to the user installation first, as for the Quick Access menu), then opened; a failure shows flatpak's last error line |
 
 The window chosen for Steam is its desktop sign-in dialog, not Big Picture's (`-gamepadui`):
@@ -449,7 +464,9 @@ runtime folder (absent, Flatpak alone, installed, its socket), its install again
 `flatpak` whose user installation has no remote (`quick.rs`: installed once Flathub is added,
 flatpak's last line when Flathub cannot be reached); in the interface, a whole
 onboarding with Steam's frame cancelled, then signed in under it, Discord's « Terminé », and the
-header's entry.
+header's entry; Steam's wait late without a window, longer with its web helper, its update with
+its percentage (`games::steam::update`: the updater's lines of a first start, a start without
+update, a log left halfway, the web helper by its name in a fake `/proc`).
 
 **Not verified on a machine** (the reference laptop was off): Steam's desktop sign-in window
 under the game mode's compositor (its size, its place over our frame, the QR code in it), the

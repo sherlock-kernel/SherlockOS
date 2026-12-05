@@ -8,6 +8,7 @@
 //! crate), whether Discord is installed and whether its socket is there.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use sherlock_ui::games::Button;
 
@@ -152,6 +153,55 @@ pub fn read(places: &Places) -> Vec<(Service, Presence)> {
         (Service::Steam, steam(places)),
         (Service::Discord, discord(places)),
     ]
+}
+
+/// How long Steam's sign-in window is awaited before the frame says it is late (issue #876):
+/// while no window of Steam can show (its web helper is not running), and while one can (the
+/// user may be signing in). An update of the client starts the wait again once it ends.
+pub const OPENING: Duration = Duration::from_secs(60);
+pub const SIGNING_IN: Duration = Duration::from_secs(300);
+
+/// What Steam does while its sign-in window is awaited, read off the interface thread.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Opening {
+    /// Its updater at work: on a first start, the whole client downloads before any window.
+    pub update: Option<games::steam::update::Update>,
+    /// Its web helper runs: its windows can show.
+    pub helper: bool,
+}
+
+/// What the frame over Steam's sign-in says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wait {
+    /// « La fenêtre de Steam s'ouvre… »
+    Opening,
+    /// Steam updates itself, how far once it says it.
+    Updating(Option<u8>),
+    /// Nothing came: « Réessayer » or « Plus tard ».
+    Late,
+}
+
+impl Opening {
+    /// What the frame says `waited` after the sign-in began or the update was last seen.
+    pub fn wait(&self, waited: Duration) -> Wait {
+        if let Some(update) = self.update {
+            return Wait::Updating(update.percent());
+        }
+        let patience = if self.helper { SIGNING_IN } else { OPENING };
+        if waited >= patience {
+            Wait::Late
+        } else {
+            Wait::Opening
+        }
+    }
+}
+
+/// Steam's updater and web helper, read now.
+pub fn opening(places: &Places) -> Opening {
+    Opening {
+        update: games::steam::update::updating(&places.home, SystemTime::now()),
+        helper: games::steam::update::web_helper(Path::new("/proc")),
+    }
 }
 
 /// What is kept between two starts: the onboarding shown, the library chosen.
@@ -419,6 +469,26 @@ mod tests {
         .unwrap();
         assert_eq!(steam(&places), Presence::SignedIn);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_wait_for_steam_ends() {
+        let quiet = Opening::default();
+        assert_eq!(quiet.wait(Duration::ZERO), Wait::Opening);
+        assert_eq!(quiet.wait(OPENING), Wait::Late, "no window, no update");
+        let helper = Opening {
+            helper: true,
+            ..quiet
+        };
+        assert_eq!(helper.wait(OPENING), Wait::Opening, "maybe signing in");
+        assert_eq!(helper.wait(SIGNING_IN), Wait::Late);
+        let update = Opening {
+            update: Some(games::steam::update::Update {
+                progress: Some((250, 1000)),
+            }),
+            helper: false,
+        };
+        assert_eq!(update.wait(SIGNING_IN), Wait::Updating(Some(25)));
     }
 
     #[test]

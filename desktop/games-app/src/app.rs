@@ -178,6 +178,8 @@ pub enum Target {
     Connect(Service),
     /// « Terminé » under a service's own window.
     ConnectDone,
+    /// « Réessayer » under Steam's sign-in, once it is late.
+    ConnectRetry,
     /// « Comptes et services » in the header: the onboarding again, from « Tes comptes ».
     Accounts,
     /// A library chosen in « Où installer tes jeux », by its index.
@@ -286,6 +288,8 @@ pub enum Message {
     Diagnosed(Id, Box<games::compat::Diagnosis>),
     /// The services of « Tes comptes », read again.
     Probed(Vec<(Service, Presence)>),
+    /// Steam's updater and web helper, read while its sign-in window is awaited.
+    Opened(onboard::Opening),
     /// A service installed from its card.
     Installed(Service, Result<(), String>),
 }
@@ -367,8 +371,10 @@ pub struct App {
     state_file: Option<PathBuf>,
     /// The services of « Tes comptes », as read last.
     pub accounts: Vec<(Service, Presence)>,
-    /// A service signing in through its own window, over our frame, since then.
+    /// A service signing in through its own window, over our frame, since then (for Steam,
+    /// since its update was last seen), and what Steam does meanwhile.
     pub connecting: Option<(Service, Instant)>,
+    pub opening: onboard::Opening,
     /// A service just signed in: its card glows.
     pub connected: Option<(Service, Instant)>,
     /// The variables Steam's client gets, for the sources found again.
@@ -492,6 +498,7 @@ impl App {
             state_file: None,
             accounts: Vec::new(),
             connecting: None,
+            opening: onboard::Opening::default(),
             connected: None,
             offload: Vec::new(),
         }
@@ -669,10 +676,13 @@ impl App {
     /// The parts of the screen, in rows, as the view draws them.
     pub fn targets(&self) -> Vec<Vec<Target>> {
         if let Some((service, _)) = self.connecting {
-            return vec![vec![match service {
-                Service::Steam => Target::Back,
-                _ => Target::ConnectDone,
-            }]];
+            return vec![match service {
+                Service::Steam if self.steam_wait() == Some(onboard::Wait::Late) => {
+                    vec![Target::ConnectRetry, Target::Back]
+                }
+                Service::Steam => vec![Target::Back],
+                _ => vec![Target::ConnectDone],
+            }];
         }
         if let Some(onboarding) = &self.onboarding {
             return self.onboarding_targets(onboarding);
@@ -1126,6 +1136,7 @@ impl App {
                 }
             }
             Message::Probed(accounts) => return self.probed(accounts),
+            Message::Opened(opening) => self.opened(opening),
             Message::Installed(service, Ok(())) => {
                 self.accounts.retain(|(s, _)| *s != service);
                 return self.connect(service);
@@ -1480,6 +1491,7 @@ impl App {
             Target::Onboard(choice) => return self.onboard(choice),
             Target::Connect(service) => return self.connect(service),
             Target::ConnectDone => return self.end_connect(false),
+            Target::ConnectRetry => return self.retry_connect(),
             Target::Accounts => {
                 self.onboarding = Some(Onboarding::again(self.saved.library.clone()));
                 self.focus = Focus::at(0, 0).clamp(&self.rows());
