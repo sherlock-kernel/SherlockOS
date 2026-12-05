@@ -100,6 +100,17 @@ sherlockos-install run -                # the plan on the standard input (the wi
 (`/usr/share/sherlockos/installer/system.img`). The journal of an installation is
 `/var/log/sherlockos-install.log`, then `/var/log/sherlockos-install.log` of the installed system.
 
+The key's own journal is kept too (issue #838): the `finish` step writes, into the installed
+system's `/var/log/sherlockos/`, `key-journal.log` (`journalctl -b` of the key's start, its last
+16 MiB at most), `key-analyze.txt` (`systemd-analyze`), `key-analyze-blame.txt`
+(`systemd-analyze blame`) and `key-installer-update.state` (a copy of
+`/run/sherlockos-installer-update.state`). The folder is mode 0700 and the files 0600: **root
+only**, as the journal may name networks and users. **Nothing is filtered**: the journal holds
+neither the Wi-Fi's password nor the recovery key, by design, and that must stay true. A file
+that cannot be written is said in the installation's journal and never stops the installation.
+Not done yet: saving the same files when the installation fails (nothing is installed to copy
+into).
+
 ### The plan
 
 ```json
@@ -295,7 +306,7 @@ machine), most of it through the recipe it shares with the engine,
 | `initramfs` | Both kernels' initramfs, with the chosen keyboard | package (pacman's hooks) |
 | `initramfs` | `/etc/mkinitcpio.conf.d/zz-sherlockos-autodetect.conf`, `/etc/mkinitcpio.d/linux-lts.preset` | migration |
 | `bootloader` | `grub-install`: `EFI/SherlockOS/grubx64.efi` with the firmware's entry « SherlockOS », the fallback `EFI/BOOT/BOOTX64.EFI` | package (GRUB written again by its hook with the same options, lot S-25); the firmware's entry: never |
-| `finish` | `/var/log/sherlockos-install.log` | never |
+| `finish` | `/var/log/sherlockos-install.log`, `/var/log/sherlockos/key-*` | never |
 
 | `bootloader`, beside Windows | `/efi/grub/other-systems.cfg`: an entry for each system `os-prober` found | never (a system added later: run `os-prober` again) |
 | `bootloader`, beside Windows | `/etc/sherlockos/grub-not-fallback`: the fallback path is Windows' | never |
