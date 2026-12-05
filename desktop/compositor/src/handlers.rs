@@ -174,10 +174,21 @@ impl State {
             }
             self.greeter_window(&window);
             toplevel.send_configure();
-            // Steam's own windows are never shown (ADR 0062): left out of the space, they
-            // never draw nor take the keyboard.
+            // Steam's library and views are not shown (ADR 0062, `steam.rs`): left out of the
+            // space, they never draw nor take the keyboard. Its questions show.
             let id = crate::shell::app_id(&window);
-            if crate::steam::hides([id.as_str()]) {
+            let title = State::title(&window).unwrap_or_default();
+            let seen = crate::steam::Seen {
+                title: &title,
+                child: toplevel.parent().is_some(),
+                ..crate::steam::Seen::default()
+            };
+            let pid = || {
+                let client = toplevel.wl_surface().client()?;
+                let credentials = client.get_credentials(&self.display_handle).ok()?;
+                u32::try_from(credentials.pid).ok()
+            };
+            if crate::steam::hides([id.as_str()], &seen, pid) {
                 tracing::info!(app = %id, "a window of Steam is not shown");
                 self.space.unmap_elem(&window);
             } else if crate::mode_switch::covers_screen(crate::mode_switch::in_game_mode(), &id) {

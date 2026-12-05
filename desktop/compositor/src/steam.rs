@@ -1,15 +1,52 @@
-//! Steam's windows are never shown (ADR 0062, lot J-23): the Games interface is the only face
-//! of Steam, which stays the engine behind it. A toplevel whose Wayland app id, or X11 class or
-//! instance, is exactly `steam` or `steamwebhelper` (case does not matter) is not mapped and
-//! takes no focus, in the desktop and in the game mode alike. The one exception is the sign-in:
-//! while `$XDG_RUNTIME_DIR/sherlockos-steam-signin` exists when the window maps, it shows like
-//! any other window, centered. The games Steam starts have their own class (`steam_app_<id>`,
-//! or the game's own) and are never matched.
+//! Steam's windows (ADR 0062, lots J-23, J-32 and Q-214). Steam's client stays the engine behind
+//! the Games interface: its library window is never shown in the game mode. A toplevel is one of
+//! Steam's when its Wayland app id, or its X11 class or instance, is exactly `steam` or
+//! `steamwebhelper` (case does not matter); the games Steam starts have their own class
+//! (`steam_app_<id>`, or the game's own) and are never matched.
+//!
+//! What shows:
+//!
+//! - Everything while `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the sign-in) or
+//!   `$XDG_RUNTIME_DIR/sherlockos-steam-shown` (Steam opened by the user from the Games
+//!   interface) exists.
+//! - On the desktop, every window of a Steam the user started: only the client the Games
+//!   interface started in the background (its process has `SHERLOCKOS_STEAM_BACKGROUND=1`) follows
+//!   the game mode's rule.
+//! - In the game mode, and for that background client, the windows that ask something: Steam's
+//!   questions (licence, launch choice, cloud conflict, product key, its update…) would otherwise
+//!   wait for a click nobody can give. Its own views stay hidden: the library (titled `Steam`),
+//!   the friends list, the special offers and the notification toasts.
+//!
+//! A window hidden because its title is not known yet is decided again when its title, its
+//! parent or its type changes (`xwayland.rs`).
 
 use std::path::PathBuf;
 
 /// The file the Games interface creates while no account is signed in.
 pub const SIGNIN_FILE: &str = "sherlockos-steam-signin";
+
+/// The file the Games interface creates while the user opens Steam's own interface (ADR 0062,
+/// amended by lot J-32: windows are hidden only for a direct « Jouer »).
+pub const SHOWN_FILE: &str = "sherlockos-steam-shown";
+
+/// The variable the Games interface gives the Steam client it starts (`games::client`), set to
+/// `1`: its windows follow the game mode's rule on the desktop too.
+pub const BACKGROUND_VAR: &str = "SHERLOCKOS_STEAM_BACKGROUND";
+
+/// Titles of Steam's own views, which ask nothing (Steam's English and French).
+const VIEWS: &[&str] = &[
+    "Friends List",
+    "Liste d'amis",
+    "Special Offers",
+    "Offres spéciales",
+];
+
+/// The start of the title of Steam's notification toasts (`notificationtoasts_<n>_desktop`).
+const TOASTS: &str = "notificationtoasts";
+
+/// The library window is never smaller than this on both sides: a window titled `Steam` under
+/// it is one of Steam's message boxes.
+const LIBRARY_MIN: (i32, i32) = (640, 480);
 
 /// Whether `name`, an app id, a class or an instance, is Steam's client or its web helper.
 pub fn is_steam_name(name: &str) -> bool {
@@ -21,23 +58,81 @@ pub fn is_steam_window<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
     names.into_iter().any(is_steam_name)
 }
 
-/// Where the sign-in file is, if the session has a runtime folder.
-fn signin_file() -> Option<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join(SIGNIN_FILE))
+/// What the compositor sees of a toplevel.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Seen<'a> {
+    pub title: &'a str,
+    /// It has a parent: X11 `WM_TRANSIENT_FOR`, or an xdg parent.
+    pub child: bool,
+    /// X11 `_NET_WM_WINDOW_TYPE_DIALOG` or `_UTILITY`, or `_NET_WM_STATE_MODAL`.
+    pub dialog: bool,
+    /// X11 `_NET_WM_WINDOW_TYPE_NOTIFICATION`.
+    pub notification: bool,
+    /// The size it asks for; zero while it is not known.
+    pub size: (i32, i32),
 }
 
-/// The file the Games interface creates while the user opens Steam's own interface (ADR 0062,
-/// amended by lot J-32: windows are hidden only for a direct « Jouer »).
-pub const SHOWN_FILE: &str = "sherlockos-steam-shown";
-
-fn shown_file() -> Option<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join(SHOWN_FILE))
+/// Where a window of Steam maps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Context {
+    pub game_mode: bool,
+    /// Its process is the client the Games interface started in the background.
+    pub background: bool,
+    /// The sign-in file or the file of Steam opened by the user exists.
+    pub let_through: bool,
 }
 
-/// Whether a window with these names stays unmapped now: Steam's own, outside the sign-in and
-/// outside Steam opened by the user.
-pub fn hides<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
-    is_steam_window(names) && !shows(signin_file(), shown_file())
+/// Whether a window of Steam asks the user something: a dialog by its type or its parent, or
+/// any window that is not one of Steam's own views. Without a title yet, it is not known.
+pub fn asks(seen: &Seen) -> bool {
+    if seen.notification {
+        return false;
+    }
+    if seen.dialog || seen.child {
+        return true;
+    }
+    let title = seen.title.trim();
+    if title.is_empty() {
+        return false;
+    }
+    if title.eq_ignore_ascii_case("steam") {
+        let (w, h) = seen.size;
+        return w > 0 && h > 0 && w < LIBRARY_MIN.0 && h < LIBRARY_MIN.1;
+    }
+    let toast = title
+        .get(..TOASTS.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(TOASTS));
+    !toast && !VIEWS.iter().any(|view| title.eq_ignore_ascii_case(view))
+}
+
+/// Whether a window of Steam stays out of the space in `context`.
+pub fn hidden(seen: &Seen, context: Context) -> bool {
+    !context.let_through && (context.game_mode || context.background) && !asks(seen)
+}
+
+/// Whether a window with these names, seen so, stays unmapped now. `pid` gives its process,
+/// asked only on the desktop.
+pub fn hides<'a>(
+    names: impl IntoIterator<Item = &'a str>,
+    seen: &Seen,
+    pid: impl FnOnce() -> Option<u32>,
+) -> bool {
+    if !is_steam_window(names) {
+        return false;
+    }
+    let game_mode = crate::mode_switch::in_game_mode();
+    let context = Context {
+        game_mode,
+        // Read only where it matters: on the desktop.
+        background: !game_mode && pid().is_some_and(started_in_background),
+        let_through: shows(runtime_file(SIGNIN_FILE), runtime_file(SHOWN_FILE)),
+    };
+    hidden(seen, context)
+}
+
+/// Where a file of the session's runtime folder is, if the session has one.
+fn runtime_file(name: &str) -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join(name))
 }
 
 /// Whether one of the files that let Steam show is there.
@@ -48,9 +143,46 @@ fn shows(signin: Option<PathBuf>, shown: Option<PathBuf>) -> bool {
         .any(|file| file.exists())
 }
 
+/// Whether the process `pid` was started by the Games interface as Steam's background client.
+fn started_in_background(pid: u32) -> bool {
+    std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|environ| marked(&environ))
+}
+
+/// Whether an environment, as `/proc/<pid>/environ` holds it, carries `BACKGROUND_VAR=1`.
+fn marked(environ: &[u8]) -> bool {
+    let entry = format!("{BACKGROUND_VAR}=1");
+    environ
+        .split(|byte| *byte == 0)
+        .any(|e| e == entry.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GAME_MODE: Context = Context {
+        game_mode: true,
+        background: true,
+        let_through: false,
+    };
+    const DESKTOP_BY_THE_USER: Context = Context {
+        game_mode: false,
+        background: false,
+        let_through: false,
+    };
+    const DESKTOP_IN_THE_BACKGROUND: Context = Context {
+        game_mode: false,
+        background: true,
+        let_through: false,
+    };
+
+    fn titled(title: &str, size: (i32, i32)) -> Seen<'_> {
+        Seen {
+            title,
+            size,
+            ..Seen::default()
+        }
+    }
 
     #[test]
     fn only_steam_and_its_web_helper_match() {
@@ -79,6 +211,13 @@ mod tests {
         assert!(shows(Some(signin), None));
         assert!(!shows(None, None));
         std::fs::remove_dir_all(&dir).unwrap();
+        // Then everything shows, the library too.
+        let library = titled("Steam", (1280, 800));
+        let through = Context {
+            let_through: true,
+            ..GAME_MODE
+        };
+        assert!(!hidden(&library, through));
     }
 
     #[test]
@@ -87,5 +226,103 @@ mod tests {
         assert!(is_steam_window(["Other", "Steam"]));
         assert!(!is_steam_window(["steam_app_70", "steam_app_70"]));
         assert!(!is_steam_window([]));
+    }
+
+    /// Issue #865: Steam's questions show in the game mode, its library stays hidden.
+    #[test]
+    fn in_the_game_mode_the_questions_show_and_the_library_does_not() {
+        let library = titled("Steam", (1280, 800));
+        assert!(hidden(&library, GAME_MODE));
+        // Unknown size (a Wayland window before its first content): the library.
+        assert!(hidden(&titled("Steam", (0, 0)), GAME_MODE));
+        // Dialogs by their title alone, as Steam names them.
+        for title in [
+            "Launch Options",
+            "Steam Subscriber Agreement",
+            "Cloud Sync Conflict",
+            "Product Activation",
+            "Steam - Offline Mode",
+            "Steam - Error",
+            "Install - Example Game",
+        ] {
+            assert!(!hidden(&titled(title, (600, 300)), GAME_MODE), "{title}");
+        }
+        // A message box titled just « Steam »: its own update, a fatal error.
+        assert!(!hidden(&titled("Steam", (420, 180)), GAME_MODE));
+        // Whatever its title, a dialog by its type, or by its parent (the hidden library).
+        let dialog = Seen {
+            dialog: true,
+            ..library
+        };
+        let child = Seen {
+            child: true,
+            ..library
+        };
+        assert!(!hidden(&dialog, GAME_MODE));
+        assert!(!hidden(&child, GAME_MODE));
+    }
+
+    #[test]
+    fn steams_own_views_stay_hidden_in_the_game_mode() {
+        for title in [
+            "Friends List",
+            "Liste d'amis",
+            "Special Offers",
+            "Offres spéciales",
+            "notificationtoasts_3_desktop",
+            "NotificationToasts",
+        ] {
+            assert!(hidden(&titled(title, (400, 700)), GAME_MODE), "{title}");
+        }
+        let toast = Seen {
+            notification: true,
+            ..titled("A friend is now online", (300, 100))
+        };
+        assert!(hidden(&toast, GAME_MODE));
+        // No title yet: decided again once it has one.
+        assert!(hidden(&titled("", (600, 300)), GAME_MODE));
+        assert!(hidden(&titled("  ", (600, 300)), GAME_MODE));
+    }
+
+    /// Issue #865: on the desktop, Steam started by the user shows as it is.
+    #[test]
+    fn on_the_desktop_a_steam_started_by_the_user_shows() {
+        let library = titled("Steam", (1280, 800));
+        assert!(!hidden(&library, DESKTOP_BY_THE_USER));
+        assert!(!hidden(
+            &titled("Friends List", (400, 700)),
+            DESKTOP_BY_THE_USER
+        ));
+        assert!(!hidden(&titled("", (600, 300)), DESKTOP_BY_THE_USER));
+        // The client the Games interface started stays behind it, but for its questions.
+        assert!(hidden(&library, DESKTOP_IN_THE_BACKGROUND));
+        assert!(!hidden(
+            &titled("Launch Options", (600, 300)),
+            DESKTOP_IN_THE_BACKGROUND
+        ));
+    }
+
+    #[test]
+    fn the_background_client_is_known_by_its_environment() {
+        assert!(marked(
+            b"HOME=/home/someone\0SHERLOCKOS_STEAM_BACKGROUND=1\0LANG=C\0"
+        ));
+        assert!(marked(b"SHERLOCKOS_STEAM_BACKGROUND=1"));
+        assert!(!marked(b"SHERLOCKOS_STEAM_BACKGROUND=0\0"));
+        assert!(!marked(b"XSHERLOCKOS_STEAM_BACKGROUND=1\0"));
+        assert!(!marked(b"HOME=/home/someone\0"));
+        assert!(!marked(b""));
+        // A process that cannot be read is not the background client: it shows on the desktop.
+        assert!(!started_in_background(u32::MAX));
+        // This test's own process has no such variable.
+        assert!(!started_in_background(std::process::id()));
+    }
+
+    /// Names that are not Steam's are never hidden, whatever the window.
+    #[test]
+    fn other_windows_are_never_hidden() {
+        let seen = titled("Steam", (1280, 800));
+        assert!(!hides(["steam_app_70", "steam_app_70"], &seen, || None));
+        assert!(!hides(["firefox"], &seen, || None));
     }
 }

@@ -161,6 +161,16 @@ card in our frame, with our header and the controller's hints.
 Calendar: (1), (2), (4) and (5) for Steam in beta 3 where they cost little; the other sources,
 SteamGridDB and the launch screen in beta 4.
 
+**Amended on 2026-12-05 (lot Q-214, issue #865): Steam's questions show.** Hiding every window of
+Steam hid its questions too (licence, launch choice, cloud conflict, product key, going offline,
+its update): a launch or an install then waited for a click nobody could give. In the game mode,
+a window of Steam that asks something shows in front of the Games interface, with the keyboard,
+which goes back to the interface when it closes; Steam's library, friends list, special offers
+and notification toasts stay hidden. The compositor tells them apart by what it sees: the type
+and the parent of a dialog, otherwise the title (`docs/compositor.md`). On the desktop, a Steam
+the user started shows as it is; only the client the Games interface started, whose process
+carries `SHERLOCKOS_STEAM_BACKGROUND=1`, follows the game mode's rule.
+
 ## Consequences
 
 - J-20 is this record. J-21: the `games` crate's reading of Steam (KeyValues, binary
