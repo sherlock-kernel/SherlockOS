@@ -598,3 +598,121 @@ fn captures_of_the_onboarding() {
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
 }
+
+/// Every text of `ui` that the window cuts: past its edges, or clipped by what holds it.
+fn cut_texts(ui: &mut Simulator<'_, Message>, size: (f32, f32)) -> Vec<String> {
+    use iced_test::selector::{Candidate, Selector};
+    use std::sync::{Mutex, PoisonError};
+    struct Texts {
+        window: iced::Rectangle,
+        cut: Arc<Mutex<Vec<String>>>,
+    }
+    impl Selector for Texts {
+        type Output = ();
+        fn select(&mut self, candidate: Candidate<'_>) -> Option<()> {
+            if let Candidate::Text {
+                bounds,
+                visible_bounds,
+                content,
+                ..
+            } = candidate
+            {
+                // Half a pixel of rounding either way.
+                let shown = visible_bounds.is_some_and(|v| {
+                    v.width >= bounds.width - 0.5 && v.height >= bounds.height - 0.5
+                });
+                let inside = self.window.expand(0.5).contains(bounds.position())
+                    && self.window.expand(0.5).contains(iced::Point::new(
+                        bounds.x + bounds.width,
+                        bounds.y + bounds.height,
+                    ));
+                if !content.trim().is_empty() && !(shown && inside) {
+                    let mut cut = self.cut.lock().unwrap_or_else(PoisonError::into_inner);
+                    cut.push(format!("{content:?} at {bounds:?}"));
+                }
+            }
+            // Never found: the whole tree is gone through.
+            None
+        }
+        fn description(&self) -> String {
+            String::from("every text the window cuts")
+        }
+    }
+    let cut = Arc::new(Mutex::new(Vec::new()));
+    let _ = ui.find(Texts {
+        window: iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(size.0, size.1)),
+        cut: cut.clone(),
+    });
+    std::mem::take(&mut *cut.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Lot Q-210: on the desktop, at the size the window opens at and at its smallest, the sign-in
+/// screen and every step of the onboarding show whole, in both themes: no text past the
+/// window's edges, none clipped. Without a size of its own, the window opened at the runtime's
+/// 300 by 300, the sign-in screen's line cut. Captures `desktop-<screen>-<theme>-<size>`.
+#[test]
+fn the_desktop_window_shows_the_onboarding_whole() {
+    use crate::onboarding::{Choice, Onboarding, Presence, Service};
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    // What the runtime opens a window without a size at.
+    let opened = crate::shell::window().size.map_or((300.0, 300.0), |s| {
+        (s.width.get() as f32, s.height.get() as f32)
+    });
+    let sizes = [
+        ("opened", opened),
+        ("smallest", sherlock_ui::games::MIN_WINDOW),
+        ("1080p", (1920.0, 1080.0)),
+    ];
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, size) in sizes {
+            let mut check = |app: &mut App, screen: &str| {
+                settle(app);
+                let name = format!("desktop-{screen}-{theme_name}-{size_name}");
+                capture(app, &name, size);
+                let settings = Settings {
+                    fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+                    default_font: typography::UI,
+                    default_text_size: Pixels(typography::UI_SIZE),
+                    ..Settings::default()
+                };
+                let mut ui = Simulator::with_size(settings, size, app.view());
+                cut.extend(
+                    cut_texts(&mut ui, size)
+                        .into_iter()
+                        .map(|text| format!("{name}: {text}")),
+                );
+            };
+            // Not signed in to Steam: the sign-in screen, its button focused.
+            let mut app = library();
+            app.screen_size = iced::Size::new(size.0, size.1);
+            app.screen = Screen::SignIn;
+            app.focus = Focus::at(1, 0);
+            app.notice = None;
+            check(&mut app, "sign-in");
+
+            // « Comptes » from the header: the onboarding again, then Steam's own window.
+            app.screen = Screen::Tab(Tab::Library);
+            app.onboarding = Some(Onboarding::first(None));
+            app.focus = Focus::at(0, 0);
+            let _ = app.update(Message::Probed(vec![
+                (Service::Steam, Presence::SignedOut),
+                (Service::Discord, Presence::Absent),
+            ]));
+            check(&mut app, "welcome");
+            let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
+            check(&mut app, "accounts");
+            app.connecting = Some((Service::Steam, std::time::Instant::now()));
+            check(&mut app, "connect-steam");
+            app.connecting = None;
+            for screen in ["controller", "library", "ready"] {
+                let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
+                check(&mut app, screen);
+            }
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
