@@ -211,18 +211,7 @@ impl App {
                     self.accounts.retain(|(s, _)| *s != Service::Discord);
                     self.accounts.push((Service::Discord, Presence::Installing));
                     return Task::perform(
-                        async move {
-                            let done = std::process::Command::new(&program)
-                                .args(&args)
-                                .stdin(std::process::Stdio::null())
-                                .status()
-                                .map_err(|e| e.to_string())?;
-                            if done.success() {
-                                Ok(())
-                            } else {
-                                Err(format!("flatpak {}", done.code().unwrap_or(-1)))
-                            }
-                        },
+                        async move { crate::quick::install_discord(&program, &args) },
                         |done| Message::Installed(Service::Discord, done),
                     );
                 }

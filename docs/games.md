@@ -323,11 +323,17 @@ bottom (the game mode runs no notification daemon).
   (`no_display`, `fps_limit=…`), which its games inherit: MangoHud's overlay stays hidden, and it
   reads the file again when the menu changes it. Without MangoHud, the row says to add it.
 - **Discord**: never bundled. Its Flatpak (`com.discordapp.Discord`, user installation from
-  Flathub) or the distribution's `discord`. Its window opens over the game like any other and
-  stays open behind it, the voice chat with it. For the games' « Rich Presence », the Flatpak's
-  sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`) are linked at the top of
-  the runtime folder, where the games look for them; Steam's container for Linux games shares
-  that folder.
+  Flathub) or the distribution's `discord`. Flathub is a remote of the system installation only
+  (it comes with Arch's `flatpak` package), so the install (`quick::install_discord`, for the
+  menu and the onboarding alike) first adds it to the user installation
+  (`flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`),
+  then runs `flatpak install --user --noninteractive flathub com.discordapp.Discord`. When one of
+  them fails, the notice gives flatpak's own last error line (200 characters at most), also
+  logged as a warning; its exit code only when it wrote nothing. Its window opens over the game
+  like any other and stays open behind it, the voice chat with it. For the games' « Rich
+  Presence », the Flatpak's sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`)
+  are linked at the top of the runtime folder, where the games look for them; Steam's container
+  for Linux games shares that folder.
 - **Screenshot**: the menu writes `$XDG_RUNTIME_DIR/sherlockos-screenshot-request` 350 ms after
   closing; the compositor of the game mode takes it within half a second and removes the file.
 
@@ -398,7 +404,7 @@ that SherlockOS does not see the password, and B to cancel.
 | Service | State read | « Se connecter » |
 | --- | --- | --- |
 | Steam | `config/loginusers.vdf`: the last account (`MostRecent`, or, the client of 2026 no longer writing it, the latest `timestamp`) that signs in by itself (`AllowAutoLogin`, `AutoLogin` or `RememberPassword`) is « Connecté »; the folder or the program `steam` alone is « Non connecté »; neither is « Pas installé » | Creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the compositor then maps Steam's windows, lot J-23), and `Source::sign_in(true)`: Steam's client stopped if it runs without an account (its sign-in window was hidden when it mapped) and started again, silent, so that only its sign-in window shows. Never started before: `steam -silent`, its first start making its folder. The interface reads the services every second; once signed in, the mark goes, the frame fades out, the card glows and says « Connecté », and the library is read (the sources found again when Steam had no folder). Cancelled: `Source::sign_in(false)` stops the client without an account, its window with it. « Installer »: Control Room's Modules page (the Gaming module brings Steam) |
-| Discord | Installed (`quick::discord`), « Ouvert » when one of its sockets (`discord-ipc-N`, native or the Flatpak's) is there. Whether an account is signed in is never read: Discord keeps it with a token | Opens Discord (its window is an ordinary one, over our frame); « Terminé » or B end the frame. « Installer »: its Flatpak from Flathub (`--user`), then opened |
+| Discord | Installed (`quick::discord`), « Ouvert » when one of its sockets (`discord-ipc-N`, native or the Flatpak's) is there. Whether an account is signed in is never read: Discord keeps it with a token | Opens Discord (its window is an ordinary one, over our frame); « Terminé » or B end the frame. « Installer »: its Flatpak from Flathub (`--user`, Flathub added to the user installation first, as for the Quick Access menu), then opened; a failure shows flatpak's last error line |
 
 The window chosen for Steam is its desktop sign-in dialog, not Big Picture's (`-gamepadui`):
 both show the QR code of the Steam app, but Big Picture takes the whole screen and would hide our
@@ -420,7 +426,9 @@ interface's scale of 1.2) and `720p`. The references are those of the welcome, �
 **Tests**: the steps' state machine (`onboarding.rs`: forward, back, « Plus tard », opened
 again, the buttons tried), the state file, Steam read from a fake home (no folder, the program
 alone, an account that asks each time, one that signs in by itself), Discord from a fake home and
-runtime folder (absent, Flatpak alone, installed, its socket); in the interface, a whole
+runtime folder (absent, Flatpak alone, installed, its socket), its install against a fake
+`flatpak` whose user installation has no remote (`quick.rs`: installed once Flathub is added,
+flatpak's last line when Flathub cannot be reached); in the interface, a whole
 onboarding with Steam's frame cancelled, then signed in under it, Discord's « Terminé », and the
 header's entry.
 

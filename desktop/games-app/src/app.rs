@@ -1667,18 +1667,7 @@ impl App {
                     // Installed from Flathub, then opened.
                     self.notice = Some(t::DISCORD_INSTALLING.get().to_owned());
                     return Task::perform(
-                        async move {
-                            let done = std::process::Command::new(&program)
-                                .args(&args)
-                                .stdin(std::process::Stdio::null())
-                                .status()
-                                .map_err(|e| e.to_string())?;
-                            if done.success() {
-                                Ok(())
-                            } else {
-                                Err(format!("flatpak {}", done.code().unwrap_or(-1)))
-                            }
-                        },
+                        async move { quick::install_discord(&program, &args) },
                         Message::QuickDone,
                     );
                 }
