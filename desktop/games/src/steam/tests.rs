@@ -171,11 +171,10 @@ fn says_what_each_state_means() {
 }
 
 #[test]
-fn writes_a_manifest_the_reader_takes_as_queued() {
-    let text = install_manifest(620, "Portal 2", "Portal 2");
+fn reads_a_queued_install_as_the_client_writes_it() {
+    let text = manifest(620, "Portal 2", "Portal 2", 1026, "");
     let manifest = Manifest::parse(&text, Path::new("/games")).unwrap();
     assert_eq!(manifest.appid, 620);
-    assert_eq!(manifest.state, 1026);
     assert_eq!(manifest.status(), Status::Queued);
     assert_eq!(
         manifest.folder(),

@@ -165,7 +165,7 @@ fn library() -> App {
         signed_in: true,
         health: Vec::new(),
     })));
-    app.queue.push_back((id(8), PathBuf::from("/games")));
+    app.queue.push_back(id(8));
     app.rates.insert(
         id(7),
         crate::app::Rate {
@@ -537,6 +537,43 @@ fn captures_of_a_library_to_install() {
                 (laid.width.round(), laid.height.round()),
                 (drawn.0.round(), drawn.1.round()),
                 "laid out at the size it is drawn"
+            );
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// « Installer » asked (#862): Steam's own dialog chooses where, the page says so. Steam's
+/// window itself is drawn by Steam over our frame, not here.
+#[test]
+fn captures_of_an_install_asked() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            let mut app = library();
+            let main = iced::window::Id::unique();
+            app.window = Some(main);
+            let opened = iced::Event::Window(iced::window::Event::Opened {
+                position: None,
+                size: iced::Size::new(screen.0, screen.1),
+            });
+            if let Some(message) = crate::app::on_event(opened, iced::event::Status::Ignored, main)
+            {
+                let _ = app.update(message);
+            }
+            let _ = app.update(Message::Activate(Target::Open(id(9))));
+            assert_eq!(app.targets()[1], [Target::Install(id(9))]);
+            let _ = app.update(Message::Done(Ok(sherlock_ui::games::text::INSTALL_ASKED)));
+            settle(&mut app);
+            assert_eq!(app.sheet, None, "no sheet of ours before Steam's dialog");
+            let scale = app.scale_factor();
+            let drawn = (screen.0 / scale, screen.1 / scale);
+            capture(
+                &app,
+                &format!("install-asked-{theme_name}-{size_name}"),
+                drawn,
             );
         }
     }

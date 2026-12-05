@@ -168,15 +168,22 @@ fn the_controller_walks_the_shelves_and_opens_a_game() {
 }
 
 #[test]
-fn a_game_not_installed_opens_the_install_sheet() {
+fn a_game_not_installed_is_installed_by_its_launcher_without_a_sheet_of_ours() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(9))));
-    assert_eq!(app.targets()[1], [Target::Sheet(Sheet::Install)]);
+    // Steam's own dialog chooses the library (#862): no sheet of ours before it.
+    assert_eq!(app.targets()[1], [Target::Install(id(9))]);
+    // Asked while a change is under way: kept until the launcher is free, cancellable.
+    app.busy = Some(Busy {
+        label: String::new(),
+        bytes: None,
+    });
     let _ = app.update(Message::Press(Press::Select));
-    assert_eq!(app.sheet, Some(Sheet::Install));
-    let _ = app.update(Message::Press(Press::Back));
     assert_eq!(app.sheet, None);
-    assert_eq!(app.screen, Screen::Game(id(9)));
+    assert!(app.queued(&id(9)));
+    assert_eq!(app.targets()[1], [Target::CancelDownload(id(9))]);
+    let _ = app.update(Message::Activate(Target::Install(id(9))));
+    assert_eq!(app.queue.len(), 1, "asked once");
 }
 
 #[test]

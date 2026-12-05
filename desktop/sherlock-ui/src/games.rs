@@ -1064,8 +1064,7 @@ pub mod text {
     pub const UNINSTALLING: Tr = Tr("games-uninstalling");
     pub const DAMAGED: Tr = Tr("games-damaged");
     pub const INSTALL: Tr = Tr("games-install");
-    pub const INSTALL_WHERE: Tr = Tr("games-install-where");
-    pub const INSTALL_HERE: Tr = Tr("games-install-here");
+    pub const INSTALL_ASKED: Tr = Tr("games-install-asked");
     pub const NOT_ENOUGH: Tr = Tr("games-not-enough");
     pub const SIZE_UNKNOWN: Tr = Tr("games-size-unknown");
     pub const PAUSE: Tr = Tr("games-pause");

@@ -213,27 +213,6 @@ impl Manifest {
     }
 }
 
-/// The manifest that asks the client to download a game into the library it is written in
-/// (ADR 0062): the client, started again, takes it as a game whose update is required.
-pub fn install_manifest(appid: u32, name: &str, installdir: &str) -> String {
-    let text = |t: &str| Vdf::Text(t.to_owned());
-    let value = Vdf::Map(vec![
-        ("appid".into(), text(&appid.to_string())),
-        ("Universe".into(), text("1")),
-        ("name".into(), text(name)),
-        (
-            "StateFlags".into(),
-            text(&(flags::UPDATE_REQUIRED | flags::UPDATE_STARTED).to_string()),
-        ),
-        ("installdir".into(), text(installdir)),
-        ("SizeOnDisk".into(), text("0")),
-        ("AutoUpdateBehavior".into(), text("0")),
-        ("UserConfig".into(), Vdf::map()),
-        ("MountedConfig".into(), Vdf::map()),
-    ]);
-    vdf::write(&Document::new("AppState", value))
-}
-
 /// The account the client signs in with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {

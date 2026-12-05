@@ -301,7 +301,9 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn log(&self, _id: &Id, _lines: usize) -> Option<Vec<String>> {
         None
     }
-    fn install_game(&self, _id: &Id, _library: &Path) -> Result<(), Error> {
+    /// Asks the launcher to install `id`: its own dialog chooses the library and confirms
+    /// (Steam's « Installer », #862), and the download then shows in `downloads`.
+    fn install_game(&self, _id: &Id) -> Result<(), Error> {
         Err(Error::Unsupported(self.key()))
     }
     fn uninstall(&self, _id: &Id) -> Result<(), Error> {
