@@ -772,6 +772,94 @@ fn captures_of_the_onboarding() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
+/// Issue #868: the account menu of the header's person icon over the library, in both themes,
+/// at 1080p (laid out as the interface lays it out there: 1600 by 900 at a scale of 1.2) and at
+/// 1280 by 720: Steam signed in by its persona name, then signed out with Discord installing.
+/// Its texts show whole (the library's under the veil are not its). Captures
+/// `account-menu-<state>-<theme>-<size>`.
+#[test]
+fn captures_of_the_account_menu() {
+    use crate::app::accounts::Action;
+    use crate::onboarding::{Presence, Service};
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let settings = || Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    use sherlock_ui::games::text as t;
+    let mut cut = Vec::new();
+    let mut menu_cut = |ui: &mut Simulator<'_, Message>, name: &str, laid| {
+        let ours = [
+            t::ACCOUNTS.get(),
+            t::ACCOUNT_STEAM_MANAGE.get(),
+            t::ACCOUNT_STEAM_WHERE.get(),
+            t::ACCOUNT_PRESENTATION.get(),
+            t::HINT_CLOSE.get(),
+            t::HINT_SELECT.get(),
+            t::SIGN_IN_BUTTON.get(),
+            t::SIGNED_OUT.get(),
+            t::INSTALLING.get(),
+            t::OPEN.get(),
+            t::SHOW.get(),
+            "Connecté en tant que Watson",
+        ];
+        cut.extend(
+            cut_texts(ui, laid)
+                .into_iter()
+                .filter(|text| ours.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+                .map(|text| format!("{name}: {text}")),
+        );
+    };
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            let _ = app.update(Message::Activate(Target::Accounts));
+            assert!(app.onboarding.is_none(), "the menu, not the onboarding");
+            let _ = app.update(Message::Probed(vec![
+                (Service::Steam, Presence::SignedIn),
+                (Service::Discord, Presence::Open),
+            ]));
+            let _ = app.update(Message::Persona(Some("Watson".into())));
+            settle(&mut app);
+            let name = format!("account-menu-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            let mut ui = Simulator::with_size(settings(), laid, app.view());
+            assert!(
+                ui.find("Connecté en tant que Watson").is_ok(),
+                "the persona name shown"
+            );
+            assert!(ui.find("Changer de compte ou se déconnecter").is_ok());
+            assert!(ui.find("Revoir la présentation").is_ok());
+            menu_cut(&mut ui, &name, laid);
+            drop(ui);
+
+            let _ = app.update(Message::Probed(vec![
+                (Service::Steam, Presence::SignedOut),
+                (Service::Discord, Presence::Installing),
+            ]));
+            let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+            assert_eq!(app.focused(), Some(Target::Account(Action::Presentation)));
+            settle(&mut app);
+            let name = format!("account-menu-signed-out-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            let mut ui = Simulator::with_size(settings(), laid, app.view());
+            menu_cut(&mut ui, &name, laid);
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
 /// Every text of `ui` that the window cuts: past its edges, or clipped by what holds it.
 fn cut_texts(ui: &mut Simulator<'_, Message>, size: (f32, f32)) -> Vec<String> {
     use iced_test::selector::{Candidate, Selector};

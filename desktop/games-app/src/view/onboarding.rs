@@ -21,19 +21,14 @@ fn icon<'a>(glyph: Icon, size: f32, color: sherlock_ui::color::Color) -> Part<'a
 }
 
 /// The generic icon of a service: never its maker's logo.
-fn service_icon(service: Service) -> Icon {
+pub(super) fn service_icon(service: Service) -> Icon {
     match service {
         Service::Steam => Icon::Gamepad,
         Service::Discord => Icon::Microphone,
-        Service::Epic | Service::Ea => Icon::Package,
-        Service::Gog => Icon::Optical,
-        Service::BattleNet => Icon::Globe,
-        Service::Ubisoft => Icon::Shield,
-        Service::Minecraft => Icon::Cube,
     }
 }
 
-fn presence_words(presence: Presence) -> &'static str {
+pub(super) fn presence_words(presence: Presence) -> &'static str {
     match presence {
         Presence::Absent => t::ABSENT.get(),
         Presence::Installing => t::INSTALLING.get(),
@@ -257,7 +252,7 @@ impl App {
         line.into()
     }
 
-    /// « Tes comptes »: Steam's and Discord's cards, then the services to come.
+    /// « Tes comptes »: Steam's and Discord's cards.
     fn accounts_page(&self, onboarding: &Onboarding) -> Part<'_> {
         let heading = if onboarding.again {
             t::ACCOUNTS_AGAIN
@@ -266,43 +261,9 @@ impl App {
         };
         let cards =
             row(Service::NOW.into_iter().map(|s| self.service_card(s))).spacing(look::SMALL_GAP);
-        let soon = Service::SOON.chunks(look::SOON_COLUMNS).map(|line| {
-            row(line.iter().map(|s| {
-                container(
-                    row![
-                        icon(
-                            service_icon(*s),
-                            look::QUICK_ICON,
-                            palette_now().text_tertiary
-                        ),
-                        muted(s.name(), look::BODY_SIZE),
-                    ]
-                    .spacing(look::TIGHT + 2.0)
-                    .align_y(Alignment::Center),
-                )
-                .padding([0.0, look::PANEL_PADDING])
-                .height(look::SOON_HEIGHT)
-                .width(Length::Fill)
-                .align_y(Alignment::Center)
-                .style(look::soon)
-                .into()
-            }))
-            .spacing(look::SMALL_GAP)
-            .into()
-        });
         column![
             self.heading(heading.get().to_owned(), t::ACCOUNTS_LINE.get()),
             cards,
-            column![
-                row![
-                    super::overline(t::SOON.get()),
-                    Space::new().width(Length::Fill),
-                    muted(t::SOON_LINE.get(), look::META_SIZE)
-                ]
-                .align_y(Alignment::Center),
-                column(soon).spacing(look::SMALL_GAP)
-            ]
-            .spacing(look::TIGHT + 4.0),
         ]
         .spacing(look::GAP)
         .into()

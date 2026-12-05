@@ -98,9 +98,10 @@ impl App {
     }
 
     /// The services read again, off the interface thread, while they are shown; Steam's
-    /// updater and web helper while its sign-in window is awaited.
+    /// updater and web helper while its sign-in window is awaited; the account menu's Steam
+    /// name with them.
     pub(super) fn probe(&self) -> Task<Message> {
-        if self.onboarding.is_none() && self.connecting.is_none() {
+        if self.onboarding.is_none() && self.connecting.is_none() && self.account_menu.is_none() {
             return Task::none();
         }
         let Some(places) = self.quick_places.clone() else {
@@ -111,7 +112,8 @@ impl App {
             Task::perform(async move { onboard::opening(&places) }, Message::Opened)
         });
         let read = Task::perform(async move { onboard::read(&places) }, Message::Probed);
-        Task::batch([Some(read), opening].into_iter().flatten())
+        let persona = self.account_menu.is_some().then(|| self.read_persona());
+        Task::batch([Some(read), opening, persona].into_iter().flatten())
     }
 
     /// What Steam does under its sign-in: while it updates, the wait starts again.
@@ -258,7 +260,6 @@ impl App {
                 self.focus = Focus::at(0, 0);
                 super::run(program, args)
             }
-            _ => Task::none(),
         }
     }
 

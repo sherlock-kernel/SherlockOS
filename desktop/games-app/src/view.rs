@@ -18,6 +18,7 @@ use sherlock_ui::typography;
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 use crate::quick::{self, Item};
 
+mod accounts;
 mod onboarding;
 
 type Part<'a> = Element<'a, Message>;
@@ -154,6 +155,9 @@ impl App {
                     .style(look::scrim),
             );
         }
+        if let Some(menu) = &self.account_menu {
+            layers = layers.push(self.account_layer(menu));
+        }
         layers.into()
     }
 
@@ -255,15 +259,21 @@ impl App {
             .align_y(Alignment::Center),
             look::back(self.is_focused(&Target::Search)),
         );
-        // « Comptes et services »: the onboarding again (lot J-34).
-        let accounts = self.focusable(
-            Target::Accounts,
-            sherlock_ui::component::icon(
-                sherlock_ui::icon::Icon::Person,
-                18.0,
-                sherlock_ui::color::palette().text_primary,
+        // The account menu (issue #868), named under the pointer and in the hints.
+        let accounts = iced::widget::tooltip(
+            self.focusable(
+                Target::Accounts,
+                sherlock_ui::component::icon(
+                    sherlock_ui::icon::Icon::Person,
+                    18.0,
+                    sherlock_ui::color::palette().text_primary,
+                ),
+                look::back(self.is_focused(&Target::Accounts) || self.account_menu.is_some()),
             ),
-            look::back(self.is_focused(&Target::Accounts)),
+            container(label(t::ACCOUNT_MENU.get(), look::META_SIZE))
+                .padding(sherlock_ui::metrics::MENU_PADDING)
+                .style(sherlock_ui::theme::tooltip),
+            iced::widget::tooltip::Position::Bottom,
         );
         let pill = container(
             row![
@@ -1582,6 +1592,10 @@ impl App {
                 .push(hint(West, t::HINT_ERASE.get()))
                 .push(hint(Start, t::HINT_DONE.get()))
                 .push(hint(East, t::HINT_CLOSE.get()));
+        } else if self.account_menu.is_some() {
+            hints = hints
+                .push(hint(South, t::HINT_SELECT.get()))
+                .push(hint(East, t::HINT_CLOSE.get()));
         } else if self.holding_needed() {
             hints = hints
                 .push(hint(South, t::HINT_HOLD.get()))
@@ -1590,7 +1604,7 @@ impl App {
             let select = match self.focused() {
                 Some(Target::Play(_) | Target::Open(_)) => t::HINT_LAUNCH,
                 // The header's icon says what it opens here.
-                Some(Target::Accounts) => t::ACCOUNTS_AGAIN,
+                Some(Target::Accounts) => t::ACCOUNT_MENU,
                 _ => t::HINT_SELECT,
             };
             hints = hints.push(hint(South, select.get()));
