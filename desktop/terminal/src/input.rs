@@ -4,7 +4,26 @@
 
 use alacritty_terminal::term::TermMode;
 use iced::keyboard::key::{Code, Named, Physical};
-use iced::keyboard::{Key, Modifiers};
+use iced::keyboard::{Key, Location, Modifiers};
+
+/// The key the window reads. `key` is the layout's key before any modifier, Num Lock included:
+/// on the numeric keypad that is the key under the digit (`Home` under 7, `ArrowUp` under 8,
+/// `Insert` under 0, `Delete` under the decimal mark) whatever Num Lock says. With Num Lock on,
+/// the key writes its digit or the decimal mark in `text`: that text is then the key, for the
+/// shortcuts as for the shell. Num Lock off (no text) and keypad Enter (a control character)
+/// keep the named key.
+pub fn keypad(key: &Key, location: Location, text: Option<&str>) -> Key {
+    match text {
+        Some(text)
+            if location == Location::Numpad
+                && !text.is_empty()
+                && !text.chars().any(char::is_control) =>
+        {
+            Key::Character(text.into())
+        }
+        _ => key.clone(),
+    }
+}
 
 /// What a shortcut does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -362,6 +381,78 @@ mod tests {
         );
         // A dead key writes nothing yet.
         assert_eq!(bytes(&char_key("^"), None, none, normal), None);
+    }
+
+    /// What a key of the numeric keypad sends, read as the window reads it (`keypad`).
+    fn keypad_sends(key: Named, text: Option<&str>, modifiers: Modifiers) -> String {
+        let key = keypad(&Key::Named(key), Location::Numpad, text);
+        String::from_utf8(bytes(&key, text, modifiers, TermMode::empty()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_keypad_types_its_digits_with_num_lock_on() {
+        let none = Modifiers::empty();
+        // Issue #835: 7, 8 and 0 sent Home, the up arrow and Insert with Num Lock on.
+        assert_eq!(keypad_sends(Named::Home, Some("7"), none), "7");
+        assert_eq!(keypad_sends(Named::ArrowUp, Some("8"), none), "8");
+        assert_eq!(keypad_sends(Named::PageUp, Some("9"), none), "9");
+        assert_eq!(keypad_sends(Named::Insert, Some("0"), none), "0");
+        // The decimal mark is the layout's: a comma or a full stop on fr.
+        assert_eq!(keypad_sends(Named::Delete, Some(","), none), ",");
+        assert_eq!(keypad_sends(Named::Delete, Some("."), none), ".");
+        // Num Lock off: no text, the key under the digit.
+        assert_eq!(keypad_sends(Named::Home, None, none), "\x1b[H");
+        assert_eq!(keypad_sends(Named::ArrowUp, None, none), "\x1b[A");
+        assert_eq!(keypad_sends(Named::Insert, None, none), "\x1b[2~");
+        assert_eq!(keypad_sends(Named::Delete, None, none), "\x1b[3~");
+        // Keypad Enter writes a control character: still Enter.
+        assert_eq!(keypad_sends(Named::Enter, Some("\r"), none), "\r");
+        // Alt before a digit, as on the row of digits.
+        assert_eq!(keypad_sends(Named::End, Some("1"), Modifiers::ALT), "\x1b1");
+        // Home elsewhere than on the keypad is unchanged, with or without text.
+        let home = Key::Named(Named::Home);
+        assert_eq!(keypad(&home, Location::Standard, None), home);
+        assert_eq!(keypad(&home, Location::Standard, Some("7")), home);
+        assert_eq!(
+            bytes(&home, None, none, TermMode::empty()),
+            Some(b"\x1b[H".to_vec())
+        );
+    }
+
+    #[test]
+    fn the_keypad_s_digits_are_not_shortcuts() {
+        let digit = |key: Named, text: &str| keypad(&Key::Named(key), Location::Numpad, Some(text));
+        let numpad = |code| Physical::Code(code);
+        // Ctrl + 3 and Ctrl + 9 of the keypad were Ctrl + PageDown and Ctrl + PageUp: the tabs.
+        let three = digit(Named::PageDown, "3");
+        assert_eq!(
+            shortcut(&three, numpad(Code::Numpad3), Modifiers::CTRL),
+            None
+        );
+        let nine = digit(Named::PageUp, "9");
+        assert_eq!(
+            shortcut(&nine, numpad(Code::Numpad9), Modifiers::CTRL),
+            None
+        );
+        // Ctrl + Alt + 4 was Ctrl + Alt + the left arrow: the pane beside.
+        let four = digit(Named::ArrowLeft, "4");
+        assert_eq!(
+            shortcut(
+                &four,
+                numpad(Code::Numpad4),
+                Modifiers::CTRL | Modifiers::ALT
+            ),
+            None
+        );
+        // Num Lock off, the keypad's PageDown is still the next tab.
+        let page_down = keypad(&Key::Named(Named::PageDown), Location::Numpad, None);
+        assert_eq!(
+            shortcut(&page_down, numpad(Code::Numpad3), Modifiers::CTRL),
+            Some(Action::NextTab)
+        );
+        // 6 is no right arrow, so it does not take the history's suggestion.
+        assert_ne!(digit(Named::ArrowRight, "6"), Key::Named(Named::ArrowRight));
+        assert_eq!(prompt_shortcut(&three, Modifiers::CTRL), None);
     }
 
     #[test]

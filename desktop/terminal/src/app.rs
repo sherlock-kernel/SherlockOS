@@ -1294,9 +1294,15 @@ impl App {
         };
         let palette_keys = if self.palette.is_some() {
             iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) => {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key,
+                    location,
+                    text,
+                    ..
+                }) => {
                     use iced::keyboard::key::Named;
-                    match key {
+                    // With Num Lock on, 2 and 8 of the keypad type in the field, not move.
+                    match crate::input::keypad(&key, location, text.as_deref()) {
                         iced::keyboard::Key::Named(Named::ArrowDown) => {
                             Some(Message::PaletteMove(1))
                         }
