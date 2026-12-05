@@ -181,6 +181,20 @@ pub struct Details {
     pub documents_linked: Option<bool>,
 }
 
+/// How a launcher running in the background is doing (Steam's client, issue #863).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Health {
+    /// Answering, starting, or no launcher in the background.
+    #[default]
+    Fine,
+    /// Not running: stopped by the interface, or not started yet.
+    Stopped,
+    /// Running without answering: hung.
+    Stalled,
+    /// It ended twice in a row soon after its start: not started again by itself.
+    Crashing,
+}
+
 /// A compatibility tool a game can run with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tool {
@@ -237,6 +251,15 @@ pub trait Source: Send + Sync + fmt::Debug {
     /// Starts the launcher in the background, if it runs there (Steam, without a window).
     fn start_background(&self) -> Result<(), Error> {
         Ok(())
+    }
+    /// How the launcher started in the background is doing.
+    fn health(&self) -> Health {
+        Health::Fine
+    }
+    /// The user's « Réessayer » after the background launcher crashed or hung: it is ended if
+    /// hung and started again.
+    fn retry_background(&self) -> Result<(), Error> {
+        self.start_background()
     }
     /// Shows the launcher's own sign-in, never ours (lot J-34): `true` starts it so that its
     /// sign-in window opens, `false` closes it again while no account is signed in.

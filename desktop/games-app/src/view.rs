@@ -6,7 +6,7 @@
 //! game's page over its sharp picture, with its figures and its actions; the sheets over it;
 //! placeholders that breathe while the library loads; the controller's hints at the bottom.
 
-use games::source::{Id, LastPlayed, Listed, Played, Runtime, Status};
+use games::source::{Health, Id, LastPlayed, Listed, Played, Runtime, Status};
 use iced::widget::{
     Space, button, column, container, float, image, pin, row, scrollable, stack, text,
 };
@@ -80,16 +80,17 @@ impl App {
         let (background, page): (Part<'_>, Part<'_>) = match &self.screen {
             Screen::NoSource => (
                 self.backdrop(),
-                self.message_screen(t::NO_STEAM.get(), t::NO_STEAM_LINE.get(), None),
+                self.message_screen(t::NO_STEAM.get(), t::NO_STEAM_LINE.get(), Vec::new()),
             ),
             Screen::SignIn => (
                 self.backdrop(),
                 self.message_screen(
                     t::SIGN_IN.get(),
                     t::SIGN_IN_LINE.get(),
-                    Some((Target::SignIn, t::SIGN_IN_BUTTON.get())),
+                    vec![(Target::SignIn, t::SIGN_IN_BUTTON.get())],
                 ),
             ),
+            Screen::LauncherDown => (self.backdrop(), self.launcher_down()),
             Screen::Tab(Tab::Library) => (self.backdrop(), self.home()),
             Screen::Tab(tab @ (Tab::Recent | Tab::Favorites)) => {
                 (self.backdrop(), self.tab_grid(*tab))
@@ -530,9 +531,22 @@ impl App {
     }
 
     /// The short state under a cover: Proton or Natif when installed, else where it stands.
-    fn state_line(&self, id: &Id) -> String {
+    pub(crate) fn state_line(&self, id: &Id) -> String {
         if self.queued(id) {
             return t::QUEUED.get().to_owned();
+        }
+        if let Some(since) = self.stalled(id) {
+            let name = self.source(id).map_or("Steam", |s| s.name());
+            return match self.health(id) {
+                Health::Stalled => sherlock_ui::t!("games-download-launcher-stalled", name = name),
+                Health::Stopped | Health::Crashing => {
+                    sherlock_ui::t!("games-download-launcher-stopped", name = name)
+                }
+                Health::Fine => sherlock_ui::t!(
+                    "games-download-stalled",
+                    duration = look::duration(since.as_secs())
+                ),
+            };
         }
         if let Some(progress) = self.progress(id) {
             return match progress.status {
@@ -1473,11 +1487,13 @@ impl App {
             .into()
     }
 
+    /// A screen of one message: its heading, its line, its buttons side by side, the first
+    /// one the main one.
     fn message_screen<'a>(
         &self,
-        heading: &'a str,
-        line: &'a str,
-        action: Option<(Target, &'a str)>,
+        heading: impl text::IntoFragment<'a>,
+        line: impl text::IntoFragment<'a>,
+        actions: Vec<(Target, &'a str)>,
     ) -> Part<'a> {
         let mut parts = column![
             title(heading, typography::TITLE_SIZE),
@@ -1486,17 +1502,52 @@ impl App {
         .spacing(look::SMALL_GAP)
         .max_width(look::SHEET_WIDTH)
         .align_x(Alignment::Center);
-        if let Some((target, words)) = action {
+        let shown = !actions.is_empty();
+        let mut buttons = row![].spacing(look::SMALL_GAP);
+        for (i, (target, words)) in actions.into_iter().enumerate() {
             let focused = self.is_focused(&target);
-            parts = parts.push(
+            let style: Style = if i == 0 {
+                Box::new(look::play(focused))
+            } else {
+                Box::new(look::action(focused))
+            };
+            buttons = buttons.push(
                 button(label(words, look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
                     .height(look::PLAY_HEIGHT)
                     .padding(look::PLAY_PADDING)
                     .on_press(Message::Activate(target))
-                    .style(look::play(focused)),
+                    .style(style),
             );
         }
+        if shown {
+            parts = parts.push(buttons);
+        }
         container(parts).center(Length::Fill).into()
+    }
+
+    /// The background launcher crashed twice in a row or hung (issue #863): what happened, where
+    /// its logs are, « Réessayer » and « Plus tard ».
+    fn launcher_down(&self) -> Part<'_> {
+        let (name, health) = self.trouble().unwrap_or(("Steam", Health::Crashing));
+        let (heading, line) = if health == Health::Stalled {
+            (
+                sherlock_ui::t!("games-launcher-stalled", name = name),
+                t::LAUNCHER_STALLED_LINE.get(),
+            )
+        } else {
+            (
+                sherlock_ui::t!("games-launcher-crashed", name = name),
+                t::LAUNCHER_CRASHED_LINE.get(),
+            )
+        };
+        self.message_screen(
+            heading,
+            line,
+            vec![
+                (Target::Retry, t::RETRY.get()),
+                (Target::Later, t::LATER.get()),
+            ],
+        )
     }
 
     /// The mark of `button` on the controller used last.

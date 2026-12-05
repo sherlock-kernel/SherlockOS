@@ -1,11 +1,12 @@
 use super::*;
-use games::source::{Capabilities, Error, Install, LastPlayed, Launch, Listed, Played};
+use games::source::{Capabilities, Error, Health, Install, LastPlayed, Launch, Listed, Played};
 
 /// A source of games of its own: what a test gives it, nothing read from the machine.
 #[derive(Debug, Default)]
 pub struct Fake {
     pub games: Vec<Listed>,
     pub downloads: Vec<(Id, Progress)>,
+    pub health: Health,
 }
 
 impl Source for Fake {
@@ -49,6 +50,10 @@ impl Source for Fake {
 
     fn downloads(&self) -> Vec<(Id, Progress)> {
         self.downloads.clone()
+    }
+
+    fn health(&self) -> Health {
+        self.health
     }
 
     fn launch(&self, _id: &Id) -> Result<Launch, Error> {
@@ -100,6 +105,7 @@ pub fn app() -> App {
     let fake = Fake {
         games: games.clone(),
         downloads: vec![downloading.clone()],
+        ..Fake::default()
     };
     let mut app = App::with_sources(Arc::new(vec![Box::new(fake)]), false);
     let mut full = Full {
@@ -114,6 +120,7 @@ pub fn app() -> App {
         downloads: vec![downloading],
         running: None,
         signed_in: true,
+        health: Vec::new(),
     };
     app.focus = Focus::at(1, 0);
     app
@@ -598,6 +605,7 @@ pub fn to_install() -> App {
     let fake = Fake {
         games: games.clone(),
         downloads: Vec::new(),
+        ..Fake::default()
     };
     let mut app = App::with_sources(Arc::new(vec![Box::new(fake)]), false);
     let mut full = Full {
@@ -749,4 +757,71 @@ fn the_controller_leaves_the_interface_alone_over_a_game_or_another_window() {
     let _ = behind.update(Message::Front(main, true));
     press(&mut behind, Press::Move(Direction::Right));
     assert_ne!(behind.focus, before);
+}
+
+/// Issue #863: a download that received nothing for minutes stayed « En attente »; its card now
+/// says it is stuck, and why when Steam is the cause.
+#[test]
+fn a_download_without_a_byte_says_it_is_stuck() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut app = app();
+    let waiting = Progress {
+        status: Status::Downloading,
+        done: 0,
+        total: 0,
+    };
+    let quick = |health| Quick {
+        downloads: vec![(id(5), waiting)],
+        signed_in: true,
+        health: vec![("steam", health)],
+        ..Quick::default()
+    };
+    let _ = app.refreshed(quick(Health::Fine));
+    assert_eq!(app.state_line(&id(5)), t::QUEUED.get(), "just asked");
+    // Nothing for the whole wait.
+    app.moved.get_mut(&id(5)).unwrap().1 -= DOWNLOAD_STALL + Duration::from_secs(60);
+    let _ = app.refreshed(quick(Health::Fine));
+    assert_eq!(app.state_line(&id(5)), "Bloqué : rien reçu depuis 4 min");
+    let _ = app.refreshed(quick(Health::Stalled));
+    assert_eq!(app.state_line(&id(5)), "Bloqué : Steam ne répond plus");
+    // Paused by the user: nothing expected.
+    app.paused = true;
+    let _ = app.refreshed(quick(Health::Stopped));
+    assert_eq!(app.state_line(&id(5)), t::PAUSED.get());
+    app.paused = false;
+    let _ = app.refreshed(quick(Health::Stopped));
+    assert_eq!(
+        app.state_line(&id(5)),
+        t::QUEUED.get(),
+        "the wait starts again"
+    );
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// Issue #863: Steam crashed or hung shows a screen of its own, « Réessayer » and « Plus tard »,
+/// and goes once it answers again.
+#[test]
+fn a_launcher_down_shows_its_screen_until_it_is_back() {
+    let mut app = app();
+    app.screen = Screen::Tab(Tab::Library);
+    let health = |health| Quick {
+        signed_in: true,
+        health: vec![("steam", health)],
+        ..Quick::default()
+    };
+    let _ = app.refreshed(health(Health::Crashing));
+    assert_eq!(app.screen, Screen::LauncherDown);
+    assert_eq!(app.trouble(), Some(("Steam", Health::Crashing)));
+    assert_eq!(app.focused(), Some(Target::Retry));
+    assert_eq!(app.targets()[1], [Target::Retry, Target::Later]);
+    // « Plus tard »: the library, not that screen again while Steam is down.
+    let _ = app.update(Message::Activate(Target::Later));
+    let _ = app.refreshed(health(Health::Stalled));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    // Back, then down again: shown again.
+    let _ = app.refreshed(health(Health::Fine));
+    let _ = app.refreshed(health(Health::Stalled));
+    assert_eq!(app.screen, Screen::LauncherDown);
+    let _ = app.refreshed(health(Health::Fine));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
 }

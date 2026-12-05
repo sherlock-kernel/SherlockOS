@@ -1096,6 +1096,14 @@ pub mod text {
     pub const SIGN_IN: Tr = Tr("games-sign-in");
     pub const SIGN_IN_LINE: Tr = Tr("games-sign-in-line");
     pub const SIGN_IN_BUTTON: Tr = Tr("games-sign-in-button");
+    pub const LAUNCHER_CRASHED: Tr = Tr("games-launcher-crashed");
+    pub const LAUNCHER_CRASHED_LINE: Tr = Tr("games-launcher-crashed-line");
+    pub const LAUNCHER_STALLED: Tr = Tr("games-launcher-stalled");
+    pub const LAUNCHER_STALLED_LINE: Tr = Tr("games-launcher-stalled-line");
+    pub const RETRY: Tr = Tr("games-retry");
+    pub const DOWNLOAD_STALLED: Tr = Tr("games-download-stalled");
+    pub const DOWNLOAD_LAUNCHER_STOPPED: Tr = Tr("games-download-launcher-stopped");
+    pub const DOWNLOAD_LAUNCHER_STALLED: Tr = Tr("games-download-launcher-stalled");
     pub const HINT_SELECT: Tr = Tr("games-hint-select");
     pub const HINT_BACK: Tr = Tr("games-hint-back");
     pub const HINT_OPTIONS: Tr = Tr("games-hint-options");
