@@ -267,7 +267,13 @@ pub enum Art {
 impl Art {
     fn names(self) -> &'static [&'static str] {
         match self {
-            Self::Portrait => &["library_600x900.jpg", "library_600x900_2x.jpg"],
+            // The client of 2026 keeps some covers only as `library_capsule.jpg` (300 × 450,
+            // the same shape), in a checksum-named folder (#853).
+            Self::Portrait => &[
+                "library_600x900.jpg",
+                "library_600x900_2x.jpg",
+                "library_capsule.jpg",
+            ],
             Self::Header => &["header.jpg", "library_header.jpg"],
             Self::Hero => &["library_hero.jpg"],
             Self::Logo => &["logo.png"],

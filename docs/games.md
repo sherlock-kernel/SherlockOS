@@ -14,7 +14,7 @@ changes Steam's files; the interface itself is lot J-24.
 | `config/loginusers.vdf` | The account signed in last, and whether it signs in by itself |
 | `userdata/<account>/config/localconfig.vdf`, `userdata/<account>/7/remote/sharedconfig.vdf`, `appcache/librarycache` | The apps the account has a trace of: its games not installed |
 | `appcache/appinfo.vdf` | Binary KeyValues, versions 27 to 29: the name, type, install folder and size of those apps, decoded only for them |
-| `appcache/librarycache` | The covers (`library_600x900`), heroes, headers and logos, in the flat layout (`<appid>_library_600x900.jpg`) and the newer folders (`<appid>/…`, `<appid>/<checksum>/…`) |
+| `appcache/librarycache` | The covers (`library_600x900`, or `library_capsule` (300 × 450) where the client of 2026 keeps only that one), heroes, headers and logos, in the flat layout (`<appid>_library_600x900.jpg`) and the newer folders (`<appid>/…`, `<appid>/<checksum>/…`) |
 | `~/.steam/registry.vdf` | `RunningAppID`: the game running now |
 | `steamapps/common/Proton*`, `compatibilitytools.d/*/compatibilitytool.vdf` | The Proton versions: Valve's (`proton_experimental`, `proton_9`…) and the others (GE-Proton) |
 | `config/config.vdf` | `CompatToolMapping`: the version chosen per game, `0` for the default |
