@@ -12,7 +12,7 @@ use sherlock_ui::typography;
 
 use super::{label, muted, title};
 use crate::app::{App, Message, Target};
-use crate::onboarding::{Choice, Onboarding, Presence, Service, Step};
+use crate::onboarding::{Choice, Onboarding, Presence, Service, Step, Wait};
 
 type Part<'a> = Element<'a, Message>;
 
@@ -671,19 +671,56 @@ impl App {
         .into()
     }
 
-    /// The place the compositor centers the service's window on: until it maps, a spinner;
-    /// under it, that the password stays with the service.
+    /// The place the compositor centers the service's window on: until it maps, a spinner,
+    /// or Steam updating itself, or that it does not open (issue #876); under it, that the
+    /// password stays with the service.
     fn connect_frame(&self, service: Service) -> Part<'_> {
         let (w, h) = look::CONNECT_SLOT;
-        let waiting = column![
-            sherlock_ui::component::spinner(look::EMPTY_ICON / 1.5),
-            muted(
-                sherlock_ui::t!("games-connect-waiting", service = service.name()),
-                look::BODY_SIZE
-            ),
-        ]
-        .spacing(look::SMALL_GAP)
-        .align_x(Alignment::Center);
+        let name = service.name();
+        let spinner = || sherlock_ui::component::spinner(look::EMPTY_ICON / 1.5);
+        let waiting: Part<'_> = match self.steam_wait() {
+            Some(Wait::Late) => column![
+                icon(Icon::Warning, look::EMPTY_ICON / 1.5, palette_now().amber),
+                label(
+                    sherlock_ui::t!("games-connect-late", service = name),
+                    look::BODY_SIZE
+                )
+                .font(typography::UI_SEMIBOLD),
+                muted(t::CONNECT_LATE_LINE.get(), look::META_SIZE).align_x(Alignment::Center),
+            ]
+            .spacing(look::SMALL_GAP)
+            .align_x(Alignment::Center)
+            .max_width(w - 2.0 * look::PANEL_PADDING)
+            .into(),
+            Some(Wait::Updating(percent)) => column![
+                spinner(),
+                muted(
+                    match percent {
+                        Some(percent) => sherlock_ui::t!(
+                            "games-connect-updating-percent",
+                            service = name,
+                            percent = percent
+                        ),
+                        None => sherlock_ui::t!("games-connect-updating", service = name),
+                    },
+                    look::BODY_SIZE
+                ),
+                muted(t::CONNECT_UPDATING_LINE.get(), look::META_SIZE),
+            ]
+            .spacing(look::SMALL_GAP)
+            .align_x(Alignment::Center)
+            .into(),
+            _ => column![
+                spinner(),
+                muted(
+                    sherlock_ui::t!("games-connect-waiting", service = name),
+                    look::BODY_SIZE
+                ),
+            ]
+            .spacing(look::SMALL_GAP)
+            .align_x(Alignment::Center)
+            .into(),
+        };
         let private = row![
             icon(
                 Icon::Lock,
@@ -706,25 +743,32 @@ impl App {
         .into()
     }
 
-    /// B cancels Steam's sign-in; Discord's window stays the user's, A or B end the frame.
+    /// B cancels Steam's sign-in, « Plus tard » once it is late, beside « Réessayer »;
+    /// Discord's window stays the user's, A or B end the frame.
     fn connect_hints(&self, service: Service) -> Part<'_> {
         let focused = self.focused();
+        let late = self.steam_wait() == Some(Wait::Late);
         let (target, words) = match service {
+            Service::Steam if late => (Target::Back, t::LATER.get()),
             Service::Steam => (Target::Back, t::CANCEL.get()),
             _ => (Target::ConnectDone, t::CONNECT_DONE.get()),
         };
-        let end = button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
-            .padding([4.0, look::TAB_PADDING])
-            .on_press(Message::Activate(target.clone()))
-            .style(look::action(focused.as_ref() == Some(&target)));
-        row![
+        let action = |target: Target, words: &'static str| {
+            button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                .padding([4.0, look::TAB_PADDING])
+                .on_press(Message::Activate(target.clone()))
+                .style(look::action(focused.as_ref() == Some(&target)))
+        };
+        let mut hints = row![
             self.hint(look::Button::East, words),
             Space::new().width(Length::Fill),
-            end,
         ]
         .spacing(look::GAP)
-        .align_y(Alignment::Center)
-        .into()
+        .align_y(Alignment::Center);
+        if late {
+            hints = hints.push(action(Target::ConnectRetry, t::CONNECT_RETRY.get()));
+        }
+        hints.push(action(target, words)).into()
     }
 }
 

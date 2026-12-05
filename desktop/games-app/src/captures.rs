@@ -590,6 +590,21 @@ fn captures_of_the_onboarding() {
             app.connecting = Some((Service::Steam, std::time::Instant::now()));
             app.focus = Focus::at(0, 0);
             shot(&mut app, "connect-steam");
+            // Steam updating itself, then late without a window (issue #876).
+            let _ = app.update(Message::Opened(crate::onboarding::Opening {
+                update: Some(games::steam::update::Update {
+                    progress: Some((186_000, 504_927)),
+                }),
+                helper: false,
+            }));
+            shot(&mut app, "connect-steam-updating");
+            let _ = app.update(Message::Opened(crate::onboarding::Opening::default()));
+            app.connecting = Some((
+                Service::Steam,
+                std::time::Instant::now() - crate::onboarding::OPENING,
+            ));
+            app.focus = Focus::at(0, 0);
+            shot(&mut app, "connect-steam-late");
             let _ = app.update(Message::Probed(vec![
                 (Service::Steam, Presence::SignedIn),
                 (Service::Discord, Presence::Open),

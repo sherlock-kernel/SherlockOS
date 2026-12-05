@@ -27,6 +27,8 @@ pub struct App {
     /// About how many bytes it takes once installed: its depots for Linux when it has some,
     /// for Windows (Proton) otherwise, in English or for every language, without DLC.
     pub size: Option<u64>,
+    /// The systems it runs on, `common/oslist` in lower case: `windows`, `windows,linux`…
+    pub oslist: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -87,9 +89,7 @@ pub fn read(path: &Path, wanted: &BTreeSet<u32>) -> Result<BTreeMap<u32, App>, E
             return Err(format());
         }
         if !wanted.contains(&appid) {
-            reader
-                .seek(SeekFrom::Current(i64::from(size)))
-                .map_err(error)?;
+            reader.seek_relative(i64::from(size)).map_err(error)?;
             continue;
         }
         let mut entry = vec![0; size as usize];
@@ -122,6 +122,10 @@ fn app(root: &Vdf) -> Option<App> {
             .filter(|d| !d.is_empty())
             .map(str::to_owned),
         size: info.get("depots").and_then(size),
+        oslist: info
+            .text_at(&["common", "oslist"])
+            .filter(|os| !os.is_empty())
+            .map(str::to_lowercase),
     })
 }
 
@@ -271,6 +275,15 @@ pub(crate) mod tests {
 
     /// An `appinfo.vdf` of the given version with games `(appid, name, type, installdir)`.
     pub(crate) fn file(version: u32, apps: &[(u32, &str, &str, &str)]) -> Vec<u8> {
+        let apps: Vec<_> = apps
+            .iter()
+            .map(|&(appid, name, kind, dir)| (appid, name, kind, dir, ""))
+            .collect();
+        file_with(version, &apps)
+    }
+
+    /// The same with each game's `oslist`, left out when empty.
+    pub(crate) fn file_with(version: u32, apps: &[(u32, &str, &str, &str, &str)]) -> Vec<u8> {
         let mut table: Vec<String> = Vec::new();
         let mut key = |name: &str, out: &mut Vec<u8>| {
             if version >= 29 {
@@ -285,7 +298,7 @@ pub(crate) mod tests {
             }
         };
         let mut body = Vec::new();
-        for (appid, name, kind, dir) in apps {
+        for (appid, name, kind, dir, oslist) in apps {
             let mut kv = Vec::new();
             kv.push(0x00);
             key("appinfo", &mut kv);
@@ -294,7 +307,10 @@ pub(crate) mod tests {
             kv.extend(appid.to_le_bytes());
             kv.push(0x00);
             key("common", &mut kv);
-            for (k, v) in [("name", *name), ("type", *kind)] {
+            for (k, v) in [("name", *name), ("type", *kind), ("oslist", *oslist)] {
+                if v.is_empty() {
+                    continue;
+                }
                 kv.push(0x01);
                 key(k, &mut kv);
                 kv.extend(v.as_bytes());
@@ -358,6 +374,7 @@ pub(crate) mod tests {
                 kind: "game".into(),
                 installdir: Some("Manor Lords".into()),
                 size: None,
+                oslist: None,
             }
         );
         assert_eq!(found[&1493710].kind, "tool");
@@ -369,6 +386,30 @@ pub(crate) mod tests {
         read_version(27);
         read_version(28);
         read_version(29);
+    }
+
+    #[test]
+    fn reads_the_systems_a_game_runs_on() {
+        let dir = std::env::temp_dir().join(format!("games-appinfo-os-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("appinfo.vdf");
+        let apps = [
+            (1001, "Windows Only", "Game", "Windows Only", "windows"),
+            (
+                1002,
+                "Everywhere",
+                "Game",
+                "Everywhere",
+                "Windows,macOS,Linux",
+            ),
+            (1003, "Undescribed", "Game", "Undescribed", ""),
+        ];
+        std::fs::write(&path, file_with(29, &apps)).unwrap();
+        let found = read(&path, &BTreeSet::from([1001, 1002, 1003])).unwrap();
+        assert_eq!(found[&1001].oslist.as_deref(), Some("windows"));
+        assert_eq!(found[&1002].oslist.as_deref(), Some("windows,macos,linux"));
+        assert_eq!(found[&1003].oslist, None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -429,6 +429,16 @@ impl Steam {
         u32::try_from(id).ok().filter(|&id| id != 0)
     }
 
+    /// Whether `appid` runs on Linux itself, from its `common/oslist` in `appinfo.vdf`: a
+    /// Windows game runs with Proton even before its first start. `None` when the client has
+    /// not described it.
+    pub fn native(&self, appid: u32) -> Option<bool> {
+        let file = self.root.join("appcache/appinfo.vdf");
+        let apps = appinfo::read(&file, &BTreeSet::from([appid])).ok()?;
+        let oslist = apps.get(&appid)?.oslist.as_deref()?;
+        Some(oslist.split(',').any(|os| os.trim() == "linux"))
+    }
+
     /// The apps the account has a trace of: in its `localconfig.vdf` and `sharedconfig.vdf`,
     /// and in the library cache. Ids only: tools and DLC are among them.
     pub fn account_apps(&self, account: &Account) -> BTreeSet<u32> {
@@ -596,6 +606,8 @@ fn same_folder(a: &Path, b: &Path) -> bool {
         _ => false,
     }
 }
+
+pub mod update;
 
 #[cfg(test)]
 mod tests;

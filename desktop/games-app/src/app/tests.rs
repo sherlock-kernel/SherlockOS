@@ -521,6 +521,50 @@ fn the_launchers_stay_reachable_after_the_library() {
     );
 }
 
+/// Steam's sign-in has an end (issue #876): late without a window or an update, the frame
+/// offers « Réessayer » and « Plus tard »; an update of the client says so and waits again.
+#[test]
+fn the_wait_for_steam_s_sign_in_ends() {
+    use crate::onboarding::{self as onboard, Service, Wait};
+    use games::steam::update::Update;
+    let mut app = app();
+    let ago = |d: Duration| Instant::now().checked_sub(d).unwrap();
+    app.connecting = Some((Service::Steam, ago(Duration::from_secs(5))));
+    assert_eq!(app.steam_wait(), Some(Wait::Opening));
+    assert_eq!(app.targets(), [vec![Target::Back]]);
+    app.connecting = Some((Service::Steam, ago(onboard::OPENING)));
+    assert_eq!(app.steam_wait(), Some(Wait::Late));
+    assert_eq!(app.targets(), [vec![Target::ConnectRetry, Target::Back]]);
+    // Steam downloads itself: it says how far, and the wait starts again after.
+    let _ = app.update(Message::Opened(onboard::Opening {
+        update: Some(Update {
+            progress: Some((100, 400)),
+        }),
+        helper: false,
+    }));
+    assert_eq!(app.steam_wait(), Some(Wait::Updating(Some(25))));
+    assert_eq!(app.targets(), [vec![Target::Back]]);
+    let _ = app.update(Message::Opened(onboard::Opening::default()));
+    assert_eq!(
+        app.steam_wait(),
+        Some(Wait::Opening),
+        "the update just ended"
+    );
+    // Its window up: the user may be signing in, the frame waits longer.
+    app.connecting = Some((Service::Steam, ago(onboard::OPENING)));
+    let _ = app.update(Message::Opened(onboard::Opening {
+        update: None,
+        helper: true,
+    }));
+    assert_eq!(app.steam_wait(), Some(Wait::Opening));
+    // « Plus tard » once late: out of the frame.
+    app.connecting = Some((Service::Steam, ago(onboard::SIGNING_IN)));
+    assert_eq!(app.steam_wait(), Some(Wait::Late));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.connecting.is_none());
+    assert_eq!(app.steam_wait(), None);
+}
+
 #[test]
 fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     use crate::onboarding::{Choice, Onboarding, Presence, Service, Step};

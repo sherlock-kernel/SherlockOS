@@ -1126,6 +1126,9 @@ pub mod text {
     pub const CONNECT_STEAM_LINE: Tr = Tr("games-connect-steam-line");
     pub const CONNECT_DISCORD_LINE: Tr = Tr("games-connect-discord-line");
     pub const CONNECT_DONE: Tr = Tr("games-connect-done");
+    pub const CONNECT_UPDATING_LINE: Tr = Tr("games-connect-updating-line");
+    pub const CONNECT_LATE_LINE: Tr = Tr("games-connect-late-line");
+    pub const CONNECT_RETRY: Tr = Tr("games-connect-retry");
     pub const CONTROLLER_TITLE: Tr = Tr("games-onboarding-controller");
     pub const CONTROLLER_LINE: Tr = Tr("games-onboarding-controller-line");
     pub const CONTROLLER_MISSING: Tr = Tr("games-onboarding-controller-missing");
