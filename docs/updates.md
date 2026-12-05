@@ -249,7 +249,10 @@ installs them in `/usr/lib/sherlockos/migrations`. `sherlockos-migrate`:
   it runs again (after a failure, or on a system installed before the migrations existed): it
   checks before it changes, and changes by writing a new file renamed over the old one.
 - **Journal.** What it prints goes, after its name, to the journal of the service and to
-  `/var/log/sherlockos/migrations.log` (in `@log`: it stays when the system goes back).
+  `/var/log/sherlockos/migrations.log` (in `@log`: it stays when the system goes back). `run` and
+  `baseline` make its folder (a new system's `@log` is empty), so the journal of a new system
+  begins with its baseline; a journal that cannot be written (`status` run by a user) is left
+  without a word.
 - **When.** `sherlockos-update run` applies them after `pacman -Su`, before the checks and the
   restart it proposes. Migrations left by a `pacman -Syu` made by hand are applied at the next run,
   between a snapshot before and one after, once nothing waits (battery, game).
