@@ -246,7 +246,18 @@ band so that it moves once per push), the bottom button chooses, the right one g
 left and top ones open the game's page, Start too, the shoulders change tab, the guide button
 opens the Quick Access menu (lot J-29). The arrows, Enter, Escape and Page Up/Down do the same on a keyboard.
 A keyboard arrow within 150 ms of the same move of a controller is Steam's copy of it (its
-desktop configuration) and is left out. Every part reachable has a ring of the accent when
+desktop configuration) and is left out. A direction held moves again after 400 ms, then every 120 ms
+(`pad::Repeat`), the cross's buttons, its axes and the stick alike.
+
+**The game reads the controllers too** (issue #867). While a game runs (Steam's
+`RunningAppID`) or while another window has the keyboard (the main window's `Focused` and
+`Unfocused`, from the compositor's `wl_keyboard` enter and leave), the interface acts on the guide
+button only, which opens the Quick Access menu; the menu, once open, takes the controller as
+before (`pad::heeded`). Steam Input's virtual controller (`28de:11ff`) and any controller made
+through `uinput` (an input device under `/sys/devices/virtual/input`) are stand-ins: copies of
+a real one's presses, read only while no real controller is there, and not listed beside it.
+A controller paired over Bluetooth Low Energy sits under `/sys/devices/virtual/misc/uhid` and is
+a real one. Not tried with a controller in hand: no controller was at the reference laptop. Every part reachable has a ring of the accent when
 focused (`focus.rs`: rows of parts, up and down keep the column).
 
 **Controllers by their maker** (lot J-28): each controller is told by its vendor (`id/vendor`

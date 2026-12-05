@@ -7,11 +7,16 @@
 //! Each controller is told by its maker (lot J-28): Xbox and those that copy it, PlayStation,
 //! Nintendo and 8BitDo, so that the hints draw its own buttons (A, ✕, B…). A controller that
 //! can vibrate does, briefly, when a held action is done (`rumble`).
+//!
+//! The game reads the same controllers (issue #867): while it runs, or while another window is
+//! in front, the interface heeds only the guide button (`heeded`). Steam Input's virtual
+//! controller, made from a real one, is left out while a real one is there (`stand_in`), so
+//! that a press is not read twice. A direction held moves again after a while (`Repeat`).
 
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -108,6 +113,19 @@ const ABS_HAT0X: u16 = 0x10;
 const ABS_HAT0Y: u16 = 0x11;
 /// How often new controllers are looked for.
 const RESCAN: Duration = Duration::from_secs(2);
+/// A direction held moves again after this, then every `REPEAT_EVERY`.
+const REPEAT_AFTER: Duration = Duration::from_millis(400);
+const REPEAT_EVERY: Duration = Duration::from_millis(120);
+/// Steam Input's virtual controller: Valve's vendor, the product of the pad it makes.
+const STEAM_VIRTUAL: (u16, u16) = (0x28de, 0x11ff);
+
+/// Whether the interface acts on a controller's press. The game reads the controllers too:
+/// while it runs (`playing`) or while another window has the keyboard (`front` false), only the
+/// guide button is heeded, to open the Quick Access menu; once open (`menu`), the menu is what
+/// the controller drives.
+pub fn heeded(press: Press, front: bool, playing: bool, menu: bool) -> bool {
+    press == Press::Home || menu || (front && !playing)
+}
 
 /// What a button of a controller of `kind` asks. The top and left face buttons depend on the
 /// driver: Xbox's (`xpad`) report them by their letters, `BTN_Y` (0x134) on top and `BTN_X`
@@ -197,6 +215,152 @@ pub fn joystick(sys_input: &Path, udev_data: &Path, name: &str) -> bool {
         .is_ok_and(|data| data.lines().any(|l| l == "E:ID_INPUT_JOYSTICK=1"))
 }
 
+/// Whether the controller `/sys/class/input/<name>` was made by a program rather than plugged
+/// in: Steam Input's virtual controller (`28de:11ff`), or any made through `uinput`, whose input
+/// device sits in `/sys/devices/virtual/input`. A Bluetooth controller paired over `uhid` sits
+/// in `/sys/devices/virtual/misc/uhid/…`, and is a real one.
+pub fn stand_in(sys_input: &Path, name: &str) -> bool {
+    let device = sys_input.join(name).join("device");
+    let id = |file: &str| {
+        std::fs::read_to_string(device.join("id").join(file))
+            .ok()
+            .and_then(|t| u16::from_str_radix(t.trim(), 16).ok())
+    };
+    if id("vendor").zip(id("product")) == Some(STEAM_VIRTUAL) {
+        return true;
+    }
+    let Ok(path) = std::fs::canonicalize(&device) else {
+        return false;
+    };
+    let mut up = path.ancestors().skip(1).map(Path::file_name);
+    up.next() == Some(Some("input".as_ref())) && up.next() == Some(Some("virtual".as_ref()))
+}
+
+/// Whether a controller's presses are read, `live` being every controller read now and
+/// whether it is a stand-in: a stand-in only while no real controller is there, so that
+/// Steam's copy of a press is not read again, and Steam's controller alone still works.
+fn listened(stand_in: bool, live: &HashMap<String, bool>) -> bool {
+    !stand_in || live.values().all(|s| *s)
+}
+
+/// The controllers read now, by their event device, each with whether it is a stand-in.
+type Live = std::sync::Arc<Mutex<HashMap<String, bool>>>;
+
+/// A direction held, moved again after `REPEAT_AFTER`, then every `REPEAT_EVERY`, until let go.
+/// It is held from one source, a button of the cross or an axis, so that a stick at rest does
+/// not let go the cross.
+#[derive(Debug, Default)]
+pub struct Repeat {
+    /// The direction, its source (event type and code), when it moves next.
+    held: Option<(Direction, (u16, u16), Instant)>,
+}
+
+impl Repeat {
+    pub fn hold(&mut self, direction: Direction, from: (u16, u16), now: Instant) {
+        self.held = Some((direction, from, now + REPEAT_AFTER));
+    }
+
+    /// Lets go the direction held from `from`, if it is.
+    pub fn let_go(&mut self, from: (u16, u16)) {
+        if self.held.is_some_and(|(_, held, _)| held == from) {
+            self.held = None;
+        }
+    }
+
+    /// How long until the next move, if a direction is held.
+    pub fn wait(&self, now: Instant) -> Option<Duration> {
+        self.held
+            .map(|(_, _, at)| at.saturating_duration_since(now))
+    }
+
+    /// The direction to move again now, if it is time.
+    pub fn due(&mut self, now: Instant) -> Option<Direction> {
+        let (direction, from, at) = self.held?;
+        if now < at {
+            return None;
+        }
+        self.held = Some((direction, from, now + REPEAT_EVERY));
+        Some(direction)
+    }
+}
+
+/// What one controller's events mean: its buttons by its maker, its axes, its direction held.
+#[derive(Debug)]
+pub struct Reader {
+    kind: Kind,
+    axes: [(u16, Option<Axis>); 4],
+    repeat: Repeat,
+}
+
+impl Reader {
+    /// A reader for a controller of `kind`, its stick's axes ranging over `x` and `y`.
+    pub fn new(kind: Kind, x: Option<(i32, i32)>, y: Option<(i32, i32)>) -> Self {
+        let axis = |range: Option<(i32, i32)>| range.map(|(min, max)| Axis { min, max, at: 0 });
+        let hat = Some(Axis {
+            min: -1,
+            max: 1,
+            at: 0,
+        });
+        Self {
+            kind,
+            axes: [
+                (ABS_X, axis(x)),
+                (ABS_Y, axis(y)),
+                (ABS_HAT0X, hat),
+                (ABS_HAT0Y, hat),
+            ],
+            repeat: Repeat::default(),
+        }
+    }
+
+    /// What the event `type_`, `code`, `value` read at `now` asks.
+    pub fn event(&mut self, type_: u16, code: u16, value: i32, now: Instant) -> Option<Event> {
+        let from = (type_, code);
+        match type_ {
+            EV_KEY if value == 1 => {
+                let press = key_of(code, self.kind)?;
+                if let Press::Move(direction) = press {
+                    self.repeat.hold(direction, from, now);
+                }
+                Some(Event::Press(press, self.kind))
+            }
+            EV_KEY if value == 0 => {
+                self.repeat.let_go(from);
+                key_of(code, self.kind).map(Event::Release)
+            }
+            EV_ABS => {
+                let axis = self
+                    .axes
+                    .iter_mut()
+                    .find(|(c, _)| *c == code)
+                    .and_then(|(_, axis)| axis.as_mut())?;
+                let moved = axis.feed(value);
+                if axis.at == 0 {
+                    self.repeat.let_go(from);
+                }
+                let direction = direction(code, moved?)?;
+                self.repeat.hold(direction, from, now);
+                Some(Event::Press(Press::Move(direction), self.kind))
+            }
+            _ => None,
+        }
+    }
+
+    /// The direction held moved again, when it is time.
+    pub fn tick(&mut self, now: Instant) -> Option<Event> {
+        self.repeat
+            .due(now)
+            .map(|d| Event::Press(Press::Move(d), self.kind))
+    }
+
+    /// How long to wait for an event before `tick`, in milliseconds for `poll` (-1: forever).
+    fn timeout(&self, now: Instant) -> i32 {
+        self.repeat.wait(now).map_or(-1, |wait| {
+            i32::try_from(wait.as_micros().div_ceil(1000)).unwrap_or(i32::MAX)
+        })
+    }
+}
+
 /// The range of an absolute axis, by `EVIOCGABS`.
 fn range(file: &std::fs::File, code: u16) -> Option<(i32, i32)> {
     use std::os::fd::AsRawFd;
@@ -212,8 +376,16 @@ fn range(file: &std::fs::File, code: u16) -> Option<(i32, i32)> {
     (done == 0 && info[2] > info[1]).then_some((info[1], info[2]))
 }
 
-/// Reads one controller until it goes or the interface stops listening.
-fn read(path: &Path, kind: Kind, sender: &mpsc::UnboundedSender<Event>) {
+/// Reads one controller until it goes or the interface stops listening. A stand-in's presses
+/// are sent only while it is `listened`.
+fn read(
+    path: &Path,
+    kind: Kind,
+    stand_in: bool,
+    live: &Live,
+    sender: &mpsc::UnboundedSender<Event>,
+) {
+    use std::os::fd::AsRawFd;
     // Writable when it can be, to make it vibrate.
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -228,46 +400,37 @@ fn read(path: &Path, kind: Kind, sender: &mpsc::UnboundedSender<Event>) {
     {
         devices.insert(name.to_string_lossy().into_owned(), (copy, None));
     }
-    let axis = |code| range(&file, code).map(|(min, max)| Axis { min, max, at: 0 });
-    let mut axes = [
-        (ABS_X, axis(ABS_X)),
-        (ABS_Y, axis(ABS_Y)),
-        (
-            ABS_HAT0X,
-            Some(Axis {
-                min: -1,
-                max: 1,
-                at: 0,
-            }),
-        ),
-        (
-            ABS_HAT0Y,
-            Some(Axis {
-                min: -1,
-                max: 1,
-                at: 0,
-            }),
-        ),
-    ];
+    let mut reader = Reader::new(kind, range(&file, ABS_X), range(&file, ABS_Y));
     // struct input_event on 64-bit Linux: a timeval (16 bytes), type, code, value.
     let mut event = [0u8; 24];
-    while file.read_exact(&mut event).is_ok() {
-        let type_ = u16::from_ne_bytes([event[16], event[17]]);
-        let code = u16::from_ne_bytes([event[18], event[19]]);
-        let value = i32::from_ne_bytes([event[20], event[21], event[22], event[23]]);
-        let event = match type_ {
-            EV_KEY if value == 1 => key_of(code, kind).map(|p| Event::Press(p, kind)),
-            EV_KEY if value == 0 => key_of(code, kind).map(Event::Release),
-            EV_ABS => axes
-                .iter_mut()
-                .find(|(c, _)| *c == code)
-                .and_then(|(_, axis)| axis.as_mut())
-                .and_then(|axis| axis.feed(value))
-                .and_then(|at| direction(code, at))
-                .map(|d| Event::Press(Press::Move(d), kind)),
-            _ => None,
+    loop {
+        let mut wanted = libc::pollfd {
+            fd: file.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
         };
-        if let Some(event) = event
+        // SAFETY: `wanted` is one valid `pollfd` on a descriptor open for the call's length.
+        let ready = unsafe { libc::poll(&mut wanted, 1, reader.timeout(Instant::now())) };
+        let event = match ready {
+            0 => reader.tick(Instant::now()),
+            n if n < 0 => {
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return;
+            }
+            _ => {
+                if file.read_exact(&mut event).is_err() {
+                    return;
+                }
+                let type_ = u16::from_ne_bytes([event[16], event[17]]);
+                let code = u16::from_ne_bytes([event[18], event[19]]);
+                let value = i32::from_ne_bytes([event[20], event[21], event[22], event[23]]);
+                reader.event(type_, code, value, Instant::now())
+            }
+        };
+        let heard = !stand_in || live.lock().is_ok_and(|live| listened(true, &live));
+        if let Some(event) = event.filter(|_| heard)
             && sender.unbounded_send(event).is_err()
         {
             return;
@@ -404,7 +567,7 @@ pub fn events() -> impl Stream<Item = Event> + use<> {
             let sys = PathBuf::from("/sys/class/input");
             let udev = PathBuf::from("/run/udev/data");
             let mut reading: HashSet<String> = HashSet::new();
-            let live = std::sync::Arc::new(std::sync::Mutex::new(HashSet::<String>::new()));
+            let live: Live = Live::default();
             while !sender.is_closed() {
                 let names: Vec<String> = std::fs::read_dir(&sys)
                     .map(|entries| {
@@ -417,28 +580,39 @@ pub fn events() -> impl Stream<Item = Event> + use<> {
                     .unwrap_or_default();
                 // A controller unplugged leaves the set when its thread ends.
                 if let Ok(live) = live.lock() {
-                    reading.retain(|n| live.contains(n));
+                    reading.retain(|n| live.contains_key(n));
                 }
-                for name in names {
-                    if reading.contains(&name) || !joystick(&sys, &udev, &name) {
-                        continue;
-                    }
+                // The real controllers first, so that a stand-in found with them is left out.
+                let mut found: Vec<(String, bool)> = names
+                    .into_iter()
+                    .filter(|n| !reading.contains(n) && joystick(&sys, &udev, n))
+                    .map(|n| {
+                        let stand_in = stand_in(&sys, &n);
+                        (n, stand_in)
+                    })
+                    .collect();
+                found.sort_by_key(|(_, stand_in)| *stand_in);
+                for (name, stand_in) in found {
                     let controller = describe(&sys, &name);
-                    tracing::info!(device = %name, ?controller.kind, "controller found");
+                    tracing::info!(device = %name, ?controller.kind, stand_in, "controller found");
                     let kind = controller.kind;
-                    if sender.unbounded_send(Event::Connected(controller)).is_err() {
+                    let shown = live.lock().is_ok_and(|mut live| {
+                        let shown = listened(stand_in, &live);
+                        live.insert(name.clone(), stand_in);
+                        shown
+                    });
+                    // A stand-in beside a real controller is not one more for the interface.
+                    if shown && sender.unbounded_send(Event::Connected(controller)).is_err() {
                         return;
                     }
                     reading.insert(name.clone());
-                    if let Ok(mut live) = live.lock() {
-                        live.insert(name.clone());
-                    }
                     let sender = sender.clone();
                     let live = live.clone();
                     let _ = std::thread::Builder::new()
                         .name(format!("controller-{name}"))
                         .spawn(move || {
-                            read(&Path::new("/dev/input").join(&name), kind, &sender);
+                            let path = Path::new("/dev/input").join(&name);
+                            read(&path, kind, stand_in, &live, &sender);
                             if let Ok(mut live) = live.lock() {
                                 live.remove(&name);
                             }
@@ -562,5 +736,143 @@ mod tests {
         assert!(!joystick(&sys, &udev, "event3"));
         assert!(!joystick(&sys, &udev, "event9"));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn over_a_game_or_another_window_only_the_guide_button_is_heeded() {
+        let all = [
+            Press::Move(Direction::Right),
+            Press::Select,
+            Press::Back,
+            Press::Options,
+            Press::Sherlock,
+            Press::Menu,
+            Press::Previous,
+            Press::Next,
+        ];
+        for press in all {
+            assert!(heeded(press, true, false, false), "the interface in front");
+            assert!(!heeded(press, true, true, false), "a game runs: {press:?}");
+            assert!(
+                !heeded(press, false, false, false),
+                "another window: {press:?}"
+            );
+            assert!(
+                heeded(press, false, true, true),
+                "the Quick Access menu open"
+            );
+        }
+        assert!(heeded(Press::Home, true, true, false));
+        assert!(heeded(Press::Home, false, false, false));
+    }
+
+    #[test]
+    fn tells_a_controller_made_by_a_program() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("games-pad-made-{}", std::process::id()));
+        let class = root.join("class");
+        std::fs::create_dir_all(&class).unwrap();
+        let device = |event: &str, at: &str, vendor: &str, product: &str| {
+            let input = root.join(at);
+            std::fs::create_dir_all(input.join("id")).unwrap();
+            std::fs::write(input.join("id/vendor"), format!("{vendor}\n")).unwrap();
+            std::fs::write(input.join("id/product"), format!("{product}\n")).unwrap();
+            std::fs::create_dir_all(class.join(event)).unwrap();
+            symlink(&input, class.join(event).join("device")).unwrap();
+        };
+        // Steam Input's pad, made through uinput.
+        device("event20", "devices/virtual/input/input40", "28de", "11ff");
+        // Another program's, through uinput, as a pad of Microsoft's.
+        device("event21", "devices/virtual/input/input41", "045e", "028e");
+        // Paired over Bluetooth Low Energy, through uhid: a real one.
+        device(
+            "event22",
+            "devices/virtual/misc/uhid/0005:045E:0B13.0001/input/input42",
+            "045e",
+            "0b13",
+        );
+        // Plugged in by USB: a DualSense, and Valve's own controller.
+        device(
+            "event7",
+            "devices/pci0000:00/usb1/1-2/1-2:1.3/0003:054C:0CE6.0002/input/input14",
+            "054c",
+            "0ce6",
+        );
+        device(
+            "event8",
+            "devices/pci0000:00/usb1/1-3/1-3:1.2/0003:28DE:1205.0003/input/input15",
+            "28de",
+            "1205",
+        );
+        assert!(stand_in(&class, "event20"));
+        assert!(stand_in(&class, "event21"));
+        assert!(!stand_in(&class, "event22"));
+        assert!(!stand_in(&class, "event7"));
+        assert!(!stand_in(&class, "event8"));
+        assert!(!stand_in(&class, "event9"), "gone");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn steam_s_copy_is_read_only_alone() {
+        let live = |pads: &[(&str, bool)]| -> HashMap<String, bool> {
+            pads.iter().map(|(n, s)| ((*n).to_owned(), *s)).collect()
+        };
+        let both = live(&[("event7", false), ("event20", true)]);
+        assert!(listened(false, &both), "the real controller");
+        assert!(!listened(true, &both), "Steam's copy of its presses");
+        // Steam's controller alone: it is the one in hand.
+        assert!(listened(true, &live(&[("event20", true)])));
+        assert!(listened(true, &live(&[])));
+    }
+
+    #[test]
+    fn a_direction_held_moves_again() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let right = Some(Event::Press(Press::Move(Direction::Right), Kind::Xbox));
+        let mut pad = Reader::new(Kind::Xbox, Some((-32768, 32767)), Some((-32768, 32767)));
+        assert_eq!(pad.timeout(t), -1, "nothing held: wait for the controller");
+        // The cross, as an axis, held to the right.
+        assert_eq!(pad.event(EV_ABS, ABS_HAT0X, 1, t), right);
+        assert_eq!(pad.timeout(t), 400);
+        assert_eq!(pad.tick(t + ms(399)), None);
+        assert_eq!(pad.tick(t + ms(400)), right);
+        assert_eq!(pad.tick(t + ms(450)), None);
+        // The stick at rest, wobbling, does not let the cross go.
+        assert_eq!(pad.event(EV_ABS, ABS_X, 900, t + ms(500)), None);
+        assert_eq!(pad.tick(t + ms(520)), right);
+        assert_eq!(pad.tick(t + ms(640)), right);
+        // Let go: no more moves.
+        assert_eq!(pad.event(EV_ABS, ABS_HAT0X, 0, t + ms(700)), None);
+        assert_eq!(pad.tick(t + ms(2000)), None);
+        assert_eq!(pad.timeout(t + ms(2000)), -1);
+        // The stick pushed down and held.
+        let down = Some(Event::Press(Press::Move(Direction::Down), Kind::Xbox));
+        assert_eq!(pad.event(EV_ABS, ABS_Y, 30000, t), down);
+        assert_eq!(pad.tick(t + ms(400)), down);
+        assert_eq!(
+            pad.event(EV_ABS, ABS_Y, 20000, t + ms(450)),
+            None,
+            "still pushed"
+        );
+        assert_eq!(pad.tick(t + ms(520)), down);
+        assert_eq!(pad.event(EV_ABS, ABS_Y, 100, t + ms(560)), None);
+        assert_eq!(pad.tick(t + ms(2000)), None);
+        // The cross, as buttons.
+        let up = Some(Event::Press(Press::Move(Direction::Up), Kind::Xbox));
+        assert_eq!(pad.event(EV_KEY, 0x220, 1, t), up);
+        assert_eq!(pad.tick(t + ms(400)), up);
+        assert_eq!(
+            pad.event(EV_KEY, 0x220, 0, t + ms(450)),
+            Some(Event::Release(Press::Move(Direction::Up)))
+        );
+        assert_eq!(pad.tick(t + ms(2000)), None);
+        // A button pressed does not repeat.
+        assert_eq!(
+            pad.event(EV_KEY, 0x130, 1, t),
+            Some(Event::Press(Press::Select, Kind::Xbox))
+        );
+        assert_eq!(pad.tick(t + ms(2000)), None);
     }
 }
