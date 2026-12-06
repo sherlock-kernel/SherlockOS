@@ -647,6 +647,49 @@ fn ready_to_play_warns_before_the_launch() {
     assert!(app.warnings.is_empty() && app.sheet.is_none() && app.starting.is_some());
 }
 
+/// Issue #916: « Jouer » on the game running, labelled « Revenir au jeu », asks the compositor
+/// to bring its window back and starts nothing; so does the Quick Access menu closed while it
+/// runs, as the game may have minimized itself when the menu took the keyboard.
+#[test]
+fn the_game_running_is_brought_back_not_started_again() {
+    use crate::quick::{GAME_FRONT_FILE, Places};
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-front-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        home: dir.clone(),
+        path: Vec::new(),
+    });
+    let request = dir.join(GAME_FRONT_FILE);
+    let asked = |request: &std::path::Path| {
+        let said = std::fs::read_to_string(request).ok();
+        let _ = std::fs::remove_file(request);
+        said
+    };
+    assert_eq!(app.play_label(&id(1)), t::PLAY);
+    app.quick.running = Some(id(1));
+    assert_eq!(app.play_label(&id(1)), t::BACK_TO_GAME);
+    assert_eq!(app.play_label(&id(2)), t::PLAY, "another game");
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    assert!(app.starting.is_none(), "not started a second time");
+    assert_eq!(asked(&request).as_deref(), Some("1\n"));
+
+    // The Quick Access menu: opened, nothing asked; closed, the game comes back.
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.menu.is_some());
+    assert_eq!(asked(&request), None);
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.menu.is_none());
+    assert_eq!(asked(&request).as_deref(), Some("1\n"));
+    // No game running: closing it asks nothing.
+    app.quick.running = None;
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::Press(Press::Home));
+    assert_eq!(asked(&request), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_launchers_stay_reachable_on_the_home() {
     let mut app = app();

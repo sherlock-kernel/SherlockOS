@@ -749,11 +749,14 @@ impl App {
         let ready = self.playable(&game.id);
         let buttons = if ready {
             row![
-                button(label(t::PLAY.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
-                    .height(look::PLAY_HEIGHT)
-                    .padding(look::PLAY_PADDING)
-                    .on_press(Message::Activate(play.clone()))
-                    .style(look::play(self.is_focused(&play))),
+                button(
+                    label(self.play_label(&game.id).get(), look::PLAY_SIZE)
+                        .font(typography::UI_SEMIBOLD)
+                )
+                .height(look::PLAY_HEIGHT)
+                .padding(look::PLAY_PADDING)
+                .on_press(Message::Activate(play.clone()))
+                .style(look::play(self.is_focused(&play))),
                 button(label(t::OPTIONS.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
                     .height(look::PLAY_HEIGHT)
                     .padding(look::ACTION_PADDING)
@@ -1199,7 +1202,11 @@ impl App {
     fn action<'a>(&self, game: &Listed, target: Target) -> Part<'a> {
         let focused = self.is_focused(&target);
         let (words, style, big): (String, Style, bool) = match &target {
-            Target::Play(_) => (t::PLAY.get().into(), Box::new(look::play(focused)), true),
+            Target::Play(id) => (
+                self.play_label(id).get().into(),
+                Box::new(look::play(focused)),
+                true,
+            ),
             Target::Install(_) => (t::INSTALL.get().into(), Box::new(look::play(focused)), true),
             Target::Pause => (
                 t::PAUSE.get().into(),

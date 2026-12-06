@@ -1398,7 +1398,7 @@ impl App {
             }
             Message::HoldEnd => self.hold = None,
             Message::Service(launcher::service::Request::Toggle) | Message::QuickToggle => {
-                return self.toggle_quick();
+                return self.toggle_quick_to_game();
             }
             Message::Service(_) => {}
             Message::Diagnosed(id, found) => {
@@ -1615,7 +1615,7 @@ impl App {
 
     fn press(&mut self, press: Press) -> Task<Message> {
         if press == Press::Home {
-            return self.toggle_quick();
+            return self.toggle_quick_to_game();
         }
         if self.menu.is_some() {
             return self.quick_press(press);
@@ -2106,7 +2106,7 @@ impl App {
         let places = self.quick_places.clone();
         match ask {
             Ask::Nothing => Task::none(),
-            Ask::Close => self.toggle_quick(),
+            Ask::Close => self.toggle_quick_to_game(),
             Ask::HoldQuit => {
                 self.hold = Some(Instant::now());
                 self.motion.now = Instant::now();
@@ -2275,6 +2275,11 @@ impl App {
     /// « Jouer »: « Prêt à jouer » first; a sheet says what it found, the game starts at once
     /// otherwise.
     fn play(&mut self, id: Id) -> Task<Message> {
+        // The game runs already: its window comes back in front (issue #916).
+        if self.quick.running.as_ref() == Some(&id) {
+            self.back_to_game();
+            return Task::none();
+        }
         self.warnings = self.ready(&id);
         if self.warnings.is_empty() {
             return self.launch(id);
@@ -2286,6 +2291,40 @@ impl App {
         };
         self.open_sheet(Sheet::Ready);
         shown
+    }
+
+    /// « Jouer », or « Revenir au jeu » on the game running.
+    pub fn play_label(&self, id: &Id) -> Tr {
+        if self.quick.running.as_ref() == Some(id) {
+            t::BACK_TO_GAME
+        } else {
+            t::PLAY
+        }
+    }
+
+    /// Asks the compositor to bring the game running back in front (issue #916): a game that
+    /// lost the keyboard often minimizes itself, and the game mode has no dock to bring it back.
+    fn back_to_game(&mut self) {
+        let (Some(id), Some(places)) = (&self.quick.running, &self.quick_places) else {
+            return;
+        };
+        let Some(appid) = games::source::steam::appid(id) else {
+            return;
+        };
+        if let Err(error) = quick::ask_game_front(places, appid) {
+            tracing::warn!(%error, "the game is not brought back");
+        }
+    }
+
+    /// Opens the Quick Access menu, or closes it: closed while a game runs, the game comes back
+    /// in front, as it may have minimized itself when the menu took the keyboard (issue #916).
+    fn toggle_quick_to_game(&mut self) -> Task<Message> {
+        let closing = self.quick_window.is_some();
+        let toggled = self.toggle_quick();
+        if closing {
+            self.back_to_game();
+        }
+        toggled
     }
 
     /// What could go wrong if `id` started now: little room left where it saves, a dedicated

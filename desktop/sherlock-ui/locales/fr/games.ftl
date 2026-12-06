@@ -194,6 +194,7 @@ games-ready-space = Il reste { $free } sur le disque du jeu. Les sauvegardes ris
 games-ready-driver = La carte graphique dédiée n'a pas de pilote. Le jeu utilisera la puce graphique intégrée.
 games-ready-damaged = Des fichiers du jeu sont à vérifier.
 games-play-anyway = Jouer quand même
+games-back-to-game = Revenir au jeu
 games-hold-prefix = Maintiens pour recréer le dossier Windows
 games-launchers = Lanceurs
 games-open-launcher = Ouvrir tel quel

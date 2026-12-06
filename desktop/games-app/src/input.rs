@@ -166,7 +166,7 @@ impl App {
         let focused = self.focused();
         let mut hints = Vec::new();
         let main = match &focused {
-            Some(Target::Play(_)) => t::PLAY,
+            Some(Target::Play(id)) => self.play_label(id),
             Some(Target::Open(_)) => t::HINT_OPEN,
             Some(_) => t::HINT_SELECT,
             None => t::HINT_SELECT,

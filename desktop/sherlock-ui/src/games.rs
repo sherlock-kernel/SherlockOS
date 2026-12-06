@@ -1130,6 +1130,8 @@ pub mod text {
     pub const READY_DRIVER: Tr = Tr("games-ready-driver");
     pub const READY_DAMAGED: Tr = Tr("games-ready-damaged");
     pub const PLAY_ANYWAY: Tr = Tr("games-play-anyway");
+    /// The game running brought back in front (issue #916).
+    pub const BACK_TO_GAME: Tr = Tr("games-back-to-game");
     pub const READY_TITLE: Tr = Tr("games-ready-title");
     pub const LAUNCHERS: Tr = Tr("games-launchers");
     pub const OPEN_LAUNCHER: Tr = Tr("games-open-launcher");

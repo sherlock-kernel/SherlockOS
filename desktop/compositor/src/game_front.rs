@@ -39,7 +39,9 @@ pub fn parse(text: &str) -> Option<u32> {
 /// window (`steam_app_<id>`).
 pub fn names_game<'a>(appid: u32, names: impl IntoIterator<Item = &'a str>) -> bool {
     let own = format!("steam_app_{appid}");
-    names.into_iter().any(|name| name.eq_ignore_ascii_case(&own))
+    names
+        .into_iter()
+        .any(|name| name.eq_ignore_ascii_case(&own))
 }
 
 /// Whether a process environment (`/proc/<pid>/environ`) is the one Steam gives to `appid`.
@@ -151,7 +153,11 @@ impl State {
             tracing::info!(appid, "no window of the game to bring back");
             return false;
         };
-        tracing::info!(appid, title = State::title(&window), "the game is brought back");
+        tracing::info!(
+            appid,
+            title = State::title(&window),
+            "the game is brought back"
+        );
         self.activate(&window);
         true
     }
