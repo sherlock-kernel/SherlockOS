@@ -13,11 +13,23 @@
 //! - The game asks for it (`WM_CHANGE_STATE` to `NormalState`, `_NET_ACTIVE_WINDOW`): in the
 //!   game mode, it is obeyed while the Games interface, or nothing, has the keyboard
 //!   (`game_may_come_back`), as nothing of the player's is in front then.
+//! - The game minimizes itself (Wine's window does when it thinks it lost the activation, at its
+//!   start too) while it, the Games interface or nothing has the keyboard: minimized, iconic for
+//!   X, then brought back after `BOUNCE_DELAY` (`WM_STATE` iconic then normal, what makes Wine
+//!   restore it), `BOUNCES` times at most within `BOUNCE_SPAN`. Over the Quick Access menu or
+//!   Discord's panel, it stays minimized until the Games interface asks.
 
+use std::cell::RefCell;
 use std::io::Read as _;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
-use smithay::{desktop::Window, xwayland::X11Surface};
+use smithay::{
+    desktop::Window,
+    reexports::calloop::timer::{TimeoutAction, Timer},
+    utils::IsAlive as _,
+    xwayland::X11Surface,
+};
 
 use crate::State;
 
@@ -29,6 +41,31 @@ const MAX_REQUEST: u64 = 32;
 
 /// The longest environment read from a game's process, in bytes.
 const MAX_ENVIRON: u64 = 256 * 1024;
+
+/// How long a game that minimized itself stays so before it comes back.
+pub const BOUNCE_DELAY: Duration = Duration::from_millis(400);
+/// How many times a game comes back by itself within `BOUNCE_SPAN`: never a loop.
+const BOUNCES: usize = 3;
+const BOUNCE_SPAN: Duration = Duration::from_secs(20);
+
+/// When a game's window last came back by itself.
+#[derive(Default)]
+struct Bounces(RefCell<Vec<Instant>>);
+
+/// Whether one of `names` is a game Steam started (`steam_app_<id>`).
+pub fn names_a_game<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
+    names.into_iter().any(|name| {
+        name.get(..10)
+            .is_some_and(|start| start.eq_ignore_ascii_case("steam_app_"))
+            && name.len() > 10
+    })
+}
+
+/// Whether a game that minimizes itself comes back: in the game mode, while the game itself,
+/// the Games interface or nothing has the keyboard.
+pub fn bounces_back(game_mode: bool, game: bool, keyboard: Front, own: bool) -> bool {
+    game_mode && game && (own || matches!(keyboard, Front::Nothing | Front::GamesInterface))
+}
 
 /// The Steam app id a request names.
 pub fn parse(text: &str) -> Option<u32> {
@@ -99,6 +136,51 @@ impl State {
                 Front::GamesInterface
             }
             _ => Front::Other,
+        }
+    }
+
+    /// Whether `window`, minimizing itself now, comes back by itself (`bounces_back`), within
+    /// its count.
+    pub(crate) fn game_comes_back_after_minimize(&self, window: &Window) -> bool {
+        let Some(surface) = window.x11_surface() else {
+            return false;
+        };
+        let own = self.focused_window().as_ref() == Some(window);
+        let game = names_a_game([surface.class().as_str(), surface.instance().as_str()]);
+        if !bounces_back(crate::mode_switch::in_game_mode(), game, self.front(), own) {
+            return false;
+        }
+        let bounces = window.user_data().get_or_insert(Bounces::default);
+        let mut times = bounces.0.borrow_mut();
+        times.retain(|at| at.elapsed() < BOUNCE_SPAN);
+        if times.len() >= BOUNCES {
+            tracing::info!("the game minimized itself again: left minimized");
+            return false;
+        }
+        times.push(Instant::now());
+        true
+    }
+
+    /// Brings `window` back after `BOUNCE_DELAY`, if it is still minimized and nothing of the
+    /// player's came in front meanwhile.
+    pub(crate) fn bring_back_soon(&mut self, window: Window) {
+        let timer = Timer::from_duration(BOUNCE_DELAY);
+        let inserted = self.loop_handle.insert_source(timer, move |_, _, state| {
+            let front = state.front();
+            if window.alive()
+                && state.is_minimized(&window)
+                && matches!(front, Front::Nothing | Front::GamesInterface)
+            {
+                tracing::info!(
+                    title = State::title(&window),
+                    "the game minimized itself: brought back"
+                );
+                state.activate(&window);
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(err) = inserted {
+            tracing::warn!("the game is not brought back: {}", err.error);
         }
     }
 
@@ -203,6 +285,30 @@ mod tests {
         assert!(!environ_names_game(70, b"SteamAppId=700\0"));
         assert!(!environ_names_game(70, b"XSteamAppId=70\0"));
         assert!(!environ_names_game(70, b""));
+    }
+
+    #[test]
+    fn a_game_that_minimizes_itself_bounces_back_only_in_the_game_mode() {
+        assert!(names_a_game(["steam_app_1222140", ""]));
+        assert!(!names_a_game(["steam_app_", "steam", "discord"]));
+        assert!(
+            bounces_back(true, true, Front::Other, true),
+            "it had the keyboard"
+        );
+        assert!(bounces_back(true, true, Front::Nothing, false));
+        assert!(bounces_back(true, true, Front::GamesInterface, false));
+        assert!(
+            !bounces_back(true, true, Front::Other, false),
+            "over the Quick Access menu or Discord"
+        );
+        assert!(
+            !bounces_back(true, false, Front::Nothing, false),
+            "not a game"
+        );
+        assert!(
+            !bounces_back(false, true, Front::Nothing, true),
+            "the desktop"
+        );
     }
 
     #[test]

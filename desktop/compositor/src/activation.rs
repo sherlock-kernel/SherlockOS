@@ -55,6 +55,8 @@ pub(crate) struct Activation {
     /// Windows that asked to come forward without the right: shown to the shell, until they
     /// get the keyboard.
     attention: Vec<Window>,
+    /// The connection to XWayland that hears `_NET_ACTIVE_WINDOW` and writes `WM_STATE`.
+    pub(crate) x11: Option<std::rc::Rc<crate::x11_activation::Listener>>,
 }
 
 impl Activation {
@@ -64,6 +66,7 @@ impl Activation {
             presses: VecDeque::new(),
             grants: Grants::default(),
             attention: Vec::new(),
+            x11: None,
         }
     }
 }

@@ -460,10 +460,12 @@ impl State {
         if let Some(toplevel) = window.toplevel() {
             toplevel.send_pending_configure();
         }
-        if let Some(surface) = window.x11_surface()
-            && let Err(err) = surface.set_suspended(true)
-        {
-            tracing::warn!("hiding the X11 window: {err}");
+        if let Some(surface) = window.x11_surface() {
+            if let Err(err) = surface.set_suspended(true) {
+                tracing::warn!("hiding the X11 window: {err}");
+            }
+            // Iconic for X too (issue #916): Wine learns it from `WM_STATE`.
+            self.x11_wm_state(surface, true);
         }
         if active {
             self.focus(self.top_window());
@@ -481,10 +483,13 @@ impl State {
         if self.is_minimized(window) {
             self.shell.minimized.retain(|w| w != window);
             self.start_minimize_effect(window, false);
-            if let Some(surface) = window.x11_surface()
-                && let Err(err) = surface.set_suspended(false)
-            {
-                tracing::warn!("showing the X11 window: {err}");
+            if let Some(surface) = window.x11_surface() {
+                // Normal again before the keyboard (issue #916): Wine restores its window on
+                // that change, and only then takes the focus.
+                self.x11_wm_state(surface, false);
+                if let Err(err) = surface.set_suspended(false) {
+                    tracing::warn!("showing the X11 window: {err}");
+                }
             }
         }
         // Straight to the window: no other one of its workspace gets the keyboard on the way.
