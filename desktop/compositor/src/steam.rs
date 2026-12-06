@@ -15,7 +15,8 @@
 //! - In the game mode, and for that background client, the windows that ask something: Steam's
 //!   questions (licence, launch choice, cloud conflict, product key, its update…) would otherwise
 //!   wait for a click nobody can give. Its own views stay hidden: the library (titled `Steam`),
-//!   the friends list, the special offers and the notification toasts.
+//!   the friends list, the special offers and the notification toasts, whatever their window
+//!   type: the « Starting game » card shown while a game starts is one (issue #939).
 //!
 //! A window hidden because its title is not known yet is decided again when its title, its
 //! parent or its type changes (`xwayland.rs`). The install dialog the Games interface asked for
@@ -85,14 +86,20 @@ pub struct Context {
 
 /// Whether a window of Steam asks the user something: a dialog by its type or its parent, or
 /// any window that is not one of Steam's own views. Without a title yet, it is not known.
+///
+/// A toast never asks, whatever its type: Steam's « Starting game » card, centred while a game
+/// starts, is a toast window typed `_NET_WM_WINDOW_TYPE_UTILITY` (issue #939).
 pub fn asks(seen: &Seen) -> bool {
-    if seen.notification {
+    let title = seen.title.trim();
+    let toast = title
+        .get(..TOASTS.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(TOASTS));
+    if seen.notification || toast {
         return false;
     }
     if seen.dialog || seen.child {
         return true;
     }
-    let title = seen.title.trim();
     if title.is_empty() {
         return false;
     }
@@ -100,10 +107,7 @@ pub fn asks(seen: &Seen) -> bool {
         let (w, h) = seen.size;
         return w > 0 && h > 0 && w < LIBRARY_MIN.0 && h < LIBRARY_MIN.1;
     }
-    let toast = title
-        .get(..TOASTS.len())
-        .is_some_and(|start| start.eq_ignore_ascii_case(TOASTS));
-    !toast && !VIEWS.iter().any(|view| title.eq_ignore_ascii_case(view))
+    !VIEWS.iter().any(|view| title.eq_ignore_ascii_case(view))
 }
 
 /// Whether a window of Steam stays out of the space in `context`.
@@ -297,6 +301,12 @@ mod tests {
             ..titled("A friend is now online", (300, 100))
         };
         assert!(hidden(&toast, GAME_MODE));
+        // Issue #939: the « Starting game » card, a toast typed as a utility window.
+        let starting = Seen {
+            dialog: true,
+            ..titled("notificationtoasts_10003_desktop", (600, 290))
+        };
+        assert!(hidden(&starting, GAME_MODE));
         // No title yet: decided again once it has one.
         assert!(hidden(&titled("", (600, 300)), GAME_MODE));
         assert!(hidden(&titled("  ", (600, 300)), GAME_MODE));
