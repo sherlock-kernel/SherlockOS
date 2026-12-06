@@ -21,6 +21,7 @@ use crate::quick::{self, Item};
 
 mod menu;
 mod onboarding;
+mod options;
 mod panel;
 
 type Part<'a> = Element<'a, Message>;
@@ -171,6 +172,9 @@ impl App {
         }
         if let Some(menu) = &self.account_menu {
             layers = layers.push(self.menu_layer(menu));
+        }
+        if let Some(options) = &self.options {
+            layers = layers.push(self.options_layer(options));
         }
         if let Some(band) = self.discord_band() {
             layers = layers.push(band);
@@ -1180,7 +1184,7 @@ impl App {
                 continue;
             }
             words = words.push(
-                row(line.iter().map(|target| self.action(game, target.clone())))
+                row(line.iter().map(|target| self.action(target.clone())))
                     .spacing(look::TIGHT + 2.0)
                     .wrap()
                     .vertical_spacing(look::TIGHT + 2.0),
@@ -1275,7 +1279,7 @@ impl App {
         line.into()
     }
 
-    fn action<'a>(&self, game: &Listed, target: Target) -> Part<'a> {
+    fn action<'a>(&self, target: Target) -> Part<'a> {
         let focused = self.is_focused(&target);
         let (words, style, big): (String, Style, bool) = match &target {
             Target::Play(_) => (t::PLAY.get().into(), Box::new(look::play(focused)), true),
@@ -1324,22 +1328,9 @@ impl App {
                 Box::new(look::action(focused)),
                 false,
             ),
-            Target::Sheet(Sheet::Move) => {
-                (t::MOVE.get().into(), Box::new(look::action(focused)), false)
-            }
-            Target::Sheet(Sheet::Proton) => (
-                self.tool_name(&game.id),
+            Target::Options(_) => (
+                t::OPTIONS.get().into(),
                 Box::new(look::action(focused)),
-                false,
-            ),
-            Target::Sheet(Sheet::Repair) => (
-                t::REPAIR.get().into(),
-                Box::new(look::action(focused)),
-                false,
-            ),
-            Target::Sheet(Sheet::Uninstall) => (
-                t::UNINSTALL.get().into(),
-                Box::new(look::danger(focused)),
                 false,
             ),
             _ => (String::new(), Box::new(look::action(focused)), false),
@@ -1377,26 +1368,12 @@ impl App {
             .unwrap_or_else(|| t::PROTON_DEFAULT.get().to_owned())
     }
 
-    /// « Proton : GE-Proton9-20 ».
-    fn tool_name(&self, id: &Id) -> String {
-        sherlock_ui::t!("games-proton-chosen", tool = self.tool_short(id))
-    }
-
     fn sheet(&self, id: &Id, sheet: Sheet) -> Part<'_> {
         let name = self.game(id).map(|g| g.name.as_str()).unwrap_or_default();
         let (heading, line): (String, Option<String>) = match sheet {
-            Sheet::Move => (sherlock_ui::t!("games-move-where", game = name), None),
-            Sheet::Proton => (
-                t::PROTON_CHOICE.get().to_owned(),
-                Some(t::PROTON_LINE.get().to_owned()),
-            ),
-            Sheet::Repair => (
-                t::REPAIR.get().to_owned(),
-                Some(t::REPAIR_LINE.get().to_owned()),
-            ),
             Sheet::Uninstall => (
-                t::UNINSTALL.get().to_owned(),
-                Some(t::UNINSTALL_LINE.get().to_owned()),
+                sherlock_ui::t!("games-uninstall-title", game = name),
+                Some(self.uninstall_line(id)),
             ),
             Sheet::Sherlock => return self.sherlock_sheet(name),
             Sheet::Ready => (t::READY_TITLE.get().to_owned(), None),
@@ -1428,10 +1405,9 @@ impl App {
                 .align_y(Alignment::Center),
             );
         }
-        let needed = self.game(id).and_then(|g| g.size);
         for line in self.targets() {
             for target in line {
-                parts = parts.push(self.sheet_choice(target, needed));
+                parts = parts.push(self.sheet_choice(target));
             }
         }
         container(parts)
@@ -1476,7 +1452,7 @@ impl App {
         parts = parts.push(muted(next.get(), look::BODY_SIZE));
         for line in self.targets() {
             for target in line {
-                parts = parts.push(self.sheet_choice(target, needed));
+                parts = parts.push(self.sheet_choice(target));
             }
         }
         container(parts)
@@ -1642,33 +1618,10 @@ impl App {
         .into()
     }
 
-    fn sheet_choice<'a>(&self, target: Target, needed: Option<u64>) -> Part<'a> {
+    fn sheet_choice<'a>(&self, target: Target) -> Part<'a> {
         let focused = self.is_focused(&target);
         let content: Part<'a> = match &target {
-            Target::Library(index) => {
-                let Some((words, room)) = self.library_card(*index, needed) else {
-                    return Space::new().into();
-                };
-                return button(words)
-                    .padding(look::CHOICE_PADDING)
-                    .width(Length::Fill)
-                    .on_press_maybe(room.then_some(Message::Activate(target.clone())))
-                    .style(look::choice(false, focused))
-                    .into();
-            }
-            Target::Tool(tool) => {
-                let name = match tool {
-                    None => t::PROTON_DEFAULT.get().to_owned(),
-                    Some(name) => self
-                        .full
-                        .tools
-                        .iter()
-                        .find(|t| &t.name == name)
-                        .map_or(name.clone(), |t| t.display.clone()),
-                };
-                label(name, look::BODY_SIZE).into()
-            }
-            Target::Confirm if matches!(self.sheet, Some(Sheet::Uninstall | Sheet::Repair)) => {
+            Target::Confirm if self.sheet == Some(Sheet::Uninstall) => {
                 return self.held_confirm(focused);
             }
             Target::Confirm if self.sheet == Some(Sheet::Install) => {
@@ -1859,7 +1812,7 @@ impl App {
         let hints = self.hint_bar(
             self.hints()
                 .into_iter()
-                .filter(|_| self.account_menu.is_none())
+                .filter(|_| self.account_menu.is_none() && self.options.is_none())
                 .map(|h| (h.button, h.words.get())),
         );
         let mut line = row![hints]
@@ -1879,7 +1832,6 @@ impl App {
     /// frame filling as it is held.
     fn held_confirm<'a>(&self, focused: bool) -> Part<'a> {
         let words = match self.sheet {
-            Some(Sheet::Repair) => t::HOLD_REPAIR,
             Some(Sheet::Sherlock) => t::HOLD_PREFIX,
             _ => t::HOLD_UNINSTALL,
         };
