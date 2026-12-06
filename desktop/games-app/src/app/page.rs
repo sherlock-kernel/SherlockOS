@@ -91,6 +91,10 @@ impl App {
             }
             Some(Status::Validating | Status::Uninstalling) => {}
             Some(Status::Queued | Status::Installed) => main.extend([downloads, cancel]),
+            // A download Steam paused, or left without its manifest (issue #913).
+            Some(Status::Paused) if !self.paused && self.can_resume_in(id) => {
+                main.extend([Target::ResumeIn(id.clone()), cancel]);
+            }
             Some(Status::Downloading | Status::Paused) => {
                 if can.pause {
                     main.push(if self.paused {

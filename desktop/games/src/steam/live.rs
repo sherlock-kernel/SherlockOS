@@ -48,6 +48,10 @@ pub struct App {
     pub running: bool,
     /// The bytes of its last `update started` line: download and stage, done and in all.
     pub started: Option<Started>,
+    /// Steam suspended its update, the player's « Pause » among others (issue #913): `update
+    /// canceled : Disabled (Suspended)`, then `staying in schedule`. The manifest still says
+    /// 1026, waiting; it holds until the update runs again or leaves the schedule.
+    pub suspended: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +123,8 @@ impl Watch {
                         measured.map(|(bytes, _)| bytes)
                     }
                 };
-                now_of(manifest, running, app.and_then(|a| a.started), measured)
+                let now = now_of(manifest, running, app.and_then(|a| a.started), measured);
+                held(now, running, app.is_some_and(|a| a.suspended))
             })
             .collect()
     }
@@ -131,6 +136,19 @@ fn downloading(manifest: &Manifest) -> PathBuf {
         .library
         .join("steamapps/downloading")
         .join(manifest.appid.to_string())
+}
+
+/// A download waiting in the manifest that Steam suspended, and that does not run: paused, to
+/// take up again (« Reprendre »).
+pub fn held(now: Now, running: bool, suspended: bool) -> Now {
+    if suspended && !running && now.status == Status::Queued {
+        Now {
+            status: Status::Paused,
+            ..now
+        }
+    } else {
+        now
+    }
 }
 
 /// The manifest's state and bytes, corrected by the log (`running`, the totals of `started`) and
@@ -246,10 +264,21 @@ impl Log {
         let app = self.apps.entry(appid).or_default();
         if let Some(flags) = what.strip_prefix("state changed : ") {
             app.running = flags.contains("Update Running") && !flags.contains("Update Paused");
+            if flags.trim_end().ends_with("(Suspended)") {
+                app.suspended = true;
+            } else if app.running || !flags.contains("Update") {
+                app.suspended = false;
+            }
         } else if let Some(bytes) = what.strip_prefix("update started : ") {
             app.started = started(bytes).or(app.started);
-        } else if what.starts_with("scheduler finished") || what.starts_with("update canceled") {
+        } else if let Some(reason) = what.strip_prefix("update canceled : ") {
             app.running = false;
+            app.suspended = reason.trim_end().ends_with("(Suspended)");
+        } else if let Some(end) = what.strip_prefix("scheduler finished : ") {
+            app.running = false;
+            if end.starts_with("removed from schedule") {
+                app.suspended = false;
+            }
         }
     }
 }
@@ -375,6 +404,55 @@ mod tests {
         ));
         assert!(!over.apps[&4242420].running);
         assert_eq!(started("download 1/2, stage x/3"), None);
+    }
+
+    /// The reference laptop's content log when the player pressed « Pause » in Steam (the app
+    /// id made up): the manifest says 1026, waiting, but the download is suspended until
+    /// « Resume ». A suspension Steam lifts at once (its shader cache first) is not a pause.
+    #[test]
+    fn a_download_suspended_in_steam_is_paused_until_it_runs_again() {
+        const PAUSED: &str = "\
+[2026-12-06 23:55:45] AppID 4242420 state changed : Update Required,Update Queued,Update Running,Update Started,
+[2026-12-06 23:55:46] AppID 4242420 App update changed : Running Update,Downloading,Staging,
+[2026-12-06 23:56:30] AppID 4242420 update canceled : Disabled (Suspended)
+[2026-12-06 23:56:30] AppID 4242420 App update changed : Running Update,Downloading,Staging,Stopping,
+[2026-12-06 23:56:30] AppID 4242420 App update changed : None
+[2026-12-06 23:56:30] AppID 4242420 state changed : Update Required,Update Queued,Update Started, (Suspended)
+[2026-12-06 23:56:30] AppID 4242420 scheduler finished : staying in schedule (result Suspended, state 0x40a)
+";
+        let log = log_of(PAUSED);
+        let app = log.apps[&4242420];
+        assert!(app.suspended && !app.running);
+        let waiting = manifest(1026, 0, 0);
+        let now = now_of(&waiting, app.running, app.started, Some(1 << 20));
+        assert_eq!(now.status, Status::Queued, "the manifest alone");
+        let now = held(now, app.running, app.suspended);
+        assert_eq!(now.status, Status::Paused);
+        assert!(now.done > 0, "its bytes stay: {now:?}");
+        // « Resume »: the update runs again.
+        let resumed = log_of(&format!(
+            "{PAUSED}[2026-12-06 23:58:00] AppID 4242420 state changed : Update Required,Update Queued,Update Running,Update Started,\n"
+        ));
+        let app = resumed.apps[&4242420];
+        assert!(!app.suspended && app.running);
+        // Suspended for its shader cache, running the same second: never paused.
+        let shaders = log_of(
+            "[2026-12-06 13:29:48] AppID 4242420 update canceled : Shader Priority (Suspended)\n\
+             [2026-12-06 13:29:48] AppID 4242420 state changed : Update Required,Update Queued,Update Started, (Suspended)\n\
+             [2026-12-06 13:29:48] AppID 4242420 scheduler finished : staying in schedule (result Suspended, state 0x40a)\n\
+             [2026-12-06 13:29:48] AppID 4242420 state changed : Update Required,Update Queued,Update Running,Update Started,\n",
+        );
+        assert!(!shaders.apps[&4242420].suspended);
+        // Taken out of the schedule (cancelled): no longer paused.
+        let gone = log_of(&format!(
+            "{PAUSED}[2026-12-06 23:59:00] AppID 4242420 scheduler finished : removed from schedule (result No Error, state 0x2)\n"
+        ));
+        assert!(!gone.apps[&4242420].suspended);
+        // Running, or not waiting: untouched.
+        let running = now_of(&manifest(1026, 0, 0), true, None, None);
+        assert_eq!(held(running, true, true).status, Status::Downloading);
+        let installed = now_of(&manifest(4, 0, 0), false, None, None);
+        assert_eq!(held(installed, false, true).status, Status::Installed);
     }
 
     fn manifest(state: u32, downloaded: u64, staged: u64) -> Manifest {

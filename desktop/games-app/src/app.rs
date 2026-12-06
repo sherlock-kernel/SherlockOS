@@ -170,6 +170,9 @@ pub enum Target {
     Quit,
     /// Opens the game's page in its launcher.
     OpenIn(Id),
+    /// « Reprendre »: a download Steam paused, or left without its manifest, taken up again in
+    /// Steam, unseen (issue #913).
+    ResumeIn(Id),
     /// Opens the keyboard to search the library.
     Search,
     /// A filter of the library's bar, « Trier par », « Effacer la recherche » (lot J-39).
@@ -458,6 +461,10 @@ pub struct App {
     pub install_mark: Option<PathBuf>,
     /// The game whose install was asked for unseen, and since when, until the answer is said.
     pub install_asked: Option<(u32, Instant)>,
+    /// The request is a paused download's « Reprendre », not an install (issue #913).
+    pub install_resume: bool,
+    /// When the compositor said it pressed Steam's button: the download is then looked for.
+    pub install_accepted: Option<Instant>,
 }
 
 impl App {
@@ -605,6 +612,8 @@ impl App {
             counter: options::Counter::default(),
             install_mark: None,
             install_asked: None,
+            install_resume: false,
+            install_accepted: None,
         }
     }
 
@@ -1318,6 +1327,11 @@ impl App {
             Message::Closed(id) if Some(id) == self.window => return iced::exit(),
             Message::Front(id, front) if Some(id) == self.window => self.front = front,
             Message::Front(..) => {}
+            // Steam shown over the interface (« Ouvrir dans Steam », or its window shown as a
+            // last resort): B hides it again and gives the interface back (issue #913).
+            Message::Pad(pad::Event::Press(Press::Back, _)) if !self.front && steam_is_shown() => {
+                steam_shown(false);
+            }
             // The game reads the controller too: over it, only the guide button. Steam's
             // sign-in window, in our frame, has the keyboard: B still cancels it. So has
             // Discord's window over the screen: B hides it (lot Q-220).
@@ -1850,6 +1864,7 @@ impl App {
                     .and_then(|s| s.launcher());
                 return self.open_launcher(key, launch);
             }
+            Target::ResumeIn(id) => return self.resume_in(id),
             Target::OpenIn(id) => {
                 let launch = self.source(&id).and_then(|s| s.open_in_launcher(&id));
                 let key = self.source(&id).map_or("", |s| s.key());
@@ -2713,6 +2728,12 @@ fn ticks() -> impl iced::futures::Stream<Item = Instant> + use<> {
 
 /// The file that lets the compositor show Steam's own interface, opened by the user.
 const STEAM_SHOWN: &str = "sherlockos-steam-shown";
+
+/// Whether the file is there: Steam's windows show.
+fn steam_is_shown() -> bool {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .is_some_and(|dir| PathBuf::from(dir).join(STEAM_SHOWN).exists())
+}
 
 /// Creates or removes it.
 fn steam_shown(shown: bool) {

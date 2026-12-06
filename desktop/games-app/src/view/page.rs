@@ -321,7 +321,7 @@ impl App {
             Target::Play(id) => self.play_label(id),
             Target::Install(_) => t::INSTALL,
             Target::Pause => t::PAUSE,
-            Target::Continue => t::CONTINUE,
+            Target::Continue | Target::ResumeIn(_) => t::CONTINUE,
             Target::CancelDownload(_) => t::CANCEL,
             Target::Verify(_) => t::VERIFY,
             Target::Sherlock(_) => t::ASK_SHERLOCK,
@@ -353,7 +353,7 @@ impl App {
         let focused = self.is_focused(&target);
         let words = self.words(&target).unwrap_or_default();
         let (style, big): (Style, bool) = match &target {
-            Target::Play(_) | Target::Install(_) | Target::Continue => {
+            Target::Play(_) | Target::Install(_) | Target::Continue | Target::ResumeIn(_) => {
                 (Box::new(look::play(focused)), true)
             }
             Target::CancelDownload(_) => (Box::new(look::danger(focused)), false),

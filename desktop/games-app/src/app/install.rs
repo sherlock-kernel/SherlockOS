@@ -1,9 +1,14 @@
 //! « Installer » (issue #897): our sheet first (the size, the free space, the library), then
 //! Steam. With one library and room enough, the install is asked for unseen: a request in
-//! `$XDG_RUNTIME_DIR/sherlockos-steam-install` lets the compositor answer Steam's dialog with
-//! Return without showing it (`desktop/compositor/src/steam_install.rs`), and it writes back how
-//! that went. With several libraries or no room, Steam's dialog shows and the player chooses
-//! there.
+//! `$XDG_RUNTIME_DIR/sherlockos-steam-install` lets the compositor press Steam's button without
+//! showing it (`desktop/compositor/src/steam_install.rs`), and it writes back how that went. With
+//! several libraries or no room, Steam's dialog shows and the player chooses there.
+//!
+//! « Reprendre » (issue #913), for a download Steam paused or left without its manifest:
+//! `resume <appid>`, then Steam's page of the game, whose « Resume » the compositor presses.
+//!
+//! What is said follows the compositor's answer, and a pressed button is trusted only once
+//! Steam's manifests show the download.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -17,9 +22,12 @@ use super::{App, Sheet};
 /// The file of the request, shared with the compositor.
 pub const INSTALL_MARK: &str = "sherlockos-steam-install";
 
-/// How long the compositor may take to answer: Steam's dialog may come up to 20 s after the
-/// request, and is shown at the latest 6 s after it came.
-pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
+/// How long the compositor may take to answer: it takes the request within 20 s and looks for
+/// Steam's button for 40 s (Steam may have to start).
+pub const ANSWER_WAIT: Duration = Duration::from_secs(65);
+
+/// How long after the button pressed Steam's manifests may take to show the download.
+pub const DOWNLOAD_WAIT: Duration = Duration::from_secs(20);
 
 /// The file holds one short line.
 const MARK_MAX: u64 = 64;
@@ -38,10 +46,14 @@ pub enum Choice {
 /// The compositor's line in the request's file, by its word, for the game `appid`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
-    /// Not taken yet, or Return being pressed.
+    /// Not taken yet, or its button being looked for.
     Waiting,
+    /// Steam's button pressed.
     Accepted,
+    /// Steam's window shown to the player.
     Shown,
+    /// No window of Steam came.
+    Missed,
 }
 
 impl App {
@@ -80,6 +92,8 @@ impl App {
         match write_mark(&path, &format!("ask {appid}\n")) {
             Ok(()) => {
                 self.install_asked = Some((appid, Instant::now()));
+                self.install_resume = false;
+                self.install_accepted = None;
                 true
             }
             Err(error) => {
@@ -89,8 +103,33 @@ impl App {
         }
     }
 
+    /// Whether « Reprendre » can take `id`'s download up again in its launcher, unseen.
+    pub(super) fn can_resume_in(&self, id: &Id) -> bool {
+        steam::appid(id).is_some() && self.install_mark.is_some()
+    }
+
+    /// « Reprendre »: the request, then Steam's page of the game, whose « Resume » the
+    /// compositor presses. Steam's windows stay hidden: no file of Steam shown.
+    pub(super) fn resume_in(&mut self, id: Id) -> iced::Task<super::Message> {
+        let (Some(appid), Some(path)) = (steam::appid(&id), self.install_mark.clone()) else {
+            return iced::Task::none();
+        };
+        let Some(launch) = self.source(&id).and_then(|s| s.open_in_launcher(&id)) else {
+            return iced::Task::none();
+        };
+        if let Err(error) = write_mark(&path, &format!("resume {appid}\n")) {
+            tracing::warn!(%error, "the download is not taken up again: no request");
+            return iced::Task::none();
+        }
+        self.install_asked = Some((appid, Instant::now()));
+        self.install_resume = true;
+        self.install_accepted = None;
+        self.notice = Some(t::RESUME_STARTING.get().to_owned());
+        super::run(launch.program, launch.args)
+    }
+
     /// Reads how the compositor answered the request, every second: says it once it is known,
-    /// or once it is late.
+    /// or once it is late. A button pressed is said once Steam's manifests show the download.
     pub(super) fn follow_install(&mut self) {
         let Some((appid, since)) = self.install_asked else {
             return;
@@ -99,19 +138,47 @@ impl App {
             .install_mark
             .as_deref()
             .and_then(|p| read_answer(p, appid));
+        let resume = self.install_resume;
         let said = match answer {
-            Some(Answer::Accepted) => t::INSTALL_STARTED,
+            Some(Answer::Accepted) => {
+                let accepted = *self.install_accepted.get_or_insert_with(Instant::now);
+                if self.download_runs(appid) {
+                    if resume {
+                        t::RESUME_STARTED
+                    } else {
+                        t::INSTALL_STARTED
+                    }
+                } else if accepted.elapsed() < DOWNLOAD_WAIT {
+                    return;
+                } else {
+                    t::INSTALL_NOT_STARTED
+                }
+            }
+            Some(Answer::Shown) if resume => t::RESUME_SHOWN,
             Some(Answer::Shown) => t::INSTALL_SHOWN,
+            Some(Answer::Missed) => t::INSTALL_NO_ANSWER,
             _ if since.elapsed() < ANSWER_WAIT => return,
             _ => t::INSTALL_NO_ANSWER,
         };
         self.notice = Some(said.get().to_owned());
         self.install_asked = None;
+        self.install_accepted = None;
         if let Some(path) = &self.install_mark
             && let Err(error) = std::fs::remove_file(path)
             && error.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!(%error, "the request of an install is not removed");
+        }
+    }
+
+    /// Whether Steam's manifests show `appid` downloading (or done): queued, running, checked;
+    /// for a resume, no longer paused.
+    fn download_runs(&self, appid: u32) -> bool {
+        let id = steam::id(appid);
+        match self.progress(&id).map(|p| p.status) {
+            Some(games::steam::Status::Paused) => false,
+            Some(_) => true,
+            None => self.game(&id).is_some_and(|g| g.installed),
         }
     }
 }
@@ -144,9 +211,10 @@ pub fn read_answer(path: &Path, appid: u32) -> Option<Answer> {
         return None;
     }
     match word {
-        "ask" | "pressed" => Some(Answer::Waiting),
+        "ask" | "resume" | "pressed" => Some(Answer::Waiting),
         "accepted" => Some(Answer::Accepted),
         "shown" => Some(Answer::Shown),
+        "missed" => Some(Answer::Missed),
         _ => None,
     }
 }
