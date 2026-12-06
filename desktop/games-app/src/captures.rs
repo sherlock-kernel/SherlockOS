@@ -1041,13 +1041,13 @@ fn captures_of_the_onboarding() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
-/// Issue #868: the account menu of the header's person icon over the library, in both themes,
-/// at 1080p (laid out as the interface lays it out there: 1600 by 900 at a scale of 1.2) and at
-/// 1280 by 720: Steam signed in by its persona name, then signed out with Discord installing.
-/// Its texts show whole (the library's under the veil are not its). Captures
-/// `account-menu-<state>-<theme>-<size>`.
+/// Lot J-36: the « Menu » panel over the home, in both themes, at 1080p (laid out as the
+/// interface lays it out there: 1600 by 900 at a scale of 1.2) and at 1280 by 720: Steam signed
+/// in by its persona name with two cards and a controller, its page « Compte Steam », the page
+/// « Carte graphique », then Steam signed out with Discord installing. Its texts show whole (the
+/// home's under the veil are not its). Captures `menu-<state>-<theme>-<size>`.
 #[test]
-fn captures_of_the_account_menu() {
+fn captures_of_the_menu() {
     use crate::app::accounts::Action;
     use crate::onboarding::{Presence, Service};
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
@@ -1062,24 +1062,48 @@ fn captures_of_the_account_menu() {
         ..Settings::default()
     };
     use sherlock_ui::games::text as t;
+    let ours: Vec<&str> = [
+        t::HINT_MENU,
+        t::MENU_SIGNED_IN,
+        t::MENU_SIGNED_OUT,
+        t::MENU_GAME_MODE,
+        t::MENU_COMPUTER,
+        t::CONTROLLERS,
+        t::MENU_CARD,
+        t::MENU_CARD_AUTO,
+        t::MENU_CARD_AUTO_LINE,
+        t::MENU_CARD_DEDICATED,
+        t::MENU_CARD_INTEGRATED,
+        t::MENU_CARD_HELP,
+        t::MENU_OPEN_STEAM,
+        t::BACK_TO_DESKTOP,
+        t::MENU_STEAM_ACCOUNT,
+        t::MENU_SWITCH_ACCOUNT,
+        t::MENU_SWITCH_ACCOUNT_LINE,
+        t::MENU_SIGN_OUT,
+        t::MENU_SIGN_OUT_LINE,
+        t::ACCOUNT_STEAM_WHERE,
+        t::INSTALLED_APP,
+        t::INSTALLING,
+        t::HINT_SELECT,
+        t::HINT_CLOSE,
+    ]
+    .iter()
+    .map(|w| w.get())
+    .chain(["Watson", "Discord", "1 connectée"])
+    .collect();
     let mut cut = Vec::new();
-    let mut menu_cut = |ui: &mut Simulator<'_, Message>, name: &str, laid| {
-        let ours = [
-            t::ACCOUNTS.get(),
-            t::ACCOUNT_STEAM_MANAGE.get(),
-            t::ACCOUNT_STEAM_WHERE.get(),
-            t::ACCOUNT_PRESENTATION.get(),
-            t::HINT_CLOSE.get(),
-            t::HINT_SELECT.get(),
-            t::SIGN_IN_BUTTON.get(),
-            t::SIGNED_OUT.get(),
-            t::INSTALLING.get(),
-            t::OPEN.get(),
-            t::SHOW.get(),
-            "Connecté en tant que Watson",
-        ];
+    let mut check = |app: &mut App, state: &str, theme: &str, size: &str, laid, shown: &[&str]| {
+        settle(app);
+        let name = format!("menu-{state}{theme}-{size}");
+        capture(app, &name, laid);
+        let mut ui = Simulator::with_size(settings(), laid, app.view());
+        for words in shown {
+            assert!(ui.find(*words).is_ok(), "{name}: « {words} » shown");
+        }
+        // The panel's texts: the rest is the home's, under the veil.
         cut.extend(
-            cut_texts(ui, laid)
+            cut_texts(&mut ui, laid)
                 .into_iter()
                 .filter(|text| ours.iter().any(|o| text.starts_with(&format!("{o:?}"))))
                 .map(|text| format!("{name}: {text}")),
@@ -1091,37 +1115,35 @@ fn captures_of_the_account_menu() {
             let mut app = library();
             app.screen_size = iced::Size::new(screen.0, screen.1);
             app.notice = None;
-            let _ = app.update(Message::Activate(Target::Accounts));
-            assert!(app.onboarding.is_none(), "the menu, not the onboarding");
+            app.cards = (Some("AMD"), Some("NVIDIA"));
+            plug(&mut app);
+            let _ = app.update(Message::Press(Press::Menu));
             let _ = app.update(Message::Probed(vec![
                 (Service::Steam, Presence::SignedIn),
-                (Service::Discord, Presence::Open),
+                (Service::Discord, Presence::Installed),
             ]));
             let _ = app.update(Message::Persona(Some("Watson".into())));
-            settle(&mut app);
-            let name = format!("account-menu-{theme_name}-{size_name}");
-            capture(&app, &name, laid);
-            let mut ui = Simulator::with_size(settings(), laid, app.view());
-            assert!(
-                ui.find("Connecté en tant que Watson").is_ok(),
-                "the persona name shown"
-            );
-            assert!(ui.find("Changer de compte ou se déconnecter").is_ok());
-            assert!(ui.find("Revoir la présentation").is_ok());
-            menu_cut(&mut ui, &name, laid);
-            drop(ui);
-
+            let shown = [
+                "Watson",
+                "Compte Steam · connecté",
+                "1 connectée",
+                "Automatique",
+            ];
+            check(&mut app, "", theme_name, size_name, laid, &shown);
+            let _ = app.update(Message::Press(Press::Select));
+            let shown = ["Changer de compte", "Se déconnecter"];
+            check(&mut app, "account-", theme_name, size_name, laid, &shown);
+            let _ = app.update(Message::Press(Press::Back));
+            let _ = app.update(Message::Activate(Target::Account(Action::Card)));
+            let shown = ["Puce graphique intégrée", "Réglage par défaut des jeux."];
+            check(&mut app, "card-", theme_name, size_name, laid, &shown);
+            let _ = app.update(Message::Press(Press::Back));
             let _ = app.update(Message::Probed(vec![
                 (Service::Steam, Presence::SignedOut),
                 (Service::Discord, Presence::Installing),
             ]));
-            let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-            assert_eq!(app.focused(), Some(Target::Account(Action::Presentation)));
-            settle(&mut app);
-            let name = format!("account-menu-signed-out-{theme_name}-{size_name}");
-            capture(&app, &name, laid);
-            let mut ui = Simulator::with_size(settings(), laid, app.view());
-            menu_cut(&mut ui, &name, laid);
+            let shown = ["Compte Steam · non connecté", "Installation…"];
+            check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
         }
     }
     color::set_active(Theme::Dark);

@@ -303,6 +303,16 @@ pub const PARALLAX_MOVE: Duration = Duration::from_millis(500);
 pub const SHELF_SLIDE: Duration = Duration::from_millis(220);
 pub const SKELETON_PERIOD: Duration = Duration::from_millis(1400);
 pub const SKELETON_ALPHA: (f32, f32) = (0.05, 0.12);
+/// The panel of lot J-36 (« Menu », later « Options » and « Accès rapide »), as wide as
+/// `QUICK_WIDTH` and `QUICK_MARGIN` from the edges: a row's height, shorter below
+/// `PANEL_SHORT` of height, its radius, an account's initial, how far and how long it slides in.
+pub const PANEL_ROW: f32 = 52.0;
+pub const PANEL_ROW_SHORT: f32 = 46.0;
+pub const PANEL_SHORT: f32 = 800.0;
+pub const PANEL_ROW_RADIUS: f32 = 14.0;
+pub const AVATAR: f32 = 40.0;
+pub const PANEL_SLIDE: f32 = 24.0;
+pub const PANEL_ENTER: Duration = SCREEN_ENTER;
 
 /// The styles, for the programs that draw with iced.
 #[cfg(feature = "iced")]
@@ -575,6 +585,24 @@ mod style {
                 border: ring(focused, PANEL_RADIUS),
                 ..button::Style::default()
             }
+        }
+    }
+
+    /// A row of a panel (lot J-36), ringed when focused.
+    pub fn panel_row(focused: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+        move |theme, status| button::Style {
+            border: ring(focused, PANEL_ROW_RADIUS),
+            ..row(false)(theme, status)
+        }
+    }
+
+    /// The disc of an account's initial.
+    pub fn avatar(theme: &Theme) -> container::Style {
+        container::Style {
+            background: Some(Background::Color(palette(theme).blue_dark.into())),
+            text_color: Some(palette(theme).cream.into()),
+            border: border::rounded(AVATAR / 2.0),
+            ..container::Style::default()
         }
     }
 
@@ -1174,7 +1202,6 @@ pub mod text {
     pub const STEP_LIBRARY: Tr = Tr("games-onboarding-library-step");
     pub const STEP_READY: Tr = Tr("games-onboarding-ready-step");
     pub const ACCOUNTS: Tr = Tr("games-accounts");
-    pub const ACCOUNTS_AGAIN: Tr = Tr("games-accounts-again");
     pub const ACCOUNTS_LINE: Tr = Tr("games-accounts-line");
     pub const SIGNED_IN: Tr = Tr("games-presence-signed-in");
     pub const SIGNED_OUT: Tr = Tr("games-presence-signed-out");
@@ -1209,11 +1236,25 @@ pub mod text {
     pub const CHECK_NO_LIBRARY: Tr = Tr("games-check-no-library");
     pub const HINT_LATER: Tr = Tr("games-hint-later");
     // The account menu of the header's person icon (issue #868).
-    pub const ACCOUNT_MENU: Tr = Tr("games-account-menu");
-    pub const ACCOUNT_STEAM_MANAGE: Tr = Tr("games-account-steam-manage");
     pub const ACCOUNT_STEAM_WHERE: Tr = Tr("games-account-steam-where");
-    pub const ACCOUNT_OPEN: Tr = Tr("games-account-open");
-    pub const ACCOUNT_PRESENTATION: Tr = Tr("games-account-presentation");
+    // The « Menu » panel of lot J-36.
+    pub const MENU_GAME_MODE: Tr = Tr("games-menu-game-mode");
+    pub const MENU_COMPUTER: Tr = Tr("games-menu-computer");
+    pub const MENU_STEAM_ACCOUNT: Tr = Tr("games-menu-steam-account");
+    pub const MENU_SIGNED_IN: Tr = Tr("games-menu-signed-in");
+    pub const MENU_SIGNED_OUT: Tr = Tr("games-menu-signed-out");
+    pub const MENU_NO_CONTROLLER: Tr = Tr("games-menu-no-controller");
+    pub const MENU_CARD: Tr = Tr("games-menu-card");
+    pub const MENU_CARD_AUTO: Tr = Tr("games-menu-card-auto");
+    pub const MENU_CARD_AUTO_LINE: Tr = Tr("games-menu-card-auto-line");
+    pub const MENU_CARD_DEDICATED: Tr = Tr("games-menu-card-dedicated");
+    pub const MENU_CARD_INTEGRATED: Tr = Tr("games-menu-card-integrated");
+    pub const MENU_CARD_HELP: Tr = Tr("games-menu-card-help");
+    pub const MENU_OPEN_STEAM: Tr = Tr("games-menu-open-steam");
+    pub const MENU_SWITCH_ACCOUNT: Tr = Tr("games-menu-switch-account");
+    pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
+    pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
+    pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
 }
 
 /// « 12,4 Go » (French), « 12.4 GB » (English).

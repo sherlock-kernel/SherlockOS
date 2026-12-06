@@ -171,7 +171,7 @@ impl App {
     fn step_page(&self, onboarding: &Onboarding) -> Part<'_> {
         let content: Part<'_> = match onboarding.step {
             Step::Welcome => return self.welcome(),
-            Step::Accounts => self.accounts_page(onboarding),
+            Step::Accounts => self.accounts_page(),
             Step::Controller => self.controller_page(onboarding),
             Step::Library => self.library_page(onboarding),
             Step::Ready => self.ready_page(),
@@ -257,16 +257,11 @@ impl App {
     }
 
     /// « Tes comptes »: Steam's and Discord's cards.
-    fn accounts_page(&self, onboarding: &Onboarding) -> Part<'_> {
-        let heading = if onboarding.again {
-            t::ACCOUNTS_AGAIN
-        } else {
-            t::ACCOUNTS
-        };
+    fn accounts_page(&self) -> Part<'_> {
         let cards =
             row(Service::NOW.into_iter().map(|s| self.service_card(s))).spacing(look::SMALL_GAP);
         column![
-            self.heading(heading.get().to_owned(), t::ACCOUNTS_LINE.get()),
+            self.heading(t::ACCOUNTS.get().to_owned(), t::ACCOUNTS_LINE.get()),
             cards,
         ]
         .spacing(look::GAP)
@@ -596,9 +591,7 @@ impl App {
 
     /// The hints of the onboarding: A chooses, B goes back; « Ta manette » says its buttons light.
     fn onboarding_hints(&self, onboarding: &Onboarding) -> Part<'_> {
-        let back = if onboarding.step == Step::Welcome
-            || (onboarding.again && onboarding.step == Step::Accounts)
-        {
+        let back = if onboarding.step == Step::Welcome {
             t::HINT_LATER
         } else {
             t::HINT_BACK

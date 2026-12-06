@@ -89,13 +89,19 @@ impl App {
         }
         self.onboarding = None;
         self.saved.done = true;
+        self.store_saved();
+        self.focus = Focus::at(1, 0).clamp(&self.rows());
+        Task::batch([self.load(), self.focus_changed()])
+    }
+
+    /// What is kept between two starts, written: the onboarding done, the library and the
+    /// card chosen.
+    pub(super) fn store_saved(&self) {
         if let Some(file) = &self.state_file
             && let Err(error) = onboard::store(file, &self.saved)
         {
-            tracing::warn!(%error, "the onboarding's state is not written");
+            tracing::warn!(%error, "the game mode's state is not written");
         }
-        self.focus = Focus::at(1, 0).clamp(&self.rows());
-        Task::batch([self.load(), self.focus_changed()])
     }
 
     /// The services read again, off the interface thread, while they are shown; Steam's

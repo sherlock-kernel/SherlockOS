@@ -190,9 +190,9 @@ pub enum Target {
     ConnectDone,
     /// « Réessayer » under Steam's sign-in, once it is late.
     ConnectRetry,
-    /// The person icon in the header: the account menu.
+    /// The round button in the header: the « Menu » panel (lot J-36).
     Accounts,
-    /// A line of the account menu.
+    /// A row of the « Menu » panel.
     Account(accounts::Action),
     /// A library chosen in « Où installer tes jeux », by its index.
     Place(usize),
@@ -422,7 +422,7 @@ pub struct App {
     pub discord_install: Option<Instant>,
     /// The variables Steam's client gets, for the sources found again.
     offload: Vec<(String, String)>,
-    /// The account menu of the person icon, while it shows.
+    /// The « Menu » panel of ≡, F10 or the header's round button, while it shows.
     pub account_menu: Option<accounts::Menu>,
     /// The file through which Steam's install dialog is answered unseen (`install.rs`).
     pub install_mark: Option<PathBuf>,
@@ -1291,7 +1291,7 @@ impl App {
             Message::Probed(accounts) => return self.probed(accounts),
             Message::Opened(opening) => self.opened(opening),
             Message::Installed(service, Ok(())) if self.account_menu.is_some() => {
-                // From the account menu: « Ouvrir » once it is read there.
+                // From the menu: its row says so once it is read there.
                 self.accounts.retain(|(s, _)| *s != service);
                 return self.probe();
             }
@@ -1559,7 +1559,6 @@ impl App {
                 }
                 _ => {}
             },
-            // TODO(J-36): the « Menu » panel. Until then, the account menu it builds on.
             Press::Menu => {
                 if self.sheet.is_none() {
                     let from = self.focus;
