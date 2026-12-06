@@ -160,6 +160,14 @@ impl App {
             };
             return vec![hint(South, t::HINT_SELECT), hint(East, back)];
         }
+        if let Some(options) = &self.options {
+            let back = if options.page == crate::app::options::Page::Main {
+                t::HINT_CLOSE
+            } else {
+                t::HINT_BACK
+            };
+            return vec![hint(South, t::HINT_SELECT), hint(East, back)];
+        }
         if self.holding_needed() {
             return vec![hint(South, t::HINT_HOLD), hint(East, t::HINT_BACK)];
         }
@@ -176,7 +184,7 @@ impl App {
         }
         match &self.screen {
             Screen::Tab(_) => {
-                if matches!(focused, Some(Target::Open(_) | Target::Play(_))) {
+                if self.options_game().is_some() {
                     hints.push(hint(West, t::HINT_OPTIONS));
                 }
                 hints.push(hint(North, t::SEARCH));
@@ -190,10 +198,7 @@ impl App {
                 }
             }
             Screen::Game(id) if self.sheet.is_none() => {
-                if self
-                    .options_row(id)
-                    .is_some_and(|row| row != self.focus.row)
-                {
+                if self.focused() != Some(Target::Options(id.clone())) {
                     hints.push(hint(West, t::HINT_OPTIONS));
                 }
                 hints.push(hint(East, self.back_label()));
