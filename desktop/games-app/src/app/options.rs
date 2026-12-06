@@ -301,9 +301,14 @@ impl App {
                     self.notice = Some(t::OPTIONS_PROTON_RUNNING.get().to_owned());
                     return Task::none();
                 }
-                self.change(id, t::STEAM_RESTART.get().to_owned(), None, move |s, id| {
-                    s.choose_tool(id, tool.as_deref()).map(|()| t::DONE)
-                })
+                let failure = crate::notice::Failure::Proton;
+                self.change(
+                    id,
+                    t::STEAM_RESTART.get().to_owned(),
+                    None,
+                    failure,
+                    move |s, id| s.choose_tool(id, tool.as_deref()).map(|()| t::DONE),
+                )
             }
             Action::Counter => {
                 self.counter.toggle(&id);

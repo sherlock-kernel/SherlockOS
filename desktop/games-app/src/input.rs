@@ -179,6 +179,9 @@ impl App {
             }
             return vec![hint(South, t::HINT_HOLD), hint(East, t::HINT_BACK)];
         }
+        if self.banner_focus {
+            return vec![hint(South, t::HINT_SELECT), hint(East, t::HINT_BACK)];
+        }
         let focused = self.focused();
         let mut hints = Vec::new();
         let main = match &focused {

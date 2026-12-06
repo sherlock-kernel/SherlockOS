@@ -1119,7 +1119,6 @@ pub mod text {
     pub const HOLD_QUIT: Tr = Tr("games-hold-quit");
     pub const QUITTING: Tr = Tr("games-quitting");
     pub const JOINING: Tr = Tr("games-joining");
-    pub const WRONG_PASSWORD: Tr = Tr("games-wrong-password");
     pub const NOT_JOINED: Tr = Tr("games-not-joined");
     pub const NO_FLATPAK: Tr = Tr("games-no-flatpak");
     pub const NO_TERMINAL: Tr = Tr("games-no-terminal");
@@ -1193,7 +1192,6 @@ pub mod text {
     pub const STEAM_RESTART: Tr = Tr("games-steam-restart");
     pub const WORKING: Tr = Tr("games-working");
     pub const DONE: Tr = Tr("games-done");
-    pub const FAILED: Tr = Tr("games-failed");
     pub const NO_STEAM: Tr = Tr("games-no-steam");
     pub const NO_STEAM_LINE: Tr = Tr("games-no-steam-line");
     pub const SIGN_IN: Tr = Tr("games-sign-in");
