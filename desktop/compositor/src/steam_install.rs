@@ -183,6 +183,15 @@ pub(crate) struct Done {
     result: Result<(), Error>,
 }
 
+/// What the thread tells the compositor.
+pub(crate) enum Said {
+    /// Another window is over Steam's button: this one goes on top of the X server's stack.
+    /// Steam maps or activates its hidden library after its dialog (seen on the reference
+    /// laptop): the click would land on the library.
+    Raise(u32),
+    Done(Done),
+}
+
 /// What may go wrong while pressing.
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -292,8 +301,11 @@ impl State {
         let started = thread::Builder::new()
             .name("steam-install".into())
             .spawn(move || {
-                let result = press(display, wanted, Instant::now() + SEARCH);
-                let _ = sender.send(Done { appid, result });
+                let raise = |window| {
+                    let _ = sender.send(Said::Raise(window));
+                };
+                let result = press(display, wanted, Instant::now() + SEARCH, raise);
+                let _ = sender.send(Said::Done(Done { appid, result }));
             });
         if let Err(err) = started {
             tracing::warn!("Steam's request: no thread to press its button: {err}");
@@ -306,22 +318,40 @@ impl State {
     }
 
     /// The channel the pressing thread answers on, made once.
-    fn steam_install_sender(&mut self) -> channel::Sender<Done> {
+    fn steam_install_sender(&mut self) -> channel::Sender<Said> {
         if let Some(sender) = &self.steam_install_sender {
             return sender.clone();
         }
         let (sender, receiver) = channel::channel();
-        let inserted = self.loop_handle.insert_source(receiver, |event, _, state| {
-            if let channel::Event::Msg(done) = event {
-                state.steam_install_done(done);
-            }
-        });
+        let inserted = self
+            .loop_handle
+            .insert_source(receiver, |event, _, state| match event {
+                channel::Event::Msg(Said::Done(done)) => state.steam_install_done(done),
+                channel::Event::Msg(Said::Raise(window)) => state.raise_steam_window(window),
+                channel::Event::Closed => {}
+            });
         if let Err(err) = inserted {
             // The thread's answer is then lost: Steam's window stays hidden if the click fails.
             tracing::warn!("Steam's request: no answer from its thread: {err}");
         }
         self.steam_install_sender = Some(sender.clone());
         sender
+    }
+
+    /// Puts the hidden window of Steam `window` on top of the X server's stack.
+    fn raise_steam_window(&mut self, window: u32) {
+        let Some(surface) = self
+            .steam_hidden
+            .iter()
+            .find(|s| s.window_id() == window)
+            .cloned()
+        else {
+            return;
+        };
+        if let Some(xwm) = self.xwm.as_mut() {
+            tracing::debug!(window, "Steam's window raised for its button");
+            let _ = xwm.raise_window(&surface);
+        }
     }
 
     /// The thread ended: the button was pressed, or Steam's window shows now.
@@ -429,7 +459,12 @@ impl State {
 }
 
 /// Looks at Steam's windows until the button `wanted` is pressed, at most until `deadline`.
-fn press(display: u32, wanted: Wanted, deadline: Instant) -> Result<(), Error> {
+fn press(
+    display: u32,
+    wanted: Wanted,
+    deadline: Instant,
+    raise: impl Fn(u32),
+) -> Result<(), Error> {
     let (conn, screen) = RustConnection::connect(Some(&format!(":{display}")))?;
     let root = conn.setup().roots[screen].root;
     let started = Instant::now();
@@ -475,6 +510,8 @@ fn press(display: u32, wanted: Wanted, deadline: Instant) -> Result<(), Error> {
             continue;
         }
         if !click(&conn, root, window, button.center())? {
+            // Another of Steam's windows is over it: raised, then clicked at the next round.
+            raise(window);
             thread::sleep(ROUND);
             continue;
         }

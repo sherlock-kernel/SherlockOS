@@ -284,7 +284,7 @@ pub struct State {
     pub steam_install_file: Option<PathBuf>,
     /// Steam's install dialog being accepted, and the channel its thread answers on.
     steam_accepting: Option<steam_install::Accepting>,
-    steam_install_sender: Option<smithay::reexports::calloop::channel::Sender<steam_install::Done>>,
+    steam_install_sender: Option<smithay::reexports::calloop::channel::Sender<steam_install::Said>>,
     /// Steam's windows mapped for the X server only, kept out of the space (`steam.rs`).
     steam_hidden: Vec<X11Surface>,
     /// Whether every window of Steam showed at the last look (`steam::lets_through`).

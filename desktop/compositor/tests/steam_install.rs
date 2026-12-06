@@ -314,7 +314,7 @@ mod tests {
     }
 
     /// Issues #897 and #913: in the game mode, the install dialog asked for, as a window of its
-    /// own or inside the hidden library, and a game's « Resume » are pressed with a click and
+    /// own (under the hidden library or not) or inside the hidden library, and a game's « Resume » are pressed with a click and
     /// never show; a dialog that takes no click shows in front after a while; one not asked
     /// for shows at once and gets nothing; the library shows while the file of Steam shown is
     /// there.
@@ -362,13 +362,19 @@ mod tests {
         });
         assert_eq!(got.try_iter().collect::<Vec<_>>(), [Got::Click(true)]);
 
-        // 2. The library open (hidden): the dialog drawn inside it is accepted the same way.
+        // 2. Steam maps its library (hidden) just after its dialog, over it in the X server's
+        // stack, as the real client did on the reference laptop: the dialog is raised, then
+        // clicked, never shown.
+        steam_install::write(&mark, Mark::Ask(72)).unwrap();
+        asks.send(Ask::Dialog(true)).unwrap();
         asks.send(Ask::Library).unwrap();
-        let start = Instant::now();
-        h.run_until("the library mapped", |s| {
+        h.run_until("the dialog under the library accepted", |s| {
             unseen(s);
-            start.elapsed() > Duration::from_secs(1)
+            read(&mark) == Some(Mark::Accepted(72))
         });
+        assert_eq!(got.try_iter().collect::<Vec<_>>(), [Got::Click(true)]);
+
+        // 3. The library open (hidden): the dialog drawn inside it is accepted the same way.
         steam_install::write(&mark, Mark::Ask(75)).unwrap();
         asks.send(Ask::Modal).unwrap();
         h.run_until("the dialog in the library accepted", |s| {
@@ -377,7 +383,7 @@ mod tests {
         });
         assert_eq!(got.try_iter().collect::<Vec<_>>(), [Got::Click(true)]);
 
-        // 3. A paused game: « Resume » on its page, pressed once.
+        // 4. A paused game: « Resume » on its page, pressed once.
         steam_install::write(&mark, Mark::Resume(90)).unwrap();
         asks.send(Ask::Page).unwrap();
         h.run_until("Resume pressed", |s| {
@@ -386,7 +392,7 @@ mod tests {
         });
         assert_eq!(got.try_iter().collect::<Vec<_>>(), [Got::Click(true)]);
 
-        // 4. A dialog that takes no click: shown in front, with the keyboard, after its clicks.
+        // 5. A dialog that takes no click: shown in front, with the keyboard, after its clicks.
         steam_install::write(&mark, Mark::Ask(80)).unwrap();
         asks.send(Ask::Dialog(false)).unwrap();
         h.run_within(
@@ -400,7 +406,7 @@ mod tests {
         asks.send(Ask::Close).unwrap();
         h.run_until("the dialog closed", |s| shown(s, "Install").is_none());
 
-        // 5. Not asked for (the request was answered): shown at once, nothing pressed.
+        // 6. Not asked for (the request was answered): shown at once, nothing pressed.
         asks.send(Ask::Dialog(true)).unwrap();
         h.run_until("the dialog shown with the keyboard", |s| {
             shown(s, "Install").is_some_and(|w| s.focused_window() == Some(w))
@@ -416,7 +422,7 @@ mod tests {
         asks.send(Ask::Close).unwrap();
         h.run_until("the dialog closed", |s| shown(s, "Install").is_none());
 
-        // 6. « Ouvrir dans Steam »: the library shows while the file is there, then hides.
+        // 7. « Ouvrir dans Steam »: the library shows while the file is there, then hides.
         let opened = dir.join("sherlockos-steam-shown");
         std::fs::write(&opened, b"").unwrap();
         h.run_until("the library shown", |s| {
