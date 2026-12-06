@@ -2541,7 +2541,10 @@ The windows of the mode left are closed: the shell programs live in a process gr
 before. The script refuses, and the compositor ignores the file, while the session is locked
 (the lock mark exists): a compositor that stops while locked still ends the logind session, and
 is never restarted. `sherlockos-mode game` is also refused where `sherlockos-games` is missing,
-and outside a SherlockOS session.
+and outside a SherlockOS session. Once it accepts a switch, it stops
+`xdg-desktop-portal-gtk.service` first: that backend is a client of the display and exits with
+status 1 when the compositor goes under it, which left the unit failed and restarted at each
+switch (lot Q-224); D-Bus starts it again on demand in the new mode.
 
 **The Games interface covers the screen.** In the game mode, the toplevel whose app id is
 `sherlockos-games` is made fullscreen when it first maps (the shell toolkit cannot ask for it): no
@@ -3610,7 +3613,10 @@ own), applied strictly: the security model is ADR 0023. Code: `src/lock.rs`; col
     VLC, older players. `Inhibit(application, reason)` gives a cookie, `UnInhibit(cookie)` gives
     it back, only from the program that took it. A program that leaves the bus
     (`NameOwnerChanged`) gives back all of its own: a player that crashes keeps nothing awake.
-    The log says who took one, at the `info` level;
+    The log says who took one, at the `info` level. Steam's client (application `Steam`) takes
+    one from its start, \"Playing a game\", with no game: its cookies count only while a window
+    of class `steam_app_<id>` exists (lot Q-224); a native game with another class does not
+    make them count, and holds its own inhibitor as most engines do;
   - logind blocking `idle` (`systemd-inhibit --what=idle`, a presentation tool): its
     `BlockInhibited` property, read every 5 s, uncached since logind announces no change of it.
   None of them stops Super + L, the lid, logind's `Lock` (the Lock button) nor the sleep: those

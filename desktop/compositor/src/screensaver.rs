@@ -27,35 +27,62 @@ const NAMES: [&str; 3] = [
 #[derive(Default)]
 pub struct Cookies {
     next: u32,
-    held: HashMap<u32, String>,
+    held: HashMap<u32, Held>,
+}
+
+/// Who holds a cookie, and whether it is Steam's client (lot Q-224).
+struct Held {
+    holder: String,
+    steam: bool,
 }
 
 impl Cookies {
     /// A new cookie for `holder`. Never 0, which some programs take for a failure.
-    pub fn take(&mut self, holder: &str) -> u32 {
+    pub fn take(&mut self, holder: &str, application: &str) -> u32 {
         self.next = self.next.wrapping_add(1).max(1);
         while self.held.contains_key(&self.next) {
             self.next = self.next.wrapping_add(1).max(1);
         }
-        self.held.insert(self.next, holder.to_owned());
+        let steam = crate::steam::is_steam_name(application);
+        self.held.insert(
+            self.next,
+            Held {
+                holder: holder.to_owned(),
+                steam,
+            },
+        );
         self.next
     }
 
     /// `holder` gives `cookie` back. Another program's cookie stays.
     pub fn give_back(&mut self, holder: &str, cookie: u32) {
-        if self.held.get(&cookie).is_some_and(|h| h == holder) {
+        if self.held.get(&cookie).is_some_and(|h| h.holder == holder) {
             self.held.remove(&cookie);
         }
     }
 
     /// `holder` left the bus: its cookies go.
     pub fn forget(&mut self, holder: &str) {
-        self.held.retain(|_, h| h != holder);
+        self.held.retain(|_, h| h.holder != holder);
     }
 
-    pub fn count(&self) -> usize {
-        self.held.len()
+    /// The cookies held: of every program but Steam's client, then of Steam's client. Steam
+    /// takes one from its start, with no game (\"Playing a game\"): it only counts while a game
+    /// runs, which the loop knows (`inhibit.rs`).
+    pub fn count(&self) -> Counts {
+        let steam = self.held.values().filter(|h| h.steam).count();
+        Counts {
+            others: self.held.len() - steam,
+            steam,
+        }
     }
+}
+
+/// The cookies held, by who holds them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub others: usize,
+    pub steam: usize,
 }
 
 /// One object of the service, sharing the cookies with the others.
@@ -75,7 +102,7 @@ impl Service {
         let holder = header.sender().map(|s| s.to_string()).unwrap_or_default();
         tracing::info!(application, reason, holder, "idle inhibited");
         let mut cookie = 0;
-        self.change(|cookies| cookie = cookies.take(&holder));
+        self.change(|cookies| cookie = cookies.take(&holder, application));
         cookie
     }
 
@@ -123,7 +150,10 @@ impl PowerManagement {
             .cookies
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        cookies.count() > 0
+        {
+            let counts = cookies.count();
+            counts.others + counts.steam > 0
+        }
     }
 }
 
@@ -174,15 +204,30 @@ mod tests {
     #[test]
     fn cookies_go_back_to_their_holder_only() {
         let mut cookies = Cookies::default();
-        let a = cookies.take(":1.10");
-        let b = cookies.take(":1.11");
+        let a = cookies.take(":1.10", "player");
+        let b = cookies.take(":1.11", "player");
         assert!(a != 0 && b != 0 && a != b);
         cookies.give_back(":1.11", a);
-        assert_eq!(cookies.count(), 2, "another program's cookie stays");
+        assert_eq!(cookies.count().others, 2, "another program's cookie stays");
         cookies.give_back(":1.10", a);
-        assert_eq!(cookies.count(), 1);
-        cookies.take(":1.11");
+        assert_eq!(cookies.count().others, 1);
+        cookies.take(":1.11", "player");
         cookies.forget(":1.11");
-        assert_eq!(cookies.count(), 0);
+        assert_eq!(cookies.count(), Counts::default());
+    }
+
+    #[test]
+    fn steam_s_cookies_are_counted_apart() {
+        let mut cookies = Cookies::default();
+        cookies.take(":1.20", "Steam");
+        cookies.take(":1.21", "steam");
+        cookies.take(":1.22", "mpv");
+        assert_eq!(
+            cookies.count(),
+            Counts {
+                others: 1,
+                steam: 2
+            }
+        );
     }
 }
