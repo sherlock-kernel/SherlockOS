@@ -6,7 +6,7 @@
 //! and its actions; the sheets over it; placeholders that breathe while the library loads; the
 //! controller's hints at the bottom.
 
-use games::source::{Health, Id, LastPlayed, Listed, Played, Runtime, Status};
+use games::source::{Health, Id, Listed, Runtime, Status};
 use iced::widget::{Space, button, column, container, image, pin, row, scrollable, stack, text};
 use iced::{Alignment, ContentFit, Element, Length, Padding};
 use sherlock_ui::games::{self as look, text as t};
@@ -20,6 +20,7 @@ mod home;
 pub(crate) mod library;
 mod menu;
 mod onboarding;
+mod page;
 mod panel;
 
 type Part<'a> = Element<'a, Message>;
@@ -512,48 +513,6 @@ impl App {
         }
     }
 
-    /// The chips of a game, each true now: its runtime and the dedicated card once it is
-    /// installed (every game starts on that card, none before it is there), a controller only
-    /// while one is plugged in, its Documents linked on its page.
-    pub fn chip_words(&self, id: &Id) -> Vec<String> {
-        let mut chips: Vec<String> = Vec::new();
-        let playable = self.playable(id);
-        if playable {
-            chips.extend(self.runtime(id).map(str::to_owned));
-        }
-        if playable && self.dedicated {
-            chips.push(match self.cards.1 {
-                Some(vendor) => sherlock_ui::t!("games-card-vendor", vendor = vendor),
-                None => t::DEDICATED.get().to_owned(),
-            });
-        }
-        if !self.controllers.is_empty() {
-            chips.push(t::CONTROLLER_READY.get().to_owned());
-        }
-        if matches!(self.screen, Screen::Game(_))
-            && self
-                .full
-                .details
-                .get(id)
-                .is_some_and(|d| d.documents_linked == Some(true))
-        {
-            chips.push(t::DOCUMENTS_CHIP.get().to_owned());
-        }
-        chips
-    }
-
-    fn chips<'a>(&self, id: &Id) -> Part<'a> {
-        let chips = self.chip_words(id);
-        row(chips.into_iter().map(|c| {
-            container(label(c, look::CHIP_SIZE).font(typography::UI_MEDIUM))
-                .padding(look::CHIP_PADDING)
-                .style(look::chip)
-                .into()
-        }))
-        .spacing(look::TIGHT)
-        .into()
-    }
-
     /// The game's name: its logo when Steam has one, its title otherwise.
     fn name_mark<'a>(&'a self, game: &'a Listed) -> Part<'a> {
         match self.handle(&game.id, Picture::Logo) {
@@ -677,113 +636,6 @@ impl App {
         line
     }
 
-    /// A game's page: its sharp picture at the top, melting into the page.
-    fn page_picture(&self, id: &Id) -> Part<'_> {
-        let height = self.logical().height * look::PAGE_PICTURE;
-        let picture: Part<'_> = match self.handle(id, Picture::Hero) {
-            Some(pic) => self.fill(pic, self.logical().width, height, 0.0).into(),
-            None => return self.backdrop(),
-        };
-        column![
-            stack![
-                picture,
-                container(Space::new().width(Length::Fill).height(height)).style(look::page_scrim),
-            ],
-            Space::new().height(Length::Fill),
-        ]
-        .into()
-    }
-
-    fn page(&self, id: &Id) -> Part<'_> {
-        let Some(game) = self.game(id) else {
-            return Space::new().into();
-        };
-        let mut words = column![self.name_mark(game), self.chips(id), self.figures(game)]
-            .spacing(look::SMALL_GAP + 4.0)
-            .max_width(look::PAGE_WIDTH);
-        if self.progress(id).is_some() || self.queued(id) {
-            words = words.push(self.status_block(game));
-        }
-        let targets = self.game_targets(id);
-        for line in &targets {
-            if line.is_empty() {
-                continue;
-            }
-            words = words.push(
-                row(line.iter().map(|target| self.action(game, target.clone())))
-                    .spacing(look::TIGHT + 2.0)
-                    .wrap()
-                    .vertical_spacing(look::TIGHT + 2.0),
-            );
-        }
-        if let Some(busy) = &self.busy {
-            words = words.push(self.busy_line(busy));
-        }
-        if let Some(notice) = &self.notice {
-            words = words.push(muted(notice.as_str(), look::BODY_SIZE));
-        }
-        column![self.back_button(), Space::new().height(Length::Fill), words]
-            .spacing(look::SMALL_GAP)
-            .into()
-    }
-
-    /// The figures of a game: time played, last session, size, compatibility.
-    fn figures<'a>(&self, game: &'a Listed) -> Part<'a> {
-        let figure = |name: &'static str, value: String| -> Part<'a> {
-            column![overline(name), title(value, look::FIGURE_SIZE)]
-                .spacing(4)
-                .into()
-        };
-        let played = match &game.playtime {
-            Some(Played::Minutes(m)) if *m >= 60 => {
-                sherlock_ui::t!("games-hours-played", hours = m / 60)
-            }
-            Some(Played::Minutes(m)) => sherlock_ui::t!("games-minutes", value = *m),
-            Some(Played::Text(text)) => text.clone(),
-            None => "—".to_owned(),
-        };
-        let last = match &game.last_played {
-            Some(LastPlayed::Seconds(s)) => when(*s),
-            Some(LastPlayed::Text(text)) => text.clone(),
-            None => t::NEVER.get().to_owned(),
-        };
-        let size = match game.size {
-            Some(size) if game.installed => look::bytes(size),
-            Some(size) => sherlock_ui::t!("games-about", size = look::bytes(size)),
-            None => "—".to_owned(),
-        };
-        let mut figures = vec![
-            figure(t::PLAYTIME.get(), played),
-            figure(t::LAST_SESSION.get(), last),
-            figure(t::SIZE.get(), size),
-        ];
-        if self.capabilities(&game.id).compat_tools
-            && self.runtime(&game.id) == Some(t::PROTON.get())
-        {
-            figures.push(figure(t::COMPAT.get(), self.tool_short(&game.id)));
-        }
-        row(figures).spacing(look::FIGURE_GAP).into()
-    }
-
-    /// Where a game stands: its download with speed and time left.
-    fn status_block<'a>(&self, game: &Listed) -> Part<'a> {
-        let mut block = column![label(self.state_line(&game.id), look::BODY_SIZE)]
-            .spacing(look::TIGHT)
-            .max_width(look::SHEET_WIDTH);
-        if let Some(progress) = self.progress(&game.id)
-            && progress.total > 0
-        {
-            block = block.push(sherlock_ui::component::progress_bar(
-                progress.done as f32 / progress.total as f32,
-            ));
-            block = block.push(muted(self.progress_line(&game.id), look::META_SIZE));
-            if self.paused {
-                block = block.push(muted(t::PAUSE_ALL.get(), look::META_SIZE));
-            }
-        }
-        block.into()
-    }
-
     fn busy_line<'a>(&self, busy: &Busy) -> Part<'a> {
         let mut line = row![
             sherlock_ui::component::spinner(16.0),
@@ -803,93 +655,6 @@ impl App {
             ));
         }
         line.into()
-    }
-
-    fn action<'a>(&self, game: &Listed, target: Target) -> Part<'a> {
-        let focused = self.is_focused(&target);
-        let (words, style, big): (String, Style, bool) = match &target {
-            Target::Play(_) => (t::PLAY.get().into(), Box::new(look::play(focused)), true),
-            Target::Install(_) => (t::INSTALL.get().into(), Box::new(look::play(focused)), true),
-            Target::Pause => (
-                t::PAUSE.get().into(),
-                Box::new(look::action(focused)),
-                false,
-            ),
-            Target::Continue => (
-                t::CONTINUE.get().into(),
-                Box::new(look::play(focused)),
-                true,
-            ),
-            Target::CancelDownload(_) => (
-                t::CANCEL.get().into(),
-                Box::new(look::danger(focused)),
-                false,
-            ),
-            Target::Verify(_) => (
-                t::VERIFY.get().into(),
-                Box::new(look::action(focused)),
-                false,
-            ),
-            Target::OpenIn(id) => (
-                sherlock_ui::t!(
-                    "games-open-in",
-                    launcher = self.source(id).map_or("", |s| s.name())
-                ),
-                Box::new(look::action(focused)),
-                false,
-            ),
-            Target::Sherlock(_) => (
-                t::ASK_SHERLOCK.get().into(),
-                Box::new(look::action(focused)),
-                false,
-            ),
-            Target::Favorite(id) => (
-                if self.favorites.contains(id) {
-                    t::FAVORITE_REMOVE
-                } else {
-                    t::FAVORITE_ADD
-                }
-                .get()
-                .into(),
-                Box::new(look::action(focused)),
-                false,
-            ),
-            Target::Sheet(Sheet::Move) => {
-                (t::MOVE.get().into(), Box::new(look::action(focused)), false)
-            }
-            Target::Sheet(Sheet::Proton) => (
-                self.tool_name(&game.id),
-                Box::new(look::action(focused)),
-                false,
-            ),
-            Target::Sheet(Sheet::Repair) => (
-                t::REPAIR.get().into(),
-                Box::new(look::action(focused)),
-                false,
-            ),
-            Target::Sheet(Sheet::Uninstall) => (
-                t::UNINSTALL.get().into(),
-                Box::new(look::danger(focused)),
-                false,
-            ),
-            _ => (String::new(), Box::new(look::action(focused)), false),
-        };
-        let busy = self.busy.is_some() && !matches!(target, Target::Play(_));
-        let (size, padding) = if big {
-            (look::PLAY_SIZE, look::PLAY_PADDING)
-        } else {
-            (look::BODY_SIZE, look::ACTION_PADDING)
-        };
-        button(label(words, size).font(if big {
-            typography::UI_SEMIBOLD
-        } else {
-            typography::UI_MEDIUM
-        }))
-        .height(look::PLAY_HEIGHT)
-        .padding(padding)
-        .on_press_maybe((!busy).then_some(Message::Activate(target)))
-        .style(style)
-        .into()
     }
 
     /// The tool chosen for the game, the source's default otherwise.
@@ -931,6 +696,7 @@ impl App {
             Sheet::Sherlock => return self.sherlock_sheet(name),
             Sheet::Ready => (t::READY_TITLE.get().to_owned(), None),
             Sheet::Install => return self.install_sheet(id, name),
+            Sheet::Options => (t::OPTIONS.get().to_owned(), Some(name.to_owned())),
         };
         let mut parts =
             column![title(heading, look::SECTION_TITLE_SIZE)].spacing(look::TIGHT + 4.0);
@@ -1220,7 +986,10 @@ impl App {
             Target::PlayAnyway(_) => label(t::PLAY_ANYWAY.get(), look::BODY_SIZE)
                 .font(typography::UI_SEMIBOLD)
                 .into(),
-            _ => Space::new().into(),
+            _ => match self.words(&target) {
+                Some(words) => label(words, look::BODY_SIZE).into(),
+                None => Space::new().into(),
+            },
         };
         let style: Style = match target {
             Target::Confirm if self.sheet == Some(Sheet::Uninstall) => {
@@ -1228,6 +997,7 @@ impl App {
             }
             Target::Confirm | Target::PlayAnyway(_) => Box::new(look::play(focused)),
             Target::Back => Box::new(look::action(focused)),
+            Target::Sheet(Sheet::Uninstall) => Box::new(look::danger(focused)),
             _ => Box::new(look::choice(false, focused)),
         };
         button(content)

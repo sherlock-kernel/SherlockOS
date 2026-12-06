@@ -276,13 +276,7 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   one, from « Ajouter aux favoris » on its page.
 - **« Bibliothèque »**: every game in a grid of covers as wide as the screen allows, its filter
   and sort bar above, the search's results (« « Bibliothèque » and the search », lot J-39).
-- **A game's page**: its sharp picture across the top, melting into the page, its logo (its
-  title without one), its chips, its figures (« Temps de jeu », « Dernière partie », « Taille »,
-  « Compatibilité » for a Proton game), its state, the progress of its download with the speed and the time left
-  (the bytes of its manifest read every second, the speed smoothed), and its actions: « Jouer »,
-  « Installer », « Mettre en pause » or « Reprendre », « Annuler », « Vérifier les fichiers »,
-  « Déplacer », the Proton version, « Réparer », « Désinstaller ». Removing and repairing ask
-  first.
+- **A game's page**: see « A game's page » (lot J-41) below.
 - **Install**: « Installer » opens Steam's own install dialog in our frame, which chooses the
   library (« How a game is installed » above); no sheet of ours before it.
 - **Pause**: stops Steam's client, which pauses every download (said under the progress);
@@ -382,7 +376,7 @@ The map of `docs/design/game-mode-ux.md` (section 4). Buttons are read by their 
 | Cross, left stick | Arrows | Move the focus |
 | A | Enter, Space | The focused part. Space types a space while the on-screen keyboard is open |
 | B | Escape, Backspace | Back one level. In the on-screen keyboard: « Annuler », the text cleared, the focus given back |
-| X | F2, the Menu key | The focused game's options: until the « Options » panel (J-42), its page with the focus on its options row |
+| X | F2, the Menu key | « Options » of the focused game, over its page: until the panel of J-42, a sheet of the actions that left the page (lot J-41) |
 | Y | Ctrl + F | « Rechercher »: the on-screen keyboard. In it, a space |
 | ≡ (Start) | F10 | « Menu », the panel of J-36 (below), which ≡ closes again, the focus given back. In the on-screen keyboard: « Voir les résultats » |
 | ⧉ (View, Select) | F3 | Nothing yet: « Trier et filtrer » comes with the library (J-39) |
@@ -741,3 +735,52 @@ texts cut. References: `games-menu-dark-1080p` and `games-menu-light-720p`.
 **Not verified on a machine**: the panel under the game mode's compositor, Steam's window shown
 from it, its account menu reached with Steam Input's pointer, the change of account through it
 (Steam restarts on the new account, which the library reads at its next full reading).
+
+## A game's page (lot J-41)
+
+After the boards `JeuFiche` and `JeuFicheTelechargement` (`view/page.rs`, `app/page.rs`). The
+game's picture across the top, the back button naming the section it came from. On the left: its
+logo or title, its state in one line, its buttons, then the figures that are known (« Temps de
+jeu », « Dernière partie », « Taille »; a figure not known is not shown). On the right, « Sur cet
+ordinateur »:
+
+| Row | Value | Read from |
+| --- | --- | --- |
+| « Système » | « Linux », « Windows, avec Proton 9.0 » (the version chosen for the game or Steam's default one, « Proton » when none is written) | The game's systems and `config.vdf` (issue #876) |
+| « Carte graphique » | « Dédiée NVIDIA » when the dedicated card's variables are given to the games, « Intégrée AMD » otherwise; not shown with one card | `/sys/class/drm`. The card chosen per game is J-43's |
+| « Emplacement » | « Disque interne · 212 Go libres » (the library's name in Steam, the internal disk for a library in the home folder, its folder otherwise), « Non installé » | `Source::library_of`, read as the page opens |
+| « Dernier lancement » | « Jamais lancé », « Hier, sans erreur » (ran 15 s or more, exit code 0), « Hier, arrêté après 8 s » (amber, and « Demander à Sherlock » under the card), or only the day when the log no longer holds that start | `Source::last_launch`: Steam's game process log (« What is read » above) |
+
+The facts are read off the interface's thread when the page opens and again when a game
+running ends while its page shows. The states:
+
+| State | Line | Buttons |
+| --- | --- | --- |
+| Installed | Green dot, « Installé » | « Jouer », « Options », the favourite |
+| Running | Green dot, « En cours » | « Options », the favourite (« Revenir au jeu » and « Quitter le jeu » held are J-44's) |
+| Not installed | « Non installé · environ 24 Go » | « Installer », « Options » when it offers something, the favourite |
+| Waiting (our queue or Steam's) | « En attente · 8,2 Go » | « Voir les téléchargements », « Annuler » |
+| Downloading, paused | « Téléchargement · 24 % », « En pause · 24 % », the bar, the bytes, speed and time left | « Mettre en pause » or « Reprendre », « Annuler » |
+| Stuck (#886) | Amber, the download's own sentence | As downloading |
+| Verifying, uninstalling | « Vérification des fichiers… », « Désinstallation… » | None |
+| Files missing | Amber, « Fichiers manquants » | « Vérifier les fichiers », « Options » |
+
+**« Options »** (X, F2, the button with X's mark): until the panel of J-42 (`open_options`,
+`option_targets`, `Sheet::Options`), a sheet over the page with the actions that left it:
+« Vérifier les fichiers », « Déplacer », the Proton version, « Réparer », « Demander à
+Sherlock », « Ouvrir dans Steam », « Désinstaller », as the source can do them. An action closes
+it first; what it opens gives the focus back to « Options ». The main hint says what the
+focused button says.
+
+**Tests**: the buttons of the installed, not installed, waiting and downloading states, « Options »
+and the focus given back, a failed start offering Sherlock, the facts of
+another game not shown (`app/tests.rs`). **Captures** (`captures_of_a_game_page`):
+`games-page-<installed|failed|download>-<theme>-<1080p|720p>`, their words found in the
+rendering and none cut. References: `games-page-installed-dark-1080p`,
+`games-page-installed-light-720p`, `games-page-failed-dark-1080p`,
+`games-page-download-dark-1080p`, `games-page-download-light-720p`.
+
+**Not verified on a machine**: the format of `gameprocess_log.txt` was taken from logs published
+by users; the laptop's log held no start when this was written. Not built here: « Revenir au
+jeu », « Quitter le jeu » held, « Mise à jour requise », the state of an install asked to Steam,
+« Relancer Steam » on a stuck download, the anti-cheat line after Sherlock's diagnosis.

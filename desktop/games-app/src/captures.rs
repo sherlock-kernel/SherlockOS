@@ -628,7 +628,7 @@ fn captures_of_an_install_asked() {
                 let _ = app.update(message);
             }
             let _ = app.update(Message::Activate(Target::Open(id(9))));
-            assert_eq!(app.targets()[0], [Target::Install(id(9))]);
+            assert_eq!(app.targets()[0][0], Target::Install(id(9)));
             let _ = app.update(Message::Done(Ok(sherlock_ui::games::text::INSTALL_ASKED)));
             settle(&mut app);
             assert_eq!(app.sheet, None, "no sheet of ours before Steam's dialog");
@@ -643,6 +643,66 @@ fn captures_of_an_install_asked() {
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// Lot J-41: a game's page after the boards `JeuFiche` and `JeuFicheTelechargement`, installed
+/// (its last start fine), after a start that failed, and downloading, in both themes, at 1920 by
+/// 1080 and on a small laptop, no text cut.
+#[test]
+fn captures_of_a_game_page() {
+    use crate::app::page::Facts;
+    use games::source::Launched;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let home = PathBuf::from("/home/joueur");
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            for (shot, game, ran) in [
+                ("installed", 2, 5_400),
+                ("failed", 2, 8),
+                ("download", 7, 0),
+            ] {
+                let mut app = library();
+                app.screen_size = iced::Size::new(screen.0, screen.1);
+                app.places = Some(games::source::Places::at(&home, &home, &home));
+                app.full.libraries[0].path = home.join(".local/share/Steam");
+                plug(&mut app);
+                let _ = app.update(Message::Activate(Target::Open(id(game))));
+                // Yesterday at this time, on the machine's clock.
+                let now = appearance_config::epoch_now();
+                let offset = appearance_config::local(now).map_or(0, |tm| tm.tm_gmtoff);
+                let facts = Facts {
+                    library: Some(home.join(".local/share/Steam")),
+                    launched: (ran > 0).then(|| Launched {
+                        at: (now + offset - 86_400) as u64,
+                        ended: Some((ran, 0)),
+                    }),
+                };
+                let _ = app.update(Message::Facts(id(game), Box::new(facts)));
+                settle(&mut app);
+                let scale = app.scale_factor();
+                let drawn = (screen.0 / scale, screen.1 / scale);
+                let expected = match shot {
+                    "installed" => "Hier, sans erreur",
+                    "failed" => "Demander à Sherlock",
+                    _ => "Jamais lancé",
+                };
+                assert!(shows(&app, "Sur cet ordinateur", drawn), "{shot}");
+                assert!(shows(&app, expected, drawn), "{shot}: {expected}");
+                let name = format!("page-{shot}-{theme_name}-{size_name}");
+                capture(&app, &name, drawn);
+                cut.extend(
+                    cut_of(&app, drawn)
+                        .into_iter()
+                        .map(|t| format!("{name}: {t}")),
+                );
+            }
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
 /// Issue #897: our install sheet, with one library that has room (Steam's dialog answered

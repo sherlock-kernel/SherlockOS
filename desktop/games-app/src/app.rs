@@ -135,6 +135,9 @@ pub enum Sheet {
     Ready,
     /// « Installer »: the size, the free space, the library, then Steam (issue #897).
     Install,
+    /// « Options » of the page's game until the panel of lot J-42: the actions that left the
+    /// page (lot J-41).
+    Options,
 }
 
 /// What a part of the screen does when chosen.
@@ -199,6 +202,8 @@ pub enum Target {
     Retry,
     /// « Plus tard »: the library without it, until it comes back.
     Later,
+    /// « Options » of a game: X, F2, or its page's button (lot J-41).
+    Options(Id),
 }
 
 /// What « Prêt à jouer » found before a launch.
@@ -325,6 +330,8 @@ pub enum Message {
     DiscordInstalled(Result<(), String>),
     /// Discord's window shown again (`true`) or hidden, from the band under it.
     DiscordPanel(bool),
+    /// The facts of a game's « Sur cet ordinateur », read as its page opens.
+    Facts(Id, Box<page::Facts>),
 }
 
 pub struct App {
@@ -404,6 +411,8 @@ pub struct App {
     pub diagnosis: Option<(Id, Option<games::compat::Diagnosis>, Instant)>,
     /// What « Prêt à jouer » found before a launch.
     pub warnings: Vec<Warning>,
+    /// The facts of the page's game, read as it opened.
+    pub facts: Option<(Id, page::Facts)>,
     /// The session's places, as the sources read them.
     pub places: Option<source::Places>,
     /// Requests of the other `sherlockos-games` (`--quick-access`).
@@ -555,6 +564,7 @@ impl App {
             quick_places: None,
             service: None,
             diagnosis: None,
+            facts: None,
             warnings: Vec::new(),
             places: None,
             cards: (None, None),
@@ -941,68 +951,6 @@ impl App {
             .any(|g| self.capabilities(&g.id).pause)
     }
 
-    pub fn game_targets(&self, id: &Id) -> Vec<Vec<Target>> {
-        let can = self.capabilities(id);
-        let mut main = Vec::new();
-        let mut more = Vec::new();
-        let installed = self.game(id).is_some_and(|g| g.installed);
-        match self.progress(id).map(|p| p.status) {
-            None if self.queued(id) => main.push(Target::CancelDownload(id.clone())),
-            None if installed => {
-                if can.launch {
-                    main.push(Target::Play(id.clone()));
-                }
-                let offered = [
-                    (can.verify, Target::Verify(id.clone())),
-                    (
-                        can.relocate && self.full.libraries.len() > 1,
-                        Target::Sheet(Sheet::Move),
-                    ),
-                    (can.compat_tools, Target::Sheet(Sheet::Proton)),
-                    (can.repair_prefix, Target::Sheet(Sheet::Repair)),
-                    (can.uninstall, Target::Sheet(Sheet::Uninstall)),
-                ];
-                more.extend(offered.into_iter().filter(|(ok, _)| *ok).map(|(_, t)| t));
-            }
-            None if can.install => main.push(Target::Install(id.clone())),
-            None => {}
-            Some(Status::Damaged) => {
-                if can.verify {
-                    main.push(Target::Verify(id.clone()));
-                }
-                if can.uninstall {
-                    more.push(Target::Sheet(Sheet::Uninstall));
-                }
-            }
-            Some(Status::Validating | Status::Uninstalling | Status::Installed) => {}
-            Some(Status::Downloading | Status::Queued | Status::Paused) => {
-                if can.pause {
-                    main.push(if self.paused {
-                        Target::Continue
-                    } else {
-                        Target::Pause
-                    });
-                }
-                main.push(Target::CancelDownload(id.clone()));
-            }
-        }
-        if self.game(id).is_some() {
-            more.insert(0, Target::Favorite(id.clone()));
-        }
-        if installed && can.logs {
-            more.push(Target::Sherlock(id.clone()));
-        }
-        if self
-            .source(id)
-            .and_then(|s| s.open_in_launcher(id))
-            .is_some()
-        {
-            more.push(Target::OpenIn(id.clone()));
-        }
-        // The back button is not in the focus path: B is what it does.
-        vec![main, more]
-    }
-
     fn sheet_targets(&self, id: &Id, sheet: Sheet) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match sheet {
             Sheet::Move => {
@@ -1027,6 +975,11 @@ impl App {
                 _ => Vec::new(),
             },
             Sheet::Ready => vec![vec![Target::PlayAnyway(id.clone())]],
+            Sheet::Options => self
+                .option_targets(id)
+                .into_iter()
+                .map(|t| vec![t])
+                .collect(),
         };
         rows.push(vec![Target::Back]);
         rows
@@ -1097,7 +1050,11 @@ impl App {
         }
         .clamp(&self.rows());
         self.motion.screen_changed();
-        self.focus_changed()
+        let facts = match &self.screen {
+            Screen::Game(id) => self.read_facts(id.clone()),
+            _ => Task::none(),
+        };
+        Task::batch([facts, self.focus_changed()])
     }
 
     /// Shows `screen` with the focus at `focus`: where B or « Annuler » leads back to.
@@ -1412,6 +1369,16 @@ impl App {
                 return self.toggle_quick();
             }
             Message::Service(_) => {}
+            Message::Facts(id, facts) => {
+                if self.screen == Screen::Game(id.clone()) {
+                    let focused = self.focused();
+                    self.facts = Some((id, *facts));
+                    self.focus = focused
+                        .and_then(|part| self.place_of(&part))
+                        .unwrap_or(self.focus)
+                        .clamp(&self.rows());
+                }
+            }
             Message::Diagnosed(id, found) => {
                 if let Some((asked, diagnosis, _)) = &mut self.diagnosis
                     && *asked == id
@@ -1583,6 +1550,10 @@ impl App {
             }
             (Some(id), None) => {
                 tracing::info!(game = id.as_str(), "the game ended");
+                // How it went shows on its page.
+                if self.screen == Screen::Game(id.clone()) {
+                    tasks.push(self.read_facts(id.clone()));
+                }
                 if let Some(kept) = self.kept.take() {
                     tasks.push(Task::perform(
                         async move { crate::surroundings::leave(kept) },
@@ -1681,21 +1652,13 @@ impl App {
                     return self.open_search();
                 }
             }
-            // TODO(J-42): the « Options » panel of the focused game. Until then, its page with
-            // the focus on its options.
+            // X: « Options » of the focused game, over its page.
             Press::Options => match (&self.screen, self.focused()) {
                 (Screen::Game(id), _) if self.sheet.is_none() => {
-                    if let Some(row) = self.options_row(id) {
-                        self.focus = Focus::at(row, 0);
-                        return self.focus_changed();
-                    }
+                    return self.open_options(id.clone());
                 }
                 (Screen::Tab(_), Some(Target::Open(id) | Target::Play(id))) => {
-                    let page = self.open_game(id.clone());
-                    if let Some(row) = self.options_row(&id) {
-                        self.focus = Focus::at(row, 0);
-                    }
-                    return page;
+                    return self.open_options(id);
                 }
                 _ => {}
             },
@@ -1750,16 +1713,6 @@ impl App {
         self.show(Screen::Game(id))
     }
 
-    /// The row of a game's page that holds its options (favourite, Proton, uninstall…).
-    pub fn options_row(&self, id: &Id) -> Option<usize> {
-        const OPTIONS: usize = 1;
-        (self
-            .game_targets(id)
-            .get(OPTIONS)
-            .is_some_and(|row| !row.is_empty()))
-        .then_some(OPTIONS)
-    }
-
     /// Whether the focus is in a grid, where the page keys and Home, End move it.
     fn pages_or_ends(&self) -> bool {
         if self.screen != Screen::Tab(Tab::Library) {
@@ -1774,6 +1727,11 @@ impl App {
         // The focus follows a click, so that the controller goes on from there.
         if let Some(place) = self.place_of(&target) {
             self.focus = place;
+        }
+        // An action of « Options » closes it first: what it opens gives the focus back to
+        // « Options ».
+        if self.sheet == Some(Sheet::Options) && target != Target::Back {
+            self.close_sheet();
         }
         match target {
             Target::Desktop => return self.desktop(),
@@ -1881,6 +1839,7 @@ impl App {
             Target::Back if self.connecting.is_some() => return self.end_connect(true),
             Target::Back if self.account_menu.is_some() => return self.close_accounts(),
             Target::Back => return self.back(),
+            Target::Options(id) => return self.open_options(id),
             Target::SignIn => return self.connect(Service::Steam),
             Target::Retry => {
                 return self.on_sources(
@@ -2790,6 +2749,7 @@ fn stamp() -> String {
 pub(crate) mod accounts;
 pub(crate) mod install;
 pub(crate) mod library;
+pub(crate) mod page;
 pub(crate) mod steps;
 #[cfg(test)]
 pub(crate) mod tests;
