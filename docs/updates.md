@@ -108,6 +108,12 @@ and its database is missing: not a partial upgrade, the mirrorlists name the arc
 the index the system was just updated to, so only the missing database comes in. It never fails
 (offline, pacman busy): the plan of a module refreshes the databases itself (`docs/modules.md`).
 
+The clock (lot Q-227, issue #905): `systemd-timesyncd` is enabled on the key and on a new system
+(the links of `distro/image/profile/airootfs`), so that a clock that starts wrong, after a lost RTC,
+is set from the network and pacman accepts the repository's signatures again. A system installed
+before gets it with the migration `0013-timesyncd`, which enables the unit (and starts it on the
+running system); enabling twice changes nothing, and it never fails.
+
 Until the first index is read, `/etc/pacman.d/sherlockos-mirrors` points at the folder `0`, made
 by the build: `sherlockos` without a server (no release is known when the disk is built: it is
 published after its test), `arch` at the date of `distro/arch/snapshot` the disk was built from.
