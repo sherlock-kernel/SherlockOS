@@ -5,19 +5,12 @@ games-library = Bibliothèque
 games-recent = Récents
 games-downloads = Téléchargements
 games-resume = Reprendre
-games-start = Commencer
 games-play = Jouer
 games-options = Options
 games-proton = Proton
 games-native = Linux
 games-dedicated = Carte graphique dédiée
 games-controller-ready = Manette connectée
-games-while-playing = Pendant que tu joues
-games-notifications = Notifications
-games-muted = Coupées
-games-containers = Bacs à sable
-games-graphics = Carte graphique
-games-integrated-only = Puce graphique intégrée
 games-empty = Aucun jeu dans la bibliothèque. Ajoute un jeu sur Steam pour le voir ici.
 games-no-download = Aucun téléchargement en cours.
 games-not-installed = Pas installé
@@ -95,7 +88,6 @@ games-proton-chosen = Proton : { $tool }
 games-home = Accueil
 games-installed-shelf = Installés
 games-owned-shelf = À installer
-games-details = Détails
 games-playtime = Temps de jeu
 games-last-session = Dernière partie
 games-size = Taille
@@ -119,9 +111,6 @@ games-favorites = Favoris
 games-favorite-add = Ajouter aux favoris
 games-favorite-remove = Retirer des favoris
 games-card-vendor = Carte graphique { $vendor }
-games-integrated-vendor = Intégrée { $vendor }
-games-dedicated-vendor = Dédiée { $vendor }
-games-paused-count = { $count } en pause
 games-count = { $count ->
     [one] { $count } jeu
    *[other] { $count } jeux
@@ -257,8 +246,6 @@ games-connected = Connecté à { $service }
 games-check-card = Les jeux utilisent la carte graphique dédiée { $card }.
 games-check-space = { $free } libres sur l'emplacement choisi.
 games-account-steam-where = Dans la fenêtre de Steam : sous ton nom, en haut à droite.
-games-notifications-shown = Affichées
-games-none-paused = Aucun en pause
 games-hint-open = Ouvrir
 games-hint-menu = Menu
 games-hint-page = Page
@@ -296,3 +283,21 @@ games-menu-sign-out-line = La bibliothèque n'est plus affichée. Les jeux reste
 games-cap-previous-tab = Maj Tab
 games-hint-top = Revenir en haut
 games-offline = Hors ligne
+games-home-playing = En cours
+games-home-ready = Prêt à jouer
+games-home-first-game = Installe ton premier jeu
+games-home-first-game-line = { $count ->
+    [one] Ta bibliothèque compte { $count } jeu. Il n'est pas installé sur cet ordinateur.
+   *[other] Ta bibliothèque compte { $count } jeux. Aucun n'est installé sur cet ordinateur.
+}
+games-home-open-library = Ouvrir la bibliothèque
+games-home-no-game = Aucun jeu dans ta bibliothèque Steam
+games-home-no-game-line = Ajoute un jeu depuis Steam. Il apparaît ici ensuite.
+games-home-last = { $days ->
+    [0] Dernière partie aujourd'hui
+    [1] Dernière partie hier
+   *[other] Dernière partie il y a { $days } jours
+}
+games-home-last-date = Dernière partie le { $date }
+games-home-hours = { $hours } h de jeu
+games-home-minutes = { $minutes } min de jeu

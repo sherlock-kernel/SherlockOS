@@ -5,19 +5,12 @@ games-library = Library
 games-recent = Recent
 games-downloads = Downloads
 games-resume = Continue
-games-start = Start
 games-play = Play
 games-options = Options
 games-proton = Proton
 games-native = Linux
 games-dedicated = Dedicated graphics card
 games-controller-ready = Controller connected
-games-while-playing = While you play
-games-notifications = Notifications
-games-muted = Muted
-games-containers = Sandboxes
-games-graphics = Graphics card
-games-integrated-only = Integrated graphics chip
 games-empty = No games in the library. Add a game on Steam to see it here.
 games-no-download = Nothing is downloading.
 games-not-installed = Not installed
@@ -95,7 +88,6 @@ games-proton-chosen = Proton: { $tool }
 games-home = Home
 games-installed-shelf = Installed
 games-owned-shelf = Not installed
-games-details = Details
 games-playtime = Time played
 games-last-session = Last session
 games-size = Size
@@ -119,9 +111,6 @@ games-favorites = Favorites
 games-favorite-add = Add to favorites
 games-favorite-remove = Remove from favorites
 games-card-vendor = { $vendor } graphics card
-games-integrated-vendor = { $vendor } integrated
-games-dedicated-vendor = { $vendor } dedicated
-games-paused-count = { $count } paused
 games-count = { $count ->
     [one] { $count } game
    *[other] { $count } games
@@ -257,8 +246,6 @@ games-connected = Signed in to { $service }
 games-check-card = Games use the dedicated graphics card { $card }.
 games-check-space = { $free } free on the chosen location.
 games-account-steam-where = In Steam's window: under your name, at the top right.
-games-notifications-shown = Shown
-games-none-paused = None paused
 games-hint-open = Open
 games-hint-menu = Menu
 games-hint-page = Page
@@ -296,3 +283,21 @@ games-menu-sign-out-line = The library is no longer shown. Games stay installed.
 games-cap-previous-tab = Shift Tab
 games-hint-top = Back to the top
 games-offline = Offline
+games-home-playing = Playing
+games-home-ready = Ready to play
+games-home-first-game = Install your first game
+games-home-first-game-line = { $count ->
+    [one] Your library has { $count } game. It is not installed on this computer.
+   *[other] Your library has { $count } games. None is installed on this computer.
+}
+games-home-open-library = Open the library
+games-home-no-game = No game in your Steam library
+games-home-no-game-line = Add a game from Steam. It shows here afterwards.
+games-home-last = { $days ->
+    [0] Last played today
+    [1] Last played yesterday
+   *[other] Last played { $days } days ago
+}
+games-home-last-date = Last played on { $date }
+games-home-hours = { $hours } h played
+games-home-minutes = { $minutes } min played

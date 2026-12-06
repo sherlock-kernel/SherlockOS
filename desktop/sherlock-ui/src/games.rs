@@ -43,9 +43,11 @@ pub const PILL_RADIUS: f32 = 16.0;
 pub const DOT: f32 = 8.0;
 /// A count beside a tab (the downloads).
 pub const BADGE: f32 = 22.0;
-/// The « Reprendre » panel and the side panel: height, radius, padding.
-pub const HERO_HEIGHT: f32 = 388.0;
-pub const SIDE_WIDTH: f32 = 440.0;
+/// The hero of « Accueil », across the page (lot J-38): its share of the height, between two
+/// heights; the radius and padding of the panels.
+pub const HERO_SHARE: f32 = 0.43;
+pub const HERO_MIN: f32 = 260.0;
+pub const HERO_MAX: f32 = 388.0;
 pub const PANEL_RADIUS: f32 = 24.0;
 pub const PANEL_PADDING: f32 = 20.0;
 pub const HERO_PADDING: f32 = 40.0;
@@ -72,19 +74,23 @@ pub const ACTION_PADDING: [f32; 2] = [15.0, 22.0];
 pub const CHIP_PADDING: [f32; 2] = [5.0, 11.0];
 pub const CHIP_RADIUS: f32 = 8.0;
 pub const CHIP_SIZE: f32 = 13.0;
-/// A line of the side panel.
+/// A line of the onboarding's lists.
 pub const ROW_HEIGHT: f32 = 48.0;
 /// The library's grid: columns, the gap.
 pub const COLUMNS: usize = 6;
 pub const GRID_GAP: f32 = 16.0;
 /// A grid's title and the gap under it.
 pub const GRID_TITLE: f32 = 42.0;
-/// A cover, tall as Steam's (600 by 900), on a shelf and in the grid.
-pub const SHELF_COVER_WIDTH: f32 = 127.0;
+/// A cover, tall as Steam's (600 by 900), in the grid.
 pub const COVER_HEIGHT: f32 = 190.0;
 pub const COVER_RADIUS: f32 = 16.0;
 /// The words under a cover.
 pub const UNDER_COVER: f32 = 34.0;
+/// A wide tile of a home shelf: the game's header picture (Steam's is 460 by 215), its name and
+/// when it was played under it; the games of « Récents » at most.
+pub const TILE: (f32, f32) = (248.0, 116.0);
+pub const UNDER_TILE: f32 = 48.0;
+pub const RECENT_MAX: usize = 12;
 /// Covers of a shelf at most.
 pub const SHELF_MAX: usize = 40;
 /// The ring and the glow of the focused part, its growth.
@@ -95,6 +101,7 @@ pub const FOCUS_SCALE: f32 = 1.07;
 pub const COVER_PIXELS: u32 = 450;
 pub const HERO_PIXELS: u32 = 900;
 pub const LOGO_PIXELS: u32 = 240;
+pub const TILE_PIXELS: u32 = 280;
 /// Pictures cropped to their boxes kept at most, before they are made again.
 pub const CROPS_KEPT: usize = 400;
 /// « Prêt à jouer » warns below this much room on the game's disk.
@@ -297,7 +304,7 @@ pub fn shape_svg(face: Face) -> Option<&'static str> {
         Face::Letters(_) => return None,
     })
 }
-/// Sherlock's words at the bottom of the side panel.
+/// Sherlock's words in his bubbles.
 pub const SHERLOCK_SIZE: f32 = 14.0;
 /// Below this much free space, the « Prêt à jouer » panel does not show it as fine.
 pub const LOW_SPACE: u64 = 20_000_000_000;
@@ -645,7 +652,7 @@ mod style {
         }
     }
 
-    /// The side panel and the sheets.
+    /// The sheets and the cards.
     pub fn panel(theme: &Theme) -> container::Style {
         let p = palette(theme);
         container::Style {
@@ -1031,7 +1038,6 @@ pub mod text {
     pub const HOME: Tr = Tr("games-home");
     pub const INSTALLED_SHELF: Tr = Tr("games-installed-shelf");
     pub const OWNED_SHELF: Tr = Tr("games-owned-shelf");
-    pub const DETAILS: Tr = Tr("games-details");
     pub const PLAYTIME: Tr = Tr("games-playtime");
     pub const LAST_SESSION: Tr = Tr("games-last-session");
     pub const SIZE: Tr = Tr("games-size");
@@ -1119,21 +1125,12 @@ pub mod text {
     pub const RECENT: Tr = Tr("games-recent");
     pub const DOWNLOADS: Tr = Tr("games-downloads");
     pub const RESUME: Tr = Tr("games-resume");
-    pub const START: Tr = Tr("games-start");
     pub const PLAY: Tr = Tr("games-play");
     pub const OPTIONS: Tr = Tr("games-options");
     pub const PROTON: Tr = Tr("games-proton");
     pub const NATIVE: Tr = Tr("games-native");
     pub const DEDICATED: Tr = Tr("games-dedicated");
     pub const CONTROLLER_READY: Tr = Tr("games-controller-ready");
-    pub const WHILE_PLAYING: Tr = Tr("games-while-playing");
-    pub const NOTIFICATIONS: Tr = Tr("games-notifications");
-    pub const MUTED: Tr = Tr("games-muted");
-    pub const NOTIFICATIONS_SHOWN: Tr = Tr("games-notifications-shown");
-    pub const CONTAINERS: Tr = Tr("games-containers");
-    pub const NONE_PAUSED: Tr = Tr("games-none-paused");
-    pub const GRAPHICS: Tr = Tr("games-graphics");
-    pub const INTEGRATED_ONLY: Tr = Tr("games-integrated-only");
     pub const EMPTY: Tr = Tr("games-empty");
     pub const NO_DOWNLOAD: Tr = Tr("games-no-download");
     pub const NOT_INSTALLED: Tr = Tr("games-not-installed");
@@ -1262,6 +1259,19 @@ pub mod text {
     pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
     pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
     pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
+    // The home of lot J-38: the hero's states.
+    pub const HOME_PLAYING: Tr = Tr("games-home-playing");
+    pub const HOME_READY: Tr = Tr("games-home-ready");
+    pub const HOME_FIRST_GAME: Tr = Tr("games-home-first-game");
+    pub const HOME_OPEN_LIBRARY: Tr = Tr("games-home-open-library");
+    pub const HOME_NO_GAME: Tr = Tr("games-home-no-game");
+    pub const HOME_NO_GAME_LINE: Tr = Tr("games-home-no-game-line");
+}
+
+/// The height of the home's hero on a page `height` high: one shelf shows whole under it at
+/// 1280 by 720, the second one peeks at 1920 by 1080.
+pub fn hero_height(height: f32) -> f32 {
+    (height * HERO_SHARE).round().clamp(HERO_MIN, HERO_MAX)
 }
 
 /// « 12,4 Go » (French), « 12.4 GB » (English).
