@@ -23,6 +23,8 @@ use sherlock_ui::ellipsis::ellipsis;
 use sherlock_ui::motion::Animation;
 use sherlock_ui::screen_share::{self as look, text as texts};
 use sherlock_ui::{color, metrics, theme, typography};
+use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::protocol::wl_registry::{self, WlRegistry};
 
 use crate::capture::{self, Picture, Source};
 use crate::picker::Request;
@@ -30,6 +32,9 @@ use crate::screencast::{MONITOR, WINDOW};
 
 /// Name of the layer-shell surface, readable by the compositor.
 pub const NAMESPACE: &str = "sherlock-portal-picker";
+
+/// The global of the anchored surfaces, which the picker's window needs.
+const LAYER_SHELL: &str = "zwlr_layer_shell_v1";
 
 /// How long the thumbnails may take, all together: the panel shows without those late.
 const THUMBNAILS: Duration = Duration::from_millis(1500);
@@ -450,8 +455,55 @@ pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
     }
 }
 
+/// Why the picker cannot show.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("connecting to the compositor: {0}")]
+    Connect(#[from] wayland_client::ConnectError),
+    #[error("listing the compositor's globals: {0}")]
+    Globals(#[from] wayland_client::globals::GlobalError),
+    /// The picker is an anchored surface: without `zwlr_layer_shell_v1` it has nowhere to go.
+    #[error("the compositor offers no zwlr_layer_shell_v1 on this connection (no shell socket?)")]
+    NoLayerShell,
+    #[error(transparent)]
+    Run(#[from] iced_exwlshell::Error),
+}
+
+/// What the globals are listed into: nothing kept beyond the list.
+struct Globals;
+
+impl wayland_client::Dispatch<WlRegistry, GlobalListContents> for Globals {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &wayland_client::Connection,
+        _: &wayland_client::QueueHandle<Self>,
+    ) {
+    }
+}
+
+/// The picker's connection: to the shell socket of the session, the only one where the
+/// compositor offers anchored surfaces (lot D-46, ADR 0021), as the bar and the launcher. The
+/// portal and so the picker keep the session's `WAYLAND_DISPLAY`, the ordinary socket. Checked
+/// before anything is drawn: without the layer shell the runtime would panic, and the portal
+/// would never learn why.
+pub fn connect() -> Result<wayland_client::Connection, Error> {
+    let connection = shell_protocol::connect()?;
+    let (globals, _queue) = registry_queue_init::<Globals>(&connection)?;
+    let layer_shell = globals
+        .contents()
+        .with_list(|list| list.iter().any(|g| g.interface == LAYER_SHELL));
+    if !layer_shell {
+        return Err(Error::NoLayerShell);
+    }
+    Ok(connection)
+}
+
 /// Runs the picker for `request` until the user shares or cancels.
-pub fn run(request: Request) -> Result<(), iced_exwlshell::Error> {
+pub fn run(request: Request) -> Result<(), Error> {
+    let connection = connect()?;
     apply_theme();
     let sources = request.sources.clone();
     let thumbnails = thumbnails(&sources);
@@ -488,10 +540,12 @@ pub fn run(request: Request) -> Result<(), iced_exwlshell::Error> {
             ..iced::Settings::default()
         })
         .wl_settings(ExWlSettings {
+            with_connection: Some(connection.into()),
             layer_settings: layer,
             ..ExWlSettings::default()
         })
-        .run()
+        .run()?;
+    Ok(())
 }
 
 /// Makes the theme of the appearance file the active one, as the launcher does.

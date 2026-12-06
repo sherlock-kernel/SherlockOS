@@ -128,21 +128,41 @@ pub fn chosen(request: &Request, text: &str) -> Option<Vec<Source>> {
     (!chosen.is_empty() && chosen.len() <= allowed).then_some(chosen)
 }
 
-/// Asks the user which of `sources` to share for `app_id`. `None`: cancelled, or no picker.
-pub fn pick(app_id: &str, selection: &Selection, sources: &[Source]) -> Option<Vec<Source>> {
+/// Why the picker gave no answer: the request then fails rather than looking cancelled.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the picker cannot start: {0}")]
+    Spawn(#[from] std::io::Error),
+    /// It could not show (no compositor, no layer shell) or it died: its own log says why.
+    #[error("the picker failed ({0}), see its log above")]
+    Failed(std::process::ExitStatus),
+}
+
+/// Asks the user which of `sources` to share for `app_id`, in this same program run with
+/// `--pick`. `Ok(None)`: cancelled.
+pub fn pick(
+    app_id: &str,
+    selection: &Selection,
+    sources: &[Source],
+) -> Result<Option<Vec<Source>>, Error> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command.arg("--pick");
     let request = Request {
         app_id: app_id.to_owned(),
         selection: selection.clone(),
         sources: sources.to_vec(),
     };
-    let program = std::env::current_exe().ok()?;
-    let mut child = Command::new(program)
-        .arg("--pick")
+    pick_with(command, &request)
+}
+
+/// Asks through the picker that `command` starts: the request on its standard input, the
+/// answer on its standard output. A picker that ends in failure, a panic included, fails the
+/// request.
+pub fn pick_with(mut command: Command, request: &Request) -> Result<Option<Vec<Source>>, Error> {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .spawn()
-        .inspect_err(|err| tracing::warn!("picker: {err}"))
-        .ok()?;
+        .spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(request.encode().as_bytes());
     }
@@ -150,8 +170,11 @@ pub fn pick(app_id: &str, selection: &Selection, sources: &[Source]) -> Option<V
     if let Some(stdout) = child.stdout.take() {
         let _ = BufReader::new(stdout.take(MAX_ANSWER)).read_to_string(&mut answer);
     }
-    let _ = child.wait();
-    chosen(&request, &answer)
+    let status = child.wait()?;
+    if !status.success() {
+        return Err(Error::Failed(status));
+    }
+    Ok(chosen(request, &answer))
 }
 
 /// The request the picker reads on its standard input, bounded.
@@ -226,5 +249,25 @@ mod tests {
         assert_eq!(chosen(&request, "1"), None);
         request.selection.multiple = true;
         assert_eq!(chosen(&request, "0\n0\n").map(|c| c.len()), Some(1));
+    }
+
+    #[test]
+    fn a_picker_that_fails_fails_the_request_and_one_that_answers_nothing_cancels() {
+        let request = request();
+        // Ended in failure (a panic ends with 101): an error, not a cancel.
+        let failed = pick_with(Command::new("false"), &request);
+        assert!(matches!(failed, Err(Error::Failed(_))), "{failed:?}");
+        let missing = pick_with(Command::new("/nonexistent/picker"), &request);
+        assert!(matches!(missing, Err(Error::Spawn(_))), "{missing:?}");
+        // Ended well without an answer: the user cancelled.
+        assert!(matches!(
+            pick_with(Command::new("true"), &request),
+            Ok(None)
+        ));
+        // The answer on its standard output.
+        let mut answers = Command::new("sh");
+        answers.args(["-c", "cat >/dev/null; echo 1"]);
+        let chosen = pick_with(answers, &request).unwrap();
+        assert_eq!(chosen, Some(vec![request.sources[1].clone()]));
     }
 }

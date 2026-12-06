@@ -40,8 +40,8 @@ libloading = "=0.8.9"
 memmap2 = "=0.9.12"
 # memfd and poll: the version smithay already pulls.
 rustix = { version = "=1.1.6", features = ["event", "fs"] }
-# The path of the compositor's shell socket (workspace crate).
-shell-protocol = { path = "../shell-protocol" }
+# The path of the compositor's shell socket, and the picker's connection to it (workspace crate).
+shell-protocol = { path = "../shell-protocol", features = ["client"] }
 thiserror = "=2.0.21"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
@@ -60,3 +60,7 @@ workspace = true
 # Renders the view headless, to find the glass that asks for the blur (lot UI-12). Already in
 # the lock, pinned as in Evidence.
 iced_test = "=0.14.0"
+# The picker test (lot Q-233): the real `sherlock-portal --pick` against the compositor without a
+# screen, as Control Room's and Evidence's Wayland tests. Same versions.
+compositor = { path = "../compositor" }
+smithay = { version = "=0.7.0", default-features = false }
