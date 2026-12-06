@@ -10,6 +10,7 @@ mod app;
 mod captures;
 mod favorites;
 mod focus;
+mod input;
 mod motion;
 mod offload;
 mod onboarding;

@@ -313,9 +313,8 @@ fake `steam` program, the hang a script blocked in a read that ignores `SIGTERM`
 
 **Controller.** The event devices udev marks `ID_INPUT_JOYSTICK` are read directly
 (`pad.rs`, found again every 2 s): the cross and the left stick move the focus (the stick with a
-band so that it moves once per push), the bottom button chooses, the right one goes back, the
-left and top ones open the game's page, Start too, the shoulders change tab, the guide button
-opens the Quick Access menu (lot J-29). The arrows, Enter, Escape and Page Up/Down do the same on a keyboard.
+band so that it moves once per push); the other buttons follow the map of lot J-35 below. The
+keyboard has the same map.
 A keyboard arrow within 150 ms of the same move of a controller is Steam's copy of it (its
 desktop configuration) and is left out. A direction held moves again after 400 ms, then every 120 ms
 (`pad::Repeat`), the cross's buttons, its axes and the stick alike.
@@ -349,9 +348,43 @@ them: the bottom one always chooses.
   does nothing.
 - **On-screen keyboard** (`osk.rs`): « Rechercher » in the header opens it over the page: AZERTY
   as the system's default, digits, French accents on their own keys, capitals, space, erase.
-  The bottom button types, X or Y erase, Start validates, B closes it keeping the text; a
-  physical keyboard types into it too. The search filters « Bibliothèque » as it is typed,
+  The bottom button types, X erases, Y types a space, Start shows the results, B cancels (lot
+  J-35); a physical keyboard types into it too, Enter showing the results. The search filters « Bibliothèque » as it is typed,
   without case nor accents; the Quick Access menu's Wi-Fi password will use it.
+
+## Input: the button map, the keyboard, the hints (lot J-35)
+
+The map of `docs/design/game-mode-ux.md` (section 4). Buttons are read by their place
+(`pad.rs`, `Press`); `input::key` maps the keys onto them.
+
+| Button | Key | Does |
+| --- | --- | --- |
+| Cross, left stick | Arrows | Move the focus |
+| A | Enter, Space | The focused part. Space types a space while the on-screen keyboard is open |
+| B | Escape, Backspace | Back one level. In the on-screen keyboard: « Annuler », the text cleared, the focus given back |
+| X | F2, the Menu key | The focused game's options: until the « Options » panel (J-42), its page with the focus on its options row |
+| Y | Ctrl + F | « Rechercher »: the on-screen keyboard. In it, a space |
+| ≡ (Start) | F10 | « Menu »: until the menu panel (J-36), the account menu, which ≡ closes again, the focus given back. In the on-screen keyboard: « Voir les résultats » |
+| ⧉ (View, Select) | F3 | Nothing yet: « Trier et filtrer » comes with the library (J-39) |
+| LB, RB | Shift + Tab, Tab | Previous, next tab |
+| LT, RT | Page Up, Page Down | One screen up or down in a grid, never past its first or last line |
+| — | Home, End | The first and the last cover of the grid |
+| ◉ (guide) | Super + G | « Accès rapide » |
+
+The triggers are read as buttons (`BTN_TL2`, `BTN_TR2`: Nintendo's), as axes (`ABS_Z`,
+`ABS_RZ`: Xbox's driver) or as both (PlayStation's), one press either way; an axis counts as a
+trigger only when it rests at its low end, since some controllers give `ABS_Z` to their right
+stick. A press past 60 % of the run, a release under 30 %.
+
+**The input used last** (`input::Used`): a controller, the keyboard or the pointer (a click or
+the wheel; a click within 150 ms of a controller's press is Steam's copy of it). At start, before
+any input, a controller if one is plugged in, the keyboard otherwise; when the last controller
+goes, the keyboard. The input does not change while a confirmation is held. Under the pointer
+the focus ring is hidden until a key or a button is pressed. The hint bar that follows it, with
+key caps, comes with lot J-35b.
+
+Not tried with a controller in hand: the triggers of a real Xbox, PlayStation or Nintendo
+controller were not pressed.
 
 ## Look and movement (lot J-27)
 
@@ -466,9 +499,8 @@ reference laptop).
 
 ## Sherlock and « Prêt à jouer » in the Games interface (lot J-31)
 
-- **« Y Appeler Sherlock »**, the board's hint: the top face button (Y on Xbox, △ on PlayStation,
-  X on Nintendo; `pad::key_of` follows each driver's naming) on a game, or « Demander à Sherlock »
-  on its page, opens Sherlock's sheet over the page. His steps come one after the other (« Je
+- **« Demander à Sherlock »** on a game's page opens Sherlock's sheet over the page (the top face
+  button called him until lot J-35; it searches now). His steps come one after the other (« Je
   lis le journal Proton », « Je regarde la version de Proton », « Je cherche un anti-triche »,
   « Je vérifie le préfixe et les Documents ») while `games::compat::diagnose` runs off the
   interface thread (lot J-30), then what he found (each cause with its first line of log as
@@ -478,8 +510,8 @@ reference laptop).
   could fail), the dedicated card's driver (a card the games should run on, without its driver),
   and files to verify. Nothing found: the game starts at once. Otherwise a sheet « Avant de
   jouer » says what it found, with « Jouer quand même ».
-- The Quick Access menu's word becomes « Si le jeu plante, reviens dans Jeux et appuie sur Y : je
-  lis son journal. »
+- The Quick Access menu's word: « Si le jeu s'arrête, ouvre sa page dans Jeux et choisis
+  « Demander à Sherlock ». Je lis son journal. »
 
 Captures: `games-sherlock-looking`, `games-sherlock-fixes`.
 

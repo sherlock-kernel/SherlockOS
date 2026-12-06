@@ -1666,15 +1666,10 @@ impl App {
                 _ => t::HINT_SELECT,
             };
             hints = hints.push(hint(South, select.get()));
-            let sherlock = match self.focused() {
-                Some(Target::Open(id) | Target::Play(id)) => self.capabilities(&id).logs,
-                _ => matches!(&self.screen, Screen::Game(id) if self.capabilities(id).logs),
-            };
             if let Screen::Tab(_) = self.screen {
                 hints = hints.push(hint(West, t::HINT_OPTIONS.get()));
-                if sherlock {
-                    hints = hints.push(hint(North, t::HINT_SHERLOCK.get()));
-                }
+                // Y searches since lot J-35; Sherlock is asked from a game's page.
+                hints = hints.push(hint(North, t::SEARCH.get()));
                 hints = hints.push(hint(Shoulders, t::HINT_TABS.get()));
             } else {
                 hints = hints.push(hint(East, t::HINT_BACK.get()));

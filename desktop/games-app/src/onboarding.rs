@@ -315,7 +315,7 @@ impl Onboarding {
             Press::Select => Button::South,
             Press::Back => Button::East,
             Press::Options => Button::West,
-            Press::Sherlock => Button::North,
+            Press::Search => Button::North,
             Press::Previous | Press::Next => Button::Shoulders,
             Press::Menu => Button::Start,
             _ => return false,

@@ -16,6 +16,7 @@ use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::i18n::Tr;
 
 use crate::focus::{Direction, Focus, Rows};
+use crate::input::Input;
 use crate::motion::Motion;
 use crate::onboarding::{self as onboard, Choice, Onboarding, Presence, Service};
 use crate::osk::{self, Keyboard};
@@ -288,6 +289,8 @@ pub enum Message {
     Released(Press),
     /// Text typed on a physical keyboard.
     Typed(String),
+    /// The pointer pressed a button or turned the wheel: the last input (lot J-35).
+    Pointer,
     /// The pointer pressed or let go the confirmation held.
     HoldStart,
     HoldEnd,
@@ -353,8 +356,8 @@ pub struct App {
     pub kept: Option<crate::surroundings::Kept>,
     /// The machine has a dedicated card.
     pub dedicated: bool,
-    /// A controller was seen.
-    pub controller: bool,
+    /// The input used last: the hints' marks or key caps, the focus ring (lot J-35).
+    pub input: crate::input::Used,
     /// The main window has the keyboard: no game nor other window in front (issue #867).
     pub front: bool,
     last_pad: Option<(Press, Instant)>,
@@ -377,6 +380,8 @@ pub struct App {
     pub keyboard: Option<Keyboard>,
     /// The library's search.
     pub search: String,
+    /// Where the focus was when the search opened: given back when it is cancelled.
+    search_from: Focus,
     /// The Quick Access menu, when open, and its surface; the keyboard of a Wi-Fi password.
     pub menu: Option<Menu>,
     quick_window: Option<window::Id>,
@@ -507,7 +512,7 @@ impl App {
             starting: None,
             kept: None,
             dedicated: false,
-            controller: false,
+            input: crate::input::Used::default(),
             front: true,
             last_pad: None,
             last_full: now,
@@ -521,6 +526,7 @@ impl App {
             hold: None,
             keyboard: None,
             search: String::new(),
+            search_from: Focus::default(),
             menu: None,
             quick_window: None,
             quick_keyboard: None,
@@ -714,6 +720,16 @@ impl App {
             Tab::Favorites => games.filter(|g| self.favorites.contains(&g.id)).collect(),
             Tab::Downloads | Tab::Controllers => Vec::new(),
         }
+    }
+
+    /// How many lines of a grid show at once, under the hero (`under_hero`) or alone.
+    pub fn grid_shown(&self, under_hero: bool) -> usize {
+        let line = look::COVER_HEIGHT + look::UNDER_COVER + look::GRID_GAP;
+        let mut room = self.page_room() - look::GRID_TITLE;
+        if under_hero {
+            room -= look::HERO_HEIGHT + look::GAP;
+        }
+        ((room / line).floor() as usize).max(1)
     }
 
     /// The row where a tab's grid starts: after the header, and the hero on the home.
@@ -970,8 +986,9 @@ impl App {
             .cloned()
     }
 
+    /// Whether `target` shows the focus ring: focused, and the last input not the pointer.
     pub fn is_focused(&self, target: &Target) -> bool {
-        self.focused().as_ref() == Some(target)
+        self.input.now.rings() && self.focused().as_ref() == Some(target)
     }
 
     /// The game the focus is on, or the page's.
@@ -1033,13 +1050,9 @@ impl App {
         if let Screen::Tab(tab @ (Tab::Library | Tab::Recent | Tab::Favorites)) = self.screen {
             let start = self.grid_start();
             let line = look::COVER_HEIGHT + look::UNDER_COVER + look::GRID_GAP;
-            let mut room = self.page_room() - look::GRID_TITLE;
-            if tab == Tab::Library && self.hero_shown() {
-                room -= look::HERO_HEIGHT + look::GAP;
-            }
             let launchers = usize::from(tab == Tab::Library && !self.launchers().is_empty());
             let lines = self.grid(tab).len().div_ceil(look::COLUMNS) + launchers;
-            let visible = ((room / line).floor() as usize).max(1);
+            let visible = self.grid_shown(tab == Tab::Library && self.hero_shown());
             let first = first_shown(self.focus.row.saturating_sub(start), lines, visible);
             self.motion.slide_to(start, first, line);
             scroll = self.scroll_grid();
@@ -1120,8 +1133,9 @@ impl App {
                 }
             }
             Message::Press(press) => {
-                self.controller = true;
-                self.last_pad = Some((press, Instant::now()));
+                let now = Instant::now();
+                self.input.used(Input::Controller, self.hold.is_some(), now);
+                self.last_pad = Some((press, now));
                 return self.press(press);
             }
             Message::Key(press) => {
@@ -1129,7 +1143,17 @@ impl App {
                     .last_pad
                     .is_some_and(|(p, at)| p == press && at.elapsed() < ECHO);
                 if !echo {
+                    self.input
+                        .used(Input::Keyboard, self.hold.is_some(), Instant::now());
                     return self.press(press);
+                }
+            }
+            Message::Pointer => {
+                // Steam's desktop configuration clicks with the controller: its copy left out.
+                let echo = self.last_pad.is_some_and(|(_, at)| at.elapsed() < ECHO);
+                if !echo {
+                    self.input
+                        .used(Input::Pointer, self.hold.is_some(), Instant::now());
                 }
             }
             Message::Activate(target) => return self.activate(target),
@@ -1184,7 +1208,8 @@ impl App {
                 if self.connecting.is_none()
                     && self.onboarding.as_mut().is_some_and(|o| o.try_press(press))
                 {
-                    self.controller = true;
+                    self.input
+                        .used(Input::Controller, self.hold.is_some(), Instant::now());
                     return Task::none();
                 }
                 return self.update(Message::Press(press));
@@ -1195,7 +1220,7 @@ impl App {
                 }
             }
             Message::Pad(pad::Event::Connected(controller)) => {
-                self.controller = true;
+                self.input.plugged(Instant::now());
                 self.kind = controller.kind;
                 self.controllers.retain(|c| c.device != controller.device);
                 self.controllers.push(controller);
@@ -1203,15 +1228,27 @@ impl App {
             }
             Message::Pad(pad::Event::Gone(device)) => {
                 self.controllers.retain(|c| c.device != device);
-                self.controller = !self.controllers.is_empty();
+                if self.controllers.is_empty() {
+                    self.input.unplugged(Instant::now());
+                }
                 self.focus = self.focus.clamp(&self.rows());
             }
+            // Space is A, but while a text is typed.
+            Message::Typed(text)
+                if text == " " && self.keyboard.is_none() && self.quick_keyboard.is_none() =>
+            {
+                return self.update(Message::Key(Press::Select));
+            }
             Message::Typed(text) if self.quick_keyboard.is_some() => {
+                self.input
+                    .used(Input::Keyboard, self.hold.is_some(), Instant::now());
                 if let Some((keyboard, _)) = &mut self.quick_keyboard {
                     keyboard.type_text(&text);
                 }
             }
             Message::Typed(text) => {
+                self.input
+                    .used(Input::Keyboard, self.hold.is_some(), Instant::now());
                 if let Some(keyboard) = &mut self.keyboard {
                     keyboard.type_text(&text);
                     self.search = keyboard.text.trim().to_owned();
@@ -1485,21 +1522,59 @@ impl App {
                 }
             }
             Press::Back | Press::Erase => return self.back(),
-            Press::Sherlock => {
-                let game = match self.focused() {
-                    Some(Target::Open(id) | Target::Play(id)) => Some(id),
-                    _ => match &self.screen {
-                        Screen::Game(id) => Some(id.clone()),
-                        _ => None,
-                    },
-                };
-                if let Some(id) = game.filter(|id| self.capabilities(id).logs) {
-                    return self.ask_sherlock(id);
+            Press::Search => {
+                if matches!(self.screen, Screen::Tab(_) | Screen::Game(_)) && self.sheet.is_none() {
+                    return self.open_search();
                 }
             }
-            Press::Options | Press::Menu => {
-                if let Some(Target::Open(id) | Target::Play(id)) = self.focused() {
-                    return self.open_game(id);
+            // TODO(J-42): the « Options » panel of the focused game. Until then, its page with
+            // the focus on its options.
+            Press::Options => match (&self.screen, self.focused()) {
+                (Screen::Game(id), _) if self.sheet.is_none() => {
+                    if let Some(row) = self.options_row(id) {
+                        self.focus = Focus::at(row, 0);
+                        return self.focus_changed();
+                    }
+                }
+                (Screen::Tab(_), Some(Target::Open(id) | Target::Play(id))) => {
+                    let page = self.open_game(id.clone());
+                    if let Some(row) = self.options_row(&id) {
+                        self.focus = Focus::at(row, 0);
+                    }
+                    return page;
+                }
+                _ => {}
+            },
+            // TODO(J-36): the « Menu » panel. Until then, the account menu it builds on.
+            Press::Menu => {
+                if self.sheet.is_none() {
+                    let from = self.focus;
+                    let open = self.open_accounts();
+                    if let Some(menu) = &mut self.account_menu {
+                        menu.back_to = Some(from);
+                    }
+                    return open;
+                }
+            }
+            // TODO(J-39): « Trier et filtrer », the library's filter and sort bar.
+            Press::View => {}
+            Press::PageUp | Press::PageDown | Press::First | Press::Last => {
+                if let Screen::Tab(tab) = self.screen
+                    && self.pages_or_ends()
+                {
+                    let start = self.grid_start();
+                    let grid = start..start + self.grid(tab).len().div_ceil(look::COLUMNS);
+                    let rows = self.rows();
+                    let shown = self.grid_shown(false);
+                    let moved = match press {
+                        Press::PageUp => self.focus.paged(&rows, grid, false, shown),
+                        Press::PageDown => self.focus.paged(&rows, grid, true, shown),
+                        _ => self.focus.edge(&rows, grid, press == Press::Last),
+                    };
+                    if moved != self.focus {
+                        self.focus = moved;
+                        return self.focus_changed();
+                    }
                 }
             }
             Press::Previous | Press::Next => {
@@ -1524,6 +1599,33 @@ impl App {
 
     fn open_game(&mut self, id: Id) -> Task<Message> {
         self.show(Screen::Game(id))
+    }
+
+    /// Y, Ctrl + F or the header's field: the on-screen keyboard, the focus kept to give back.
+    fn open_search(&mut self) -> Task<Message> {
+        self.search_from = self.focus;
+        self.keyboard = Some(Keyboard::new(&self.search, false));
+        self.motion.focus_moved();
+        Task::none()
+    }
+
+    /// The row of a game's page that holds its options (favourite, Proton, uninstall…).
+    pub fn options_row(&self, id: &Id) -> Option<usize> {
+        const OPTIONS: usize = 2;
+        (self
+            .game_targets(id)
+            .get(OPTIONS)
+            .is_some_and(|row| !row.is_empty()))
+        .then_some(OPTIONS)
+    }
+
+    /// Whether the focus is in a grid, where the page keys and Home, End move it.
+    fn pages_or_ends(&self) -> bool {
+        let Screen::Tab(tab @ (Tab::Library | Tab::Recent | Tab::Favorites)) = self.screen else {
+            return false;
+        };
+        let start = self.grid_start();
+        (start..start + self.grid(tab).len().div_ceil(look::COLUMNS)).contains(&self.focus.row)
     }
 
     fn activate(&mut self, target: Target) -> Task<Message> {
@@ -1619,15 +1721,17 @@ impl App {
                 self.warnings.clear();
                 return self.launch(id);
             }
-            Target::Search => {
-                self.keyboard = Some(Keyboard::new(&self.search, false));
-                self.motion.focus_moved();
-            }
+            Target::Search => return self.open_search(),
             Target::Key(row, column) => {
-                if let Some(keyboard) = &mut self.keyboard {
-                    keyboard.focus = Focus::at(row, column);
-                }
-                return self.keyboard_press(Press::Select);
+                let Some(keyboard) = &mut self.keyboard else {
+                    return Task::none();
+                };
+                keyboard.focus = Focus::at(row, column);
+                let outcome = match keyboard.key(keyboard.focus) {
+                    Some(key) => keyboard.press(key),
+                    None => osk::Outcome::Typed,
+                };
+                return self.keyboard_typed(outcome);
             }
             Target::Rumble(device) => {
                 pad::rumble(Some(&device), RUMBLE_TEST.0, RUMBLE_TEST.1, RUMBLE_TEST.2)
@@ -1812,13 +1916,14 @@ impl App {
                     keyboard.focus = keyboard.focus.moved(&Keyboard::rows(), direction);
                     return Task::none();
                 }
+                // A physical keyboard types the password: Enter joins.
+                Press::Select if self.input.now == Input::Keyboard => osk::Outcome::Done,
                 Press::Select => match keyboard.key(keyboard.focus) {
                     Some(key) => keyboard.press(key),
                     None => osk::Outcome::Typed,
                 },
-                Press::Options | Press::Sherlock | Press::Erase => {
-                    keyboard.press(osk::Key::Backspace)
-                }
+                Press::Options | Press::Erase => keyboard.press(osk::Key::Backspace),
+                Press::Search => keyboard.press(osk::Key::Space),
                 Press::Menu => osk::Outcome::Done,
                 Press::Back => {
                     self.quick_keyboard = None;
@@ -1981,14 +2086,37 @@ impl App {
                 self.motion.focus_moved();
                 return Task::none();
             }
+            // A physical keyboard types its letters: Enter shows the results.
+            Press::Select if self.input.now == Input::Keyboard => osk::Outcome::Done,
             Press::Select => match keyboard.key(keyboard.focus) {
                 Some(key) => keyboard.press(key),
                 None => osk::Outcome::Typed,
             },
-            Press::Options | Press::Sherlock | Press::Erase => keyboard.press(osk::Key::Backspace),
-            Press::Menu => osk::Outcome::Done,
-            Press::Back | Press::Home => osk::Outcome::Done,
-            Press::Previous | Press::Next => osk::Outcome::Typed,
+            Press::Options | Press::Erase => keyboard.press(osk::Key::Backspace),
+            Press::Search => keyboard.press(osk::Key::Space),
+            Press::Menu | Press::Home => osk::Outcome::Done,
+            // « Annuler »: the text cleared, the focus given back.
+            Press::Back => {
+                self.keyboard = None;
+                self.search.clear();
+                self.focus = self.search_from.clamp(&self.rows());
+                return self.focus_changed();
+            }
+            Press::View
+            | Press::Previous
+            | Press::Next
+            | Press::PageUp
+            | Press::PageDown
+            | Press::First
+            | Press::Last => osk::Outcome::Typed,
+        };
+        self.keyboard_typed(outcome)
+    }
+
+    /// After a key of the on-screen keyboard: the library filtered; once done, its results.
+    fn keyboard_typed(&mut self, outcome: osk::Outcome) -> Task<Message> {
+        let Some(keyboard) = &self.keyboard else {
+            return Task::none();
         };
         self.focus = keyboard.focus;
         self.search = keyboard.text.trim().to_owned();
@@ -2357,6 +2485,7 @@ impl App {
             || diagnosing
             || glowing
             || self.connecting.is_some()
+            || self.input.fade(Instant::now()) < 1.0
         {
             window::frames().map(Message::Frame)
         } else {
@@ -2400,26 +2529,22 @@ pub fn first_shown(focus: usize, count: usize, shown: usize) -> usize {
 /// What the interface makes of an event of its windows: keys, sizes, closing.
 pub(crate) fn on_event(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
     match event {
-        Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
+        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
             if status == event::Status::Ignored =>
         {
-            use keyboard::key::Named;
-            let press = match key.as_ref() {
-                keyboard::Key::Named(Named::ArrowUp) => Press::Move(Direction::Up),
-                keyboard::Key::Named(Named::ArrowDown) => Press::Move(Direction::Down),
-                keyboard::Key::Named(Named::ArrowLeft) => Press::Move(Direction::Left),
-                keyboard::Key::Named(Named::ArrowRight) => Press::Move(Direction::Right),
-                keyboard::Key::Named(Named::Enter | Named::Space) => Press::Select,
-                keyboard::Key::Named(Named::Escape) => Press::Back,
-                keyboard::Key::Named(Named::Backspace) => Press::Erase,
-                keyboard::Key::Named(Named::ContextMenu) => Press::Options,
-                keyboard::Key::Named(Named::PageUp) => Press::Previous,
-                keyboard::Key::Named(Named::PageDown) => Press::Next,
-                keyboard::Key::Character(c) => return Some(Message::Typed(c.to_string())),
-                _ => return None,
-            };
-            Some(Message::Key(press))
+            let key = key.as_ref();
+            if let Some(press) = crate::input::key(key.clone(), modifiers) {
+                return Some(Message::Key(press));
+            }
+            match key {
+                _ if !crate::input::typed(&key, modifiers) => None,
+                keyboard::Key::Character(c) => Some(Message::Typed(c.to_string())),
+                _ => Some(Message::Typed(String::from(" "))),
+            }
         }
+        Event::Mouse(
+            iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::WheelScrolled { .. },
+        ) => Some(Message::Pointer),
         Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => match key.as_ref() {
             keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space) => {
                 Some(Message::Released(Press::Select))
