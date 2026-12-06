@@ -102,7 +102,7 @@ impl App {
         };
         let mut words = column![overline(heading.get()), self.name_mark(game)]
             .spacing(look::SMALL_GAP)
-            .max_width(look::HERO_WORDS);
+            .max_width(look::HERO_WORDS.max(look::LOGO_SIZE.0));
         if let Some(line) = played_line(game) {
             words = words.push(muted(line, look::BODY_SIZE));
         }

@@ -540,11 +540,14 @@ impl App {
     /// The game's name: its logo when Steam has one, its title otherwise.
     fn name_mark<'a>(&'a self, game: &'a Listed) -> Part<'a> {
         match self.handle(&game.id, Picture::Logo) {
-            Some(pic) => image(pic.handle.clone())
-                .content_fit(ContentFit::Contain)
-                .width(look::LOGO_SIZE.0)
-                .height(look::LOGO_SIZE.1)
-                .into(),
+            Some(pic) => {
+                let (width, height) = logo_size(pic.width, pic.height);
+                image(pic.handle.clone())
+                    .content_fit(ContentFit::Contain)
+                    .width(width)
+                    .height(height)
+                    .into()
+            }
             None => title(game.name.as_str(), look::HERO_TITLE_SIZE).into(),
         }
     }
@@ -1754,5 +1757,50 @@ fn clock() -> String {
     match appearance_config::local(appearance_config::epoch_now()) {
         Ok(tm) => format!("{:02}:{:02}", tm.tm_hour, tm.tm_min),
         Err(_) => String::new(),
+    }
+}
+
+/// The size a game's logo is drawn at: as tall as `LOGO_SIZE` allows, its own proportions kept,
+/// narrower when it would be too wide. Its box is the logo itself, so it starts on the left
+/// edge of the words under it instead of being centred in a wider box.
+pub(crate) fn logo_size(width: u32, height: u32) -> (f32, f32) {
+    let (most_wide, most_tall) = look::LOGO_SIZE;
+    let ratio = width.max(1) as f32 / height.max(1) as f32;
+    if most_tall * ratio <= most_wide {
+        (most_tall * ratio, most_tall)
+    } else {
+        (most_wide, most_wide / ratio)
+    }
+}
+
+#[cfg(test)]
+mod logo_tests {
+    use super::logo_size;
+    use sherlock_ui::games as look;
+
+    #[test]
+    fn a_logo_is_drawn_in_a_box_of_its_own_shape_so_it_starts_on_the_left_edge() {
+        // Detroit's logo is about 2.7 times as wide as tall: drawn as tall as allowed, its box
+        // is exactly its width, with no empty part on its left.
+        let (width, height) = logo_size(640, 236);
+        assert_eq!(height, look::LOGO_SIZE.1);
+        assert!(
+            (width / height - 640.0 / 236.0).abs() < 0.01,
+            "{width} × {height}"
+        );
+        assert!(width < look::LOGO_SIZE.0);
+    }
+
+    #[test]
+    fn a_very_wide_logo_is_narrowed_to_the_most_allowed_and_keeps_its_shape() {
+        let (width, height) = logo_size(1000, 100);
+        assert_eq!(width, look::LOGO_SIZE.0);
+        assert!((width / height - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_logo_is_half_again_as_big_as_before() {
+        assert!(look::LOGO_SIZE.1 >= 180.0);
+        assert!(look::LOGO_PIXELS as f32 >= look::LOGO_SIZE.1 * 2.0);
     }
 }
