@@ -453,9 +453,9 @@ package_sherlockos-base() {
     accountsservice
     noto-fonts noto-fonts-emoji inter-font ttf-jetbrains-mono
     # The everyday programs of every system (lot S-26): a browser, a terminal, and Flatpak (Arch's
-    # package brings the Flathub remote) to install the rest. Kitty stays beside Inquiry, our
-    # terminal (sherlockos-terminal, lot T-01), which is the default.
-    firefox kitty flatpak
+    # package brings the Flathub remote) to install the rest. The terminal is Inquiry
+    # (sherlockos-terminal, above); kitty left the base in lot Q-230 (migration 0014-kitty).
+    firefox flatpak
   )
   # The modules' descriptions, which sherlockos-update's `module` command, the installer and Control
   # Room read (docs/modules.md).
