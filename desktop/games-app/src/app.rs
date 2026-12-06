@@ -140,6 +140,8 @@ pub enum Sheet {
     Sherlock,
     /// « Prêt à jouer » found something before the launch.
     Ready,
+    /// « Installer »: the size, the free space, the library, then Steam (issue #897).
+    Install,
 }
 
 /// What a part of the screen does when chosen.
@@ -151,7 +153,7 @@ pub enum Target {
     Play(Id),
     /// A library chosen in the move sheet, by its index.
     Library(usize),
-    /// « Installer »: the game's launcher asks where in its own dialog (#862).
+    /// « Installer »: our sheet, then the game's launcher (#862, #897).
     Install(Id),
     Pause,
     Continue,
@@ -422,6 +424,10 @@ pub struct App {
     offload: Vec<(String, String)>,
     /// The account menu of the person icon, while it shows.
     pub account_menu: Option<accounts::Menu>,
+    /// The file through which Steam's install dialog is answered unseen (`install.rs`).
+    pub install_mark: Option<PathBuf>,
+    /// The game whose install was asked for unseen, and since when, until the answer is said.
+    pub install_asked: Option<(u32, Instant)>,
 }
 
 impl App {
@@ -443,6 +449,7 @@ impl App {
         let mut app = Self::with_sources(discover(places.as_ref(), &variables), session);
         app.offload = variables;
         app.quick_places = quick_places;
+        app.install_mark = install::mark_file();
         // Steam shown by the user in a previous run: hidden again until he opens it.
         steam_shown(false);
         app.places = places.clone();
@@ -551,6 +558,8 @@ impl App {
             connected: None,
             offload: Vec::new(),
             account_menu: None,
+            install_mark: None,
+            install_asked: None,
         }
     }
 
@@ -955,7 +964,7 @@ impl App {
                 .chain(self.full.tools.iter().map(|t| Some(t.name.clone())))
                 .map(|tool| vec![Target::Tool(tool)])
                 .collect(),
-            Sheet::Repair | Sheet::Uninstall => vec![vec![Target::Confirm]],
+            Sheet::Repair | Sheet::Uninstall | Sheet::Install => vec![vec![Target::Confirm]],
             Sheet::Sherlock => match &self.diagnosis {
                 Some((_, Some(found), _)) => (0..found.steps.len())
                     .map(|i| vec![Target::Fix(i)])
@@ -1163,6 +1172,10 @@ impl App {
             Message::Picture(..) => {}
             Message::Done(result) => {
                 self.busy = None;
+                if result.is_err() {
+                    // Steam was not reached: no answer will come.
+                    self.install_asked = None;
+                }
                 self.notice = Some(match result {
                     Ok(said) => said.get().to_owned(),
                     Err(reason) => sherlock_ui::t!("games-failed", reason = reason),
@@ -1445,6 +1458,7 @@ impl App {
             self.starting = None;
         }
         self.quick = quick;
+        self.follow_install();
         if self.screen == Screen::SignIn && self.quick.signed_in {
             sign_in_mark(false);
             tasks.push(self.show(Screen::Tab(Tab::Library)));
@@ -1650,16 +1664,7 @@ impl App {
             Target::Play(id) => return self.play(id),
             Target::Sheet(sheet) => self.open_sheet(sheet),
             Target::Library(index) => return self.library_chosen(index),
-            Target::Install(id) => {
-                if self.busy.is_some() || self.paused {
-                    if !self.queued(&id) {
-                        self.queue.push_back(id);
-                    }
-                    self.notice = Some(t::QUEUED.get().to_owned());
-                } else {
-                    return self.install_now(id);
-                }
-            }
+            Target::Install(id) => return self.open_install(id),
             Target::Pause => {
                 self.paused = true;
                 return self.on_sources(
@@ -2144,6 +2149,17 @@ impl App {
         };
         self.sheet = None;
         match sheet {
+            Sheet::Install => {
+                if self.busy.is_some() || self.paused {
+                    if !self.queued(&id) {
+                        self.queue.push_back(id);
+                    }
+                    self.notice = Some(t::QUEUED.get().to_owned());
+                    Task::none()
+                } else {
+                    self.install_now(id)
+                }
+            }
             Sheet::Uninstall => {
                 let shown = self.show(Screen::Tab(self.last_tab));
                 let change = self.change(id, t::UNINSTALLING.get().to_owned(), None, |s, id| {
@@ -2190,12 +2206,21 @@ impl App {
         }
     }
 
-    /// Asks the source of `id` to install it. Steam's install dialog (library, size,
-    /// « Installer ») is one of its questions: the compositor shows it in front of the interface
-    /// (ADR 0062, amended for #862 and #865).
+    /// Asks the source of `id` to install it. With one library and room, Steam's install dialog
+    /// is answered unseen (`install.rs`, issue #897); otherwise it is one of Steam's questions,
+    /// which the compositor shows in front of the interface (ADR 0062, amended for #862, #865).
     fn install_now(&mut self, id: Id) -> Task<Message> {
-        self.change(id, t::WORKING.get().to_owned(), None, |s, id| {
-            s.install_game(id).map(|()| t::INSTALL_ASKED)
+        if self.busy.is_some() {
+            self.notice = Some(t::WORKING.get().to_owned());
+            return Task::none();
+        }
+        let said = if self.ask_unseen(&id) {
+            t::INSTALL_STARTING
+        } else {
+            t::INSTALL_ASKED
+        };
+        self.change(id, t::WORKING.get().to_owned(), None, move |s, id| {
+            s.install_game(id).map(|()| said)
         })
     }
 
@@ -2686,6 +2711,7 @@ fn stamp() -> String {
 }
 
 pub(crate) mod accounts;
+pub(crate) mod install;
 pub(crate) mod steps;
 #[cfg(test)]
 pub(crate) mod tests;
