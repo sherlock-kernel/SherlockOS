@@ -2581,6 +2581,18 @@ nothing. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`
 or nothing has the keyboard (`game_may_come_back`); a layer surface with the keyboard (the Quick
 Access menu) keeps it, and on the desktop the rule of lot Q-52 stands.
 
+`WM_STATE` follows what is shown (ICCCM 4.1.3.1, 4.1.4; `x11_activation.rs`): smithay 0.7 writes
+it only at map and unmap, so a minimized X11 window stayed `NormalState`, and Wine, which learns
+from that property alone that its window is iconic or restored, kept the game minimized for
+itself: it refused `WM_TAKE_FOCUS` and drew nothing (black screen, measured on the reference
+laptop). A window minimized is now `IconicState`, `NormalState` again before it gets the
+keyboard back; a window mapped with the initial state iconic (`WM_HINTS`) is `IconicState` until
+it shows. Each time an X11 window gets the keyboard, `WM_TAKE_FOCUS` is handed again with the
+server's time (a `PropertyNotify` on a window of the compositor's own connection carries it), after
+smithay's own message with `CurrentTime`. In the game mode, a game (`steam_app_<id>`) that
+minimizes itself while it, the Games interface or nothing has the keyboard is brought back after
+400 ms (iconic, then normal: Wine restores), three times within 20 s at most.
+
 **Steam's windows** (`steam.rs`, lots J-23, J-32 and Q-214): a toplevel whose Wayland app id, or
 X11 class or instance, is exactly `steam` or `steamwebhelper` (case does not matter) is one of
 Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are not matched.
