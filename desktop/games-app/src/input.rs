@@ -1,11 +1,15 @@
 //! The input model of the game mode (lot J-35, `docs/design/game-mode-ux.md` section 4): the
-//! input used last (a controller, the keyboard or the pointer) and the keyboard's map onto the
-//! controller's buttons.
+//! input used last (a controller, the keyboard or the pointer), the keyboard's map onto the
+//! controller's buttons, and the hint bar computed from the focused part, drawn with the
+//! controller's marks or with key caps after the input used last.
 
 use std::time::{Duration, Instant};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
+use sherlock_ui::games::{self as look, Button, text as t};
+use sherlock_ui::i18n::Tr;
 
+use crate::app::{App, Screen, Tab, Target};
 use crate::focus::Direction;
 use crate::pad::Press;
 
@@ -25,6 +29,11 @@ pub enum Input {
 }
 
 impl Input {
+    /// Whether the hints draw a controller's marks rather than key caps.
+    pub fn marks(self) -> bool {
+        self == Self::Controller
+    }
+
     /// Whether the focused part shows its ring.
     pub fn rings(self) -> bool {
         self != Self::Pointer
@@ -113,6 +122,95 @@ pub fn typed(key: &Key<&str>, modifiers: Modifiers) -> bool {
         && !(modifiers.control() || modifiers.alt() || modifiers.logo())
 }
 
+/// One hint of the bar: the button, what it does here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hint {
+    pub button: Button,
+    pub words: Tr,
+}
+
+const fn hint(button: Button, words: Tr) -> Hint {
+    Hint { button, words }
+}
+
+impl App {
+    /// The hints of the main window, computed from the focused part, the main one first. A
+    /// button that would do nothing here has no hint.
+    pub fn hints(&self) -> Vec<Hint> {
+        use Button::*;
+        if self.keyboard.is_some() {
+            return if self.input.now.marks() {
+                vec![
+                    hint(South, t::HINT_TYPE),
+                    hint(West, t::HINT_ERASE),
+                    hint(North, t::KEY_SPACE),
+                    hint(Start, t::HINT_RESULTS),
+                    hint(East, t::CANCEL),
+                ]
+            } else {
+                // A physical keyboard types its letters: Enter shows the results.
+                vec![hint(South, t::HINT_RESULTS), hint(East, t::CANCEL)]
+            };
+        }
+        if self.account_menu.is_some() {
+            return vec![hint(South, t::HINT_SELECT), hint(East, t::HINT_CLOSE)];
+        }
+        if self.holding_needed() {
+            return vec![hint(South, t::HINT_HOLD), hint(East, t::HINT_BACK)];
+        }
+        let focused = self.focused();
+        let mut hints = Vec::new();
+        let main = match &focused {
+            Some(Target::Play(_)) => t::PLAY,
+            Some(Target::Open(_)) => t::HINT_OPEN,
+            Some(Target::Accounts) => t::ACCOUNT_MENU,
+            Some(Target::Search) => t::SEARCH,
+            Some(_) => t::HINT_SELECT,
+            None => t::HINT_SELECT,
+        };
+        if focused.is_some() {
+            hints.push(hint(South, main));
+        }
+        match &self.screen {
+            Screen::Tab(_) => {
+                if matches!(focused, Some(Target::Open(_) | Target::Play(_))) {
+                    hints.push(hint(West, t::HINT_OPTIONS));
+                }
+                hints.push(hint(North, t::SEARCH));
+                if self.pages() {
+                    hints.push(hint(Triggers, t::HINT_PAGE));
+                }
+                // TODO(J-37): the header shows LB and RB at the ends of its sections.
+                hints.push(hint(Shoulders, t::HINT_TABS));
+                hints.push(hint(Start, t::HINT_MENU));
+            }
+            Screen::Game(id) if self.sheet.is_none() => {
+                if self
+                    .options_row(id)
+                    .is_some_and(|row| row != self.focus.row)
+                {
+                    hints.push(hint(West, t::HINT_OPTIONS));
+                }
+                hints.push(hint(East, self.last_tab.label()));
+            }
+            Screen::Game(_) => hints.push(hint(East, t::HINT_BACK)),
+            Screen::LauncherDown => hints.push(hint(East, t::LATER)),
+            Screen::NoSource | Screen::SignIn => {}
+        }
+        hints
+    }
+
+    /// Whether LT and RT move the focus a screen: it is in a grid taller than the screen.
+    pub fn pages(&self) -> bool {
+        let Screen::Tab(tab @ (Tab::Library | Tab::Recent | Tab::Favorites)) = self.screen else {
+            return false;
+        };
+        let lines = self.grid(tab).len().div_ceil(look::COLUMNS);
+        let start = self.grid_start();
+        (start..start + lines).contains(&self.focus.row) && lines > self.grid_shown(false)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,7 +277,7 @@ mod tests {
         used.used(Input::Pointer, true, t0);
         assert_eq!(used.now, Input::Controller, "never while a button is held");
         used.used(Input::Pointer, false, t0);
-        assert!(!used.now.rings());
+        assert!(!used.now.rings() && !used.now.marks());
         used.used(Input::Controller, false, t0);
         used.unplugged(t0);
         assert_eq!(used.now, Input::Keyboard, "no mark without a controller");

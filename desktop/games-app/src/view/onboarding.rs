@@ -603,25 +603,16 @@ impl App {
         } else {
             t::HINT_BACK
         };
-        let mut hints = row![
-            self.hint(look::Button::South, t::HINT_SELECT.get()),
-            self.hint(look::Button::East, back.get()),
-        ]
-        .spacing(look::GAP);
-        hints = hints.align_y(Alignment::Center);
+        let mut hints = self.hint_bar([
+            (look::Button::South, t::HINT_SELECT.get()),
+            (look::Button::East, back.get()),
+        ]);
         if let Some(notice) = &self.notice {
             hints = hints
                 .push(Space::new().width(Length::Fill))
                 .push(muted(notice.as_str(), look::META_SIZE));
         }
         hints.into()
-    }
-
-    fn hint<'a>(&self, button: look::Button, words: &'a str) -> Part<'a> {
-        row![self.mark(button), muted(words, look::HINT_SIZE)]
-            .spacing(look::TIGHT)
-            .align_y(Alignment::Center)
-            .into()
     }
 
     /// Our title over a service's own window, and what to do in it.
@@ -733,7 +724,7 @@ impl App {
     /// B cancels Steam's sign-in, « Plus tard » once it is late, beside « Réessayer »;
     /// Discord's window stays the user's, A or B end the frame.
     fn connect_hints(&self, service: Service) -> Part<'_> {
-        let focused = self.focused();
+        let focused = self.focused().filter(|_| self.input.now.rings());
         let late = self.steam_wait() == Some(Wait::Late);
         let (target, words) = match service {
             Service::Steam if late => (Target::Back, t::LATER.get()),
@@ -747,7 +738,7 @@ impl App {
                 .style(look::action(focused.as_ref() == Some(&target)))
         };
         let mut hints = row![
-            self.hint(look::Button::East, words),
+            self.hint_bar([(look::Button::East, words)]),
             Space::new().width(Length::Fill),
         ]
         .spacing(look::GAP)

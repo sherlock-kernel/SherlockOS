@@ -1010,6 +1010,113 @@ fn the_discord_tile_toggles_its_window_and_b_hides_it() {
     assert!(app.account_menu.is_none());
 }
 
+/// The hints shown, as buttons and words.
+fn hinted(app: &App) -> Vec<(look::Button, Tr)> {
+    app.hints().iter().map(|h| (h.button, h.words)).collect()
+}
+
+#[test]
+fn the_hints_follow_the_focused_part() {
+    use look::Button::*;
+    let mut app = app();
+    let top = |main: Tr| {
+        vec![
+            (South, main),
+            (West, t::HINT_OPTIONS),
+            (North, t::SEARCH),
+            (Shoulders, t::HINT_TABS),
+            (Start, t::HINT_MENU),
+        ]
+    };
+    // The hero's « Jouer », then a cover: A opens its page.
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    assert_eq!(hinted(&app), top(t::PLAY));
+    app.focus = Focus::at(2, 3);
+    assert_eq!(app.focused(), Some(Target::Open(id(4))));
+    assert_eq!(hinted(&app), top(t::HINT_OPEN));
+    // The header: no game, no « Options ».
+    app.focus = Focus::at(0, 2);
+    assert_eq!(app.focused(), Some(Target::Tab(Tab::Recent)));
+    let header = |main: Tr| {
+        vec![
+            (South, main),
+            (North, t::SEARCH),
+            (Shoulders, t::HINT_TABS),
+            (Start, t::HINT_MENU),
+        ]
+    };
+    assert_eq!(hinted(&app), header(t::HINT_SELECT));
+    app.focus = Focus::at(0, Tab::ALL.len() + 1);
+    assert_eq!(hinted(&app), header(t::SEARCH));
+    app.focus = Focus::at(0, Tab::ALL.len() + 2);
+    assert_eq!(hinted(&app), header(t::ACCOUNT_MENU));
+    // A grid taller than the screen: LT and RT page through it.
+    for n in 13..=60 {
+        app.full
+            .games
+            .push(listed(n, &format!("Jeu {n}"), false, 0));
+    }
+    app.focus = Focus::at(3, 0);
+    assert!(hinted(&app).contains(&(Triggers, t::HINT_PAGE)));
+    app.focus = Focus::at(1, 0);
+    assert!(
+        !hinted(&app).contains(&(Triggers, t::HINT_PAGE)),
+        "not on the hero"
+    );
+    // A game's page: its main button, its options, B names the section it goes back to.
+    let _ = app.update(Message::Activate(Target::Open(id(1))));
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    assert_eq!(
+        hinted(&app),
+        [
+            (South, t::PLAY),
+            (West, t::HINT_OPTIONS),
+            (East, Tab::Library.label())
+        ]
+    );
+    let _ = app.update(Message::Press(Press::Options));
+    assert_eq!(
+        app.focused(),
+        Some(Target::Favorite(id(1))),
+        "X: its options"
+    );
+    assert_eq!(
+        hinted(&app),
+        [(South, t::HINT_SELECT), (East, Tab::Library.label())]
+    );
+    // A sheet held, then the account menu.
+    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+    assert_eq!(hinted(&app), [(South, t::HINT_HOLD), (East, t::HINT_BACK)]);
+    let _ = app.update(Message::Press(Press::Back));
+    let _ = app.update(Message::Press(Press::Menu));
+    assert!(app.account_menu.is_some(), "≡: the menu J-36 builds on");
+    assert_eq!(
+        hinted(&app),
+        [(South, t::HINT_SELECT), (East, t::HINT_CLOSE)]
+    );
+    let _ = app.update(Message::Press(Press::Menu));
+    assert!(app.account_menu.is_none());
+    assert_eq!(
+        app.focused(),
+        Some(Target::Play(id(1))),
+        "the focus given back"
+    );
+    // The on-screen keyboard: the controller's map; a physical keyboard types itself.
+    let _ = app.update(Message::Press(Press::Search));
+    assert_eq!(
+        hinted(&app),
+        [
+            (South, t::HINT_TYPE),
+            (West, t::HINT_ERASE),
+            (North, t::KEY_SPACE),
+            (Start, t::HINT_RESULTS),
+            (East, t::CANCEL)
+        ]
+    );
+    let _ = app.update(Message::Typed("j".into()));
+    assert_eq!(hinted(&app), [(South, t::HINT_RESULTS), (East, t::CANCEL)]);
+}
+
 #[test]
 fn the_last_input_used_chooses_the_marks_and_the_ring() {
     let mut app = app();

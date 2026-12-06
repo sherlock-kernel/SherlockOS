@@ -1195,3 +1195,71 @@ fn the_desktop_window_shows_the_onboarding_whole() {
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
+
+/// Lot J-35: the hint bar of a cover in the grid, in the marks of an Xbox controller used last,
+/// then in key caps once a key is pressed; the marks of a controller that went never stay.
+/// Captures `hints-<input>-<theme>-<size>`.
+#[test]
+fn captures_of_the_hint_bar() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            plug(&mut app);
+            app.focus = Focus::at(1, 0);
+            press(&mut app, Press::Move(Direction::Down));
+            press(&mut app, Press::Move(Direction::Right));
+            assert_eq!(app.focused(), Some(Target::Open(id(2))));
+            settle(&mut app);
+            let name = format!("hints-controller-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            assert!(shows(&app, "LB RB", laid) && shows(&app, "Ouvrir", laid));
+            assert!(!shows(&app, "Ctrl F", laid), "no key cap with a controller");
+            cut.extend(hints_cut(&app, &name, laid));
+
+            let _ = app.update(Message::Key(Press::Move(Direction::Left)));
+            let _ = app.update(Message::Key(Press::Move(Direction::Right)));
+            // Halfway through the cross-fade, both marks are drawn.
+            app.motion.now = std::time::Instant::now() + crate::input::FADE / 2;
+            assert!(shows(&app, "Entrée", laid) && shows(&app, "LB RB", laid));
+            settle(&mut app);
+            let name = format!("hints-keyboard-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            for cap in ["Entrée", "F2", "Ctrl F", "Tab", "F10"] {
+                assert!(shows(&app, cap, laid), "{name}: {cap}");
+            }
+            assert!(!shows(&app, "LB RB", laid), "the controller's marks gone");
+            cut.extend(hints_cut(&app, &name, laid));
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// The words and marks of the hint bar that the window cuts.
+fn hints_cut(app: &App, name: &str, size: (f32, f32)) -> Vec<String> {
+    let ours: Vec<String> = app
+        .hints()
+        .iter()
+        .flat_map(|h| {
+            [
+                h.words.get().to_owned(),
+                sherlock_ui::games::key_cap(h.button).get().to_owned(),
+            ]
+        })
+        .collect();
+    cut_of(app, size)
+        .into_iter()
+        .filter(|text| ours.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+        .map(|text| format!("{name}: {text}"))
+        .collect()
+}
