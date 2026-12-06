@@ -168,8 +168,15 @@ impl State {
             .and_then(Window::x11_surface)
             .and_then(X11Surface::pid)
             .is_some_and(|pid| surface.pid() == Some(pid));
+        // In the game mode, a game that minimized itself comes back when it asks, over the
+        // Games interface (issue #916, `game_front`).
+        let game_back = crate::game_front::game_may_come_back(
+            crate::mode_switch::in_game_mode(),
+            self.front(),
+        );
         let allowed = source == SOURCE_PAGER
             || same_application
+            || game_back
             || self.activation.grants.take(Instant::now());
         self.request_activation(&window, allowed);
     }

@@ -27,6 +27,7 @@ pub mod dock_previews;
 pub mod edid;
 pub mod focus;
 pub mod fullscreen;
+pub mod game_front;
 pub mod game_panel;
 pub mod genie;
 pub mod gestures;
