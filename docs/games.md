@@ -11,6 +11,7 @@ changes Steam's files; the interface itself is lot J-24.
 | `~/.local/share/Steam`, `~/.steam/steam`, the Flatpak's `~/.var/app/com.valvesoftware.Steam/.local/share/Steam` | The client, native first |
 | `steamapps/libraryfolders.vdf` | The libraries (16 at most), their labels; each library's free space from `statvfs` |
 | `steamapps/appmanifest_<appid>.acf` | An installed game: its folder, `StateFlags`, size, the bytes of its download |
+| `logs/content_log.txt`, `steamapps/downloading/<appid>` | A download as it runs now (issue #913): the client's lines per app, followed from where they were last read, and the bytes really written in the download's folder |
 | `config/loginusers.vdf` | The account signed in last, and whether it signs in by itself |
 | `userdata/<account>/config/localconfig.vdf`, `userdata/<account>/7/remote/sharedconfig.vdf`, `appcache/librarycache` | The apps the account has a trace of: its games not installed (see below: not its licences) |
 | `appcache/appinfo.vdf` | Binary KeyValues, versions 27 to 29: the name, type, install folder, size and systems (`common/oslist`) of those apps, decoded only for them |
@@ -27,6 +28,22 @@ Every text file is read within 32 MiB, KeyValues within 32 levels and 200 000 en
 A game's state comes from its `StateFlags`: installed, downloading, paused, waiting (an update
 required, not started), verifying, uninstalling, damaged (files missing or corrupt).
 The progress is `BytesDownloaded` and `BytesStaged` against `BytesToDownload` and `BytesToStage`.
+The client rewrites a manifest only now and then: a download running for minutes can still say
+`StateFlags 1026` (waiting) and `BytesDownloaded 0`, and the interface's stall test (no byte for
+3 minutes) then said « Bloqué » (issue #913). So `steam::live` corrects it with what the client
+writes as it goes:
+- `logs/content_log.txt`, followed incrementally (the last 8 MiB at first, 8 MiB at most per look,
+  read again when the file is new or shorter). Per app, the last `state changed`, `update
+  canceled` or `scheduler finished` line says whether the update runs, and the last `update
+  started` line gives its totals. The log counts only if it was written in the last 5 minutes.
+- The bytes really written under `steamapps/downloading/<appid>` (`st_blocks`: the client writes
+  into sparse files of their final size). The walk is bounded (100 000 entries, depth 32, no
+  links); a folder of more than 2 000 entries is measured again only every 10 s.
+A manifest waiting or paused while a fresh log says the update runs reads as downloading. With no
+totals in the manifest, they come from `update started`. The bytes done are the larger of the
+manifest's and the folder's share of the bytes to stage. Test: `steam::live::tests::
+the_laptops_download_replayed_runs_and_moves_every_minute` replays the reference laptop's real
+download, a rate line a minute, from its start to « Fully Installed ».
 
 The size of a game not installed is the sum of its public depots in `appinfo.vdf`: those for
 Linux when it has some, for Windows otherwise, in English or for every language, without the

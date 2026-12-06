@@ -13,7 +13,7 @@ use super::{
     Listed, Places, Played, Progress, Runtime, Settings, Source, Status, Tool,
 };
 use crate::client::{self, Address, Client};
-use crate::steam::{FLATPAK, Manifest, Steam};
+use crate::steam::{FLATPAK, Manifest, Steam, live};
 use crate::{documents, ops, proton};
 
 pub const KEY: &str = "steam";
@@ -47,6 +47,8 @@ pub struct SteamSource {
     places: Places,
     /// Its downloads paused by the interface: the client stays stopped after a change.
     paused: AtomicBool,
+    /// What the client writes as a download runs, followed between two looks (issue #913).
+    live: live::Watch,
 }
 
 impl SteamSource {
@@ -59,6 +61,7 @@ impl SteamSource {
             client,
             places: places.clone(),
             paused: AtomicBool::new(false),
+            live: live::Watch::default(),
         })
     }
 
@@ -162,17 +165,10 @@ impl Source for SteamSource {
     }
 
     fn progress(&self, id: &Id) -> Option<Progress> {
-        let manifest = self.manifest(id).ok()?;
-        let status = manifest.status();
-        if status == Status::Installed {
-            return None;
-        }
-        let (done, total) = manifest.progress().unwrap_or((0, 0));
-        Some(Progress {
-            status,
-            done,
-            total,
-        })
+        self.downloads()
+            .into_iter()
+            .find(|(d, _)| d == id)
+            .map(|(_, p)| p)
     }
 
     fn running(&self) -> Option<Id> {
@@ -249,17 +245,24 @@ impl Source for SteamSource {
             .launcher(self.install(), "steam", FLATPAK, vec![address])
     }
 
+    /// The manifests' downloads, as the client's content log and download folders say they
+    /// stand now: the manifests are rewritten only now and then (issue #913).
     fn downloads(&self) -> Vec<(Id, Progress)> {
-        self.steam
+        let manifests: Vec<Manifest> = self
+            .steam
             .manifests()
             .into_iter()
             .filter(|m| m.status() != Status::Installed)
-            .map(|m| {
-                let (done, total) = m.progress().unwrap_or((0, 0));
+            .collect();
+        let now = self.live.read(&self.steam, &manifests);
+        manifests
+            .iter()
+            .zip(now)
+            .map(|(m, now)| {
                 let progress = Progress {
-                    status: m.status(),
-                    done,
-                    total,
+                    status: now.status,
+                    done: now.done,
+                    total: now.total,
                 };
                 (id(m.appid), progress)
             })
