@@ -1308,6 +1308,7 @@ impl App {
             ),
             Sheet::Sherlock => return self.sherlock_sheet(name),
             Sheet::Ready => (t::READY_TITLE.get().to_owned(), None),
+            Sheet::Install => return self.install_sheet(id, name),
         };
         let mut parts =
             column![title(heading, look::SECTION_TITLE_SIZE)].spacing(look::TIGHT + 4.0);
@@ -1346,6 +1347,91 @@ impl App {
             .width(look::SHEET_WIDTH)
             .style(look::sheet)
             .into()
+    }
+
+    /// « Installer » (issue #897): the size, the libraries with their free space, and what
+    /// happens next; then « Installer », or « Continuer dans Steam » when Steam's dialog
+    /// has to show.
+    fn install_sheet<'a>(&'a self, id: &Id, name: &str) -> Part<'a> {
+        use crate::app::install::Choice;
+        let needed = self.game(id).and_then(|g| g.size);
+        let mut parts = column![title(
+            sherlock_ui::t!("games-install-title", game = name),
+            look::SECTION_TITLE_SIZE
+        )]
+        .spacing(look::TIGHT + 4.0);
+        if let Some(size) = needed {
+            parts = parts.push(muted(
+                sherlock_ui::t!("games-install-size", size = look::bytes(size)),
+                look::BODY_SIZE,
+            ));
+        }
+        for index in 0..self.full.libraries.len() {
+            if let Some((card, _)) = self.library_card(index, needed) {
+                parts = parts.push(
+                    container(card)
+                        .padding(look::CHOICE_PADDING)
+                        .width(Length::Fill)
+                        .style(look::field),
+                );
+            }
+        }
+        let next = match self.install_choice(id) {
+            Choice::Unseen => t::INSTALL_LINE,
+            Choice::Libraries => t::INSTALL_CHOOSE,
+            Choice::NoRoom => t::INSTALL_NO_ROOM,
+        };
+        parts = parts.push(muted(next.get(), look::BODY_SIZE));
+        for line in self.targets() {
+            for target in line {
+                parts = parts.push(self.sheet_choice(target, needed));
+            }
+        }
+        container(parts)
+            .padding(look::SHEET_PADDING)
+            .width(look::SHEET_WIDTH)
+            .style(look::sheet)
+            .into()
+    }
+
+    /// A library's name, its free space, whether `needed` fits, and how full it is; whether it
+    /// fits.
+    fn library_card<'a>(
+        &self,
+        index: usize,
+        needed: Option<u64>,
+    ) -> Option<(iced::widget::Column<'a, Message>, bool)> {
+        let library = self.full.libraries.get(index)?;
+        let path = library.path.display().to_string();
+        let name = library.label.clone().unwrap_or(path);
+        let mut words = column![label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD)];
+        let mut room = true;
+        if let Some(space) = library.space {
+            words = words.push(muted(
+                sherlock_ui::t!(
+                    "games-free",
+                    free = look::bytes(space.free),
+                    total = look::bytes(space.total)
+                ),
+                look::META_SIZE,
+            ));
+            if let Some(needed) = needed
+                && needed > space.free
+            {
+                room = false;
+                words = words.push(label(
+                    sherlock_ui::t!(
+                        "games-not-enough",
+                        needed = look::bytes(needed),
+                        free = look::bytes(space.free)
+                    ),
+                    look::META_SIZE,
+                ));
+            }
+            let used = 1.0 - space.free as f32 / space.total.max(1) as f32;
+            words = words.push(sherlock_ui::component::progress_bar(used));
+        }
+        Some((words.spacing(6), room))
     }
 
     /// Sherlock's « Rendre compatible »: his steps one after the other, then what he found, the
@@ -1468,39 +1554,10 @@ impl App {
         let focused = self.is_focused(&target);
         let content: Part<'a> = match &target {
             Target::Library(index) => {
-                let Some(library) = self.full.libraries.get(*index) else {
+                let Some((words, room)) = self.library_card(*index, needed) else {
                     return Space::new().into();
                 };
-                let path = library.path.display().to_string();
-                let name = library.label.clone().unwrap_or(path);
-                let mut words = column![label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD)];
-                let mut room = true;
-                if let Some(space) = library.space {
-                    words = words.push(muted(
-                        sherlock_ui::t!(
-                            "games-free",
-                            free = look::bytes(space.free),
-                            total = look::bytes(space.total)
-                        ),
-                        look::META_SIZE,
-                    ));
-                    if let Some(needed) = needed
-                        && needed > space.free
-                    {
-                        room = false;
-                        words = words.push(label(
-                            sherlock_ui::t!(
-                                "games-not-enough",
-                                needed = look::bytes(needed),
-                                free = look::bytes(space.free)
-                            ),
-                            look::META_SIZE,
-                        ));
-                    }
-                    let used = 1.0 - space.free as f32 / space.total.max(1) as f32;
-                    words = words.push(sherlock_ui::component::progress_bar(used));
-                }
-                return button(words.spacing(6))
+                return button(words)
                     .padding(look::CHOICE_PADDING)
                     .width(Length::Fill)
                     .on_press_maybe(room.then_some(Message::Activate(target.clone())))
@@ -1521,6 +1578,18 @@ impl App {
             }
             Target::Confirm if matches!(self.sheet, Some(Sheet::Uninstall | Sheet::Repair)) => {
                 return self.held_confirm(focused);
+            }
+            Target::Confirm if self.sheet == Some(Sheet::Install) => {
+                let unseen = matches!(&self.screen, Screen::Game(id)
+                    if self.install_choice(id) == crate::app::install::Choice::Unseen);
+                let words = if unseen {
+                    t::INSTALL
+                } else {
+                    t::INSTALL_IN_STEAM
+                };
+                label(words.get(), look::BODY_SIZE)
+                    .font(typography::UI_SEMIBOLD)
+                    .into()
             }
             Target::Confirm => label(t::UNINSTALL_CONFIRM.get(), look::BODY_SIZE)
                 .font(typography::UI_SEMIBOLD)

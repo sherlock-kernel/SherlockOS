@@ -1028,6 +1028,16 @@ pub mod text {
     pub const DAMAGED: Tr = Tr("games-damaged");
     pub const INSTALL: Tr = Tr("games-install");
     pub const INSTALL_ASKED: Tr = Tr("games-install-asked");
+    pub const INSTALL_TITLE: Tr = Tr("games-install-title");
+    pub const INSTALL_SIZE: Tr = Tr("games-install-size");
+    pub const INSTALL_LINE: Tr = Tr("games-install-line");
+    pub const INSTALL_CHOOSE: Tr = Tr("games-install-choose");
+    pub const INSTALL_NO_ROOM: Tr = Tr("games-install-no-room");
+    pub const INSTALL_IN_STEAM: Tr = Tr("games-install-in-steam");
+    pub const INSTALL_STARTING: Tr = Tr("games-install-starting");
+    pub const INSTALL_STARTED: Tr = Tr("games-install-started");
+    pub const INSTALL_SHOWN: Tr = Tr("games-install-shown");
+    pub const INSTALL_NO_ANSWER: Tr = Tr("games-install-no-answer");
     pub const NOT_ENOUGH: Tr = Tr("games-not-enough");
     pub const SIZE_UNKNOWN: Tr = Tr("games-size-unknown");
     pub const PAUSE: Tr = Tr("games-pause");

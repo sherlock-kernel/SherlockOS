@@ -168,12 +168,15 @@ fn the_controller_walks_the_shelves_and_opens_a_game() {
 }
 
 #[test]
-fn a_game_not_installed_is_installed_by_its_launcher_without_a_sheet_of_ours() {
+fn installer_opens_our_sheet_before_steam() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(9))));
-    // Steam's own dialog chooses the library (#862): no sheet of ours before it.
     assert_eq!(app.targets()[1], [Target::Install(id(9))]);
-    // Asked while a change is under way: kept until the launcher is free, cancellable.
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.sheet, Some(Sheet::Install));
+    assert_eq!(app.targets(), [vec![Target::Confirm], vec![Target::Back]]);
+    assert_eq!(app.focused(), Some(Target::Confirm));
+    // Confirmed while a change is under way: kept until the launcher is free, cancellable.
     app.busy = Some(Busy {
         label: String::new(),
         bytes: None,
@@ -182,8 +185,85 @@ fn a_game_not_installed_is_installed_by_its_launcher_without_a_sheet_of_ours() {
     assert_eq!(app.sheet, None);
     assert!(app.queued(&id(9)));
     assert_eq!(app.targets()[1], [Target::CancelDownload(id(9))]);
-    let _ = app.update(Message::Activate(Target::Install(id(9))));
-    assert_eq!(app.queue.len(), 1, "asked once");
+    // B closes the sheet and installs nothing.
+    let _ = app.update(Message::Activate(Target::Open(id(10))));
+    let _ = app.update(Message::Activate(Target::Install(id(10))));
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.sheet, None);
+    assert!(!app.queued(&id(10)));
+}
+
+fn library(free: u64) -> Library {
+    Library {
+        path: PathBuf::from("/games"),
+        label: None,
+        space: Some(games::source::Space {
+            free,
+            total: 1_000_000_000_000,
+        }),
+    }
+}
+
+/// Issue #897: with one library and room, confirming in our sheet asks the compositor to
+/// answer Steam's dialog unseen, and says how it went; otherwise Steam's dialog shows.
+#[test]
+fn an_install_confirmed_in_our_sheet_is_asked_for_unseen() {
+    use install::{Answer, Choice, read_answer};
+    let dir = std::env::temp_dir().join(format!("games-install-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join(install::INSTALL_MARK);
+    let confirm = |app: &mut App, game: u32| {
+        app.busy = None;
+        let _ = app.update(Message::Activate(Target::Install(id(game))));
+        let _ = app.update(Message::Activate(Target::Confirm));
+    };
+    let refreshed = |app: &mut App| {
+        let quick = app.quick.clone();
+        let _ = app.refreshed(quick);
+    };
+
+    let mut app = app();
+    app.install_mark = Some(mark.clone());
+    app.full.libraries = vec![library(400_000_000_000)];
+    assert_eq!(app.install_choice(&id(9)), Choice::Unseen);
+    confirm(&mut app, 9);
+    assert_eq!(std::fs::read_to_string(&mark).unwrap(), "ask 9\n");
+    assert_eq!(read_answer(&mark, 9), Some(Answer::Waiting));
+    refreshed(&mut app);
+    assert!(app.install_asked.is_some(), "waits for the compositor");
+    // The compositor pressed Return and the dialog closed.
+    std::fs::write(&mark, "accepted 9\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_STARTED.get()));
+    assert_eq!(app.install_asked, None);
+    assert!(!mark.exists());
+
+    // The dialog did not close: it shows, and we say why.
+    confirm(&mut app, 10);
+    std::fs::write(&mark, "shown 10\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_SHOWN.get()));
+    // No answer at all, or another game's: said once late.
+    confirm(&mut app, 11);
+    std::fs::write(&mark, "accepted 10\n").unwrap();
+    refreshed(&mut app);
+    assert!(app.install_asked.is_some());
+    app.install_asked = Some((11, Instant::now() - install::ANSWER_WAIT));
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_NO_ANSWER.get()));
+
+    // Not enough room, or several libraries: Steam's dialog shows, no request.
+    for libraries in [
+        vec![library(3_000_000_000)],
+        vec![library(400_000_000_000), library(900_000_000_000)],
+    ] {
+        app.full.libraries = libraries;
+        assert_ne!(app.install_choice(&id(12)), Choice::Unseen);
+        confirm(&mut app, 12);
+        assert!(!mark.exists(), "a request for Steam's dialog to choose");
+        assert_eq!(app.install_asked, None);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

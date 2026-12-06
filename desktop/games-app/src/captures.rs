@@ -612,8 +612,8 @@ fn captures_of_a_library_to_install() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
-/// « Installer » asked (#862): Steam's own dialog chooses where, the page says so. Steam's
-/// window itself is drawn by Steam over our frame, not here.
+/// « Installer » asked with several libraries (#862): Steam's own dialog chooses where, the page
+/// says so. Steam's window itself is drawn by Steam over our frame, not here.
 #[test]
 fn captures_of_an_install_asked() {
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
@@ -647,6 +647,57 @@ fn captures_of_an_install_asked() {
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// Issue #897: our install sheet, with one library that has room (Steam's dialog answered
+/// unseen) and with two (Steam's dialog chooses), in both themes, at 1920 by 1080 and on a
+/// small laptop, no text cut.
+#[test]
+fn captures_of_the_install_sheet() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            for (shot, second) in [("one", false), ("two", true)] {
+                let mut app = library();
+                app.screen_size = iced::Size::new(screen.0, screen.1);
+                app.notice = None;
+                if second {
+                    app.full.libraries.push(games::source::Library {
+                        path: PathBuf::from("/run/media/jeux"),
+                        label: Some("Disque de jeux".into()),
+                        space: Some(games::source::Space {
+                            free: 6_000_000_000,
+                            total: 500_000_000_000,
+                        }),
+                    });
+                }
+                let _ = app.update(Message::Activate(Target::Open(id(9))));
+                let _ = app.update(Message::Activate(Target::Install(id(9))));
+                assert_eq!(app.sheet, Some(Sheet::Install));
+                settle(&mut app);
+                let scale = app.scale_factor();
+                let drawn = (screen.0 / scale, screen.1 / scale);
+                let confirm = if second {
+                    "Continuer dans Steam"
+                } else {
+                    "Installer"
+                };
+                assert!(shows(&app, confirm, drawn), "{confirm}");
+                let name = format!("install-sheet-{shot}-{theme_name}-{size_name}");
+                capture(&app, &name, drawn);
+                cut.extend(
+                    cut_of(&app, drawn)
+                        .into_iter()
+                        .map(|t| format!("{name}: {t}")),
+                );
+            }
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
 /// Issue #863: Steam crashed twice in a row, Steam hung, and a download stuck because of it, in
