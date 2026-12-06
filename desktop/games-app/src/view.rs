@@ -20,6 +20,7 @@ use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 use crate::quick::{self, Item};
 
 mod menu;
+mod notice;
 mod onboarding;
 mod panel;
 
@@ -108,7 +109,9 @@ impl App {
             Screen::Tab(Tab::Downloads) => (self.backdrop(), self.downloads_page()),
             Screen::Controllers => (
                 self.backdrop(),
-                column![self.back_button(), self.controllers_page()]
+                column![self.back_button()]
+                    .push(self.banner_part())
+                    .push(self.controllers_page())
                     .spacing(look::GAP)
                     .into(),
             ),
@@ -116,7 +119,8 @@ impl App {
         };
         let mut body = column![].spacing(look::GAP);
         if matches!(self.screen, Screen::Tab(_)) {
-            body = body.push(self.header());
+            // The banner under the header, across the page (lot J-40).
+            body = body.push(self.header()).push(self.banner_part());
         }
         let body = body
             .push(container(page).height(Length::Fill))
@@ -134,6 +138,15 @@ impl App {
         ]
         .width(Length::Fill)
         .height(Length::Fill);
+        if let (Screen::Game(_), Some(banner)) = (&self.screen, self.banner_part()) {
+            // Under the back button: the page's words are at its bottom.
+            layers = layers.push(container(banner).padding(Padding {
+                top: look::TOP + look::TAB_HEIGHT + look::SMALL_GAP + rise,
+                bottom: 0.0,
+                left: look::MARGIN,
+                right: look::MARGIN,
+            }));
+        }
         if entered < 1.0 {
             layers = layers.push(
                 container(Space::new().width(Length::Fill).height(Length::Fill))
@@ -573,13 +586,20 @@ impl App {
             / look::COLUMNS as f32
     }
 
-    /// The height the page has between the header and the hints.
+    /// The height the page has between the header and the hints, under the banner when one
+    /// shows.
     pub fn page_room(&self) -> f32 {
+        let banner = if self.banner().is_some() {
+            sherlock_ui::games_notice::BANNER_HEIGHT + look::GAP
+        } else {
+            0.0
+        };
         self.logical().height
             - 2.0 * look::TOP
             - look::HEADER_HEIGHT
             - look::FOOTER_HEIGHT
             - 2.0 * look::GAP
+            - banner
     }
 
     /// The library's grid under its title, whose lines slide up to keep the focus in view;

@@ -1335,3 +1335,72 @@ fn hints_cut(app: &App, name: &str, size: (f32, f32)) -> Vec<String> {
         .map(|text| format!("{name}: {text}"))
         .collect()
 }
+
+/// The messages of a task: what it hands back to `update`.
+fn outputs(task: iced::Task<Message>) -> Vec<Message> {
+    use iced::futures::{StreamExt, executor::block_on};
+    let Some(stream) = iced_runtime::task::into_stream(task) else {
+        return Vec::new();
+    };
+    block_on(stream.collect::<Vec<_>>())
+        .into_iter()
+        .filter_map(|action| match action {
+            iced_runtime::Action::Output(message) => Some(message),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Issue #872: an uninstall that fails says its own sentence, with what to do next, in a
+/// banner under the header; the source's words (« steam cannot do this ») only in the journal.
+/// Up from the content reaches the banner's « Fermer », which puts it away. Before lot J-40,
+/// the bottom right corner read « L'opération a échoué. steam cannot do this ». Captures
+/// `banner-error-<theme>-<size>`.
+#[test]
+fn a_failed_change_says_its_sentence_in_a_banner() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sentence =
+        "Impossible de désinstaller Nébuleuse. Ferme le jeu s'il est en cours, puis réessaie.";
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            let _ = app.update(Message::Activate(Target::Open(id(2))));
+            let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+            // The source refuses: its error goes to the journal.
+            for message in outputs(app.update(Message::Activate(Target::Confirm))) {
+                let _ = app.update(message);
+            }
+            settle(&mut app);
+            let scale = app.scale_factor();
+            let drawn = (screen.0 / scale, screen.1 / scale);
+            assert!(shows(&app, sentence, drawn), "{theme_name} {size_name}");
+            assert!(!shows(
+                &app,
+                "L'opération a échoué. steam cannot do this",
+                drawn
+            ));
+            let name = format!("banner-error-{theme_name}-{size_name}");
+            capture(&app, &name, drawn);
+            // The home's lower shelves wait below the screen: the banner's words only.
+            cut.extend(
+                cut_of(&app, drawn)
+                    .into_iter()
+                    .filter(|t| t.contains("Impossible") || t.contains("Fermer"))
+                    .map(|t| format!("{name}: {t}")),
+            );
+            // Up from the top of the content: the banner's action, then put away.
+            plug(&mut app);
+            app.focus = Focus::default();
+            press(&mut app, Press::Move(Direction::Up));
+            assert!(app.banner_focus);
+            press(&mut app, Press::Select);
+            assert!(app.banner().is_none() && !app.banner_focus);
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}

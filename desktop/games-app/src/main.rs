@@ -12,6 +12,7 @@ mod favorites;
 mod focus;
 mod input;
 mod motion;
+mod notice;
 mod offload;
 mod onboarding;
 mod osk;
