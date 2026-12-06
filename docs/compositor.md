@@ -2635,7 +2635,9 @@ Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are 
   by its colours and shape (`steam_click.rs`: a blue gradient from left to right, solid edges,
   18 to 90 px high; for the dialog, a grey secondary button right of it), whatever its text,
   language or place. Once the button stands still, the X server's pointer moves onto it through
-  XTEST and clicks, if that window's frame is the one under the pointer. A dialog is accepted
+  XTEST and clicks, if that window's frame is the one under the pointer; another frame there
+  (Steam maps or activates its hidden library after its dialog), the window is raised in the X
+  server's stack and clicked at the next round. A dialog is accepted
   once it is gone (three clicks at most); a page's button is pressed once only (« Resume »
   becomes « Pause »), then a dialog it opens is answered. The file then says `accepted <appid>`,
   and the Games interface checks Steam's manifest. Not done within 40 s, the window that holds
