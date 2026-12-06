@@ -683,9 +683,16 @@ impl App {
                 let starting = launching
                     .and_then(|id| Some((source::source_of(&sources, &id)?, id)))
                     .and_then(|(source, id)| source.starting(&id));
+                let running = sources.iter().find_map(|s| s.running());
+                // The journal of the game running stays under its cap (issue #934).
+                if let Some(id) = &running
+                    && let Some(source) = source::source_of(&sources, id)
+                {
+                    source.bound_log(id);
+                }
                 Box::new(Quick {
                     downloads: sources.iter().flat_map(|s| s.downloads()).collect(),
-                    running: sources.iter().find_map(|s| s.running()),
+                    running,
                     signed_in: sources.iter().all(|s| s.signed_in()),
                     health: sources.iter().map(|s| (s.key(), s.health())).collect(),
                     online: quick::online().await,

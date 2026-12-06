@@ -29,6 +29,14 @@ const MAX_LAUNCH_LOG: u64 = 256 * 1024;
 /// The variable that makes Proton write the game's journal, `~/steam-<appid>.log`, which
 /// Sherlock reads (issue #873): given to every game the client started here runs.
 pub const JOURNAL: (&str, &str) = ("PROTON_LOG", "1");
+/// Wine's channels in that journal (issue #934): its errors only, which are what Sherlock reads
+/// (`err:module`, `err:seh`, `err:vulkan`…), with the time and the process of each line. Proton's
+/// own default with `PROTON_LOG` adds the traces of `+seh`, `+debugstr`, `+loaddll`, `+mscoree`,
+/// thousands of lines a minute and some processor time. Proton keeps a `WINEDEBUG` it is given.
+pub const JOURNAL_CHANNELS: (&str, &str) = ("WINEDEBUG", "+timestamp,+pid,+tid,fixme-all");
+/// Past this size, the journal of the game running keeps only its last `JOURNAL_KEPT` bytes.
+pub const JOURNAL_CAP: u64 = 20 * 1024 * 1024;
+pub const JOURNAL_KEPT: u64 = 4 * 1024 * 1024;
 
 /// A Steam application id: 1 to 10 digits.
 pub fn valid(local: &str) -> bool {
@@ -319,9 +327,11 @@ impl Source for SteamSource {
 
     fn configure(&mut self, settings: &Settings) {
         self.client.offload = settings.offload.clone();
-        self.client
-            .offload
-            .push((JOURNAL.0.to_owned(), JOURNAL.1.to_owned()));
+        for (name, value) in [JOURNAL, JOURNAL_CHANNELS] {
+            self.client
+                .offload
+                .push((name.to_owned(), value.to_owned()));
+        }
         self.client.prepare = settings.prepare;
     }
 
@@ -374,6 +384,18 @@ impl Source for SteamSource {
                 .map(|line| (*line).to_owned())
                 .collect(),
         )
+    }
+
+    /// Proton writes the journal in append mode: what it writes after the cut goes after the
+    /// end kept, never over it.
+    fn bound_log(&self, id: &Id) {
+        let Some(appid) = appid(id) else {
+            return;
+        };
+        let path = self.places.home.join(format!("steam-{appid}.log"));
+        if let Err(error) = bound(&path, JOURNAL_CAP, JOURNAL_KEPT) {
+            tracing::warn!(%error, game = id.as_str(), "the game's journal is not cut");
+        }
     }
 
     /// The client's `logs/gameprocess_log.txt`, after the one it kept from before its last
@@ -469,6 +491,28 @@ impl Source for SteamSource {
         let manifest = self.manifest(id)?;
         self.stopped(|| ops::repair_prefix(&manifest.library, manifest.appid, stamp).map(|_| ()))
     }
+}
+
+/// Cuts the file `path` past `cap` bytes to its last `kept` bytes, from the start of a line,
+/// never through a link: whether it was cut.
+pub fn bound(path: &Path, cap: u64, kept: u64) -> std::io::Result<bool> {
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let size = file.metadata()?.len();
+    if size <= cap {
+        return Ok(false);
+    }
+    file.seek(SeekFrom::Start(size.saturating_sub(kept)))?;
+    let mut end = Vec::new();
+    (&mut file).take(kept).read_to_end(&mut end)?;
+    let from = end.iter().position(|b| *b == b'\n').map_or(0, |i| i + 1);
+    // Appended too: a line Proton writes meanwhile comes before the end kept, never under it.
+    file.set_len(0)?;
+    std::io::Write::write_all(&mut file, &end[from..])?;
+    Ok(true)
 }
 
 /// The client's logs of its launches and of the shaders it prepares.
@@ -889,8 +933,54 @@ mod tests {
             offload: vec![("DRI_PRIME".into(), "1".into())],
             prepare: |command| command,
         });
-        let journal = (JOURNAL.0.to_owned(), JOURNAL.1.to_owned());
-        assert!(source.client.offload.contains(&journal));
+        for (name, value) in [JOURNAL, JOURNAL_CHANNELS] {
+            let variable = (name.to_owned(), value.to_owned());
+            assert!(source.client.offload.contains(&variable), "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Issue #934: the journal of a game stays under its cap: past it, only its last lines are
+    /// kept, from the start of a line; one under the cap and a link are left alone.
+    #[test]
+    fn the_journal_of_a_game_is_cut_past_its_cap() {
+        let dir = std::env::temp_dir().join(format!("games-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        write(
+            &home.join(".local/share/Steam/steamapps/libraryfolders.vdf"),
+            "",
+        );
+        let places = Places::at(&home, &dir, &dir.join("bin"));
+        let source = SteamSource::find(&places).unwrap();
+        let journal = home.join("steam-70.log");
+        let line = |n: usize| {
+            format!("{n:08}.123:0024:0028:err:module:import_dll Library X.dll not found\n")
+        };
+        let lines = (JOURNAL_CAP as usize) / line(0).len() + 1000;
+        let text: String = (0..lines).map(line).collect();
+        write(&journal, &text);
+        assert!(std::fs::metadata(&journal).unwrap().len() > JOURNAL_CAP);
+        source.bound_log(&id(70));
+        let kept = std::fs::read_to_string(&journal).unwrap();
+        assert!(
+            kept.len() as u64 <= JOURNAL_KEPT,
+            "{} bytes kept",
+            kept.len()
+        );
+        assert!(kept.len() as u64 > JOURNAL_KEPT - line(0).len() as u64 * 2);
+        assert!(kept.starts_with(&format!("{:08}.", lines - kept.lines().count())));
+        assert!(kept.ends_with(&line(lines - 1)), "its end kept");
+        // Under the cap: untouched.
+        source.bound_log(&id(70));
+        assert_eq!(std::fs::read_to_string(&journal).unwrap(), kept);
+        // Never through a link.
+        let target = dir.join("elsewhere.log");
+        write(&target, &text);
+        let _ = std::fs::remove_file(&journal);
+        std::os::unix::fs::symlink(&target, &journal).unwrap();
+        source.bound_log(&id(70));
+        assert_eq!(std::fs::metadata(&target).unwrap().len(), text.len() as u64);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

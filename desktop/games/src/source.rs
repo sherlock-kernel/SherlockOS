@@ -339,6 +339,8 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn log(&self, _id: &Id, _lines: usize) -> Option<Vec<String>> {
         None
     }
+    /// Keeps the log of `id`, running, under its cap: only its end is kept past it.
+    fn bound_log(&self, _id: &Id) {}
     /// Asks the launcher to install `id`: its own dialog chooses the library and confirms
     /// (Steam's « Installer », #862), and the download then shows in `downloads`.
     fn install_game(&self, _id: &Id) -> Result<(), Error> {
