@@ -195,8 +195,6 @@ pub enum Target {
     Accounts,
     /// A row of the « Menu » panel.
     Account(accounts::Action),
-    /// A library chosen in « Où installer tes jeux », by its index.
-    Place(usize),
     /// « Réessayer » once the background launcher crashed or hung.
     Retry,
     /// « Plus tard »: the library without it, until it comes back.
@@ -539,7 +537,7 @@ impl App {
         app.saved = onboard::load(&state);
         app.state_file = Some(state);
         if onboard::shows_by_itself(session, &app.saved) {
-            app.onboarding = Some(Onboarding::first(app.saved.library.clone()));
+            app.onboarding = Some(Onboarding::first());
             app.focus = Focus::at(0, 0);
         }
         let load = Task::batch([app.load(), app.probe()]);
@@ -1969,12 +1967,6 @@ impl App {
             Target::ConnectRetry => return self.retry_connect(),
             Target::Accounts => return self.open_accounts(),
             Target::Account(action) => return self.account_action(action),
-            Target::Place(index) => {
-                let path = self.full.libraries.get(index).map(|l| l.path.clone());
-                if let (Some(onboarding), Some(path)) = (&mut self.onboarding, path) {
-                    onboarding.library = Some(path);
-                }
-            }
             // Held, never pressed: `Message::Frame` ends the game once the hold is over.
             Target::Quit => {}
         }
