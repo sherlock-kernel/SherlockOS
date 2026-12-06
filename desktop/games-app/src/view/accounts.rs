@@ -126,6 +126,11 @@ impl App {
                 words: t::INSTALL.get(),
                 main: false,
             }),
+            // Its window over the screen hides from here too (lot Q-220).
+            Presence::Open if self.discord_panel == crate::quick::Panel::Shown => Some(Choice {
+                words: t::DISCORD_HIDE.get(),
+                main: false,
+            }),
             Presence::Open => Some(Choice {
                 words: t::SHOW.get(),
                 main: false,

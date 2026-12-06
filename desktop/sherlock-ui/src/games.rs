@@ -159,6 +159,11 @@ pub const SERVICE_HEIGHT: f32 = 96.0;
 pub const SERVICE_ICON: f32 = 28.0;
 pub const SERVICE_BADGE: f32 = 52.0;
 pub const CONNECT_SLOT: (f32, f32) = (820.0, 470.0);
+/// Discord's window in the game mode (lot Q-220): the share of the screen it covers, centred,
+/// across and down. The band left under it holds the Games interface's hint.
+pub const DISCORD_PANEL: (f32, f32) = (0.72, 0.8);
+/// How long Discord's window is waited for in its sign-in frame before saying it did not open.
+pub const DISCORD_WAIT: Duration = Duration::from_secs(30);
 pub const TRY_GLYPH: f32 = 58.0;
 pub const STEP_MARK: f32 = 28.0;
 pub const STEP_LINE: f32 = 36.0;
@@ -956,6 +961,10 @@ pub mod text {
     pub const DISCORD: Tr = Tr("games-discord");
     pub const DISCORD_INSTALL: Tr = Tr("games-discord-install");
     pub const DISCORD_INSTALLING: Tr = Tr("games-discord-installing");
+    pub const DISCORD_HIDE: Tr = Tr("games-discord-hide");
+    pub const DISCORD_SHOW: Tr = Tr("games-discord-show");
+    pub const DISCORD_OVER: Tr = Tr("games-discord-over");
+    pub const DISCORD_POINTER: Tr = Tr("games-discord-pointer");
     pub const TERMINAL: Tr = Tr("games-terminal");
     pub const BACK_TO_DESKTOP: Tr = Tr("games-back-to-desktop");
     pub const QUIT_GAME: Tr = Tr("games-quit-game");
@@ -1085,6 +1094,9 @@ pub mod text {
     pub const SHOW: Tr = Tr("games-show");
     pub const CONNECT_STEAM_LINE: Tr = Tr("games-connect-steam-line");
     pub const CONNECT_DISCORD_LINE: Tr = Tr("games-connect-discord-line");
+    pub const CONNECT_DISCORD_SHOWN: Tr = Tr("games-connect-discord-shown");
+    pub const CONNECT_DISCORD_HIDDEN: Tr = Tr("games-connect-discord-hidden");
+    pub const CONNECT_DISCORD_MISSING: Tr = Tr("games-connect-discord-missing");
     pub const CONNECT_DONE: Tr = Tr("games-connect-done");
     pub const CONNECT_UPDATING_LINE: Tr = Tr("games-connect-updating-line");
     pub const CONNECT_LATE_LINE: Tr = Tr("games-connect-late-line");

@@ -937,3 +937,59 @@ fn a_launcher_down_shows_its_screen_until_it_is_back() {
     let _ = app.refreshed(health(Health::Fine));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
 }
+
+/// Discord's window over the screen (lot Q-220): B hides it, nothing moving unseen behind it;
+/// the tile « Discord » shows it again, then hides it, instead of opening Discord once more.
+#[test]
+fn the_discord_tile_toggles_its_window_and_b_hides_it() {
+    use crate::quick::{Discord, Item, Panel, Places, Status};
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-discord-panel-{}", std::process::id()));
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        home: dir,
+        path: Vec::new(),
+    });
+    app.discord_panel = Panel::Shown;
+    // Discord's window has the keyboard: the main window is not in front.
+    let main = window::Id::unique();
+    app.window = Some(main);
+    let _ = app.update(Message::Front(main, false));
+    let pad = |app: &mut App, press: Press| {
+        let event = crate::pad::Event::Press(press, crate::pad::Kind::Xbox);
+        let _ = app.update(Message::Pad(event));
+    };
+    let focus = app.focus;
+    pad(&mut app, Press::Move(Direction::Down));
+    assert_eq!(app.focus, focus, "nothing moves behind Discord");
+    pad(&mut app, Press::Back);
+    assert_eq!(app.discord_panel, Panel::Hidden);
+
+    let _ = app.update(Message::Press(Press::Home));
+    let status = Status {
+        discord: Discord::Flatpak,
+        ..Status::default()
+    };
+    let _ = app.update(Message::QuickRead(Box::new(status)));
+    let _ = app.update(Message::QuickItem(Item::Discord));
+    assert_eq!(app.discord_panel, Panel::Shown, "shown again");
+    assert!(app.menu.is_none(), "the menu closes");
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::QuickItem(Item::Discord));
+    assert_eq!(app.discord_panel, Panel::Hidden, "hidden, Discord running");
+
+    // In its sign-in frame, A ends the frame and hides it.
+    app.discord_panel = Panel::Shown;
+    app.connecting = Some((crate::onboarding::Service::Discord, Instant::now()));
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.connecting.is_none());
+    assert_eq!(app.discord_panel, Panel::Hidden);
+
+    // From the account menu: shown again, the menu closed.
+    let _ = app.update(Message::Activate(Target::Accounts));
+    let _ = app.update(Message::Activate(Target::Account(
+        super::accounts::Action::Discord,
+    )));
+    assert_eq!(app.discord_panel, Panel::Shown);
+    assert!(app.account_menu.is_none());
+}

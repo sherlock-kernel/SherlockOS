@@ -539,13 +539,21 @@ impl State {
             .pointer_output()
             .and_then(|o| self.space.output_geometry(&o));
         let asks_screen = screen.is_some_and(|screen| covers(size, screen));
-        let fullscreen = surface.is_fullscreen() || asks_screen;
+        let mut fullscreen = surface.is_fullscreen() || asks_screen;
+        // Discord's window in the game mode: the panel, at its place (lot Q-220).
+        let panel = self.adopt_panel(&window);
+        if let Some(content) = panel {
+            size = content.size;
+            fullscreen = false;
+        }
         if !fullscreen && let Some(room) = area.map(|area| crate::handlers::room(&window, area)) {
             size = Size::from((size.w.min(room.w), size.h.min(room.h)));
         }
-        let loc = area
-            .map(|area| decorations::centered(&window, area, size))
-            .unwrap_or_default();
+        let loc = match (panel, area) {
+            (Some(content), _) => content.loc,
+            (None, Some(area)) => decorations::centered(&window, area, size),
+            (None, None) => Default::default(),
+        };
         tracing::debug!(title = surface.title(), ?loc, ?size, "X11 window");
         // The journey of the bench waits for this line (docs/user-journey.md).
         tracing::info!(app = %surface.class(), "X11 window shown");

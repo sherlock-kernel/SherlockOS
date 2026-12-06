@@ -685,6 +685,42 @@ mod tests {
         Rectangle::new((x, y).into(), (w, h).into())
     }
 
+    /// Discord's window in the game mode (lot Q-220): hidden at the Games interface's request,
+    /// Discord running on, then shown again over the screen's centre, sized, with the keyboard.
+    #[test]
+    fn discords_panel_hides_and_shows_again_at_its_place() {
+        use compositor::game_panel::{self, Request, Stand};
+        let mut h = Harness::start();
+        let shown = h.show_window();
+        assert_eq!(h.state.panel_stand(), Stand::Closed, "not Discord's yet");
+        shown.toplevel.set_app_id("com.discordapp.Discord".into());
+        shown.surface.commit();
+        h.run_until("its app id", |_, s| s.panel_stand() == Stand::Shown);
+
+        h.state.panel_request(Request::Hide);
+        assert_eq!(h.state.space.elements().count(), 0, "out of the space");
+        assert_eq!(h.state.panel_stand(), Stand::Hidden);
+        assert!(h.state.focused_window().is_none());
+
+        let configures = h.client.configures.len();
+        h.state.panel_request(Request::Show);
+        h.run_until("the panel's size", |c, _| c.configures.len() > configures);
+        let place = game_panel::place(rect(0, 0, 800, 600));
+        let (w, ht, _) = h.last_configure().clone();
+        assert_eq!(w, place.size.w);
+        assert!(ht <= place.size.h && ht > place.size.h / 2, "{ht}");
+        let at = location(&h.state).unwrap();
+        assert_eq!(at.x, place.loc.x);
+        assert_eq!(
+            at.y + ht,
+            place.loc.y + place.size.h,
+            "its bottom on the panel's"
+        );
+        assert_eq!(h.state.panel_stand(), Stand::Shown);
+        let window = h.state.space.elements().next().cloned();
+        assert_eq!(h.state.focused_window(), window, "with the keyboard");
+    }
+
     #[test]
     fn a_client_creates_a_window_and_receives_its_configure() {
         let mut h = Harness::start();

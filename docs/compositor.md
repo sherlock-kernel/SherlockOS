@@ -2556,6 +2556,19 @@ Games interface's Quick Access menu (lot J-29, `docs/games.md`); while locked, i
 file also looks for `$XDG_RUNTIME_DIR/sherlockos-screenshot-request` twice a second; when it is
 there, it is removed and the screen is captured as Print Screen captures it (never while locked).
 
+**Discord's window** (lot Q-220, `game_panel.rs`): in the game mode, a toplevel whose Wayland app
+id is `com.discordapp.Discord` (its Flatpak, Wayland on the reference laptop) or whose X11 class or
+instance is `discord` is the mode's panel. It stays above every window, the Games interface and a
+game in full screen included (z-index `Top`, so the game is composed, not scanned out, while it
+shows); its main window (no parent) is asked for `DISCORD_PANEL` of the screen (72 % by 80 %,
+`sherlock_ui::games`), centred, and takes the keyboard. The band left under it holds the Games
+interface's hint. The same watch reads `$XDG_RUNTIME_DIR/sherlockos-discord-request`, `show` or
+`hide` (16 bytes at most), and removes it: `hide` takes Discord's windows out of the space,
+Discord running on (a call goes on), the keyboard back to the window that had it before; `show`
+maps them again at the panel's place, sized, with the keyboard. Where the panel stands is written
+whole in `$XDG_RUNTIME_DIR/sherlockos-discord-panel`: `shown`, `hidden`, no file while Discord has
+no window. On the desktop, Discord's window is an ordinary one.
+
 **Steam's windows** (`steam.rs`, lots J-23, J-32 and Q-214): a toplevel whose Wayland app id, or
 X11 class or instance, is exactly `steam` or `steamwebhelper` (case does not matter) is one of
 Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are not matched.

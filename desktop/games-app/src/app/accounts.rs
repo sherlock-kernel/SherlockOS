@@ -130,8 +130,14 @@ impl App {
     }
 
     /// Discord installed from Flathub (the menu stays, « Ouvrir » comes once it is there), or
-    /// opened as the Quick Access menu opens it.
+    /// opened as the Quick Access menu opens it; its window over the screen hidden, or shown
+    /// again once hidden (lot Q-220).
     fn discord_from_menu(&mut self) -> Task<Message> {
+        let panel = self.discord_panel;
+        if panel != crate::quick::Panel::Closed {
+            let _ = self.close_accounts();
+            return self.discord_panel_to(panel == crate::quick::Panel::Hidden);
+        }
         let Some(places) = self.quick_places.clone() else {
             return Task::none();
         };

@@ -158,7 +158,70 @@ impl App {
         if let Some(menu) = &self.account_menu {
             layers = layers.push(self.account_layer(menu));
         }
+        if let Some(band) = self.discord_band() {
+            layers = layers.push(band);
+        }
         layers.into()
+    }
+
+    /// Under Discord's window shown over the screen (lot Q-220), in the band it leaves at the
+    /// bottom: that Discord runs on once hidden, that a controller cannot use it, and the button
+    /// that hides it; « Terminé » in its sign-in frame, which hides it too.
+    fn discord_band(&self) -> Option<Part<'_>> {
+        if self.discord_panel != quick::Panel::Shown {
+            return None;
+        }
+        let height = self.logical().height * (1.0 - look::DISCORD_PANEL.1) / 2.0;
+        let signing_in = matches!(
+            self.connecting,
+            Some((crate::onboarding::Service::Discord, _))
+        );
+        let (words, press) = if signing_in {
+            (
+                t::CONNECT_DONE.get(),
+                Message::Activate(Target::ConnectDone),
+            )
+        } else {
+            (t::DISCORD_HIDE.get(), Message::DiscordPanel(false))
+        };
+        let hide = button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+            .padding([4.0, look::TAB_PADDING])
+            .on_press(press)
+            .style(look::action(true));
+        let line = row![
+            sherlock_ui::component::icon(
+                sherlock_ui::icon::Icon::Microphone,
+                look::QUICK_ICON,
+                sherlock_ui::color::palette().text_primary
+            ),
+            column![
+                sherlock_ui::component::ellipsis(t::DISCORD_OVER.get())
+                    .size(look::BODY_SIZE)
+                    .width(Length::Fill),
+                sherlock_ui::component::ellipsis(t::DISCORD_POINTER.get())
+                    .size(look::META_SIZE)
+                    .color(sherlock_ui::color::palette().text_secondary)
+                    .width(Length::Fill),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            self.mark(look::Button::East),
+            hide,
+        ]
+        .spacing(look::SMALL_GAP)
+        .align_y(Alignment::Center);
+        Some(
+            column![
+                Space::new().height(Length::Fill),
+                container(line)
+                    .padding([0.0, look::MARGIN])
+                    .width(Length::Fill)
+                    .height(height)
+                    .align_y(Alignment::Center)
+                    .style(look::screen),
+            ]
+            .into(),
+        )
     }
 
     /// The focused game's picture, blurred, across the screen; the one before fading out.
@@ -2051,17 +2114,16 @@ impl App {
                 (line(Icon::Battery, t::POWER.get(), value), true)
             }
             Item::Screenshot => (self.tool(Icon::Image, t::SCREENSHOT.get()), false),
-            Item::Discord => (
-                self.tool(
-                    Icon::Microphone,
-                    if s.discord == quick::Discord::Absent {
-                        t::DISCORD_INSTALL.get()
-                    } else {
-                        t::DISCORD.get()
-                    },
-                ),
-                false,
-            ),
+            Item::Discord => {
+                let name = match quick::discord_press(s.discord, self.discord_panel) {
+                    _ if self.discord_install.is_some() => t::INSTALLING.get(),
+                    quick::DiscordPress::Install => t::DISCORD_INSTALL.get(),
+                    quick::DiscordPress::Open => t::DISCORD.get(),
+                    quick::DiscordPress::Show => t::DISCORD_SHOW.get(),
+                    quick::DiscordPress::Hide => t::DISCORD_HIDE.get(),
+                };
+                (self.tool(Icon::Microphone, name), false)
+            }
             Item::Terminal => (self.terminal_tool(), false),
             Item::Desktop => (self.tool(Icon::Desktop, t::BACK_TO_DESKTOP.get()), false),
             Item::Quit => return self.held_quit(focused),
