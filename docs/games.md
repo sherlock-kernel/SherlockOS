@@ -19,6 +19,7 @@ changes Steam's files; the interface itself is lot J-24.
 | `~/.steam/registry.vdf` | `RunningAppID`: the game running now |
 | `steamapps/common/Proton*`, `compatibilitytools.d/*/compatibilitytool.vdf` | The Proton versions: Valve's (`proton_experimental`, `proton_9`…) and the others (GE-Proton) |
 | `config/config.vdf` | `CompatToolMapping`: the version chosen per game, `0` for the default |
+| `logs/gameprocess_log.txt`, `logs/gameprocess_log.previous.txt` | A game's last start (`Source::last_launch`, lot J-41): the end of each (512 KiB), never through a link. A start goes from the first process the client tracks for the game (`AppID 620 adding PID 4242 as a tracked process`) to the last one it lets go (`AppID 620 no longer tracking PID 4242, exit code 0`): when it started on the machine's clock, how long it ran, the first exit code that was not 0. A line `Client version` (a new client) leaves a start under way without an end |
 
 Every text file is read within 32 MiB, KeyValues within 32 levels and 200 000 entries; an app of
 `appinfo.vdf` beyond 64 MiB stops the reading. A manifest whose `installdir` is a path is left out.
