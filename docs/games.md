@@ -896,6 +896,20 @@ screen, as everywhere.
 **The game's journal.** Every game run by the client the interface started gets `PROTON_LOG=1`
 (`steam::JOURNAL`), so `~/steam-<appid>.log` exists after the first launch and Sherlock's first
 answer is no longer « no journal » (issue #873). Proton replaces the file at each launch.
+It stays small (issue #934):
+
+- **Wine's errors only.** The client also gets `WINEDEBUG=+timestamp,+pid,+tid,fixme-all`
+  (`steam::JOURNAL_CHANNELS`), which Proton keeps. These are the `err:` lines Sherlock reads.
+  Proton's default with `PROTON_LOG` traces `+seh`, `+debugstr`, `+loaddll` and `+mscoree`:
+  thousands of lines a minute, and some processor time.
+- **A size cap.** Every second while the game runs, past 20 MB (`JOURNAL_CAP`) the file keeps
+  only its last 4 MB (`JOURNAL_KEPT`), from the start of a line, never through a link
+  (`Source::bound_log`). Proton appends, so what it writes after the cut follows the end kept.
+  Sherlock reads the last 256 KB.
+
+`PROTON_LOG` only after a failed launch was not chosen: the variable is the client's, given at
+its start. Changing it for one launch would mean restarting Steam, or rewriting the game's launch
+options with Steam stopped.
 
 Tests: `the_launch_screen_follows_the_game_to_its_two_failures`,
 `the_checks_before_the_launch_show_on_the_launch_screen`, `the_steps_of_a_launch_from_the_client_logs`.
