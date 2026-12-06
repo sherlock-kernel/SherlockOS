@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use sherlock_ui::games::{self as look, Button, text as t};
+use sherlock_ui::games::{Button, text as t};
 use sherlock_ui::i18n::Tr;
 
 use crate::app::{App, Screen, Tab, Target};
@@ -168,8 +168,6 @@ impl App {
         let main = match &focused {
             Some(Target::Play(_)) => t::PLAY,
             Some(Target::Open(_)) => t::HINT_OPEN,
-            Some(Target::Accounts) => t::HINT_MENU,
-            Some(Target::Search) => t::SEARCH,
             Some(_) => t::HINT_SELECT,
             None => t::HINT_SELECT,
         };
@@ -185,9 +183,11 @@ impl App {
                 if self.pages() {
                     hints.push(hint(Triggers, t::HINT_PAGE));
                 }
-                // TODO(J-37): the header shows LB and RB at the ends of its sections.
-                hints.push(hint(Shoulders, t::HINT_TABS));
+                // LB and RB are drawn at the ends of the header's sections.
                 hints.push(hint(Start, t::HINT_MENU));
+                if !self.at_top() {
+                    hints.push(hint(East, t::HINT_TOP));
+                }
             }
             Screen::Game(id) if self.sheet.is_none() => {
                 if self
@@ -196,9 +196,10 @@ impl App {
                 {
                     hints.push(hint(West, t::HINT_OPTIONS));
                 }
-                hints.push(hint(East, self.last_tab.label()));
+                hints.push(hint(East, self.back_label()));
             }
             Screen::Game(_) => hints.push(hint(East, t::HINT_BACK)),
+            Screen::Controllers => hints.push(hint(East, self.back_label())),
             Screen::LauncherDown => hints.push(hint(East, t::LATER)),
             Screen::NoSource | Screen::SignIn => {}
         }
@@ -207,10 +208,10 @@ impl App {
 
     /// Whether LT and RT move the focus a screen: it is in a grid taller than the screen.
     pub fn pages(&self) -> bool {
-        let Screen::Tab(tab @ (Tab::Library | Tab::Recent | Tab::Favorites)) = self.screen else {
+        if self.screen != Screen::Tab(Tab::Library) {
             return false;
-        };
-        let lines = self.grid(tab).len().div_ceil(look::COLUMNS);
+        }
+        let lines = self.grid_lines();
         let start = self.grid_start();
         (start..start + lines).contains(&self.focus.row) && lines > self.grid_shown(false)
     }

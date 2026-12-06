@@ -90,7 +90,7 @@ impl App {
         self.onboarding = None;
         self.saved.done = true;
         self.store_saved();
-        self.focus = Focus::at(1, 0).clamp(&self.rows());
+        self.focus = Focus::default().clamp(&self.rows());
         Task::batch([self.load(), self.focus_changed()])
     }
 
