@@ -591,19 +591,22 @@ impl App {
         }
     }
 
-    fn chips<'a>(&self, id: &Id) -> Part<'a> {
-        let mut chips: Vec<&'static str> = Vec::new();
-        if self.playable(id) {
-            chips.extend(self.runtime(id));
+    /// The chips of a game, each true now: its runtime and the dedicated card once it is
+    /// installed (every game starts on that card, none before it is there), a controller only
+    /// while one is plugged in, its Documents linked on its page.
+    pub fn chip_words(&self, id: &Id) -> Vec<String> {
+        let mut chips: Vec<String> = Vec::new();
+        let playable = self.playable(id);
+        if playable {
+            chips.extend(self.runtime(id).map(str::to_owned));
         }
-        let mut chips: Vec<String> = chips.into_iter().map(str::to_owned).collect();
-        if self.dedicated {
+        if playable && self.dedicated {
             chips.push(match self.cards.1 {
                 Some(vendor) => sherlock_ui::t!("games-card-vendor", vendor = vendor),
                 None => t::DEDICATED.get().to_owned(),
             });
         }
-        if self.controller {
+        if !self.controllers.is_empty() {
             chips.push(t::CONTROLLER_READY.get().to_owned());
         }
         if matches!(self.screen, Screen::Game(_))
@@ -615,6 +618,11 @@ impl App {
         {
             chips.push(t::DOCUMENTS_CHIP.get().to_owned());
         }
+        chips
+    }
+
+    fn chips<'a>(&self, id: &Id) -> Part<'a> {
+        let chips = self.chip_words(id);
         row(chips.into_iter().map(|c| {
             container(label(c, look::CHIP_SIZE).font(typography::UI_MEDIUM))
                 .padding(look::CHIP_PADDING)
@@ -737,92 +745,79 @@ impl App {
         .into()
     }
 
-    /// « Pendant que tu joues », after the board: what the game mode does while a game runs,
-    /// the cards, and Sherlock's word.
-    fn side_panel(&self) -> Part<'_> {
-        let value = |words: String| -> Part<'static> {
-            label(words, look::BODY_SIZE)
-                .font(typography::UI_SEMIBOLD)
-                .style(|theme| text::Style {
-                    color: Some(palette(theme).accent_text.into()),
-                })
-                .into()
+    /// The lines of « Pendant que tu joues », each a state read now: the notifications when the
+    /// session bus said whether one would show, the containers paused for the game running (none
+    /// otherwise), the card games start on.
+    pub fn while_playing(&self) -> Vec<(&'static str, String)> {
+        let mut lines = Vec::new();
+        if let Some(shown) = self.full.notifications {
+            let words = if shown {
+                t::NOTIFICATIONS_SHOWN
+            } else {
+                t::MUTED
+            };
+            lines.push((t::NOTIFICATIONS.get(), words.get().to_owned()));
+        }
+        let paused = self.kept.as_ref().map_or(0, |kept| kept.containers.len());
+        lines.push((
+            t::CONTAINERS.get(),
+            if paused == 0 {
+                t::NONE_PAUSED.get().to_owned()
+            } else {
+                sherlock_ui::t!("games-paused-count", count = paused)
+            },
+        ));
+        let card = match (self.dedicated, self.cards) {
+            (true, (_, Some(vendor))) => sherlock_ui::t!("games-dedicated-vendor", vendor = vendor),
+            (true, (_, None)) => t::DEDICATED.get().to_owned(),
+            (false, (Some(vendor), _)) => {
+                sherlock_ui::t!("games-integrated-vendor", vendor = vendor)
+            }
+            (false, (None, _)) => t::INTEGRATED_ONLY.get().to_owned(),
         };
-        let line = |name: &'static str, shown: Part<'static>| -> Part<'static> {
+        lines.push((t::GRAPHICS.get(), card));
+        lines
+    }
+
+    /// « Pendant que tu joues », after the board: `while_playing`, then Sherlock's word, the one
+    /// of the Quick Access menu.
+    fn side_panel(&self) -> Part<'_> {
+        let line = |name: &'static str, words: String| -> Part<'static> {
             column![
                 container(Space::new().width(Length::Fill).height(1.0)).style(look::divider),
                 row![
                     muted(name, look::BODY_SIZE),
                     Space::new().width(Length::Fill),
-                    shown
+                    label(words, look::BODY_SIZE)
+                        .font(typography::UI_SEMIBOLD)
+                        .style(|theme| text::Style {
+                            color: Some(palette(theme).accent_text.into()),
+                        }),
                 ]
                 .height(look::ROW_HEIGHT)
                 .align_y(Alignment::Center)
             ]
             .into()
         };
-        let containers = match &self.kept {
-            Some(kept) if !kept.containers.is_empty() => {
-                sherlock_ui::t!("games-paused-count", count = kept.containers.len())
-            }
-            _ => t::PAUSED_DURING.get().to_owned(),
-        };
-        let cards: Part<'static> = match self.cards {
-            (Some(integrated), Some(dedicated)) => {
-                let choice = |words: String, chosen: bool| -> Part<'static> {
-                    container(label(words, look::META_SIZE).font(if chosen {
-                        typography::UI_SEMIBOLD
-                    } else {
-                        typography::UI
-                    }))
-                    .padding([look::TIGHT - 2.0, look::TIGHT + 4.0])
-                    .style(look::segment(chosen))
-                    .into()
-                };
-                container(
-                    row![
-                        choice(
-                            sherlock_ui::t!("games-integrated-vendor", vendor = integrated),
-                            false
-                        ),
-                        choice(
-                            sherlock_ui::t!("games-dedicated-vendor", vendor = dedicated),
-                            true
-                        ),
-                    ]
-                    .spacing(2),
-                )
-                .padding(3)
-                .style(look::segments)
-                .into()
-            }
-            _ => value(
-                if self.dedicated {
-                    t::DEDICATED
-                } else {
-                    t::INTEGRATED_ONLY
-                }
-                .get()
-                .to_owned(),
-            ),
-        };
-        container(column![
+        let mut parts = column![
             title(t::WHILE_PLAYING.get(), look::SECTION_TITLE_SIZE),
             Space::new().height(look::TIGHT),
-            line(t::NOTIFICATIONS.get(), value(t::MUTED.get().to_owned())),
-            line(t::CONTAINERS.get(), value(containers)),
-            line(t::GRAPHICS.get(), cards),
-            Space::new().height(Length::Fill),
-            container(label(t::SHERLOCK_HINT.get(), look::SHERLOCK_SIZE))
+        ];
+        for (name, words) in self.while_playing() {
+            parts = parts.push(line(name, words));
+        }
+        parts = parts.push(Space::new().height(Length::Fill)).push(
+            container(label(t::QUICK_SHERLOCK.get(), look::SHERLOCK_SIZE))
                 .padding([look::TIGHT + 2.0, look::SMALL_GAP])
                 .width(Length::Fill)
                 .style(look::sherlock),
-        ])
-        .padding(look::PANEL_PADDING)
-        .width(look::SIDE_WIDTH)
-        .height(Length::Fill)
-        .style(look::panel)
-        .into()
+        );
+        container(parts)
+            .padding(look::PANEL_PADDING)
+            .width(look::SIDE_WIDTH)
+            .height(Length::Fill)
+            .style(look::panel)
+            .into()
     }
 
     /// The placeholders of the home screen while the library loads.
@@ -1882,24 +1877,29 @@ impl App {
         if let Some(notice) = &self.notice {
             body = body.push(muted(notice.as_str(), look::META_SIZE));
         }
-        // What the game mode does meanwhile, and Sherlock's word, as the home's side panel.
-        let card = column![
-            row![
-                sherlock_ui::component::icon(
-                    sherlock_ui::icon::Icon::SoundMuted,
-                    look::QUICK_ICON,
-                    sherlock_ui::color::palette().text_secondary,
-                ),
-                muted(t::NOTIFICATIONS_MUTED.get(), look::META_SIZE),
-            ]
-            .spacing(look::TIGHT + 2.0)
-            .align_y(Alignment::Center),
+        // What the game mode does meanwhile, when read so, and Sherlock's word, as the home's
+        // side panel.
+        let mut card = column![].spacing(look::TIGHT + 2.0);
+        if self.full.notifications == Some(false) {
+            card = card.push(
+                row![
+                    sherlock_ui::component::icon(
+                        sherlock_ui::icon::Icon::SoundMuted,
+                        look::QUICK_ICON,
+                        sherlock_ui::color::palette().text_secondary,
+                    ),
+                    muted(t::NOTIFICATIONS_MUTED.get(), look::META_SIZE),
+                ]
+                .spacing(look::TIGHT + 2.0)
+                .align_y(Alignment::Center),
+            );
+        }
+        let card = card.push(
             container(label(t::QUICK_SHERLOCK.get(), look::SHERLOCK_SIZE))
                 .padding([look::TIGHT + 2.0, look::SMALL_GAP])
                 .width(Length::Fill)
                 .style(look::sherlock),
-        ]
-        .spacing(look::TIGHT + 2.0);
+        );
         body = body.push(card).push(self.quick_hints());
         // As tall as what it holds, on the right, centred.
         let panel = container(body)

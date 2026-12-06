@@ -1528,6 +1528,7 @@ dependencies = [
  "launcher",
  "libc",
  "mime-apps",
+ "notifications-config",
  "sherlock-ui",
  "system-services",
  "tracing",
