@@ -19,6 +19,7 @@ use sherlock_ui::typography;
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 use crate::quick::{self, Item};
 
+pub(crate) mod library;
 mod menu;
 mod onboarding;
 mod panel;
@@ -138,28 +139,6 @@ impl App {
             layers = layers.push(
                 container(Space::new().width(Length::Fill).height(Length::Fill))
                     .style(look::veil(1.0 - entered)),
-            );
-        }
-        if self.keyboard.is_some() {
-            // The keyboard over a veil, its hints where the page's are.
-            layers = layers.push(
-                container(
-                    column![
-                        Space::new().height(Length::Fill),
-                        container(self.keyboard_sheet()).center_x(Length::Fill),
-                        self.footer(),
-                    ]
-                    .spacing(look::GAP),
-                )
-                .padding(Padding {
-                    top: look::TOP,
-                    bottom: look::TOP,
-                    left: look::MARGIN,
-                    right: look::MARGIN,
-                })
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(look::scrim),
             );
         }
         if let (Screen::Game(id), Some(sheet)) = (&self.screen, self.sheet) {
@@ -323,29 +302,39 @@ impl App {
         } else {
             self.search.clone()
         };
+        // While the search is typed it holds the caret, ringed (lot J-39).
+        let typing = self.keyboard.is_some();
+        let mut field = row![sherlock_ui::component::icon(
+            sherlock_ui::icon::Icon::Search,
+            18.0,
+            sherlock_ui::color::palette().text_secondary,
+        )]
+        .spacing(look::TIGHT)
+        .align_y(Alignment::Center);
+        if typing {
+            field = field
+                .push(sherlock_ui::component::ellipsis(self.search.clone()).size(look::BODY_SIZE))
+                .push(
+                    container(Space::new().width(2.0).height(look::BODY_SIZE + 4.0))
+                        .style(look::caret),
+                )
+                .push(Space::new().width(Length::Fill));
+        } else {
+            field = field.push(
+                sherlock_ui::component::ellipsis(search_words)
+                    .size(look::BODY_SIZE)
+                    .width(Length::Fill),
+            );
+        }
         let search = button(
-            container(
-                row![
-                    sherlock_ui::component::icon(
-                        sherlock_ui::icon::Icon::Search,
-                        18.0,
-                        sherlock_ui::color::palette().text_secondary,
-                    ),
-                    sherlock_ui::component::ellipsis(search_words)
-                        .size(look::BODY_SIZE)
-                        .width(Length::Fill),
-                    self.mark(look::Button::North),
-                ]
-                .spacing(look::TIGHT)
+            container(field.push(self.mark(look::Button::North)))
+                .height(look::TAB_HEIGHT)
                 .align_y(Alignment::Center),
-            )
-            .height(look::TAB_HEIGHT)
-            .align_y(Alignment::Center),
         )
         .padding([0.0, look::SMALL_GAP])
         .width(look::SEARCH_WIDTH)
         .on_press(Message::Activate(Target::Search))
-        .style(look::back(false));
+        .style(look::back(typing));
         let mut status = row![].spacing(look::SMALL_GAP).align_y(Alignment::Center);
         // The controller used last, of the family whose marks are drawn.
         if let Some(pad) = self
@@ -580,63 +569,6 @@ impl App {
             - look::HEADER_HEIGHT
             - look::FOOTER_HEIGHT
             - 2.0 * look::GAP
-    }
-
-    /// The library's grid under its title, whose lines slide up to keep the focus in view;
-    /// `room` is the height it has.
-    fn grid_section(&self, room: f32) -> Part<'_> {
-        let games = self.grid();
-        let start = self.grid_start();
-        let heading = row![
-            title(t::LIBRARY.get(), look::SECTION_TITLE_SIZE),
-            Space::new().width(Length::Fill),
-            muted(
-                if self.search.is_empty() {
-                    sherlock_ui::t!("games-count", count = games.len())
-                } else {
-                    sherlock_ui::t!("games-search-results", query = self.search.as_str())
-                },
-                look::META_SIZE
-            ),
-        ]
-        .align_y(Alignment::Center);
-        if games.is_empty() {
-            let empty = if self.search.is_empty() {
-                t::EMPTY.get().to_owned()
-            } else {
-                sherlock_ui::t!("games-search-empty", query = self.search.as_str())
-            };
-            return column![heading, muted(empty, look::BODY_SIZE)]
-                .spacing(look::SMALL_GAP)
-                .into();
-        }
-        let height = (room - look::GRID_TITLE).max(0.0);
-        let cell = self.cell_width();
-        let lines = games.chunks(look::COLUMNS).enumerate().map(|(i, line)| {
-            let mut cells: Vec<Part<'_>> = line
-                .iter()
-                .enumerate()
-                .map(|(column, game)| {
-                    let focused = self.focus.row == start + i && self.focus.column == column;
-                    self.cover(game, cell, focused)
-                })
-                .collect();
-            while cells.len() < look::COLUMNS {
-                cells.push(Space::new().width(cell).into());
-            }
-            row(cells).spacing(look::GRID_GAP).into()
-        });
-        let lines: Vec<Part<'_>> = lines.collect();
-        // A scrollable without bars: it lays every line out whole and clips them, and the
-        // interface moves it with the focus (`App::focus_changed`), never the user's wheel alone.
-        let list = scrollable(column(lines).spacing(look::GRID_GAP))
-            .id(crate::app::GRID)
-            .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::hidden(),
-            ))
-            .width(Length::Fill)
-            .height(height);
-        column![heading, list].spacing(look::SMALL_GAP).into()
     }
 
     /// A cover, its name and its state under it; focused, it grows over its neighbours with a
@@ -1023,17 +955,6 @@ impl App {
         ]
         .spacing(look::GAP)
         .into()
-    }
-
-    /// « Bibliothèque »: its grid.
-    fn library_section(&self) -> Part<'_> {
-        if !self.loaded {
-            return self.skeleton();
-        }
-        container(self.grid_section(self.page_room()))
-            .height(Length::Fill)
-            .clip(true)
-            .into()
     }
 
     /// The downloads: the one under way, then the queue, each with its progress.
@@ -1997,38 +1918,39 @@ impl App {
         .into()
     }
 
-    /// The on-screen keyboard over the page: the text typed, then the keys.
-    fn keyboard_sheet(&self) -> Part<'_> {
-        let Some(keyboard) = &self.keyboard else {
-            return Space::new().into();
-        };
-        self.keys(keyboard, Some(sherlock_ui::icon::Icon::Search))
-    }
-
-    /// A keyboard: its field, its keys.
+    /// A keyboard: its field with `icon`, its keys. The search's has no field: the header's
+    /// holds its text (lot J-39).
     fn keys<'a>(
         &self,
         keyboard: &'a crate::osk::Keyboard,
         icon: Option<sherlock_ui::icon::Icon>,
     ) -> Part<'a> {
-        let field = container(
-            row![
-                sherlock_ui::component::icon(
-                    icon.unwrap_or(sherlock_ui::icon::Icon::Keyboard),
-                    20.0,
-                    sherlock_ui::color::palette().text_secondary,
-                ),
-                label(keyboard.shown(), look::KEY_SIZE),
-                container(Space::new().width(2.0).height(look::KEY_SIZE + 4.0)).style(look::caret),
-            ]
-            .spacing(look::TIGHT + 2.0)
-            .align_y(Alignment::Center),
-        )
-        .padding([0.0, look::SMALL_GAP])
-        .height(look::FIELD_HEIGHT)
-        .width(Length::Fill)
-        .align_y(Alignment::Center)
-        .style(look::field);
+        let field = icon.map(|icon| {
+            container(
+                row![
+                    sherlock_ui::component::icon(
+                        icon,
+                        20.0,
+                        sherlock_ui::color::palette().text_secondary,
+                    ),
+                    label(keyboard.shown(), look::KEY_SIZE),
+                    container(Space::new().width(2.0).height(look::KEY_SIZE + 4.0))
+                        .style(look::caret),
+                ]
+                .spacing(look::TIGHT + 2.0)
+                .align_y(Alignment::Center),
+            )
+            .padding([0.0, look::SMALL_GAP])
+            .height(look::FIELD_HEIGHT)
+            .width(Length::Fill)
+            .align_y(Alignment::Center)
+            .style(look::field)
+        });
+        let key_height = if self.logical().height < look::PANEL_SHORT {
+            look::KEY_HEIGHT_SHORT
+        } else {
+            look::KEY_HEIGHT
+        };
         let rows = crate::osk::LAYOUT.iter().enumerate().map(|(r, keys)| {
             let cells = keys.iter().enumerate().map(|(c, key)| {
                 let target = Target::Key(r, c);
@@ -2053,7 +1975,7 @@ impl App {
                         .center(Length::Fill),
                 )
                 .width(Length::FillPortion(portion))
-                .height(look::KEY_HEIGHT)
+                .height(key_height)
                 .padding(0)
                 .on_press(Message::Activate(target))
                 .style(style)
@@ -2061,7 +1983,11 @@ impl App {
             });
             row(cells).spacing(look::TIGHT).into()
         });
-        container(column![field, column(rows).spacing(look::TIGHT)].spacing(look::SMALL_GAP))
+        let mut keys = column![].spacing(look::SMALL_GAP);
+        if let Some(field) = field {
+            keys = keys.push(field);
+        }
+        container(keys.push(column(rows).spacing(look::TIGHT)))
             .padding(look::SHEET_PADDING)
             .width(look::KEYBOARD_WIDTH)
             .style(look::sheet)

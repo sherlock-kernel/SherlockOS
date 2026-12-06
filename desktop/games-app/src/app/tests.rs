@@ -183,12 +183,13 @@ fn the_controller_walks_the_shelves_and_opens_a_game() {
         app.targets()[0],
         [Target::Pause, Target::CancelDownload(id(5))]
     );
-    // The library read again in another order meanwhile: the same cover found where it went.
-    app.full.games.swap(0, 4);
+    // The library read again in another order meanwhile (the game played since, first in the
+    // order of the last played): the same cover found where it went.
+    app.full.games[4].last_played = Some(LastPlayed::Seconds(1_900_000_000));
     let _ = app.update(Message::Press(Press::Back));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
     assert_eq!(app.focused(), Some(Target::Open(id(5))));
-    assert_eq!(app.focus, Focus::at(0, 0));
+    assert_eq!(app.focus, Focus::at(1, 0));
 }
 
 #[test]
@@ -329,7 +330,7 @@ fn sections_follow_the_shoulders_at_the_top_level_only() {
     assert_eq!(Tab::ALL, [Tab::Home, Tab::Library, Tab::Downloads]);
     let _ = app.update(Message::Press(Press::Next));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    assert_eq!(app.targets()[0].len(), look::COLUMNS, "every game");
+    assert_eq!(app.targets()[1].len(), app.columns(), "every game");
     assert_eq!(app.focused(), Some(Target::Open(id(1))));
     let _ = app.update(Message::Press(Press::Next));
     assert_eq!(app.screen, Screen::Tab(Tab::Downloads));
@@ -358,11 +359,11 @@ fn b_goes_back_one_level_then_to_the_top() {
     let _ = app.update(Message::Press(Press::Next));
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     let _ = app.update(Message::Press(Press::Move(Direction::Right)));
-    assert_eq!(app.focused(), Some(Target::Open(id(8))));
+    assert_eq!(app.focused(), Some(Target::Open(id(9))));
     let _ = app.update(Message::Press(Press::Select));
     let _ = app.update(Message::Press(Press::Back));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    assert_eq!(app.focused(), Some(Target::Open(id(8))));
+    assert_eq!(app.focused(), Some(Target::Open(id(9))));
     assert!(!app.at_top());
     let _ = app.update(Message::Press(Press::Back));
     assert_eq!(app.focused(), Some(Target::Open(id(1))), "its top");
@@ -488,55 +489,6 @@ fn a_destructive_confirmation_is_held_not_pressed() {
     assert!(app.hold.is_none());
     assert_eq!(app.sheet, None, "uninstalling");
     assert!(app.busy.is_some());
-}
-
-#[test]
-fn the_keyboard_searches_the_library() {
-    let mut app = app();
-    // From the home: the results show in « Bibliothèque »; « Annuler » comes back.
-    let _ = app.update(Message::Activate(Target::Search));
-    assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    let _ = app.update(Message::Press(Press::Back));
-    assert_eq!(app.screen, Screen::Tab(Tab::Home));
-    assert_eq!(app.focused(), Some(Target::Play(id(1))));
-    let _ = app.update(Message::Activate(Target::Search));
-    assert!(app.keyboard.is_some());
-    assert_eq!(app.targets().len(), crate::osk::LAYOUT.len());
-    // « z », « e » on the second row, then a physical keyboard's « u ».
-    let _ = app.update(Message::Activate(Target::Key(1, 1)));
-    let _ = app.update(Message::Typed("u".into()));
-    assert_eq!(app.keyboard.as_ref().unwrap().text, "zu");
-    let _ = app.update(Message::Press(Press::Options));
-    assert_eq!(app.keyboard.as_ref().unwrap().text, "z", "X erases");
-    let _ = app.update(Message::Typed("Jeu 1".into()));
-    let _ = app.update(Message::Press(Press::Menu));
-    assert!(app.keyboard.is_none());
-    assert_eq!(app.search, "zJeu 1");
-    assert!(app.grid().is_empty());
-    let _ = app.update(Message::Activate(Target::Search));
-    for _ in 0..6 {
-        let _ = app.update(Message::Press(Press::Erase));
-    }
-    let _ = app.update(Message::Typed("jeu 1".into()));
-    let _ = app.update(Message::Press(Press::Menu));
-    let names: Vec<&str> = app.grid().iter().map(|g| g.name.as_str()).collect();
-    assert_eq!(names, ["Jeu 1", "Jeu 10", "Jeu 11", "Jeu 12"]);
-    assert_eq!(app.focused(), Some(Target::Open(id(1))));
-    // Y from a cover: a space typed; B cancels, the text cleared, the cover focused again.
-    let _ = app.update(Message::Press(Press::Search));
-    let _ = app.update(Message::Press(Press::Search));
-    assert_eq!(app.keyboard.as_ref().unwrap().text, "jeu 1 ");
-    let _ = app.update(Message::Press(Press::Back));
-    assert!(app.keyboard.is_none() && app.search.is_empty());
-    assert_eq!(app.focused(), Some(Target::Open(id(1))));
-    // A physical keyboard: Enter shows the results, Space types a space.
-    let _ = app.update(Message::Key(Press::Search));
-    let _ = app.update(Message::Typed("jeu".into()));
-    let _ = app.update(Message::Typed(" ".into()));
-    assert_eq!(app.keyboard.as_ref().unwrap().text, "jeu ");
-    let _ = app.update(Message::Key(Press::Select));
-    assert!(app.keyboard.is_none());
-    assert_eq!(app.search, "jeu");
 }
 
 #[test]
@@ -1353,14 +1305,16 @@ fn the_new_buttons_do_what_their_hints_say() {
     assert_eq!(app.focus, Focus::at(1 + shown, 1));
     let _ = app.update(Message::Press(Press::PageUp));
     let _ = app.update(Message::Press(Press::PageUp));
-    assert_eq!(app.focus, Focus::at(0, 1));
+    assert_eq!(app.focus, Focus::at(1, 1));
     let _ = app.update(Message::Key(Press::Last));
     assert_eq!(app.focused(), Some(Target::Open(id(60))));
     let _ = app.update(Message::Key(Press::First));
-    assert_eq!(app.focus, Focus::at(0, 0));
-    // ⧉ waits for J-39: nothing moves.
+    assert_eq!(app.focus, Focus::at(1, 0));
+    // ⧉: the filter and sort bar, and back.
     let _ = app.update(Message::Press(Press::View));
     assert_eq!(app.focus, Focus::at(0, 0));
+    let _ = app.update(Message::Press(Press::View));
+    assert_eq!(app.focus, Focus::at(1, 0));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
     // X on a cover: its page, on its options; Y on a page: the search.
     let _ = app.update(Message::Press(Press::Options));

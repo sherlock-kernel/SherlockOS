@@ -122,10 +122,6 @@ games-card-vendor = { $vendor } graphics card
 games-integrated-vendor = { $vendor } integrated
 games-dedicated-vendor = { $vendor } dedicated
 games-paused-count = { $count } paused
-games-count = { $count ->
-    [one] { $count } game
-   *[other] { $count } games
-}
 games-controllers = Controllers
 games-no-controller = No controller detected. Plug it in or switch it on to see it here.
 games-rumble-test = Test the vibration
@@ -135,7 +131,6 @@ games-kind-nintendo = Nintendo controller
 games-battery = Battery { $percent }%
 games-search = Search
 games-search-empty = No game matches « { $query } ».
-games-search-results = Search: « { $query } »
 games-key-space = Space
 games-key-done = OK
 games-hint-erase = Erase
@@ -296,3 +291,27 @@ games-menu-sign-out-line = The library is no longer shown. Games stay installed.
 games-cap-previous-tab = Shift Tab
 games-hint-top = Back to the top
 games-offline = Offline
+games-filter-all = All
+games-filter-installed = Installed
+games-filter-favorites = Favorites
+games-sort-by = Sort by
+games-sort-last-played = Last played
+games-sort-name = Name
+games-sort-size = Size
+games-sort-playtime = Play time
+games-hint-sort = Sort and filter
+games-library-count = { $count ->
+    [one] { $count } game
+   *[other] { $count } games
+}, { $installed } installed
+games-search-count = { $count ->
+    [one] { $count } game
+   *[other] { $count } games
+} for « { $query } »
+games-none-installed = No game installed.
+games-no-favorite = No favorite. Add a game to the favorites from its options.
+games-clear-search = Clear the search
+games-cover-running = Running
+games-cover-not-installed = Not installed
+games-cover-update = Update
+games-cover-missing = Files missing
