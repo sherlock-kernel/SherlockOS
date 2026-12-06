@@ -5,7 +5,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant};
 
 use games::source::{
@@ -125,9 +125,7 @@ pub enum Screen {
 /// A sheet over a game's page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
-    Move,
-    Proton,
-    Repair,
+    /// « Désinstaller … ? », from the « Options » panel (lot J-42).
     Uninstall,
     /// Sherlock's « Rendre compatible »: why the game fails, and the fixes to try (lot J-31).
     Sherlock,
@@ -135,9 +133,6 @@ pub enum Sheet {
     Ready,
     /// « Installer »: the size, the free space, the library, then Steam (issue #897).
     Install,
-    /// « Options » of the page's game until the panel of lot J-42: the actions that left the
-    /// page (lot J-41).
-    Options,
 }
 
 /// What a part of the screen does when chosen.
@@ -147,16 +142,15 @@ pub enum Target {
     Tab(Tab),
     Open(Id),
     Play(Id),
-    /// A library chosen in the move sheet, by its index.
-    Library(usize),
     /// « Installer »: our sheet, then the game's launcher (#862, #897).
     Install(Id),
     Pause,
     Continue,
     CancelDownload(Id),
     Verify(Id),
-    Sheet(Sheet),
-    Tool(Option<String>),
+    /// The « Options » panel of a game (lot J-42), and a row of it.
+    Options(Id),
+    Setting(options::Action),
     Confirm,
     Back,
     SignIn,
@@ -202,8 +196,6 @@ pub enum Target {
     Retry,
     /// « Plus tard »: the library without it, until it comes back.
     Later,
-    /// « Options » of a game: X, F2, or its page's button (lot J-41).
-    Options(Id),
 }
 
 /// What « Prêt à jouer » found before a launch.
@@ -444,6 +436,10 @@ pub struct App {
     offload: Vec<(String, String)>,
     /// The « Menu » panel of ≡, F10 or the header's round button, while it shows.
     pub account_menu: Option<accounts::Menu>,
+    /// The « Options » panel of a game, while it shows (lot J-42).
+    pub options: Option<options::Options>,
+    /// The games whose « Compteur de performances » is on.
+    pub counter: options::Counter,
     /// The file through which Steam's install dialog is answered unseen (`install.rs`).
     pub install_mark: Option<PathBuf>,
     /// The game whose install was asked for unseen, and since when, until the answer is said.
@@ -489,6 +485,12 @@ impl App {
         let file = config.join("sherlockos/games-favorites");
         app.favorites = crate::favorites::read(&file);
         app.favorites_file = Some(file);
+        let mangohud = app
+            .quick_places
+            .as_ref()
+            .filter(|p| quick::limiter_installed(p))
+            .map(quick::Places::mangohud);
+        app.counter = options::Counter::read(config.join("sherlockos/games-counter"), mangohud);
         app.cards = crate::offload::vendors(std::path::Path::new("/sys/class/drm"));
         // Steam installed, never started: its folder comes with its first sign-in.
         if app.sources.is_empty()
@@ -583,6 +585,8 @@ impl App {
             connected: None,
             offload: Vec::new(),
             account_menu: None,
+            options: None,
+            counter: options::Counter::default(),
             install_mark: None,
             install_asked: None,
         }
@@ -867,6 +871,9 @@ impl App {
         if self.account_menu.is_some() {
             return self.account_targets();
         }
+        if self.options.is_some() {
+            return self.option_targets();
+        }
         if self.keyboard.as_ref().is_some_and(|k| k.onscreen) {
             return osk::LAYOUT
                 .iter()
@@ -891,7 +898,10 @@ impl App {
                         vec![Target::Quit]
                     }
                     Some(hero) => {
-                        vec![Target::Play(hero.id.clone()), Target::Open(hero.id.clone())]
+                        vec![
+                            Target::Play(hero.id.clone()),
+                            Target::Options(hero.id.clone()),
+                        ]
                     }
                     None if self.full.games.is_empty() => {
                         vec![Target::Launcher(games::source::steam::KEY)]
@@ -953,21 +963,7 @@ impl App {
 
     fn sheet_targets(&self, id: &Id, sheet: Sheet) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match sheet {
-            Sheet::Move => {
-                let here = self.installed_in(id);
-                self.full
-                    .libraries
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| Some(&l.path) != here.as_ref())
-                    .map(|(i, _)| vec![Target::Library(i)])
-                    .collect()
-            }
-            Sheet::Proton => std::iter::once(None)
-                .chain(self.full.tools.iter().map(|t| Some(t.name.clone())))
-                .map(|tool| vec![Target::Tool(tool)])
-                .collect(),
-            Sheet::Repair | Sheet::Uninstall | Sheet::Install => vec![vec![Target::Confirm]],
+            Sheet::Uninstall | Sheet::Install => vec![vec![Target::Confirm]],
             Sheet::Sherlock => match &self.diagnosis {
                 Some((_, Some(found), _)) => (0..found.steps.len())
                     .map(|i| vec![Target::Fix(i)])
@@ -975,19 +971,9 @@ impl App {
                 _ => Vec::new(),
             },
             Sheet::Ready => vec![vec![Target::PlayAnyway(id.clone())]],
-            Sheet::Options => self
-                .option_targets(id)
-                .into_iter()
-                .map(|t| vec![t])
-                .collect(),
         };
         rows.push(vec![Target::Back]);
         rows
-    }
-
-    /// The library a game is installed in, if its source has libraries.
-    fn installed_in(&self, id: &Id) -> Option<PathBuf> {
-        self.source(id)?.library_of(id)
     }
 
     pub fn rows(&self) -> Rows {
@@ -1554,6 +1540,7 @@ impl App {
                 if self.screen == Screen::Game(id.clone()) {
                     tasks.push(self.read_facts(id.clone()));
                 }
+                self.counter.apply(None);
                 if let Some(kept) = self.kept.take() {
                     tasks.push(Task::perform(
                         async move { crate::surroundings::leave(kept) },
@@ -1627,6 +1614,9 @@ impl App {
         if self.account_menu.is_some() {
             return self.account_press(press);
         }
+        if self.options.is_some() {
+            return self.options_press(press);
+        }
         match press {
             Press::Move(direction) => {
                 let moved = self.focus.moved(&self.rows(), direction);
@@ -1652,16 +1642,12 @@ impl App {
                     return self.open_search();
                 }
             }
-            // X: « Options » of the focused game, over its page.
-            Press::Options => match (&self.screen, self.focused()) {
-                (Screen::Game(id), _) if self.sheet.is_none() => {
-                    return self.open_options(id.clone());
-                }
-                (Screen::Tab(_), Some(Target::Open(id) | Target::Play(id))) => {
+            // The « Options » panel of the focused game, or of the page's (lot J-42).
+            Press::Options => {
+                if let Some(id) = self.options_game() {
                     return self.open_options(id);
                 }
-                _ => {}
-            },
+            }
             Press::Menu => {
                 if self.sheet.is_none() {
                     let from = self.focus;
@@ -1728,11 +1714,6 @@ impl App {
         if let Some(place) = self.place_of(&target) {
             self.focus = place;
         }
-        // An action of « Options » closes it first: what it opens gives the focus back to
-        // « Options ».
-        if self.sheet == Some(Sheet::Options) && target != Target::Back {
-            self.close_sheet();
-        }
         match target {
             Target::Desktop => return self.desktop(),
             Target::Tab(tab) => {
@@ -1742,8 +1723,8 @@ impl App {
             }
             Target::Open(id) => return self.open_game(id),
             Target::Play(id) => return self.play(id),
-            Target::Sheet(sheet) => self.open_sheet(sheet),
-            Target::Library(index) => return self.library_chosen(index),
+            Target::Options(id) => return self.open_options(id),
+            Target::Setting(action) => return self.option_action(action),
             Target::Install(id) => return self.open_install(id),
             Target::Pause => {
                 self.paused = true;
@@ -1766,23 +1747,15 @@ impl App {
             Target::CancelDownload(id) => {
                 self.queue.retain(|q| *q != id);
                 if self.progress(&id).is_some() {
-                    return self.change(id, t::CANCEL.get().to_owned(), None, |s, id| {
-                        s.uninstall(id).map(|()| t::DONE)
+                    let said = uninstall_said(self.source(&id));
+                    return self.change(id, t::CANCEL.get().to_owned(), None, move |s, id| {
+                        s.uninstall(id).map(|()| said)
                     });
                 }
             }
             Target::Verify(id) => {
                 return self.change(id, t::VALIDATING.get().to_owned(), None, |s, id| {
                     s.verify(id).map(|()| t::VALIDATING)
-                });
-            }
-            Target::Tool(tool) => {
-                let Screen::Game(id) = self.screen.clone() else {
-                    return Task::none();
-                };
-                self.close_sheet();
-                return self.change(id, t::STEAM_RESTART.get().to_owned(), None, move |s, id| {
-                    s.choose_tool(id, tool.as_deref()).map(|()| t::DONE)
                 });
             }
             Target::Confirm => return self.confirm(),
@@ -1838,8 +1811,8 @@ impl App {
             }
             Target::Back if self.connecting.is_some() => return self.end_connect(true),
             Target::Back if self.account_menu.is_some() => return self.close_accounts(),
+            Target::Back if self.options.is_some() => return self.close_options(),
             Target::Back => return self.back(),
-            Target::Options(id) => return self.open_options(id),
             Target::SignIn => return self.connect(Service::Steam),
             Target::Retry => {
                 return self.on_sources(
@@ -1886,11 +1859,14 @@ impl App {
             return self.quick_keyboard.is_none()
                 && menu.focused(self.quick_running()) == Some(Item::Quit);
         }
-        if self.sheet.is_none() && self.keyboard.is_none() && self.account_menu.is_none() {
+        if self.sheet.is_none()
+            && self.keyboard.is_none()
+            && self.account_menu.is_none()
+            && self.options.is_none()
+        {
             return self.focused() == Some(Target::Quit);
         }
-        matches!(self.sheet, Some(Sheet::Uninstall | Sheet::Repair))
-            && self.focused() == Some(Target::Confirm)
+        self.sheet == Some(Sheet::Uninstall) && self.focused() == Some(Target::Confirm)
     }
 
     /// How far the confirmation held is, from 0 to 1.
@@ -2194,46 +2170,13 @@ impl App {
                 }
             }
             Sheet::Uninstall => {
+                let said = uninstall_said(self.source(&id));
                 let shown = self.show(Screen::Tab(self.last_tab));
-                let change = self.change(id, t::UNINSTALLING.get().to_owned(), None, |s, id| {
-                    s.uninstall(id).map(|()| t::DONE)
-                });
+                let change =
+                    self.change(id, t::UNINSTALLING.get().to_owned(), None, move |s, id| {
+                        s.uninstall(id).map(|()| said)
+                    });
                 Task::batch([shown, change])
-            }
-            Sheet::Repair => {
-                let stamp = stamp();
-                self.change(id, t::WORKING.get().to_owned(), None, move |s, id| {
-                    s.repair_prefix(id, &stamp).map(|()| t::DONE)
-                })
-            }
-            _ => Task::none(),
-        }
-    }
-
-    fn library_chosen(&mut self, index: usize) -> Task<Message> {
-        let (Screen::Game(id), Some(sheet)) = (self.screen.clone(), self.sheet) else {
-            return Task::none();
-        };
-        let Some(library) = self.full.libraries.get(index).map(|l| l.path.clone()) else {
-            return Task::none();
-        };
-        self.close_sheet();
-        match sheet {
-            Sheet::Move => {
-                let total = self.game(&id).and_then(|g| g.size).unwrap_or(0);
-                let done = Arc::new(AtomicU64::new(0));
-                let seen = done.clone();
-                self.change(
-                    id,
-                    t::MOVE.get().to_owned(),
-                    Some((done, total)),
-                    move |s, id| {
-                        s.relocate(id, &library, &mut |bytes| {
-                            seen.store(bytes, Ordering::Relaxed)
-                        })
-                        .map(|()| t::DONE)
-                    },
-                )
             }
             _ => Task::none(),
         }
@@ -2368,6 +2311,7 @@ impl App {
     fn launch(&mut self, id: Id) -> Task<Message> {
         // A direct « Jouer »: Steam's windows hidden again.
         steam_shown(false);
+        self.counter.apply(Some(&id));
         let Some(source) = self.source(&id) else {
             return Task::none();
         };
@@ -2730,25 +2674,20 @@ fn sign_in_mark(shown: bool) {
     }
 }
 
-/// Today as `20261204-2146`, for a prefix put aside.
-fn stamp() -> String {
-    let now = appearance_config::epoch_now();
-    match appearance_config::local(now) {
-        Ok(tm) => format!(
-            "{:04}{:02}{:02}-{:02}{:02}",
-            tm.tm_year + 1900,
-            tm.tm_mon + 1,
-            tm.tm_mday,
-            tm.tm_hour,
-            tm.tm_min
-        ),
-        Err(_) => now.to_string(),
+/// What is said once an uninstall is handed to the game's source: Steam asks in its own window
+/// first (issue #864).
+fn uninstall_said(source: Option<&dyn Source>) -> Tr {
+    if source.is_some_and(|s| s.key() == games::source::steam::KEY) {
+        t::UNINSTALL_ASKED
+    } else {
+        t::DONE
     }
 }
 
 pub(crate) mod accounts;
 pub(crate) mod install;
 pub(crate) mod library;
+pub(crate) mod options;
 pub(crate) mod page;
 pub(crate) mod steps;
 #[cfg(test)]

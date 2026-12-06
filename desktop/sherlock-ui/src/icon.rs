@@ -124,6 +124,10 @@ pub enum Icon {
     Package,
     History,
     Bar,
+    /// A star, a game in « Favoris »; a dial and its needle, the « Compteur de performances »
+    /// of a game (lot J-42).
+    Star,
+    Gauge,
 }
 
 /// The sides, in pixels, of the reductions of the picture icons: twice the small, the usual
@@ -157,7 +161,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 67] = [
+    pub const ALL: [Self; 69] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -225,6 +229,8 @@ impl Icon {
         Self::Package,
         Self::History,
         Self::Bar,
+        Self::Star,
+        Self::Gauge,
     ];
 
     /// The name of a picture icon, that of its source `icons/interface/<name>.png`; `None` for
@@ -393,6 +399,8 @@ impl Icon {
             }
             Self::Inspector => "M4 5h16v14H4zM14 5v14",
             // The Reglages and Panels boards'.
+            Self::Star => "M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.6l-5 2.6.9-5.6-4-3.9 5.6-.8z",
+            Self::Gauge => "M4.5 17a7.5 7.5 0 1 1 15 0M12 17l3.5-4.5",
             Self::Gamepad => {
                 "M7.5 8h9a4.5 4.5 0 0 1 4.4 5.4l-.6 3a2.2 2.2 0 0 1-3.9.9L15 15.5H9l-1.4 1.8a2.2 2.2 0 0 1-3.9-.9l-.6-3A4.5 4.5 0 0 1 7.5 8zM8 10.5v3M6.5 12h3M15.5 11h.01M17.5 13h.01"
             }

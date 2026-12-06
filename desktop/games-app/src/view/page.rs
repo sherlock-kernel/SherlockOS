@@ -13,7 +13,7 @@ use sherlock_ui::typography;
 
 use super::{Part, Style, fraction, label, muted, overline, title, when};
 use crate::app::page::EARLY_END;
-use crate::app::{App, Message, Picture, Sheet, Tab, Target};
+use crate::app::{App, Message, Picture, Tab, Target};
 
 /// How a state or a fact reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -329,9 +329,6 @@ impl App {
             Target::Tab(Tab::Downloads) => t::PAGE_SEE_DOWNLOADS,
             Target::Favorite(id) if self.favorites.contains(id) => t::FAVORITE_REMOVE,
             Target::Favorite(_) => t::FAVORITE_ADD,
-            Target::Sheet(Sheet::Move) => t::MOVE,
-            Target::Sheet(Sheet::Repair) => t::REPAIR,
-            Target::Sheet(Sheet::Uninstall) => t::UNINSTALL,
             _ => return None,
         })
     }
@@ -346,7 +343,6 @@ impl App {
                 "games-open-in",
                 launcher = self.source(id).map_or("", |s| s.name())
             )),
-            Target::Sheet(Sheet::Proton) => self.focused_game().map(|id| self.tool_name(&id)),
             _ => None,
         }
     }

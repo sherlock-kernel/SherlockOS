@@ -17,6 +17,7 @@ use image::{Rgba, RgbaImage};
 use sherlock_ui::color::{self, Theme};
 use sherlock_ui::{theme, typography};
 
+use crate::app::options::Action;
 use crate::app::tests::Fake;
 use crate::app::{App, Full, Message, Picture, Quick, Screen, Sheet, Tab, Target};
 use crate::focus::{Direction, Focus};
@@ -410,7 +411,8 @@ fn captures_of_the_screens() {
     capture(&app, "page-to-install-dark", BOARD);
 
     let _ = app.update(Message::Activate(Target::Open(id(3))));
-    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+    let _ = app.update(Message::Activate(Target::Options(id(3))));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
     settle(&mut app);
     assert_eq!(app.screen, Screen::Game(id(3)));
     capture(&app, "uninstall-dark", BOARD);
@@ -458,7 +460,9 @@ fn captures_of_the_screens() {
     // Uninstalling, held halfway.
     let mut app = library();
     let _ = app.update(Message::Activate(Target::Open(id(3))));
-    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+    let _ = app.update(Message::Activate(Target::Options(id(3))));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    press(&mut app, Press::Move(Direction::Up));
     let _ = app.update(Message::Press(Press::Select));
     let since = app.hold.expect("held");
     app.motion.now = since + sherlock_ui::games::HOLD / 2;
@@ -1221,6 +1225,94 @@ fn captures_of_the_menu() {
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
         }
     }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot J-42: the « Options » panel over a game's page, as the board `JeuOptions` draws it, in
+/// both themes, at 1080p (laid out at 1600 by 900) and at 1280 by 720: every row, the counter
+/// on; then its page « Version de Proton »; then the uninstall sheet, « Annuler » focused. Its
+/// texts show whole. Captures `options-<state><theme>-<size>`.
+#[test]
+fn captures_of_the_options() {
+    use sherlock_ui::games::text as t;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let settings = || Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let mut cut = Vec::new();
+    let mut check = |app: &mut App, state: &str, theme: &str, size: &str, laid, shown: &[&str]| {
+        settle(app);
+        let name = format!("options-{state}{theme}-{size}");
+        capture(app, &name, laid);
+        let mut ui = Simulator::with_size(settings(), laid, app.view());
+        for words in shown {
+            assert!(ui.find(*words).is_ok(), "{name}: « {words} » shown");
+        }
+        cut.extend(
+            cut_texts(&mut ui, laid)
+                .into_iter()
+                .filter(|text| shown.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+                .map(|text| format!("{name}: {text}")),
+        );
+    };
+    let dir = std::env::temp_dir().join(format!("games-captures-options-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("folder");
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            app.counter.mangohud = Some(dir.join("mangohud.conf"));
+            app.counter.games = vec![id(2)];
+            app.full.tools = vec![games::source::Tool {
+                name: "proton_9".into(),
+                display: "Proton 9.0".into(),
+            }];
+            plug(&mut app);
+            let _ = app.update(Message::Activate(Target::Tab(Tab::Library)));
+            let _ = app.update(Message::Activate(Target::Open(id(2))));
+            press(&mut app, Press::Options);
+            let shown = [
+                t::OPTIONS.get(),
+                "Nébuleuse",
+                t::FAVORITE_REMOVE.get(),
+                t::PROTON_CHOICE.get(),
+                t::OPTIONS_PROTON_STEAM.get(),
+                t::OPTIONS_COUNTER.get(),
+                t::OPTIONS_COUNTER_LINE.get(),
+                t::ASK_SHERLOCK.get(),
+                t::OPTIONS_SHERLOCK_LINE.get(),
+                t::VERIFY.get(),
+                t::UNINSTALL.get(),
+                t::HINT_CLOSE.get(),
+            ];
+            check(&mut app, "", theme_name, size_name, laid, &shown);
+            let _ = app.update(Message::Activate(Target::Setting(Action::Proton)));
+            let shown = [
+                t::OPTIONS_PROTON_STEAM.get(),
+                "Proton 9.0",
+                t::OPTIONS_PROTON_HELP.get(),
+                t::PROTON_LINE.get(),
+                t::HINT_BACK.get(),
+            ];
+            check(&mut app, "proton-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
+            let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+            let shown = ["Désinstaller Nébuleuse\u{a0}?", t::CANCEL.get()];
+            check(&mut app, "uninstall-", theme_name, size_name, laid, &shown);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));

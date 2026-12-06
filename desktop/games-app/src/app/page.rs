@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use games::source::{Id, Launched, Status};
 use iced::Task;
 
-use super::{App, Message, Screen, Sheet, Tab, Target};
+use super::{App, Message, Tab, Target};
 
 /// A start that ended sooner than this failed (the design's launch screen, 6.7): seconds.
 pub const EARLY_END: u64 = 15;
@@ -60,7 +60,8 @@ impl App {
             return vec![Vec::new()];
         };
         let can = self.capabilities(id);
-        let options = (!self.option_targets(id).is_empty()).then(|| Target::Options(id.clone()));
+        // « Options »: the panel of lot J-42, which always holds the favourite.
+        let options = Some(Target::Options(id.clone()));
         let favorite = Target::Favorite(id.clone());
         let cancel = Target::CancelDownload(id.clone());
         let downloads = Target::Tab(Tab::Downloads);
@@ -105,53 +106,5 @@ impl App {
             rows.push(vec![Target::Sherlock(id.clone())]);
         }
         rows
-    }
-
-    /// What « Options » offers for `id`, as the source can do it.
-    /// TODO(J-42): the rows of the « Options » panel; « Déplacer » and « Réparer » leave.
-    pub(super) fn option_targets(&self, id: &Id) -> Vec<Target> {
-        let can = self.capabilities(id);
-        let mut targets = Vec::new();
-        if self.playable(id) {
-            let offered = [
-                (can.verify, Target::Verify(id.clone())),
-                (
-                    can.relocate && self.full.libraries.len() > 1,
-                    Target::Sheet(Sheet::Move),
-                ),
-                (can.compat_tools, Target::Sheet(Sheet::Proton)),
-                (can.repair_prefix, Target::Sheet(Sheet::Repair)),
-                (can.logs, Target::Sherlock(id.clone())),
-            ];
-            targets.extend(offered.into_iter().filter(|(ok, _)| *ok).map(|(_, t)| t));
-        }
-        if self
-            .source(id)
-            .and_then(|s| s.open_in_launcher(id))
-            .is_some()
-        {
-            targets.push(Target::OpenIn(id.clone()));
-        }
-        let damaged = self.progress(id).map(|p| p.status) == Some(Status::Damaged);
-        if can.uninstall && (self.playable(id) || damaged) {
-            targets.push(Target::Sheet(Sheet::Uninstall));
-        }
-        targets
-    }
-
-    /// « Options » of `id`, over its page: X anywhere a game has the focus, or the page's
-    /// button. TODO(J-42): the « Options » panel; until then a sheet of the actions that left
-    /// the page.
-    pub(super) fn open_options(&mut self, id: Id) -> Task<Message> {
-        let shown = if self.screen == Screen::Game(id.clone()) {
-            Task::none()
-        } else {
-            self.show(Screen::Game(id.clone()))
-        };
-        if let Some(place) = self.place_of(&Target::Options(id)) {
-            self.focus = place;
-            self.open_sheet(Sheet::Options);
-        }
-        shown
     }
 }

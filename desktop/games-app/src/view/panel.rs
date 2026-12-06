@@ -20,6 +20,8 @@ pub(super) enum Lead {
     Icon(Icon),
     /// An account's initial, on its disc.
     Initial(String),
+    /// A row that destroys (« Désinstaller »): its icon and its label in the error's colour.
+    Danger(Icon),
     Nothing,
 }
 
@@ -30,6 +32,8 @@ pub(super) enum End {
     Chevron,
     /// One choice of a list, chosen or not.
     Chosen(bool),
+    /// A switch, on or off: A turns it over.
+    Switch(bool),
     Nothing,
 }
 
@@ -55,6 +59,16 @@ pub(super) enum Row {
 impl App {
     /// The panel titled `heading` with `rows`, over the dimmed screen.
     pub(super) fn panel<'a>(&'a self, heading: &'a str, rows: Vec<Row>) -> Part<'a> {
+        self.panel_of(heading, None, rows)
+    }
+
+    /// The panel titled `heading`, `under` it in a smaller line (the game of « Options »).
+    pub(super) fn panel_of<'a>(
+        &'a self,
+        heading: &'a str,
+        under: Option<String>,
+        rows: Vec<Row>,
+    ) -> Part<'a> {
         let mut list = column![].spacing(look::TIGHT);
         for part in rows {
             list = list.push(match part {
@@ -72,8 +86,18 @@ impl App {
             });
         }
         let hints = self.hint_bar(self.hints().into_iter().map(|h| (h.button, h.words.get())));
+        let mut top = column![title(heading, look::SECTION_TITLE_SIZE)].spacing(2);
+        if let Some(under) = under {
+            top = top.push(
+                sherlock_ui::component::ellipsis(under)
+                    .size(look::META_SIZE)
+                    .style(|theme| text::Style {
+                        color: Some(palette(theme).text_secondary.into()),
+                    }),
+            );
+        }
         let body = column![
-            title(heading, look::SECTION_TITLE_SIZE),
+            top,
             scrollable(list)
                 .direction(scrollable::Direction::Vertical(
                     scrollable::Scrollbar::hidden(),
@@ -117,9 +141,13 @@ impl App {
     /// A part to choose: what leads it, its label and its line, its value, what ends it.
     fn panel_choice<'a>(&self, choice: Choice) -> Part<'a> {
         let p = sherlock_ui::color::palette();
+        let danger = matches!(choice.lead, Lead::Danger(_));
         let lead: Option<Part<'a>> = match choice.lead {
             Lead::Icon(icon) => {
                 Some(sherlock_ui::component::icon(icon, look::QUICK_ICON, p.text_primary).into())
+            }
+            Lead::Danger(icon) => {
+                Some(sherlock_ui::component::icon(icon, look::QUICK_ICON, p.salmon_text).into())
             }
             Lead::Initial(initial) => Some(
                 container(label(initial, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
@@ -133,6 +161,9 @@ impl App {
             sherlock_ui::component::ellipsis(choice.label)
                 .size(look::BODY_SIZE)
                 .font(typography::UI_MEDIUM)
+                .style(move |theme| text::Style {
+                    color: danger.then(|| palette(theme).salmon_text.into()),
+                })
         ]
         .spacing(2)
         .width(Length::Fill);
@@ -174,6 +205,13 @@ impl App {
                     look::QUICK_ICON,
                     p.accent_text,
                 ));
+            }
+            End::Switch(on) => {
+                content = content.push(
+                    container(sherlock_ui::animated::switch(on, choice.target.is_some()))
+                        .width(sherlock_ui::metrics::TOGGLE_WIDTH)
+                        .height(sherlock_ui::metrics::TOGGLE_HEIGHT),
+                );
             }
             End::Chosen(false) | End::Nothing => {}
         }
