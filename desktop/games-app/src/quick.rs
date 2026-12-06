@@ -8,6 +8,7 @@
 //! (`pactl` or `wpctl`), logind for the brightness, NetworkManager, BlueZ, power-profiles-daemon.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use system_services::audio::{Device, Mixer, Sound};
 use system_services::battery::{self, Battery};
@@ -633,6 +634,42 @@ pub async fn join(network: Network, password: Option<String>) -> Result<Outcome,
         .map_err(|e| e.to_string())
 }
 
+/// Asks the compositor for a capture of the screen through `file`, once the menu has left the
+/// screen, and waits for it to take the request: it removes the file when it draws the screen
+/// (`compositor/src/mode_switch.rs`). A request not taken in `CAPTURE_WAIT` is taken back, so
+/// that no capture comes later. Whether it was taken; why not in the journal. Blocking: off the
+/// interface thread.
+pub fn screenshot(file: Option<&Path>, delay: Duration) -> bool {
+    ask_capture(file, delay, CAPTURE_WAIT)
+}
+
+fn ask_capture(file: Option<&Path>, delay: Duration, wait: Duration) -> bool {
+    let Some(file) = file else {
+        tracing::warn!("no capture: no XDG_RUNTIME_DIR");
+        return false;
+    };
+    std::thread::sleep(delay);
+    if let Err(error) = std::fs::write(file, b"") {
+        tracing::warn!(%error, "no capture: its request is not written");
+        return false;
+    }
+    let asked = std::time::Instant::now();
+    while asked.elapsed() < wait {
+        if !file.exists() {
+            return true;
+        }
+        std::thread::sleep(CAPTURE_POLL);
+    }
+    let _ = std::fs::remove_file(file);
+    tracing::warn!("no capture: the compositor did not take its request");
+    false
+}
+
+/// How long the compositor may take to take a capture asked for: it reads its requests every
+/// half second. How often the request is looked at meanwhile.
+const CAPTURE_WAIT: Duration = Duration::from_secs(3);
+const CAPTURE_POLL: Duration = Duration::from_millis(100);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -678,6 +715,35 @@ mod tests {
             fps: 0,
             discord: Discord::Absent,
         }
+    }
+
+    /// The capture of « Accès rapide » is said saved only once the compositor took its
+    /// request; a request left untaken is said failed and taken back (issue #881).
+    #[test]
+    fn a_capture_is_said_saved_once_the_compositor_takes_it() {
+        let dir = std::env::temp_dir().join(format!("games-capture-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(SCREENSHOT_FILE);
+        let watched = file.clone();
+        let compositor = std::thread::spawn(move || {
+            for _ in 0..100 {
+                if std::fs::remove_file(&watched).is_ok() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        assert!(ask_capture(
+            Some(&file),
+            Duration::ZERO,
+            Duration::from_secs(2)
+        ));
+        compositor.join().unwrap();
+        let short = Duration::from_millis(250);
+        assert!(!ask_capture(Some(&file), Duration::ZERO, short));
+        assert!(!file.exists(), "the request is taken back");
+        assert!(!ask_capture(None, Duration::ZERO, short));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The tile « Discord » hides Discord's window shown over the screen, shows it again once
