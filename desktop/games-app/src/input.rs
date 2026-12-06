@@ -161,6 +161,14 @@ impl App {
             return vec![hint(South, t::HINT_SELECT), hint(East, back)];
         }
         if self.holding_needed() {
+            // « Quitter le jeu » on the home's hero: B does nothing there.
+            if self.focused() == Some(Target::Quit) {
+                return vec![
+                    hint(South, t::HINT_HOLD),
+                    hint(North, t::SEARCH),
+                    hint(Start, t::HINT_MENU),
+                ];
+            }
             return vec![hint(South, t::HINT_HOLD), hint(East, t::HINT_BACK)];
         }
         let focused = self.focused();
