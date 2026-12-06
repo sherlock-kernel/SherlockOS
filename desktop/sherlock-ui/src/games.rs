@@ -322,6 +322,9 @@ pub const PANEL_ROW_RADIUS: f32 = 14.0;
 pub const AVATAR: f32 = 40.0;
 pub const PANEL_SLIDE: f32 = 24.0;
 pub const PANEL_ENTER: Duration = SCREEN_ENTER;
+/// A game's page (lot J-41): the width of « Sur cet ordinateur » and the height of its rows.
+pub const FACTS_WIDTH: f32 = 400.0;
+pub const FACT_ROW: f32 = 46.0;
 
 /// The styles, for the programs that draw with iced.
 #[cfg(feature = "iced")]
@@ -1035,8 +1038,6 @@ pub mod text {
     pub const PLAYTIME: Tr = Tr("games-playtime");
     pub const LAST_SESSION: Tr = Tr("games-last-session");
     pub const SIZE: Tr = Tr("games-size");
-    pub const COMPAT: Tr = Tr("games-compat");
-    pub const NEVER: Tr = Tr("games-never");
     pub const TODAY: Tr = Tr("games-today");
     pub const YESTERDAY: Tr = Tr("games-yesterday");
     pub const DOCUMENTS_CHIP: Tr = Tr("games-documents-chip");
@@ -1262,6 +1263,19 @@ pub mod text {
     pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
     pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
     pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
+    // A game's page (lot J-41): its states, « Sur cet ordinateur ».
+    pub const PAGE_DOWNLOADING: Tr = Tr("games-page-downloading");
+    pub const PAGE_RUNNING: Tr = Tr("games-page-running");
+    pub const PAGE_NOT_INSTALLED: Tr = Tr("games-page-not-installed");
+    pub const PAGE_FILES_MISSING: Tr = Tr("games-page-files-missing");
+    pub const PAGE_VERIFYING: Tr = Tr("games-page-verifying");
+    pub const PAGE_SEE_DOWNLOADS: Tr = Tr("games-page-see-downloads");
+    pub const PAGE_FACTS: Tr = Tr("games-page-facts");
+    pub const PAGE_SYSTEM: Tr = Tr("games-page-system");
+    pub const PAGE_PLACE: Tr = Tr("games-page-place");
+    pub const PAGE_INTERNAL: Tr = Tr("games-page-internal");
+    pub const PAGE_LAST_LAUNCH: Tr = Tr("games-page-last-launch");
+    pub const PAGE_NEVER_LAUNCHED: Tr = Tr("games-page-never-launched");
 }
 
 /// « 12,4 Go » (French), « 12.4 GB » (English).

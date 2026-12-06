@@ -168,6 +168,10 @@ impl App {
         let main = match &focused {
             Some(Target::Play(_)) => t::PLAY,
             Some(Target::Open(_)) => t::HINT_OPEN,
+            // On a page: what its button says (lot J-41).
+            Some(target) if matches!(self.screen, Screen::Game(_)) => {
+                self.page_word(target).unwrap_or(t::HINT_SELECT)
+            }
             Some(_) => t::HINT_SELECT,
             None => t::HINT_SELECT,
         };
@@ -189,10 +193,12 @@ impl App {
                     hints.push(hint(East, t::HINT_TOP));
                 }
             }
-            Screen::Game(id) if self.sheet.is_none() => {
-                if self
-                    .options_row(id)
-                    .is_some_and(|row| row != self.focus.row)
+            Screen::Game(_) if self.sheet.is_none() => {
+                let targets = self.targets();
+                if targets
+                    .iter()
+                    .flatten()
+                    .any(|t| matches!(t, Target::Options(_)))
                 {
                     hints.push(hint(West, t::HINT_OPTIONS));
                 }
