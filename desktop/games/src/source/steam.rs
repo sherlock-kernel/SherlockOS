@@ -13,7 +13,7 @@ use super::{
     Listed, Places, Played, Progress, Runtime, Settings, Source, Status, Tool,
 };
 use crate::client::{self, Address, Client};
-use crate::steam::{FLATPAK, Manifest, Steam};
+use crate::steam::{FLATPAK, Manifest, Steam, live};
 use crate::{documents, ops, proton};
 
 pub const KEY: &str = "steam";
@@ -47,6 +47,8 @@ pub struct SteamSource {
     places: Places,
     /// Its downloads paused by the interface: the client stays stopped after a change.
     paused: AtomicBool,
+    /// What the client writes as a download runs, followed between two looks (issue #913).
+    live: live::Watch,
 }
 
 impl SteamSource {
@@ -59,6 +61,7 @@ impl SteamSource {
             client,
             places: places.clone(),
             paused: AtomicBool::new(false),
+            live: live::Watch::default(),
         })
     }
 
@@ -162,17 +165,10 @@ impl Source for SteamSource {
     }
 
     fn progress(&self, id: &Id) -> Option<Progress> {
-        let manifest = self.manifest(id).ok()?;
-        let status = manifest.status();
-        if status == Status::Installed {
-            return None;
-        }
-        let (done, total) = manifest.progress().unwrap_or((0, 0));
-        Some(Progress {
-            status,
-            done,
-            total,
-        })
+        self.downloads()
+            .into_iter()
+            .find(|(d, _)| d == id)
+            .map(|(_, p)| p)
     }
 
     fn running(&self) -> Option<Id> {
@@ -249,17 +245,24 @@ impl Source for SteamSource {
             .launcher(self.install(), "steam", FLATPAK, vec![address])
     }
 
+    /// The manifests' downloads, as the client's content log and download folders say they
+    /// stand now: the manifests are rewritten only now and then (issue #913).
     fn downloads(&self) -> Vec<(Id, Progress)> {
-        self.steam
+        let manifests: Vec<Manifest> = self
+            .steam
             .manifests()
             .into_iter()
             .filter(|m| m.status() != Status::Installed)
-            .map(|m| {
-                let (done, total) = m.progress().unwrap_or((0, 0));
+            .collect();
+        let now = self.live.read(&self.steam, &manifests);
+        manifests
+            .iter()
+            .zip(now)
+            .map(|(m, now)| {
                 let progress = Progress {
-                    status: m.status(),
-                    done,
-                    total,
+                    status: now.status,
+                    done: now.done,
+                    total: now.total,
                 };
                 (id(m.appid), progress)
             })
@@ -344,9 +347,14 @@ impl Source for SteamSource {
         self.client.open(Address::Install(appid)).map_err(failed)
     }
 
+    /// Hands the client `steam://uninstall/<appid>` (issue #864): Steam asks in its own window,
+    /// shown in our frame, then removes the game itself, running on. Never with the client
+    /// stopped: a game running and the other downloads would stop with it.
     fn uninstall(&self, id: &Id) -> Result<(), Error> {
         let manifest = self.manifest(id)?;
-        self.stopped(|| ops::uninstall(&manifest))
+        self.client
+            .open(Address::Uninstall(manifest.appid))
+            .map_err(failed)
     }
 
     fn relocate(&self, id: &Id, library: &Path, moved: &mut dyn FnMut(u64)) -> Result<(), Error> {
@@ -746,7 +754,8 @@ mod tests {
     }
 
     /// #862: a game the account owns, not installed, is installed by Steam's own dialog: the
-    /// client is handed `steam://install/<appid>` and no manifest is written by us.
+    /// client is handed `steam://install/<appid>` and no manifest is written by us. #864: it is
+    /// uninstalled the same way, by `steam://uninstall/<appid>`.
     #[test]
     fn installs_through_the_client_never_a_manifest_of_ours() {
         let dir = std::env::temp_dir().join(format!("games-install-steam-{}", std::process::id()));
@@ -818,6 +827,32 @@ mod tests {
             "no manifest written by us"
         );
         assert!(source.downloads().is_empty());
+
+        // #864: installed, it is removed by Steam's own question, the client never stopped and
+        // no file of the game touched by us.
+        write(
+            &root.join("steamapps/appmanifest_620.acf"),
+            "\"AppState\" { \"appid\" \"620\" \"name\" \"Portal 2\" \
+             \"installdir\" \"Portal 2\" \"StateFlags\" \"4\" }",
+        );
+        write(&root.join("steamapps/common/Portal 2/game.bin"), "");
+        std::fs::remove_file(&asked).unwrap();
+        source.uninstall(&portal).unwrap();
+        let start = std::time::Instant::now();
+        let words = loop {
+            let words = std::fs::read_to_string(&asked).unwrap_or_default();
+            if words.contains("steam://") || start.elapsed().as_secs() > 10 {
+                break words;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert!(
+            words.lines().any(|w| w == "steam://uninstall/620"),
+            "the client is asked to uninstall: {words:?}"
+        );
+        assert!(!words.contains("-shutdown"), "the client is not stopped");
+        assert!(root.join("steamapps/common/Portal 2/game.bin").exists());
+        assert!(root.join("steamapps/appmanifest_620.acf").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

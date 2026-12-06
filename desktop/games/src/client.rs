@@ -52,6 +52,8 @@ pub enum Address {
     Validate(u32),
     /// Steam's own install dialog: how a game is installed (#862).
     Install(u32),
+    /// Steam's own uninstall question: how a game is removed with the client running (#864).
+    Uninstall(u32),
 }
 
 impl Address {
@@ -60,6 +62,7 @@ impl Address {
             Self::Run(id) => format!("steam://rungameid/{id}"),
             Self::Validate(id) => format!("steam://validate/{id}"),
             Self::Install(id) => format!("steam://install/{id}"),
+            Self::Uninstall(id) => format!("steam://uninstall/{id}"),
         }
     }
 }
@@ -443,6 +446,7 @@ mod tests {
         assert_eq!(Address::Run(620).url(), "steam://rungameid/620");
         assert_eq!(Address::Validate(7).url(), "steam://validate/7");
         assert_eq!(Address::Install(1).url(), "steam://install/1");
+        assert_eq!(Address::Uninstall(1).url(), "steam://uninstall/1");
     }
 
     #[test]

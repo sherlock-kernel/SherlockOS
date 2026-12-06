@@ -11,6 +11,7 @@ changes Steam's files; the interface itself is lot J-24.
 | `~/.local/share/Steam`, `~/.steam/steam`, the Flatpak's `~/.var/app/com.valvesoftware.Steam/.local/share/Steam` | The client, native first |
 | `steamapps/libraryfolders.vdf` | The libraries (16 at most), their labels; each library's free space from `statvfs` |
 | `steamapps/appmanifest_<appid>.acf` | An installed game: its folder, `StateFlags`, size, the bytes of its download |
+| `logs/content_log.txt`, `steamapps/downloading/<appid>` | A download as it runs now (issue #913): the client's lines per app, followed from where they were last read, and the bytes really written in the download's folder |
 | `config/loginusers.vdf` | The account signed in last, and whether it signs in by itself |
 | `userdata/<account>/config/localconfig.vdf`, `userdata/<account>/7/remote/sharedconfig.vdf`, `appcache/librarycache` | The apps the account has a trace of: its games not installed (see below: not its licences) |
 | `appcache/appinfo.vdf` | Binary KeyValues, versions 27 to 29: the name, type, install folder, size and systems (`common/oslist`) of those apps, decoded only for them |
@@ -27,6 +28,22 @@ Every text file is read within 32 MiB, KeyValues within 32 levels and 200 000 en
 A game's state comes from its `StateFlags`: installed, downloading, paused, waiting (an update
 required, not started), verifying, uninstalling, damaged (files missing or corrupt).
 The progress is `BytesDownloaded` and `BytesStaged` against `BytesToDownload` and `BytesToStage`.
+The client rewrites a manifest only now and then: a download running for minutes can still say
+`StateFlags 1026` (waiting) and `BytesDownloaded 0`, and the interface's stall test (no byte for
+3 minutes) then said « Bloqué » (issue #913). So `steam::live` corrects it with what the client
+writes as it goes:
+- `logs/content_log.txt`, followed incrementally (the last 8 MiB at first, 8 MiB at most per look,
+  read again when the file is new or shorter). Per app, the last `state changed`, `update
+  canceled` or `scheduler finished` line says whether the update runs, and the last `update
+  started` line gives its totals. The log counts only if it was written in the last 5 minutes.
+- The bytes really written under `steamapps/downloading/<appid>` (`st_blocks`: the client writes
+  into sparse files of their final size). The walk is bounded (100 000 entries, depth 32, no
+  links); a folder of more than 2 000 entries is measured again only every 10 s.
+A manifest waiting or paused while a fresh log says the update runs reads as downloading. With no
+totals in the manifest, they come from `update started`. The bytes done are the larger of the
+manifest's and the folder's share of the bytes to stage. Test: `steam::live::tests::
+the_laptops_download_replayed_runs_and_moves_every_minute` replays the reference laptop's real
+download, a rate line a minute, from its start to « Fully Installed ».
 
 The size of a game not installed is the sum of its public depots in `appinfo.vdf`: those for
 Linux when it has some, for Windows otherwise, in English or for every language, without the
@@ -94,8 +111,10 @@ name no process; a client still there after 40 s, or hung, is ended, see below),
 started again after (`steam -silent -cef-disable-gpu`, with the
 dedicated card's variables so that its games get them):
 
-- **remove**: the game's folder, its partial download and its manifest; its prefix and shader
-  cache stay;
+- **remove** is no longer one of them (issue #864, lot J-42): the client is handed
+  `steam://uninstall/<appid>`, asks in its own window (shown in our frame as Steam's questions
+  are) and removes the game itself, running on; a running game and the other downloads go on.
+  `ops::uninstall` (the game's folder, its partial download and its manifest) stays for tests;
 - **move**: a rename on the same file system, a copy then the removal otherwise, the manifest
   last;
 - **Proton**: `CompatToolMapping/<appid>` written as the client writes it (`name`, `config`,
@@ -206,8 +225,8 @@ The texts of each cause, fix and verdict are in `sherlock_ui::games_compat`
 The game mode leads to the games; it never stands in front of them.
 
 - **The launchers as they are**: a « Lanceurs » shelf on the home opens a launcher (Modrinth App,
-  Prism Launcher, Heroic, Lutris, RSI Launcher, Steam's own interface) full screen inside our
-  frame; the Quick Access menu stays reachable and the left stick drives a virtual pointer.
+  Prism Launcher, Heroic, Lutris, RSI Launcher; Steam's own interface is « Ouvrir Steam » in
+  « Menu », lot J-38) full screen inside our frame; the Quick Access menu stays reachable and the left stick drives a virtual pointer.
 - **A shortcut, not a gate**: the library reads what the launchers create (a Modrinth App profile
   is an entry with its cover). Each game has « Jouer », direct with the launcher hidden, and
   « Ouvrir dans <lanceur> »; each source a setting « Lancer via le lanceur ».
@@ -255,33 +274,28 @@ as the window's minimum (`xdg_toplevel.set_min_size`), as for Control Room and E
 window made smaller by hand cuts. In the game mode's session the compositor shows it full screen.
 
 - **Header**: the three sections and the status, below (« The shell », lot J-37).
-- **« Accueil »**: « Reprendre », the last game played that is installed, over its
-  hero picture, with « Jouer » and « Options » and the chips « Proton » or « Natif », « Carte
-  graphique NVIDIA » (the dedicated card's maker, once the game is installed: every game starts on it) and
-  « Manette connectée » (only while a controller is plugged in). Nothing installed yet, the hero
-  shows the library's first game (the last played first) under « Commencer », with its state
-  (« Pas installé »…) and « Détails », which opens its page; the empty text only with no game at
-  all. « Pendant que tu joues » says only what is read (issue #870): « Notifications »,
-  « Coupées » when no notification daemon owns `org.freedesktop.Notifications` on the session
-  bus (the game mode) or Do not disturb is on, « Affichées » otherwise, the line absent without a
-  session bus (read with the library, every minute); « Bacs à sable », the
-  containers paused for the game running (« 2 en pause ») or « Aucun en pause »; « Carte
-  graphique », the card games start on (« Dédiée NVIDIA », or the integrated one when there is
-  no dedicated card or no driver for it: a statement, not a switch, since the card is not a
-  setting); and Sherlock's word, the Quick Access menu's. Then the shelves, each one line of
-  covers under its title: « Récents » (the games played, the hero's left out), « Favoris » (when
-  there is one) and « Lanceurs ». « Favoris » is ours
+- **« Accueil »** (lot J-38): the hero across the page, 43 % of its height between 260 and 388
+  (`games::hero_height`), so that one shelf shows whole under it at 1280 by 720 and the second
+  one peeks at 1920 by 1080. It shows only a game that starts: the game running (« En cours »,
+  « Quitter le jeu » held 1.2 s, the interface brought in front of a game that has no window),
+  else the last game played that is installed (« Reprendre »), else one installed never played
+  (« Prêt à jouer »), with the line read from Steam (« Dernière partie hier · 35 h de jeu »),
+  « Jouer » and « Options » (X). No chips: what is checked is on the game's page. Nothing
+  installed, the hero says « Installe ton premier jeu » with « Ouvrir la bibliothèque »; no game
+  at all, « Aucun jeu dans ta bibliothèque Steam » with « Ouvrir Steam ». The side panel
+  « Pendant que tu joues » is gone (issue #870): the card is a row of « Menu », the containers
+  paused go to « Accès rapide » over a game (lot J-46), the notifications line was not a setting.
+  The home's banners (no network, the dedicated card without its driver) come with the banner
+  component of lot J-40. Then
+  the shelves, each one line of wide tiles (the game's header picture, 248 by 116, its name, when
+  it was played) that slides to keep the focused tile whole: « Récents » (twelve games played at
+  most, the hero's left out), « Favoris » (when there is one) and « Lanceurs » (only with a
+  launcher other than Steam, whose own interface is « Ouvrir Steam » in « Menu »). « Favoris » is ours
   (`$XDG_CONFIG_HOME/sherlockos/games-favorites`, one id per line): a game of any source can be
   one, from « Ajouter aux favoris » on its page.
 - **« Bibliothèque »**: every game in a grid of covers as wide as the screen allows, its filter
   and sort bar above, the search's results (« « Bibliothèque » and the search », lot J-39).
-- **A game's page**: its sharp picture across the top, melting into the page, its logo (its
-  title without one), its chips, its figures (« Temps de jeu », « Dernière partie », « Taille »,
-  « Compatibilité » for a Proton game), its state, the progress of its download with the speed and the time left
-  (the bytes of its manifest read every second, the speed smoothed), and its actions: « Jouer »,
-  « Installer », « Mettre en pause » or « Reprendre », « Annuler », « Vérifier les fichiers »,
-  « Déplacer », the Proton version, « Réparer », « Désinstaller ». Removing and repairing ask
-  first.
+- **A game's page**: see « A game's page » (lot J-41) below.
 - **Install**: « Installer » opens Steam's own install dialog in our frame, which chooses the
   library (« How a game is installed » above); no sheet of ours before it.
 - **Pause**: stops Steam's client, which pauses every download (said under the progress);
@@ -363,7 +377,7 @@ them: the bottom one always chooses.
   when they can vibrate (`EV_FF` in their capabilities).
 - **Vibration**: a rumble effect uploaded (`EVIOCSFF`) and played (an `EV_FF` event) on the
   event device, opened writable when the session may; a short one when a held action is done.
-- **Held to confirm**: « Désinstaller » and « Réparer » are confirmed by holding the bottom
+- **Held to confirm**: « Désinstaller » is confirmed by holding the bottom
   button 1.2 s (or Enter, or the pointer): the frame fills as it is held, letting go before
   does nothing.
 - **On-screen keyboard** (`osk.rs`): AZERTY as the system's default, digits, French accents on
@@ -381,7 +395,7 @@ The map of `docs/design/game-mode-ux.md` (section 4). Buttons are read by their 
 | Cross, left stick | Arrows | Move the focus |
 | A | Enter, Space | The focused part. Space types a space while the on-screen keyboard is open |
 | B | Escape, Backspace | Back one level. In the on-screen keyboard: « Annuler », the text cleared, the focus given back |
-| X | F2, the Menu key | The focused game's options: until the « Options » panel (J-42), its page with the focus on its options row |
+| X | F2, the Menu key | The « Options » panel of the focused game: a cover, a tile, a download, the page (lot J-42) |
 | Y | Ctrl + F | « Rechercher »: the on-screen keyboard. In it, a space |
 | ≡ (Start) | F10 | « Menu », the panel of J-36 (below), which ≡ closes again, the focus given back. In the on-screen keyboard: « Voir les résultats » |
 | ⧉ (View, Select) | F3 | Nothing yet: « Trier et filtrer » comes with the library (J-39) |
@@ -449,7 +463,9 @@ The search (Y, Ctrl + F, the field) shows « Bibliothèque », where its results
 goes back to the screen and the part it started from.
 
 Captures: `games-home-<theme>`, `games-home-shelves-dark` (the second shelf focused, the hero
-gone), `games-grid-<theme>` (« Bibliothèque »), `games-page-<theme>` (its back button).
+gone), `games-grid-<theme>` (« Bibliothèque »), `games-page-<theme>` (its back button); the
+home's states of lot J-38, `games-home-<theme>-<size>`, `games-home-playing-<theme>-<size>` and
+`games-home-first-game-<theme>-<size>` at 1080p and 720p.
 
 ## « Bibliothèque » and the search (lot J-39)
 
@@ -745,3 +761,85 @@ texts cut. References: `games-menu-dark-1080p` and `games-menu-light-720p`.
 **Not verified on a machine**: the panel under the game mode's compositor, Steam's window shown
 from it, its account menu reached with Steam Input's pointer, the change of account through it
 (Steam restarts on the new account, which the library reads at its next full reading).
+
+## A game's page (lot J-41)
+
+After the boards `JeuFiche` and `JeuFicheTelechargement` (`view/page.rs`, `app/page.rs`). The
+game's picture across the top, the back button naming the section it came from. On the left: its
+logo or title, its state in one line, its buttons, then the figures that are known (« Temps de
+jeu », « Dernière partie », « Taille »; a figure not known is not shown). On the right, « Sur cet
+ordinateur »:
+
+| Row | Value | Read from |
+| --- | --- | --- |
+| « Système » | « Linux », « Windows, avec Proton 9.0 » (the version chosen for the game or Steam's default one, « Proton » when none is written) | The game's systems and `config.vdf` (issue #876) |
+| « Carte graphique » | « Dédiée NVIDIA » when the dedicated card's variables are given to the games, « Intégrée AMD » otherwise; not shown with one card | `/sys/class/drm`. The card chosen per game is J-43's |
+| « Emplacement » | « Disque interne · 212 Go libres » (the library's name in Steam, the internal disk for a library in the home folder, its folder otherwise), « Non installé » | `Source::library_of`, read as the page opens |
+| « Dernier lancement » | « Jamais lancé », « Hier, sans erreur » (ran 15 s or more, exit code 0), « Hier, arrêté après 8 s » (amber, and « Demander à Sherlock » under the card), or only the day when the log no longer holds that start | `Source::last_launch`: Steam's game process log (« What is read » above) |
+
+The facts are read off the interface's thread when the page opens and again when a game
+running ends while its page shows. The states:
+
+| State | Line | Buttons |
+| --- | --- | --- |
+| Installed | Green dot, « Installé » | « Jouer », « Options », the favourite |
+| Running | Green dot, « En cours » | « Options », the favourite (« Revenir au jeu » and « Quitter le jeu » held are J-44's) |
+| Not installed | « Non installé · environ 24 Go » | « Installer », « Options », the favourite |
+| Waiting (our queue or Steam's) | « En attente · 8,2 Go » | « Voir les téléchargements », « Annuler » |
+| Downloading, paused | « Téléchargement · 24 % », « En pause · 24 % », the bar, the bytes, speed and time left | « Mettre en pause » or « Reprendre », « Annuler » |
+| Stuck (#886) | Amber, the download's own sentence | As downloading |
+| Verifying, uninstalling | « Vérification des fichiers… », « Désinstallation… » | None |
+| Files missing | Amber, « Fichiers manquants » | « Vérifier les fichiers », « Options » |
+
+**« Options »** (X, F2, the button with X's mark): the panel of lot J-42 (below), always
+offered since it holds the favourite. The main hint says what the focused button says.
+
+**Tests**: the buttons of the installed, not installed, waiting and downloading states, « Options »
+and the focus given back, a failed start offering Sherlock, the facts of
+another game not shown (`app/tests.rs`). **Captures** (`captures_of_a_game_page`):
+`games-page-<installed|failed|download>-<theme>-<1080p|720p>`, their words found in the
+rendering and none cut. References: `games-page-installed-dark-1080p`,
+`games-page-installed-light-720p`, `games-page-failed-dark-1080p`,
+`games-page-download-dark-1080p`, `games-page-download-light-720p`.
+
+**Not verified on a machine**: the format of `gameprocess_log.txt` was taken from logs published
+by users; the laptop's log held no start when this was written. Not built here: « Revenir au
+jeu », « Quitter le jeu » held, « Mise à jour requise », the state of an install asked to Steam,
+« Relancer Steam » on a stuck download, the anti-cheat line after Sherlock's diagnosis.
+
+## The « Options » panel of a game (lot J-42)
+
+X, F2, the Menu key or the page's « Options » open the panel of the focused game
+(`app/options.rs`, `view/options.rs`) on the panel component of « Menu », over whatever shows: a
+cover of « Bibliothèque », a tile of « Accueil », a row of « Téléchargements », the page. Its
+title is « Options », the game's name under it. A row its source cannot do is not shown. A
+chooses, B goes back one page then closes it, ≡ and X close it, the focus goes back where it was.
+
+| Row | Shown | A does |
+| --- | --- | --- |
+| « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
+| « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
+| « Compteur de performances », a switch | MangoHud installed, a Steam game | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_RUNTIME_DIR/sherlockos-mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
+| « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
+| « Vérifier les fichiers » | Installed, no download under way | `steam://validate/<appid>` |
+| « Ouvrir dans Steam » | The source opens a game's page | Steam's page of the game, in our frame |
+| « Désinstaller », in salmon | Installed, no download under way | The sheet « Désinstaller Nébuleuse ? » over the page, « Annuler » focused; A held 1.2 s on « Maintiens pour désinstaller » hands Steam `steam://uninstall/<appid>`, and « Confirme la désinstallation dans la fenêtre de Steam. » is said |
+
+« Déplacer » and « Réparer » are gone from the interface: Steam's own page (« Ouvrir dans
+Steam ») moves a game, and putting a prefix aside is one of Sherlock's fixes, where its cost is
+said. « Carte graphique » per game comes with J-43 (stability rule 9, the driver).
+
+**Tests**: the rows by what the source can do, the uninstall sheet with « Annuler » first and
+the focus given back to « Options » (`an_installed_game_offers_what_its_source_can_do`); X over a
+section, the favourite at once, the Proton page and its choice, refused over a running game, the
+counter kept and shown at once, Sherlock not chosen before a first launch, a download's rows
+(`the_options_panel_sets_the_game`); the counter's file and MangoHud's (`app/options.rs`,
+`quick.rs`); `steam://uninstall/620` handed to the client, which is not stopped, the game's files
+left to it (`games`, `source/steam.rs`). **Captures** (`captures_of_the_options`):
+`games-options-<state><theme>-<size>`, the states `` (every row), `proton-` and `uninstall-`, in
+`dark` and `light`, at `1080p` (laid out at 1600 by 900) and `720p`, their texts whole.
+References: `games-options-dark-1080p` and `games-options-light-720p`.
+
+**Not verified on a machine**: Steam's uninstall question under the game mode's compositor (its
+title and size, so that it is shown as a question and not hidden as a view), MangoHud's overlay
+shown by its file over a real game.

@@ -342,10 +342,22 @@ pub fn read_fps(file: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-/// Writes the frame limit, MangoHud's overlay hidden.
+/// Whether the file shows MangoHud's overlay: the « Compteur de performances » of the game
+/// started last (lot J-42).
+pub fn read_shown(file: &Path) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|text| !text.lines().any(|l| l == "no_display"))
+}
+
+/// Writes the frame limit, MangoHud's overlay shown or hidden as it was.
 pub fn write_fps(file: &Path, fps: u32) -> std::io::Result<()> {
+    write_mangohud(file, fps, read_shown(file))
+}
+
+/// Writes the frame limit and whether MangoHud's overlay shows.
+pub fn write_mangohud(file: &Path, fps: u32, shown: bool) -> std::io::Result<()> {
     let tmp = file.with_extension("tmp");
-    std::fs::write(&tmp, format!("no_display\nfps_limit={fps}\n"))?;
+    let hidden = if shown { "" } else { "no_display\n" };
+    std::fs::write(&tmp, format!("{hidden}fps_limit={fps}\n"))?;
     std::fs::rename(&tmp, file)
 }
 
@@ -824,6 +836,15 @@ mod tests {
             std::fs::read_to_string(places.mangohud()).unwrap(),
             "no_display\nfps_limit=60\n"
         );
+        assert!(!read_shown(&places.mangohud()));
+        // A game's « Compteur de performances » (lot J-42): the overlay shown, the limit kept.
+        write_mangohud(&places.mangohud(), 60, true).unwrap();
+        write_fps(&places.mangohud(), 30).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(places.mangohud()).unwrap(),
+            "fps_limit=30\n"
+        );
+        assert!(read_shown(&places.mangohud()));
         assert_eq!(discord(&places), Discord::Absent);
         assert!(
             discord_command(&places, Discord::Absent).is_none(),

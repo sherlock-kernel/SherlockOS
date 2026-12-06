@@ -586,6 +586,7 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     }
 }
 
+pub mod live;
 pub mod update;
 
 #[cfg(test)]

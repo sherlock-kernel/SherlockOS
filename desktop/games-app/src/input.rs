@@ -160,7 +160,23 @@ impl App {
             };
             return vec![hint(South, t::HINT_SELECT), hint(East, back)];
         }
+        if let Some(options) = &self.options {
+            let back = if options.page == crate::app::options::Page::Main {
+                t::HINT_CLOSE
+            } else {
+                t::HINT_BACK
+            };
+            return vec![hint(South, t::HINT_SELECT), hint(East, back)];
+        }
         if self.holding_needed() {
+            // « Quitter le jeu » on the home's hero: B does nothing there.
+            if self.focused() == Some(Target::Quit) {
+                return vec![
+                    hint(South, t::HINT_HOLD),
+                    hint(North, t::SEARCH),
+                    hint(Start, t::HINT_MENU),
+                ];
+            }
             return vec![hint(South, t::HINT_HOLD), hint(East, t::HINT_BACK)];
         }
         let focused = self.focused();
@@ -168,6 +184,10 @@ impl App {
         let main = match &focused {
             Some(Target::Play(id)) => self.play_label(id),
             Some(Target::Open(_)) => t::HINT_OPEN,
+            // On a page: what its button says (lot J-41).
+            Some(target) if matches!(self.screen, Screen::Game(_)) => {
+                self.page_word(target).unwrap_or(t::HINT_SELECT)
+            }
             Some(_) => t::HINT_SELECT,
             None => t::HINT_SELECT,
         };
@@ -176,7 +196,7 @@ impl App {
         }
         match &self.screen {
             Screen::Tab(tab) => {
-                if matches!(focused, Some(Target::Open(_) | Target::Play(_))) {
+                if self.options_game().is_some() {
                     hints.push(hint(West, t::HINT_OPTIONS));
                 }
                 hints.push(hint(North, t::SEARCH));
@@ -195,10 +215,12 @@ impl App {
                     hints.push(hint(East, t::HINT_TOP));
                 }
             }
-            Screen::Game(id) if self.sheet.is_none() => {
-                if self
-                    .options_row(id)
-                    .is_some_and(|row| row != self.focus.row)
+            Screen::Game(_) if self.sheet.is_none() => {
+                let targets = self.targets();
+                if targets
+                    .iter()
+                    .flatten()
+                    .any(|t| matches!(t, Target::Options(_)))
                 {
                     hints.push(hint(West, t::HINT_OPTIONS));
                 }

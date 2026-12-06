@@ -17,6 +17,7 @@ use image::{Rgba, RgbaImage};
 use sherlock_ui::color::{self, Theme};
 use sherlock_ui::{theme, typography};
 
+use crate::app::options::Action;
 use crate::app::tests::Fake;
 use crate::app::{App, Full, Message, Picture, Quick, Screen, Sheet, Tab, Target};
 use crate::focus::{Direction, Focus};
@@ -158,6 +159,8 @@ fn library() -> App {
             .insert((game.id.clone(), Picture::Cover), handle(art(i, 300, 450)));
         app.pictures
             .insert((game.id.clone(), Picture::Hero), handle(art(i, 960, 310)));
+        app.pictures
+            .insert((game.id.clone(), Picture::Header), handle(art(i, 460, 215)));
     }
     let _ = app.update(Message::Loaded(Box::new(full)));
     let _ = app.update(Message::Refreshed(Box::new(Quick {
@@ -408,7 +411,8 @@ fn captures_of_the_screens() {
     capture(&app, "page-to-install-dark", BOARD);
 
     let _ = app.update(Message::Activate(Target::Open(id(3))));
-    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+    let _ = app.update(Message::Activate(Target::Options(id(3))));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
     settle(&mut app);
     assert_eq!(app.screen, Screen::Game(id(3)));
     capture(&app, "uninstall-dark", BOARD);
@@ -456,7 +460,9 @@ fn captures_of_the_screens() {
     // Uninstalling, held halfway.
     let mut app = library();
     let _ = app.update(Message::Activate(Target::Open(id(3))));
-    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+    let _ = app.update(Message::Activate(Target::Options(id(3))));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    press(&mut app, Press::Move(Direction::Up));
     let _ = app.update(Message::Press(Press::Select));
     let since = app.hold.expect("held");
     app.motion.now = since + sherlock_ui::games::HOLD / 2;
@@ -530,12 +536,17 @@ fn captures_of_the_screens() {
     }
     capture(&app, "sherlock-looking", BOARD);
 
-    // The launchers as they are, the home's last shelf.
+    // The launchers other than Steam as they are, the home's last shelf.
     let mut app = library();
+    let fake = crate::app::tests::Fake {
+        games: app.full.games.clone(),
+        ..crate::app::tests::Fake::default()
+    };
+    app.sources = Arc::new(vec![Box::new(fake), Box::new(crate::app::tests::Other)]);
     for _ in 0..3 {
         press(&mut app, Press::Move(Direction::Down));
     }
-    assert_eq!(app.focused(), Some(Target::Launcher("steam")));
+    assert_eq!(app.focused(), Some(Target::Launcher("lutris")));
     settle(&mut app);
     capture(&app, "launchers-dark", BOARD);
 
@@ -579,15 +590,16 @@ fn captures_of_a_library_to_install() {
             {
                 let _ = app.update(message);
             }
-            // The focus on the first shelf's first cover, as on the screen of the issue.
+            // The focus on the first shelf's first tile, as on the screen of the issue.
             app.focus = Focus::at(1, 1);
             press(&mut app, Press::Move(Direction::Left));
             settle(&mut app);
             assert!(matches!(app.focused(), Some(Target::Open(_))));
+            assert!(app.hero_shown(), "the shelf whole under the hero");
             let scale = app.scale_factor();
             let drawn = (screen.0 / scale, screen.1 / scale);
             capture(&app, &format!("to-install-{theme_name}-{size_name}"), drawn);
-            assert!(app.hero().is_some(), "twelve games: the hero shows one");
+            assert!(app.hero().is_none(), "none installed: no game in the hero");
             let laid = app.logical();
             assert_eq!(
                 (laid.width.round(), laid.height.round()),
@@ -620,7 +632,7 @@ fn captures_of_an_install_asked() {
                 let _ = app.update(message);
             }
             let _ = app.update(Message::Activate(Target::Open(id(9))));
-            assert_eq!(app.targets()[0], [Target::Install(id(9))]);
+            assert_eq!(app.targets()[0][0], Target::Install(id(9)));
             let _ = app.update(Message::Done(Ok(sherlock_ui::games::text::INSTALL_ASKED)));
             settle(&mut app);
             assert_eq!(app.sheet, None, "no sheet of ours before Steam's dialog");
@@ -635,6 +647,66 @@ fn captures_of_an_install_asked() {
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// Lot J-41: a game's page after the boards `JeuFiche` and `JeuFicheTelechargement`, installed
+/// (its last start fine), after a start that failed, and downloading, in both themes, at 1920 by
+/// 1080 and on a small laptop, no text cut.
+#[test]
+fn captures_of_a_game_page() {
+    use crate::app::page::Facts;
+    use games::source::Launched;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let home = PathBuf::from("/home/joueur");
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            for (shot, game, ran) in [
+                ("installed", 2, 5_400),
+                ("failed", 2, 8),
+                ("download", 7, 0),
+            ] {
+                let mut app = library();
+                app.screen_size = iced::Size::new(screen.0, screen.1);
+                app.places = Some(games::source::Places::at(&home, &home, &home));
+                app.full.libraries[0].path = home.join(".local/share/Steam");
+                plug(&mut app);
+                let _ = app.update(Message::Activate(Target::Open(id(game))));
+                // Yesterday at this time, on the machine's clock.
+                let now = appearance_config::epoch_now();
+                let offset = appearance_config::local(now).map_or(0, |tm| tm.tm_gmtoff);
+                let facts = Facts {
+                    library: Some(home.join(".local/share/Steam")),
+                    launched: (ran > 0).then(|| Launched {
+                        at: (now + offset - 86_400) as u64,
+                        ended: Some((ran, 0)),
+                    }),
+                };
+                let _ = app.update(Message::Facts(id(game), Box::new(facts)));
+                settle(&mut app);
+                let scale = app.scale_factor();
+                let drawn = (screen.0 / scale, screen.1 / scale);
+                let expected = match shot {
+                    "installed" => "Hier, sans erreur",
+                    "failed" => "Demander à Sherlock",
+                    _ => "Jamais lancé",
+                };
+                assert!(shows(&app, "Sur cet ordinateur", drawn), "{shot}");
+                assert!(shows(&app, expected, drawn), "{shot}: {expected}");
+                let name = format!("page-{shot}-{theme_name}-{size_name}");
+                capture(&app, &name, drawn);
+                cut.extend(
+                    cut_of(&app, drawn)
+                        .into_iter()
+                        .map(|t| format!("{name}: {t}")),
+                );
+            }
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
 /// Issue #897: our install sheet, with one library that has room (Steam's dialog answered
@@ -775,14 +847,31 @@ fn shows_in(view: iced::Element<'_, Message>, text: &str, size: (f32, f32)) -> b
         .is_ok()
 }
 
-/// Issue #870: « Pendant que tu joues » and the hero's chips say only what is true now. On the
-/// reference laptop: no game installed, no controller, no notification daemon asked yet, no
-/// game running; the panel said « Coupées » and « En pause » anyway, drew the two cards as a
-/// switch, and the hero showed « Carte NVIDIA » and « Manette prête ». Sherlock's word is the
-/// Quick Access menu's. Captures `while-playing-<theme>-<size>`: a game running, two containers
-/// paused for it, a controller plugged in.
+/// The window opened at `screen`, laid out as the interface lays it out there; the size it is
+/// drawn at.
+fn opened(app: &mut App, screen: (f32, f32)) -> (f32, f32) {
+    let main = iced::window::Id::unique();
+    app.window = Some(main);
+    let opened = iced::Event::Window(iced::window::Event::Opened {
+        position: None,
+        size: iced::Size::new(screen.0, screen.1),
+    });
+    if let Some(message) = crate::app::on_event(opened, iced::event::Status::Ignored, main) {
+        let _ = app.update(message);
+    }
+    let scale = app.scale_factor();
+    (screen.0 / scale, screen.1 / scale)
+}
+
+/// Issue #870 and lot J-38: the home says only what is true. On the reference laptop (no game
+/// installed, no controller, no notification daemon asked yet, no game running) the side panel
+/// « Pendant que tu joues » said « Coupées » and « En pause », drew the two cards as a switch,
+/// and the hero showed « Carte NVIDIA » and « Manette prête » on a game that could not start.
+/// The side panel is gone, the hero has no chips and shows only a game that starts; with none
+/// it says how to get one. Captures `home-<state>-<theme>-<size>`: the board's home, a game
+/// running, nothing installed.
 #[test]
-fn the_side_panel_and_the_chips_say_only_what_is_true() {
+fn the_home_says_only_what_is_true() {
     use sherlock_ui::games::text as t;
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
     let size = (1920.0, 1080.0);
@@ -792,26 +881,28 @@ fn the_side_panel_and_the_chips_say_only_what_is_true() {
     }
     app.full.details.clear();
     app.full.notifications = None;
+    app.quick.downloads.clear();
+    app.queue.clear();
     // A controller used once, none plugged in now.
     app.input.now = crate::input::Input::Controller;
     settle(&mut app);
-    assert!(app.hero().is_some_and(|g| !g.installed));
-    let hero = app.hero().map(|g| g.id.clone()).expect("a hero");
-    assert!(
-        app.chip_words(&hero).is_empty(),
-        "{:?}",
-        app.chip_words(&hero)
-    );
+    assert!(app.hero().is_none());
     for gone in [
+        "Pendant que tu joues",
         "Manette connectée",
         "Carte graphique NVIDIA",
         "Notifications",
         "Coupées",
         "En pause",
+        "REPRENDRE",
     ] {
         assert!(!shows(&app, gone, size), "« {gone} » shown");
     }
-    for said in ["Aucun en pause", "Dédiée NVIDIA", t::QUICK_SHERLOCK.get()] {
+    for said in [
+        "Installe ton premier jeu",
+        "Ta bibliothèque compte 14 jeux. Aucun n'est installé sur cet ordinateur.",
+        "Ouvrir la bibliothèque",
+    ] {
         assert!(shows(&app, said, size), "« {said} » not shown");
     }
     // The Quick Access menu says nothing of the notifications either.
@@ -825,66 +916,67 @@ fn the_side_panel_and_the_chips_say_only_what_is_true() {
     ));
     assert!(shows_in(app.quick_view(), t::QUICK_SHERLOCK.get(), size));
     let _ = app.update(Message::Press(Press::Home));
-
-    // The driver missing: the games start on the integrated card.
-    app.dedicated = false;
-    assert_eq!(
-        app.while_playing().last().map(|(_, card)| card.as_str()),
-        Some("Intégrée AMD")
-    );
+    app.quick.running = None;
+    app.full.games.clear();
+    assert!(shows(&app, "Aucun jeu dans ta bibliothèque Steam", size));
+    assert!(shows(&app, "Ouvrir Steam", size));
 
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(which);
         for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
             let mut app = library();
-            // The window at the screen's size, laid out as the interface lays it out there.
-            let main = iced::window::Id::unique();
-            app.window = Some(main);
-            let opened = iced::Event::Window(iced::window::Event::Opened {
-                position: None,
-                size: iced::Size::new(screen.0, screen.1),
-            });
-            if let Some(message) = crate::app::on_event(opened, iced::event::Status::Ignored, main)
-            {
-                let _ = app.update(message);
-            }
+            let drawn = opened(&mut app, screen);
+            plug(&mut app);
+            settle(&mut app);
+            assert_eq!(app.hero().map(|g| g.id.clone()), Some(id(1)));
+            capture(&app, &format!("home-{theme_name}-{size_name}"), drawn);
+            // The first shelf whole under the hero, focused: the names of its tiles shown whole
+            // (« Favoris », which peeks under it at 1080p, left out).
+            app.favorites.clear();
+            press(&mut app, Press::Move(Direction::Down));
+            settle(&mut app);
+            assert!(app.hero_shown(), "{size_name}");
+            let cut = cut_of(&app, drawn);
+            let shelf: Vec<String> = app.shelves()[0]
+                .1
+                .iter()
+                .take(app.tiles_shown())
+                .map(|g| g.name.clone())
+                .collect();
+            assert!(
+                !cut.iter()
+                    .any(|c| shelf.iter().any(|n| c.contains(n.as_str()))),
+                "{size_name}: {cut:?}"
+            );
+
+            let mut app = library();
+            let drawn = opened(&mut app, screen);
             plug(&mut app);
             app.quick.running = Some(id(1));
-            let _ = app.update(Message::Entered(crate::surroundings::Kept {
-                profile: None,
-                containers: vec!["3f2a1b".into(), "9c0d".into()],
-            }));
             settle(&mut app);
-            let hero = app.hero().map(|g| g.id.clone()).expect("a hero");
-            assert!(app.playable(&hero));
-            let chips = app.chip_words(&hero);
-            assert!(chips.iter().any(|c| c == "Manette connectée"), "{chips:?}");
-            assert!(
-                chips.iter().any(|c| c == "Carte graphique NVIDIA"),
-                "{chips:?}"
-            );
-            assert_eq!(
-                app.while_playing(),
-                [
-                    ("Notifications", "Coupées".to_owned()),
-                    ("Bacs à sable", "2 en pause".to_owned()),
-                    ("Carte graphique", "Dédiée NVIDIA".to_owned()),
-                ]
-            );
-            let scale = app.scale_factor();
+            assert_eq!(app.targets()[0], [Target::Quit]);
             capture(
                 &app,
-                &format!("while-playing-{theme_name}-{size_name}"),
-                (screen.0 / scale, screen.1 / scale),
+                &format!("home-playing-{theme_name}-{size_name}"),
+                drawn,
+            );
+
+            let mut app = library();
+            for game in &mut app.full.games {
+                game.installed = false;
+            }
+            app.quick.downloads.clear();
+            app.queue.clear();
+            let drawn = opened(&mut app, screen);
+            plug(&mut app);
+            settle(&mut app);
+            capture(
+                &app,
+                &format!("home-first-game-{theme_name}-{size_name}"),
+                drawn,
             );
         }
     }
-    let mut app = library();
-    app.full.notifications = Some(true);
-    assert_eq!(
-        app.while_playing().first(),
-        Some(&("Notifications", "Affichées".to_owned()))
-    );
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
 }
@@ -1133,6 +1225,94 @@ fn captures_of_the_menu() {
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
         }
     }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot J-42: the « Options » panel over a game's page, as the board `JeuOptions` draws it, in
+/// both themes, at 1080p (laid out at 1600 by 900) and at 1280 by 720: every row, the counter
+/// on; then its page « Version de Proton »; then the uninstall sheet, « Annuler » focused. Its
+/// texts show whole. Captures `options-<state><theme>-<size>`.
+#[test]
+fn captures_of_the_options() {
+    use sherlock_ui::games::text as t;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let settings = || Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let mut cut = Vec::new();
+    let mut check = |app: &mut App, state: &str, theme: &str, size: &str, laid, shown: &[&str]| {
+        settle(app);
+        let name = format!("options-{state}{theme}-{size}");
+        capture(app, &name, laid);
+        let mut ui = Simulator::with_size(settings(), laid, app.view());
+        for words in shown {
+            assert!(ui.find(*words).is_ok(), "{name}: « {words} » shown");
+        }
+        cut.extend(
+            cut_texts(&mut ui, laid)
+                .into_iter()
+                .filter(|text| shown.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+                .map(|text| format!("{name}: {text}")),
+        );
+    };
+    let dir = std::env::temp_dir().join(format!("games-captures-options-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("folder");
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            app.counter.mangohud = Some(dir.join("mangohud.conf"));
+            app.counter.games = vec![id(2)];
+            app.full.tools = vec![games::source::Tool {
+                name: "proton_9".into(),
+                display: "Proton 9.0".into(),
+            }];
+            plug(&mut app);
+            let _ = app.update(Message::Activate(Target::Tab(Tab::Library)));
+            let _ = app.update(Message::Activate(Target::Open(id(2))));
+            press(&mut app, Press::Options);
+            let shown = [
+                t::OPTIONS.get(),
+                "Nébuleuse",
+                t::FAVORITE_REMOVE.get(),
+                t::PROTON_CHOICE.get(),
+                t::OPTIONS_PROTON_STEAM.get(),
+                t::OPTIONS_COUNTER.get(),
+                t::OPTIONS_COUNTER_LINE.get(),
+                t::ASK_SHERLOCK.get(),
+                t::OPTIONS_SHERLOCK_LINE.get(),
+                t::VERIFY.get(),
+                t::UNINSTALL.get(),
+                t::HINT_CLOSE.get(),
+            ];
+            check(&mut app, "", theme_name, size_name, laid, &shown);
+            let _ = app.update(Message::Activate(Target::Setting(Action::Proton)));
+            let shown = [
+                t::OPTIONS_PROTON_STEAM.get(),
+                "Proton 9.0",
+                t::OPTIONS_PROTON_HELP.get(),
+                t::PROTON_LINE.get(),
+                t::HINT_BACK.get(),
+            ];
+            check(&mut app, "proton-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
+            let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+            let shown = ["Désinstaller Nébuleuse\u{a0}?", t::CANCEL.get()];
+            check(&mut app, "uninstall-", theme_name, size_name, laid, &shown);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
