@@ -96,7 +96,7 @@ games-favorites = Favorites
 games-favorite-add = Add to favorites
 games-favorite-remove = Remove from favorites
 games-controllers = Controllers
-games-no-controller = No controller detected. Plug it in or switch it on to see it here.
+games-no-controller = No controller detected.
 games-rumble-test = Test the vibration
 games-kind-xbox = Xbox-style controller
 games-kind-playstation = PlayStation controller
@@ -351,3 +351,12 @@ games-quick-containers = { $count ->
     [one] { $count } container is paused while playing.
    *[other] { $count } containers are paused while playing.
 }
+games-no-controller-line = Plug it in, or switch it on if it is already paired.
+games-controller-used = In use
+games-link-usb = USB
+games-on-power = Charging
+games-controller-line = { $link } · { $power }
+games-buttons = Buttons
+games-buttons-options = Game options
+games-buttons-sections = Change section
+games-buttons-quick = Quick access, even during a game

@@ -629,8 +629,31 @@ fn the_controller_used_last_names_the_buttons() {
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
     let _ = app.open_controllers();
     assert_eq!(app.targets(), [[Target::Rumble("event7".into())]]);
+    // Lot J-52: the card says how it is joined, its charge, and that it was pressed last.
+    assert_eq!(
+        app.controller_line(&app.controllers[0]),
+        Some("Batterie 80\u{a0}%".into())
+    );
+    let details = crate::pad::Details {
+        link: Some(crate::pad::Link::Bluetooth),
+        charging: false,
+    };
+    let _ = app.update(Message::Pad(crate::pad::Event::Details(
+        "event7".into(),
+        details,
+    )));
+    let _ = app.update(Message::Pad(crate::pad::Event::Used("event7".into())));
+    let pad = &app.controllers[0];
+    assert!(app.pads.is_used(pad));
+    assert_eq!(app.shown_controller(), Some(pad));
+    assert_eq!(
+        app.controller_line(pad),
+        Some("Bluetooth · Batterie 80\u{a0}%".into())
+    );
+    assert_eq!(app.hints()[0].words, t::RUMBLE_TEST);
     let _ = app.update(Message::Pad(crate::pad::Event::Gone("event7".into())));
     assert!(app.controllers.is_empty());
+    assert!(app.pads.used.is_none() && app.pads.details.is_empty());
     assert_eq!(app.input.now, crate::input::Input::Keyboard, "no mark left");
     assert!(app.targets().is_empty());
 }

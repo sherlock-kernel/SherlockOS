@@ -71,12 +71,31 @@ pub struct Controller {
     pub rumble: bool,
 }
 
+/// How a controller is joined to the computer, from its input device's bus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Usb,
+    Bluetooth,
+}
+
+/// What « Manettes » says of a controller besides its name (lot J-52): how it is joined, and
+/// whether it charges, when its driver says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Details {
+    pub link: Option<Link>,
+    pub charging: bool,
+}
+
 /// What the controllers tell the interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Press(Press, Kind),
     Release(Press),
     Connected(Controller),
+    /// Sent after `Connected`: what its card says besides its name.
+    Details(String, Details),
+    /// A press of this controller, the first since another one was pressed (« Utilisée »).
+    Used(String),
     Gone(String),
 }
 
@@ -516,9 +535,22 @@ fn read(
             }
         };
         let heard = !stand_in || live.lock().is_ok_and(|live| listened(true, &live));
-        if let Some(event) = event.filter(|_| heard)
-            && sender.unbounded_send(event).is_err()
+        let Some(event) = event.filter(|_| heard) else {
+            continue;
+        };
+        if matches!(event, Event::Press(..))
+            && let Some(name) = path.file_name()
         {
+            let name = name.to_string_lossy();
+            if newly_used(last_pressed(), &name)
+                && sender
+                    .unbounded_send(Event::Used(name.into_owned()))
+                    .is_err()
+            {
+                return;
+            }
+        }
+        if sender.unbounded_send(event).is_err() {
             return;
         }
     }
@@ -556,6 +588,47 @@ pub fn describe(sys_input: &Path, name: &str) -> Controller {
         battery,
         rumble,
     }
+}
+
+/// How the controller of `/sys/class/input/<name>` is joined (`id/bustype`: 3 USB, 5
+/// Bluetooth), and whether its battery charges or is full (`status` of its power supply): then
+/// it is on a cable.
+pub fn details(sys_input: &Path, name: &str) -> Details {
+    let device = sys_input.join(name).join("device");
+    let link = std::fs::read_to_string(device.join("id/bustype"))
+        .ok()
+        .and_then(|bus| u16::from_str_radix(bus.trim(), 16).ok())
+        .and_then(|bus| match bus {
+            0x03 => Some(Link::Usb),
+            0x05 => Some(Link::Bluetooth),
+            _ => None,
+        });
+    let charging = std::fs::read_dir(device.join("device/power_supply"))
+        .ok()
+        .and_then(|mut entries| entries.next())
+        .and_then(|e| e.ok())
+        .and_then(|e| std::fs::read_to_string(e.path().join("status")).ok())
+        .is_some_and(|s| matches!(s.trim(), "Charging" | "Full"));
+    Details { link, charging }
+}
+
+/// The controller pressed last, by its event device: a press of another one is told once
+/// (`Event::Used`), not at every press.
+fn last_pressed() -> &'static Mutex<Option<String>> {
+    static LAST: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    LAST.get_or_init(Mutex::default)
+}
+
+/// Whether a press of `name` is the first since another controller was pressed.
+fn newly_used(last: &Mutex<Option<String>>, name: &str) -> bool {
+    let Ok(mut last) = last.lock() else {
+        return false;
+    };
+    if last.as_deref() == Some(name) {
+        return false;
+    }
+    *last = Some(name.to_owned());
+    true
 }
 
 /// Each controller's event device opened, the rumble effect uploaded to it, by its name.
@@ -688,7 +761,12 @@ pub fn events() -> impl Stream<Item = Event> + use<> {
                         shown
                     });
                     // A stand-in beside a real controller is not one more for the interface.
-                    if shown && sender.unbounded_send(Event::Connected(controller)).is_err() {
+                    if shown
+                        && (sender.unbounded_send(Event::Connected(controller)).is_err()
+                            || sender
+                                .unbounded_send(Event::Details(name.clone(), details(&sys, &name)))
+                                .is_err())
+                    {
                         return;
                     }
                     reading.insert(name.clone());
@@ -704,6 +782,12 @@ pub fn events() -> impl Stream<Item = Event> + use<> {
                             }
                             if let Ok(mut devices) = rumblers().lock() {
                                 devices.remove(&name);
+                            }
+                            // Plugged again under the same name, it is told again once pressed.
+                            if let Ok(mut last) = last_pressed().lock()
+                                && last.as_deref() == Some(name.as_str())
+                            {
+                                *last = None;
                             }
                             let _ = sender.unbounded_send(Event::Gone(name));
                         });
@@ -809,7 +893,35 @@ mod tests {
         assert_eq!(pad.battery, Some(75));
         assert!(pad.rumble, "EV_FF is bit 21");
         assert_eq!(describe(&root, "event9").name, "event9");
+        // Lot J-52: how it is joined, whether it charges.
+        assert_eq!(details(&root, "event7"), Details::default());
+        std::fs::write(device.join("id/bustype"), "0005\n").unwrap();
+        let battery = device.join("device/power_supply/ps-controller-battery/status");
+        std::fs::write(&battery, "Discharging\n").unwrap();
+        let wireless = Details {
+            link: Some(Link::Bluetooth),
+            charging: false,
+        };
+        assert_eq!(details(&root, "event7"), wireless);
+        std::fs::write(device.join("id/bustype"), "0003\n").unwrap();
+        std::fs::write(&battery, "Charging\n").unwrap();
+        let plugged = Details {
+            link: Some(Link::Usb),
+            charging: true,
+        };
+        assert_eq!(details(&root, "event7"), plugged);
+        std::fs::write(device.join("id/bustype"), "0006\n").unwrap();
+        assert_eq!(details(&root, "event7").link, None, "a virtual one");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_controller_is_told_used_once_until_another_is_pressed() {
+        let last = Mutex::default();
+        assert!(newly_used(&last, "event7"));
+        assert!(!newly_used(&last, "event7"), "not at every press");
+        assert!(newly_used(&last, "event9"));
+        assert!(newly_used(&last, "event7"));
     }
 
     #[test]

@@ -375,9 +375,18 @@ not a font's) and L1 R1 on PlayStation, Nintendo's swapped letters (B at the bot
 right) and L R. The buttons are read by their place, as the Linux gamepad specification names
 them: the bottom one always chooses.
 
-- **« Manettes »**: the controllers plugged in or paired, their maker, their charge when the
-  driver gives it (`power_supply/*/capacity` of the HID device), and « Tester la vibration »
-  when they can vibrate (`EV_FF` in their capabilities).
+- **« Manettes »** (lot J-52, board `JeuManettes`): a page one level under « Menu », one card
+  per controller plugged in or paired: its name, the tag « Utilisée » on the one pressed last
+  (`pad::Event::Used`, told once until another one is pressed), « Bluetooth » or « USB »
+  (`id/bustype` of the input device, 5 or 3), « Batterie 80 % » when the driver gives it
+  (`power_supply/*/capacity` of the HID device) or « Sur secteur » when it charges (its `status`
+  is `Charging` or `Full`), and « Tester la vibration » when it can vibrate (`EV_FF` in its
+  capabilities). Only what was read is said: a cable without a battery says « USB » alone.
+  Beside them the card « Boutons », the map of section 4 of the design in the marks of the
+  controller used last, whatever the input used now. No controller: « Aucune manette
+  détectée. » and how to make one appear. Captures `games-controllers-<theme>-<1080p|720p>`
+  and `games-controllers-none-<theme>-<1080p|720p>`; the dark 1080p and light 720p ones are
+  visual references.
 - **Vibration**: a rumble effect uploaded (`EVIOCSFF`) and played (an `EV_FF` event) on the
   event device, opened writable when the session may; a short one when a held action is done.
 - **Held to confirm**: « Désinstaller » is confirmed by holding the bottom
