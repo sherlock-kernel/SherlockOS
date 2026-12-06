@@ -328,6 +328,7 @@ mod tests {
         Places {
             runtime: dir.join("run"),
             home: dir.join("home"),
+            state: dir.join("home/.local/state"),
             path: vec![bin],
         }
     }
