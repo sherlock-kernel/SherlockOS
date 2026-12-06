@@ -488,6 +488,102 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The reference laptop's whole download of issue #913, its lines replayed as Steam wrote
+    /// them (the app id made up): from `update started` at 20:57:39 to `Fully Installed` at
+    /// 21:13:32, a rate line a minute. The folder fills by what each rate line says came; the
+    /// manifest stays where it was seen, 1026 with nothing downloaded. At every minute the
+    /// download reads as running and its bytes move: the interface's stall test (no byte for
+    /// 3 minutes) never fires, and the rates add up to the bytes Steam says it downloaded.
+    #[test]
+    fn the_laptops_download_replayed_runs_and_moves_every_minute() {
+        const START: &str = "\
+[2026-12-06 20:57:37] AppID 4242420 state changed : Update Required,Update Queued,Update Running,Update Started,
+[2026-12-06 20:57:37] AppID 4242420 App update changed : Running Update,Preallocating,
+[2026-12-06 20:57:37] AppID 4242420 preallocated 0 files (0 MB)
+[2026-12-06 20:57:39] AppID 4242420 update started : download 0/54953473904, store 0/0, reuse 0/0, delta 0/0, stage 0/63077578235
+[2026-12-06 20:57:39] AppID 4242420 App update changed : Running Update,Downloading,Staging,
+[2026-12-06 20:57:41] Increasing target number of download connections to 9 (rate was 0.000, now 470.898)
+";
+        // Seconds after 20:57:39 and the rate Steam wrote, in Mbps.
+        const RATES: [(u64, f64); 15] = [
+            (63, 622.258),
+            (124, 648.906),
+            (185, 583.931),
+            (246, 417.972),
+            (308, 36.659),
+            (369, 606.905),
+            (430, 206.204),
+            (491, 598.743),
+            (552, 93.809),
+            (613, 619.821),
+            (674, 647.804),
+            (735, 509.727),
+            (796, 576.120),
+            (858, 559.736),
+            (919, 573.053),
+        ];
+        const END: &str = "\
+[2026-12-06 21:13:32] AppID 4242420 App update changed : Running Update,Committing,
+[2026-12-06 21:13:32] AppID 4242420 state changed : Fully Installed,Update Queued,Update Running,
+[2026-12-06 21:13:32] AppID 4242420 App update changed : None
+[2026-12-06 21:13:32] AppID 4242420 state changed : Fully Installed,Update Queued,
+[2026-12-06 21:13:32] AppID 4242420 state changed : Fully Installed,
+[2026-12-06 21:13:32] AppID 4242420 scheduler finished : removed from schedule (result No Error, state 0xc)
+";
+        let dir = std::env::temp_dir().join(format!("games-live-replay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("content_log.txt");
+        std::fs::write(&file, LOG).unwrap();
+        let mut log = Log::default();
+        let wall = SystemTime::now();
+        log.follow(&file, wall);
+        let append = |text: &str| {
+            use std::io::Write;
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&file)
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        };
+        append(START);
+        let behind = manifest(1026, 0, 0);
+        let (download, stage) = (54_953_473_904f64, 63_077_578_235f64);
+        let (mut came, mut since, mut last, mut moved) = (0f64, 0u64, 0u64, 0u64);
+        for (at, rate) in RATES {
+            let h = (20 * 60 + 57) * 60 + 39 + at;
+            append(&format!(
+                "[2026-12-06 {:02}:{:02}:{:02}] Current download rate: {rate:.3} Mbps\n",
+                h / 3600,
+                h / 60 % 60,
+                h % 60
+            ));
+            came += rate * 1e6 / 8.0 * (at - since) as f64;
+            since = at;
+            log.follow(&file, wall);
+            let app = log.apps[&4242420];
+            assert!(log.fresh && app.running, "{at} s: running");
+            let staged = (came * stage / download) as u64;
+            let now = now_of(&behind, true, app.started, Some(staged));
+            assert_eq!(now.status, Status::Downloading, "{at} s");
+            assert!(now.done > last, "{at} s: {now:?} after {last}");
+            assert!(at - moved < 180, "the stall test would fire at {at} s");
+            last = now.done;
+            moved = at;
+        }
+        // The rates add up to what Steam downloaded (the first seconds slower): within 2 %.
+        assert!((came / download - 1.0).abs() < 0.02, "{came} of {download}");
+        assert!(last as f64 / behind.progress().unwrap().1 as f64 > 0.97);
+        // Done: no longer running, the manifest installed.
+        append(END);
+        log.follow(&file, wall);
+        assert!(!log.apps[&4242420].running);
+        let done = now_of(&manifest(4, 0, 0), false, log.apps[&4242420].started, None);
+        assert_eq!(done.status, Status::Installed);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The real case of issue #913 through the Steam source: a manifest that says 1026 and
     /// nothing downloaded, a content log that says the update runs, a download folder that
     /// fills. The game downloads, its bytes move as the folder fills: not stuck.
