@@ -198,8 +198,10 @@ impl App {
             Some(Target::Rumble(_)) => t::RUMBLE_TEST,
             Some(Target::Pair(crate::app::controllers::Pick::Device(_))) => t::PAIR_HINT,
             Some(Target::Pair(crate::app::controllers::Pick::Confirm)) => t::PAIR_CONFIRM,
-            // On a page: what its button says (lot J-41).
-            Some(target) if matches!(self.screen, Screen::Game(_)) => {
+            // On a page, or a download's row: what its button says (lots J-41, J-45).
+            Some(target)
+                if matches!(self.screen, Screen::Game(_) | Screen::Tab(Tab::Downloads)) =>
+            {
                 self.page_word(target).unwrap_or(t::HINT_SELECT)
             }
             Some(_) => t::HINT_SELECT,

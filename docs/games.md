@@ -74,7 +74,7 @@ Steam's main window, opened with it, stays hidden (`docs/compositor.md`, issue #
 user confirms, Steam writes
 the game's manifest, installs what the game needs first (Proton, the Steam Linux Runtime, for a
 Windows game) and downloads; « Téléchargements » follows the download from that manifest. An
-install asked while another change is under way, or while the downloads are paused, waits in the
+install asked while another change is under way waits in the
 interface's queue (« En attente », « Annuler ») and is handed to Steam once it is free; Steam
 queues the downloads themselves.
 
@@ -162,7 +162,7 @@ a launcher installed later shows at the next reading.
 
 | Source | Module | Ids | What it can do |
 | --- | --- | --- | --- |
-| Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, pause, Proton per game, repair a prefix, launch, Proton's log |
+| Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>` | Its installed games (Epic through Legendary, GOG), play time, launch |
 
@@ -349,7 +349,10 @@ window made smaller by hand cuts. In the game mode's session the compositor show
 - **A game's page**: see « A game's page » (lot J-41) below.
 - **Install**: « Installer » opens our sheet « Installer <jeu> ? » and answers Steam's dialog
   (« How a game is installed » above).
-- **Pause and « Reprendre »**: see « How a game is installed » above (issue #913).
+- **Pause and « Reprendre »**: only Steam's own (lot J-45, #864). The global « Mettre en pause »
+  stopped Steam's client, and a game running with it: it is gone. A download Steam paused offers
+  « Reprendre » (« How a game is installed » above, issue #913, and « Téléchargements » below);
+  Steam has no address that pauses one download, so « Mettre en pause » is not offered.
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
   `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
   client not running yet is started by the interface, with the dedicated card's variables,
@@ -390,9 +393,9 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   still there after 40 s. Ended means `SIGTERM`, then `SIGKILL` after 5 s, sent only to the
   process spawned and everything under it, and to the process of `steam.pid` and everything
   under it (read from the parents in `/proc`): never another process of the user. « Annuler »
-  and « Mettre en pause » no longer fail with « Steam's client did not stop within 40s ».
+  no longer fails with « Steam's client did not stop within 40s ».
 - **A download stuck**: a download (or one in Steam's queue) that received no byte for 3 min,
-  while nothing else downloads and the downloads are not paused, says on its card « Bloqué :
+  while nothing else downloads and Steam has not paused it, says on its card « Bloqué :
   Steam ne répond plus », « Bloqué : Steam est fermé », or « Bloqué : rien reçu depuis 4 min »
   instead of « En attente » forever.
 
@@ -939,7 +942,7 @@ running ends while its page shows. The states:
 | Running | Green dot, « En cours » | « Options », the favourite (« Revenir au jeu » and « Quitter le jeu » held are J-44's) |
 | Not installed | « Non installé · environ 24 Go » | « Installer », « Options », the favourite |
 | Waiting (our queue or Steam's) | « En attente · 8,2 Go » | « Voir les téléchargements », « Annuler » |
-| Downloading, paused | « Téléchargement · 24 % », « En pause · 24 % », the bar, the bytes, speed and time left | « Mettre en pause » or « Reprendre », « Annuler » |
+| Downloading, paused | « Téléchargement · 24 % », « En pause · 24 % », the bar, the bytes, speed and time left | « Reprendre » for a download Steam paused (lot J-45), « Annuler » held while the download is under way |
 | Stuck (#886) | Amber, the download's own sentence | As downloading |
 | Verifying, uninstalling | « Vérification des fichiers… », « Désinstallation… » | None |
 | Files missing | Amber, « Fichiers manquants » | « Vérifier les fichiers », « Options » |
@@ -1047,3 +1050,45 @@ under the default tolerance).
 **Not verified on a machine**: Steam's own « Processing Vulkan shaders » window under the game
 mode's compositor; whether `PROTON_LOG=1` reaches a game through the Steam Linux Runtime (Proton's
 documented way); a client started by the user, not by the interface, does not give it.
+
+## « Téléchargements » (lot J-45, issue #864)
+
+The section (`app/downloads.rs`, `view/downloads.rs`) shows three groups, each only when it has a
+row:
+
+| Group | Row | Buttons on the row |
+| --- | --- | --- |
+| « En cours » | Cover, name, bar, « 24 % · 6,1 Go sur 24,4 Go · 31 Mo/s, encore 9 min »; « En pause · … » for a download Steam paused; the stuck sentence in amber | « Reprendre » (a download Steam paused), « Annuler » held |
+| « À suivre » | « En attente · 8,2 Go », « Mise à jour en attente · 1,4 Go » (an installed game) | « Annuler », at once |
+| « Terminés » | Green, « Installé à 21:12 »: the downloads that left Steam's list installed since the interface started, the last six, the last first. A cancelled one is not there | « Jouer » |
+
+A on a row opens the game's page; right reaches its buttons. « Annuler » on a download under way
+is held 1.2 s (`games::HOLD`, « Maintiens pour annuler »), on the page too: its files go. The
+list shows the rows that fit whole, from the focused one when they do not all fit. With nothing,
+« Aucun téléchargement. », « Les jeux que tu installes apparaissent ici. » and « Ouvrir la
+bibliothèque ». The section's count in the header is what downloads or waits.
+
+**The pause is Steam's own.** The global « Mettre en pause » stopped Steam's client: every
+download and a game running with it (#864). It is gone, with `Source::pause_downloads`. As
+measured on Steam (#913, #915): `steam://install/<appid>` does nothing on a paused game, and only
+the « Resume » button of Steam's page of the game takes it up again. « Reprendre » therefore
+writes `resume <appid>` in `$XDG_RUNTIME_DIR/sherlockos-steam-install` and opens
+`steam://nav/games/details/<appid>`, Steam staying hidden; the compositor presses the button
+(#915) and answers `accepted` (« Téléchargement repris. Il avance dans Téléchargements. ») or
+`shown`. Without an answer in 30 s: « Steam n'a pas répondu. Réessaie dans un instant. ». Steam
+has no address that pauses one download, so « Mettre en pause » is not offered.
+
+**Tests**: the groups, the rows' buttons, no pause row, the held « Annuler » on a download under
+way and not on a waiting game, « Terminés » with its time and without a cancelled game
+(`downloads_show_three_groups_and_buttons_on_their_rows`); « Reprendre » only with the request's
+file and a page to open, its line in the file, its sentences
+(`a_download_steam_paused_is_resumed_by_steams_own_button`). **Captures**
+(`captures_of_the_downloads`): `games-downloads-<theme>-<1080p|720p>` and
+`games-downloads-empty-<theme>-<1080p|720p>`, their words found in the rendering and none cut,
+the list following the focus down to « Terminés ». References: `games-downloads-dark-1080p`,
+`games-downloads-light-720p`, `games-downloads-empty-dark-1080p`,
+`games-downloads-empty-light-720p`.
+
+**Not verified on a machine**: « Reprendre » needs the compositor of #915 to press Steam's
+button; without it the request is not answered. The banners « Pas de connexion » and « Steam est
+arrêté » of the design, « Espace insuffisant » and « Relancer Steam » on a row are not built.
