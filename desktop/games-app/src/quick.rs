@@ -16,6 +16,7 @@ use system_services::power::{self, Power, Profile};
 use system_services::{backlight, bluetooth};
 
 use crate::focus::{Direction, Focus, Rows};
+use crate::notice::{self, Failure};
 
 /// The frame limits offered, 0 for none.
 pub const FPS: [u32; 6] = [0, 30, 40, 60, 90, 120];
@@ -592,8 +593,24 @@ pub async fn online() -> Option<bool> {
     Some(state >= NM_ROUTED)
 }
 
-/// Applies one change; what to say when it fails.
-pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(), String> {
+/// Applies one change; on failure, the case that says it, the raw error in the journal
+/// (issue #872).
+pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(), Failure> {
+    let failure = match &ask {
+        Ask::Volume(_) => Failure::Sound,
+        Ask::Brightness(_) => Failure::Brightness,
+        Ask::Wifi(_) => Failure::NetworkManager,
+        Ask::Bluetooth(_) => Failure::Bluetooth,
+        Ask::Power(_) => Failure::Power,
+        Ask::Fps(_) => Failure::FrameLimit,
+        _ => return Ok(()),
+    };
+    change(ask, status, places)
+        .await
+        .map_err(|error| notice::failed(failure, &error))
+}
+
+async fn change(ask: Ask, status: Status, places: Option<Places>) -> Result<(), String> {
     let failed = |e: system_services::Problem| e.to_string();
     match ask {
         Ask::Volume(0) => Mixer::find().mute(Device::Output, true).map_err(failed),
@@ -622,27 +639,34 @@ pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(
             let bus = zbus::Connection::system()
                 .await
                 .map_err(|e| e.to_string())?;
-            let state = status.power.ok_or_else(|| String::from("power"))?;
+            let state = status
+                .power
+                .ok_or_else(|| String::from("no power profiles"))?;
             power::choose(&bus, &state, profile).await.map_err(failed)
         }
         Ask::Fps(fps) => {
-            let places = places.ok_or_else(|| String::from("XDG_RUNTIME_DIR"))?;
+            let places = places.ok_or_else(|| String::from("no XDG_RUNTIME_DIR"))?;
             write_fps(&places.mangohud(), fps).map_err(|e| e.to_string())
         }
         _ => Ok(()),
     }
 }
 
-/// Joins `network`, with `password` when one was typed.
-pub async fn join(network: Network, password: Option<String>) -> Result<Outcome, String> {
-    let bus = zbus::Connection::system()
+/// Joins `network`, with `password` when one was typed; NetworkManager not reached is said.
+pub async fn join(network: Network, password: Option<String>) -> Result<Outcome, Failure> {
+    let joined = async {
+        let bus = zbus::Connection::system()
+            .await
+            .map_err(|e| e.to_string())?;
+        let wifi = network::read(&bus).await.map_err(|e| e.to_string())?;
+        let device = wifi.device.ok_or_else(|| String::from("no Wi-Fi device"))?;
+        network::join(&bus, &device, &network, password.as_deref())
+            .await
+            .map_err(|e| e.to_string())
+    };
+    joined
         .await
-        .map_err(|e| e.to_string())?;
-    let wifi = network::read(&bus).await.map_err(|e| e.to_string())?;
-    let device = wifi.device.ok_or_else(|| String::from("Wi-Fi"))?;
-    network::join(&bus, &device, &network, password.as_deref())
-        .await
-        .map_err(|e| e.to_string())
+        .map_err(|error| notice::failed(Failure::NetworkManager, &error))
 }
 
 #[cfg(test)]

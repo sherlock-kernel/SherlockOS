@@ -500,6 +500,29 @@ Captures (`captures_of_the_library`): `games-library-<theme>-<1080p|720p>` and
 `games-search-<theme>-<1080p|720p>`, dark at 1920 × 1080 and light at 1280 × 720 among the visual
 references.
 
+## Banners and one sentence per failure (lot J-40, issue #872)
+
+Nothing the interface says when something fails is an error's own words: each failure is a case
+of `notice::Failure` with its French sentence and what to do next (`games-notice.ftl`), and the
+raw error goes to the journal only (`notice::failed`, a warning). A change of a game is handed
+its failure when it starts (`App::change`): « Impossible de désinstaller Nébuleuse. Ferme le jeu
+s'il est en cours, puis réessaie. », « Steam n'a pas répondu. Réessaie dans un instant. » for an
+install, a verification, a pause or a launch Steam did not take, « Impossible de changer la
+version de Proton… », and so on. « Vérifier les fichiers » while the game downloads is refused
+before Steam is asked: « Steam télécharge déjà ce jeu. » A sentence names a game, a launcher or
+a network by its name and never agrees a word with it. The failures of a setting of « Accès
+rapide » (« Service du son indisponible. », « Mot de passe refusé par le réseau Maison. »…) need
+no answer: they are said where a result is said, and tried again from the panel.
+
+**The banner** (`view/notice.rs`) is under the header across the page (under the back button on
+a game's page): an icon, amber for a warning and salmon for an error, the sentence, one action.
+It says, in this order: what failed last, with « Fermer », until it is closed or another action
+starts; Steam stopped once « Plus tard » was chosen on its message screen, with « Relancer
+Steam », while it lasts; no network on « Accueil » and « Téléchargements », with « Wi-Fi »
+(« Accès rapide »). Up from the content's top reaches its action; down or B goes back.
+
+Captures: `games-banner-error-<theme>-<1080p|720p>` (`a_failed_change_says_its_sentence_in_a_banner`).
+
 ## Look and movement (lot J-27)
 
 The interface talks to the sources of games only (`games::source`): Steam's client is configured
@@ -579,8 +602,9 @@ Sherlock's word, the same as the home's side panel.
   menu and the onboarding alike) first adds it to the user installation
   (`flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`),
   then runs `flatpak install --user --noninteractive flathub com.discordapp.Discord`. When one of
-  them fails, the notice gives flatpak's own last error line (200 characters at most), also
-  logged as a warning; its exit code only when it wrote nothing. Its window is the game mode's
+  them fails, the banner says « Impossible d'installer Discord. Vérifie la connexion, puis
+  réessaie. » and the journal keeps flatpak's own last error line (200 characters at most), or
+  its exit code when it wrote nothing (lot J-40). Its window is the game mode's
   panel (lot Q-220, `docs/compositor.md`): the compositor puts it over everything, centred, and
   says in `$XDG_RUNTIME_DIR/sherlockos-discord-panel` whether it is shown or hidden; the
   interface reads that file each second (`quick::discord_panel`, shared with « Menu »)
