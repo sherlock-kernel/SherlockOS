@@ -65,8 +65,7 @@ impl App {
             self.quit_button(self.is_focused(&Target::Quit))
         } else {
             let play = Target::Play(game.id.clone());
-            // TODO(J-42): the « Options » panel. Until then, the game's page.
-            let options = Target::Open(game.id.clone());
+            let options = Target::Options(game.id.clone());
             row![
                 button(label(t::PLAY.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
                     .height(look::PLAY_HEIGHT)

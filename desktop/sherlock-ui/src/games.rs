@@ -1088,7 +1088,6 @@ pub mod text {
     pub const HINT_CLOSE: Tr = Tr("games-hint-close");
     pub const HINT_HOLD: Tr = Tr("games-hint-hold");
     pub const HOLD_UNINSTALL: Tr = Tr("games-hold-uninstall");
-    pub const HOLD_REPAIR: Tr = Tr("games-hold-repair");
     pub const HOLD_PREFIX: Tr = Tr("games-hold-prefix");
     pub const QUICK_TITLE: Tr = Tr("games-quick-title");
     pub const VOLUME: Tr = Tr("games-volume");
@@ -1182,13 +1181,7 @@ pub mod text {
     pub const CANCEL: Tr = Tr("games-cancel");
     pub const BACK: Tr = Tr("games-back");
     pub const VERIFY: Tr = Tr("games-verify");
-    pub const MOVE: Tr = Tr("games-move");
-    pub const MOVE_WHERE: Tr = Tr("games-move-where");
-    pub const REPAIR: Tr = Tr("games-repair");
-    pub const REPAIR_LINE: Tr = Tr("games-repair-line");
-    pub const REPAIR_CONFIRM: Tr = Tr("games-repair-confirm");
     pub const UNINSTALL: Tr = Tr("games-uninstall");
-    pub const UNINSTALL_LINE: Tr = Tr("games-uninstall-line");
     pub const UNINSTALL_CONFIRM: Tr = Tr("games-uninstall-confirm");
     pub const PROTON_CHOICE: Tr = Tr("games-proton-choice");
     pub const PROTON_DEFAULT: Tr = Tr("games-proton-default");
@@ -1319,6 +1312,18 @@ pub mod text {
     pub const PAGE_INTERNAL: Tr = Tr("games-page-internal");
     pub const PAGE_LAST_LAUNCH: Tr = Tr("games-page-last-launch");
     pub const PAGE_NEVER_LAUNCHED: Tr = Tr("games-page-never-launched");
+    // The « Options » panel of a game (lot J-42).
+    pub const OPTIONS_LAUNCH: Tr = Tr("games-options-launch");
+    pub const OPTIONS_FILES: Tr = Tr("games-options-files");
+    pub const OPTIONS_PROTON_STEAM: Tr = Tr("games-options-proton-steam");
+    pub const OPTIONS_PROTON_HELP: Tr = Tr("games-options-proton-help");
+    pub const OPTIONS_PROTON_RUNNING: Tr = Tr("games-options-proton-running");
+    pub const OPTIONS_COUNTER: Tr = Tr("games-options-counter");
+    pub const OPTIONS_COUNTER_LINE: Tr = Tr("games-options-counter-line");
+    pub const OPTIONS_SHERLOCK_LINE: Tr = Tr("games-options-sherlock-line");
+    pub const OPTIONS_SHERLOCK_NEVER: Tr = Tr("games-options-sherlock-never");
+    pub const UNINSTALL_FILES_UNSIZED: Tr = Tr("games-uninstall-files-unsized");
+    pub const UNINSTALL_ASKED: Tr = Tr("games-uninstall-asked");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at

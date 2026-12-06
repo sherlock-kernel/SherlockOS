@@ -160,6 +160,14 @@ impl App {
             };
             return vec![hint(South, t::HINT_SELECT), hint(East, back)];
         }
+        if let Some(options) = &self.options {
+            let back = if options.page == crate::app::options::Page::Main {
+                t::HINT_CLOSE
+            } else {
+                t::HINT_BACK
+            };
+            return vec![hint(South, t::HINT_SELECT), hint(East, back)];
+        }
         if self.holding_needed() {
             // « Quitter le jeu » on the home's hero: B does nothing there.
             if self.focused() == Some(Target::Quit) {
@@ -188,7 +196,7 @@ impl App {
         }
         match &self.screen {
             Screen::Tab(tab) => {
-                if matches!(focused, Some(Target::Open(_) | Target::Play(_))) {
+                if self.options_game().is_some() {
                     hints.push(hint(West, t::HINT_OPTIONS));
                 }
                 hints.push(hint(North, t::SEARCH));

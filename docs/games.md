@@ -111,8 +111,10 @@ name no process; a client still there after 40 s, or hung, is ended, see below),
 started again after (`steam -silent -cef-disable-gpu`, with the
 dedicated card's variables so that its games get them):
 
-- **remove**: the game's folder, its partial download and its manifest; its prefix and shader
-  cache stay;
+- **remove** is no longer one of them (issue #864, lot J-42): the client is handed
+  `steam://uninstall/<appid>`, asks in its own window (shown in our frame as Steam's questions
+  are) and removes the game itself, running on; a running game and the other downloads go on.
+  `ops::uninstall` (the game's folder, its partial download and its manifest) stays for tests;
 - **move**: a rename on the same file system, a copy then the removal otherwise, the manifest
   last;
 - **Proton**: `CompatToolMapping/<appid>` written as the client writes it (`name`, `config`,
@@ -375,7 +377,7 @@ them: the bottom one always chooses.
   when they can vibrate (`EV_FF` in their capabilities).
 - **Vibration**: a rumble effect uploaded (`EVIOCSFF`) and played (an `EV_FF` event) on the
   event device, opened writable when the session may; a short one when a held action is done.
-- **Held to confirm**: « Désinstaller » and « Réparer » are confirmed by holding the bottom
+- **Held to confirm**: « Désinstaller » is confirmed by holding the bottom
   button 1.2 s (or Enter, or the pointer): the frame fills as it is held, letting go before
   does nothing.
 - **On-screen keyboard** (`osk.rs`): AZERTY as the system's default, digits, French accents on
@@ -393,7 +395,7 @@ The map of `docs/design/game-mode-ux.md` (section 4). Buttons are read by their 
 | Cross, left stick | Arrows | Move the focus |
 | A | Enter, Space | The focused part. Space types a space while the on-screen keyboard is open |
 | B | Escape, Backspace | Back one level. In the on-screen keyboard: « Annuler », the text cleared, the focus given back |
-| X | F2, the Menu key | « Options » of the focused game, over its page: until the panel of J-42, a sheet of the actions that left the page (lot J-41) |
+| X | F2, the Menu key | The « Options » panel of the focused game: a cover, a tile, a download, the page (lot J-42) |
 | Y | Ctrl + F | « Rechercher »: the on-screen keyboard. In it, a space |
 | ≡ (Start) | F10 | « Menu », the panel of J-36 (below), which ≡ closes again, the focus given back. In the on-screen keyboard: « Voir les résultats » |
 | ⧉ (View, Select) | F3 | Nothing yet: « Trier et filtrer » comes with the library (J-39) |
@@ -775,19 +777,15 @@ running ends while its page shows. The states:
 | --- | --- | --- |
 | Installed | Green dot, « Installé » | « Jouer », « Options », the favourite |
 | Running | Green dot, « En cours » | « Options », the favourite (« Revenir au jeu » and « Quitter le jeu » held are J-44's) |
-| Not installed | « Non installé · environ 24 Go » | « Installer », « Options » when it offers something, the favourite |
+| Not installed | « Non installé · environ 24 Go » | « Installer », « Options », the favourite |
 | Waiting (our queue or Steam's) | « En attente · 8,2 Go » | « Voir les téléchargements », « Annuler » |
 | Downloading, paused | « Téléchargement · 24 % », « En pause · 24 % », the bar, the bytes, speed and time left | « Mettre en pause » or « Reprendre », « Annuler » |
 | Stuck (#886) | Amber, the download's own sentence | As downloading |
 | Verifying, uninstalling | « Vérification des fichiers… », « Désinstallation… » | None |
 | Files missing | Amber, « Fichiers manquants » | « Vérifier les fichiers », « Options » |
 
-**« Options »** (X, F2, the button with X's mark): until the panel of J-42 (`open_options`,
-`option_targets`, `Sheet::Options`), a sheet over the page with the actions that left it:
-« Vérifier les fichiers », « Déplacer », the Proton version, « Réparer », « Demander à
-Sherlock », « Ouvrir dans Steam », « Désinstaller », as the source can do them. An action closes
-it first; what it opens gives the focus back to « Options ». The main hint says what the
-focused button says.
+**« Options »** (X, F2, the button with X's mark): the panel of lot J-42 (below), always
+offered since it holds the favourite. The main hint says what the focused button says.
 
 **Tests**: the buttons of the installed, not installed, waiting and downloading states, « Options »
 and the focus given back, a failed start offering Sherlock, the facts of
@@ -801,3 +799,40 @@ rendering and none cut. References: `games-page-installed-dark-1080p`,
 by users; the laptop's log held no start when this was written. Not built here: « Revenir au
 jeu », « Quitter le jeu » held, « Mise à jour requise », the state of an install asked to Steam,
 « Relancer Steam » on a stuck download, the anti-cheat line after Sherlock's diagnosis.
+
+## The « Options » panel of a game (lot J-42)
+
+X, F2, the Menu key or the page's « Options » open the panel of the focused game
+(`app/options.rs`, `view/options.rs`) on the panel component of « Menu », over whatever shows: a
+cover of « Bibliothèque », a tile of « Accueil », a row of « Téléchargements », the page. Its
+title is « Options », the game's name under it. A row its source cannot do is not shown. A
+chooses, B goes back one page then closes it, ≡ and X close it, the focus goes back where it was.
+
+| Row | Shown | A does |
+| --- | --- | --- |
+| « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
+| « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
+| « Compteur de performances », a switch | MangoHud installed, a Steam game | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_RUNTIME_DIR/sherlockos-mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
+| « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
+| « Vérifier les fichiers » | Installed, no download under way | `steam://validate/<appid>` |
+| « Ouvrir dans Steam » | The source opens a game's page | Steam's page of the game, in our frame |
+| « Désinstaller », in salmon | Installed, no download under way | The sheet « Désinstaller Nébuleuse ? » over the page, « Annuler » focused; A held 1.2 s on « Maintiens pour désinstaller » hands Steam `steam://uninstall/<appid>`, and « Confirme la désinstallation dans la fenêtre de Steam. » is said |
+
+« Déplacer » and « Réparer » are gone from the interface: Steam's own page (« Ouvrir dans
+Steam ») moves a game, and putting a prefix aside is one of Sherlock's fixes, where its cost is
+said. « Carte graphique » per game comes with J-43 (stability rule 9, the driver).
+
+**Tests**: the rows by what the source can do, the uninstall sheet with « Annuler » first and
+the focus given back to « Options » (`an_installed_game_offers_what_its_source_can_do`); X over a
+section, the favourite at once, the Proton page and its choice, refused over a running game, the
+counter kept and shown at once, Sherlock not chosen before a first launch, a download's rows
+(`the_options_panel_sets_the_game`); the counter's file and MangoHud's (`app/options.rs`,
+`quick.rs`); `steam://uninstall/620` handed to the client, which is not stopped, the game's files
+left to it (`games`, `source/steam.rs`). **Captures** (`captures_of_the_options`):
+`games-options-<state><theme>-<size>`, the states `` (every row), `proton-` and `uninstall-`, in
+`dark` and `light`, at `1080p` (laid out at 1600 by 900) and `720p`, their texts whole.
+References: `games-options-dark-1080p` and `games-options-light-720p`.
+
+**Not verified on a machine**: Steam's uninstall question under the game mode's compositor (its
+title and size, so that it is shown as a question and not hidden as a view), MangoHud's overlay
+shown by its file over a real game.
