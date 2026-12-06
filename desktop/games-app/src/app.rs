@@ -18,6 +18,7 @@ use sherlock_ui::i18n::Tr;
 use crate::focus::{Direction, Focus, Rows};
 use crate::input::Input;
 use crate::motion::Motion;
+use crate::notice::{self, Failure};
 use crate::onboarding::{self as onboard, Choice, Onboarding, Presence, Service};
 use crate::osk::{self, Keyboard};
 use crate::pad::{self, Controller, Kind, Press};
@@ -55,8 +56,9 @@ fn quick_surface() -> iced_exwlshell::reexport::NewLayerShellSettings {
     }
 }
 
-/// Starts `program` with `args`, in a process group of its own, reaped on a thread.
-fn run(program: PathBuf, args: Vec<String>) -> Task<Message> {
+/// Starts `program` with `args`, in a process group of its own, reaped on a thread; `failure`
+/// says it when it cannot start.
+fn run(program: PathBuf, args: Vec<String>, failure: Failure) -> Task<Message> {
     use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new(&program);
     command
@@ -70,7 +72,7 @@ fn run(program: PathBuf, args: Vec<String>) -> Task<Message> {
             std::thread::spawn(move || child.wait());
             Task::none()
         }
-        Err(error) => Task::done(Message::Done(Err(error.to_string()))),
+        Err(error) => Task::done(Message::Done(Err(notice::failed(failure, &error)))),
     }
 }
 
@@ -193,6 +195,10 @@ pub enum Target {
     Retry,
     /// « Plus tard »: the library without it, until it comes back.
     Later,
+    /// « Fermer » on a banner: the failure it said is put away (lot J-40).
+    Dismiss,
+    /// « Wi-Fi » on the banner of no network: « Accès rapide ».
+    QuickAccess,
 }
 
 /// What « Prêt à jouer » found before a launch.
@@ -270,8 +276,8 @@ pub enum Message {
     Key(Press),
     Activate(Target),
     Picture(Id, Picture, Option<crate::picture::Pic>),
-    /// A change ended: what to say.
-    Done(Result<Tr, String>),
+    /// A change ended: what to say, or what failed (lot J-40).
+    Done(Result<Tr, Failure>),
     /// The machine made ready for a game (J-25), and put back.
     Entered(crate::surroundings::Kept),
     Left,
@@ -301,8 +307,9 @@ pub enum Message {
     QuickItem(quick::Item),
     QuickAdjust(quick::Item, bool),
     QuickRead(Box<quick::Status>),
-    QuickDone(Result<(), String>),
-    Joined(Result<system_services::network::Outcome, String>),
+    QuickDone(Result<(), Failure>),
+    /// A network joined, by its name.
+    Joined(String, Result<system_services::network::Outcome, Failure>),
     /// Sherlock's diagnosis of a game.
     Diagnosed(Id, Box<games::compat::Diagnosis>),
     /// The services of « Tes comptes », read again.
@@ -341,6 +348,11 @@ pub struct App {
     asked: std::collections::HashSet<(Id, Picture)>,
     pub busy: Option<Busy>,
     pub notice: Option<String>,
+    /// What failed last, said in a banner until it is closed or another action starts (lot
+    /// J-40).
+    pub failure: Option<Failure>,
+    /// The banner's action has the focus: up from the content reaches it.
+    pub banner_focus: bool,
     /// Installs asked while a change is under way or the downloads are paused: handed to the
     /// launcher once it is free again.
     pub queue: VecDeque<Id>,
@@ -513,6 +525,8 @@ impl App {
             asked: std::collections::HashSet::new(),
             busy: None,
             notice: None,
+            failure: None,
+            banner_focus: false,
             queue: VecDeque::new(),
             paused: false,
             rates: HashMap::new(),
@@ -646,6 +660,17 @@ impl App {
 
     pub fn source(&self, id: &Id) -> Option<&dyn Source> {
         source::source_of(&self.sources, id)
+    }
+
+    /// The name of `id`, for a sentence: its own, or its id when it is not read.
+    fn name_of(&self, id: &Id) -> String {
+        self.game(id)
+            .map_or_else(|| id.to_string(), |g| g.name.clone())
+    }
+
+    /// The launcher `id` comes from, by its name: « Steam » when it is not known.
+    fn launcher_of(&self, id: &Id) -> String {
+        self.source(id).map_or("Steam", |s| s.name()).to_owned()
     }
 
     pub fn capabilities(&self, id: &Id) -> Capabilities {
@@ -1039,7 +1064,7 @@ impl App {
 
     /// Whether `target` shows the focus ring: focused, and the last input not the pointer.
     pub fn is_focused(&self, target: &Target) -> bool {
-        self.input.now.rings() && self.focused().as_ref() == Some(target)
+        self.input.now.rings() && !self.banner_focus && self.focused().as_ref() == Some(target)
     }
 
     /// The game the focus is on, or the page's.
@@ -1285,11 +1310,11 @@ impl App {
                     // Steam was not reached: no answer will come.
                     self.install_asked = None;
                 }
-                self.notice = Some(match result {
-                    Ok(said) => said.get().to_owned(),
-                    Err(reason) => sherlock_ui::t!("games-failed", reason = reason),
-                });
-                return Task::batch([self.load(), self.refresh()]);
+                let said = match result {
+                    Ok(said) => self.say(said.get().to_owned()),
+                    Err(failure) => self.fail(failure),
+                };
+                return Task::batch([self.load(), self.refresh(), said]);
             }
             Message::Entered(kept) => {
                 if self.quick.running.is_some() {
@@ -1414,20 +1439,21 @@ impl App {
                     menu.persona = persona;
                 }
             }
-            Message::Installed(service, Err(reason)) => {
+            Message::Installed(service, Err(_)) => {
+                // Flatpak's words are in the journal (`quick::install_discord`).
                 self.discord_install = None;
                 self.accounts.retain(|(s, _)| *s != service);
-                self.notice = Some(sherlock_ui::t!("games-failed", reason = reason));
-                return self.probe();
+                let said = self.fail(Failure::Discord);
+                return Task::batch([self.probe(), said]);
             }
             Message::DiscordPanel(show) => return self.discord_panel_to(show),
             Message::DiscordInstalled(done) => {
                 self.discord_install = None;
                 return match done {
                     Ok(()) => self.quick_discord(quick::Discord::Flatpak),
-                    Err(reason) => {
-                        self.notice = Some(sherlock_ui::t!("games-failed", reason = reason));
-                        self.read_quick()
+                    Err(_) => {
+                        let said = self.fail(Failure::Discord);
+                        Task::batch([self.read_quick(), said])
                     }
                 };
             }
@@ -1439,22 +1465,23 @@ impl App {
                 }
             }
             Message::QuickDone(result) => {
-                if let Err(reason) = result {
-                    self.notice = Some(sherlock_ui::t!("games-failed", reason = reason));
-                }
-                return self.read_quick();
+                let said = match result {
+                    Err(failure) => self.fail(failure),
+                    Ok(()) => Task::none(),
+                };
+                return Task::batch([self.read_quick(), said]);
             }
-            Message::Joined(result) => {
-                self.notice = Some(match result {
-                    Ok(system_services::network::Outcome::Joined) => t::DONE.get().to_owned(),
-                    Ok(system_services::network::Outcome::WrongPassword) => {
-                        t::WRONG_PASSWORD.get().to_owned()
-                    }
-                    Ok(_) => t::NOT_JOINED.get().to_owned(),
-                    Err(reason) => sherlock_ui::t!("games-failed", reason = reason),
-                });
-                return self.read_quick();
+            Message::Joined(network, result) => {
+                use system_services::network::Outcome;
+                let said = match result {
+                    Ok(Outcome::Joined) => self.say(t::DONE.get().to_owned()),
+                    Ok(Outcome::WrongPassword) => self.fail(Failure::WrongPassword(network)),
+                    Ok(_) => self.say(t::NOT_JOINED.get().to_owned()),
+                    Err(failure) => self.fail(failure),
+                };
+                return Task::batch([self.read_quick(), said]);
             }
+
             _ => {}
         }
         Task::none()
@@ -1625,12 +1652,31 @@ impl App {
         if self.account_menu.is_some() {
             return self.account_press(press);
         }
+        if self.banner_focus {
+            match (press, self.banner()) {
+                (Press::Select, Some(banner)) => return self.activate(banner.action),
+                (Press::Move(Direction::Up | Direction::Left | Direction::Right), Some(_)) => {
+                    return Task::none();
+                }
+                // Down, B, or the banner gone: back to the content.
+                (Press::Move(_) | Press::Back | Press::Erase, _) | (_, None) => {
+                    self.banner_focus = false;
+                    return Task::none();
+                }
+                _ => {}
+            }
+        }
         match press {
             Press::Move(direction) => {
                 let moved = self.focus.moved(&self.rows(), direction);
                 if moved != self.focus {
                     self.focus = moved;
                     return self.focus_changed();
+                }
+                // Up from the content's top reaches the banner's action.
+                if direction == Direction::Up && self.banner().is_some() {
+                    self.banner_focus = true;
+                    self.motion.focus_moved();
                 }
             }
             Press::Select if self.holding_needed() => {
@@ -1756,6 +1802,9 @@ impl App {
 
     fn activate(&mut self, target: Target) -> Task<Message> {
         self.notice = None;
+        // Another action starts: the failure said before is put away.
+        self.failure = None;
+        self.banner_focus = false;
         // The focus follows a click, so that the controller goes on from there.
         if let Some(place) = self.place_of(&target) {
             self.focus = place;
@@ -1793,22 +1842,39 @@ impl App {
             Target::CancelDownload(id) => {
                 self.queue.retain(|q| *q != id);
                 if self.progress(&id).is_some() {
-                    return self.change(id, t::CANCEL.get().to_owned(), None, |s, id| {
+                    let failure = Failure::Launcher(self.launcher_of(&id));
+                    return self.change(id, t::CANCEL.get().to_owned(), None, failure, |s, id| {
                         s.uninstall(id).map(|()| t::DONE)
                     });
                 }
             }
             Target::Verify(id) => {
-                return self.change(id, t::VALIDATING.get().to_owned(), None, |s, id| {
-                    s.verify(id).map(|()| t::VALIDATING)
-                });
+                let (game, launcher) = (self.name_of(&id), self.launcher_of(&id));
+                // Steam refuses it while it downloads the game: said without asking it.
+                if self.progress(&id).is_some_and(|p| {
+                    matches!(
+                        p.status,
+                        Status::Downloading | Status::Queued | Status::Paused
+                    )
+                }) {
+                    return self.fail(Failure::VerifyBusy { game, launcher });
+                }
+                let failure = Failure::Launcher(launcher);
+                return self.change(
+                    id,
+                    t::VALIDATING.get().to_owned(),
+                    None,
+                    failure,
+                    |s, id| s.verify(id).map(|()| t::VALIDATING),
+                );
             }
             Target::Tool(tool) => {
                 let Screen::Game(id) = self.screen.clone() else {
                     return Task::none();
                 };
                 self.close_sheet();
-                return self.change(id, t::STEAM_RESTART.get().to_owned(), None, move |s, id| {
+                let label = t::STEAM_RESTART.get().to_owned();
+                return self.change(id, label, None, Failure::Proton, move |s, id| {
                     s.choose_tool(id, tool.as_deref()).map(|()| t::DONE)
                 });
             }
@@ -1876,6 +1942,8 @@ impl App {
                 self.down_later = true;
                 return self.show(Screen::Tab(Tab::Home));
             }
+            Target::Dismiss => {}
+            Target::QuickAccess => return self.toggle_quick(),
             Target::Onboard(choice) => return self.onboard(choice),
             Target::Connect(service) => return self.connect(service),
             Target::ConnectDone => return self.end_connect(false),
@@ -1976,7 +2044,7 @@ impl App {
                 } else {
                     Task::none()
                 };
-                Task::batch([close, run(program, args)])
+                Task::batch([close, run(program, args, Failure::Open("Discord".into()))])
             }
         }
     }
@@ -2003,7 +2071,10 @@ impl App {
             quick::Panel::Hidden
         };
         Task::perform(
-            async move { quick::ask_panel(&places, show).map_err(|e| e.to_string()) },
+            async move {
+                quick::ask_panel(&places, show)
+                    .map_err(|error| notice::failed(Failure::Open("Discord".into()), &error))
+            },
             Message::QuickDone,
         )
     }
@@ -2047,7 +2118,10 @@ impl App {
                 let (password, network) = (keyboard.text.clone(), network.clone());
                 self.quick_keyboard = None;
                 self.notice = Some(t::JOINING.get().to_owned());
-                return Task::perform(quick::join(network, Some(password)), Message::Joined);
+                let name = network.ssid.clone();
+                return Task::perform(quick::join(network, Some(password)), move |r| {
+                    Message::Joined(name, r)
+                });
             }
             return Task::none();
         }
@@ -2117,7 +2191,10 @@ impl App {
             }
             Ask::Join(network, false) => {
                 self.notice = Some(t::JOINING.get().to_owned());
-                Task::perform(quick::join(network, None), Message::Joined)
+                let name = network.ssid.clone();
+                Task::perform(quick::join(network, None), move |r| {
+                    Message::Joined(name, r)
+                })
             }
             Ask::Screenshot => {
                 let close = self.toggle_quick();
@@ -2127,13 +2204,14 @@ impl App {
                         // The menu gone from the screen first.
                         std::thread::sleep(SCREENSHOT_DELAY);
                         match file {
-                            Some(file) => std::fs::write(file, b"").map_err(|e| e.to_string()),
-                            None => Err(String::from("XDG_RUNTIME_DIR")),
+                            Some(file) => std::fs::write(file, b"")
+                                .map_err(|error| notice::failed(Failure::Capture, &error)),
+                            None => Err(notice::failed(Failure::Capture, &"no XDG_RUNTIME_DIR")),
                         }
                     },
                     |result| match result {
                         Ok(()) => Message::Left,
-                        Err(reason) => Message::Done(Err(reason)),
+                        Err(failure) => Message::Done(Err(failure)),
                     },
                 );
                 Task::batch([close, shot])
@@ -2148,7 +2226,8 @@ impl App {
                     return Task::none();
                 };
                 let close = self.toggle_quick();
-                Task::batch([close, run(program, Vec::new())])
+                let failure = Failure::Open(t::TERMINAL.get().to_owned());
+                Task::batch([close, run(program, Vec::new(), failure)])
             }
             Ask::Desktop => {
                 let close = self.toggle_quick();
@@ -2179,7 +2258,8 @@ impl App {
             return self.toggle_quick();
         };
         let close = self.toggle_quick();
-        let stop = self.change(id, t::QUITTING.get().to_owned(), None, |s, id| {
+        let failure = Failure::Quit(self.name_of(&id));
+        let stop = self.change(id, t::QUITTING.get().to_owned(), None, failure, |s, id| {
             s.stop(id).map(|()| t::DONE)
         });
         Task::batch([close, stop])
@@ -2271,16 +2351,23 @@ impl App {
             }
             Sheet::Uninstall => {
                 let shown = self.show(Screen::Tab(self.last_tab));
-                let change = self.change(id, t::UNINSTALLING.get().to_owned(), None, |s, id| {
+                let failure = Failure::Uninstall(self.name_of(&id));
+                let label = t::UNINSTALLING.get().to_owned();
+                let change = self.change(id, label, None, failure, |s, id| {
                     s.uninstall(id).map(|()| t::DONE)
                 });
                 Task::batch([shown, change])
             }
             Sheet::Repair => {
                 let stamp = stamp();
-                self.change(id, t::WORKING.get().to_owned(), None, move |s, id| {
-                    s.repair_prefix(id, &stamp).map(|()| t::DONE)
-                })
+                let failure = Failure::Repair(self.name_of(&id));
+                self.change(
+                    id,
+                    t::WORKING.get().to_owned(),
+                    None,
+                    failure,
+                    move |s, id| s.repair_prefix(id, &stamp).map(|()| t::DONE),
+                )
             }
             _ => Task::none(),
         }
@@ -2299,10 +2386,12 @@ impl App {
                 let total = self.game(&id).and_then(|g| g.size).unwrap_or(0);
                 let done = Arc::new(AtomicU64::new(0));
                 let seen = done.clone();
+                let failure = Failure::Move(self.name_of(&id));
                 self.change(
                     id,
                     t::MOVE.get().to_owned(),
                     Some((done, total)),
+                    failure,
                     move |s, id| {
                         s.relocate(id, &library, &mut |bytes| {
                             seen.store(bytes, Ordering::Relaxed)
@@ -2328,9 +2417,14 @@ impl App {
         } else {
             t::INSTALL_ASKED
         };
-        self.change(id, t::WORKING.get().to_owned(), None, move |s, id| {
-            s.install_game(id).map(|()| said)
-        })
+        let failure = Failure::Launcher(self.launcher_of(&id));
+        self.change(
+            id,
+            t::WORKING.get().to_owned(),
+            None,
+            failure,
+            move |s, id| s.install_game(id).map(|()| said),
+        )
     }
 
     /// « Jouer »: « Prêt à jouer » first; a sheet says what it found, the game starts at once
@@ -2414,7 +2508,8 @@ impl App {
             .map_or_else(|| t::WORKING.get().to_owned(), |t| t.get().to_owned());
         self.close_sheet();
         self.diagnosis = None;
-        self.change(id, label, None, move |source, id| {
+        let failure = Failure::Fix(self.name_of(&id));
+        self.change(id, label, None, failure, move |source, id| {
             games::compat::apply(source, id, &fix, &places).map(|()| t::FIXED)
         })
     }
@@ -2437,7 +2532,9 @@ impl App {
         if key == games::source::steam::KEY {
             steam_shown(true);
         }
-        run(launch.program, launch.args)
+        let name = self.sources.iter().find(|s| s.key() == key);
+        let failure = Failure::Open(name.map_or("Steam", |s| s.name()).to_owned());
+        run(launch.program, launch.args, failure)
     }
 
     fn launch(&mut self, id: Id) -> Task<Message> {
@@ -2447,20 +2544,25 @@ impl App {
             return Task::none();
         };
         let launch = source.launch(&id);
+        let failure = Failure::Launcher(source.name().to_owned());
         self.starting = Some((id.clone(), Instant::now()));
         let documents = self.documents.clone();
         let sources = self.sources.clone();
         Task::perform(
             async move {
-                let source = source::source_of(&sources, &id).ok_or("")?;
+                let Some(source) = source::source_of(&sources, &id) else {
+                    return Err(notice::failed(failure, &format!("no source for {id}")));
+                };
                 // The prefix's Documents are the user's before the game reads them.
                 if let Err(error) = source.before_launch(&id, &documents) {
                     tracing::warn!(%error, game = id.as_str(), "not ready before the launch");
                 }
-                let launch = launch.map_err(|e| e.to_string())?;
-                spawn(&launch).map(|()| t::STARTING)
+                let launch = launch.map_err(|error| notice::failed(failure.clone(), &error))?;
+                spawn(&launch)
+                    .map(|()| t::STARTING)
+                    .map_err(|error| notice::failed(failure, &error))
             },
-            |result: Result<Tr, String>| match result {
+            |result: Result<Tr, Failure>| match result {
                 Ok(_) => Message::Tick(Instant::now()),
                 Err(reason) => Message::Done(Err(reason)),
             },
@@ -2480,8 +2582,8 @@ impl App {
                 std::thread::spawn(move || child.wait());
             }
             Err(error) => {
-                tracing::warn!(%error, ?program, "cannot go back to the desktop");
-                self.notice = Some(sherlock_ui::t!("games-failed", reason = error.to_string()));
+                tracing::warn!(?program, "cannot go back to the desktop");
+                return self.fail(notice::failed(Failure::Desktop, &error));
             }
         }
         Task::none()
@@ -2507,7 +2609,9 @@ impl App {
         Task::perform(
             async move {
                 for source in sources.iter().filter(|s| which(s.as_ref())) {
-                    call(source.as_ref()).map_err(|e| e.to_string())?;
+                    call(source.as_ref()).map_err(|error| {
+                        notice::failed(Failure::Launcher(source.name().to_owned()), &error)
+                    })?;
                 }
                 Ok(said)
             },
@@ -2515,12 +2619,14 @@ impl App {
         )
     }
 
-    /// Runs a change of `id`'s source off the interface thread, shown under way.
+    /// Runs a change of `id`'s source off the interface thread, shown under way; `failure`
+    /// says it when it fails, the source's error going to the journal.
     fn change(
         &mut self,
         id: Id,
         label: String,
         bytes: Option<(Arc<AtomicU64>, u64)>,
+        failure: Failure,
         call: impl FnOnce(&dyn Source, &Id) -> Result<Tr, source::Error> + Send + 'static,
     ) -> Task<Message> {
         if self.busy.is_some() {
@@ -2531,8 +2637,10 @@ impl App {
         let sources = self.sources.clone();
         Task::perform(
             async move {
-                let source = source::source_of(&sources, &id).ok_or_else(|| format!("{id}"))?;
-                call(source, &id).map_err(|e| e.to_string())
+                let Some(source) = source::source_of(&sources, &id) else {
+                    return Err(notice::failed(failure, &format!("no source for {id}")));
+                };
+                call(source, &id).map_err(|error| notice::failed(failure, &error))
             },
             Message::Done,
         )
@@ -2821,6 +2929,7 @@ fn stamp() -> String {
 
 pub(crate) mod accounts;
 pub(crate) mod install;
+pub(crate) mod notices;
 pub(crate) mod steps;
 #[cfg(test)]
 pub(crate) mod tests;

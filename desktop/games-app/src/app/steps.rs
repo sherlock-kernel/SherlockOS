@@ -8,6 +8,7 @@ use iced::Task;
 
 use super::{App, Message, Target, sign_in_mark};
 use crate::focus::Focus;
+use crate::notice::Failure;
 use crate::onboarding::{self as onboard, Choice, Onboarding, Outcome, Presence, Service, Step};
 use crate::pad::Press;
 use crate::quick::Panel;
@@ -205,9 +206,11 @@ impl App {
         match (service, presence) {
             (Service::Steam, Presence::Absent) => match program("control-room") {
                 // Steam comes with the Gaming module, added in Control Room.
-                Some(control_room) => {
-                    super::run(control_room, vec!["--page".into(), "modules".into()])
-                }
+                Some(control_room) => super::run(
+                    control_room,
+                    vec!["--page".into(), "modules".into()],
+                    Failure::Open("Control Room".into()),
+                ),
                 None => Task::none(),
             },
             (Service::Steam, Presence::SignedIn) => Task::none(),
@@ -225,7 +228,9 @@ impl App {
                 if !steam {
                     // Never started: its first start makes its folder, then signs in.
                     return match program("steam") {
-                        Some(steam) => super::run(steam, vec!["-silent".into()]),
+                        Some(steam) => {
+                            super::run(steam, vec!["-silent".into()], Failure::Open("Steam".into()))
+                        }
                         None => Task::none(),
                     };
                 }
@@ -233,13 +238,16 @@ impl App {
                 Task::perform(
                     async move {
                         for source in sources.iter() {
-                            source.sign_in(true).map_err(|e| e.to_string())?;
+                            source.sign_in(true).map_err(|error| {
+                                let failure = Failure::Launcher(source.name().to_owned());
+                                crate::notice::failed(failure, &error)
+                            })?;
                         }
                         Ok(())
                     },
-                    |done: Result<(), String>| match done {
+                    |done: Result<(), Failure>| match done {
                         Ok(()) => Message::Left,
-                        Err(reason) => Message::Done(Err(reason)),
+                        Err(failure) => Message::Done(Err(failure)),
                     },
                 )
             }
@@ -270,7 +278,7 @@ impl App {
                 if self.discord_panel == Panel::Hidden {
                     return self.discord_panel_to(true);
                 }
-                super::run(program, args)
+                super::run(program, args, Failure::Open("Discord".into()))
             }
         }
     }

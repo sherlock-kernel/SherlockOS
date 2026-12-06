@@ -11,6 +11,7 @@ use sherlock_ui::i18n::Tr;
 
 use super::{App, Message, Target};
 use crate::focus::Focus;
+use crate::notice::Failure;
 use crate::offload::Card;
 use crate::onboarding::{Presence, Service};
 use crate::pad::Press;
@@ -283,7 +284,7 @@ impl App {
             );
         }
         let _ = self.close_accounts();
-        super::run(program, args)
+        super::run(program, args, Failure::Open("Discord".into()))
     }
 
     /// The persona name read off the interface thread, while the menu shows.

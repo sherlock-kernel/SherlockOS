@@ -1140,6 +1140,10 @@ fn a_launcher_down_shows_its_screen_until_it_is_back() {
     let _ = app.update(Message::Activate(Target::Later));
     let _ = app.refreshed(health(Health::Stalled));
     assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    // Its banner says so while it lasts, with « Relancer Steam » (lot J-40).
+    let banner = app.banner().expect("the banner of Steam stopped");
+    assert_eq!(banner.action, Target::Retry);
+    assert_eq!(banner.tone, crate::notice::Tone::Warning);
     // Back, then down again: shown again.
     let _ = app.refreshed(health(Health::Fine));
     let _ = app.refreshed(health(Health::Stalled));
@@ -1368,4 +1372,25 @@ fn the_new_buttons_do_what_their_hints_say() {
     assert_eq!(app.focus.row, 1);
     let _ = app.update(Message::Press(Press::Search));
     assert!(app.keyboard.is_some());
+}
+
+/// Lot J-40: no network is a banner on « Accueil » and « Téléchargements », not on
+/// « Bibliothèque », with « Wi-Fi » that opens « Accès rapide »; a failure comes first, and
+/// another action puts it away.
+#[test]
+fn the_banner_says_the_failure_first_then_what_lasts() {
+    let mut app = app();
+    app.quick.online = Some(false);
+    let offline = app.banner().expect("no network");
+    assert_eq!(offline.action, Target::QuickAccess);
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Library)));
+    assert_eq!(app.banner(), None, "installed games still start");
+    let _ = app.update(Message::Done(Err(crate::notice::Failure::Proton)));
+    let failed = app.banner().expect("the failure");
+    assert_eq!(
+        (failed.tone, failed.action),
+        (crate::notice::Tone::Error, Target::Dismiss)
+    );
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Home)));
+    assert_eq!(app.banner(), Some(offline));
 }
