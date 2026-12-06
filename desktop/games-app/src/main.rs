@@ -17,6 +17,7 @@ mod osk;
 mod pad;
 mod picture;
 mod quick;
+mod scheduler;
 mod shell;
 mod surroundings;
 mod view;
