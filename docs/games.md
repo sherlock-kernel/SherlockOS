@@ -17,7 +17,7 @@ changes Steam's files; the interface itself is lot J-24.
 | `appcache/appinfo.vdf` | Binary KeyValues, versions 27 to 29: the name, type, install folder, size and systems (`common/oslist`) of those apps, decoded only for them |
 | `logs/bootstrap_log.txt` | The end of the updater's log (16 KiB), while the sign-in window is awaited: whether the client updates itself, and how far |
 | `appcache/librarycache` | The covers (`library_600x900`, or `library_capsule` (300 × 450) where the client of 2026 keeps only that one), heroes, headers and logos, in the flat layout (`<appid>_library_600x900.jpg`) and the newer folders (`<appid>/…`, `<appid>/<checksum>/…`) |
-| `~/.steam/registry.vdf` | `RunningAppID`: the game running now |
+| `~/.steam/registry.vdf` | `RunningAppID`: the game running now, when the client wrote it. The game's `reaper` process (`SteamLaunch AppId=<appid>`) decides: a client started by the Games interface did not write it during a whole game (issue #866) |
 | `steamapps/common/Proton*`, `compatibilitytools.d/*/compatibilitytool.vdf` | The Proton versions: Valve's (`proton_experimental`, `proton_9`…) and the others (GE-Proton) |
 | `config/config.vdf` | `CompatToolMapping`: the version chosen per game, `0` for the default |
 | `logs/gameprocess_log.txt`, `logs/gameprocess_log.previous.txt` | A game's last start (`Source::last_launch`, lot J-41): the end of each (512 KiB), never through a link. A start goes from the first process the client tracks for the game (`AppID 620 adding PID 4242 as a tracked process`) to the last one it lets go (`AppID 620 no longer tracking PID 4242, exit code 0`): when it started on the machine's clock, how long it ran, the first exit code that was not 0. A line `Client version` (a new client) leaves a start under way without an end |
@@ -303,8 +303,8 @@ window made smaller by hand cuts. In the game mode's session the compositor show
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
   `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
   client not running yet is started by the interface, with the dedicated card's variables,
-  MangoHud's and `PROTON_LOG=1`. While Steam's `RunningAppID` names a game and its `reaper`
-  process is there (a client that ended during a game leaves `RunningAppID`), the power profile is
+  MangoHud's and `PROTON_LOG=1`. While a game's `reaper` process is there (`RunningAppID` may be
+  missing during the game, or left after it), the power profile is
   performance (`powerprofilesctl`) and the running containers are paused (`docker pause`); both
   go back as found when it ends (lot J-25, `surroundings.rs`). The session runs no notification
   daemon: nothing pops up.

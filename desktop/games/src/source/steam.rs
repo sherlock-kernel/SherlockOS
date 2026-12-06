@@ -2,6 +2,7 @@
 //! installed through the client's own dialog, its other changes made with its client stopped
 //! (`crate::client`, `crate::ops`), Proton chosen per game.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
@@ -195,10 +196,15 @@ impl Source for SteamSource {
 
     /// The client's `RunningAppID`, while the game's processes are there: it stays when the
     /// client ends during a game (issue #866).
+    /// The game whose processes are there. The client's `RunningAppID` names it when it is
+    /// written, but a client started by the Games interface did not write it during a whole
+    /// game on the laptop (issue #866), and it can outlive the game: the processes decide.
     fn running(&self) -> Option<Id> {
+        let launched = launched(&self.client.proc);
         self.steam
             .running()
-            .filter(|appid| !reapers(&self.client.proc, *appid).is_empty())
+            .filter(|appid| launched.contains(appid))
+            .or_else(|| launched.first().copied())
             .map(id)
     }
 
@@ -671,6 +677,34 @@ fn stamped(line: &str) -> Option<(u64, &str)> {
 }
 
 /// The pids under `proc` of Steam's `reaper` for `appid`, the user's own only being readable.
+/// The games the client's `reaper` processes started, by application id.
+pub fn launched(proc: &Path) -> BTreeSet<u32> {
+    let Ok(entries) = std::fs::read_dir(proc) else {
+        return BTreeSet::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.parse::<i32>().is_ok())
+        })
+        .filter_map(|e| {
+            let line = std::fs::read(e.path().join("cmdline")).ok()?;
+            let words: Vec<&[u8]> = line.split(|b| *b == 0).collect();
+            let reaper = words.iter().any(|w| w.ends_with(b"reaper"))
+                && words.contains(&&b"SteamLaunch"[..]);
+            reaper.then_some(())?;
+            words.iter().find_map(|w| {
+                std::str::from_utf8(w.strip_prefix(b"AppId=")?)
+                    .ok()?
+                    .parse()
+                    .ok()
+            })
+        })
+        .collect()
+}
+
 pub fn reapers(proc: &Path, appid: u32) -> Vec<i32> {
     let wanted = format!("AppId={appid}");
     let Ok(entries) = std::fs::read_dir(proc) else {
@@ -964,6 +998,10 @@ mod tests {
             "/steam/reaper\0SteamLaunch\0AppId=70\0--\0game.exe\0",
         );
         assert_eq!(source.running(), Some(game));
+        // A client that did not write the game it runs: its processes name it.
+        write(&home.join(".steam/registry.vdf"), "\"Registry\" { }");
+        assert_eq!(source.steam.running(), None);
+        assert_eq!(source.running(), Some(id(70)), "the reaper names the game");
         // The games of the client started here write their journal, which Sherlock reads.
         source.configure(&Settings {
             offload: vec![("DRI_PRIME".into(), "1".into())],
