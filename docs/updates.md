@@ -114,6 +114,11 @@ is set from the network and pacman accepts the repository's signatures again. A 
 before gets it with the migration `0013-timesyncd`, which enables the unit (and starts it on the
 running system); enabling twice changes nothing, and it never fails.
 
+Kitty (lot Q-230, issue #919): `sherlockos-base` no longer depends on kitty, Inquiry being the
+terminal. The migration `0014-kitty` removes it from a system installed before, only when
+`pacman -Qdtq` lists it (installed as a dependency, required by nothing now that the update dropped
+the dependency): a kitty installed explicitly, or needed by another package, stays. It never fails.
+
 Until the first index is read, `/etc/pacman.d/sherlockos-mirrors` points at the folder `0`, made
 by the build: `sherlockos` without a server (no release is known when the disk is built: it is
 published after its test), `arch` at the date of `distro/arch/snapshot` the disk was built from.

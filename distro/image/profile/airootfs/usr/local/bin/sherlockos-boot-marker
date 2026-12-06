@@ -447,7 +447,7 @@ fi
 # The everyday programs (lot S-26): a browser, a terminal, Flatpak with Flathub to install the
 # rest, in the base; with the module Office, a text editor, a PDF and an image viewer, a player,
 # LibreOffice, and printing listening on its socket.
-programs="firefox kitty flatpak"
+programs="firefox sherlockos-terminal flatpak"
 module office && programs="$programs gnome-text-editor papers loupe mpv libreoffice"
 missing=""
 for program in $programs; do

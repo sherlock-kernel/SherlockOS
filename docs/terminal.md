@@ -169,7 +169,9 @@ their states); « Ouvrir dans Sherlock » continues it there.
 - The desktop entry `inquiry.desktop` has the keywords terminal, console, shell, command prompt
   and command line (and their French words), and its icon `inquiry` is the one of SherlockOS's
   icon theme.
-- Kitty stays installed (`sherlockos-base`), and can be chosen in Control Room.
+- Kitty is no longer installed with the base (lot Q-230, issue #919): the migration `0014-kitty`
+  removes it from systems where it only came as a dependency; one the user installed stays, and
+  can be chosen in Control Room.
 
 ## Command line
 

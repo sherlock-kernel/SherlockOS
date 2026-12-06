@@ -120,7 +120,7 @@ Each release has its notes, in English and in French, on the
 - **The system**: Arch Linux, the `linux` and `linux-lts` kernels, btrfs with snapshots you can
   start from the boot menu, SherlockOS's boot menu and splash, an encrypted disk if you choose it
   (LUKS2, with a recovery key), PipeWire, NetworkManager, firmware and microcode for common
-  machines, Firefox, Inquiry and Kitty, Flatpak with Flathub, a text editor, a PDF reader, an
+  machines, Firefox, Inquiry, Flatpak with Flathub, a text editor, a PDF reader, an
   image viewer, mpv and printing.
 
 ## Installing
@@ -183,7 +183,7 @@ ticked:
 
 | Part | What it brings |
 | --- | --- |
-| Base | The system, the desktop, Evidence, Control Room, Sherlock, Inquiry, Firefox, Kitty, Flatpak with Flathub |
+| Base | The system, the desktop, Evidence, Control Room, Sherlock, Inquiry, Firefox, Flatpak with Flathub |
 | Office | LibreOffice, the text editor, the PDF reader, the image viewer, mpv, printing; WPS Office as an option, from Flathub |
 | Gaming | The game mode, Steam and the 32-bit libraries, the game scheduler, MangoHud |
 | Development | Docker Engine, Compose and Buildx, Git, the build tools; later the sandboxes and the Lab |

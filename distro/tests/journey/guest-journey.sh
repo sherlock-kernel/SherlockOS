@@ -272,7 +272,7 @@ for file in "${entries[@]}"; do
     fi
     name=$(basename "$file" .desktop | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n-' '-')
     command=$(command_of "$exec")
-    [[ "$(key "$file" Terminal)" == true ]] && command="kitty -e $command"
+    [[ "$(key "$file" Terminal)" == true ]] && command="sherlockos-terminal -e $command"
     applications=$((applications + 1))
     say "$name: $command"
     if start "$name" "$command"; then

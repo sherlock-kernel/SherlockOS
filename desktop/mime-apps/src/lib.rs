@@ -42,11 +42,10 @@ pub struct Catalog {
 }
 
 /// Terminals tried when `$TERMINAL` is not set, with the option that runs a command.
-const TERMINALS: [(&str, &str); 7] = [
+const TERMINALS: [(&str, &str); 6] = [
     ("x-terminal-emulator", "-e"),
     ("konsole", "-e"),
     ("gnome-terminal", "--"),
-    ("kitty", "-e"),
     ("alacritty", "-e"),
     ("foot", "-e"),
     ("xterm", "-e"),
