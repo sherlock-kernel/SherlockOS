@@ -160,6 +160,7 @@ pub fn app() -> App {
         signed_in: true,
         health: Vec::new(),
         online: None,
+        starting: None,
     };
     app
 }
@@ -743,23 +744,123 @@ fn sherlock_s_fixes_are_chosen() {
     assert_eq!(app.targets(), [vec![Target::Back]]);
 }
 
+/// Lot J-44: the checks before the launch are a state of the launch screen, not a sheet:
+/// « Jouer quand même » asks for the game; nothing found, the game is asked for at once.
 #[test]
-fn ready_to_play_warns_before_the_launch() {
+fn the_checks_before_the_launch_show_on_the_launch_screen() {
+    use super::launch::Phase;
     let mut app = app();
     app.cards = (Some("AMD"), Some("NVIDIA"));
     app.dedicated = false;
     let _ = app.update(Message::Activate(Target::Play(id(1))));
-    assert_eq!(app.warnings, [Warning::Driver]);
-    assert_eq!(app.sheet, Some(Sheet::Ready));
-    assert_eq!(app.targets()[0], [Target::PlayAnyway(id(1))]);
-    let _ = app.update(Message::Activate(Target::PlayAnyway(id(1))));
+    let launch = app.launch.as_ref().expect("the launch screen");
+    assert_eq!(launch.phase, Phase::Checks(vec![Warning::Driver]));
     assert_eq!(app.sheet, None);
-    assert!(app.starting.is_some(), "started anyway");
-    // Nothing found: the game starts at once.
+    assert_eq!(
+        app.targets(),
+        [vec![Target::PlayAnyway(id(1)), Target::Back]]
+    );
+    let _ = app.update(Message::Activate(Target::PlayAnyway(id(1))));
+    assert_eq!(
+        app.launch.as_ref().map(|l| &l.phase),
+        Some(&Phase::Starting)
+    );
+    // Nothing found: the game is asked for at once.
     app.dedicated = true;
-    app.starting = None;
+    app.launch = None;
     let _ = app.update(Message::Activate(Target::Play(id(1))));
-    assert!(app.warnings.is_empty() && app.sheet.is_none() && app.starting.is_some());
+    assert_eq!(
+        app.launch.as_ref().map(|l| &l.phase),
+        Some(&Phase::Starting)
+    );
+}
+
+/// Issue #866: a launch that fails says so, with « Réessayer » and « Demander à Sherlock »,
+/// instead of a line that disappears; Steam's shaders and questions hold the wait; B cancels,
+/// and a game cancelled that starts all the same is ended.
+#[test]
+fn the_launch_screen_follows_the_game_to_its_two_failures() {
+    use super::launch::{EARLY_END, Phase};
+    use games::source::Starting;
+    let mut app = app();
+    let read = |app: &mut App, running: Option<Id>, starting: Option<Starting>| {
+        let quick = Quick {
+            running,
+            starting,
+            ..app.quick.clone()
+        };
+        let _ = app.refreshed(quick);
+    };
+    let phase = |app: &App| app.launch.as_ref().map(|l| l.phase.clone());
+    let press = |app: &mut App, press: Press| {
+        let _ = app.update(Message::Press(press));
+    };
+    app.focus = Focus::at(0, 0);
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    assert_eq!(phase(&app), Some(Phase::Starting));
+    assert!(app.targets().is_empty(), "B alone cancels");
+    let hints: Vec<_> = app.hints().iter().map(|h| h.words).collect();
+    assert_eq!(hints, [t::LAUNCH_CANCEL]);
+    // Steam prepares the shaders for minutes: the wait is counted from its last word.
+    let asked = app.launch.as_ref().unwrap().since;
+    read(&mut app, None, Some(Starting::Shaders(Some(40))));
+    let heard = app.launch.as_ref().unwrap().heard;
+    assert!(heard >= asked);
+    assert_eq!(
+        app.launch.as_ref().unwrap().step,
+        Some(Starting::Shaders(Some(40)))
+    );
+    let _ = app.update(Message::Tick(
+        heard + START_TIMEOUT - Duration::from_secs(1),
+    ));
+    assert_eq!(phase(&app), Some(Phase::Starting));
+    // Nothing after 90 s: the first failure, « Réessayer » first.
+    read(&mut app, None, None);
+    let heard = app.launch.as_ref().unwrap().heard;
+    let _ = app.update(Message::Tick(
+        heard + START_TIMEOUT + Duration::from_secs(1),
+    ));
+    assert_eq!(phase(&app), Some(Phase::NotStarted));
+    assert_eq!(
+        app.targets(),
+        [vec![
+            Target::Play(id(1)),
+            Target::Sherlock(id(1)),
+            Target::Back
+        ]]
+    );
+    // « Réessayer »: its processes come, then go at once: the second failure.
+    press(&mut app, Press::Select);
+    assert_eq!(phase(&app), Some(Phase::Starting));
+    read(&mut app, Some(id(1)), None);
+    assert!(matches!(phase(&app), Some(Phase::Running(_))));
+    read(&mut app, None, None);
+    assert!(matches!(phase(&app), Some(Phase::Ended(s)) if s >= 1));
+    assert_eq!(app.focused(), Some(Target::Sherlock(id(1))));
+    // « Retour »: where « Jouer » was pressed.
+    press(&mut app, Press::Back);
+    assert!(app.launch.is_none());
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    // A game that runs on: the screen leaves after EARLY_END.
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    read(&mut app, Some(id(1)), None);
+    let Some(Phase::Running(at)) = phase(&app) else {
+        panic!("running");
+    };
+    let _ = app.update(Message::Tick(at + EARLY_END + Duration::from_secs(1)));
+    assert!(app.launch.is_none());
+    // Cancelled while Steam works, the game ended if it starts all the same.
+    read(&mut app, None, None);
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    press(&mut app, Press::Back);
+    assert!(app.launch.is_none() && app.cancelled.is_some());
+    assert!(app.busy.is_none());
+    read(&mut app, Some(id(1)), None);
+    assert!(app.cancelled.is_none());
+    assert_eq!(
+        app.busy.as_ref().map(|b| b.label.as_str()),
+        Some(t::QUITTING.get())
+    );
 }
 
 /// Issue #916: « Jouer » on the game running, labelled « Revenir au jeu », asks the compositor
@@ -788,7 +889,7 @@ fn the_game_running_is_brought_back_not_started_again() {
     assert_eq!(app.play_label(&id(1)), t::BACK_TO_GAME);
     assert_eq!(app.play_label(&id(2)), t::PLAY, "another game");
     let _ = app.update(Message::Activate(Target::Play(id(1))));
-    assert!(app.starting.is_none(), "not started a second time");
+    assert!(app.launch.is_none(), "not started a second time");
     assert_eq!(asked(&request).as_deref(), Some("1\n"));
 
     // The Quick Access menu: opened, nothing asked; closed, the game comes back.
@@ -1235,7 +1336,7 @@ fn the_controller_leaves_the_interface_alone_over_a_game_or_another_window() {
     press(&mut playing, Press::Select);
     assert_eq!(playing.focus, before);
     assert_eq!(playing.screen, Screen::Tab(Tab::Home));
-    assert!(playing.busy.is_none() && playing.starting.is_none());
+    assert!(playing.busy.is_none() && playing.launch.is_none());
     // The guide button still opens the Quick Access menu, which the controller then drives.
     press(&mut playing, Press::Home);
     assert!(playing.menu.is_some());

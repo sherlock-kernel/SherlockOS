@@ -301,7 +301,10 @@ window made smaller by hand cuts. In the game mode's session the compositor show
 - **Pause**: stops Steam's client, which pauses every download (said under the progress);
   « Reprendre » starts it again.
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
-  `steam://rungameid/<appid>`. While Steam's `RunningAppID` names a game, the power profile is
+  `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
+  client not running yet is started by the interface, with the dedicated card's variables,
+  MangoHud's and `PROTON_LOG=1`. While Steam's `RunningAppID` names a game and its `reaper`
+  process is there (a client that ended during a game leaves `RunningAppID`), the power profile is
   performance (`powerprofilesctl`) and the running containers are paused (`docker pause`); both
   go back as found when it ends (lot J-25, `surroundings.rs`). The session runs no notification
   daemon: nothing pops up.
@@ -651,10 +654,9 @@ reference laptop).
   interface thread (lot J-30), then what he found (each cause with its first line of log as
   data), his verdict, and the fixes to choose. Nothing changes before the user chooses one;
   remaking the prefix is held. An anti-cheat that refuses Linux leaves no fix at all.
-- **« Prêt à jouer »**: « Jouer » first checks the game's disk (less than 2 GB free: its saves
-  could fail), the dedicated card's driver (a card the games should run on, without its driver),
-  and files to verify. Nothing found: the game starts at once. Otherwise a sheet « Avant de
-  jouer » says what it found, with « Jouer quand même ».
+- **The checks before the launch**: « Jouer » first checks the game's disk (less than 2 GB free:
+  its saves could fail), the dedicated card's driver, and missing files. They are a state of the
+  launch screen since lot J-44 (below), no longer a sheet.
 - The Quick Access menu's word: « Si le jeu s'arrête, ouvre sa page dans Jeux et choisis
   « Demander à Sherlock ». Je lis son journal. »
 
@@ -867,3 +869,40 @@ References: `games-options-dark-1080p` and `games-options-light-720p`.
 **Not verified on a machine**: Steam's uninstall question under the game mode's compositor (its
 title and size, so that it is shown as a question and not hidden as a view), MangoHud's overlay
 shown by its file over a real game.
+
+## The launch screen (lot J-44, issue #866)
+
+« Jouer » always opens it, over the screen it was pressed on (`app/launch.rs`, `view/launch.rs`,
+boards `JeuLancement` and `JeuLancementEchec`): the game's picture blurred, its title, one state
+line, the hints at the bottom.
+
+| State | What shows | Read from |
+| --- | --- | --- |
+| The checks found something | Amber lines, « Jouer quand même », « Vérifier les fichiers » (files missing), « Retour » | `App::ready` |
+| Asked | « Lancement… », after 30 s « Le lancement prend plus de temps que d'habitude. » | — |
+| Steam not running | « Démarrage de Steam… » | `steam.pid` |
+| Cloud saves | « Steam synchronise les sauvegardes du jeu… » | `logs/console_log.txt`: `GameAction [AppID <id>, …] : LaunchApp changed task to SynchronizingCloud` |
+| Shaders | « Steam prépare les shaders du jeu · 55 % » and why it takes minutes | `ProcessingShaderCache` in the console log, the percentage from `logs/shader_log.txt` (`Still replaying <id> (55%, …)`) |
+| Steam asks something | Amber « Steam attend une réponse », « Réponds dans la fenêtre de Steam pour lancer le jeu. » | `LaunchApp waiting for user response to <task>`, any task but the shaders |
+| Nothing after 90 s | « Nébuleuse n'a pas démarré », « Réessayer », « Demander à Sherlock », « Retour » | 90 s (`START_SECONDS`) counted from Steam's last step: the shaders and a question hold the wait |
+| Closed within 15 s | « Le lancement de Nébuleuse a échoué », « Le jeu s'est fermé après 8 secondes. … », « Demander à Sherlock » first | the game's processes seen, then gone (`EARLY_END`) |
+
+Only what the client logged after « Jouer » counts: the source keeps where both logs ended then.
+Once the game's processes ran 15 s the screen leaves. B cancels a launch under way (« Annuler le
+lancement »); a game cancelled that starts within 90 s all the same is ended, as « Quitter le
+jeu » does. B on a game already running ends it. The guide button opens « Accès rapide » over the
+screen, as everywhere.
+
+**The game's journal.** Every game run by the client the interface started gets `PROTON_LOG=1`
+(`steam::JOURNAL`), so `~/steam-<appid>.log` exists after the first launch and Sherlock's first
+answer is no longer « no journal » (issue #873). Proton replaces the file at each launch.
+
+Tests: `the_launch_screen_follows_the_game_to_its_two_failures`,
+`the_checks_before_the_launch_show_on_the_launch_screen`, `the_steps_of_a_launch_from_the_client_logs`.
+Captures (`captures_of_the_launch`): `games-launch-<checks|shaders|question|not-started|failed>-<theme>-<1080p|720p>`;
+references `-dark-1080p` and `-light-720p` (the shaders' spinner turns: a few hundred pixels,
+under the default tolerance).
+
+**Not verified on a machine**: Steam's own « Processing Vulkan shaders » window under the game
+mode's compositor; whether `PROTON_LOG=1` reaches a game through the Steam Linux Runtime (Proton's
+documented way); a client started by the user, not by the interface, does not give it.

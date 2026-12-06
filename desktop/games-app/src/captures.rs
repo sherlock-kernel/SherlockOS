@@ -169,6 +169,7 @@ fn library() -> App {
         signed_in: true,
         health: Vec::new(),
         online: Some(true),
+        starting: None,
     })));
     app.queue.push_back(id(8));
     app.rates.insert(
@@ -809,6 +810,78 @@ fn captures_of_steam_down() {
                             .map(|t| format!("{name}: {t}")),
                     );
                 }
+            }
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot J-44: the launch screen over the game's picture: the checks before the launch, Steam
+/// preparing the shaders, Steam asking something, and the two failures; in both themes, at 1080
+/// and on a small laptop, no text cut.
+#[test]
+fn captures_of_the_launch() {
+    use crate::app::Warning;
+    use crate::app::launch::Phase;
+    use games::source::Starting;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            for (shot, phase, step, expected) in [
+                (
+                    "checks",
+                    Phase::Checks(vec![Warning::Space(1_400_000_000), Warning::Damaged]),
+                    None,
+                    "Jouer quand même",
+                ),
+                (
+                    "shaders",
+                    Phase::Starting,
+                    Some(Starting::Shaders(Some(55))),
+                    "Steam prépare les shaders du jeu · 55\u{202f}%",
+                ),
+                (
+                    "question",
+                    Phase::Starting,
+                    Some(Starting::Question),
+                    "Steam attend une réponse",
+                ),
+                (
+                    "not-started",
+                    Phase::NotStarted,
+                    None,
+                    "Nébuleuse n'a pas démarré",
+                ),
+                (
+                    "failed",
+                    Phase::Ended(8),
+                    None,
+                    "Le lancement de Nébuleuse a échoué",
+                ),
+            ] {
+                let mut app = library();
+                app.screen_size = iced::Size::new(screen.0, screen.1);
+                plug(&mut app);
+                let _ = app.update(Message::Activate(Target::Play(id(2))));
+                if let Some(launch) = &mut app.launch {
+                    launch.phase = phase;
+                    launch.step = step;
+                }
+                settle(&mut app);
+                let scale = app.scale_factor();
+                let drawn = (screen.0 / scale, screen.1 / scale);
+                assert!(shows(&app, expected, drawn), "{shot}: {expected}");
+                let name = format!("launch-{shot}-{theme_name}-{size_name}");
+                capture(&app, &name, drawn);
+                cut.extend(
+                    cut_of(&app, drawn)
+                        .into_iter()
+                        .map(|t| format!("{name}: {t}")),
+                );
             }
         }
     }

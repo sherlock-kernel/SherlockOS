@@ -192,6 +192,20 @@ pub struct Launched {
     pub ended: Option<(u64, i64)>,
 }
 
+/// What a launcher does between « Jouer » and the game's start, as it logs it (lot J-44).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Starting {
+    /// The launcher itself starts first.
+    Launcher,
+    /// It synchronizes the game's saves with its cloud.
+    Cloud,
+    /// It prepares the game's shaders before its start (Steam's « Processing Vulkan shaders »),
+    /// so many percent done when it says so.
+    Shaders(Option<u8>),
+    /// It waits for an answer in one of its own windows.
+    Question,
+}
+
 /// How a launcher running in the background is doing (Steam's client, issue #863).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Health {
@@ -283,6 +297,15 @@ pub trait Source: Send + Sync + fmt::Debug {
     }
     /// How to start `id`; the caller spawns it with the environment it chooses.
     fn launch(&self, id: &Id) -> Result<Launch, Error>;
+    /// Starts `id` through the launcher's own client, with the variables its games get (lot
+    /// J-44, issue #866); `None` when the source has none: the caller spawns `launch` then.
+    fn start_game(&self, _id: &Id) -> Option<Result<(), Error>> {
+        None
+    }
+    /// What the launcher does for `id`, asked to start and not running yet.
+    fn starting(&self, _id: &Id) -> Option<Starting> {
+        None
+    }
     /// Opens the launcher itself, its own interface (ADR 0062, amended by lot J-32).
     fn launcher(&self) -> Option<Launch> {
         None

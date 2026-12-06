@@ -29,8 +29,10 @@ const QUICK: Duration = Duration::from_secs(1);
 const FULL: Duration = Duration::from_secs(60);
 /// How long a download may stay without a byte before its card says it is stuck, and why.
 pub const DOWNLOAD_STALL: Duration = Duration::from_secs(180);
-/// How long a game may take to show up as running before the interface gives up waiting.
-const START_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long a game may take to show up as running before the launch screen says it did not
+/// start, counted from the launcher's last step (lot J-44).
+pub const START_SECONDS: u64 = 90;
+const START_TIMEOUT: Duration = Duration::from_secs(START_SECONDS);
 /// A keyboard arrow this soon after the same move of a controller is Steam's copy of it (its
 /// desktop configuration turns the cross into arrows): left out.
 pub const ECHO: Duration = Duration::from_millis(150);
@@ -131,8 +133,6 @@ pub enum Sheet {
     Uninstall,
     /// Sherlock's « Rendre compatible »: why the game fails, and the fixes to try (lot J-31).
     Sherlock,
-    /// « Prêt à jouer » found something before the launch.
-    Ready,
     /// « Installer »: the size, the free space, the library, then Steam (issue #897).
     Install,
 }
@@ -162,7 +162,7 @@ pub enum Target {
     Sherlock(Id),
     /// A fix of Sherlock's diagnosis, by its place.
     Fix(usize),
-    /// « Jouer quand même » after « Prêt à jouer ».
+    /// « Jouer quand même » on the launch screen, after the checks found something.
     PlayAnyway(Id),
     /// Opens a launcher's own interface, by its source's key.
     Launcher(&'static str),
@@ -204,7 +204,7 @@ pub enum Target {
     QuickAccess,
 }
 
-/// What « Prêt à jouer » found before a launch.
+/// What the checks before a launch found (lot J-44).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warning {
     /// Bytes left on the game's library.
@@ -248,6 +248,8 @@ pub struct Quick {
     pub health: Vec<(&'static str, Health)>,
     /// A network leads somewhere, as NetworkManager says; unknown without it (lot J-37).
     pub online: Option<bool>,
+    /// What the launcher does for the game asked to start (lot J-44).
+    pub starting: Option<source::Starting>,
 }
 
 /// The speed of a download, from the bytes seen a moment ago.
@@ -370,8 +372,10 @@ pub struct App {
     pub moved: HashMap<Id, (u64, Instant)>,
     /// « Plus tard » chosen on the screen of a launcher down: not shown again until it is back.
     pub down_later: bool,
-    /// A game asked to start, since when.
-    pub starting: Option<(Id, Instant)>,
+    /// The launch screen, from « Jouer » until the game ran or failed (lot J-44).
+    pub launch: Option<launch::Launch>,
+    /// A launch cancelled, and when: the game is ended if it starts all the same.
+    pub cancelled: Option<(Id, Instant)>,
     /// What was changed for the game running, to be put back when it ends.
     pub kept: Option<crate::surroundings::Kept>,
     /// The machine has a dedicated card.
@@ -413,8 +417,6 @@ pub struct App {
     pub quick_places: Option<quick::Places>,
     /// Sherlock's diagnosis of a game: under way (`None`) since then, or done.
     pub diagnosis: Option<(Id, Option<games::compat::Diagnosis>, Instant)>,
-    /// What « Prêt à jouer » found before a launch.
-    pub warnings: Vec<Warning>,
     /// The facts of the page's game, read as it opened.
     pub facts: Option<(Id, page::Facts)>,
     /// The session's places, as the sources read them.
@@ -554,7 +556,8 @@ impl App {
             rates: HashMap::new(),
             moved: HashMap::new(),
             down_later: false,
-            starting: None,
+            launch: None,
+            cancelled: None,
             kept: None,
             dedicated: false,
             input: crate::input::Used::default(),
@@ -581,7 +584,6 @@ impl App {
             service: None,
             diagnosis: None,
             facts: None,
-            warnings: Vec::new(),
             places: None,
             cards: (None, None),
             clock: None,
@@ -671,14 +673,23 @@ impl App {
             return Task::none();
         }
         let sources = self.sources.clone();
+        let launching = self
+            .launch
+            .as_ref()
+            .filter(|l| l.phase == launch::Phase::Starting)
+            .map(|l| l.id.clone());
         Task::perform(
             async move {
+                let starting = launching
+                    .and_then(|id| Some((source::source_of(&sources, &id)?, id)))
+                    .and_then(|(source, id)| source.starting(&id));
                 Box::new(Quick {
                     downloads: sources.iter().flat_map(|s| s.downloads()).collect(),
                     running: sources.iter().find_map(|s| s.running()),
                     signed_in: sources.iter().all(|s| s.signed_in()),
                     health: sources.iter().map(|s| (s.key(), s.health())).collect(),
                     online: quick::online().await,
+                    starting,
                 })
             },
             Message::Refreshed,
@@ -893,6 +904,9 @@ impl App {
         if let Some(onboarding) = &self.onboarding {
             return self.onboarding_targets(onboarding);
         }
+        if let Some(launch) = &self.launch {
+            return launch.targets();
+        }
         if self.account_menu.is_some() {
             return self.account_targets();
         }
@@ -906,8 +920,8 @@ impl App {
                 .map(|(r, keys)| (0..keys.len()).map(|c| Target::Key(r, c)).collect())
                 .collect();
         }
-        if let (Screen::Game(id), Some(sheet)) = (&self.screen, self.sheet) {
-            return self.sheet_targets(id, sheet);
+        if let (Screen::Game(_), Some(sheet)) = (&self.screen, self.sheet) {
+            return self.sheet_targets(sheet);
         }
         // The header is not in the focus path (lot J-37): LB RB, Y and ≡ reach its parts.
         let open = |games: &[&Listed]| -> Vec<Target> {
@@ -987,7 +1001,7 @@ impl App {
             .any(|g| self.capabilities(&g.id).pause)
     }
 
-    fn sheet_targets(&self, id: &Id, sheet: Sheet) -> Vec<Vec<Target>> {
+    fn sheet_targets(&self, sheet: Sheet) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match sheet {
             Sheet::Uninstall | Sheet::Install => vec![vec![Target::Confirm]],
             Sheet::Sherlock => match &self.diagnosis {
@@ -996,7 +1010,6 @@ impl App {
                     .collect(),
                 _ => Vec::new(),
             },
-            Sheet::Ready => vec![vec![Target::PlayAnyway(id.clone())]],
         };
         rows.push(vec![Target::Back]);
         rows
@@ -1209,7 +1222,7 @@ impl App {
                     quick::link_discord_sockets(places);
                     self.discord_panel = quick::discord_panel(places);
                 }
-                let _ = now;
+                self.launch_tick(now);
                 return Task::batch([self.refresh(), self.read_quick()]);
             }
             Message::Tick(now) => {
@@ -1217,11 +1230,7 @@ impl App {
                     quick::link_discord_sockets(places);
                     self.discord_panel = quick::discord_panel(places);
                 }
-                if let Some((_, since)) = &self.starting
-                    && now.duration_since(*since) > START_TIMEOUT
-                {
-                    self.starting = None;
-                }
+                self.launch_tick(now);
                 if now.duration_since(self.last_full) > FULL {
                     self.last_full = now;
                     return Task::batch([self.load(), self.refresh(), self.probe()]);
@@ -1578,11 +1587,8 @@ impl App {
             }
             _ => {}
         }
-        if let Some((id, _)) = &self.starting
-            && quick.running.as_ref() == Some(id)
-        {
-            self.starting = None;
-        }
+        let before = self.quick.running.clone();
+        tasks.push(self.launch_read(before.as_ref(), quick.running.as_ref(), quick.starting, now));
         self.quick = quick;
         self.follow_install();
         if self.screen == Screen::SignIn && self.quick.signed_in {
@@ -1622,6 +1628,9 @@ impl App {
         }
         if self.menu.is_some() {
             return self.quick_press(press);
+        }
+        if self.launch.is_some() {
+            return self.launch_press(press);
         }
         if self.keyboard.is_some() {
             return self.keyboard_press(press);
@@ -1760,6 +1769,9 @@ impl App {
         // Another action starts: the failure said before is put away.
         self.failure = None;
         self.banner_focus = false;
+        if self.launch.is_some() {
+            return self.launch_chosen(target);
+        }
         // The focus follows a click, so that the controller goes on from there.
         if let Some(place) = self.place_of(&target) {
             self.focus = place;
@@ -1844,11 +1856,7 @@ impl App {
                 return self.open_launcher(key, launch);
             }
             Target::Fix(index) => return self.apply_fix(index),
-            Target::PlayAnyway(id) => {
-                self.close_sheet();
-                self.warnings.clear();
-                return self.launch(id);
-            }
+            Target::PlayAnyway(id) => return self.play(id),
             Target::Search => return self.open_search(),
             Target::Filter(_) | Target::Sort | Target::ClearSearch => {
                 return self.bar_chosen(target);
@@ -2293,27 +2301,6 @@ impl App {
         )
     }
 
-    /// « Jouer »: « Prêt à jouer » first; a sheet says what it found, the game starts at once
-    /// otherwise.
-    fn play(&mut self, id: Id) -> Task<Message> {
-        // The game runs already: its window comes back in front (issue #916).
-        if self.quick.running.as_ref() == Some(&id) {
-            self.back_to_game();
-            return Task::none();
-        }
-        self.warnings = self.ready(&id);
-        if self.warnings.is_empty() {
-            return self.launch(id);
-        }
-        let shown = if self.screen == Screen::Game(id.clone()) {
-            Task::none()
-        } else {
-            self.show(Screen::Game(id))
-        };
-        self.open_sheet(Sheet::Ready);
-        shown
-    }
-
     /// « Jouer », or « Revenir au jeu » on the game running.
     pub fn play_label(&self, id: &Id) -> Tr {
         if self.quick.running.as_ref() == Some(id) {
@@ -2346,30 +2333,6 @@ impl App {
             self.back_to_game();
         }
         toggled
-    }
-
-    /// What could go wrong if `id` started now: little room left where it saves, a dedicated
-    /// card without its driver, files to verify.
-    pub fn ready(&self, id: &Id) -> Vec<Warning> {
-        let mut found = Vec::new();
-        let library = self.source(id).and_then(|s| s.library_of(id));
-        if let Some(space) = library
-            .and_then(|l| self.full.libraries.iter().find(|x| x.path == l))
-            .and_then(|l| l.space)
-            && space.free < look::READY_SPACE
-        {
-            found.push(Warning::Space(space.free));
-        }
-        if self.cards.1.is_some() && !self.dedicated {
-            found.push(Warning::Driver);
-        }
-        if self
-            .progress(id)
-            .is_some_and(|p| p.status == Status::Damaged)
-        {
-            found.push(Warning::Damaged);
-        }
-        found
     }
 
     /// Asks Sherlock why `id` fails: its page, the sheet, the diagnosis off the interface
@@ -2441,39 +2404,6 @@ impl App {
         let name = self.sources.iter().find(|s| s.key() == key);
         let failure = Failure::Open(name.map_or("Steam", |s| s.name()).to_owned());
         run(launch.program, launch.args, failure)
-    }
-
-    fn launch(&mut self, id: Id) -> Task<Message> {
-        // A direct « Jouer »: Steam's windows hidden again.
-        steam_shown(false);
-        self.counter.apply(Some(&id));
-        let Some(source) = self.source(&id) else {
-            return Task::none();
-        };
-        let launch = source.launch(&id);
-        let failure = Failure::Launcher(source.name().to_owned());
-        self.starting = Some((id.clone(), Instant::now()));
-        let documents = self.documents.clone();
-        let sources = self.sources.clone();
-        Task::perform(
-            async move {
-                let Some(source) = source::source_of(&sources, &id) else {
-                    return Err(notice::failed(failure, &format!("no source for {id}")));
-                };
-                // The prefix's Documents are the user's before the game reads them.
-                if let Err(error) = source.before_launch(&id, &documents) {
-                    tracing::warn!(%error, game = id.as_str(), "not ready before the launch");
-                }
-                let launch = launch.map_err(|error| notice::failed(failure.clone(), &error))?;
-                spawn(&launch)
-                    .map(|()| t::STARTING)
-                    .map_err(|error| notice::failed(failure, &error))
-            },
-            |result: Result<Tr, Failure>| match result {
-                Ok(_) => Message::Tick(Instant::now()),
-                Err(reason) => Message::Done(Err(reason)),
-            },
-        )
     }
 
     fn desktop(&mut self) -> Task<Message> {
@@ -2832,6 +2762,7 @@ fn uninstall_said(source: Option<&dyn Source>) -> Tr {
 
 pub(crate) mod accounts;
 pub(crate) mod install;
+pub(crate) mod launch;
 pub(crate) mod library;
 pub(crate) mod notices;
 pub(crate) mod options;

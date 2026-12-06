@@ -152,6 +152,14 @@ impl App {
                 vec![hint(South, t::HINT_RESULTS), hint(East, t::CANCEL)]
             };
         }
+        // The launch screen (lot J-44): its buttons, or B to cancel the wait.
+        if let Some(launch) = &self.launch {
+            return if launch.choosing() {
+                vec![hint(South, t::HINT_SELECT), hint(East, t::HINT_BACK)]
+            } else {
+                vec![hint(East, t::LAUNCH_CANCEL)]
+            };
+        }
         if let Some(menu) = &self.account_menu {
             let back = if menu.page == crate::app::accounts::Page::Main {
                 t::HINT_CLOSE
