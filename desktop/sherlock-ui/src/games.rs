@@ -54,7 +54,7 @@ pub const HERO_PADDING: f32 = 40.0;
 /// The words of the hero sit on the left of its picture.
 pub const HERO_WORDS: f32 = 420.0;
 /// A game's logo on its picture, at most.
-pub const LOGO_SIZE: (f32, f32) = (420.0, 120.0);
+pub const LOGO_SIZE: (f32, f32) = (600.0, 180.0);
 /// The panel's title, the hero's.
 pub const HERO_TITLE_SIZE: f32 = 44.0;
 pub const SECTION_TITLE_SIZE: f32 = 20.0;
@@ -110,7 +110,7 @@ pub const FOCUS_SCALE: f32 = 1.07;
 /// The covers decoded at this height at most: enough for a 4K screen's grid.
 pub const COVER_PIXELS: u32 = 450;
 pub const HERO_PIXELS: u32 = 900;
-pub const LOGO_PIXELS: u32 = 240;
+pub const LOGO_PIXELS: u32 = 360;
 pub const TILE_PIXELS: u32 = 280;
 /// Pictures cropped to their boxes kept at most, before they are made again.
 pub const CROPS_KEPT: usize = 400;
