@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
-    Art, Capabilities, Details, Error, Health, Id, Install, LastPlayed, Launch, Library, Listed,
-    Places, Played, Progress, Runtime, Settings, Source, Status, Tool,
+    Art, Capabilities, Details, Error, Health, Id, Install, LastPlayed, Launch, Launched, Library,
+    Listed, Places, Played, Progress, Runtime, Settings, Source, Status, Tool,
 };
 use crate::client::{self, Address, Client};
 use crate::steam::{FLATPAK, Manifest, Steam};
@@ -19,6 +19,10 @@ use crate::{documents, ops, proton};
 pub const KEY: &str = "steam";
 /// Bytes read of a Proton log's end, at most.
 const MAX_LOG: u64 = 256 * 1024;
+/// Bytes read of the end of each of the client's game process logs, at most.
+const MAX_PROCESS_LOG: u64 = 512 * 1024;
+/// Processes followed at once for one game, at most: the log is not ours.
+const MAX_TRACKED: usize = 64;
 
 /// A Steam application id: 1 to 10 digits.
 pub fn valid(local: &str) -> bool {
@@ -305,18 +309,10 @@ impl Source for SteamSource {
     /// `PROTON_LOG=1`), never through a link. The caller masks what looks like a secret.
     fn log(&self, id: &Id, lines: usize) -> Option<Vec<String>> {
         let appid = appid(id)?;
-        let path = self.places.home.join(format!("steam-{appid}.log"));
-        let mut file: File = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-            .ok()?;
-        let size = file.metadata().ok().filter(|m| m.is_file())?.len();
-        file.seek(SeekFrom::Start(size.saturating_sub(MAX_LOG)))
-            .ok()?;
-        let mut bytes = Vec::new();
-        file.take(MAX_LOG).read_to_end(&mut bytes).ok()?;
-        let text = String::from_utf8_lossy(&bytes);
+        let text = tail(
+            &self.places.home.join(format!("steam-{appid}.log")),
+            MAX_LOG,
+        )?;
         let all: Vec<&str> = text.lines().collect();
         Some(
             all[all.len().saturating_sub(lines)..]
@@ -324,6 +320,19 @@ impl Source for SteamSource {
                 .map(|line| (*line).to_owned())
                 .collect(),
         )
+    }
+
+    /// The client's `logs/gameprocess_log.txt`, after the one it kept from before its last
+    /// start (lot J-41).
+    fn last_launch(&self, id: &Id) -> Option<Launched> {
+        let appid = appid(id)?;
+        let logs = self.steam.root.join("logs");
+        let text: String = ["gameprocess_log.previous.txt", "gameprocess_log.txt"]
+            .iter()
+            .filter_map(|name| tail(&logs.join(name), MAX_PROCESS_LOG))
+            .collect::<Vec<_>>()
+            .join("\n");
+        last_launch(&text, appid)
     }
 
     /// Hands the running client `steam://install/<appid>` (ADR 0062, amended for #862): its
@@ -401,6 +410,106 @@ impl Source for SteamSource {
         let manifest = self.manifest(id)?;
         self.stopped(|| ops::repair_prefix(&manifest.library, manifest.appid, stamp).map(|_| ()))
     }
+}
+
+/// The last `max` bytes of the file `path`, never through a link.
+fn tail(path: &Path, max: u64) -> Option<String> {
+    let mut file: File = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let size = file.metadata().ok().filter(|m| m.is_file())?.len();
+    file.seek(SeekFrom::Start(size.saturating_sub(max))).ok()?;
+    let mut bytes = Vec::new();
+    file.take(max).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The last start of `appid` in the client's game process log: from the first process it
+/// tracks to the last one it lets go. Its lines read `[2026-12-05 21:04:10] AppID 620 adding PID
+/// 4242 as a tracked process "…"` and `[…] AppID 620 no longer tracking PID 4242, exit code 0`;
+/// `Client version` starts a new client, which tracks nothing yet.
+pub fn last_launch(log: &str, appid: u32) -> Option<Launched> {
+    let mut last: Option<Launched> = None;
+    let mut tracked: Vec<u32> = Vec::new();
+    let mut code = 0;
+    for line in log.lines() {
+        let Some((at, rest)) = stamped(line) else {
+            continue;
+        };
+        if rest.starts_with("Client version") {
+            tracked.clear();
+            continue;
+        }
+        let Some((app, rest)) = rest.strip_prefix("AppID ").and_then(|r| r.split_once(' ')) else {
+            continue;
+        };
+        if app.parse::<u32>().ok() != Some(appid) {
+            continue;
+        }
+        if let Some(pid) = rest
+            .strip_prefix("adding PID ")
+            .and_then(|r| r.split(' ').next())
+            .and_then(|p| p.parse::<u32>().ok())
+        {
+            if tracked.is_empty() {
+                last = Some(Launched { at, ended: None });
+                code = 0;
+            }
+            if tracked.len() < MAX_TRACKED {
+                tracked.push(pid);
+            }
+        } else if let Some((pid, exit)) = rest
+            .strip_prefix("no longer tracking PID ")
+            .and_then(|r| r.split_once(", exit code "))
+            .and_then(|(p, c)| Some((p.parse::<u32>().ok()?, c.trim().parse::<i64>().ok()?)))
+        {
+            let before = tracked.len();
+            tracked.retain(|p| *p != pid);
+            if code == 0 {
+                code = exit;
+            }
+            if before > 0
+                && tracked.is_empty()
+                && let Some(launch) = &mut last
+            {
+                launch.ended = Some((at.saturating_sub(launch.at), code));
+            }
+        }
+    }
+    last
+}
+
+/// A line's `[YYYY-MM-DD HH:MM:SS] ` stamp, in seconds since 1970 as if it were UTC, and the
+/// rest of the line.
+fn stamped(line: &str) -> Option<(u64, &str)> {
+    let (stamp, rest) = line.strip_prefix('[')?.split_once("] ")?;
+    let (date, time) = stamp.split_once(' ')?;
+    let numbers = |text: &str, sep: char| -> Option<[i64; 3]> {
+        let mut parts = text.split(sep).map(|p| p.parse::<i64>().ok());
+        let found = [parts.next()??, parts.next()??, parts.next()??];
+        parts.next().is_none().then_some(found)
+    };
+    let [year, month, day] = numbers(date, '-')?;
+    let [hour, minute, second] = numbers(time, ':')?;
+    let valid = (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && (0..24).contains(&hour)
+        && (0..60).contains(&minute)
+        && (0..=60).contains(&second);
+    if !valid {
+        return None;
+    }
+    // Days since 1970 of a date of the Gregorian calendar (Howard Hinnant's `days_from_civil`).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let year_of_era = y - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    Some((u64::try_from(seconds).ok()?, rest))
 }
 
 /// The pids under `proc` of Steam's `reaper` for `appid`, the user's own only being readable.
@@ -571,6 +680,68 @@ mod tests {
             write(&proc.join(pid).join("cmdline"), line);
         }
         assert_eq!(reapers(&proc, 1_145_360), [4242]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Lot J-41: the last start of a game from the client's game process log, the one kept from
+    /// before its last start first; a Proton game tracks two processes, the start ends with the
+    /// last one; a client stopped while the game ran leaves that start without an end.
+    #[test]
+    fn the_last_launch_from_the_game_process_log() {
+        let dir = std::env::temp_dir().join(format!("games-launched-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bin = dir.join("bin");
+        let logs = home.join(".local/share/Steam/logs");
+        write(
+            &logs.join("gameprocess_log.previous.txt"),
+            "[2026-12-04 20:00:00] Client version: 1700000000\n\
+             [2026-12-04 20:01:00] AppID 620 adding PID 100 as a tracked process \"reaper\"\n\
+             [2026-12-04 22:01:00] AppID 620 no longer tracking PID 100, exit code 0\n",
+        );
+        write(
+            &logs.join("gameprocess_log.txt"),
+            "[2026-12-05 21:04:10] Client version: 1700000001\n\
+             [2026-12-05 21:04:12] AppID 620 adding PID 4242 as a tracked process \"reaper\"\n\
+             [2026-12-05 21:04:13] AppID 620 adding PID 4250 as a tracked process \"game.exe\"\n\
+             [2026-12-05 21:04:15] AppID 700 adding PID 5000 as a tracked process \"other\"\n\
+             [2026-12-05 21:04:19] AppID 620 no longer tracking PID 4250, exit code 1\n\
+             [2026-12-05 21:04:20] AppID 620 no longer tracking PID 4242, exit code 0\n\
+             [2026-12-05 21:04:20] Remove 620 from running list\n",
+        );
+        write(&bin.join("steam"), "");
+        std::fs::create_dir_all(home.join(".local/share/Steam/steamapps")).unwrap();
+        let source = SteamSource::find(&Places::at(&home, &dir, &bin)).unwrap();
+        // 2026-12-05 21:04:12, read as UTC.
+        let at = 1_796_504_652;
+        assert_eq!(
+            source.last_launch(&id(620)),
+            Some(Launched {
+                at,
+                ended: Some((8, 1))
+            }),
+            "ended after 8 s, its game's exit code kept"
+        );
+        assert_eq!(
+            source.last_launch(&id(700)),
+            Some(Launched {
+                at: at + 3,
+                ended: None
+            })
+        );
+        assert_eq!(source.last_launch(&id(800)), None, "never started");
+        let earlier = "[2026-12-04 20:01:00] AppID 620 adding PID 100 as a tracked process\n\
+                       [2026-12-04 20:02:00] Client version: 1700000001\n\
+                       [2026-12-04 20:03:00] AppID 620 no longer tracking PID 100, exit code 0\n";
+        assert_eq!(
+            last_launch(earlier, 620).map(|l| l.ended),
+            Some(None),
+            "the client stopped meanwhile: its end is not known"
+        );
+        assert_eq!(
+            last_launch("[2026-13-01 00:00:00] AppID 620 adding PID 1", 620),
+            None
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

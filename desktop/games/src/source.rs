@@ -181,6 +181,17 @@ pub struct Details {
     pub documents_linked: Option<bool>,
 }
 
+/// The last start of a game, as its launcher logged it (lot J-41).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Launched {
+    /// When it started, on the machine's clock: the seconds since 1970 of its local date and
+    /// time, read as if they were UTC.
+    pub at: u64,
+    /// Once it ended: how many seconds it ran, and the first exit code that was not 0 (0 if
+    /// none).
+    pub ended: Option<(u64, i64)>,
+}
+
 /// How a launcher running in the background is doing (Steam's client, issue #863).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Health {
@@ -296,6 +307,10 @@ pub trait Source: Send + Sync + fmt::Debug {
     /// What the interface shows of `id` beyond its listing.
     fn details(&self, _id: &Id) -> Details {
         Details::default()
+    }
+    /// The last start of `id`, as the launcher logged it.
+    fn last_launch(&self, _id: &Id) -> Option<Launched> {
+        None
     }
     /// The last `lines` of the log of `id`'s last run.
     fn log(&self, _id: &Id, _lines: usize) -> Option<Vec<String>> {
