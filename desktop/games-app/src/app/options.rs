@@ -86,7 +86,7 @@ impl Counter {
         self.games.contains(id)
     }
 
-    fn toggle(&mut self, id: &Id) {
+    pub(crate) fn toggle(&mut self, id: &Id) {
         if let Some(at) = self.games.iter().position(|g| g == id) {
             self.games.remove(at);
         } else {

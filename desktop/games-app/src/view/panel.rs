@@ -1,5 +1,5 @@
-//! The panel of lot J-36: one component for « Menu », and later « Options », « Accès rapide »
-//! and « Trier et filtrer ». It slides in from the right over the dimmed screen, `QUICK_WIDTH`
+//! The panel of lot J-36: one component for « Menu », « Options », « Accès rapide » (lot J-46)
+//! and later « Trier et filtrer ». It slides in from the right over the dimmed screen, `QUICK_WIDTH`
 //! wide and `QUICK_MARGIN` from the edges: its title, its rows (a group's title, a part to
 //! choose, a sentence), its hints at the bottom. A click on the dimmed part closes it.
 
@@ -14,6 +14,9 @@ use super::{label, muted, overline, title};
 use crate::app::{App, Message, Target};
 
 type Part<'a> = Element<'a, Message>;
+
+/// The list of a panel.
+const PANEL_LIST: &str = "games-panel-list";
 
 /// What leads a row.
 pub(super) enum Lead {
@@ -96,36 +99,79 @@ impl App {
                     }),
             );
         }
-        let body = column![
+        let body = self.panel_body(top.into(), list, PANEL_LIST, None, hints.into());
+        self.panel_over(body, None, look::scrim, Message::Activate(Target::Back))
+    }
+
+    /// The inside of a panel: its `top`, its `list` (named `list_id`) scrolling when it is
+    /// longer than the screen, a part `pinned` under it that never scrolls, its `hints` at the
+    /// bottom.
+    pub(super) fn panel_body<'a>(
+        &self,
+        top: Part<'a>,
+        list: iced::widget::Column<'a, Message>,
+        list_id: &'static str,
+        pinned: Option<Part<'a>>,
+        hints: Part<'a>,
+    ) -> Part<'a> {
+        let mut body = column![
             top,
             scrollable(list)
                 .direction(scrollable::Direction::Vertical(
                     scrollable::Scrollbar::hidden(),
                 ))
+                .id(list_id)
                 .height(Length::Fill),
+        ]
+        .spacing(look::SMALL_GAP);
+        if let Some(pinned) = pinned {
+            body = body.push(pinned);
+        }
+        let body = body.push(
             container(hints)
                 .height(look::FOOTER_HEIGHT)
                 .center_y(look::FOOTER_HEIGHT),
-        ]
-        .spacing(look::SMALL_GAP);
-        let panel = container(body)
+        );
+        container(body)
             .padding(look::PANEL_PADDING + 4.0)
             .width(look::QUICK_WIDTH)
             .height(Length::Fill)
-            .style(look::sheet);
+            .into()
+    }
+
+    /// A panel's `body` on the right over the screen dimmed by `veil`, sliding in; `left` of
+    /// it, centred, what goes with it (the keyboard of a Wi-Fi password). A click on the veil
+    /// sends `close`.
+    pub(super) fn panel_over<'a>(
+        &self,
+        body: Part<'a>,
+        left: Option<Part<'a>>,
+        veil: fn(&iced::Theme) -> container::Style,
+        close: Message,
+    ) -> Part<'a> {
+        let panel = container(body).style(look::sheet);
         // It comes in from `PANEL_SLIDE` further right.
         let slide = (1.0 - self.motion.panel_in()) * look::PANEL_SLIDE;
         let veil = mouse_area(
             container(Space::new().width(Length::Fill).height(Length::Fill))
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .style(look::scrim),
+                .style(veil),
         )
-        .on_press(Message::Activate(Target::Back));
+        .on_press(close);
+        // What goes with the panel, centred on its left, `GAP` from it.
+        let side: Part<'a> = match left {
+            Some(left) => row![
+                opaque(container(left).center(Length::Fill)),
+                Space::new().width(look::GAP)
+            ]
+            .into(),
+            None => Space::new().width(Length::Fill).into(),
+        };
         iced::widget::stack![
             veil,
             container(row![
-                Space::new().width(Length::Fill),
+                side,
                 opaque(panel),
                 Space::new().width((look::QUICK_MARGIN - slide).max(0.0)),
             ])
@@ -140,6 +186,18 @@ impl App {
 
     /// A part to choose: what leads it, its label and its line, its value, what ends it.
     fn panel_choice<'a>(&self, choice: Choice) -> Part<'a> {
+        let focused = choice.target.as_ref().is_some_and(|t| self.is_focused(t));
+        let press = choice.target.clone().map(Message::Activate);
+        self.choice_row(choice, press, focused)
+    }
+
+    /// A part to choose that sends `press` (none: shown, not chosen), ringed when `focused`.
+    pub(super) fn choice_row<'a>(
+        &self,
+        choice: Choice,
+        press: Option<Message>,
+        focused: bool,
+    ) -> Part<'a> {
         let p = sherlock_ui::color::palette();
         let danger = matches!(choice.lead, Lead::Danger(_));
         let lead: Option<Part<'a>> = match choice.lead {
@@ -208,7 +266,7 @@ impl App {
             }
             End::Switch(on) => {
                 content = content.push(
-                    container(sherlock_ui::animated::switch(on, choice.target.is_some()))
+                    container(sherlock_ui::animated::switch(on, press.is_some()))
                         .width(sherlock_ui::metrics::TOGGLE_WIDTH)
                         .height(sherlock_ui::metrics::TOGGLE_HEIGHT),
                 );
@@ -222,7 +280,6 @@ impl App {
         } else {
             Length::Fixed(look::PANEL_ROW)
         };
-        let focused = choice.target.as_ref().is_some_and(|t| self.is_focused(t));
         let inner = if two_lines {
             container(content)
         } else {
@@ -235,7 +292,7 @@ impl App {
             ])
             .width(Length::Fill)
             .height(height)
-            .on_press_maybe(choice.target.map(Message::Activate))
+            .on_press_maybe(press)
             .style(look::panel_row(focused))
             .into()
     }

@@ -116,14 +116,10 @@ games-volume = Son
 games-muted-sound = Coupé
 games-brightness = Luminosité
 games-wifi = Wi-Fi
-games-wifi-off = Désactivé
 games-bluetooth = Bluetooth
-games-on = Activé
-games-off = Désactivé
 games-fps-limit = Limite d'images
 games-fps-none = Aucune
-games-fps-value = { $fps } i/s
-games-fps-missing = Installe MangoHud pour limiter les images par seconde.
+games-fps-value = { $fps } par seconde
 games-power = Énergie
 games-power-saver = Économie
 games-power-balanced = Équilibré
@@ -140,19 +136,14 @@ games-discord-hide = Masquer Discord
 games-discord-show = Afficher Discord
 games-discord-over = Discord est ouvert par-dessus. Masqué, il continue de tourner, un appel en cours aussi.
 games-discord-pointer = Discord se pilote à la souris et au clavier : la manette ne peut que le masquer.
-games-terminal = Terminal
 games-back-to-desktop = Revenir au bureau
 games-quit-game = Quitter le jeu
-games-hold-quit = Maintiens pour quitter le jeu
 games-quitting = Le jeu se ferme…
 games-joining = Connexion…
 games-not-joined = La connexion n'a pas abouti.
 games-no-flatpak = Impossible d'installer Discord. Flatpak n'est pas installé sur l'ordinateur.
-games-no-terminal = Aucun terminal n'est installé.
 games-password-for = Mot de passe de { $network }
-games-notifications-muted = Notifications coupées pendant le jeu
 games-battery-level = { $percent } %
-games-quick-sherlock = Si le jeu s'arrête, ouvre sa page dans Jeux et choisis « Demander à Sherlock ». Je lis son journal.
 games-ask-sherlock = Demander à Sherlock
 games-sherlock-looks = Sherlock regarde { $game }
 games-step-log = Je lis le journal Proton
@@ -356,3 +347,10 @@ games-launch-ended = { $seconds ->
     [one] Le jeu s'est fermé après { $seconds } seconde.
    *[other] Le jeu s'est fermé après { $seconds } secondes.
 } Sherlock peut lire son journal et proposer un correctif.
+games-quick-performance = Performances
+games-quick-tools = Outils
+games-quick-running-for = En cours depuis { $minutes } min
+games-quick-containers = { $count ->
+    [one] { $count } conteneur est en pause pendant le jeu.
+   *[other] { $count } conteneurs sont en pause pendant le jeu.
+}

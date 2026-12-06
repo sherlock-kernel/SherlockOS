@@ -1,8 +1,10 @@
-//! The Quick Access menu of the game mode (lot J-29), opened over the game by the guide button
-//! of a controller, or Super + G: the sound, the brightness, the Wi-Fi and its networks,
-//! Bluetooth, the battery, the frame limit, the power profile, a screenshot, Discord, a terminal,
-//! « Revenir au bureau » and « Quitter le jeu ». It is a surface of the overlay layer, in front
-//! of a game in full screen; the keyboard is its own only while it is open.
+//! « Accès rapide », the Quick Access panel of the game mode (lots J-29 and J-46), opened by the
+//! guide button of a controller or Super + G, over a game and in the interface alike: the game
+//! running (« Revenir au jeu », « Quitter le jeu » held), the sound, the brightness, the Wi-Fi
+//! and its networks, Bluetooth, « Performances » (the frame limit, the power profile, the game's
+//! counter), « Outils » (a screenshot, Discord) and « Revenir au bureau ». It is a surface of the
+//! overlay layer, in front of a game in full screen; the keyboard is its own only while it is
+//! open.
 //!
 //! Every setting goes through `system-services`, as the bar's quick settings do: the mixer
 //! (`pactl` or `wpctl`), logind for the brightness, NetworkManager, BlueZ, power-profiles-daemon.
@@ -25,23 +27,40 @@ const STEP: u16 = 5;
 /// Networks listed at most.
 const MAX_NETWORKS: usize = 8;
 
-/// A part of the menu.
+/// A part of the panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
+    /// « Revenir au jeu »: closes the panel, the game in front.
+    Resume,
+    /// « Quitter le jeu »: held.
+    Quit,
     Volume,
     Brightness,
     Wifi,
-    /// A network of the list, by its place.
+    /// A network of the page « Wi-Fi », by its place.
     Network(usize),
     Bluetooth,
     Fps,
+    /// A frame limit of the page « Limite d'images ».
+    Rate(u32),
     Power,
+    /// A profile of the page « Énergie ».
+    Profile(Profile),
+    /// The « Compteur de performances » of the game running.
+    Counter,
     Screenshot,
     Discord,
-    Terminal,
     Desktop,
-    /// Ends the game running: held.
-    Quit,
+}
+
+/// The page the panel shows: its first, or a second one opened from a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Main,
+    Networks,
+    Fps,
+    Power,
 }
 
 /// What the machine is, as last read.
@@ -101,16 +120,21 @@ pub fn discord_press(how: Discord, panel: Panel) -> DiscordPress {
     }
 }
 
-/// The menu: what it shows and where its focus is.
+/// The panel « Accès rapide »: what it shows and where its focus is.
 #[derive(Debug, Clone, Default)]
 pub struct Quick {
     pub status: Status,
     pub focus: Focus,
-    /// The list of the Wi-Fi networks is open under the Wi-Fi row.
-    pub networks: bool,
+    pub page: Page,
+    /// The focus of the first page, given back when a second one closes.
+    back_to: Focus,
+    /// A game runs: its strip at the top, « Quitter le jeu ».
+    pub game: bool,
+    /// The game running's « Compteur de performances », when it can be set (lot J-42).
+    pub counter: Option<bool>,
 }
 
-/// What a press in the menu asks the interface.
+/// What a press in the panel asks the interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
     Nothing,
@@ -122,49 +146,82 @@ pub enum Ask {
     Power(Profile),
     /// Joins a network; `true` when a password must be typed first.
     Join(Network, bool),
+    /// Turns the game running's « Compteur de performances » over.
+    Counter,
     Screenshot,
     Discord,
-    Terminal,
     Desktop,
     /// Ends the game: held, never pressed.
     HoldQuit,
+    /// Closes the panel, the game running back in front.
     Close,
 }
 
 impl Quick {
-    /// The rows of parts, as the view draws them. « Quitter le jeu » only while one runs.
-    pub fn rows(&self, playing: bool) -> Vec<Vec<Item>> {
-        let mut rows = vec![vec![Item::Volume]];
+    /// The rows of parts of the page shown, as the view draws them: on the first, the game's
+    /// strip while one runs, the sliders, the switches side by side, « Performances »,
+    /// « Outils », « Revenir au bureau ». A part the machine cannot do is not there.
+    pub fn rows(&self) -> Vec<Vec<Item>> {
+        match self.page {
+            Page::Networks => {
+                let mut rows = vec![vec![Item::Wifi]];
+                rows.extend((0..self.networks().len()).map(|i| vec![Item::Network(i)]));
+                return rows;
+            }
+            Page::Fps => return FPS.iter().map(|f| vec![Item::Rate(*f)]).collect(),
+            Page::Power => {
+                let available = self.status.power.as_ref().map(|p| p.available.clone());
+                return available
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|p| vec![Item::Profile(p)])
+                    .collect();
+            }
+            Page::Main => {}
+        }
+        let mut rows = Vec::new();
+        if self.game {
+            rows.push(vec![Item::Resume, Item::Quit]);
+        }
+        rows.push(vec![Item::Volume]);
         if self.status.brightness.is_some() {
             rows.push(vec![Item::Brightness]);
         }
+        let mut switches = Vec::new();
         if self
             .status
             .wifi
             .as_ref()
             .is_some_and(|w| w.device.is_some())
         {
-            rows.push(vec![Item::Wifi]);
-            if self.networks {
-                for i in 0..self.networks().len() {
-                    rows.push(vec![Item::Network(i)]);
-                }
-            }
+            switches.push(Item::Wifi);
         }
         if self.status.bluetooth.is_some() {
-            rows.push(vec![Item::Bluetooth]);
+            switches.push(Item::Bluetooth);
         }
-        rows.push(vec![Item::Fps]);
-        if self.status.power.is_some() {
-            rows.push(vec![Item::Power]);
+        if !switches.is_empty() {
+            rows.push(switches);
         }
-        rows.push(vec![Item::Screenshot, Item::Discord, Item::Terminal]);
-        let mut leave = vec![Item::Desktop];
-        if playing {
-            leave.push(Item::Quit);
-        }
-        rows.push(leave);
+        rows.extend(self.performances().into_iter().map(|item| vec![item]));
+        rows.push(vec![Item::Screenshot, Item::Discord]);
+        rows.push(vec![Item::Desktop]);
         rows
+    }
+
+    /// The rows of the group « Performances »: the frame limit and the counter only with
+    /// MangoHud, the counter only for the game running.
+    pub fn performances(&self) -> Vec<Item> {
+        let mut items = Vec::new();
+        if self.status.limiter {
+            items.push(Item::Fps);
+        }
+        if self.status.power.is_some() {
+            items.push(Item::Power);
+        }
+        if self.game && self.status.limiter && self.counter.is_some() {
+            items.push(Item::Counter);
+        }
+        items
     }
 
     /// The networks listed, the one connected first.
@@ -174,18 +231,48 @@ impl Quick {
         })
     }
 
-    pub fn focused(&self, playing: bool) -> Option<Item> {
-        let rows = self.rows(playing);
+    pub fn focused(&self) -> Option<Item> {
+        let rows = self.rows();
         let focus = self.focus.clamp(&Rows(rows.iter().map(Vec::len).collect()));
         rows.get(focus.row)?.get(focus.column).cloned()
     }
 
+    /// The focus on `item`, when it is shown.
+    pub fn focus_on(&mut self, item: &Item) {
+        if let Some((row, column)) = self
+            .rows()
+            .iter()
+            .enumerate()
+            .find_map(|(r, line)| line.iter().position(|i| i == item).map(|c| (r, c)))
+        {
+            self.focus = Focus::at(row, column);
+        }
+    }
+
+    /// A second page, its first row focused.
+    fn open(&mut self, page: Page) {
+        self.back_to = self.focus;
+        self.page = page;
+        self.focus = Focus::default();
+    }
+
+    /// Back to the first page, on the row the second one was opened from: `false` when the
+    /// first page shows already.
+    pub fn back(&mut self) -> bool {
+        if self.page == Page::Main {
+            return false;
+        }
+        self.page = Page::Main;
+        self.focus = self.back_to;
+        true
+    }
+
     /// A move: up and down between the rows; left and right change the value of a slider or a
-    /// choice, or move along the row of the tools.
-    pub fn moved(&mut self, direction: Direction, playing: bool) -> Ask {
+    /// choice, or move along a row of two parts.
+    pub fn moved(&mut self, direction: Direction) -> Ask {
         let sideways = matches!(direction, Direction::Left | Direction::Right);
         let up = direction == Direction::Right;
-        match self.focused(playing) {
+        match self.focused() {
             Some(Item::Volume) if sideways => {
                 let now = self.status.sound.map_or(0, |s| s.volume);
                 return Ask::Volume(step(now, up).min(100));
@@ -194,7 +281,7 @@ impl Quick {
                 let now = u16::from(self.status.brightness.unwrap_or(0));
                 return Ask::Brightness(step(now, up).clamp(5, 100) as u8);
             }
-            Some(Item::Fps) if sideways && self.status.limiter => {
+            Some(Item::Fps) if sideways => {
                 let at = FPS.iter().position(|f| *f == self.status.fps).unwrap_or(0);
                 let next = if up {
                     (at + 1).min(FPS.len() - 1)
@@ -222,14 +309,16 @@ impl Quick {
             }
             _ => {}
         }
-        let rows = Rows(self.rows(playing).iter().map(Vec::len).collect());
+        let rows = Rows(self.rows().iter().map(Vec::len).collect());
         self.focus = self.focus.moved(&rows, direction);
         Ask::Nothing
     }
 
     /// The bottom button on the focused part.
-    pub fn select(&mut self, playing: bool) -> Ask {
-        match self.focused(playing) {
+    pub fn select(&mut self) -> Ask {
+        match self.focused() {
+            Some(Item::Resume) => Ask::Close,
+            Some(Item::Quit) => Ask::HoldQuit,
             Some(Item::Volume) => {
                 let muted = self.status.sound.is_some_and(|s| s.muted);
                 // Unmuted at once by a volume; muted by its button.
@@ -239,13 +328,14 @@ impl Quick {
                     Ask::Volume(0)
                 }
             }
+            // On: its networks, on their page, which turns it off on its first row.
             Some(Item::Wifi) => {
                 let on = self.status.wifi.as_ref().is_some_and(|w| w.enabled);
-                if on && !self.networks {
-                    self.networks = true;
+                if on && self.page == Page::Main {
+                    self.open(Page::Networks);
                     Ask::Nothing
                 } else if on {
-                    self.networks = false;
+                    self.back();
                     Ask::Wifi(false)
                 } else {
                     Ask::Wifi(true)
@@ -261,12 +351,33 @@ impl Quick {
                 None => Ask::Nothing,
             },
             Some(Item::Bluetooth) => Ask::Bluetooth(!self.status.bluetooth.unwrap_or(false)),
+            Some(Item::Fps) => {
+                self.open(Page::Fps);
+                let at = FPS.iter().position(|f| *f == self.status.fps).unwrap_or(0);
+                self.focus = Focus::at(at, 0);
+                Ask::Nothing
+            }
+            Some(Item::Power) => {
+                let active = self.status.power.as_ref().and_then(|p| p.active);
+                self.open(Page::Power);
+                if let Some(active) = active {
+                    self.focus_on(&Item::Profile(active));
+                }
+                Ask::Nothing
+            }
+            Some(Item::Rate(fps)) => {
+                self.back();
+                Ask::Fps(fps)
+            }
+            Some(Item::Profile(profile)) => {
+                self.back();
+                Ask::Power(profile)
+            }
+            Some(Item::Counter) => Ask::Counter,
             Some(Item::Screenshot) => Ask::Screenshot,
             Some(Item::Discord) => Ask::Discord,
-            Some(Item::Terminal) => Ask::Terminal,
             Some(Item::Desktop) => Ask::Desktop,
-            Some(Item::Quit) => Ask::HoldQuit,
-            Some(Item::Brightness | Item::Fps | Item::Power) | None => Ask::Nothing,
+            Some(Item::Brightness) | None => Ask::Nothing,
         }
     }
 }
@@ -551,16 +662,6 @@ fn last_line(text: &str) -> Option<String> {
     Some(bounded)
 }
 
-/// The terminal opened over the game: SherlockOS's own when it is there, the session's
-/// default otherwise.
-pub fn terminal(places: &Places) -> Option<PathBuf> {
-    places.program("sherlockos-terminal").or_else(|| {
-        mime_apps::pick_terminal(std::env::var("TERMINAL").ok().as_deref())
-            .and_then(|command| command.into_iter().next())
-            .map(PathBuf::from)
-    })
-}
-
 /// The file that asks the compositor for a screenshot of the screen, in the runtime folder.
 pub const SCREENSHOT_FILE: &str = "sherlockos-screenshot-request";
 
@@ -778,22 +879,48 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Lot J-46: the game's strip only while one runs, the switches side by side, the group
+    /// « Performances » as the machine has it, « Outils » without « Terminal », the way back to
+    /// the desktop last.
     #[test]
     fn the_rows_follow_what_the_machine_has() {
         let mut quick = Quick {
             status: status(),
+            game: true,
+            counter: Some(false),
             ..Quick::default()
         };
-        let rows = quick.rows(true);
-        assert_eq!(rows.len(), 8);
-        assert_eq!(rows.last().unwrap(), &[Item::Desktop, Item::Quit]);
-        assert_eq!(quick.rows(false).last().unwrap(), &[Item::Desktop]);
+        assert_eq!(
+            quick.rows(),
+            vec![
+                vec![Item::Resume, Item::Quit],
+                vec![Item::Volume],
+                vec![Item::Brightness],
+                vec![Item::Wifi, Item::Bluetooth],
+                vec![Item::Fps],
+                vec![Item::Power],
+                vec![Item::Counter],
+                vec![Item::Screenshot, Item::Discord],
+                vec![Item::Desktop],
+            ]
+        );
+        assert_eq!(quick.focused(), Some(Item::Resume), "the game first");
+        assert_eq!(quick.select(), Ask::Close, "« Revenir au jeu »");
+        quick.game = false;
+        assert_eq!(quick.rows().len(), 7, "no strip, no counter");
+        assert_eq!(quick.rows().last().unwrap(), &[Item::Desktop]);
         quick.status.brightness = None;
         quick.status.power = None;
+        quick.status.limiter = false;
         assert_eq!(
-            quick.rows(false).len(),
-            6,
-            "no brightness on a desktop, no daemon"
+            quick.rows(),
+            vec![
+                vec![Item::Volume],
+                vec![Item::Wifi, Item::Bluetooth],
+                vec![Item::Screenshot, Item::Discord],
+                vec![Item::Desktop],
+            ],
+            "no brightness on a desktop, no daemon, no MangoHud"
         );
     }
 
@@ -801,31 +928,69 @@ mod tests {
     fn sideways_changes_the_values() {
         let mut quick = Quick {
             status: status(),
+            game: true,
+            counter: Some(false),
             ..Quick::default()
         };
-        assert_eq!(quick.moved(Direction::Right, true), Ask::Volume(45));
-        assert_eq!(quick.moved(Direction::Down, true), Ask::Nothing);
-        assert_eq!(quick.moved(Direction::Left, true), Ask::Brightness(65));
-        // Down to the frame limit: Wi-Fi, Bluetooth, then it.
-        for _ in 0..3 {
-            quick.moved(Direction::Down, true);
-        }
-        assert_eq!(quick.focused(true), Some(Item::Fps));
-        assert_eq!(quick.moved(Direction::Right, true), Ask::Fps(30));
+        quick.moved(Direction::Down);
+        assert_eq!(quick.moved(Direction::Right), Ask::Volume(45));
+        assert_eq!(quick.moved(Direction::Down), Ask::Nothing);
+        assert_eq!(quick.moved(Direction::Left), Ask::Brightness(65));
+        // Down to the switches, along them, then to the frame limit.
+        quick.moved(Direction::Down);
+        assert_eq!(quick.focused(), Some(Item::Wifi));
+        quick.moved(Direction::Right);
+        assert_eq!(quick.focused(), Some(Item::Bluetooth));
+        assert_eq!(quick.select(), Ask::Bluetooth(false));
+        quick.moved(Direction::Down);
+        assert_eq!(quick.focused(), Some(Item::Fps));
+        assert_eq!(quick.moved(Direction::Right), Ask::Fps(30));
         quick.status.fps = 120;
-        assert_eq!(quick.moved(Direction::Right, true), Ask::Fps(120));
-        quick.moved(Direction::Down, true);
+        assert_eq!(quick.moved(Direction::Right), Ask::Fps(120));
+        quick.moved(Direction::Down);
         assert_eq!(
-            quick.moved(Direction::Right, true),
+            quick.moved(Direction::Right),
             Ask::Power(Profile::Performance)
         );
-        quick.moved(Direction::Down, true);
-        assert_eq!(quick.moved(Direction::Right, true), Ask::Nothing);
-        assert_eq!(quick.focused(true), Some(Item::Discord));
-        assert_eq!(quick.select(true), Ask::Discord);
-        quick.moved(Direction::Down, true);
-        quick.moved(Direction::Right, true);
-        assert_eq!(quick.select(true), Ask::HoldQuit, "never at a press");
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Counter);
+        quick.moved(Direction::Down);
+        assert_eq!(quick.moved(Direction::Right), Ask::Nothing);
+        assert_eq!(quick.focused(), Some(Item::Discord));
+        assert_eq!(quick.select(), Ask::Discord);
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Desktop);
+        quick.focus = Focus::at(0, 1);
+        assert_eq!(quick.select(), Ask::HoldQuit, "never at a press");
+    }
+
+    /// « Limite d'images » and « Énergie » open their choices as a second page, on the one
+    /// chosen; a choice made, B or not, the first page shows again on the same row.
+    #[test]
+    fn the_frame_limit_and_the_energy_have_their_pages() {
+        let mut quick = Quick {
+            status: Status {
+                fps: 60,
+                ..status()
+            },
+            ..Quick::default()
+        };
+        quick.focus_on(&Item::Fps);
+        let row = quick.focus;
+        assert_eq!(quick.select(), Ask::Nothing);
+        assert_eq!(quick.page, Page::Fps);
+        assert_eq!(quick.focused(), Some(Item::Rate(60)), "the one chosen");
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Fps(90));
+        assert_eq!((quick.page, quick.focus), (Page::Main, row));
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Nothing);
+        assert_eq!(quick.page, Page::Power);
+        assert_eq!(quick.rows().len(), 3);
+        assert_eq!(quick.focused(), Some(Item::Profile(Profile::Balanced)));
+        assert!(quick.back());
+        assert!(!quick.back(), "the first page already");
+        assert_eq!(quick.focused(), Some(Item::Power));
     }
 
     #[test]
@@ -834,20 +999,27 @@ mod tests {
             status: status(),
             ..Quick::default()
         };
-        quick.focus = Focus::at(2, 0);
-        assert_eq!(quick.focused(false), Some(Item::Wifi));
-        assert_eq!(quick.select(false), Ask::Nothing);
-        assert!(quick.networks);
-        quick.moved(Direction::Down, false);
-        assert_eq!(quick.select(false), Ask::Nothing, "the one connected");
-        quick.moved(Direction::Down, false);
-        let Ask::Join(network, true) = quick.select(false) else {
+        quick.focus_on(&Item::Wifi);
+        assert_eq!(quick.select(), Ask::Nothing);
+        assert_eq!(quick.page, Page::Networks);
+        assert_eq!(quick.rows().len(), 3, "the switch, two networks");
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Nothing, "the one connected");
+        quick.moved(Direction::Down);
+        let Ask::Join(network, true) = quick.select() else {
             panic!("a password is asked");
         };
         assert_eq!(network.ssid, "Voisin");
-        quick.focus = Focus::at(2, 0);
-        assert_eq!(quick.select(false), Ask::Wifi(false));
-        assert!(!quick.networks);
+        quick.focus = Focus::default();
+        assert_eq!(
+            quick.select(),
+            Ask::Wifi(false),
+            "its first row turns it off"
+        );
+        assert_eq!(quick.page, Page::Main);
+        assert_eq!(quick.focused(), Some(Item::Wifi));
+        quick.status.wifi.as_mut().unwrap().enabled = false;
+        assert_eq!(quick.select(), Ask::Wifi(true));
     }
 
     #[test]

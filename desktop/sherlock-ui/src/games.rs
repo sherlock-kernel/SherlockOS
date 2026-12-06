@@ -162,12 +162,13 @@ pub const FIELD_HEIGHT: f32 = 56.0;
 /// The icon of an empty page, of a controller's card.
 pub const EMPTY_ICON: f32 = 48.0;
 pub const CONTROLLER_ICON: f32 = 32.0;
-/// The Quick Access menu: its width, its margin, a part's padding, a tool's height, an icon.
+/// The Quick Access menu: its width, its margin, a part's padding, an icon, the cover of the
+/// game running (lot J-46).
 pub const QUICK_WIDTH: f32 = 440.0;
 pub const QUICK_MARGIN: f32 = 24.0;
 pub const QUICK_CELL_PADDING: f32 = 14.0;
-pub const QUICK_TOOL_HEIGHT: f32 = 92.0;
 pub const QUICK_ICON: f32 = 20.0;
+pub const QUICK_COVER: (f32, f32) = (42.0, 60.0);
 pub const FOOTER_HEIGHT: f32 = 32.0;
 /// The onboarding of the game mode (lot J-34): its column, Sherlock's tile, a service's card,
 /// the frame left for a service's own sign-in window, a button tried, the
@@ -622,6 +623,15 @@ mod style {
         move |theme, status| button::Style {
             border: ring(focused, PANEL_ROW_RADIUS),
             ..row(false)(theme, status)
+        }
+    }
+
+    /// A card of a panel that is not chosen: the game running in « Accès rapide » (lot J-46).
+    pub fn panel_card(theme: &Theme) -> container::Style {
+        container::Style {
+            background: Some(Background::Color(palette(theme).neutral_soft.into())),
+            border: border::rounded(PANEL_ROW_RADIUS),
+            ..container::Style::default()
         }
     }
 
@@ -1094,13 +1104,9 @@ pub mod text {
     pub const MUTED_SOUND: Tr = Tr("games-muted-sound");
     pub const BRIGHTNESS: Tr = Tr("games-brightness");
     pub const WIFI: Tr = Tr("games-wifi");
-    pub const WIFI_OFF: Tr = Tr("games-wifi-off");
     pub const BLUETOOTH: Tr = Tr("games-bluetooth");
-    pub const ON: Tr = Tr("games-on");
-    pub const OFF: Tr = Tr("games-off");
     pub const FPS_LIMIT: Tr = Tr("games-fps-limit");
     pub const FPS_NONE: Tr = Tr("games-fps-none");
-    pub const FPS_MISSING: Tr = Tr("games-fps-missing");
     pub const POWER: Tr = Tr("games-power");
     pub const POWER_SAVER: Tr = Tr("games-power-saver");
     pub const POWER_BALANCED: Tr = Tr("games-power-balanced");
@@ -1113,18 +1119,13 @@ pub mod text {
     pub const DISCORD_SHOW: Tr = Tr("games-discord-show");
     pub const DISCORD_OVER: Tr = Tr("games-discord-over");
     pub const DISCORD_POINTER: Tr = Tr("games-discord-pointer");
-    pub const TERMINAL: Tr = Tr("games-terminal");
     pub const BACK_TO_DESKTOP: Tr = Tr("games-back-to-desktop");
     pub const QUIT_GAME: Tr = Tr("games-quit-game");
-    pub const HOLD_QUIT: Tr = Tr("games-hold-quit");
     pub const QUITTING: Tr = Tr("games-quitting");
     pub const JOINING: Tr = Tr("games-joining");
     pub const NOT_JOINED: Tr = Tr("games-not-joined");
     pub const NO_FLATPAK: Tr = Tr("games-no-flatpak");
-    pub const NO_TERMINAL: Tr = Tr("games-no-terminal");
     pub const PASSWORD_FOR: Tr = Tr("games-password-for");
-    pub const NOTIFICATIONS_MUTED: Tr = Tr("games-notifications-muted");
-    pub const QUICK_SHERLOCK: Tr = Tr("games-quick-sherlock");
     pub const ASK_SHERLOCK: Tr = Tr("games-ask-sherlock");
     pub const STEP_LOG: Tr = Tr("games-step-log");
     pub const STEP_TOOL: Tr = Tr("games-step-tool");
@@ -1325,6 +1326,9 @@ pub mod text {
     pub const OPTIONS_SHERLOCK_NEVER: Tr = Tr("games-options-sherlock-never");
     pub const UNINSTALL_FILES_UNSIZED: Tr = Tr("games-uninstall-files-unsized");
     pub const UNINSTALL_ASKED: Tr = Tr("games-uninstall-asked");
+    // « Accès rapide » on the panel (lot J-46).
+    pub const QUICK_PERFORMANCE: Tr = Tr("games-quick-performance");
+    pub const QUICK_TOOLS: Tr = Tr("games-quick-tools");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at

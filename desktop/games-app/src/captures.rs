@@ -125,8 +125,6 @@ fn library() -> App {
     let mut full = Full {
         games: games.clone(),
         signed_in: true,
-        // The game mode's session: no notification daemon.
-        notifications: Some(false),
         libraries: vec![games::source::Library {
             path: PathBuf::from("/games"),
             label: None,
@@ -356,7 +354,7 @@ fn captures_of_discord_over_the_screen() {
         ..quick_status()
     };
     let _ = app.update(Message::QuickRead(Box::new(status)));
-    let at = |app: &App| app.menu.as_ref().and_then(|m| m.focused(false));
+    let at = |app: &App| app.menu.as_ref().and_then(|m| m.focused());
     while at(&app) != Some(Item::Screenshot) {
         let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     }
@@ -484,8 +482,10 @@ fn captures_of_the_screens() {
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     settle(&mut app);
     capture_over_game(&app, "quick-access", BOARD);
-    // The Wi-Fi's networks, then a password.
-    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    // The Wi-Fi's networks on their page, then a password.
+    if let Some(menu) = &mut app.menu {
+        menu.focus_on(&crate::quick::Item::Wifi);
+    }
     let _ = app.update(Message::Press(Press::Select));
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
@@ -953,7 +953,6 @@ fn the_home_says_only_what_is_true() {
         game.installed = false;
     }
     app.full.details.clear();
-    app.full.notifications = None;
     app.quick.downloads.clear();
     app.queue.clear();
     // A controller used once, none plugged in now.
@@ -978,16 +977,24 @@ fn the_home_says_only_what_is_true() {
     ] {
         assert!(shows(&app, said, size), "« {said} » not shown");
     }
-    // The Quick Access menu says nothing of the notifications either.
+    // « Accès rapide » says nothing of the notifications either, and has neither « Terminal »
+    // nor Sherlock's word (lot J-46).
     app.quick.running = Some(id(1));
     let _ = app.update(Message::Press(Press::Home));
     assert!(app.menu.is_some());
-    assert!(!shows_in(
+    let _ = app.update(Message::QuickRead(Box::new(quick_status())));
+    for gone in [
+        "Notifications coupées pendant le jeu",
+        "Terminal",
+        "Si le jeu s'arrête, ouvre sa page dans Jeux et choisis « Demander à Sherlock ». Je lis son journal.",
+    ] {
+        assert!(!shows_in(app.quick_view(), gone, size), "« {gone} » shown");
+    }
+    assert!(shows_in(
         app.quick_view(),
-        t::NOTIFICATIONS_MUTED.get(),
+        &t::QUICK_TOOLS.get().to_uppercase(),
         size
     ));
-    assert!(shows_in(app.quick_view(), t::QUICK_SHERLOCK.get(), size));
     let _ = app.update(Message::Press(Press::Home));
     app.quick.running = None;
     app.full.games.clear();
@@ -1298,6 +1305,149 @@ fn captures_of_the_menu() {
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
         }
     }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot J-46: « Accès rapide » on the panel component, as its board draws it,
+/// in both themes, at 1080p (laid out at 1600 by 900) and at 1280 by 720: over a game running
+/// (its strip, « Performances » with its counter, « Outils », three containers paused), its page
+/// « Limite d'images », then the same panel over the interface with no game. The texts that must
+/// show do, whole. Captures `quick-access-<state><theme>-<size>`.
+#[test]
+fn captures_of_quick_access() {
+    use iced::widget::stack;
+    use sherlock_ui::games::text as t;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let settings = || Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let mut cut = Vec::new();
+    let mut check = |app: &mut App, state: &str, theme: &str, size: &str, laid, shown: &[&str]| {
+        settle(app);
+        let name = format!("quick-access-{state}{theme}-{size}");
+        let mut ui = if app.quick.running.is_some() {
+            capture_over_game(app, &name, laid);
+            Simulator::with_size(settings(), laid, app.quick_view())
+        } else {
+            let view =
+                || -> iced::Element<'_, Message> { stack![app.view(), app.quick_view()].into() };
+            write(view(), &format!("games-{name}"), laid);
+            Simulator::with_size(settings(), laid, view())
+        };
+        for words in shown {
+            assert!(ui.find(*words).is_ok(), "{name}: « {words} » shown");
+        }
+        cut.extend(
+            cut_texts(&mut ui, laid)
+                .into_iter()
+                .filter(|text| shown.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+                .map(|text| format!("{name}: {text}")),
+        );
+    };
+    let dir = std::env::temp_dir().join(format!("games-captures-quick-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("folder");
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            app.counter.mangohud = Some(dir.join("mangohud.conf"));
+            let _ = app.update(Message::Pad(PadEvent::Connected(Controller {
+                device: "event7".into(),
+                name: "Xbox Wireless Controller".into(),
+                kind: Kind::Xbox,
+                battery: Some(80),
+                rumble: true,
+            })));
+            app.quick.running = Some(id(2));
+            app.game_since = std::time::Instant::now().checked_sub(Duration::from_secs(42 * 60));
+            app.kept = Some(crate::surroundings::Kept {
+                profile: None,
+                containers: vec!["3f2a".into(), "9c0d".into(), "b71e".into()],
+            });
+            press(&mut app, Press::Home);
+            let _ = app.update(Message::QuickRead(Box::new(crate::quick::Status {
+                battery: None,
+                ..quick_status()
+            })));
+            // The game, the sliders, the containers and the way back show at every size; the
+            // rest scrolls.
+            let mut shown = vec![
+                "3 conteneurs sont en pause pendant le jeu.",
+                t::QUICK_TITLE.get(),
+                "80 %",
+                "Nébuleuse",
+                "En cours depuis 42 min",
+                t::BACK_TO_GAME.get(),
+                t::QUIT_GAME.get(),
+                t::VOLUME.get(),
+                "65 %",
+                t::BRIGHTNESS.get(),
+                t::BACK_TO_DESKTOP.get(),
+            ];
+            if size_name == "1080p" {
+                shown.extend([
+                    t::WIFI.get(),
+                    t::BLUETOOTH.get(),
+                    "PERFORMANCES",
+                    t::FPS_LIMIT.get(),
+                    "60 par seconde",
+                    t::POWER.get(),
+                    t::POWER_PERFORMANCE.get(),
+                    t::OPTIONS_COUNTER.get(),
+                    "OUTILS",
+                    t::SCREENSHOT.get(),
+                    t::DISCORD_INSTALL.get(),
+                ]);
+            }
+            check(&mut app, "", theme_name, size_name, laid, &shown);
+            if let Some(menu) = &mut app.menu {
+                menu.focus_on(&crate::quick::Item::Fps);
+            }
+            press(&mut app, Press::Select);
+            let shown = [t::FPS_LIMIT.get(), t::FPS_NONE.get(), "120 par seconde"];
+            check(&mut app, "fps-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
+            assert_eq!(
+                app.menu.as_ref().and_then(|m| m.focused()),
+                Some(crate::quick::Item::Fps),
+                "back on its row"
+            );
+            press(&mut app, Press::Back);
+            assert!(app.menu.is_none());
+
+            // In the interface, no game: the same panel without its strip.
+            app.quick.running = None;
+            app.kept = None;
+            press(&mut app, Press::Home);
+            let _ = app.update(Message::QuickRead(Box::new(quick_status())));
+            let shown = [
+                t::QUICK_TITLE.get(),
+                t::VOLUME.get(),
+                t::SCREENSHOT.get(),
+                t::BACK_TO_DESKTOP.get(),
+            ];
+            check(&mut app, "interface-", theme_name, size_name, laid, &shown);
+            for gone in [
+                t::BACK_TO_GAME.get(),
+                t::OPTIONS_COUNTER.get(),
+                "conteneurs",
+            ] {
+                assert!(!shows_in(app.quick_view(), gone, laid), "« {gone} » shown");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
