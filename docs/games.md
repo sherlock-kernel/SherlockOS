@@ -206,8 +206,8 @@ The texts of each cause, fix and verdict are in `sherlock_ui::games_compat`
 The game mode leads to the games; it never stands in front of them.
 
 - **The launchers as they are**: a « Lanceurs » shelf on the home opens a launcher (Modrinth App,
-  Prism Launcher, Heroic, Lutris, RSI Launcher, Steam's own interface) full screen inside our
-  frame; the Quick Access menu stays reachable and the left stick drives a virtual pointer.
+  Prism Launcher, Heroic, Lutris, RSI Launcher; Steam's own interface is « Ouvrir Steam » in
+  « Menu », lot J-38) full screen inside our frame; the Quick Access menu stays reachable and the left stick drives a virtual pointer.
 - **A shortcut, not a gate**: the library reads what the launchers create (a Modrinth App profile
   is an entry with its cover). Each game has « Jouer », direct with the launcher hidden, and
   « Ouvrir dans <lanceur> »; each source a setting « Lancer via le lanceur ».
@@ -255,22 +255,23 @@ as the window's minimum (`xdg_toplevel.set_min_size`), as for Control Room and E
 window made smaller by hand cuts. In the game mode's session the compositor shows it full screen.
 
 - **Header**: the three sections and the status, below (« The shell », lot J-37).
-- **« Accueil »**: « Reprendre », the last game played that is installed, over its
-  hero picture, with « Jouer » and « Options » and the chips « Proton » or « Natif », « Carte
-  graphique NVIDIA » (the dedicated card's maker, once the game is installed: every game starts on it) and
-  « Manette connectée » (only while a controller is plugged in). Nothing installed yet, the hero
-  shows the library's first game (the last played first) under « Commencer », with its state
-  (« Pas installé »…) and « Détails », which opens its page; the empty text only with no game at
-  all. « Pendant que tu joues » says only what is read (issue #870): « Notifications »,
-  « Coupées » when no notification daemon owns `org.freedesktop.Notifications` on the session
-  bus (the game mode) or Do not disturb is on, « Affichées » otherwise, the line absent without a
-  session bus (read with the library, every minute); « Bacs à sable », the
-  containers paused for the game running (« 2 en pause ») or « Aucun en pause »; « Carte
-  graphique », the card games start on (« Dédiée NVIDIA », or the integrated one when there is
-  no dedicated card or no driver for it: a statement, not a switch, since the card is not a
-  setting); and Sherlock's word, the Quick Access menu's. Then the shelves, each one line of
-  covers under its title: « Récents » (the games played, the hero's left out), « Favoris » (when
-  there is one) and « Lanceurs ». « Favoris » is ours
+- **« Accueil »** (lot J-38): the hero across the page, 43 % of its height between 260 and 388
+  (`games::hero_height`), so that one shelf shows whole under it at 1280 by 720 and the second
+  one peeks at 1920 by 1080. It shows only a game that starts: the game running (« En cours »,
+  « Quitter le jeu » held 1.2 s, the interface brought in front of a game that has no window),
+  else the last game played that is installed (« Reprendre »), else one installed never played
+  (« Prêt à jouer »), with the line read from Steam (« Dernière partie hier · 35 h de jeu »),
+  « Jouer » and « Options » (X). No chips: what is checked is on the game's page. Nothing
+  installed, the hero says « Installe ton premier jeu » with « Ouvrir la bibliothèque »; no game
+  at all, « Aucun jeu dans ta bibliothèque Steam » with « Ouvrir Steam ». The side panel
+  « Pendant que tu joues » is gone (issue #870): the card is a row of « Menu », the containers
+  paused go to « Accès rapide » over a game (lot J-46), the notifications line was not a setting.
+  The home's banners (no network, the dedicated card without its driver) come with the banner
+  component of lot J-40. Then
+  the shelves, each one line of wide tiles (the game's header picture, 248 by 116, its name, when
+  it was played) that slides to keep the focused tile whole: « Récents » (twelve games played at
+  most, the hero's left out), « Favoris » (when there is one) and « Lanceurs » (only with a
+  launcher other than Steam, whose own interface is « Ouvrir Steam » in « Menu »). « Favoris » is ours
   (`$XDG_CONFIG_HOME/sherlockos/games-favorites`, one id per line): a game of any source can be
   one, from « Ajouter aux favoris » on its page.
 - **« Bibliothèque »**: every game in a grid of covers as wide as the screen allows, its filter
@@ -449,7 +450,9 @@ The search (Y, Ctrl + F, the field) shows « Bibliothèque », where its results
 goes back to the screen and the part it started from.
 
 Captures: `games-home-<theme>`, `games-home-shelves-dark` (the second shelf focused, the hero
-gone), `games-grid-<theme>` (« Bibliothèque »), `games-page-<theme>` (its back button).
+gone), `games-grid-<theme>` (« Bibliothèque »), `games-page-<theme>` (its back button); the
+home's states of lot J-38, `games-home-<theme>-<size>`, `games-home-playing-<theme>-<size>` and
+`games-home-first-game-<theme>-<size>` at 1080p and 720p.
 
 ## « Bibliothèque » and the search (lot J-39)
 

@@ -61,6 +61,43 @@ impl Source for Fake {
     }
 }
 
+/// A second launcher, without games of its own here: « Lanceurs » shows it on the home.
+#[derive(Debug, Default)]
+pub struct Other;
+
+impl Source for Other {
+    fn key(&self) -> &'static str {
+        "lutris"
+    }
+
+    fn name(&self) -> &'static str {
+        "Lutris"
+    }
+
+    fn launcher(&self) -> Option<Launch> {
+        Some(Launch {
+            program: "/bin/true".into(),
+            args: Vec::new(),
+        })
+    }
+
+    fn install(&self) -> Install {
+        Install::Native
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    fn games(&self) -> Vec<Listed> {
+        Vec::new()
+    }
+
+    fn launch(&self, _id: &Id) -> Result<Launch, Error> {
+        Err(Error::Missing("launcher"))
+    }
+}
+
 pub fn id(n: u32) -> Id {
     games::source::steam::id(n)
 }
@@ -143,7 +180,11 @@ fn lays_the_home_out_as_the_board() {
         ],
         "« Récents » without the hero's game"
     );
-    assert_eq!(targets.len(), 3, "no favorite yet, then the launchers");
+    assert_eq!(
+        targets.len(),
+        2,
+        "no favorite yet, Steam alone: no « Lanceurs »"
+    );
     assert_eq!(app.focused(), Some(Target::Play(id(1))));
     app.favorites = vec![id(7), id(2)];
     let shelves: Vec<Tr> = app.shelves().iter().map(|(name, _)| *name).collect();
@@ -647,12 +688,20 @@ fn ready_to_play_warns_before_the_launch() {
     assert!(app.warnings.is_empty() && app.sheet.is_none() && app.starting.is_some());
 }
 
+/// Lot J-38: « Lanceurs » shows only with a launcher other than Steam, whose own interface is
+/// « Ouvrir Steam » in « Menu ».
 #[test]
 fn the_launchers_stay_reachable_on_the_home() {
     let mut app = app();
+    assert!(app.launchers().is_empty(), "Steam alone");
+    let fake = Fake {
+        games: app.full.games.clone(),
+        ..Fake::default()
+    };
+    app.sources = Arc::new(vec![Box::new(fake), Box::new(Other)]);
     let rows = app.targets();
-    assert_eq!(rows.last().unwrap(), &[Target::Launcher("steam")]);
-    assert_eq!(app.launchers(), [("steam", "Steam")]);
+    assert_eq!(rows.last().unwrap(), &[Target::Launcher("lutris")]);
+    assert_eq!(app.launchers(), [("lutris", "Lutris")]);
     // The fake source opens no game page of its own: no « Ouvrir dans ».
     let _ = app.update(Message::Activate(Target::Open(id(1))));
     assert!(
@@ -891,21 +940,62 @@ pub fn to_install() -> App {
     app
 }
 
+/// Lot J-38: with nothing installed the hero has no game; it says how to get one and its button
+/// is in the focus path: « Ouvrir la bibliothèque », or « Ouvrir Steam » with no game at all.
 #[test]
-fn a_library_with_nothing_installed_still_has_its_hero() {
-    let app = to_install();
-    let hero = app.hero().map(|g| g.id.clone());
-    assert_eq!(
-        hero,
-        Some(id(1)),
-        "the last game played, even not installed"
-    );
-    assert_eq!(app.targets()[0], [Target::Open(id(1))]);
-    // None at all: the empty hero, nothing to reach in its row.
+fn a_library_with_nothing_installed_says_how_to_get_a_game() {
+    let mut app = to_install();
+    assert!(app.hero().is_none(), "never a game that cannot start");
+    assert_eq!(app.targets()[0], [Target::Tab(Tab::Library)]);
+    assert_eq!(app.focused(), Some(Target::Tab(Tab::Library)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
     let mut empty = to_install();
     empty.full.games.clear();
     assert!(empty.hero().is_none());
-    assert!(empty.targets()[0].is_empty());
+    assert_eq!(empty.targets(), [[Target::Launcher("steam")]]);
+}
+
+/// Lot J-38: a game installed never played comes when none played is ready; the game running
+/// comes first, with « Quitter le jeu » held as its only action.
+#[test]
+fn the_hero_shows_the_game_running_then_the_last_played() {
+    let mut ready = to_install();
+    ready.full.games[5].installed = true;
+    assert_eq!(
+        ready.hero().map(|g| g.id.clone()),
+        Some(id(6)),
+        "never played"
+    );
+    let mut app = app();
+    assert_eq!(app.hero().map(|g| g.id.clone()), Some(id(1)));
+    app.quick.running = Some(id(3));
+    assert_eq!(app.hero().map(|g| g.id.clone()), Some(id(3)));
+    assert_eq!(app.targets()[0], [Target::Quit]);
+    assert!(
+        app.targets()[1].contains(&Target::Open(id(1))),
+        "the last played back on « Récents »"
+    );
+    app.focus = Focus::default();
+    assert!(app.holding_needed(), "held, never pressed");
+    assert!(
+        !app.hints()
+            .iter()
+            .any(|h| h.button == sherlock_ui::games::Button::East),
+        "B does nothing at the top of « Accueil »"
+    );
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Frame(since + look::HOLD / 2));
+    assert!(app.busy.is_none(), "not before the end of the hold");
+    let _ = app.update(Message::Frame(since + look::HOLD));
+    assert!(app.hold.is_none());
+    assert!(
+        app.busy
+            .as_ref()
+            .is_some_and(|b| b.label == t::QUITTING.get()),
+        "the launcher is asked to end it"
+    );
 }
 
 #[test]
@@ -947,18 +1037,43 @@ fn the_window_opened_full_screen_lays_out_at_its_size() {
     assert!((laid.height - 900.0).abs() < 1.0, "{laid:?}");
 }
 
+/// Lot J-38: the hero takes 43 % of the height, between 260 and 388. The first shelf shows whole
+/// under it at 1280 by 720 and at 1920 by 1080 (J-37 cut it at 1280 by 720); the second one
+/// takes the hero's room once focused.
 #[test]
-fn the_first_line_of_the_grid_is_never_cut_under_the_hero() {
-    let mut app = to_install();
+fn the_first_shelf_is_never_cut_under_the_hero() {
+    let mut app = app();
+    app.favorites = vec![id(2)];
     app.focus = Focus::at(app.grid_start(), 0);
-    // 1920 by 1080: the first line fits whole under the hero.
-    app.screen_size = Size::new(1920.0, 1080.0);
-    assert!(app.hero_shown());
-    // A small laptop: it would be cut, the hero leaves it the room.
-    app.screen_size = Size::new(1280.0, 720.0);
+    for (size, hero) in [((1920.0, 1080.0), 387.0), ((1280.0, 720.0), 310.0)] {
+        app.screen_size = Size::new(size.0, size.1);
+        assert_eq!(app.hero_height(), hero, "{size:?}");
+        assert!(app.hero_shown(), "{size:?}");
+    }
+    assert_eq!(look::hero_height(500.0), look::HERO_MIN);
+    app.focus = Focus::at(app.grid_start() + 1, 0);
     assert!(!app.hero_shown());
-    app.focus = Focus::default();
-    assert!(app.hero_shown(), "the focus on the hero: it shows");
+}
+
+/// Lot J-38: « Récents » holds twelve games at most; the focused shelf slides to keep its tile
+/// whole on screen: four show at 1280 by 720, five at 1920 by 1080.
+#[test]
+fn a_shelf_holds_twelve_tiles() {
+    let mut app = app();
+    for n in 13..=30 {
+        app.full.games.push(listed(
+            n,
+            &format!("Jeu {n}"),
+            true,
+            1_700_000_000 - u64::from(n),
+        ));
+    }
+    let shelves = app.shelves();
+    assert_eq!(shelves[0].1.len(), look::RECENT_MAX);
+    app.screen_size = Size::new(1280.0, 720.0);
+    assert_eq!(app.tiles_shown(), 4);
+    app.screen_size = Size::new(1920.0, 1080.0);
+    assert_eq!(app.tiles_shown(), 5);
 }
 
 /// Lot Q-210: the window is asked for before it is maximized. The runtime drops a maximize for
