@@ -711,6 +711,49 @@ fn captures_of_a_game_page() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// Issue #913: a download Steam paused offers « Reprendre » on the game's page, and says when
+/// Steam's page is shown to the player; dark at 1920 by 1080, light on a small laptop.
+#[test]
+fn captures_of_a_paused_download() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    for (which, theme_name, size_name, screen) in [
+        (Theme::Dark, "dark", "1080p", (1920.0, 1080.0)),
+        (Theme::Light, "light", "720p", (1280.0, 720.0)),
+    ] {
+        color::set_active(which);
+        let mut app = library();
+        let main = iced::window::Id::unique();
+        app.window = Some(main);
+        let opened = iced::Event::Window(iced::window::Event::Opened {
+            position: None,
+            size: iced::Size::new(screen.0, screen.1),
+        });
+        if let Some(message) = crate::app::on_event(opened, iced::event::Status::Ignored, main) {
+            let _ = app.update(message);
+        }
+        app.install_mark = Some(std::env::temp_dir().join("captures-paused-mark"));
+        let paused = Progress {
+            status: Status::Paused,
+            done: 59_000_000_000,
+            total: 63_000_000_000,
+        };
+        app.quick.downloads.push((id(9), paused));
+        let _ = app.update(Message::Activate(Target::Open(id(9))));
+        assert_eq!(app.targets()[0][0], Target::ResumeIn(id(9)));
+        app.notice = Some(sherlock_ui::games::text::RESUME_SHOWN.get().to_owned());
+        settle(&mut app);
+        let scale = app.scale_factor();
+        let drawn = (screen.0 / scale, screen.1 / scale);
+        capture(
+            &app,
+            &format!("paused-download-{theme_name}-{size_name}"),
+            drawn,
+        );
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
 /// Issue #897: our install sheet, with one library that has room (Steam's dialog answered
 /// unseen) and with two (Steam's dialog chooses), in both themes, at 1920 by 1080 and on a
 /// small laptop, no text cut.

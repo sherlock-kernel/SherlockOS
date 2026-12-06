@@ -8,6 +8,8 @@ pub struct Fake {
     pub games: Vec<Listed>,
     pub downloads: Vec<(Id, Progress)>,
     pub health: Health,
+    /// Opens a game's page in the launcher (« Ouvrir dans Steam », « Reprendre »).
+    pub page: bool,
 }
 
 impl Source for Fake {
@@ -59,6 +61,13 @@ impl Source for Fake {
 
     fn launch(&self, _id: &Id) -> Result<Launch, Error> {
         Err(Error::Missing("launcher"))
+    }
+
+    fn open_in_launcher(&self, id: &Id) -> Option<Launch> {
+        self.page.then(|| Launch {
+            program: "/bin/true".into(),
+            args: vec![format!("steam://nav/games/details/{}", id.as_str())],
+        })
     }
 }
 
@@ -310,8 +319,16 @@ fn an_install_confirmed_in_our_sheet_is_asked_for_unseen() {
     assert_eq!(read_answer(&mark, 9), Some(Answer::Waiting));
     refreshed(&mut app);
     assert!(app.install_asked.is_some(), "waits for the compositor");
-    // The compositor pressed Return and the dialog closed.
+    // The compositor pressed Steam's button: said once Steam's manifests show the download.
     std::fs::write(&mark, "accepted 9\n").unwrap();
+    refreshed(&mut app);
+    assert!(app.install_asked.is_some(), "waits for Steam's manifest");
+    let queued = Progress {
+        status: Status::Queued,
+        done: 0,
+        total: 0,
+    };
+    app.quick.downloads.push((id(9), queued));
     refreshed(&mut app);
     assert_eq!(app.notice.as_deref(), Some(t::INSTALL_STARTED.get()));
     assert_eq!(app.install_asked, None);
@@ -342,6 +359,84 @@ fn an_install_confirmed_in_our_sheet_is_asked_for_unseen() {
         assert!(!mark.exists(), "a request for Steam's dialog to choose");
         assert_eq!(app.install_asked, None);
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Issue #913: a download Steam paused (or left without its manifest, read as paused) offers
+/// « Reprendre », which asks the compositor to press Steam's « Resume » unseen; what is said
+/// follows its answer and Steam's manifest.
+#[test]
+fn a_paused_download_is_taken_up_again_in_steam_unseen() {
+    let dir = std::env::temp_dir().join(format!("games-resume-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join(install::INSTALL_MARK);
+    let paused = |status| Progress {
+        status,
+        done: 59,
+        total: 63,
+    };
+    let games = vec![listed(6, "Jeu 6", false, 0), listed(7, "Jeu 7", false, 0)];
+    let fake = Fake {
+        games: games.clone(),
+        page: true,
+        ..Fake::default()
+    };
+    let mut app = App::with_sources(Arc::new(vec![Box::new(fake)]), false);
+    let mut full = Full {
+        games,
+        signed_in: true,
+        ..Full::default()
+    };
+    full.capabilities
+        .insert("steam".into(), Fake::default().capabilities());
+    let _ = app.loaded(full);
+    app.quick.signed_in = true;
+    app.quick.downloads = vec![(id(6), paused(Status::Paused))];
+    app.install_mark = Some(mark.clone());
+    let refreshed = |app: &mut App| {
+        let quick = app.quick.clone();
+        let _ = app.refreshed(quick);
+    };
+
+    let _ = app.update(Message::Activate(Target::Open(id(6))));
+    assert_eq!(
+        app.targets()[0],
+        [Target::ResumeIn(id(6)), Target::CancelDownload(id(6))]
+    );
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(6))));
+    assert_eq!(std::fs::read_to_string(&mark).unwrap(), "resume 6\n");
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTING.get()));
+    // Pressed, but Steam's manifest still says paused: nothing said yet.
+    std::fs::write(&mark, "accepted 6\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTING.get()));
+    app.quick.downloads = vec![(id(6), paused(Status::Downloading))];
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTED.get()));
+    assert!(!mark.exists());
+
+    // Pressed, and the manifest never moves: said so, not « repris ».
+    app.quick.downloads = vec![(id(6), paused(Status::Paused))];
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(6))));
+    std::fs::write(&mark, "accepted 6\n").unwrap();
+    refreshed(&mut app);
+    app.install_accepted = Some(Instant::now() - install::DOWNLOAD_WAIT);
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_NOT_STARTED.get()));
+
+    // Steam's page shown to the player; no window of Steam at all.
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(6))));
+    std::fs::write(&mark, "shown 6\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_SHOWN.get()));
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(6))));
+    std::fs::write(&mark, "missed 6\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_NO_ANSWER.get()));
+
+    // A download paused by the interface itself (Steam stopped): « Reprendre » starts Steam.
+    app.paused = true;
+    assert_eq!(app.targets()[0][0], Target::Continue);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

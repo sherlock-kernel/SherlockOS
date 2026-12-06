@@ -85,15 +85,37 @@ sheet of ours: « Installer <jeu> ? », the size to download, each library with 
 
 - One library with room (or the size not known): « Installer ». Just before Steam is asked, the
   interface writes `ask <appid>` in `$XDG_RUNTIME_DIR/sherlockos-steam-install`; the compositor
-  then answers Steam's `Install` dialog with Return without showing it (`docs/compositor.md`) and
-  writes `accepted <appid>` or, when the dialog did not close, `shown <appid>`. The interface
-  reads that line every second and says « Installation lancée. Elle apparaît dans
-  Téléchargements. » or « Steam demande une confirmation. Termine l'installation dans sa
-  fenêtre. »; with no answer after 30 s, « Steam n'a pas répondu. Réessaie dans un instant. ».
-  The file is removed once said.
+  then presses Steam's « Install » without showing it, found in what Steam draws
+  (`docs/compositor.md`), and writes `accepted <appid>`, `shown <appid>` (Steam's window shown to
+  the player as a last resort) or `missed <appid>` (no window of Steam came). The interface reads
+  that line every second. A button pressed is trusted once Steam's manifests show the download
+  (within 20 s): « Installation lancée. Elle apparaît dans Téléchargements. », else « Steam n'a
+  pas lancé le téléchargement. Ouvre le jeu dans Steam pour voir pourquoi. ». Shown: « Steam
+  demande une confirmation. Termine l'installation dans sa fenêtre. ». Missed, or no answer after
+  65 s: « Steam n'a pas répondu. Réessaie dans un instant. ». The file is removed once said.
 - Several libraries (or none read): « Continuer dans Steam », and Steam's dialog shows to choose
   the library (`steam://install` cannot name one).
 - One library without room: the same, Steam's dialog shows so that another place can be chosen.
+
+**« Reprendre » (issue #913).** A download Steam paused (its manifest's `UpdatePaused`, e.g. after
+« Corrupt update files »; or suspended, the player's « Pause » in Steam among others: the manifest
+still says 1026, waiting, and only the content log says `update canceled : … (Suspended)`, until a
+line says the update runs again or leaves the schedule, `steam::live::held`) or left in `steamapps/downloading` without its manifest (a folder
+`<appid>` or `state_<appid>_<depot>.patch`: Steam lost the manifest, the game would read as not
+installed) is a paused download: the downloads page says « En pause » and the game's page offers
+« Reprendre » (`Target::ResumeIn`) and « Annuler », not « Installer ». « Reprendre » writes
+`resume <appid>` in the same file, then hands Steam `steam://nav/games/details/<appid>`, without
+the file of Steam shown: the compositor presses « Resume » on the hidden page (and the install
+dialog it may open). What is said follows the same answers; the download is trusted once Steam's
+manifest is no longer paused (« Téléchargement repris. Il avance dans Téléchargements. »), and
+shown, « Steam est ouvert sur la page du jeu : reprends le téléchargement dans sa fenêtre. B pour
+revenir. ». Downloads paused by the interface itself (Steam stopped) keep their « Reprendre »,
+which starts Steam again.
+
+**Back from Steam.** While `$XDG_RUNTIME_DIR/sherlockos-steam-shown` is there (« Ouvrir dans
+Steam », « Lanceurs », or Steam's library shown by the compositor as a last resort) and the
+interface is not in front, B on the controller removes it: the compositor hides Steam's windows
+again and the interface is back.
 
 Tests: `app::tests::installer_opens_our_sheet_before_steam` (the sheet, the queue, B) and
 `an_install_confirmed_in_our_sheet_is_asked_for_unseen` (the request written only with one

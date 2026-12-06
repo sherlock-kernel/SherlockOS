@@ -314,9 +314,22 @@ impl Source for SteamSource {
     /// The manifests' downloads, as the client's content log and download folders say they
     /// stand now: the manifests are rewritten only now and then (issue #913).
     fn downloads(&self) -> Vec<(Id, Progress)> {
-        let manifests: Vec<Manifest> = self
+        let all = self.steam.manifests();
+        // A download left without its manifest: paused, to take up again (issue #913).
+        let interrupted: Vec<(Id, Progress)> = self
             .steam
-            .manifests()
+            .interrupted(&all)
+            .into_iter()
+            .map(|appid| {
+                let progress = Progress {
+                    status: Status::Paused,
+                    done: 0,
+                    total: 0,
+                };
+                (id(appid), progress)
+            })
+            .collect();
+        let manifests: Vec<Manifest> = all
             .into_iter()
             .filter(|m| m.status() != Status::Installed)
             .collect();
@@ -332,6 +345,7 @@ impl Source for SteamSource {
                 };
                 (id(m.appid), progress)
             })
+            .chain(interrupted)
             .collect()
     }
 
@@ -1055,6 +1069,46 @@ mod tests {
         std::os::unix::fs::symlink(&target, &journal).unwrap();
         source.bound_log(&id(70));
         assert_eq!(std::fs::metadata(&target).unwrap().len(), text.len() as u64);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Issue #913: a download Steam left in `steamapps/downloading` without its manifest is a
+    /// paused download (« Reprendre »), not a game to install; one with its manifest is listed
+    /// once, from the manifest.
+    #[test]
+    fn a_download_left_without_its_manifest_is_paused() {
+        let dir =
+            std::env::temp_dir().join(format!("games-steam-interrupted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bin = dir.join("bin");
+        let steamapps = home.join(".local/share/Steam/steamapps");
+        write(
+            &steamapps.join("appmanifest_400.acf"),
+            "\"AppState\" { \"appid\" \"400\" \"name\" \"Portal\" \"installdir\" \"Portal\" \
+             \"StateFlags\" \"1538\" }",
+        );
+        write(&steamapps.join("downloading/state_7001_7002.patch"), "x");
+        write(&steamapps.join("downloading/7003/data.pak"), "x");
+        write(&steamapps.join("downloading/400/data.pak"), "x");
+        write(&steamapps.join("downloading/state_400_401.patch"), "x");
+        write(&steamapps.join("downloading/notes"), "x");
+        write(&bin.join("steam"), "");
+        let source = SteamSource::find(&Places::at(&home, &dir, &bin)).unwrap();
+        let mut downloads: Vec<(String, Status)> = source
+            .downloads()
+            .into_iter()
+            .map(|(id, p)| (id.as_str().to_owned(), p.status))
+            .collect();
+        downloads.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            downloads,
+            [
+                ("steam:400".to_owned(), Status::Paused),
+                ("steam:7001".to_owned(), Status::Paused),
+                ("steam:7003".to_owned(), Status::Paused),
+            ]
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

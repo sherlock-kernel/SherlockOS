@@ -1177,6 +1177,10 @@ pub mod text {
     pub const INSTALL_STARTED: Tr = Tr("games-install-started");
     pub const INSTALL_SHOWN: Tr = Tr("games-install-shown");
     pub const INSTALL_NO_ANSWER: Tr = Tr("games-install-no-answer");
+    pub const INSTALL_NOT_STARTED: Tr = Tr("games-install-not-started");
+    pub const RESUME_STARTING: Tr = Tr("games-resume-starting");
+    pub const RESUME_STARTED: Tr = Tr("games-resume-started");
+    pub const RESUME_SHOWN: Tr = Tr("games-resume-shown");
     pub const NOT_ENOUGH: Tr = Tr("games-not-enough");
     pub const SIZE_UNKNOWN: Tr = Tr("games-size-unknown");
     pub const PAUSE: Tr = Tr("games-pause");
