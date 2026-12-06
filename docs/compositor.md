@@ -2593,8 +2593,10 @@ keyboard back; a window mapped with the initial state iconic (`WM_HINTS`) is `Ic
 it shows. Each time an X11 window gets the keyboard, `WM_TAKE_FOCUS` is handed again with the
 server's time (a `PropertyNotify` on a window of the compositor's own connection carries it), after
 smithay's own message with `CurrentTime`. In the game mode, a game (`steam_app_<id>`) that
-minimizes itself while it, the Games interface or nothing has the keyboard is brought back after
-400 ms (iconic, then normal: Wine restores), three times within 20 s at most.
+minimizes itself while it, the Games interface or nothing has the keyboard never leaves the
+screen: no minimize nor restore effect, drawn in place; only `WM_STATE` goes iconic, then normal
+400 ms later with the keyboard given again (Wine restores), three times within 20 s at most.
+Past that, or when something of the player's came in front meanwhile, it is minimized as asked.
 
 **Steam's windows** (`steam.rs`, lots J-23, J-32 and Q-214): a toplevel whose Wayland app id, or
 X11 class or instance, is exactly `steam` or `steamwebhelper` (case does not matter) is one of

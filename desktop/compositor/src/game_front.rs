@@ -14,10 +14,12 @@
 //!   game mode, it is obeyed while the Games interface, or nothing, has the keyboard
 //!   (`game_may_come_back`), as nothing of the player's is in front then.
 //! - The game minimizes itself (Wine's window does when it thinks it lost the activation, at its
-//!   start too) while it, the Games interface or nothing has the keyboard: minimized, iconic for
-//!   X, then brought back after `BOUNCE_DELAY` (`WM_STATE` iconic then normal, what makes Wine
-//!   restore it), `BOUNCES` times at most within `BOUNCE_SPAN`. Over the Quick Access menu or
-//!   Discord's panel, it stays minimized until the Games interface asks.
+//!   start too) while it, the Games interface or nothing has the keyboard: it never leaves the
+//!   screen, without the minimize and restore effects (a flicker at every start, seen on the
+//!   reference laptop). Only `WM_STATE` says iconic, then normal after `BOUNCE_DELAY`, with the
+//!   keyboard given again: what makes Wine restore it. `BOUNCES` times at most within
+//!   `BOUNCE_SPAN`; past that, or over the Quick Access menu or Discord's panel, it is minimized
+//!   as asked until the Games interface asks.
 
 use std::cell::RefCell;
 use std::io::Read as _;
@@ -161,21 +163,35 @@ impl State {
         true
     }
 
-    /// Brings `window` back after `BOUNCE_DELAY`, if it is still minimized and nothing of the
-    /// player's came in front meanwhile.
-    pub(crate) fn bring_back_soon(&mut self, window: Window) {
+    /// The game `window` asked to be minimized and comes back: it stays shown, in place; only
+    /// `WM_STATE` goes iconic, then normal after `BOUNCE_DELAY` with the keyboard given again.
+    /// If something of the player's came in front meanwhile, it is minimized as it asked.
+    pub(crate) fn bounce_game(&mut self, window: Window) {
+        if let Some(surface) = window.x11_surface() {
+            self.x11_wm_state(surface, true);
+        }
         let timer = Timer::from_duration(BOUNCE_DELAY);
         let inserted = self.loop_handle.insert_source(timer, move |_, _, state| {
-            let front = state.front();
-            if window.alive()
-                && state.is_minimized(&window)
-                && matches!(front, Front::Nothing | Front::GamesInterface)
-            {
+            if !window.alive() || state.is_minimized(&window) {
+                return TimeoutAction::Drop;
+            }
+            let own = state.focused_window().as_ref() == Some(&window);
+            if own || matches!(state.front(), Front::Nothing | Front::GamesInterface) {
                 tracing::info!(
                     title = State::title(&window),
                     "the game minimized itself: brought back"
                 );
-                state.activate(&window);
+                if let Some(surface) = window.x11_surface() {
+                    state.x11_wm_state(surface, false);
+                }
+                if own {
+                    // Its keyboard kept: `WM_TAKE_FOCUS` again, now that it is normal.
+                    state.x11_focused();
+                } else {
+                    state.focus(Some(window.clone()));
+                }
+            } else {
+                state.minimize(&window);
             }
             TimeoutAction::Drop
         });

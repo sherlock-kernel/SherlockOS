@@ -431,11 +431,12 @@ impl XwmHandler for State {
         if let Some(window) = self.x11_window(&surface)
             && window_data(&window).shown.get()
         {
-            // A game in the game mode, nothing else of the player's in front: it comes back.
-            let back = self.game_comes_back_after_minimize(&window);
-            self.minimize(&window);
-            if back {
-                self.bring_back_soon(window);
+            // A game in the game mode, nothing else of the player's in front: it stays on the
+            // screen and comes back for X (issue #916, `game_front`).
+            if self.game_comes_back_after_minimize(&window) {
+                self.bounce_game(window);
+            } else {
+                self.minimize(&window);
             }
         }
     }

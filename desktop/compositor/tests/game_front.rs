@@ -55,8 +55,8 @@ mod tests {
         window: u32,
         /// Minimized for itself (Wine's `WS_MINIMIZE`): it draws nothing.
         minimized: bool,
-        /// `WM_STATE` was seen iconic.
-        iconic_seen: bool,
+        /// How many times `WM_STATE` was seen iconic.
+        iconic_seen: u32,
         /// The times of the `WM_TAKE_FOCUS` received.
         take_focus: Vec<u32>,
     }
@@ -142,7 +142,7 @@ mod tests {
                         let state = wm_state(&conn, window, state_atom);
                         let mut seen = seen.lock().unwrap();
                         match state {
-                            Some(3) => seen.iconic_seen = true,
+                            Some(3) => seen.iconic_seen += 1,
                             Some(1) => seen.minimized = false,
                             _ => {}
                         }
@@ -281,22 +281,36 @@ mod tests {
         let id = seen.lock().unwrap().window;
         assert_eq!(wm_state(&x, id, wm_state_atom), Some(1));
 
-        // It minimizes itself, with the keyboard: iconic for X, then back by itself, restored
-        // for itself, with the focus. Before the fix, it stayed minimized.
-        commands.send(Command::Iconify).unwrap();
-        h.run_until("the game told it is iconic", |_| {
-            seen.lock().unwrap().iconic_seen
-        });
-        h.run_until("the game back by itself", |s| playing(s, &game, &seen, &x));
-
-        // Never a loop: two more times it comes back, the fourth it stays minimized.
-        for time in 2..=3 {
+        // It minimizes itself, with the keyboard, three times: iconic for X, then back by
+        // itself, restored for itself, with the focus. It never leaves the screen meanwhile:
+        // never minimized, no minimize nor restore effect, the keyboard kept (the flicker the
+        // player saw at every start). Before the fix, it stayed minimized, then was minimized
+        // and restored with both effects.
+        let on_screen = |s: &State| {
+            assert!(!s.is_minimized(&game), "the game left the screen");
+            assert!(
+                s.minimize_progress(&game, s.now()).is_none(),
+                "a minimize or restore effect"
+            );
+            assert_eq!(
+                s.focused_window().as_ref(),
+                Some(&game),
+                "the keyboard taken"
+            );
+        };
+        for time in 1..=3 {
+            let before = seen.lock().unwrap().iconic_seen;
             commands.send(Command::Iconify).unwrap();
-            h.run_until("the game minimized", |s| s.is_minimized(&game));
+            h.run_until(&format!("the game told it is iconic, time {time}"), |s| {
+                on_screen(s);
+                seen.lock().unwrap().iconic_seen > before
+            });
             h.run_until(&format!("the game back by itself, time {time}"), |s| {
+                on_screen(s);
                 playing(s, &game, &seen, &x)
             });
         }
+        // Never a loop: the fourth time, it is minimized as it asks.
         commands.send(Command::Iconify).unwrap();
         h.run_until("the game minimized for good", |s| s.is_minimized(&game));
         thread::sleep(game_front::BOUNCE_DELAY * 2);
