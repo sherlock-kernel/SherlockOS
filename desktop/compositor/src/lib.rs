@@ -70,6 +70,7 @@ mod shell;
 pub mod sherlock_api;
 pub mod stats;
 pub mod steam;
+pub mod steam_install;
 pub mod syncobj;
 pub mod theme;
 pub mod touchpad;
@@ -276,6 +277,12 @@ pub struct State {
     xwm: Option<X11Wm>,
     /// Number of the X11 display (`DISPLAY=:N`), once XWayland is ready.
     pub x_display: Option<u32>,
+    /// The file through which the Games interface asks for Steam's install dialog to be
+    /// accepted (`steam_install.rs`); the tests give their own.
+    pub steam_install_file: Option<PathBuf>,
+    /// Steam's install dialog being accepted, and the channel its thread answers on.
+    steam_accepting: Option<steam_install::Accepting>,
+    steam_install_sender: Option<smithay::reexports::calloop::channel::Sender<steam_install::Done>>,
     /// First X11 display number tried, `None`: smithay's search from 0 (the tests start high,
     /// lot D-43).
     x_first_display: Option<u32>,
@@ -503,6 +510,9 @@ impl State {
             wallpaper: wallpaper::Wallpaper::default(),
             xwm: None,
             x_display: None,
+            steam_install_file: steam_install::default_file(),
+            steam_accepting: None,
+            steam_install_sender: None,
             x_first_display: None,
             socket_name: None,
             launcher_program: None,

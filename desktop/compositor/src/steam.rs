@@ -18,7 +18,8 @@
 //!   the friends list, the special offers and the notification toasts.
 //!
 //! A window hidden because its title is not known yet is decided again when its title, its
-//! parent or its type changes (`xwayland.rs`).
+//! parent or its type changes (`xwayland.rs`). The install dialog the Games interface asked for
+//! never shows: `steam_install.rs` answers it first.
 
 use std::path::PathBuf;
 

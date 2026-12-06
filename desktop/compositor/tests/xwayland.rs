@@ -847,4 +847,185 @@ mod tests {
             !Path::new(&format!("/tmp/.X11-unix/X{display}")).exists()
         });
     }
+
+    /// What the test asks of the fake Steam of `install_client`.
+    enum Dialog {
+        /// Open an install dialog that closes on Return (`true`), as Steam's does, or not.
+        Open(bool),
+        /// Close the dialog open.
+        Close,
+    }
+
+    /// A fake Steam: at each step, its install dialog (class `steam`, titled `Install`), which
+    /// reports every key it gets and closes on Return when told to.
+    fn install_client(display: u32, steps: mpsc::Receiver<Dialog>, keys: mpsc::Sender<u8>) {
+        let (conn, screen) = RustConnection::connect(Some(&format!(":{display}"))).unwrap();
+        let root = conn.setup().roots[screen].root;
+        let (first, last) = (conn.setup().min_keycode, conn.setup().max_keycode);
+        let map = conn
+            .get_keyboard_mapping(first, last - first + 1)
+            .unwrap()
+            .reply()
+            .unwrap();
+        let per = usize::from(map.keysyms_per_keycode);
+        let return_key = map
+            .keysyms
+            .chunks(per)
+            .position(|syms| syms.contains(&0xff0d))
+            .map(|i| first + u8::try_from(i).unwrap())
+            .unwrap();
+        let mut open: Option<(XWindow, bool)> = None;
+        loop {
+            while let Some(event) = conn.poll_for_event().unwrap() {
+                if let Event::KeyPress(key) = event {
+                    // An XTEST key, not one sent with SendEvent.
+                    assert_eq!(key.response_type & 0x80, 0, "a synthetic key");
+                    keys.send(key.detail).unwrap();
+                    if let Some((dialog, true)) = open.filter(|_| key.detail == return_key) {
+                        conn.destroy_window(dialog).unwrap();
+                        conn.flush().unwrap();
+                        open = None;
+                    }
+                }
+            }
+            match steps.recv_timeout(Duration::from_millis(5)) {
+                Ok(Dialog::Open(closes)) => {
+                    let dialog = conn.generate_id().unwrap();
+                    let aux = CreateWindowAux::new()
+                        .background_pixel(conn.setup().roots[screen].white_pixel)
+                        .event_mask(EventMask::KEY_PRESS | EventMask::FOCUS_CHANGE);
+                    conn.create_window(
+                        0,
+                        dialog,
+                        root,
+                        0,
+                        0,
+                        460,
+                        320,
+                        0,
+                        WindowClass::INPUT_OUTPUT,
+                        0,
+                        &aux,
+                    )
+                    .unwrap();
+                    conn.change_property8(
+                        PropMode::REPLACE,
+                        dialog,
+                        AtomEnum::WM_CLASS,
+                        AtomEnum::STRING,
+                        b"steamwebhelper\0steam\0",
+                    )
+                    .unwrap();
+                    conn.change_property8(
+                        PropMode::REPLACE,
+                        dialog,
+                        AtomEnum::WM_NAME,
+                        AtomEnum::STRING,
+                        b"Install",
+                    )
+                    .unwrap();
+                    conn.map_window(dialog).unwrap();
+                    conn.flush().unwrap();
+                    open = Some((dialog, closes));
+                }
+                Ok(Dialog::Close) => {
+                    if let Some((dialog, _)) = open.take() {
+                        conn.destroy_window(dialog).unwrap();
+                        conn.flush().unwrap();
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
+    /// Issue #897: Steam's install dialog, asked for by the Games interface, is accepted with
+    /// Return and never shows; one that does not close shows after a while; one the Games
+    /// interface did not ask for shows as a question and gets no key.
+    #[test]
+    fn steams_install_dialog_asked_for_is_accepted_unseen() {
+        use compositor::steam_install::{self, Mark};
+
+        let event_loop = EventLoop::try_new().unwrap();
+        let mut state = State::new(&event_loop).unwrap();
+        state.add_output((800, 600).into(), 1.0);
+        let dir = std::env::temp_dir().join(format!("compositor-install-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mark = dir.join(steam_install::INSTALL_FILE);
+        state.steam_install_file = Some(mark.clone());
+        state.listen_at(dir.join("wayland"), &event_loop).unwrap();
+        let started = Rc::new(Cell::new(None));
+        let done = started.clone();
+        state.set_first_x_display(compositor::TEST_X_DISPLAY);
+        state
+            .start_xwayland(&event_loop, move |_, display| done.set(Some(display)))
+            .unwrap();
+        let mut h = Harness {
+            event_loop,
+            state,
+            time: 0,
+        };
+        h.run_within(XWAYLAND_STARTUP_BUDGET, "XWayland startup", |_| {
+            started.get().is_some()
+        });
+        let display = started.get().flatten().expect("XWayland did not start");
+        let (steps, receiver) = mpsc::channel();
+        let (keys_sent, keys) = mpsc::channel();
+        let client = thread::spawn(move || install_client(display, receiver, keys_sent));
+        let steam = |s: &State| {
+            s.space
+                .elements()
+                .find(|w| w.x11_surface().is_some_and(|x| x.class() == "steam"))
+                .cloned()
+        };
+        let read = |path: &Path| steam_install::read(path).map(|(mark, _)| mark);
+
+        // Asked for: Return, and the dialog closes without ever being in the space.
+        steam_install::write(&mark, Mark::Ask(70)).unwrap();
+        steps.send(Dialog::Open(true)).unwrap();
+        h.run_until("the dialog accepted", |s| {
+            assert!(steam(s).is_none(), "the install dialog shows");
+            read(&mark) == Some(Mark::Accepted(70))
+        });
+        assert!(keys.try_iter().count() >= 1);
+
+        // Asked for, but Return does not close it: it shows after a while.
+        steam_install::write(&mark, Mark::Ask(80)).unwrap();
+        steps.send(Dialog::Open(false)).unwrap();
+        h.run_until("the dialog taken", |s| {
+            assert!(steam(s).is_none(), "shown before its time");
+            read(&mark) == Some(Mark::Pressed(80))
+        });
+        h.run_until("the dialog shown as a last resort", |s| {
+            steam(s).is_some_and(|w| s.focused_window() == Some(w))
+        });
+        assert_eq!(read(&mark), Some(Mark::Shown(80)));
+        steps.send(Dialog::Close).unwrap();
+        h.run_until("the dialog closed", |s| steam(s).is_none());
+        let _ = keys.try_iter().count();
+
+        // Not asked for (the request was taken): a question of Steam, with no key pressed.
+        steps.send(Dialog::Open(true)).unwrap();
+        h.run_until("the dialog shown with the keyboard", |s| {
+            steam(s).is_some_and(|w| s.focused_window() == Some(w))
+        });
+        let shown_at = Instant::now();
+        h.run_until("a while", |_| shown_at.elapsed() > Duration::from_secs(2));
+        assert!(steam(&h.state).is_some());
+        assert_eq!(
+            keys.try_iter().count(),
+            0,
+            "a key pressed in a dialog not asked for"
+        );
+        assert_eq!(read(&mark), Some(Mark::Shown(80)));
+
+        drop(steps);
+        client.join().unwrap();
+        h.state.shutdown();
+        h.run_until("XWayland stopped", |_| {
+            !Path::new(&format!("/tmp/.X11-unix/X{display}")).exists()
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

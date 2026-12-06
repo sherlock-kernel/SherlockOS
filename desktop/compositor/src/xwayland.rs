@@ -240,6 +240,11 @@ impl XwmHandler for State {
             tracing::warn!("mapping the X11 window: {err}");
             return;
         }
+        // Steam's install dialog the Games interface asked for is answered unseen
+        // (`steam_install.rs`).
+        if self.accept_steam_install(&surface) {
+            return;
+        }
         // Steam's library and views are mapped for the X server only (ADR 0062, `steam.rs`):
         // not in the space, they never draw nor take the keyboard. Its questions show.
         if steam_hides(&surface) {
@@ -267,14 +272,22 @@ impl XwmHandler for State {
         {
             return;
         }
-        match (self.x11_window(&surface), steam_hides(&surface)) {
-            (None, false) => {
-                tracing::info!(title = surface.title(), "a question of Steam is shown");
-                self.show_x11(surface.clone());
-                if let Some(window) = self.x11_window(&surface) {
-                    self.x11_window_shown(window, &surface);
+        if self.accepting_steam_install(&surface) {
+            return;
+        }
+        // Its title may come after its map.
+        if property == Title && self.accept_steam_install(&surface) {
+            if let Some(window) = self.x11_window(&surface) {
+                let focused = self.focused_window().as_ref() == Some(&window);
+                self.space.unmap_elem(&window);
+                if focused {
+                    self.focus(self.top_window());
                 }
             }
+            return;
+        }
+        match (self.x11_window(&surface), steam_hides(&surface)) {
+            (None, false) => self.show_steam_question(surface),
             (Some(window), true) => {
                 tracing::info!(title = surface.title(), "a window of Steam is hidden again");
                 let focused = self.focused_window().as_ref() == Some(&window);
@@ -564,6 +577,15 @@ impl State {
                 .inferred_fullscreen
                 .set(!surface.is_fullscreen());
             self.rearrange(&window, |a, _| a.fullscreen = true);
+        }
+    }
+
+    /// A window of Steam kept out of the space shows, as a question, with the keyboard.
+    pub(crate) fn show_steam_question(&mut self, surface: X11Surface) {
+        tracing::info!(title = surface.title(), "a question of Steam is shown");
+        self.show_x11(surface.clone());
+        if let Some(window) = self.x11_window(&surface) {
+            self.x11_window_shown(window, &surface);
         }
     }
 

@@ -2593,13 +2593,29 @@ Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are 
   type changes; a window shown that becomes one of Steam's views goes. A Wayland one is decided
   once, at its first configure.
 - Steam's install dialog (titled `Install`, issue #862) is one of its questions: it shows by the
-  rule above, with no mark.
+  rule above, unless the Games interface asked for it (`steam_install.rs`, issue #897). Before it
+  hands Steam `steam://install/<appid>`, the Games interface writes `ask <appid>` in
+  `$XDG_RUNTIME_DIR/sherlockos-steam-install`. A window of Steam titled `Install` that maps (or
+  gets that title) less than 20 s after that line takes it (`pressed <appid>`: one request, one
+  dialog) and never enters the space. A thread of the compositor, on a connection of its own to
+  XWayland, puts the X focus on it and presses Return through XTEST, then again every second.
+  XTEST rather than `SendEvent`: the key is one of the X server's keyboard, delivered as a core
+  and an XInput 2 event without the `send_event` flag that toolkits may ignore. The dialog closed,
+  the X focus goes back where it was and the file says `accepted <appid>`. Still open after 6 s,
+  it shows as a question with the keyboard, and the file says `shown <appid>` so that the Games
+  interface tells the player why. A dialog opened from Steam's own interface finds no request,
+  or one already taken, and shows. Only the English title was observed; a Steam in another
+  language shows its dialog.
 
 Tests: `tests/session.rs` runs the script with fake programs (the game mode alone, the fallback,
 the loop and the invalid file, the mode script); `steam.rs` and `mode_switch.rs` hold the unit
 tests of the matching rule, of which window of Steam shows where, and of the lock guard;
 `tests/xwayland.rs` (`a_question_of_steam_shows_in_front_and_gives_the_keyboard_back`) maps a
-question of Steam over a window covering the screen with a real XWayland.
+question of Steam over a window covering the screen with a real XWayland;
+`steams_install_dialog_asked_for_is_accepted_unseen` maps a fake install dialog of Steam three
+times: asked for, it gets Return through XTEST and closes without ever being in the space; asked
+for but staying open, it shows after 6 s; not asked for, it shows and gets no key.
+`steam_install.rs` tests the request's file, its age and the keyboard map.
 
 ### D-Bus session bus (lot D-18d)
 
