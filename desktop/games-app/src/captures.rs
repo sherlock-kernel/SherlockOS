@@ -158,6 +158,8 @@ fn library() -> App {
             .insert((game.id.clone(), Picture::Cover), handle(art(i, 300, 450)));
         app.pictures
             .insert((game.id.clone(), Picture::Hero), handle(art(i, 960, 310)));
+        app.pictures
+            .insert((game.id.clone(), Picture::Header), handle(art(i, 460, 215)));
     }
     let _ = app.update(Message::Loaded(Box::new(full)));
     let _ = app.update(Message::Refreshed(Box::new(Quick {
@@ -541,12 +543,17 @@ fn captures_of_the_screens() {
     }
     capture(&app, "sherlock-looking", BOARD);
 
-    // The launchers as they are, the home's last shelf.
+    // The launchers other than Steam as they are, the home's last shelf.
     let mut app = library();
+    let fake = crate::app::tests::Fake {
+        games: app.full.games.clone(),
+        ..crate::app::tests::Fake::default()
+    };
+    app.sources = Arc::new(vec![Box::new(fake), Box::new(crate::app::tests::Other)]);
     for _ in 0..3 {
         press(&mut app, Press::Move(Direction::Down));
     }
-    assert_eq!(app.focused(), Some(Target::Launcher("steam")));
+    assert_eq!(app.focused(), Some(Target::Launcher("lutris")));
     settle(&mut app);
     capture(&app, "launchers-dark", BOARD);
 
@@ -590,15 +597,16 @@ fn captures_of_a_library_to_install() {
             {
                 let _ = app.update(message);
             }
-            // The focus on the first shelf's first cover, as on the screen of the issue.
+            // The focus on the first shelf's first tile, as on the screen of the issue.
             app.focus = Focus::at(1, 1);
             press(&mut app, Press::Move(Direction::Left));
             settle(&mut app);
             assert!(matches!(app.focused(), Some(Target::Open(_))));
+            assert!(app.hero_shown(), "the shelf whole under the hero");
             let scale = app.scale_factor();
             let drawn = (screen.0 / scale, screen.1 / scale);
             capture(&app, &format!("to-install-{theme_name}-{size_name}"), drawn);
-            assert!(app.hero().is_some(), "twelve games: the hero shows one");
+            assert!(app.hero().is_none(), "none installed: no game in the hero");
             let laid = app.logical();
             assert_eq!(
                 (laid.width.round(), laid.height.round()),
@@ -786,14 +794,31 @@ fn shows_in(view: iced::Element<'_, Message>, text: &str, size: (f32, f32)) -> b
         .is_ok()
 }
 
-/// Issue #870: « Pendant que tu joues » and the hero's chips say only what is true now. On the
-/// reference laptop: no game installed, no controller, no notification daemon asked yet, no
-/// game running; the panel said « Coupées » and « En pause » anyway, drew the two cards as a
-/// switch, and the hero showed « Carte NVIDIA » and « Manette prête ». Sherlock's word is the
-/// Quick Access menu's. Captures `while-playing-<theme>-<size>`: a game running, two containers
-/// paused for it, a controller plugged in.
+/// The window opened at `screen`, laid out as the interface lays it out there; the size it is
+/// drawn at.
+fn opened(app: &mut App, screen: (f32, f32)) -> (f32, f32) {
+    let main = iced::window::Id::unique();
+    app.window = Some(main);
+    let opened = iced::Event::Window(iced::window::Event::Opened {
+        position: None,
+        size: iced::Size::new(screen.0, screen.1),
+    });
+    if let Some(message) = crate::app::on_event(opened, iced::event::Status::Ignored, main) {
+        let _ = app.update(message);
+    }
+    let scale = app.scale_factor();
+    (screen.0 / scale, screen.1 / scale)
+}
+
+/// Issue #870 and lot J-38: the home says only what is true. On the reference laptop (no game
+/// installed, no controller, no notification daemon asked yet, no game running) the side panel
+/// « Pendant que tu joues » said « Coupées » and « En pause », drew the two cards as a switch,
+/// and the hero showed « Carte NVIDIA » and « Manette prête » on a game that could not start.
+/// The side panel is gone, the hero has no chips and shows only a game that starts; with none
+/// it says how to get one. Captures `home-<state>-<theme>-<size>`: the board's home, a game
+/// running, nothing installed.
 #[test]
-fn the_side_panel_and_the_chips_say_only_what_is_true() {
+fn the_home_says_only_what_is_true() {
     use sherlock_ui::games::text as t;
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
     let size = (1920.0, 1080.0);
@@ -803,26 +828,28 @@ fn the_side_panel_and_the_chips_say_only_what_is_true() {
     }
     app.full.details.clear();
     app.full.notifications = None;
+    app.quick.downloads.clear();
+    app.queue.clear();
     // A controller used once, none plugged in now.
     app.input.now = crate::input::Input::Controller;
     settle(&mut app);
-    assert!(app.hero().is_some_and(|g| !g.installed));
-    let hero = app.hero().map(|g| g.id.clone()).expect("a hero");
-    assert!(
-        app.chip_words(&hero).is_empty(),
-        "{:?}",
-        app.chip_words(&hero)
-    );
+    assert!(app.hero().is_none());
     for gone in [
+        "Pendant que tu joues",
         "Manette connectée",
         "Carte graphique NVIDIA",
         "Notifications",
         "Coupées",
         "En pause",
+        "REPRENDRE",
     ] {
         assert!(!shows(&app, gone, size), "« {gone} » shown");
     }
-    for said in ["Aucun en pause", "Dédiée NVIDIA", t::QUICK_SHERLOCK.get()] {
+    for said in [
+        "Installe ton premier jeu",
+        "Ta bibliothèque compte 14 jeux. Aucun n'est installé sur cet ordinateur.",
+        "Ouvrir la bibliothèque",
+    ] {
         assert!(shows(&app, said, size), "« {said} » not shown");
     }
     // The Quick Access menu says nothing of the notifications either.
@@ -836,66 +863,67 @@ fn the_side_panel_and_the_chips_say_only_what_is_true() {
     ));
     assert!(shows_in(app.quick_view(), t::QUICK_SHERLOCK.get(), size));
     let _ = app.update(Message::Press(Press::Home));
-
-    // The driver missing: the games start on the integrated card.
-    app.dedicated = false;
-    assert_eq!(
-        app.while_playing().last().map(|(_, card)| card.as_str()),
-        Some("Intégrée AMD")
-    );
+    app.quick.running = None;
+    app.full.games.clear();
+    assert!(shows(&app, "Aucun jeu dans ta bibliothèque Steam", size));
+    assert!(shows(&app, "Ouvrir Steam", size));
 
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(which);
         for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
             let mut app = library();
-            // The window at the screen's size, laid out as the interface lays it out there.
-            let main = iced::window::Id::unique();
-            app.window = Some(main);
-            let opened = iced::Event::Window(iced::window::Event::Opened {
-                position: None,
-                size: iced::Size::new(screen.0, screen.1),
-            });
-            if let Some(message) = crate::app::on_event(opened, iced::event::Status::Ignored, main)
-            {
-                let _ = app.update(message);
-            }
+            let drawn = opened(&mut app, screen);
+            plug(&mut app);
+            settle(&mut app);
+            assert_eq!(app.hero().map(|g| g.id.clone()), Some(id(1)));
+            capture(&app, &format!("home-{theme_name}-{size_name}"), drawn);
+            // The first shelf whole under the hero, focused: the names of its tiles shown whole
+            // (« Favoris », which peeks under it at 1080p, left out).
+            app.favorites.clear();
+            press(&mut app, Press::Move(Direction::Down));
+            settle(&mut app);
+            assert!(app.hero_shown(), "{size_name}");
+            let cut = cut_of(&app, drawn);
+            let shelf: Vec<String> = app.shelves()[0]
+                .1
+                .iter()
+                .take(app.tiles_shown())
+                .map(|g| g.name.clone())
+                .collect();
+            assert!(
+                !cut.iter()
+                    .any(|c| shelf.iter().any(|n| c.contains(n.as_str()))),
+                "{size_name}: {cut:?}"
+            );
+
+            let mut app = library();
+            let drawn = opened(&mut app, screen);
             plug(&mut app);
             app.quick.running = Some(id(1));
-            let _ = app.update(Message::Entered(crate::surroundings::Kept {
-                profile: None,
-                containers: vec!["3f2a1b".into(), "9c0d".into()],
-            }));
             settle(&mut app);
-            let hero = app.hero().map(|g| g.id.clone()).expect("a hero");
-            assert!(app.playable(&hero));
-            let chips = app.chip_words(&hero);
-            assert!(chips.iter().any(|c| c == "Manette connectée"), "{chips:?}");
-            assert!(
-                chips.iter().any(|c| c == "Carte graphique NVIDIA"),
-                "{chips:?}"
-            );
-            assert_eq!(
-                app.while_playing(),
-                [
-                    ("Notifications", "Coupées".to_owned()),
-                    ("Bacs à sable", "2 en pause".to_owned()),
-                    ("Carte graphique", "Dédiée NVIDIA".to_owned()),
-                ]
-            );
-            let scale = app.scale_factor();
+            assert_eq!(app.targets()[0], [Target::Quit]);
             capture(
                 &app,
-                &format!("while-playing-{theme_name}-{size_name}"),
-                (screen.0 / scale, screen.1 / scale),
+                &format!("home-playing-{theme_name}-{size_name}"),
+                drawn,
+            );
+
+            let mut app = library();
+            for game in &mut app.full.games {
+                game.installed = false;
+            }
+            app.quick.downloads.clear();
+            app.queue.clear();
+            let drawn = opened(&mut app, screen);
+            plug(&mut app);
+            settle(&mut app);
+            capture(
+                &app,
+                &format!("home-first-game-{theme_name}-{size_name}"),
+                drawn,
             );
         }
     }
-    let mut app = library();
-    app.full.notifications = Some(true);
-    assert_eq!(
-        app.while_playing().first(),
-        Some(&("Notifications", "Affichées".to_owned()))
-    );
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
 }

@@ -167,6 +167,8 @@ pub enum Target {
     PlayAnyway(Id),
     /// Opens a launcher's own interface, by its source's key.
     Launcher(&'static str),
+    /// « Quitter le jeu » on the home's hero, held: ends the game running (lot J-38).
+    Quit,
     /// Opens the game's page in its launcher.
     OpenIn(Id),
     /// Opens the keyboard to search the library.
@@ -257,6 +259,8 @@ pub enum Picture {
     /// The hero, small and blurred: the background of the screens.
     Backdrop,
     Logo,
+    /// The wide picture of a home shelf's tile (lot J-38).
+    Header,
 }
 
 #[iced_exwlshell::to_layer_message(multi)]
@@ -729,9 +733,8 @@ impl App {
             .collect()
     }
 
-    /// The shelves of « Accueil » under its hero, one line of covers each at most (J-38 makes
-    /// them wide tiles): « Récents » without the hero's game, then « Favoris », each shown when
-    /// it holds a game.
+    /// The shelves of « Accueil » under its hero, one line of wide tiles each (lot J-38):
+    /// « Récents » without the hero's game, then « Favoris », each shown when it holds a game.
     pub fn shelves(&self) -> Vec<(Tr, Vec<&Listed>)> {
         let hero = self.hero().map(|g| &g.id);
         let recent = self
@@ -739,14 +742,14 @@ impl App {
             .games
             .iter()
             .filter(|g| g.last_played.is_some() && Some(&g.id) != hero)
-            .take(look::COLUMNS)
+            .take(look::RECENT_MAX)
             .collect();
         let favorites = self
             .full
             .games
             .iter()
             .filter(|g| self.favorites.contains(&g.id))
-            .take(look::COLUMNS)
+            .take(look::RECENT_MAX)
             .collect();
         [(t::RECENT, recent), (t::FAVORITES, favorites)]
             .into_iter()
@@ -766,14 +769,13 @@ impl App {
         }
     }
 
-    /// The height of one of those lines: covers and their names, under their shelf's title on
-    /// the home.
+    /// The height of one of those lines: covers and their names, or a shelf's tiles under its
+    /// title on the home.
     pub fn line_height(&self) -> f32 {
-        let line = look::COVER_HEIGHT + look::UNDER_COVER + look::GRID_GAP;
         if self.screen == Screen::Tab(Tab::Home) {
-            line + look::GRID_TITLE
+            look::GRID_TITLE + look::TILE.1 + look::UNDER_TILE + look::GRID_GAP
         } else {
-            line
+            look::COVER_HEIGHT + look::UNDER_COVER + look::GRID_GAP
         }
     }
 
@@ -785,7 +787,7 @@ impl App {
             room -= look::GRID_TITLE;
         }
         if under_hero {
-            room -= look::HERO_HEIGHT + look::GAP;
+            room -= self.hero_height() + look::GAP;
         }
         ((room / self.line_height()).floor() as usize).max(1)
     }
@@ -798,25 +800,30 @@ impl App {
         }
     }
 
-    /// Whether the home shows its hero: while the focus is above the grid, or on its first line
-    /// when that line still fits whole under it; on a small screen the hero leaves the room to
-    /// the line, its names included (issue #854).
+    /// Whether the home shows its hero: while the focus is above the shelves, or on the first
+    /// one when it fits whole under the hero, its names included (issue #854).
     pub fn hero_shown(&self) -> bool {
         let start = self.grid_start();
-        let left = self.page_room() - look::HERO_HEIGHT - look::GAP - look::GRID_TITLE;
+        let left = self.page_room() - self.hero_height() - look::GAP - look::GRID_TITLE;
         self.focus.row < start
-            || (self.focus.row == start && left >= look::COVER_HEIGHT + look::UNDER_COVER)
+            || (self.focus.row == start && left >= look::TILE.1 + look::UNDER_TILE)
     }
 
-    /// The game of the hero: the last played that is ready, else the first ready, else the
-    /// library's first (none installed yet: the hero shows what there is, issue #854).
+    /// The game of the hero (lot J-38): the one running, else the last played that is ready,
+    /// else the first ready, never played yet. None while nothing is installed: the hero then
+    /// says how to get a game.
     pub fn hero(&self) -> Option<&Listed> {
-        self.full
-            .games
-            .iter()
-            .find(|g| g.last_played.is_some() && self.playable(&g.id))
+        self.quick
+            .running
+            .as_ref()
+            .and_then(|id| self.game(id))
+            .or_else(|| {
+                self.full
+                    .games
+                    .iter()
+                    .find(|g| g.last_played.is_some() && self.playable(&g.id))
+            })
             .or_else(|| self.full.games.iter().find(|g| self.playable(&g.id)))
-            .or_else(|| self.full.games.first())
     }
 
     /// The downloads, the one under way first, then the queue.
@@ -868,12 +875,16 @@ impl App {
             Screen::LauncherDown => vec![vec![Target::Retry, Target::Later]],
             Screen::Tab(Tab::Home) => {
                 let mut rows = vec![match self.hero() {
-                    Some(hero) if self.playable(&hero.id) => {
+                    Some(hero) if self.quick.running.as_ref() == Some(&hero.id) => {
+                        vec![Target::Quit]
+                    }
+                    Some(hero) => {
                         vec![Target::Play(hero.id.clone()), Target::Open(hero.id.clone())]
                     }
-                    // Not ready: its page, where it installs.
-                    Some(hero) => vec![Target::Open(hero.id.clone())],
-                    None => Vec::new(),
+                    None if self.full.games.is_empty() => {
+                        vec![Target::Launcher(games::source::steam::KEY)]
+                    }
+                    None => vec![Target::Tab(Tab::Library)],
                 }];
                 rows.extend(self.shelves().iter().map(|(_, games)| open(games)));
                 let launchers = self.launchers();
@@ -1201,11 +1212,6 @@ impl App {
         iced::widget::operation::scroll_to(GRID, offset)
     }
 
-    /// How many covers of a shelf fit across the screen.
-    pub fn shelf_capacity(&self) -> usize {
-        look::COLUMNS
-    }
-
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Loaded(full) => return self.loaded(*full),
@@ -1243,6 +1249,9 @@ impl App {
                     pad::rumble(None, RUMBLE_DONE.0, RUMBLE_DONE.1, RUMBLE_DONE.2);
                     if self.menu.is_some() {
                         return self.quit_game();
+                    }
+                    if self.focused() == Some(Target::Quit) {
+                        return self.stop_game();
                     }
                     return self.confirm();
                 }
@@ -1479,6 +1488,12 @@ impl App {
             tasks.push(self.picture(&hero, Picture::Hero));
             tasks.push(self.picture(&hero, Picture::Logo));
         }
+        let tiles: Vec<Id> = self
+            .shelves()
+            .iter()
+            .flat_map(|(_, games)| games.iter().map(|g| g.id.clone()))
+            .collect();
+        tasks.extend(tiles.iter().map(|id| self.picture(id, Picture::Header)));
         if first {
             self.motion.screen_changed();
             tasks.push(self.focus_changed());
@@ -1888,6 +1903,8 @@ impl App {
                     onboarding.library = Some(path);
                 }
             }
+            // Held, never pressed: `Message::Frame` ends the game once the hold is over.
+            Target::Quit => {}
         }
         Task::none()
     }
@@ -1906,6 +1923,9 @@ impl App {
         if let Some(menu) = &self.menu {
             return self.quick_keyboard.is_none()
                 && menu.focused(self.quick_running()) == Some(Item::Quit);
+        }
+        if self.sheet.is_none() && self.keyboard.is_none() && self.account_menu.is_none() {
+            return self.focused() == Some(Target::Quit);
         }
         matches!(self.sheet, Some(Sheet::Uninstall | Sheet::Repair))
             && self.focused() == Some(Target::Confirm)
@@ -2175,14 +2195,18 @@ impl App {
 
     /// Ends the game running, as Steam's « Arrêter » does.
     fn quit_game(&mut self) -> Task<Message> {
-        let Some(id) = self.quick.running.clone() else {
-            return self.toggle_quick();
-        };
         let close = self.toggle_quick();
-        let stop = self.change(id, t::QUITTING.get().to_owned(), None, |s, id| {
+        Task::batch([close, self.stop_game()])
+    }
+
+    /// Asks the game running's launcher to end it.
+    fn stop_game(&mut self) -> Task<Message> {
+        let Some(id) = self.quick.running.clone() else {
+            return Task::none();
+        };
+        self.change(id, t::QUITTING.get().to_owned(), None, |s, id| {
             s.stop(id).map(|()| t::DONE)
-        });
-        Task::batch([close, stop])
+        })
     }
 
     /// A press while the on-screen keyboard is open: the focus moves on its keys, A types,
@@ -2420,10 +2444,11 @@ impl App {
     }
 
     /// The launchers of the session that open their own interface: their key and name.
+    /// Steam's is « Ouvrir Steam » in « Menu » (lot J-38).
     pub fn launchers(&self) -> Vec<(&'static str, &'static str)> {
         self.sources
             .iter()
-            .filter(|s| s.launcher().is_some())
+            .filter(|s| s.key() != games::source::steam::KEY && s.launcher().is_some())
             .map(|s| (s.key(), s.name()))
             .collect()
     }
@@ -2549,6 +2574,7 @@ impl App {
             Picture::Cover => Art::Portrait,
             Picture::Hero | Picture::Backdrop => Art::Hero,
             Picture::Logo => Art::Logo,
+            Picture::Header => Art::Header,
         };
         let path = self.source(id).and_then(|s| {
             s.art(id, art).or_else(|| {
@@ -2568,6 +2594,7 @@ impl App {
                     Picture::Hero => crate::picture::decode(&path, look::HERO_PIXELS),
                     Picture::Logo => crate::picture::decode(&path, look::LOGO_PIXELS),
                     Picture::Cover => crate::picture::decode(&path, look::COVER_PIXELS),
+                    Picture::Header => crate::picture::decode(&path, look::TILE_PIXELS),
                 }
             },
             move |handle| Message::Picture(id, kind, handle),
