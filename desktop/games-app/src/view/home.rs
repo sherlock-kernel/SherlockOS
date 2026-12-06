@@ -73,6 +73,7 @@ impl App {
                 self.quit_button(self.is_focused(&Target::Quit)),
             ]
             .spacing(look::TIGHT + 2.0)
+            .align_y(Alignment::Center)
             .into()
         } else {
             let play = Target::Play(game.id.clone());
