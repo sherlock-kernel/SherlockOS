@@ -1360,6 +1360,17 @@ pub mod text {
     pub const CAPTURE_SAVED: Tr = Tr("games-capture-saved");
     pub const CAPTURE_FAILED: Tr = Tr("games-capture-failed");
     pub const SIGN_IN_STEAM: Tr = Tr("games-sign-in-steam");
+    // Its Bluetooth pairing, lot J-52b.
+    pub const PAIR_OPEN: Tr = Tr("games-pair-open");
+    pub const PAIR_LINE: Tr = Tr("games-pair-line");
+    pub const PAIR_SEARCHING: Tr = Tr("games-pair-searching");
+    pub const PAIR_HINT: Tr = Tr("games-pair-hint");
+    pub const PAIR_PAIRING: Tr = Tr("games-pair-pairing");
+    pub const PAIR_CODE_LINE: Tr = Tr("games-pair-code-line");
+    pub const PAIR_CONFIRM: Tr = Tr("games-pair-confirm");
+    pub const PAIR_FAILED: Tr = Tr("games-pair-failed");
+    pub const PAIR_SEARCH_FAILED: Tr = Tr("games-pair-search-failed");
+    pub const PAIRED: Tr = Tr("games-paired");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at

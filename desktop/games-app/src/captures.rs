@@ -1889,9 +1889,12 @@ fn a_failed_change_says_its_sentence_in_a_banner() {
 /// « Manettes » (lot J-52), at 1920 × 1080 and 1280 × 720, dark and light: a controller on
 /// Bluetooth with its charge, pressed last (« Utilisée »), one on a cable that charges
 /// (« Sur secteur »), the card « Boutons » in the marks of the one used last; then no
-/// controller. Captures `controllers-<theme>-<size>` and `controllers-none-<theme>-<size>`.
+/// controller; then the pairing page of lot J-52b, and the code its agent asks to confirm.
+/// Captures `controllers-<theme>-<size>`, `controllers-none-`, `controllers-pair-` and
+/// `controllers-code-<theme>-<size>`.
 #[test]
 fn captures_of_the_controllers() {
+    use crate::app::controllers::{Bt, Pick};
     use crate::pad::{Details, Link};
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
     let sizes = [
@@ -1950,6 +1953,7 @@ fn captures_of_the_controllers() {
                 "Boutons",
                 "Accès rapide, même pendant un jeu",
                 "Tester la vibration",
+                "Appairer une manette Bluetooth",
             ] {
                 assert!(shows(&app, words, laid), "{name}: {words}");
             }
@@ -1967,6 +1971,57 @@ fn captures_of_the_controllers() {
             let name = format!("controllers-none-{theme_name}-{size_name}");
             capture(&app, &name, laid);
             assert!(shows(&app, "Aucune manette détectée.", laid), "{name}");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+
+            // Lot J-52b: the pairing page, two controllers found, one pairing; then a code.
+            let _ = app.update(Message::Activate(Target::Pair(Pick::Open)));
+            let device = |n: u32, name: &str| system_services::bluetooth::Device {
+                path: format!("/org/bluez/hci0/dev_{n}"),
+                name: name.into(),
+                kind: system_services::bluetooth::Kind::Gamepad,
+                paired: false,
+                connected: false,
+                battery: None,
+            };
+            let found = system_services::bluetooth::Bluetooth {
+                adapter: "/org/bluez/hci0".into(),
+                powered: true,
+                connected: 0,
+                devices: vec![device(1, "Manette sans fil"), device(2, "Manette du salon")],
+            };
+            let _ = app.update(Message::Bluetooth(Bt::Read(Ok(found))));
+            press(&mut app, Press::Move(Direction::Down));
+            press(&mut app, Press::Select);
+            settle(&mut app);
+            let name = format!("controllers-pair-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            for words in [
+                "Appairer une manette Bluetooth",
+                "Mets la manette en mode appairage.",
+                "Recherche de manettes…",
+                "Appairage…",
+                "Manette du salon",
+            ] {
+                assert!(shows(&app, words, laid), "{name}: {words}");
+            }
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+            let asked = system_services::bluetooth::Asked::Confirm("042042".into());
+            let reply = system_services::bluetooth::Reply::default();
+            let _ = app.update(Message::Bluetooth(Bt::Pairing(
+                system_services::bluetooth::Pairing::Ask(asked, reply),
+            )));
+            settle(&mut app);
+            let name = format!("controllers-code-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            assert!(shows(&app, "Code\u{a0}: 042042", laid), "{name}");
             cut.extend(
                 cut_of(&app, laid)
                     .into_iter()

@@ -183,6 +183,8 @@ pub enum Target {
     Key(usize, usize),
     /// Makes a controller vibrate, by its event device.
     Rumble(String),
+    /// « Appairer une manette Bluetooth » and its page (lot J-52b).
+    Pair(controllers::Pick),
     /// A choice on a step of the onboarding (lot J-34).
     Onboard(Choice),
     /// « Se connecter », « Installer » or « Afficher » on a service's card.
@@ -296,6 +298,8 @@ pub enum Message {
     Front(window::Id, bool),
     /// A controller pressed, released, came or went.
     Pad(pad::Event),
+    /// What BlueZ answers while a controller is paired (lot J-52b).
+    Bluetooth(controllers::Bt),
     /// A button or key let go.
     Released(Press),
     /// Text typed on a physical keyboard.
@@ -1155,6 +1159,9 @@ impl App {
         }
         match &self.screen {
             Screen::Game(_) => self.show(Screen::Tab(self.last_tab)),
+            Screen::Controllers if self.pads.search.is_some() => {
+                self.search_back().unwrap_or_else(Task::none)
+            }
             Screen::Controllers => match self.controllers_from.take() {
                 Some((screen, focus)) => self.show_at(screen, focus),
                 None => self.show(Screen::Tab(self.last_tab)),
@@ -1186,6 +1193,7 @@ impl App {
     /// What the back button of a level below names: where B leads.
     pub fn back_label(&self) -> Tr {
         match (&self.screen, &self.controllers_from) {
+            (Screen::Controllers, _) if self.pads.search.is_some() => t::CONTROLLERS,
             (Screen::Controllers, Some((Screen::Tab(tab), _))) => tab.label(),
             (Screen::Controllers, Some(_)) => t::BACK,
             _ => self.last_tab.label(),
@@ -1389,6 +1397,7 @@ impl App {
             Message::Pad(event @ (pad::Event::Details(..) | pad::Event::Used(_))) => {
                 self.pads.event(event);
             }
+            Message::Bluetooth(message) => return self.bluetooth(message),
             Message::Pad(pad::Event::Gone(device)) => {
                 self.pads.event(pad::Event::Gone(device.clone()));
                 self.controllers.retain(|c| c.device != device);
@@ -1927,6 +1936,7 @@ impl App {
                 };
                 return self.keyboard_typed(outcome);
             }
+            Target::Pair(pick) => return self.pick(pick),
             Target::Rumble(device) => {
                 pad::rumble(Some(&device), RUMBLE_TEST.0, RUMBLE_TEST.1, RUMBLE_TEST.2)
             }
@@ -2645,6 +2655,11 @@ impl App {
             frames,
             keys,
             Subscription::run(pad::events).map(Message::Pad),
+            if self.pads.search.is_some() {
+                Subscription::run(controllers::changes)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 

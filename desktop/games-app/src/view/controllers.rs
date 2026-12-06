@@ -9,8 +9,10 @@ use iced::{Alignment, Length};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::typography;
+use system_services::bluetooth;
 
 use super::{Part, label, muted, title};
+use crate::app::controllers::{Found, Pick, Search};
 use crate::app::{App, Message, Target};
 use crate::input::Input;
 use crate::pad::{Controller, Link};
@@ -18,6 +20,9 @@ use crate::pad::{Controller, Link};
 impl App {
     /// The page: the cards on the left, « Boutons » on the right.
     pub(super) fn controllers_page(&self) -> Part<'_> {
+        if let Some(search) = &self.pads.search {
+            return self.search_page(search);
+        }
         let mut cards = column![title(t::CONTROLLERS.get(), look::PAGE_TITLE_SIZE)]
             .spacing(look::SMALL_GAP)
             .width(Length::Fill);
@@ -33,6 +38,25 @@ impl App {
         for pad in &self.controllers {
             cards = cards.push(self.controller_card(pad));
         }
+        let pair = Target::Pair(Pick::Open);
+        let focused = self.is_focused(&pair);
+        cards = cards.push(
+            button(
+                row![
+                    sherlock_ui::component::icon(
+                        Icon::Bluetooth,
+                        look::QUICK_ICON,
+                        sherlock_ui::color::palette().text_primary,
+                    ),
+                    label(t::PAIR_OPEN.get(), look::BODY_SIZE).font(typography::UI_MEDIUM),
+                ]
+                .spacing(look::TIGHT + 2.0)
+                .align_y(Alignment::Center),
+            )
+            .padding([16.0, look::TAB_PADDING + 4.0])
+            .on_press(Message::Activate(pair))
+            .style(look::action(focused)),
+        );
         row![cards, self.buttons_card()]
             .spacing(look::GAP)
             .align_y(Alignment::Start)
@@ -144,6 +168,90 @@ impl App {
         .width(look::FACTS_WIDTH)
         .style(look::panel)
         .into()
+    }
+}
+
+impl App {
+    /// « Appairer une manette Bluetooth » (lot J-52b): what to do, then the controllers found
+    /// around, A pairing one; the agent's code to confirm when it asks.
+    fn search_page<'a>(&'a self, search: &'a Search) -> Part<'a> {
+        let mut page = column![
+            title(t::PAIR_OPEN.get(), look::PAGE_TITLE_SIZE),
+            muted(t::PAIR_LINE.get(), look::BODY_SIZE),
+        ]
+        .spacing(look::SMALL_GAP)
+        .max_width(look::PAGE_WIDTH);
+        if let Some(failure) = search.failure {
+            page = page.push(
+                label(failure.get(), look::META_SIZE + 1.0)
+                    .color(sherlock_ui::color::palette().amber_text),
+            );
+        }
+        if let Some((asked, _)) = &search.asked {
+            let code = match asked {
+                bluetooth::Asked::Confirm(code)
+                | bluetooth::Asked::Type(code)
+                | bluetooth::Asked::Show(code) => code,
+            };
+            let confirm = Target::Pair(Pick::Confirm);
+            let focused = self.is_focused(&confirm);
+            let card = column![
+                title(
+                    sherlock_ui::t!("games-pair-code", code = code.as_str()),
+                    look::SECTION_TITLE_SIZE
+                ),
+                muted(t::PAIR_CODE_LINE.get(), look::META_SIZE),
+                button(label(t::PAIR_CONFIRM.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
+                    .padding([12.0, look::TAB_PADDING + 4.0])
+                    .on_press(Message::Activate(confirm))
+                    .style(look::action(focused)),
+            ]
+            .spacing(look::TIGHT + 2.0);
+            return page
+                .push(
+                    container(card)
+                        .padding(look::PANEL_PADDING)
+                        .width(Length::Fill)
+                        .style(look::panel),
+                )
+                .into();
+        }
+        let state = match &search.found {
+            Found::Absent => sherlock_ui::games_notice::text::BLUETOOTH,
+            _ => t::PAIR_SEARCHING,
+        };
+        page = page.push(muted(state.get(), look::META_SIZE));
+        for device in search.found() {
+            let target = Target::Pair(Pick::Device(device.path.clone()));
+            let focused = self.is_focused(&target);
+            let doing = if search.busy.as_deref() == Some(device.path.as_str()) {
+                t::PAIR_PAIRING
+            } else {
+                t::PAIR_HINT
+            };
+            page = page.push(
+                button(
+                    row![
+                        sherlock_ui::component::icon(
+                            Icon::Gamepad,
+                            look::QUICK_ICON,
+                            sherlock_ui::color::palette().text_primary,
+                        ),
+                        label(device.name.as_str(), look::BODY_SIZE)
+                            .font(typography::UI_SEMIBOLD)
+                            .width(Length::Fill),
+                        muted(doing.get(), look::META_SIZE),
+                    ]
+                    .spacing(look::SMALL_GAP)
+                    .align_y(Alignment::Center),
+                )
+                .padding([16.0, look::PANEL_PADDING])
+                .width(Length::Fill)
+                .on_press(Message::Activate(target))
+                .style(look::action(focused)),
+            );
+        }
+        page.into()
     }
 }
 

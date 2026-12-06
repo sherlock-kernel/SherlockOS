@@ -410,6 +410,19 @@ them: the bottom one always chooses.
   détectée. » and how to make one appear. Captures `games-controllers-<theme>-<1080p|720p>`
   and `games-controllers-none-<theme>-<1080p|720p>`; the dark 1080p and light 720p ones are
   visual references.
+- **Pairing a controller** (lot J-52b): « Appairer une manette Bluetooth » under the cards opens
+  a second page, « Mets la manette en mode appairage. ». While it is open BlueZ looks for
+  devices around (`Adapter1.StartDiscovery` on the first adapter, switched on first when it is
+  off) and the page lists the controllers found and not paired yet
+  (`system_services::bluetooth::controllers_found`: BlueZ's icon `input-gaming`), read again at
+  each change BlueZ announces. A on one pairs it with the agent the bar and Control Room use
+  (`bluetooth::pair`: `Pair`, then `Trusted` and `Connect`); a « Just Works » pairing, the
+  controllers' usual one, asks nothing. A code the agent asks to confirm shows with
+  « Confirmer » (A); B refuses it. Paired: « Manette appairée. » and back on « Manettes »,
+  where its card comes with its input device. Failed: « L'appairage a échoué. … » under the
+  title. B, or a pairing done, stops the scan; leaving cancels a pairing under way. No adapter:
+  « Bluetooth absent. ». Captures `games-controllers-pair-` and `games-controllers-code-<theme>-<size>`;
+  `games-controllers-pair-dark-1080p` and `-light-720p` are references.
 - **Vibration**: a rumble effect uploaded (`EVIOCSFF`) and played (an `EV_FF` event) on the
   event device, opened writable when the session may; a short one when a held action is done.
 - **Held to confirm**: « Désinstaller » is confirmed by holding the bottom
