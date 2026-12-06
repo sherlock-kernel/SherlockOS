@@ -2622,29 +2622,47 @@ Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are 
   type changes; a window shown that becomes one of Steam's views goes. A Wayland one is decided
   once, at its first configure.
 - Steam's install dialog (titled `Install`, issue #862) is one of its questions: it shows by the
-  rule above, unless the Games interface asked for it (`steam_install.rs`, issue #897). Before it
-  hands Steam `steam://install/<appid>`, the Games interface writes `ask <appid>` in
-  `$XDG_RUNTIME_DIR/sherlockos-steam-install`. A window of Steam titled `Install` that maps (or
-  gets that title) less than 20 s after that line takes it (`pressed <appid>`: one request, one
-  dialog) and never enters the space. A thread of the compositor, on a connection of its own to
-  XWayland, puts the X focus on it and presses Return through XTEST, then again every second.
-  XTEST rather than `SendEvent`: the key is one of the X server's keyboard, delivered as a core
-  and an XInput 2 event without the `send_event` flag that toolkits may ignore. The dialog closed,
-  the X focus goes back where it was and the file says `accepted <appid>`. Still open after 6 s,
-  it shows as a question with the keyboard, and the file says `shown <appid>` so that the Games
-  interface tells the player why. A dialog opened from Steam's own interface finds no request,
-  or one already taken, and shows. Only the English title was observed; a Steam in another
-  language shows its dialog.
+  rule above, unless the Games interface asked for it (`steam_install.rs`, issues #897 and #913).
+  Before it hands Steam `steam://install/<appid>`, the Games interface writes `ask <appid>` in
+  `$XDG_RUNTIME_DIR/sherlockos-steam-install`; before `steam://nav/games/details/<appid>` for a
+  paused download, `resume <appid>`. A request less than 20 s old is taken once (`pressed
+  <appid>`), read every 250 ms, and a window of Steam titled `Install` that maps meanwhile never
+  enters the space. Measured on Steam's real client: its dialog takes no Return (no button has
+  the focus); while its library window exists, hidden or not, the dialog is drawn inside that
+  window and no window titled `Install` maps; a window kept out of the space is still drawn for
+  the X server. So a thread of the compositor, on a connection of its own to XWayland, reads the
+  image of Steam's mapped windows every 300 ms (`GetImage`) and looks for Steam's primary button
+  by its colours and shape (`steam_click.rs`: a blue gradient from left to right, solid edges,
+  18 to 90 px high; for the dialog, a grey secondary button right of it), whatever its text,
+  language or place. Once the button stands still, the X server's pointer moves onto it through
+  XTEST and clicks, if that window's frame is the one under the pointer; another frame there
+  (Steam maps or activates its hidden library after its dialog), the window is raised in the X
+  server's stack and clicked at the next round. A dialog is accepted
+  once it is gone (three clicks at most); a page's button is pressed once only (« Resume »
+  becomes « Pause »), then a dialog it opens is answered. The file then says `accepted <appid>`,
+  and the Games interface checks Steam's manifest. Not done within 40 s, the window that holds
+  the button shows in front with the keyboard (`shown <appid>`): the dialog as a question, the
+  library as if the player had opened Steam (the compositor creates `sherlockos-steam-shown`,
+  which B in the Games interface removes). With no window of Steam, the file says `missed
+  <appid>`. A dialog opened from Steam's own interface finds no request and shows.
+- `sherlockos-steam-shown` is looked for every 250 ms: when it comes, Steam's library and views
+  kept out of the space show in front with the keyboard (« Ouvrir dans Steam »); when it goes,
+  they leave the space again. In the game mode, Steam's windows shown in front of the Games
+  interface stay above it (z-index `Top`): a click beside them gives the interface the keyboard
+  but never hides them.
 
 Tests: `tests/session.rs` runs the script with fake programs (the game mode alone, the fallback,
 the loop and the invalid file, the mode script); `steam.rs` and `mode_switch.rs` hold the unit
 tests of the matching rule, of which window of Steam shows where, and of the lock guard;
 `tests/xwayland.rs` (`a_question_of_steam_shows_in_front_and_gives_the_keyboard_back`) maps a
 question of Steam over a window covering the screen with a real XWayland;
-`steams_install_dialog_asked_for_is_accepted_unseen` maps a fake install dialog of Steam three
-times: asked for, it gets Return through XTEST and closes without ever being in the space; asked
-for but staying open, it shows after 6 s; not asked for, it shows and gets no key.
-`steam_install.rs` tests the request's file, its age and the keyboard map.
+`tests/steam_install.rs` (its own process, in the game mode) draws a fake Steam with the
+measured colours, which takes no Return and answers only a click inside its button: the dialog of
+its own and the dialog inside the hidden library are clicked and never show, « Resume » is
+pressed once, a dialog that ignores the clicks shows after them, one not asked for shows and gets
+nothing, and the library shows while `sherlockos-steam-shown` is there. `steam_click.rs` tests
+the buttons found in images built from the measured colours and sizes; `steam_install.rs` the
+request's file and its age.
 
 ### D-Bus session bus (lot D-18d)
 
