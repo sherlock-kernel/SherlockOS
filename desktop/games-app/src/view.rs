@@ -1,7 +1,8 @@
 //! What the Games interface draws (lots J-24 and J-27), after the « Mode jeu » board: behind
 //! everything the focused game's picture, blurred, sliding a little with the focus; the header
-//! and its tabs; the home screen with « Reprendre » and its side panel « Pendant que tu joues »,
-//! then shelves of covers (downloads, recent, installed, to install) that slide to keep the
+//! with its three sections and its status (lot J-37), or one level down the back button that
+//! names where B leads; « Accueil » with « Reprendre » and its side panel « Pendant que tu
+//! joues », then its shelves « Récents », « Favoris » and « Lanceurs » that slide to keep the
 //! focus in view, the focused cover growing with a glow; the library's grid; the downloads; a
 //! game's page over its sharp picture, with its figures and its actions; the sheets over it;
 //! placeholders that breathe while the library loads; the controller's hints at the bottom.
@@ -80,29 +81,41 @@ impl App {
         let entered = self.motion.entered();
         let rise = (1.0 - entered) * look::SCREEN_RISE;
         let (background, page): (Part<'_>, Part<'_>) = match &self.screen {
+            // A message screen replaces everything, the header too: its buttons say the way
+            // out, and ≡ opens « Menu » with « Revenir au bureau ».
             Screen::NoSource => (
                 self.backdrop(),
-                self.message_screen(t::NO_STEAM.get(), t::NO_STEAM_LINE.get(), Vec::new()),
+                self.message_screen(
+                    t::NO_STEAM.get(),
+                    t::NO_STEAM_LINE.get(),
+                    vec![(Target::Desktop, t::BACK_TO_DESKTOP.get())],
+                ),
             ),
             Screen::SignIn => (
                 self.backdrop(),
                 self.message_screen(
                     t::SIGN_IN.get(),
                     t::SIGN_IN_LINE.get(),
-                    vec![(Target::SignIn, t::SIGN_IN_BUTTON.get())],
+                    vec![
+                        (Target::SignIn, t::SIGN_IN_BUTTON.get()),
+                        (Target::Desktop, t::BACK_TO_DESKTOP.get()),
+                    ],
                 ),
             ),
             Screen::LauncherDown => (self.backdrop(), self.launcher_down()),
-            Screen::Tab(Tab::Library) => (self.backdrop(), self.home()),
-            Screen::Tab(tab @ (Tab::Recent | Tab::Favorites)) => {
-                (self.backdrop(), self.tab_grid(*tab))
-            }
+            Screen::Tab(Tab::Home) => (self.backdrop(), self.home()),
+            Screen::Tab(Tab::Library) => (self.backdrop(), self.library_section()),
             Screen::Tab(Tab::Downloads) => (self.backdrop(), self.downloads_page()),
-            Screen::Tab(Tab::Controllers) => (self.backdrop(), self.controllers_page()),
+            Screen::Controllers => (
+                self.backdrop(),
+                column![self.back_button(), self.controllers_page()]
+                    .spacing(look::GAP)
+                    .into(),
+            ),
             Screen::Game(id) => (self.page_picture(id), self.page(id)),
         };
         let mut body = column![].spacing(look::GAP);
-        if !matches!(self.screen, Screen::Game(_)) {
+        if matches!(self.screen, Screen::Tab(_)) {
             body = body.push(self.header());
         }
         let body = body
@@ -263,29 +276,25 @@ impl App {
         container(layers).clip(true).into()
     }
 
+    /// The header of the sections (lot J-37): the three sections between the marks of LB and
+    /// RB, the current one in cream, « Téléchargements » with its count; then the search field,
+    /// the controller used and its charge, the network, the time, and the round button of
+    /// « Menu ». None of it is in the focus path: LB RB, Y and ≡ reach it, and the pointer.
     fn header(&self) -> Part<'_> {
-        let back = self.focusable(
-            Target::Desktop,
-            row![back_icon(), label(t::DESKTOP.get(), look::BODY_SIZE)]
-                .spacing(look::TIGHT)
-                .align_y(Alignment::Center),
-            look::back(self.is_focused(&Target::Desktop)),
-        );
         let chosen = match &self.screen {
             Screen::Tab(tab) => Some(*tab),
             _ => None,
         };
-        let tabs = Tab::ALL.into_iter().map(|tab| {
-            let target = Target::Tab(tab);
-            let focused = self.is_focused(&target);
-            let mut words =
-                row![
-                    label(tab.label().get(), look::BODY_SIZE).font(if Some(tab) == chosen {
-                        typography::UI_SEMIBOLD
-                    } else {
-                        typography::UI
-                    })
-                ]
+        let mut tabs = row![self.mark(look::Button::Previous)]
+            .spacing(look::TABS_PADDING)
+            .align_y(Alignment::Center);
+        for tab in Tab::ALL {
+            let font = if Some(tab) == chosen {
+                typography::UI_SEMIBOLD
+            } else {
+                typography::UI
+            };
+            let mut words = row![label(tab.label().get(), look::BODY_SIZE).font(font)]
                 .spacing(look::TIGHT)
                 .align_y(Alignment::Center);
             let count = self.downloads().len();
@@ -299,79 +308,142 @@ impl App {
                     .style(look::badge),
                 );
             }
-            self.focusable(target, words, look::tab(Some(tab) == chosen, focused))
-        });
-        let tabs = container(row(tabs).spacing(look::TABS_PADDING))
-            .padding(look::TABS_PADDING)
+            tabs = tabs.push(self.focusable(
+                Target::Tab(tab),
+                words,
+                look::tab(Some(tab) == chosen, false),
+            ));
+        }
+        let tabs = container(tabs.push(self.mark(look::Button::Next)))
+            .padding([look::TABS_PADDING, look::TIGHT])
             .style(look::tabs);
-        let search_label = if self.search.is_empty() {
+        let ink = sherlock_ui::color::palette().text_primary;
+        let search_words = if self.search.is_empty() {
             t::SEARCH.get().to_owned()
         } else {
             self.search.clone()
         };
-        let search = self.focusable(
-            Target::Search,
-            row![
-                sherlock_ui::component::icon(
-                    sherlock_ui::icon::Icon::Search,
-                    18.0,
-                    sherlock_ui::color::palette().text_primary,
-                ),
-                label(search_label, look::BODY_SIZE)
-            ]
-            .spacing(look::TIGHT)
+        let search = button(
+            container(
+                row![
+                    sherlock_ui::component::icon(
+                        sherlock_ui::icon::Icon::Search,
+                        18.0,
+                        sherlock_ui::color::palette().text_secondary,
+                    ),
+                    sherlock_ui::component::ellipsis(search_words)
+                        .size(look::BODY_SIZE)
+                        .width(Length::Fill),
+                    self.mark(look::Button::North),
+                ]
+                .spacing(look::TIGHT)
+                .align_y(Alignment::Center),
+            )
+            .height(look::TAB_HEIGHT)
             .align_y(Alignment::Center),
-            look::back(self.is_focused(&Target::Search)),
+        )
+        .padding([0.0, look::SMALL_GAP])
+        .width(look::SEARCH_WIDTH)
+        .on_press(Message::Activate(Target::Search))
+        .style(look::back(false));
+        let mut status = row![].spacing(look::SMALL_GAP).align_y(Alignment::Center);
+        // The controller used last, of the family whose marks are drawn.
+        if let Some(pad) = self
+            .controllers
+            .iter()
+            .find(|c| c.kind == self.kind)
+            .or(self.controllers.first())
+        {
+            let mut part = row![sherlock_ui::component::icon(
+                sherlock_ui::icon::Icon::Gamepad,
+                20.0,
+                ink
+            )]
+            .spacing(look::TIGHT)
+            .align_y(Alignment::Center);
+            if let Some(percent) = pad.battery {
+                part = part.push(
+                    label(
+                        sherlock_ui::t!("games-battery-level", percent = percent),
+                        look::BODY_SIZE,
+                    )
+                    .font(typography::UI_SEMIBOLD),
+                );
+            }
+            status = status.push(part);
+        }
+        match self.quick.online {
+            Some(true) => {
+                status = status.push(sherlock_ui::component::icon(
+                    sherlock_ui::icon::Icon::Network,
+                    20.0,
+                    ink,
+                ));
+            }
+            Some(false) => {
+                let amber = sherlock_ui::color::palette().amber_text;
+                status = status.push(
+                    row![
+                        sherlock_ui::component::icon(
+                            sherlock_ui::icon::Icon::NetworkOff,
+                            20.0,
+                            amber
+                        ),
+                        label(t::OFFLINE.get(), look::BODY_SIZE)
+                            .font(typography::UI_SEMIBOLD)
+                            .color(amber),
+                    ]
+                    .spacing(look::TIGHT)
+                    .align_y(Alignment::Center),
+                );
+            }
+            None => {}
+        }
+        status = status.push(
+            label(self.clock.clone().unwrap_or_else(clock), look::BODY_SIZE)
+                .font(typography::UI_SEMIBOLD),
         );
         // The « Menu » panel (lot J-36), named under the pointer and in the hints.
-        let accounts = iced::widget::tooltip(
+        let menu = iced::widget::tooltip(
             self.focusable(
                 Target::Accounts,
-                sherlock_ui::component::icon(
-                    sherlock_ui::icon::Icon::Person,
-                    18.0,
-                    sherlock_ui::color::palette().text_primary,
-                ),
-                look::back(self.is_focused(&Target::Accounts) || self.account_menu.is_some()),
+                row![
+                    sherlock_ui::component::icon(sherlock_ui::icon::Icon::Person, 18.0, ink),
+                    self.mark(look::Button::Start),
+                ]
+                .spacing(look::TIGHT)
+                .align_y(Alignment::Center),
+                look::back(self.account_menu.is_some()),
             ),
             container(label(t::HINT_MENU.get(), look::META_SIZE))
                 .padding(sherlock_ui::metrics::MENU_PADDING)
                 .style(sherlock_ui::theme::tooltip),
             iced::widget::tooltip::Position::Bottom,
         );
-        let pill = container(
-            row![
-                container(Space::new().width(look::DOT).height(look::DOT)).style(look::dot),
-                label(t::ACTIVE.get(), look::META_SIZE)
-                    .font(typography::UI_SEMIBOLD)
-                    .wrapping(text::Wrapping::None)
-            ]
-            .spacing(look::TIGHT)
-            .align_y(Alignment::Center),
-        )
-        .padding([0.0, look::SMALL_GAP])
-        .height(look::PILL_HEIGHT)
-        .align_y(Alignment::Center)
-        .style(look::pill);
-        let clock = label(self.clock.clone().unwrap_or_else(clock), look::BODY_SIZE)
-            .font(typography::UI_SEMIBOLD);
         row![
-            back,
             tabs,
-            row![search, accounts].spacing(look::TIGHT),
             Space::new().width(Length::Fill),
-            // Narrower than the board, « Mode jeu actif » leaves its room to « Comptes ».
-            if self.logical().width < look::HEADER_NARROW {
-                row![clock]
-            } else {
-                row![pill, clock]
-            }
-            .spacing(look::SMALL_GAP)
-            .align_y(Alignment::Center)
+            row![search, status, menu]
+                .spacing(look::GAP)
+                .align_y(Alignment::Center),
         ]
         .spacing(look::GAP)
         .height(look::HEADER_HEIGHT)
         .align_y(Alignment::Center)
+        .into()
+    }
+
+    /// The back button of a level below (lot J-37), where the header was: it names where B
+    /// leads. Not in the focus path, since B is what it does.
+    fn back_button(&self) -> Part<'_> {
+        button(
+            row![back_icon(), label(self.back_label().get(), look::BODY_SIZE)]
+                .spacing(look::TIGHT)
+                .align_y(Alignment::Center),
+        )
+        .padding([12.0, look::TAB_PADDING])
+        .on_press(Message::Activate(Target::Back))
+        .style(look::back(false))
         .into()
     }
 
@@ -393,10 +465,9 @@ impl App {
         .into()
     }
 
-    /// The home, after the board: « Reprendre » and « Pendant que tu joues », then
-    /// « Bibliothèque » and its grid (a download shows its progress on its cover). Once the focus
-    /// is in the grid below its first line (or on it, when it does not fit whole under the
-    /// hero), the hero leaves room and the grid comes up.
+    /// « Accueil », after the board: « Reprendre » and « Pendant que tu joues », then its shelves.
+    /// Once the focus is on a shelf below the first one (or on it, when it does not fit whole
+    /// under the hero), the hero leaves room and the shelves come up.
     fn home(&self) -> Part<'_> {
         if !self.loaded {
             return self.skeleton();
@@ -417,79 +488,41 @@ impl App {
             room -= look::HERO_HEIGHT + look::GAP;
         }
         if room > 0.0 {
-            parts = parts.push(self.grid_section(Tab::Library, start, room));
+            parts = parts.push(self.shelves_part(start, room));
         }
         container(parts).height(Length::Fill).clip(true).into()
     }
 
-    /// The width of a cover of the grid.
-    pub fn cell_width(&self) -> f32 {
-        (self.logical().width - 2.0 * look::MARGIN - (look::COLUMNS - 1) as f32 * look::GRID_GAP)
-            / look::COLUMNS as f32
-    }
-
-    /// The height the page has between the header and the hints.
-    pub fn page_room(&self) -> f32 {
-        self.logical().height
-            - 2.0 * look::TOP
-            - look::HEADER_HEIGHT
-            - look::FOOTER_HEIGHT
-            - 2.0 * look::GAP
-    }
-
-    /// A tab's grid under its title, whose lines slide up to keep the focus in view; `start`
-    /// is the row of its first line, `room` the height it has.
-    fn grid_section(&self, tab: Tab, start: usize, room: f32) -> Part<'_> {
-        let games = self.grid(tab);
-        let heading = row![
-            title(tab.label().get(), look::SECTION_TITLE_SIZE),
-            Space::new().width(Length::Fill),
-            muted(
-                match tab {
-                    Tab::Library if !self.search.is_empty() => {
-                        sherlock_ui::t!("games-search-results", query = self.search.as_str())
-                    }
-                    Tab::Library => t::LIBRARY_LINE.get().to_owned(),
-                    _ => sherlock_ui::t!("games-count", count = games.len()),
-                },
-                look::META_SIZE
-            ),
-        ]
-        .align_y(Alignment::Center);
-        if games.is_empty() {
-            let empty = match tab {
-                Tab::Recent => t::NO_RECENT.get().to_owned(),
-                Tab::Favorites => t::NO_FAVORITES.get().to_owned(),
-                Tab::Library if !self.search.is_empty() => {
-                    sherlock_ui::t!("games-search-empty", query = self.search.as_str())
-                }
-                _ => t::EMPTY.get().to_owned(),
-            };
-            return column![heading, muted(empty, look::BODY_SIZE)]
-                .spacing(look::SMALL_GAP)
-                .into();
-        }
-        let height = (room - look::GRID_TITLE).max(0.0);
+    /// The home's shelves, each one line of covers under its title, then the launchers as they
+    /// are (ADR 0062, amended by lot J-32); `start` is the row of the first one, `room` the
+    /// height they have.
+    fn shelves_part(&self, start: usize, room: f32) -> Part<'_> {
         let cell = self.cell_width();
-        let lines = games.chunks(look::COLUMNS).enumerate().map(|(i, line)| {
-            let mut cells: Vec<Part<'_>> = line
-                .iter()
-                .enumerate()
-                .map(|(column, game)| {
-                    let focused = self.focus.row == start + i && self.focus.column == column;
-                    self.cover(game, cell, focused)
-                })
-                .collect();
-            while cells.len() < look::COLUMNS {
-                cells.push(Space::new().width(cell).into());
-            }
-            row(cells).spacing(look::GRID_GAP).into()
-        });
-        let mut lines: Vec<Part<'_>> = lines.collect();
-        // The launchers as they are, after the library (ADR 0062, amended by lot J-32).
+        fn titled<'a>(name: &str, line: Part<'a>) -> Part<'a> {
+            column![
+                container(title(name.to_owned(), look::SECTION_TITLE_SIZE))
+                    .height(look::GRID_TITLE - look::SMALL_GAP)
+                    .align_y(Alignment::Center),
+                line,
+            ]
+            .spacing(look::SMALL_GAP)
+            .into()
+        }
+        let shelves = self.shelves();
+        let mut lines: Vec<Part<'_>> = Vec::new();
+        for (i, (name, games)) in shelves.iter().enumerate() {
+            let covers = games.iter().enumerate().map(|(column, game)| {
+                let focused = self.focus.row == start + i && self.focus.column == column;
+                self.cover(game, cell, focused)
+            });
+            lines.push(titled(
+                name.get(),
+                row(covers).spacing(look::GRID_GAP).into(),
+            ));
+        }
         let launchers = self.launchers();
-        if tab == Tab::Library && !launchers.is_empty() {
-            let row_index = start + games.len().div_ceil(look::COLUMNS);
+        if !launchers.is_empty() {
+            let row_index = start + shelves.len();
             let tiles = launchers
                 .into_iter()
                 .enumerate()
@@ -518,15 +551,82 @@ impl App {
                     .style(look::row(focused))
                     .into()
                 });
-            lines.push(
-                column![
-                    title(t::LAUNCHERS.get(), look::SECTION_TITLE_SIZE),
-                    row(tiles).spacing(look::GRID_GAP),
-                ]
-                .spacing(look::SMALL_GAP)
-                .into(),
-            );
+            lines.push(titled(
+                t::LAUNCHERS.get(),
+                row(tiles).spacing(look::GRID_GAP).into(),
+            ));
         }
+        // Moved with the focus (`App::focus_changed`), as the library's grid.
+        scrollable(column(lines).spacing(look::GRID_GAP))
+            .id(crate::app::GRID)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::hidden(),
+            ))
+            .width(Length::Fill)
+            .height(room)
+            .into()
+    }
+
+    /// The width of a cover of the grid.
+    pub fn cell_width(&self) -> f32 {
+        (self.logical().width - 2.0 * look::MARGIN - (look::COLUMNS - 1) as f32 * look::GRID_GAP)
+            / look::COLUMNS as f32
+    }
+
+    /// The height the page has between the header and the hints.
+    pub fn page_room(&self) -> f32 {
+        self.logical().height
+            - 2.0 * look::TOP
+            - look::HEADER_HEIGHT
+            - look::FOOTER_HEIGHT
+            - 2.0 * look::GAP
+    }
+
+    /// The library's grid under its title, whose lines slide up to keep the focus in view;
+    /// `room` is the height it has.
+    fn grid_section(&self, room: f32) -> Part<'_> {
+        let games = self.grid();
+        let start = self.grid_start();
+        let heading = row![
+            title(t::LIBRARY.get(), look::SECTION_TITLE_SIZE),
+            Space::new().width(Length::Fill),
+            muted(
+                if self.search.is_empty() {
+                    sherlock_ui::t!("games-count", count = games.len())
+                } else {
+                    sherlock_ui::t!("games-search-results", query = self.search.as_str())
+                },
+                look::META_SIZE
+            ),
+        ]
+        .align_y(Alignment::Center);
+        if games.is_empty() {
+            let empty = if self.search.is_empty() {
+                t::EMPTY.get().to_owned()
+            } else {
+                sherlock_ui::t!("games-search-empty", query = self.search.as_str())
+            };
+            return column![heading, muted(empty, look::BODY_SIZE)]
+                .spacing(look::SMALL_GAP)
+                .into();
+        }
+        let height = (room - look::GRID_TITLE).max(0.0);
+        let cell = self.cell_width();
+        let lines = games.chunks(look::COLUMNS).enumerate().map(|(i, line)| {
+            let mut cells: Vec<Part<'_>> = line
+                .iter()
+                .enumerate()
+                .map(|(column, game)| {
+                    let focused = self.focus.row == start + i && self.focus.column == column;
+                    self.cover(game, cell, focused)
+                })
+                .collect();
+            while cells.len() < look::COLUMNS {
+                cells.push(Space::new().width(cell).into());
+            }
+            row(cells).spacing(look::GRID_GAP).into()
+        });
+        let lines: Vec<Part<'_>> = lines.collect();
         // A scrollable without bars: it lays every line out whole and clips them, and the
         // interface moves it with the focus (`App::focus_changed`), never the user's wheel alone.
         let list = scrollable(column(lines).spacing(look::GRID_GAP))
@@ -925,12 +1025,12 @@ impl App {
         .into()
     }
 
-    /// « Récents », « Favoris »: their grid.
-    fn tab_grid(&self, tab: Tab) -> Part<'_> {
+    /// « Bibliothèque »: its grid.
+    fn library_section(&self) -> Part<'_> {
         if !self.loaded {
             return self.skeleton();
         }
-        container(self.grid_section(tab, 1, self.page_room()))
+        container(self.grid_section(self.page_room()))
             .height(Length::Fill)
             .clip(true)
             .into()
@@ -1075,7 +1175,7 @@ impl App {
             words = words.push(self.status_block(game));
         }
         let targets = self.game_targets(id);
-        for line in targets.iter().skip(1) {
+        for line in &targets {
             if line.is_empty() {
                 continue;
             }
@@ -1092,16 +1192,7 @@ impl App {
         if let Some(notice) = &self.notice {
             words = words.push(muted(notice.as_str(), look::BODY_SIZE));
         }
-        let back = Target::Back;
-        let header = button(
-            row![back_icon(), label(t::BACK.get(), look::BODY_SIZE)]
-                .spacing(look::TIGHT)
-                .align_y(Alignment::Center),
-        )
-        .padding([12.0, look::TAB_PADDING])
-        .on_press(Message::Activate(back.clone()))
-        .style(look::back(self.sheet.is_none() && self.is_focused(&back)));
-        column![header, Space::new().height(Length::Fill), words]
+        column![self.back_button(), Space::new().height(Length::Fill), words]
             .spacing(look::SMALL_GAP)
             .into()
     }

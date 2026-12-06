@@ -85,32 +85,23 @@ pub type Sources = Arc<Vec<Box<dyn Source>>>;
 /// The id of the grids' scrollable, which the focus moves.
 pub const GRID: &str = "games-grid";
 
-/// The tabs of the header, as the board orders them; « Téléchargements » added.
+/// The three sections of the header (lot J-37): resume, find, follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
-    /// The home: « Reprendre », « Pendant que tu joues », the downloads, the whole library.
+    /// « Accueil »: « Reprendre », then the shelves « Récents », « Favoris », « Lanceurs ».
+    Home,
+    /// « Bibliothèque »: every game, and the search's results.
     Library,
-    Recent,
-    Favorites,
-    Controllers,
     Downloads,
 }
 
 impl Tab {
-    pub const ALL: [Self; 5] = [
-        Self::Library,
-        Self::Recent,
-        Self::Favorites,
-        Self::Controllers,
-        Self::Downloads,
-    ];
+    pub const ALL: [Self; 3] = [Self::Home, Self::Library, Self::Downloads];
 
     pub fn label(self) -> Tr {
         match self {
+            Self::Home => t::HOME,
             Self::Library => t::LIBRARY,
-            Self::Recent => t::RECENT,
-            Self::Favorites => t::FAVORITES,
-            Self::Controllers => t::CONTROLLERS,
             Self::Downloads => t::DOWNLOADS,
         }
     }
@@ -127,6 +118,8 @@ pub enum Screen {
     LauncherDown,
     Tab(Tab),
     Game(Id),
+    /// « Manettes », one level under « Menu »: B goes back to the section it was opened over.
+    Controllers,
 }
 
 /// A sheet over a game's page.
@@ -244,6 +237,8 @@ pub struct Quick {
     pub signed_in: bool,
     /// How each source's background launcher is doing, by the source's key.
     pub health: Vec<(&'static str, Health)>,
+    /// A network leads somewhere, as NetworkManager says; unknown without it (lot J-37).
+    pub online: Option<bool>,
 }
 
 /// The speed of a download, from the bytes seen a moment ago.
@@ -333,10 +328,14 @@ pub struct App {
     pub screen: Screen,
     pub sheet: Option<Sheet>,
     pub focus: Focus,
-    /// The focus of each tab, given back when it is shown again.
-    tab_focus: HashMap<Tab, Focus>,
-    /// The tab a game's page goes back to.
+    /// The focus of each section and the part it was on, given back when it shows again.
+    tab_focus: HashMap<Tab, (Focus, Option<Target>)>,
+    /// The section a level below goes back to, which its back button names.
     pub last_tab: Tab,
+    /// Where the focus was when a sheet opened: given back when it closes.
+    sheet_from: Focus,
+    /// The screen « Manettes » was opened over, and its focus: where B leads.
+    controllers_from: Option<(Screen, Focus)>,
     pub pictures: HashMap<(Id, Picture), crate::picture::Pic>,
     /// Pictures asked for, so that each is decoded once.
     asked: std::collections::HashSet<(Id, Picture)>,
@@ -382,8 +381,9 @@ pub struct App {
     pub keyboard: Option<Keyboard>,
     /// The library's search.
     pub search: String,
-    /// Where the focus was when the search opened: given back when it is cancelled.
-    search_from: Focus,
+    /// Where the search opened, the focus there and the section it went back to: given back
+    /// when it is cancelled.
+    search_from: (Screen, Focus, Tab),
     /// The Quick Access menu, when open, and its surface; the keyboard of a Wi-Fi password.
     pub menu: Option<Menu>,
     quick_window: Option<window::Id>,
@@ -497,16 +497,18 @@ impl App {
             screen: if sources.is_empty() {
                 Screen::NoSource
             } else {
-                Screen::Tab(Tab::Library)
+                Screen::Tab(Tab::Home)
             },
             sources,
             full: Full::default(),
             quick: Quick::default(),
             loaded: false,
             sheet: None,
-            focus: Focus::at(1, 0),
+            focus: Focus::default(),
             tab_focus: HashMap::new(),
-            last_tab: Tab::Library,
+            last_tab: Tab::Home,
+            sheet_from: Focus::default(),
+            controllers_from: None,
             pictures: HashMap::new(),
             asked: std::collections::HashSet::new(),
             busy: None,
@@ -533,7 +535,7 @@ impl App {
             hold: None,
             keyboard: None,
             search: String::new(),
-            search_from: Focus::default(),
+            search_from: (Screen::Tab(Tab::Home), Focus::default(), Tab::Home),
             menu: None,
             quick_window: None,
             quick_keyboard: None,
@@ -635,6 +637,7 @@ impl App {
                     running: sources.iter().find_map(|s| s.running()),
                     signed_in: sources.iter().all(|s| s.signed_in()),
                     health: sources.iter().map(|s| (s.key(), s.health())).collect(),
+                    online: quick::online().await,
                 })
             },
             Message::Refreshed,
@@ -714,38 +717,84 @@ impl App {
         self.game(id).is_some_and(|g| g.installed) && self.progress(id).is_none()
     }
 
-    /// The games of a tab's grid.
-    pub fn grid(&self, tab: Tab) -> Vec<&Listed> {
+    /// The games of « Bibliothèque »: all of them, or those the search finds.
+    pub fn grid(&self) -> Vec<&Listed> {
         let games = self.full.games.iter();
-        match tab {
-            Tab::Library if self.search.is_empty() => games.collect(),
-            Tab::Library => {
-                let query = osk::fold(&self.search);
-                games
-                    .filter(|g| osk::fold(&g.name).contains(&query))
-                    .collect()
+        if self.search.is_empty() {
+            return games.collect();
+        }
+        let query = osk::fold(&self.search);
+        games
+            .filter(|g| osk::fold(&g.name).contains(&query))
+            .collect()
+    }
+
+    /// The shelves of « Accueil » under its hero, one line of covers each at most (J-38 makes
+    /// them wide tiles): « Récents » without the hero's game, then « Favoris », each shown when
+    /// it holds a game.
+    pub fn shelves(&self) -> Vec<(Tr, Vec<&Listed>)> {
+        let hero = self.hero().map(|g| &g.id);
+        let recent = self
+            .full
+            .games
+            .iter()
+            .filter(|g| g.last_played.is_some() && Some(&g.id) != hero)
+            .take(look::COLUMNS)
+            .collect();
+        let favorites = self
+            .full
+            .games
+            .iter()
+            .filter(|g| self.favorites.contains(&g.id))
+            .take(look::COLUMNS)
+            .collect();
+        [(t::RECENT, recent), (t::FAVORITES, favorites)]
+            .into_iter()
+            .filter(|(_, games): &(Tr, Vec<&Listed>)| !games.is_empty())
+            .collect()
+    }
+
+    /// The lines of the part of a section that scrolls: the library's lines of covers, the
+    /// home's shelves and its launchers.
+    pub fn grid_lines(&self) -> usize {
+        match self.screen {
+            Screen::Tab(Tab::Home) => {
+                self.shelves().len() + usize::from(!self.launchers().is_empty())
             }
-            Tab::Recent => games.filter(|g| g.last_played.is_some()).collect(),
-            Tab::Favorites => games.filter(|g| self.favorites.contains(&g.id)).collect(),
-            Tab::Downloads | Tab::Controllers => Vec::new(),
+            Screen::Tab(Tab::Library) => self.grid().len().div_ceil(look::COLUMNS),
+            _ => 0,
         }
     }
 
-    /// How many lines of a grid show at once, under the hero (`under_hero`) or alone.
-    pub fn grid_shown(&self, under_hero: bool) -> usize {
+    /// The height of one of those lines: covers and their names, under their shelf's title on
+    /// the home.
+    pub fn line_height(&self) -> f32 {
         let line = look::COVER_HEIGHT + look::UNDER_COVER + look::GRID_GAP;
-        let mut room = self.page_room() - look::GRID_TITLE;
+        if self.screen == Screen::Tab(Tab::Home) {
+            line + look::GRID_TITLE
+        } else {
+            line
+        }
+    }
+
+    /// How many of those lines show at once, under the hero (`under_hero`) or alone.
+    pub fn grid_shown(&self, under_hero: bool) -> usize {
+        let mut room = self.page_room();
+        if self.screen != Screen::Tab(Tab::Home) {
+            // The library's title over its grid.
+            room -= look::GRID_TITLE;
+        }
         if under_hero {
             room -= look::HERO_HEIGHT + look::GAP;
         }
-        ((room / line).floor() as usize).max(1)
+        ((room / self.line_height()).floor() as usize).max(1)
     }
 
-    /// The row where a tab's grid starts: after the header, and the hero on the home.
+    /// The row where a section's grid starts: after the hero on the home.
     pub fn grid_start(&self) -> usize {
         match self.screen {
-            Screen::Tab(Tab::Library) => 2,
-            _ => 1,
+            Screen::Tab(Tab::Home) => 1,
+            _ => 0,
         }
     }
 
@@ -809,46 +858,38 @@ impl App {
         if let (Screen::Game(id), Some(sheet)) = (&self.screen, self.sheet) {
             return self.sheet_targets(id, sheet);
         }
-        let header = || -> Vec<Target> {
-            std::iter::once(Target::Desktop)
-                .chain(Tab::ALL.into_iter().map(Target::Tab))
-                .chain([Target::Search, Target::Accounts])
-                .collect()
+        // The header is not in the focus path (lot J-37): LB RB, Y and ≡ reach its parts.
+        let open = |games: &[&Listed]| -> Vec<Target> {
+            games.iter().map(|g| Target::Open(g.id.clone())).collect()
         };
         match &self.screen {
             Screen::NoSource => vec![vec![Target::Desktop]],
-            Screen::SignIn => vec![vec![Target::Desktop], vec![Target::SignIn]],
-            Screen::LauncherDown => vec![vec![Target::Desktop], vec![Target::Retry, Target::Later]],
-            Screen::Tab(tab @ (Tab::Library | Tab::Recent | Tab::Favorites)) => {
-                let mut rows = vec![header()];
-                if *tab == Tab::Library {
-                    rows.push(match self.hero() {
-                        Some(hero) if self.playable(&hero.id) => {
-                            vec![Target::Play(hero.id.clone()), Target::Open(hero.id.clone())]
-                        }
-                        // Not ready: its page, where it installs.
-                        Some(hero) => vec![Target::Open(hero.id.clone())],
-                        None => Vec::new(),
-                    });
-                }
-                for line in self.grid(*tab).chunks(look::COLUMNS) {
-                    rows.push(line.iter().map(|g| Target::Open(g.id.clone())).collect());
-                }
-                if *tab == Tab::Library {
-                    let launchers = self.launchers();
-                    if !launchers.is_empty() {
-                        rows.push(
-                            launchers
-                                .into_iter()
-                                .map(|(key, _)| Target::Launcher(key))
-                                .collect(),
-                        );
+            Screen::SignIn => vec![vec![Target::SignIn, Target::Desktop]],
+            Screen::LauncherDown => vec![vec![Target::Retry, Target::Later]],
+            Screen::Tab(Tab::Home) => {
+                let mut rows = vec![match self.hero() {
+                    Some(hero) if self.playable(&hero.id) => {
+                        vec![Target::Play(hero.id.clone()), Target::Open(hero.id.clone())]
                     }
+                    // Not ready: its page, where it installs.
+                    Some(hero) => vec![Target::Open(hero.id.clone())],
+                    None => Vec::new(),
+                }];
+                rows.extend(self.shelves().iter().map(|(_, games)| open(games)));
+                let launchers = self.launchers();
+                if !launchers.is_empty() {
+                    rows.push(
+                        launchers
+                            .into_iter()
+                            .map(|(key, _)| Target::Launcher(key))
+                            .collect(),
+                    );
                 }
                 rows
             }
-            Screen::Tab(Tab::Controllers) => {
-                let mut rows = vec![header()];
+            Screen::Tab(Tab::Library) => self.grid().chunks(look::COLUMNS).map(open).collect(),
+            Screen::Controllers => {
+                let mut rows = Vec::new();
                 for pad in &self.controllers {
                     rows.push(if pad.rumble {
                         vec![Target::Rumble(pad.device.clone())]
@@ -859,7 +900,7 @@ impl App {
                 rows
             }
             Screen::Tab(Tab::Downloads) => {
-                let mut rows = vec![header()];
+                let mut rows = Vec::new();
                 let downloads = self.downloads();
                 if !downloads.is_empty() && self.pausable() {
                     rows.push(vec![if self.paused {
@@ -945,7 +986,8 @@ impl App {
         {
             more.push(Target::OpenIn(id.clone()));
         }
-        vec![vec![Target::Back], main, more]
+        // The back button is not in the focus path: B is what it does.
+        vec![main, more]
     }
 
     fn sheet_targets(&self, id: &Id, sheet: Sheet) -> Vec<Vec<Target>> {
@@ -1011,40 +1053,106 @@ impl App {
         }
     }
 
+    /// Shows `screen` with the focus on its main action; a section with the part it was left
+    /// on, found again where it moved.
     fn show(&mut self, screen: Screen) -> Task<Message> {
         if let Screen::Tab(tab) = self.screen {
-            self.tab_focus.insert(tab, self.focus);
+            self.tab_focus.insert(tab, (self.focus, self.focused()));
         }
         if let Screen::Tab(tab) = screen {
             self.last_tab = tab;
         }
         self.screen = screen;
         self.sheet = None;
-        self.focus = match &self.screen {
-            Screen::Tab(tab) => self.tab_focus.get(tab).copied().unwrap_or(Focus::at(1, 0)),
-            _ => Focus::at(1, 0),
+        let (focus, part) = match &self.screen {
+            Screen::Tab(tab) => self.tab_focus.get(tab).cloned().unwrap_or_default(),
+            _ => (Focus::default(), None),
+        };
+        let targets = self.targets();
+        let at = |f: Focus| targets.get(f.row).and_then(|row| row.get(f.column));
+        self.focus = match part {
+            Some(part) if at(focus) != Some(&part) => self.place_of(&part).unwrap_or(focus),
+            _ => focus,
         }
         .clamp(&self.rows());
         self.motion.screen_changed();
         self.focus_changed()
     }
 
+    /// Shows `screen` with the focus at `focus`: where B or « Annuler » leads back to.
+    fn show_at(&mut self, screen: Screen, focus: Focus) -> Task<Message> {
+        if self.screen != screen {
+            let _ = self.show(screen);
+        }
+        self.focus = focus.clamp(&self.rows());
+        self.focus_changed()
+    }
+
+    /// Where `target` is on the screen.
+    fn place_of(&self, target: &Target) -> Option<Focus> {
+        self.targets().iter().enumerate().find_map(|(r, row)| {
+            row.iter()
+                .position(|t| t == target)
+                .map(|c| Focus::at(r, c))
+        })
+    }
+
     fn open_sheet(&mut self, sheet: Sheet) {
+        self.sheet_from = self.focus;
         self.sheet = Some(sheet);
         self.focus = Focus::at(0, 0).clamp(&self.rows());
         self.motion.focus_moved();
     }
 
+    /// A sheet done with: the focus back on the part that opened it.
+    fn close_sheet(&mut self) {
+        self.sheet = None;
+        self.focus = self.sheet_from.clamp(&self.rows());
+    }
+
+    /// « Manettes », one level under the menu, over the screen it was opened on.
+    pub(crate) fn open_controllers(&mut self) -> Task<Message> {
+        self.controllers_from = Some((self.screen.clone(), self.focus));
+        self.show(Screen::Controllers)
+    }
+
+    /// B (lot J-37): a sheet closes on the part that opened it; a level below goes back to
+    /// where it was opened, on the part left; a section goes back to its top, and once there B
+    /// does nothing.
     fn back(&mut self) -> Task<Message> {
-        if self.sheet.take().is_some() {
-            self.focus = Focus::at(1, 0).clamp(&self.rows());
+        if self.sheet.is_some() {
+            self.close_sheet();
             self.motion.focus_moved();
-        } else if let Screen::Game(_) = self.screen {
-            return self.show(Screen::Tab(self.last_tab));
-        } else if self.screen == Screen::LauncherDown {
-            return self.activate(Target::Later);
+            return Task::none();
         }
-        Task::none()
+        match &self.screen {
+            Screen::Game(_) => self.show(Screen::Tab(self.last_tab)),
+            Screen::Controllers => match self.controllers_from.take() {
+                Some((screen, focus)) => self.show_at(screen, focus),
+                None => self.show(Screen::Tab(self.last_tab)),
+            },
+            Screen::LauncherDown => self.activate(Target::Later),
+            Screen::Tab(_) if !self.at_top() => {
+                self.focus = Focus::default().clamp(&self.rows());
+                self.focus_changed()
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Whether the focus is on the first row of its section, its top, where B does nothing.
+    pub fn at_top(&self) -> bool {
+        let rows = self.rows();
+        self.focus.clamp(&rows).row == Focus::default().clamp(&rows).row
+    }
+
+    /// What the back button of a level below names: where B leads.
+    pub fn back_label(&self) -> Tr {
+        match (&self.screen, &self.controllers_from) {
+            (Screen::Controllers, Some((Screen::Tab(tab), _))) => tab.label(),
+            (Screen::Controllers, Some(_)) => t::BACK,
+            _ => self.last_tab.label(),
+        }
     }
 
     /// After the focus moved: the cover grows, the background follows, the shelf slides, the
@@ -1056,14 +1164,15 @@ impl App {
             .show_backdrop(game.as_ref().map(|g| g.as_str().to_owned()));
         self.motion.parallax_to(self.focus.column);
         let mut scroll = Task::none();
-        if let Screen::Tab(tab @ (Tab::Library | Tab::Recent | Tab::Favorites)) = self.screen {
+        if let Screen::Tab(tab @ (Tab::Home | Tab::Library)) = self.screen {
             let start = self.grid_start();
-            let line = look::COVER_HEIGHT + look::UNDER_COVER + look::GRID_GAP;
-            let launchers = usize::from(tab == Tab::Library && !self.launchers().is_empty());
-            let lines = self.grid(tab).len().div_ceil(look::COLUMNS) + launchers;
-            let visible = self.grid_shown(tab == Tab::Library && self.hero_shown());
-            let first = first_shown(self.focus.row.saturating_sub(start), lines, visible);
-            self.motion.slide_to(start, first, line);
+            let visible = self.grid_shown(tab == Tab::Home && self.hero_shown());
+            let first = first_shown(
+                self.focus.row.saturating_sub(start),
+                self.grid_lines(),
+                visible,
+            );
+            self.motion.slide_to(start, first, self.line_height());
             scroll = self.scroll_grid();
         }
         match game {
@@ -1357,7 +1466,7 @@ impl App {
         self.loaded = true;
         if !full.signed_in && self.screen != Screen::NoSource {
             self.screen = Screen::SignIn;
-            self.focus = Focus::at(1, 0);
+            self.focus = Focus::default();
         }
         let covers: Vec<Id> = full.games.iter().map(|g| g.id.clone()).collect();
         self.full = full;
@@ -1461,7 +1570,7 @@ impl App {
         self.follow_install();
         if self.screen == Screen::SignIn && self.quick.signed_in {
             sign_in_mark(false);
-            tasks.push(self.show(Screen::Tab(Tab::Library)));
+            tasks.push(self.show(Screen::Tab(Tab::Home)));
         }
         match self.trouble() {
             Some(_) if !self.down_later && matches!(self.screen, Screen::Tab(_)) => {
@@ -1471,7 +1580,7 @@ impl App {
             None => {
                 self.down_later = false;
                 if self.screen == Screen::LauncherDown {
-                    tasks.push(self.show(Screen::Tab(Tab::Library)));
+                    tasks.push(self.show(Screen::Tab(Tab::Home)));
                 }
             }
         }
@@ -1572,11 +1681,9 @@ impl App {
             // TODO(J-39): « Trier et filtrer », the library's filter and sort bar.
             Press::View => {}
             Press::PageUp | Press::PageDown | Press::First | Press::Last => {
-                if let Screen::Tab(tab) = self.screen
-                    && self.pages_or_ends()
-                {
+                if self.pages_or_ends() {
                     let start = self.grid_start();
-                    let grid = start..start + self.grid(tab).len().div_ceil(look::COLUMNS);
+                    let grid = start..start + self.grid_lines();
                     let rows = self.rows();
                     let shown = self.grid_shown(false);
                     let moved = match press {
@@ -1590,11 +1697,10 @@ impl App {
                     }
                 }
             }
+            // The sections, from the top level only.
             Press::Previous | Press::Next => {
-                let tab = match &self.screen {
-                    Screen::Tab(tab) => *tab,
-                    Screen::Game(_) if self.sheet.is_none() => self.last_tab,
-                    _ => return Task::none(),
+                let Screen::Tab(tab) = self.screen else {
+                    return Task::none();
                 };
                 let i = Tab::ALL.iter().position(|t| *t == tab).unwrap_or(0);
                 let next = match press {
@@ -1605,7 +1711,7 @@ impl App {
                     return self.show(Screen::Tab(Tab::ALL[next]));
                 }
             }
-            Press::Home => return self.show(Screen::Tab(Tab::Library)),
+            Press::Home => return self.show(Screen::Tab(Tab::Home)),
         }
         Task::none()
     }
@@ -1614,17 +1720,24 @@ impl App {
         self.show(Screen::Game(id))
     }
 
-    /// Y, Ctrl + F or the header's field: the on-screen keyboard, the focus kept to give back.
+    /// Y, Ctrl + F or the header's field: « Bibliothèque », where the results show, and the
+    /// on-screen keyboard; where it started kept to give back.
     fn open_search(&mut self) -> Task<Message> {
-        self.search_from = self.focus;
+        self.search_from = (self.screen.clone(), self.focus, self.last_tab);
+        let library = Screen::Tab(Tab::Library);
+        let shown = if self.screen == library {
+            Task::none()
+        } else {
+            self.show(library)
+        };
         self.keyboard = Some(Keyboard::new(&self.search, false));
         self.motion.focus_moved();
-        Task::none()
+        shown
     }
 
     /// The row of a game's page that holds its options (favourite, Proton, uninstall…).
     pub fn options_row(&self, id: &Id) -> Option<usize> {
-        const OPTIONS: usize = 2;
+        const OPTIONS: usize = 1;
         (self
             .game_targets(id)
             .get(OPTIONS)
@@ -1634,23 +1747,18 @@ impl App {
 
     /// Whether the focus is in a grid, where the page keys and Home, End move it.
     fn pages_or_ends(&self) -> bool {
-        let Screen::Tab(tab @ (Tab::Library | Tab::Recent | Tab::Favorites)) = self.screen else {
+        if self.screen != Screen::Tab(Tab::Library) {
             return false;
-        };
+        }
         let start = self.grid_start();
-        (start..start + self.grid(tab).len().div_ceil(look::COLUMNS)).contains(&self.focus.row)
+        (start..start + self.grid_lines()).contains(&self.focus.row)
     }
 
     fn activate(&mut self, target: Target) -> Task<Message> {
         self.notice = None;
         // The focus follows a click, so that the controller goes on from there.
-        if let Some((row, column)) = self
-            .targets()
-            .iter()
-            .enumerate()
-            .find_map(|(r, row)| row.iter().position(|t| *t == target).map(|c| (r, c)))
-        {
-            self.focus = Focus::at(row, column);
+        if let Some(place) = self.place_of(&target) {
+            self.focus = place;
         }
         match target {
             Target::Desktop => return self.desktop(),
@@ -1699,7 +1807,7 @@ impl App {
                 let Screen::Game(id) = self.screen.clone() else {
                     return Task::none();
                 };
-                self.sheet = None;
+                self.close_sheet();
                 return self.change(id, t::STEAM_RESTART.get().to_owned(), None, move |s, id| {
                     s.choose_tool(id, tool.as_deref()).map(|()| t::DONE)
                 });
@@ -1721,7 +1829,7 @@ impl App {
             }
             Target::Fix(index) => return self.apply_fix(index),
             Target::PlayAnyway(id) => {
-                self.sheet = None;
+                self.close_sheet();
                 self.warnings.clear();
                 return self.launch(id);
             }
@@ -1766,7 +1874,7 @@ impl App {
             }
             Target::Later => {
                 self.down_later = true;
-                return self.show(Screen::Tab(Tab::Library));
+                return self.show(Screen::Tab(Tab::Home));
             }
             Target::Onboard(choice) => return self.onboard(choice),
             Target::Connect(service) => return self.connect(service),
@@ -2099,12 +2207,14 @@ impl App {
             Press::Options | Press::Erase => keyboard.press(osk::Key::Backspace),
             Press::Search => keyboard.press(osk::Key::Space),
             Press::Menu | Press::Home => osk::Outcome::Done,
-            // « Annuler »: the text cleared, the focus given back.
+            // « Annuler »: the text cleared, the screen and the focus given back.
             Press::Back => {
                 self.keyboard = None;
                 self.search.clear();
-                self.focus = self.search_from.clamp(&self.rows());
-                return self.focus_changed();
+                let (screen, focus, tab) = self.search_from.clone();
+                let shown = self.show_at(screen, focus);
+                self.last_tab = tab;
+                return shown;
             }
             Press::View
             | Press::Previous
@@ -2146,7 +2256,7 @@ impl App {
         let (Screen::Game(id), Some(sheet)) = (self.screen.clone(), self.sheet) else {
             return Task::none();
         };
-        self.sheet = None;
+        self.close_sheet();
         match sheet {
             Sheet::Install => {
                 if self.busy.is_some() || self.paused {
@@ -2183,7 +2293,7 @@ impl App {
         let Some(library) = self.full.libraries.get(index).map(|l| l.path.clone()) else {
             return Task::none();
         };
-        self.sheet = None;
+        self.close_sheet();
         match sheet {
             Sheet::Move => {
                 let total = self.game(&id).and_then(|g| g.size).unwrap_or(0);
@@ -2302,7 +2412,7 @@ impl App {
         };
         let label = sherlock_ui::games_compat::fix(fix.key())
             .map_or_else(|| t::WORKING.get().to_owned(), |t| t.get().to_owned());
-        self.sheet = None;
+        self.close_sheet();
         self.diagnosis = None;
         self.change(id, label, None, move |source, id| {
             games::compat::apply(source, id, &fix, &places).map(|()| t::FIXED)

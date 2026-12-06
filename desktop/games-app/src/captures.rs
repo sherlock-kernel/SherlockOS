@@ -165,6 +165,7 @@ fn library() -> App {
         running: None,
         signed_in: true,
         health: Vec::new(),
+        online: Some(true),
     })));
     app.queue.push_back(id(8));
     app.rates.insert(
@@ -370,15 +371,13 @@ fn captures_of_the_screens() {
         color::set_active(which);
         let mut app = library();
         plug(&mut app);
-        app.focus = Focus::at(1, 0);
         press(&mut app, Press::Move(Direction::Left));
         settle(&mut app);
         capture(&app, &format!("home-{theme_name}"), BOARD);
 
-        // Down to the grid's second line: the hero leaves room.
-        for _ in 0..2 {
-            press(&mut app, Press::Move(Direction::Down));
-        }
+        // « Bibliothèque », its grid's second line.
+        press(&mut app, Press::Next);
+        press(&mut app, Press::Move(Direction::Down));
         press(&mut app, Press::Move(Direction::Right));
         press(&mut app, Press::Move(Direction::Right));
         settle(&mut app);
@@ -390,12 +389,14 @@ fn captures_of_the_screens() {
         capture(&app, &format!("page-{theme_name}"), BOARD);
     }
     color::set_active(Theme::Dark);
+    // The home's second shelf: the hero leaves room.
     let mut app = library();
-    let _ = app.update(Message::Activate(Target::Tab(Tab::Recent)));
+    press(&mut app, Press::Move(Direction::Down));
     press(&mut app, Press::Move(Direction::Down));
     press(&mut app, Press::Move(Direction::Right));
     settle(&mut app);
-    capture(&app, "recent-dark", BOARD);
+    assert!(!app.hero_shown());
+    capture(&app, "home-shelves-dark", BOARD);
 
     let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
     press(&mut app, Press::Move(Direction::Down));
@@ -449,7 +450,7 @@ fn captures_of_the_screens() {
         };
         let _ = app.update(Message::Pad(PadEvent::Connected(pad)));
     }
-    let _ = app.update(Message::Activate(Target::Tab(Tab::Controllers)));
+    let _ = app.open_controllers();
     let _ = app.update(Message::Pad(PadEvent::Press(
         Press::Move(Direction::Down),
         Kind::PlayStation,
@@ -540,14 +541,12 @@ fn captures_of_the_screens() {
     }
     capture(&app, "sherlock-looking", BOARD);
 
-    // The launchers as they are, after the library.
+    // The launchers as they are, the home's last shelf.
     let mut app = library();
-    // Two lines of games, so that the launchers show without the scroll (the simulator does
-    // not run the interface's scroll).
-    app.full.games.truncate(8);
-    for _ in 0..4 {
+    for _ in 0..3 {
         press(&mut app, Press::Move(Direction::Down));
     }
+    assert_eq!(app.focused(), Some(Target::Launcher("steam")));
     settle(&mut app);
     capture(&app, "launchers-dark", BOARD);
 
@@ -591,11 +590,11 @@ fn captures_of_a_library_to_install() {
             {
                 let _ = app.update(message);
             }
-            // The focus on the grid's first cover, as on the screen of the issue.
-            app.focus = Focus::at(2, 1);
+            // The focus on the first shelf's first cover, as on the screen of the issue.
+            app.focus = Focus::at(1, 1);
             press(&mut app, Press::Move(Direction::Left));
             settle(&mut app);
-            assert_eq!(app.focused(), Some(Target::Open(id(1))));
+            assert!(matches!(app.focused(), Some(Target::Open(_))));
             let scale = app.scale_factor();
             let drawn = (screen.0 / scale, screen.1 / scale);
             capture(&app, &format!("to-install-{theme_name}-{size_name}"), drawn);
@@ -632,7 +631,7 @@ fn captures_of_an_install_asked() {
                 let _ = app.update(message);
             }
             let _ = app.update(Message::Activate(Target::Open(id(9))));
-            assert_eq!(app.targets()[1], [Target::Install(id(9))]);
+            assert_eq!(app.targets()[0], [Target::Install(id(9))]);
             let _ = app.update(Message::Done(Ok(sherlock_ui::games::text::INSTALL_ASKED)));
             settle(&mut app);
             assert_eq!(app.sheet, None, "no sheet of ours before Steam's dialog");
@@ -714,7 +713,6 @@ fn captures_of_steam_down() {
                 let mut app = library();
                 app.screen_size = iced::Size::new(screen.0, screen.1);
                 app.notice = None;
-                app.screen = Screen::Tab(Tab::Library);
                 let downloads = app.quick.downloads.clone();
                 let _ = app.update(Message::Refreshed(Box::new(Quick {
                     downloads,
@@ -1240,12 +1238,12 @@ fn the_desktop_window_shows_the_onboarding_whole() {
             let mut app = library();
             app.screen_size = iced::Size::new(size.0, size.1);
             app.screen = Screen::SignIn;
-            app.focus = Focus::at(1, 0);
+            app.focus = Focus::default();
             app.notice = None;
             check(&mut app, "sign-in");
 
             // « Comptes » from the header: the onboarding again, then Steam's own window.
-            app.screen = Screen::Tab(Tab::Library);
+            app.screen = Screen::Tab(Tab::Home);
             app.onboarding = Some(Onboarding::first(None));
             app.focus = Focus::at(0, 0);
             let _ = app.update(Message::Probed(vec![
@@ -1287,14 +1285,15 @@ fn captures_of_the_hint_bar() {
             app.screen_size = iced::Size::new(screen.0, screen.1);
             app.notice = None;
             plug(&mut app);
-            app.focus = Focus::at(1, 0);
-            press(&mut app, Press::Move(Direction::Down));
+            press(&mut app, Press::Next);
             press(&mut app, Press::Move(Direction::Right));
             assert_eq!(app.focused(), Some(Target::Open(id(2))));
             settle(&mut app);
             let name = format!("hints-controller-{theme_name}-{size_name}");
             capture(&app, &name, laid);
-            assert!(shows(&app, "LB RB", laid) && shows(&app, "Ouvrir", laid));
+            // LB and RB at the ends of the header's sections (lot J-37), not in the hints.
+            assert!(shows(&app, "LB", laid) && shows(&app, "RB", laid));
+            assert!(shows(&app, "Ouvrir", laid));
             assert!(!shows(&app, "Ctrl F", laid), "no key cap with a controller");
             cut.extend(hints_cut(&app, &name, laid));
 
@@ -1302,14 +1301,14 @@ fn captures_of_the_hint_bar() {
             let _ = app.update(Message::Key(Press::Move(Direction::Right)));
             // Halfway through the cross-fade, both marks are drawn.
             app.motion.now = std::time::Instant::now() + crate::input::FADE / 2;
-            assert!(shows(&app, "Entrée", laid) && shows(&app, "LB RB", laid));
+            assert!(shows(&app, "Entrée", laid) && shows(&app, "LB", laid));
             settle(&mut app);
             let name = format!("hints-keyboard-{theme_name}-{size_name}");
             capture(&app, &name, laid);
-            for cap in ["Entrée", "F2", "Ctrl F", "Tab", "F10"] {
+            for cap in ["Entrée", "F2", "Ctrl F", "Maj Tab", "Tab", "F10"] {
                 assert!(shows(&app, cap, laid), "{name}: {cap}");
             }
-            assert!(!shows(&app, "LB RB", laid), "the controller's marks gone");
+            assert!(!shows(&app, "LB", laid), "the controller's marks gone");
             cut.extend(hints_cut(&app, &name, laid));
         }
     }

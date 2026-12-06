@@ -553,6 +553,33 @@ pub async fn read(places: Option<Places>) -> Status {
     status
 }
 
+/// `NM_STATE_CONNECTED_SITE`: a default route at least. Below, no network leads anywhere.
+const NM_ROUTED: u32 = 60;
+
+/// Whether a network leads somewhere, for the header of the interface (lot J-37): read every
+/// second from NetworkManager's state, on one connection to the system bus kept for it.
+/// Unknown without NetworkManager.
+pub async fn online() -> Option<bool> {
+    static BUS: std::sync::OnceLock<zbus::Connection> = std::sync::OnceLock::new();
+    let bus = match BUS.get() {
+        Some(bus) => bus.clone(),
+        None => {
+            let bus = zbus::Connection::system().await.ok()?;
+            BUS.get_or_init(|| bus).clone()
+        }
+    };
+    let state: u32 = system_services::bus::get(
+        &bus,
+        network::SERVICE,
+        network::PATH,
+        network::MANAGER,
+        "State",
+    )
+    .await
+    .ok()?;
+    Some(state >= NM_ROUTED)
+}
+
 /// Applies one change; what to say when it fails.
 pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(), String> {
     let failed = |e: system_services::Problem| e.to_string();

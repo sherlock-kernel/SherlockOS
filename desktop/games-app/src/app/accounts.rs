@@ -9,7 +9,7 @@ use iced::Task;
 use sherlock_ui::games::text as t;
 use sherlock_ui::i18n::Tr;
 
-use super::{App, Message, Screen, Tab, Target};
+use super::{App, Message, Target};
 use crate::focus::Focus;
 use crate::offload::Card;
 use crate::onboarding::{Presence, Service};
@@ -216,7 +216,7 @@ impl App {
             }
             Action::Controllers => {
                 let _ = self.close_accounts();
-                self.show(Screen::Tab(Tab::Controllers))
+                self.open_controllers()
             }
             Action::Card => {
                 let chosen = Action::Choose(self.saved.card);

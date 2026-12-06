@@ -253,11 +253,8 @@ without cutting a text: the sign-in screen and every step of the onboarding are 
 as the window's minimum (`xdg_toplevel.set_min_size`), as for Control Room and Evidence: a
 window made smaller by hand cuts. In the game mode's session the compositor shows it full screen.
 
-- **Header**: « Bureau » (in the session: `sherlockos-mode desktop`; otherwise the window
-  closes), the tabs « Bibliothèque », « Récents », « Favoris » and « Téléchargements » (with the
-  number under way), « Mode jeu actif » and the time. The board's « Manettes » comes with the
-  controller lot (J-28).
-- **Home** (« Bibliothèque »): « Reprendre », the last game played that is installed, over its
+- **Header**: the three sections and the status, below (« The shell », lot J-37).
+- **« Accueil »**: « Reprendre », the last game played that is installed, over its
   hero picture, with « Jouer » and « Options » and the chips « Proton » or « Natif », « Carte
   graphique NVIDIA » (the dedicated card's maker, once the game is installed: every game starts on it) and
   « Manette connectée » (only while a controller is plugged in). Nothing installed yet, the hero
@@ -270,13 +267,14 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   containers paused for the game running (« 2 en pause ») or « Aucun en pause »; « Carte
   graphique », the card games start on (« Dédiée NVIDIA », or the integrated one when there is
   no dedicated card or no driver for it: a statement, not a switch, since the card is not a
-  setting); and Sherlock's word, the Quick Access menu's. Then the grid of covers, six per line, its
-  first line under the hero and the next one peeking, with the state beside each name
-  (« Proton » or « Natif », the percentage of a download, with its bar on the cover,
-  « En attente », « Pas installé »…).
-- **« Récents », « Favoris »**: their grid. « Favoris » is ours
+  setting); and Sherlock's word, the Quick Access menu's. Then the shelves, each one line of
+  covers under its title: « Récents » (the games played, the hero's left out), « Favoris » (when
+  there is one) and « Lanceurs ». « Favoris » is ours
   (`$XDG_CONFIG_HOME/sherlockos/games-favorites`, one id per line): a game of any source can be
   one, from « Ajouter aux favoris » on its page.
+- **« Bibliothèque »**: every game in a grid of covers, six per line, with the state beside each
+  name (« Proton » or « Natif », the percentage of a download, with its bar on the cover,
+  « En attente », « Pas installé »…), and the search's results.
 - **A game's page**: its sharp picture across the top, melting into the page, its logo (its
   title without one), its chips, its figures (« Temps de jeu », « Dernière partie », « Taille »,
   « Compatibilité » for a Proton game), its state, the progress of its download with the speed and the time left
@@ -309,7 +307,7 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   longer starts it by itself (it used to every 60 s, without end): a screen says « Steam s'est
   arrêté », that it closed twice right after starting, that its logs are in its `logs` folder,
   with « Réessayer » (the count forgotten, started again) and « Plus tard » (the library, the
-  screen not shown again until Steam is back). « Bureau » stays in the header.
+  screen not shown again until Steam is back). « Revenir au bureau » stays in « Menu ».
 - **"Running" means answering.** The client's main thread (`/proc/<pid>/task/<pid>`) wakes about
   25 times a second when it answers (measured on the reference laptop, idle). Its context
   switches (`status`) and processor time (`stat`) are read at each look, every second; when
@@ -388,7 +386,7 @@ The map of `docs/design/game-mode-ux.md` (section 4). Buttons are read by their 
 | Y | Ctrl + F | « Rechercher »: the on-screen keyboard. In it, a space |
 | ≡ (Start) | F10 | « Menu », the panel of J-36 (below), which ≡ closes again, the focus given back. In the on-screen keyboard: « Voir les résultats » |
 | ⧉ (View, Select) | F3 | Nothing yet: « Trier et filtrer » comes with the library (J-39) |
-| LB, RB | Shift + Tab, Tab | Previous, next tab |
+| LB, RB | Shift + Tab, Tab | Previous, next section, at the top level only |
 | LT, RT | Page Up, Page Down | One screen up or down in a grid, never past its first or last line |
 | — | Home, End | The first and the last cover of the grid |
 | ◉ (guide) | Super + G | « Accès rapide » |
@@ -410,13 +408,49 @@ is hidden until a key or a button is pressed. The marks cross-fade over `motion:
 **The hint bar** (`App::hints`) is computed from the focused part, the main hint first with a
 cream mark, and a button that would do nothing there has no hint: « Jouer » on « Jouer »,
 « Ouvrir » on a cover, « Options » only on a game, « Page » only inside a grid taller than the
-screen, « B » naming the tab a game's page goes back to. In the on-screen keyboard: « Taper »,
+screen, « B » naming the section a game's page goes back to, or « Revenir en haut » below the
+top of a section. LB and RB are not hinted: their marks are at the ends of the header's
+sections. In the on-screen keyboard: « Taper »,
 « Effacer », « Espace », « Voir les résultats », « Annuler » with a controller; with a physical
 keyboard, which types its own letters, Enter shows the results and the hints say so.
 
 Captures: `games-hints-<controller|keyboard>-<theme>-<1080p|720p>` (`captures_of_the_hint_bar`).
 Not tried with a controller in hand: the triggers of a real Xbox, PlayStation or Nintendo
 controller were not pressed.
+
+## The shell: three sections, B, the focus given back (lot J-37)
+
+Three sections at the top level (`Tab`): « Accueil », « Bibliothèque », « Téléchargements ».
+The tabs « Récents », « Favoris » and « Manettes » went: the first two are shelves of the home,
+« Manettes » a page under « Menu » (`Screen::Controllers`).
+
+**The header** shows the sections between the marks of LB and RB (« Maj Tab » and « Tab » with
+the keyboard), the current one in cream, « Téléchargements » with the number under way; on the
+right the search field with the mark of Y, the controller used last (the family whose marks are
+drawn) with its charge when its driver gives it, the network, the time, and the round button of
+« Menu » with the mark of ≡. The network is NetworkManager's `State`, read every second with the
+library's downloads on one connection to the system bus kept for it: from `CONNECTED_SITE` (60)
+up, its icon; below, « Hors ligne » in amber; nothing without NetworkManager. « Bureau » and
+« Mode jeu actif » went (« Revenir au bureau » is in « Menu »). The header is not in the focus
+path: LB RB, Y and ≡ reach its parts, and the pointer clicks them. A message screen (Steam not
+installed, signed out, crashed or hung) has no header: its buttons say the way out
+(« Revenir au bureau » on the first two).
+
+**One level down** (a game's page, « Manettes »), a back button replaces the header and names
+where B leads: « ‹ Accueil », « ‹ Bibliothèque », « ‹ Téléchargements », or « ‹ Retour » for
+« Manettes » opened over a game's page. It is not in the focus path either: B is what it does.
+
+**B**: a sheet closes and gives the focus back to the button that opened it; a level down goes
+back to where it was opened; in a section, below its first row, B goes back to its first part
+(« Jouer » on the home); at the top it does nothing. LB and RB act at the top level only.
+
+**The focus given back**: each section keeps its focus and the part it was on; shown again, the
+same part has the focus, found again where it moved when the library was read in another order.
+The search (Y, Ctrl + F, the field) shows « Bibliothèque », where its results are; « Annuler »
+goes back to the screen and the part it started from.
+
+Captures: `games-home-<theme>`, `games-home-shelves-dark` (the second shelf focused, the hero
+gone), `games-grid-<theme>` (« Bibliothèque »), `games-page-<theme>` (its back button).
 
 ## Look and movement (lot J-27)
 
@@ -448,7 +482,7 @@ its Documents' link come from `Source::details`, read with the library.
 
 **Captures** (`src/captures.rs`, fictional games drawn as discs on a color, no game's real art):
 `games-home-dark`, `games-home-light`, `games-grid-dark`, `games-grid-light`, `games-page-dark`,
-`games-page-light`, `games-recent-dark`, `games-downloads-dark`, `games-page-to-install-dark`,
+`games-page-light`, `games-home-shelves-dark`, `games-downloads-dark`, `games-page-to-install-dark`,
 `games-uninstall-dark`, `games-home-1280x720`, `games-loading-1280x720`, and since J-28
 `games-keyboard-dark`, `games-search-dark`, `games-controllers-playstation`,
 `games-controllers-nintendo`, `games-uninstall-held`, and since issue #854
@@ -602,9 +636,6 @@ both show the QR code of the Steam app, but Big Picture takes the whole screen a
 frame. With the controller, the QR code needs no input; Steam Input's desktop configuration moves
 the pointer for the other way.
 
-The header makes room for its icon: narrower than 1400 pixels at its scale (1280 by 720), it
-leaves the « Mode jeu actif » pill out; focused, its hint says « Comptes », as its tooltip.
-
 Without any source of games but with the program `steam`, the interface shows the sign-in screen
 (not « Steam n'est pas installé »), whose button opens the same frame.
 
@@ -646,11 +677,11 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | --- | --- | --- |
 | The account: the initial and the persona name (`PersonaName`, else `AccountName`, of `config/loginusers.vdf`, control characters taken out, 64 characters at most), « Compte Steam · connecté » | | The page « Compte Steam »: « Changer de compte » (« Steam se ferme et demande un autre compte. ») and « Se déconnecter » (« La bibliothèque n'est plus affichée. Les jeux restent installés. »); both show Steam's own window, the line under them saying where |
 | Signed out: « Compte Steam · non connecté » | | Steam's sign-in, the frame of the onboarding (its install when absent) |
-| « Manettes » | « Aucune », « 1 connectée » | Their page (the tab, until J-52) |
+| « Manettes » | « Aucune », « 1 connectée » | Their page, one level down; B goes back to where the menu was opened (the page of 6.10 is J-52) |
 | « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) |
 | « Discord » | « Pas installé », « Installé », « Ouvert », « Installation… » | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs |
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
-| « Revenir au bureau » | | What the header's « Bureau » does (the question of #877 is J-48) |
+| « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |
 
 The card chosen is only kept: J-43 gives it to the games (stability rule 9, the driver); until
 then the games run as « Automatique » says, on the dedicated card. « Mettre en veille » and

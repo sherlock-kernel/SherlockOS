@@ -36,10 +36,9 @@ pub const TAB_PADDING: f32 = 16.0;
 pub const TAB_RADIUS: f32 = 12.0;
 pub const TABS_PADDING: f32 = 4.0;
 pub const TABS_RADIUS: f32 = 16.0;
-/// Narrower than this, the header leaves the « Mode jeu actif » pill out.
-pub const HEADER_NARROW: f32 = 1400.0;
-/// The « Mode jeu actif » pill.
-pub const PILL_HEIGHT: f32 = 32.0;
+/// The header's search field, as wide as the board's.
+pub const SEARCH_WIDTH: f32 = 220.0;
+/// A pill's radius.
 pub const PILL_RADIUS: f32 = 16.0;
 pub const DOT: f32 = 8.0;
 /// A count beside a tab (the downloads).
@@ -195,6 +194,9 @@ pub enum Button {
     West,
     North,
     Shoulders,
+    /// LB and RB alone, at the ends of the header's sections (lot J-37).
+    Previous,
+    Next,
     Start,
     /// Select: Xbox's View, PlayStation's Create, Nintendo's minus.
     View,
@@ -226,6 +228,8 @@ pub fn face(family: Family, button: Button) -> Face {
         (Family::PlayStation, West) => Face::Square,
         (Family::PlayStation, North) => Face::Triangle,
         (Family::PlayStation, Shoulders) => Face::Letters("L1 R1"),
+        (Family::PlayStation, Previous) => Face::Letters("L1"),
+        (Family::PlayStation, Next) => Face::Letters("R1"),
         (Family::PlayStation, Start) => Face::Letters("Options"),
         (Family::PlayStation, View) => Face::Letters("Create"),
         (Family::PlayStation, Triggers) => Face::Letters("L2 R2"),
@@ -234,6 +238,8 @@ pub fn face(family: Family, button: Button) -> Face {
         (Family::Nintendo, West) => Face::Letters("Y"),
         (Family::Nintendo, North) => Face::Letters("X"),
         (Family::Nintendo, Shoulders) => Face::Letters("L R"),
+        (Family::Nintendo, Previous) => Face::Letters("L"),
+        (Family::Nintendo, Next) => Face::Letters("R"),
         (Family::Nintendo, Start) => Face::Letters("+"),
         (Family::Nintendo, View) => Face::Letters("−"),
         (Family::Nintendo, Triggers) => Face::Letters("ZL ZR"),
@@ -242,6 +248,8 @@ pub fn face(family: Family, button: Button) -> Face {
         (Family::Xbox, West) => Face::Letters("X"),
         (Family::Xbox, North) => Face::Letters("Y"),
         (Family::Xbox, Shoulders) => Face::Letters("LB RB"),
+        (Family::Xbox, Previous) => Face::Letters("LB"),
+        (Family::Xbox, Next) => Face::Letters("RB"),
         (Family::Xbox, Start) => Face::Lines,
         (Family::Xbox, View) => Face::Windows,
         (Family::Xbox, Triggers) => Face::Letters("LT RT"),
@@ -259,7 +267,8 @@ pub fn key_cap(button: Button) -> Tr {
         Button::North => t::CAP_SEARCH,
         Button::Start => t::CAP_MENU,
         Button::View => t::CAP_VIEW,
-        Button::Shoulders => t::CAP_TAB,
+        Button::Shoulders | Button::Next => t::CAP_TAB,
+        Button::Previous => t::CAP_PREVIOUS_TAB,
         Button::Triggers => t::CAP_PAGES,
     }
 }
@@ -606,7 +615,7 @@ mod style {
         }
     }
 
-    /// The « Mode jeu actif » pill.
+    /// A pill: « Par défaut » beside a library of the onboarding.
     pub fn pill(theme: &Theme) -> container::Style {
         let p = palette(theme);
         container::Style {
@@ -1013,14 +1022,16 @@ pub mod text {
     pub const CAP_VIEW: Tr = Tr("games-cap-view");
     pub const CAP_TAB: Tr = Tr("games-cap-tab");
     pub const CAP_PAGES: Tr = Tr("games-cap-pages");
+    pub const CAP_PREVIOUS_TAB: Tr = Tr("games-cap-previous-tab");
+    // The shell of lot J-37: B's way back to the top, the header's network.
+    pub const HINT_TOP: Tr = Tr("games-hint-top");
+    pub const OFFLINE: Tr = Tr("games-offline");
 
     pub const TITLE: Tr = Tr("games-title");
-    pub const DESKTOP: Tr = Tr("games-desktop");
     pub const HOME: Tr = Tr("games-home");
     pub const INSTALLED_SHELF: Tr = Tr("games-installed-shelf");
     pub const OWNED_SHELF: Tr = Tr("games-owned-shelf");
     pub const DETAILS: Tr = Tr("games-details");
-    pub const HINT_TABS: Tr = Tr("games-hint-tabs");
     pub const PLAYTIME: Tr = Tr("games-playtime");
     pub const LAST_SESSION: Tr = Tr("games-last-session");
     pub const SIZE: Tr = Tr("games-size");
@@ -1032,8 +1043,6 @@ pub mod text {
     pub const FAVORITES: Tr = Tr("games-favorites");
     pub const FAVORITE_ADD: Tr = Tr("games-favorite-add");
     pub const FAVORITE_REMOVE: Tr = Tr("games-favorite-remove");
-    pub const NO_FAVORITES: Tr = Tr("games-no-favorites");
-    pub const NO_RECENT: Tr = Tr("games-no-recent");
     pub const CONTROLLERS: Tr = Tr("games-controllers");
     pub const NO_CONTROLLER: Tr = Tr("games-no-controller");
     pub const RUMBLE_TEST: Tr = Tr("games-rumble-test");
@@ -1109,7 +1118,6 @@ pub mod text {
     pub const LIBRARY: Tr = Tr("games-library");
     pub const RECENT: Tr = Tr("games-recent");
     pub const DOWNLOADS: Tr = Tr("games-downloads");
-    pub const ACTIVE: Tr = Tr("games-active");
     pub const RESUME: Tr = Tr("games-resume");
     pub const START: Tr = Tr("games-start");
     pub const PLAY: Tr = Tr("games-play");
@@ -1126,7 +1134,6 @@ pub mod text {
     pub const NONE_PAUSED: Tr = Tr("games-none-paused");
     pub const GRAPHICS: Tr = Tr("games-graphics");
     pub const INTEGRATED_ONLY: Tr = Tr("games-integrated-only");
-    pub const LIBRARY_LINE: Tr = Tr("games-library-line");
     pub const EMPTY: Tr = Tr("games-empty");
     pub const NO_DOWNLOAD: Tr = Tr("games-no-download");
     pub const NOT_INSTALLED: Tr = Tr("games-not-installed");
@@ -1325,9 +1332,11 @@ mod tests {
     fn every_button_has_its_key() {
         crate::i18n::set_thread_language(Some(crate::i18n::Language::French));
         use Button::*;
-        let caps: Vec<&str> = [South, East, West, North, Start, View, Shoulders, Triggers]
-            .map(|b| key_cap(b).get())
-            .to_vec();
+        let caps: Vec<&str> = [
+            South, East, West, North, Start, View, Shoulders, Triggers, Previous, Next,
+        ]
+        .map(|b| key_cap(b).get())
+        .to_vec();
         assert_eq!(
             caps,
             [
@@ -1338,7 +1347,9 @@ mod tests {
                 "F10",
                 "F3",
                 "Tab",
-                "Pg préc Pg suiv"
+                "Pg préc Pg suiv",
+                "Maj Tab",
+                "Tab"
             ]
         );
         crate::i18n::set_thread_language(None);

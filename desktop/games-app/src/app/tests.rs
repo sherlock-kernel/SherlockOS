@@ -121,57 +121,81 @@ pub fn app() -> App {
         running: None,
         signed_in: true,
         health: Vec::new(),
+        online: None,
     };
-    app.focus = Focus::at(1, 0);
     app
 }
 
+/// Lot J-37: three sections; the header is not in the focus path, « Jouer » comes first.
 #[test]
 fn lays_the_home_out_as_the_board() {
-    let app = app();
+    let mut app = app();
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
     let targets = app.targets();
+    assert_eq!(targets[0], [Target::Play(id(1)), Target::Open(id(1))]);
+    assert_eq!(app.grid_start(), 1);
     assert_eq!(
-        targets[0].len(),
-        8,
-        "the way back, the five tabs, the search, the account menu"
+        targets[1],
+        [
+            Target::Open(id(2)),
+            Target::Open(id(3)),
+            Target::Open(id(4))
+        ],
+        "« Récents » without the hero's game"
     );
-    assert_eq!(targets[1], [Target::Play(id(1)), Target::Open(id(1))]);
-    assert_eq!(app.grid_start(), 2);
-    assert_eq!(targets[2].len(), look::COLUMNS);
-    assert_eq!(targets[3].len(), 12 - look::COLUMNS);
+    assert_eq!(targets.len(), 3, "no favorite yet, then the launchers");
     assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    app.favorites = vec![id(7), id(2)];
+    let shelves: Vec<Tr> = app.shelves().iter().map(|(name, _)| *name).collect();
+    assert_eq!(shelves, [t::RECENT, t::FAVORITES]);
+    assert_eq!(
+        app.targets()[2],
+        [Target::Open(id(2)), Target::Open(id(7))],
+        "in the library's order"
+    );
 }
 
 #[test]
 fn the_controller_walks_the_shelves_and_opens_a_game() {
     let mut app = app();
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert_eq!(app.focused(), Some(Target::Open(id(1))));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.focused(), Some(Target::Open(id(3))));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.screen, Screen::Game(id(3)));
+    assert_eq!(app.focused(), Some(Target::Play(id(3))), "its main action");
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    assert_eq!(
+        app.focused(),
+        Some(Target::Open(id(3))),
+        "the focus comes back where it was"
+    );
+    // The library's grid: a download, pause and cancel on its page.
+    let _ = app.update(Message::Press(Press::Next));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
     for _ in 0..4 {
         let _ = app.update(Message::Press(Press::Move(Direction::Right)));
     }
     assert_eq!(app.focused(), Some(Target::Open(id(5))));
     let _ = app.update(Message::Press(Press::Select));
-    assert_eq!(app.screen, Screen::Game(id(5)));
-    // A download: pause and cancel.
     assert_eq!(
-        app.targets()[1],
+        app.targets()[0],
         [Target::Pause, Target::CancelDownload(id(5))]
     );
+    // The library read again in another order meanwhile: the same cover found where it went.
+    app.full.games.swap(0, 4);
     let _ = app.update(Message::Press(Press::Back));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    assert_eq!(
-        app.focused(),
-        Some(Target::Open(id(5))),
-        "the focus comes back where it was"
-    );
+    assert_eq!(app.focused(), Some(Target::Open(id(5))));
+    assert_eq!(app.focus, Focus::at(0, 0));
 }
 
 #[test]
 fn installer_opens_our_sheet_before_steam() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(9))));
-    assert_eq!(app.targets()[1], [Target::Install(id(9))]);
+    assert_eq!(app.targets()[0], [Target::Install(id(9))]);
     let _ = app.update(Message::Press(Press::Select));
     assert_eq!(app.sheet, Some(Sheet::Install));
     assert_eq!(app.targets(), [vec![Target::Confirm], vec![Target::Back]]);
@@ -184,7 +208,7 @@ fn installer_opens_our_sheet_before_steam() {
     let _ = app.update(Message::Press(Press::Select));
     assert_eq!(app.sheet, None);
     assert!(app.queued(&id(9)));
-    assert_eq!(app.targets()[1], [Target::CancelDownload(id(9))]);
+    assert_eq!(app.targets()[0], [Target::CancelDownload(id(9))]);
     // B closes the sheet and installs nothing.
     let _ = app.update(Message::Activate(Target::Open(id(10))));
     let _ = app.update(Message::Activate(Target::Install(id(10))));
@@ -271,12 +295,19 @@ fn an_installed_game_offers_what_its_source_can_do() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(1))));
     let targets = app.targets();
-    assert_eq!(targets[1], [Target::Play(id(1))]);
+    assert_eq!(targets[0], [Target::Play(id(1))]);
     // « Favoris », then what the source does (one library: nowhere to move it), Sherlock.
-    assert_eq!(targets[2].len(), 6);
-    assert_eq!(targets[2][5], Target::Sherlock(id(1)));
+    assert_eq!(targets[1].len(), 6);
+    assert_eq!(targets[1][5], Target::Sherlock(id(1)));
     let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
     assert_eq!(app.targets(), [vec![Target::Confirm], vec![Target::Back]]);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(
+        app.focused(),
+        Some(Target::Sheet(Sheet::Uninstall)),
+        "closed, the sheet gives the focus back to what opened it"
+    );
+    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
     // A source that only launches offers only « Jouer ».
     app.full.capabilities.insert(
         "steam".into(),
@@ -286,26 +317,24 @@ fn an_installed_game_offers_what_its_source_can_do() {
         },
     );
     let _ = app.update(Message::Press(Press::Back));
-    assert_eq!(app.targets()[1], [Target::Play(id(1))]);
-    assert_eq!(app.targets()[2], [Target::Favorite(id(1))]);
+    assert_eq!(app.targets()[0], [Target::Play(id(1))]);
+    assert_eq!(app.targets()[1], [Target::Favorite(id(1))]);
 }
 
+/// Lot J-37: LB and RB go through « Accueil », « Bibliothèque », « Téléchargements », without
+/// wrapping, and only at the top level.
 #[test]
-fn tabs_follow_the_shoulders() {
+fn sections_follow_the_shoulders_at_the_top_level_only() {
     let mut app = app();
+    assert_eq!(Tab::ALL, [Tab::Home, Tab::Library, Tab::Downloads]);
     let _ = app.update(Message::Press(Press::Next));
-    assert_eq!(app.screen, Screen::Tab(Tab::Recent));
-    assert_eq!(app.targets()[1].len(), 4, "the four games played");
-    let _ = app.update(Message::Press(Press::Next));
-    assert_eq!(app.screen, Screen::Tab(Tab::Favorites));
-    assert_eq!(app.targets().len(), 1, "no favorite yet");
-    let _ = app.update(Message::Press(Press::Next));
-    assert_eq!(app.screen, Screen::Tab(Tab::Controllers));
-    assert_eq!(app.targets().len(), 1, "no controller yet");
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.targets()[0].len(), look::COLUMNS, "every game");
+    assert_eq!(app.focused(), Some(Target::Open(id(1))));
     let _ = app.update(Message::Press(Press::Next));
     assert_eq!(app.screen, Screen::Tab(Tab::Downloads));
     assert_eq!(
-        app.targets()[1..],
+        app.targets(),
         [
             vec![Target::Pause],
             vec![Target::Open(id(5)), Target::CancelDownload(id(5))]
@@ -314,19 +343,62 @@ fn tabs_follow_the_shoulders() {
     let _ = app.update(Message::Press(Press::Next));
     assert_eq!(app.screen, Screen::Tab(Tab::Downloads));
     let _ = app.update(Message::Press(Press::Previous));
-    assert_eq!(app.screen, Screen::Tab(Tab::Controllers));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    // One level down, they do nothing.
+    let _ = app.update(Message::Activate(Target::Open(id(3))));
+    let _ = app.update(Message::Press(Press::Next));
+    let _ = app.update(Message::Press(Press::Previous));
+    assert_eq!(app.screen, Screen::Game(id(3)));
+}
+
+/// Lot J-37: B goes back one level, then to the top of the section, then does nothing.
+#[test]
+fn b_goes_back_one_level_then_to_the_top() {
+    let mut app = app();
+    let _ = app.update(Message::Press(Press::Next));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.focused(), Some(Target::Open(id(8))));
+    let _ = app.update(Message::Press(Press::Select));
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.focused(), Some(Target::Open(id(8))));
+    assert!(!app.at_top());
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.focused(), Some(Target::Open(id(1))), "its top");
+    assert!(app.at_top());
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library), "nothing more");
+    assert_eq!(app.focused(), Some(Target::Open(id(1))));
+    // « Manettes », under the menu opened on a game's page: B leads back to that page.
+    let _ = app.update(Message::Activate(Target::Open(id(2))));
+    let _ = app.update(Message::Press(Press::Options));
+    let options = app.focus;
+    let _ = app.open_controllers();
+    assert_eq!(app.screen, Screen::Controllers);
+    assert_eq!(app.back_label(), t::BACK);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Game(id(2)));
+    assert_eq!(app.focus, options);
+    assert_eq!(app.back_label(), Tab::Library.label());
+    // Opened over a section, it names that section.
+    let _ = app.update(Message::Press(Press::Back));
+    let _ = app.open_controllers();
+    assert_eq!(app.back_label(), Tab::Library.label());
+    let _ = app.update(Message::Activate(Target::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
 }
 
 #[test]
-fn a_favorite_is_kept_and_shown_in_its_tab() {
+fn a_favorite_is_kept_and_shown_on_the_home() {
     let mut app = app();
-    let _ = app.update(Message::Activate(Target::Open(id(2))));
-    assert_eq!(app.targets()[2][0], Target::Favorite(id(2)));
-    let _ = app.update(Message::Activate(Target::Favorite(id(2))));
-    assert_eq!(app.favorites, [id(2)]);
+    let _ = app.update(Message::Activate(Target::Open(id(9))));
+    assert_eq!(app.targets()[1][0], Target::Favorite(id(9)));
+    let _ = app.update(Message::Activate(Target::Favorite(id(9))));
+    assert_eq!(app.favorites, [id(9)]);
     let _ = app.update(Message::Activate(Target::Back));
-    let _ = app.update(Message::Activate(Target::Tab(Tab::Favorites)));
-    assert_eq!(app.targets()[1], [Target::Open(id(2))]);
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    assert_eq!(app.targets()[2], [Target::Open(id(9))]);
 }
 
 #[test]
@@ -342,21 +414,22 @@ fn a_shelf_keeps_the_focus_in_view() {
 fn the_background_follows_the_focused_game() {
     let mut app = app();
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert_eq!(app.motion.backdrop.as_deref(), Some("steam:1"));
-    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
     assert_eq!(app.motion.backdrop.as_deref(), Some("steam:2"));
-    assert_eq!(app.motion.previous.as_deref(), Some("steam:1"));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.motion.backdrop.as_deref(), Some("steam:3"));
+    assert_eq!(app.motion.previous.as_deref(), Some("steam:2"));
 }
 
 #[test]
 fn steam_s_copy_of_a_press_is_left_out() {
     let mut app = app();
+    app.favorites = vec![id(6)];
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     let _ = app.update(Message::Key(Press::Move(Direction::Down)));
-    assert_eq!(app.focus.row, 2, "one move, not two");
+    assert_eq!(app.focus.row, 1, "one move, not two");
     std::thread::sleep(ECHO);
     let _ = app.update(Message::Key(Press::Move(Direction::Down)));
-    assert_eq!(app.focus.row, 3);
+    assert_eq!(app.focus.row, 2);
 }
 
 #[test]
@@ -420,6 +493,12 @@ fn a_destructive_confirmation_is_held_not_pressed() {
 #[test]
 fn the_keyboard_searches_the_library() {
     let mut app = app();
+    // From the home: the results show in « Bibliothèque »; « Annuler » comes back.
+    let _ = app.update(Message::Activate(Target::Search));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
     let _ = app.update(Message::Activate(Target::Search));
     assert!(app.keyboard.is_some());
     assert_eq!(app.targets().len(), crate::osk::LAYOUT.len());
@@ -433,18 +512,14 @@ fn the_keyboard_searches_the_library() {
     let _ = app.update(Message::Press(Press::Menu));
     assert!(app.keyboard.is_none());
     assert_eq!(app.search, "zJeu 1");
-    assert!(app.grid(Tab::Library).is_empty());
+    assert!(app.grid().is_empty());
     let _ = app.update(Message::Activate(Target::Search));
     for _ in 0..6 {
         let _ = app.update(Message::Press(Press::Erase));
     }
     let _ = app.update(Message::Typed("jeu 1".into()));
     let _ = app.update(Message::Press(Press::Menu));
-    let names: Vec<&str> = app
-        .grid(Tab::Library)
-        .iter()
-        .map(|g| g.name.as_str())
-        .collect();
+    let names: Vec<&str> = app.grid().iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, ["Jeu 1", "Jeu 10", "Jeu 11", "Jeu 12"]);
     assert_eq!(app.focused(), Some(Target::Open(id(1))));
     // Y from a cover: a space typed; B cancels, the text cleared, the cover focused again.
@@ -482,13 +557,13 @@ fn the_controller_used_last_names_the_buttons() {
         crate::pad::Kind::Xbox,
     )));
     assert_eq!(app.kind, crate::pad::Kind::Xbox);
-    assert_eq!(app.screen, Screen::Tab(Tab::Recent));
-    let _ = app.update(Message::Activate(Target::Tab(Tab::Controllers)));
-    assert_eq!(app.targets()[1], [Target::Rumble("event7".into())]);
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    let _ = app.open_controllers();
+    assert_eq!(app.targets(), [[Target::Rumble("event7".into())]]);
     let _ = app.update(Message::Pad(crate::pad::Event::Gone("event7".into())));
     assert!(app.controllers.is_empty());
     assert_eq!(app.input.now, crate::input::Input::Keyboard, "no mark left");
-    assert_eq!(app.targets().len(), 1);
+    assert!(app.targets().is_empty());
 }
 
 #[test]
@@ -506,7 +581,11 @@ fn the_guide_button_opens_the_quick_access_menu_over_everything() {
     let _ = app.update(Message::QuickRead(Box::new(status)));
     // The menu takes the presses: down to the tools, not the library's grid.
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert_eq!(app.focus, Focus::at(1, 0), "the page's focus does not move");
+    assert_eq!(
+        app.focus,
+        Focus::default(),
+        "the page's focus does not move"
+    );
     let menu = app.menu.as_ref().unwrap();
     assert_eq!(menu.focused(false), Some(crate::quick::Item::Fps));
     // No game runs: no « Quitter le jeu ».
@@ -549,7 +628,7 @@ fn quitting_the_game_is_held() {
 fn sherlock_s_fixes_are_chosen() {
     use games::compat::{AntiCheat, Cause, Confidence, Diagnosis, Fix, Kind as Why, Verdict};
     let mut app = app();
-    app.focus = Focus::at(2, 1);
+    app.focus = Focus::at(1, 0);
     assert_eq!(app.focused(), Some(Target::Open(id(2))));
     let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
     assert_eq!(app.screen, Screen::Game(id(2)));
@@ -617,7 +696,7 @@ fn ready_to_play_warns_before_the_launch() {
 }
 
 #[test]
-fn the_launchers_stay_reachable_after_the_library() {
+fn the_launchers_stay_reachable_on_the_home() {
     let mut app = app();
     let rows = app.targets();
     assert_eq!(rows.last().unwrap(), &[Target::Launcher("steam")]);
@@ -625,7 +704,7 @@ fn the_launchers_stay_reachable_after_the_library() {
     // The fake source opens no game page of its own: no « Ouvrir dans ».
     let _ = app.update(Message::Activate(Target::Open(id(1))));
     assert!(
-        !app.targets()[2]
+        !app.targets()[1]
             .iter()
             .any(|t| matches!(t, Target::OpenIn(_)))
     );
@@ -729,7 +808,7 @@ fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
     assert!(app.onboarding.is_none());
     assert!(app.saved.done);
-    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
 }
 
 /// Issue #868 and lot J-36: the person icon opened the onboarding again, ≡ an account sheet.
@@ -743,10 +822,8 @@ fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
     use crate::onboarding::{Presence, Service};
     let mut app = app();
     let row = |a: Action| vec![Target::Account(a)];
-    let header = app.targets()[0].clone();
-    let icon = header.iter().position(|t| *t == Target::Accounts).unwrap();
-    app.focus = Focus::at(0, icon);
-    let _ = app.update(Message::Press(Press::Select));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    let _ = app.update(Message::Press(Press::Menu));
     assert!(app.onboarding.is_none(), "not the onboarding");
     let _ = app.update(Message::Probed(vec![
         (Service::Steam, Presence::SignedIn),
@@ -797,10 +874,10 @@ fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
     assert_eq!(app.saved.card, Card::Integrated);
     assert_eq!(app.account_menu.as_ref().map(|m| m.page), Some(Page::Main));
     assert_eq!(app.focused(), Some(Target::Account(Action::Card)));
-    // B closes it, the focus back on the icon; the library's keys act again.
+    // B closes it, the focus back where it was; the library's keys act again.
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.account_menu.is_none());
-    assert_eq!(app.focused(), Some(Target::Accounts));
+    assert_eq!(app.focused(), Some(Target::Open(id(1))));
     // ≡ closes it from a second page too.
     let _ = app.update(Message::Press(Press::Menu));
     let _ = app.update(Message::Activate(Target::Account(Action::Account)));
@@ -814,7 +891,13 @@ fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
     let _ = app.update(Message::Activate(Target::Accounts));
     let _ = app.update(Message::Activate(Target::Account(Action::Controllers)));
     assert!(app.account_menu.is_none());
-    assert_eq!(app.screen, Screen::Tab(Tab::Controllers));
+    assert_eq!(app.screen, Screen::Controllers);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(
+        app.screen,
+        Screen::Tab(Tab::Home),
+        "where the menu was opened"
+    );
     // Signed out: the row signs in, no page. Discord being installed: shown, not focused.
     let _ = app.update(Message::Activate(Target::Accounts));
     let _ = app.update(Message::Probed(vec![
@@ -865,12 +948,12 @@ fn a_library_with_nothing_installed_still_has_its_hero() {
         Some(id(1)),
         "the last game played, even not installed"
     );
-    assert_eq!(app.targets()[1], [Target::Open(id(1))]);
+    assert_eq!(app.targets()[0], [Target::Open(id(1))]);
     // None at all: the empty hero, nothing to reach in its row.
     let mut empty = to_install();
     empty.full.games.clear();
     assert!(empty.hero().is_none());
-    assert!(empty.targets()[1].is_empty());
+    assert!(empty.targets()[0].is_empty());
 }
 
 #[test]
@@ -922,7 +1005,7 @@ fn the_first_line_of_the_grid_is_never_cut_under_the_hero() {
     // A small laptop: it would be cut, the hero leaves it the room.
     app.screen_size = Size::new(1280.0, 720.0);
     assert!(!app.hero_shown());
-    app.focus = Focus::at(1, 0);
+    app.focus = Focus::default();
     assert!(app.hero_shown(), "the focus on the hero: it shows");
 }
 
@@ -963,7 +1046,7 @@ fn the_controller_leaves_the_interface_alone_over_a_game_or_another_window() {
     press(&mut playing, Press::Next);
     press(&mut playing, Press::Select);
     assert_eq!(playing.focus, before);
-    assert_eq!(playing.screen, Screen::Tab(Tab::Library));
+    assert_eq!(playing.screen, Screen::Tab(Tab::Home));
     assert!(playing.busy.is_none() && playing.starting.is_none());
     // The guide button still opens the Quick Access menu, which the controller then drives.
     press(&mut playing, Press::Home);
@@ -1043,7 +1126,6 @@ fn a_download_without_a_byte_says_it_is_stuck() {
 #[test]
 fn a_launcher_down_shows_its_screen_until_it_is_back() {
     let mut app = app();
-    app.screen = Screen::Tab(Tab::Library);
     let health = |health| Quick {
         signed_in: true,
         health: vec![("steam", health)],
@@ -1053,17 +1135,17 @@ fn a_launcher_down_shows_its_screen_until_it_is_back() {
     assert_eq!(app.screen, Screen::LauncherDown);
     assert_eq!(app.trouble(), Some(("Steam", Health::Crashing)));
     assert_eq!(app.focused(), Some(Target::Retry));
-    assert_eq!(app.targets()[1], [Target::Retry, Target::Later]);
+    assert_eq!(app.targets(), [[Target::Retry, Target::Later]]);
     // « Plus tard »: the library, not that screen again while Steam is down.
     let _ = app.update(Message::Activate(Target::Later));
     let _ = app.refreshed(health(Health::Stalled));
-    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
     // Back, then down again: shown again.
     let _ = app.refreshed(health(Health::Fine));
     let _ = app.refreshed(health(Health::Stalled));
     assert_eq!(app.screen, Screen::LauncherDown);
     let _ = app.refreshed(health(Health::Fine));
-    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
 }
 
 /// Discord's window over the screen (lot Q-220): B hides it, nothing moving unseen behind it;
@@ -1136,44 +1218,31 @@ fn the_hints_follow_the_focused_part() {
             (South, main),
             (West, t::HINT_OPTIONS),
             (North, t::SEARCH),
-            (Shoulders, t::HINT_TABS),
             (Start, t::HINT_MENU),
         ]
     };
-    // The hero's « Jouer », then a cover: A opens its page.
+    // The hero's « Jouer », at the top: B would do nothing, it is not hinted.
     assert_eq!(app.focused(), Some(Target::Play(id(1))));
     assert_eq!(hinted(&app), top(t::PLAY));
-    app.focus = Focus::at(2, 3);
+    // A cover: A opens its page, B goes back to the top.
+    app.focus = Focus::at(1, 2);
     assert_eq!(app.focused(), Some(Target::Open(id(4))));
-    assert_eq!(hinted(&app), top(t::HINT_OPEN));
-    // The header: no game, no « Options ».
-    app.focus = Focus::at(0, 2);
-    assert_eq!(app.focused(), Some(Target::Tab(Tab::Recent)));
-    let header = |main: Tr| {
-        vec![
-            (South, main),
-            (North, t::SEARCH),
-            (Shoulders, t::HINT_TABS),
-            (Start, t::HINT_MENU),
-        ]
-    };
-    assert_eq!(hinted(&app), header(t::HINT_SELECT));
-    app.focus = Focus::at(0, Tab::ALL.len() + 1);
-    assert_eq!(hinted(&app), header(t::SEARCH));
-    app.focus = Focus::at(0, Tab::ALL.len() + 2);
-    assert_eq!(hinted(&app), header(t::HINT_MENU));
+    let mut below = top(t::HINT_OPEN);
+    below.push((East, t::HINT_TOP));
+    assert_eq!(hinted(&app), below);
     // A grid taller than the screen: LT and RT page through it.
     for n in 13..=60 {
         app.full
             .games
             .push(listed(n, &format!("Jeu {n}"), false, 0));
     }
-    app.focus = Focus::at(3, 0);
+    let _ = app.update(Message::Press(Press::Next));
+    app.focus = Focus::at(2, 0);
     assert!(hinted(&app).contains(&(Triggers, t::HINT_PAGE)));
-    app.focus = Focus::at(1, 0);
+    let _ = app.update(Message::Press(Press::Previous));
     assert!(
         !hinted(&app).contains(&(Triggers, t::HINT_PAGE)),
-        "not on the hero"
+        "not on the home"
     );
     // A game's page: its main button, its options, B names the section it goes back to.
     let _ = app.update(Message::Activate(Target::Open(id(1))));
@@ -1183,7 +1252,7 @@ fn the_hints_follow_the_focused_part() {
         [
             (South, t::PLAY),
             (West, t::HINT_OPTIONS),
-            (East, Tab::Library.label())
+            (East, Tab::Home.label())
         ]
     );
     let _ = app.update(Message::Press(Press::Options));
@@ -1194,7 +1263,7 @@ fn the_hints_follow_the_focused_part() {
     );
     assert_eq!(
         hinted(&app),
-        [(South, t::HINT_SELECT), (East, Tab::Library.label())]
+        [(South, t::HINT_SELECT), (East, Tab::Home.label())]
     );
     // A sheet held, then the account menu.
     let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
@@ -1210,8 +1279,8 @@ fn the_hints_follow_the_focused_part() {
     assert!(app.account_menu.is_none());
     assert_eq!(
         app.focused(),
-        Some(Target::Play(id(1))),
-        "the focus given back"
+        Some(Target::Sheet(Sheet::Uninstall)),
+        "the focus given back, on what opened the sheet before"
     );
     // The on-screen keyboard: the controller's map; a physical keyboard types itself.
     let _ = app.update(Message::Press(Press::Search));
@@ -1276,26 +1345,27 @@ fn the_new_buttons_do_what_their_hints_say() {
             .games
             .push(listed(n, &format!("Jeu {n}"), false, 0));
     }
-    // LT, RT: a screen of the grid; Home, End: its ends; never into the hero.
-    app.focus = Focus::at(2, 1);
+    // LT, RT: a screen of the library's grid; Home, End: its ends.
+    let _ = app.update(Message::Press(Press::Next));
+    app.focus = Focus::at(1, 1);
     let shown = app.grid_shown(false);
     let _ = app.update(Message::Press(Press::PageDown));
-    assert_eq!(app.focus, Focus::at(2 + shown, 1));
+    assert_eq!(app.focus, Focus::at(1 + shown, 1));
     let _ = app.update(Message::Press(Press::PageUp));
     let _ = app.update(Message::Press(Press::PageUp));
-    assert_eq!(app.focus, Focus::at(2, 1));
+    assert_eq!(app.focus, Focus::at(0, 1));
     let _ = app.update(Message::Key(Press::Last));
     assert_eq!(app.focused(), Some(Target::Open(id(60))));
     let _ = app.update(Message::Key(Press::First));
-    assert_eq!(app.focus, Focus::at(2, 0));
+    assert_eq!(app.focus, Focus::at(0, 0));
     // ⧉ waits for J-39: nothing moves.
     let _ = app.update(Message::Press(Press::View));
-    assert_eq!(app.focus, Focus::at(2, 0));
+    assert_eq!(app.focus, Focus::at(0, 0));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
     // X on a cover: its page, on its options; Y on a page: the search.
     let _ = app.update(Message::Press(Press::Options));
     assert_eq!(app.screen, Screen::Game(app.full.games[0].id.clone()));
-    assert_eq!(app.focus.row, 2);
+    assert_eq!(app.focus.row, 1);
     let _ = app.update(Message::Press(Press::Search));
     assert!(app.keyboard.is_some());
 }
