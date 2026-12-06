@@ -401,10 +401,20 @@ stick. A press past 60 % of the run, a release under 30 %.
 **The input used last** (`input::Used`): a controller, the keyboard or the pointer (a click or
 the wheel; a click within 150 ms of a controller's press is Steam's copy of it). At start, before
 any input, a controller if one is plugged in, the keyboard otherwise; when the last controller
-goes, the keyboard. The input does not change while a confirmation is held. Under the pointer
-the focus ring is hidden until a key or a button is pressed. The hint bar that follows it, with
-key caps, comes with lot J-35b.
+goes, the keyboard. The input does not change while a confirmation is held. With a controller
+the hints draw its family's marks (A B X Y, ✕ ◯ □ △, Nintendo's letters; Xbox's Menu and View
+buttons drawn as ≡ and ⧉, LT RT, L2 R2, ZL ZR); with the keyboard or the pointer, key caps
+(« Entrée », « Échap », « F2 », « Ctrl F », « F10 », « Tab »…). Under the pointer the focus ring
+is hidden until a key or a button is pressed. The marks cross-fade over `motion::GLYPH_FADE`.
 
+**The hint bar** (`App::hints`) is computed from the focused part, the main hint first with a
+cream mark, and a button that would do nothing there has no hint: « Jouer » on « Jouer »,
+« Ouvrir » on a cover, « Options » only on a game, « Page » only inside a grid taller than the
+screen, « B » naming the tab a game's page goes back to. In the on-screen keyboard: « Taper »,
+« Effacer », « Espace », « Voir les résultats », « Annuler » with a controller; with a physical
+keyboard, which types its own letters, Enter shows the results and the hints say so.
+
+Captures: `games-hints-<controller|keyboard>-<theme>-<1080p|720p>` (`captures_of_the_hint_bar`).
 Not tried with a controller in hand: the triggers of a real Xbox, PlayStation or Nintendo
 controller were not pressed.
 

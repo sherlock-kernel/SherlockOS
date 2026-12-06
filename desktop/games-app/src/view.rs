@@ -1679,71 +1679,91 @@ impl App {
         )
     }
 
-    /// The mark of `button` on the controller used last.
+    /// The mark of `button` for the input used last.
     fn mark<'a>(&self, button: look::Button) -> Part<'a> {
+        self.mark_of(button, false)
+    }
+
+    /// The mark of `button` for the input used last: a controller's letters or shape, or the
+    /// cap of the key that does the same (lot J-35); cream for the main hint. The marks of the
+    /// input before cross-fade out over `input::FADE`.
+    fn mark_of<'a>(&self, button: look::Button, main: bool) -> Part<'a> {
+        let used = self.input;
+        let fade = used.fade(self.motion.now);
+        if fade >= 1.0 || used.before.marks() == used.now.marks() {
+            return self.mark_in(used.now, button, main, 1.0);
+        }
+        // The new mark first: it gives the size.
+        stack![
+            self.mark_in(used.now, button, main, fade),
+            self.mark_in(used.before, button, main, 1.0 - fade)
+        ]
+        .into()
+    }
+
+    fn mark_in<'a>(
+        &self,
+        input: crate::input::Input,
+        button: look::Button,
+        main: bool,
+        opacity: f32,
+    ) -> Part<'a> {
+        if !input.marks() {
+            return container(
+                label(look::key_cap(button).get(), typography::SMALL_SIZE)
+                    .font(typography::UI_SEMIBOLD)
+                    .wrapping(text::Wrapping::None),
+            )
+            .center_y(look::BUTTON_GLYPH)
+            .padding([0.0, look::GLYPH_PADDING])
+            .style(look::mark(main, true, opacity))
+            .into();
+        }
         let face = look::face(family(self.kind), button);
         let inner: Part<'a> = match (face, look::shape_svg(face)) {
             (_, Some(drawing)) => {
+                let ink = look::mark_ink(main, opacity);
                 iced::widget::svg(iced::widget::svg::Handle::from_memory(drawing.as_bytes()))
                     .width(look::GLYPH_SHAPE)
                     .height(look::GLYPH_SHAPE)
-                    .style(|theme, _| iced::widget::svg::Style {
-                        color: Some(palette(theme).text_primary.into()),
+                    .style(move |_, _| iced::widget::svg::Style {
+                        color: Some(ink.into()),
                     })
                     .into()
             }
             (look::Face::Letters(letters), None) => label(letters, typography::SMALL_SIZE)
                 .font(typography::UI_SEMIBOLD)
+                .wrapping(text::Wrapping::None)
                 .into(),
             _ => Space::new().into(),
         };
         container(inner)
             .center_y(look::BUTTON_GLYPH)
             .padding([0.0, look::GLYPH_PADDING])
-            .style(look::glyph)
+            .style(look::mark(main, false, opacity))
             .into()
     }
 
-    /// What the controller's buttons do here, with the marks of the controller used last.
+    /// A hint bar: each button's mark and what it does, the first one the main one.
+    fn hint_bar<'a>(
+        &self,
+        hints: impl IntoIterator<Item = (look::Button, &'a str)>,
+    ) -> iced::widget::Row<'a, Message> {
+        hints.into_iter().enumerate().fold(
+            row![].spacing(look::HINT_GAP).align_y(Alignment::Center),
+            |bar, (i, (button, words))| {
+                bar.push(
+                    row![self.mark_of(button, i == 0), muted(words, look::HINT_SIZE)]
+                        .spacing(look::TIGHT)
+                        .align_y(Alignment::Center),
+                )
+            },
+        )
+    }
+
+    /// What the buttons do on the focused part, in the marks of the input used last.
     fn footer(&self) -> Part<'_> {
-        let hint = |button: look::Button, words: &'static str| {
-            row![self.mark(button), muted(words, look::HINT_SIZE)]
-                .spacing(look::TIGHT)
-                .align_y(Alignment::Center)
-        };
-        use look::Button::*;
-        let mut hints = row![].spacing(look::GAP);
-        if self.keyboard.is_some() {
-            hints = hints
-                .push(hint(South, t::HINT_SELECT.get()))
-                .push(hint(West, t::HINT_ERASE.get()))
-                .push(hint(Start, t::HINT_DONE.get()))
-                .push(hint(East, t::HINT_CLOSE.get()));
-        } else if self.account_menu.is_some() {
-            hints = hints
-                .push(hint(South, t::HINT_SELECT.get()))
-                .push(hint(East, t::HINT_CLOSE.get()));
-        } else if self.holding_needed() {
-            hints = hints
-                .push(hint(South, t::HINT_HOLD.get()))
-                .push(hint(East, t::HINT_BACK.get()));
-        } else {
-            let select = match self.focused() {
-                Some(Target::Play(_) | Target::Open(_)) => t::HINT_LAUNCH,
-                // The header's icon says what it opens here.
-                Some(Target::Accounts) => t::ACCOUNT_MENU,
-                _ => t::HINT_SELECT,
-            };
-            hints = hints.push(hint(South, select.get()));
-            if let Screen::Tab(_) = self.screen {
-                hints = hints.push(hint(West, t::HINT_OPTIONS.get()));
-                // Y searches since lot J-35; Sherlock is asked from a game's page.
-                hints = hints.push(hint(North, t::SEARCH.get()));
-                hints = hints.push(hint(Shoulders, t::HINT_TABS.get()));
-            } else {
-                hints = hints.push(hint(East, t::HINT_BACK.get()));
-            }
-        }
+        let hints = self.hint_bar(self.hints().into_iter().map(|h| (h.button, h.words.get())));
         let mut line = row![hints]
             .align_y(Alignment::Center)
             .height(look::FOOTER_HEIGHT);
@@ -2281,27 +2301,22 @@ impl App {
     /// The menu's hints: choose, change a value, close.
     fn quick_hints(&self) -> Part<'_> {
         use look::Button::*;
-        let hint = |button: look::Button, words: &'static str| {
-            row![self.mark(button), muted(words, look::HINT_SIZE)]
-                .spacing(look::TIGHT)
-                .align_y(Alignment::Center)
-        };
-        let mut hints = row![].spacing(look::GAP);
-        if self.quick_keyboard.is_some() {
-            hints = hints
-                .push(hint(South, t::HINT_SELECT.get()))
-                .push(hint(Start, t::HINT_DONE.get()))
-                .push(hint(East, t::HINT_CLOSE.get()));
+        let hints = if self.quick_keyboard.is_some() && self.input.now.marks() {
+            vec![
+                (South, t::HINT_SELECT),
+                (Start, t::HINT_DONE),
+                (East, t::HINT_CLOSE),
+            ]
+        } else if self.quick_keyboard.is_some() {
+            // A physical keyboard types the password: Enter joins.
+            vec![(South, t::HINT_DONE), (East, t::HINT_CLOSE)]
         } else if self.holding_needed() {
-            hints = hints
-                .push(hint(South, t::HINT_HOLD.get()))
-                .push(hint(East, t::HINT_CLOSE.get()));
+            vec![(South, t::HINT_HOLD), (East, t::HINT_CLOSE)]
         } else {
-            hints = hints
-                .push(hint(South, t::HINT_SELECT.get()))
-                .push(hint(East, t::HINT_CLOSE.get()));
-        }
-        hints.into()
+            vec![(South, t::HINT_SELECT), (East, t::HINT_CLOSE)]
+        };
+        self.hint_bar(hints.into_iter().map(|(b, w)| (b, w.get())))
+            .into()
     }
 }
 

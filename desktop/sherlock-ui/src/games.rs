@@ -126,8 +126,12 @@ pub const FIGURE_GAP: f32 = 36.0;
 pub const DOWNLOAD_HEIGHT: f32 = 112.0;
 pub const DOWNLOAD_COVER: (f32, f32) = (60.0, 90.0);
 /// The hints of the controller's buttons at the bottom.
-pub const HINT_SIZE: f32 = 14.0;
-pub const BUTTON_GLYPH: f32 = 26.0;
+pub const HINT_SIZE: f32 = 13.0;
+pub const BUTTON_GLYPH: f32 = 24.0;
+/// A key cap in the hints (the last input a keyboard or the pointer): a rounded square, not a
+/// disc; the gap between two hints.
+pub const KEY_CAP_RADIUS: f32 = 7.0;
+pub const HINT_GAP: f32 = 22.0;
 pub const GLYPH_PADDING: f32 = 8.5;
 /// A shape drawn in a button's mark.
 pub const GLYPH_SHAPE: f32 = 15.0;
@@ -192,6 +196,10 @@ pub enum Button {
     North,
     Shoulders,
     Start,
+    /// Select: Xbox's View, PlayStation's Create, Nintendo's minus.
+    View,
+    /// LT and RT, as one mark.
+    Triggers,
 }
 
 /// What a button carries: letters, as printed on it (not translated), or a shape.
@@ -202,6 +210,10 @@ pub enum Face {
     Circle,
     Square,
     Triangle,
+    /// Xbox's Menu button: three lines (≡).
+    Lines,
+    /// Xbox's View button: two windows (⧉).
+    Windows,
 }
 
 /// The mark of `button` on a controller of `family`. Nintendo's letters are swapped with
@@ -215,18 +227,40 @@ pub fn face(family: Family, button: Button) -> Face {
         (Family::PlayStation, North) => Face::Triangle,
         (Family::PlayStation, Shoulders) => Face::Letters("L1 R1"),
         (Family::PlayStation, Start) => Face::Letters("Options"),
+        (Family::PlayStation, View) => Face::Letters("Create"),
+        (Family::PlayStation, Triggers) => Face::Letters("L2 R2"),
         (Family::Nintendo, South) => Face::Letters("B"),
         (Family::Nintendo, East) => Face::Letters("A"),
         (Family::Nintendo, West) => Face::Letters("Y"),
         (Family::Nintendo, North) => Face::Letters("X"),
         (Family::Nintendo, Shoulders) => Face::Letters("L R"),
         (Family::Nintendo, Start) => Face::Letters("+"),
+        (Family::Nintendo, View) => Face::Letters("−"),
+        (Family::Nintendo, Triggers) => Face::Letters("ZL ZR"),
         (Family::Xbox, South) => Face::Letters("A"),
         (Family::Xbox, East) => Face::Letters("B"),
         (Family::Xbox, West) => Face::Letters("X"),
         (Family::Xbox, North) => Face::Letters("Y"),
         (Family::Xbox, Shoulders) => Face::Letters("LB RB"),
-        (Family::Xbox, Start) => Face::Letters("Menu"),
+        (Family::Xbox, Start) => Face::Lines,
+        (Family::Xbox, View) => Face::Windows,
+        (Family::Xbox, Triggers) => Face::Letters("LT RT"),
+    }
+}
+
+/// The key that does what `button` does, as its cap reads in the hints (lot J-35): Enter for
+/// A, Escape for B, F2, Ctrl F, F10, F3, Tab for the shoulders, the page keys for the triggers.
+pub fn key_cap(button: Button) -> Tr {
+    use text as t;
+    match button {
+        Button::South => t::CAP_ENTER,
+        Button::East => t::CAP_ESCAPE,
+        Button::West => t::CAP_OPTIONS,
+        Button::North => t::CAP_SEARCH,
+        Button::Start => t::CAP_MENU,
+        Button::View => t::CAP_VIEW,
+        Button::Shoulders => t::CAP_TAB,
+        Button::Triggers => t::CAP_PAGES,
     }
 }
 
@@ -244,6 +278,12 @@ pub fn shape_svg(face: Face) -> Option<&'static str> {
         }
         Face::Triangle => {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.2" stroke-linejoin="round"><path d="M12 6l6.5 11h-13z"/></svg>"#
+        }
+        Face::Lines => {
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.2" stroke-linecap="round"><path d="M6 7.5h12M6 12h12M6 16.5h12"/></svg>"#
+        }
+        Face::Windows => {
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"><rect x="5" y="5" width="10" height="10" rx="1.5"/><path d="M9 19h8.5a1.5 1.5 0 0 0 1.5-1.5V9"/></svg>"#
         }
         Face::Letters(_) => return None,
     })
@@ -887,13 +927,41 @@ mod style {
 
     /// A controller button's letter in the hints.
     pub fn glyph(theme: &Theme) -> container::Style {
-        let p = palette(theme);
-        container::Style {
-            background: Some(Background::Color(p.neutral_soft.into())),
-            text_color: Some(p.text_primary.into()),
-            border: border::rounded(BUTTON_GLYPH / 2.0),
-            ..container::Style::default()
+        mark(false, false, 1.0)(theme)
+    }
+
+    /// A mark of the hint bar (lot J-35): a controller's button (a disc) or a key cap (a
+    /// rounded square), cream for the main hint, at `opacity` while the marks cross-fade.
+    pub fn mark(main: bool, key: bool, opacity: f32) -> impl Fn(&Theme) -> container::Style {
+        move |theme| {
+            let p = palette(theme);
+            let (fill, ink) = if main {
+                (p.cream, p.text_on_cream)
+            } else {
+                (p.neutral_soft, p.text_primary)
+            };
+            container::Style {
+                background: Some(Background::Color(faded(fill, fill.a * opacity).into())),
+                text_color: Some(faded(ink, ink.a * opacity).into()),
+                border: border::rounded(if key {
+                    KEY_CAP_RADIUS
+                } else {
+                    BUTTON_GLYPH / 2.0
+                }),
+                ..container::Style::default()
+            }
         }
+    }
+
+    /// The ink of a mark's shape, as `mark` colors its letters.
+    pub fn mark_ink(main: bool, opacity: f32) -> Color {
+        let p = color::palette();
+        let ink = if main {
+            p.text_on_cream
+        } else {
+            p.text_primary
+        };
+        faded(ink, ink.a * opacity)
     }
 }
 
@@ -902,6 +970,21 @@ pub use style::*;
 
 pub mod text {
     use super::Tr;
+
+    // The hint bar of lot J-35: its words, and the key caps of the keyboard and the pointer.
+    pub const HINT_OPEN: Tr = Tr("games-hint-open");
+    pub const HINT_MENU: Tr = Tr("games-hint-menu");
+    pub const HINT_PAGE: Tr = Tr("games-hint-page");
+    pub const HINT_TYPE: Tr = Tr("games-hint-type");
+    pub const HINT_RESULTS: Tr = Tr("games-hint-results");
+    pub const CAP_ENTER: Tr = Tr("games-cap-enter");
+    pub const CAP_ESCAPE: Tr = Tr("games-cap-escape");
+    pub const CAP_OPTIONS: Tr = Tr("games-cap-options");
+    pub const CAP_SEARCH: Tr = Tr("games-cap-search");
+    pub const CAP_MENU: Tr = Tr("games-cap-menu");
+    pub const CAP_VIEW: Tr = Tr("games-cap-view");
+    pub const CAP_TAB: Tr = Tr("games-cap-tab");
+    pub const CAP_PAGES: Tr = Tr("games-cap-pages");
 
     pub const TITLE: Tr = Tr("games-title");
     pub const DESKTOP: Tr = Tr("games-desktop");
@@ -923,7 +1006,6 @@ pub mod text {
     pub const FAVORITE_REMOVE: Tr = Tr("games-favorite-remove");
     pub const NO_FAVORITES: Tr = Tr("games-no-favorites");
     pub const NO_RECENT: Tr = Tr("games-no-recent");
-    pub const HINT_LAUNCH: Tr = Tr("games-hint-launch");
     pub const CONTROLLERS: Tr = Tr("games-controllers");
     pub const NO_CONTROLLER: Tr = Tr("games-no-controller");
     pub const RUMBLE_TEST: Tr = Tr("games-rumble-test");
@@ -1179,10 +1261,46 @@ mod tests {
         assert_eq!(face(Family::PlayStation, Button::East), Face::Circle);
         assert_eq!(face(Family::Nintendo, Button::South), Face::Letters("B"));
         assert_eq!(face(Family::Nintendo, Button::East), Face::Letters("A"));
-        for shape in [Face::Cross, Face::Circle, Face::Square, Face::Triangle] {
+        assert_eq!(face(Family::Xbox, Button::Start), Face::Lines);
+        assert_eq!(face(Family::Xbox, Button::View), Face::Windows);
+        assert_eq!(
+            face(Family::Nintendo, Button::Triggers),
+            Face::Letters("ZL ZR")
+        );
+        for shape in [
+            Face::Cross,
+            Face::Circle,
+            Face::Square,
+            Face::Triangle,
+            Face::Lines,
+            Face::Windows,
+        ] {
             assert!(shape_svg(shape).is_some_and(|s| s.starts_with("<svg")));
         }
         assert!(shape_svg(Face::Letters("A")).is_none());
+    }
+
+    #[test]
+    fn every_button_has_its_key() {
+        crate::i18n::set_thread_language(Some(crate::i18n::Language::French));
+        use Button::*;
+        let caps: Vec<&str> = [South, East, West, North, Start, View, Shoulders, Triggers]
+            .map(|b| key_cap(b).get())
+            .to_vec();
+        assert_eq!(
+            caps,
+            [
+                "Entrée",
+                "Échap",
+                "F2",
+                "Ctrl F",
+                "F10",
+                "F3",
+                "Tab",
+                "Pg préc Pg suiv"
+            ]
+        );
+        crate::i18n::set_thread_language(None);
     }
 
     #[test]
