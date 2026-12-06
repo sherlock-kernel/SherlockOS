@@ -152,8 +152,13 @@ impl App {
                 vec![hint(South, t::HINT_RESULTS), hint(East, t::CANCEL)]
             };
         }
-        if self.account_menu.is_some() {
-            return vec![hint(South, t::HINT_SELECT), hint(East, t::HINT_CLOSE)];
+        if let Some(menu) = &self.account_menu {
+            let back = if menu.page == crate::app::accounts::Page::Main {
+                t::HINT_CLOSE
+            } else {
+                t::HINT_BACK
+            };
+            return vec![hint(South, t::HINT_SELECT), hint(East, back)];
         }
         if self.holding_needed() {
             return vec![hint(South, t::HINT_HOLD), hint(East, t::HINT_BACK)];
@@ -163,7 +168,7 @@ impl App {
         let main = match &focused {
             Some(Target::Play(_)) => t::PLAY,
             Some(Target::Open(_)) => t::HINT_OPEN,
-            Some(Target::Accounts) => t::ACCOUNT_MENU,
+            Some(Target::Accounts) => t::HINT_MENU,
             Some(Target::Search) => t::SEARCH,
             Some(_) => t::HINT_SELECT,
             None => t::HINT_SELECT,

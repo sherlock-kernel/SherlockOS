@@ -730,30 +730,24 @@ fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     assert!(app.onboarding.is_none());
     assert!(app.saved.done);
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    // Again from the header's account menu, from « Tes comptes »; B leaves it there.
-    let _ = app.update(Message::Activate(Target::Accounts));
-    let _ = app.update(Message::Activate(Target::Account(
-        super::accounts::Action::Presentation,
-    )));
-    assert!(app.account_menu.is_none());
-    assert_eq!(step(&app), Some(Step::Accounts));
-    let _ = app.update(Message::Press(Press::Back));
-    assert!(app.onboarding.is_none());
 }
 
-/// Issue #868: the person icon opened the onboarding again. It opens the account menu: Steam's
-/// account by its name, Discord, « Revoir la présentation », « Fermer »; B closes it.
+/// Issue #868 and lot J-36: the person icon opened the onboarding again, ≡ an account sheet.
+/// Both open the « Menu » panel: the Steam account and its page, « Manettes », « Carte
+/// graphique » with two cards and its page, Discord, « Ouvrir Steam », « Revenir au bureau ». B
+/// goes back one page, then closes it.
 #[test]
-fn the_person_icon_opens_the_account_menu() {
-    use super::accounts::Action;
+fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
+    use super::accounts::{Action, Page};
+    use crate::offload::Card;
     use crate::onboarding::{Presence, Service};
     let mut app = app();
+    let row = |a: Action| vec![Target::Account(a)];
     let header = app.targets()[0].clone();
     let icon = header.iter().position(|t| *t == Target::Accounts).unwrap();
     app.focus = Focus::at(0, icon);
     let _ = app.update(Message::Press(Press::Select));
     assert!(app.onboarding.is_none(), "not the onboarding");
-    assert!(app.account_menu.is_some(), "the account menu");
     let _ = app.update(Message::Probed(vec![
         (Service::Steam, Presence::SignedIn),
         (Service::Discord, Presence::Installed),
@@ -763,36 +757,74 @@ fn the_person_icon_opens_the_account_menu() {
         app.account_menu.as_ref().and_then(|m| m.persona.as_deref()),
         Some("Watson")
     );
+    // One card: no « Carte graphique ».
     assert_eq!(
         app.targets(),
         [
-            vec![Target::Account(Action::Steam)],
-            vec![Target::Account(Action::Discord)],
-            vec![Target::Account(Action::Presentation)],
-            vec![Target::Back],
+            row(Action::Account),
+            row(Action::Controllers),
+            row(Action::Discord),
+            row(Action::Steam),
+            row(Action::Desktop),
         ]
     );
-    assert_eq!(app.focused(), Some(Target::Account(Action::Steam)));
+    assert_eq!(app.controllers_value(), "Aucune");
+    // The account's page, then back on its row.
+    assert_eq!(app.focused(), Some(Target::Account(Action::Account)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(
+        app.account_menu.as_ref().map(|m| m.page),
+        Some(Page::Account)
+    );
+    assert_eq!(
+        app.targets(),
+        [row(Action::SwitchAccount), row(Action::SignOut)]
+    );
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.account_menu.as_ref().map(|m| m.page), Some(Page::Main));
+    assert_eq!(app.focused(), Some(Target::Account(Action::Account)));
+    // Two cards: the card's page, focused on the one chosen; a choice kept, back on its row.
+    app.cards = (Some("AMD"), Some("NVIDIA"));
+    assert!(app.targets().contains(&row(Action::Card)));
+    let _ = app.update(Message::Activate(Target::Account(Action::Card)));
+    assert_eq!(
+        app.focused(),
+        Some(Target::Account(Action::Choose(Card::Automatic)))
+    );
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert_eq!(app.focused(), Some(Target::Account(Action::Discord)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.saved.card, Card::Integrated);
+    assert_eq!(app.account_menu.as_ref().map(|m| m.page), Some(Page::Main));
+    assert_eq!(app.focused(), Some(Target::Account(Action::Card)));
     // B closes it, the focus back on the icon; the library's keys act again.
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.account_menu.is_none());
     assert_eq!(app.focused(), Some(Target::Accounts));
-    // « Fermer » too.
+    // ≡ closes it from a second page too.
+    let _ = app.update(Message::Press(Press::Menu));
+    let _ = app.update(Message::Activate(Target::Account(Action::Account)));
+    let _ = app.update(Message::Press(Press::Menu));
+    assert!(app.account_menu.is_none());
+    // A click on the dimmed screen closes it.
     let _ = app.update(Message::Activate(Target::Accounts));
     let _ = app.update(Message::Activate(Target::Back));
     assert!(app.account_menu.is_none());
-    // Discord being installed from the menu: no line to choose until it is there.
+    // « Manettes »: their page, the menu closed.
+    let _ = app.update(Message::Activate(Target::Accounts));
+    let _ = app.update(Message::Activate(Target::Account(Action::Controllers)));
+    assert!(app.account_menu.is_none());
+    assert_eq!(app.screen, Screen::Tab(Tab::Controllers));
+    // Signed out: the row signs in, no page. Discord being installed: shown, not focused.
     let _ = app.update(Message::Activate(Target::Accounts));
     let _ = app.update(Message::Probed(vec![
         (Service::Steam, Presence::SignedOut),
         (Service::Discord, Presence::Installing),
     ]));
-    assert!(
-        !app.targets()
-            .contains(&vec![Target::Account(Action::Discord)])
-    );
+    assert!(!app.targets().contains(&row(Action::Discord)));
+    let _ = app.update(Message::Activate(Target::Account(Action::Account)));
+    assert!(app.account_menu.is_none());
+    assert!(matches!(app.connecting, Some((Service::Steam, _))));
 }
 
 /// A library of twelve games owned, none installed, two of them played once (issue #854).
@@ -1129,7 +1161,7 @@ fn the_hints_follow_the_focused_part() {
     app.focus = Focus::at(0, Tab::ALL.len() + 1);
     assert_eq!(hinted(&app), header(t::SEARCH));
     app.focus = Focus::at(0, Tab::ALL.len() + 2);
-    assert_eq!(hinted(&app), header(t::ACCOUNT_MENU));
+    assert_eq!(hinted(&app), header(t::HINT_MENU));
     // A grid taller than the screen: LT and RT page through it.
     for n in 13..=60 {
         app.full
@@ -1169,7 +1201,7 @@ fn the_hints_follow_the_focused_part() {
     assert_eq!(hinted(&app), [(South, t::HINT_HOLD), (East, t::HINT_BACK)]);
     let _ = app.update(Message::Press(Press::Back));
     let _ = app.update(Message::Press(Press::Menu));
-    assert!(app.account_menu.is_some(), "≡: the menu J-36 builds on");
+    assert!(app.account_menu.is_some(), "≡: the « Menu » panel");
     assert_eq!(
         hinted(&app),
         [(South, t::HINT_SELECT), (East, t::HINT_CLOSE)]

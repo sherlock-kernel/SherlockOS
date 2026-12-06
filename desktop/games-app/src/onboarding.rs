@@ -1,6 +1,6 @@
 //! The first start of the game mode (lot J-34): a welcome, « Tes comptes », « Ta manette »,
 //! « Où installer tes jeux », « Prêt », each one skippable. It shows by itself once, at the
-//! first start of the game mode's session, and again from the header's account menu.
+//! first start of the game mode's session.
 //!
 //! A service is always signed in through its own window: SherlockOS never asks for a password.
 //! Steam's sign-in window shows over our frame while the compositor's mark is there; Discord's
@@ -184,12 +184,14 @@ pub fn opening(places: &Places) -> Opening {
     }
 }
 
-/// What is kept between two starts: the onboarding shown, the library chosen.
+/// What is kept between two starts: the onboarding shown, the library chosen, the card chosen
+/// in « Menu ».
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Saved {
     pub done: bool,
     /// Where « Installer » goes first.
     pub library: Option<PathBuf>,
+    pub card: crate::offload::Card,
 }
 
 /// `$XDG_STATE_HOME/sherlockos/games-onboarding`, `~/.local/state` by default.
@@ -211,6 +213,9 @@ pub fn load(file: &Path) -> Saved {
             Some(("library", value)) if value.starts_with('/') => {
                 saved.library = Some(PathBuf::from(value));
             }
+            Some(("card", value)) => {
+                saved.card = crate::offload::Card::from_key(value.trim()).unwrap_or_default();
+            }
             _ => {}
         }
     }
@@ -226,6 +231,7 @@ pub fn store(file: &Path, saved: &Saved) -> std::io::Result<()> {
     if let Some(library) = &saved.library {
         text.push_str(&format!("library={}\n", library.display()));
     }
+    text.push_str(&format!("card={}\n", saved.card.key()));
     let tmp = file.with_extension("tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, file)
@@ -259,8 +265,6 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Onboarding {
     pub step: Step,
-    /// Opened from the account menu (« Revoir la présentation »): it starts at « Tes comptes ».
-    pub again: bool,
     /// The buttons pressed in « Ta manette », lit as they are tried.
     pub tried: Vec<Button>,
     /// The library chosen, by its path.
@@ -272,31 +276,16 @@ impl Onboarding {
     pub fn first(library: Option<PathBuf>) -> Self {
         Self {
             step: Step::Welcome,
-            again: false,
             tried: Vec::new(),
             library,
         }
     }
 
-    /// From the account menu's « Revoir la présentation ».
-    pub fn again(library: Option<PathBuf>) -> Self {
-        Self {
-            step: Step::Accounts,
-            again: true,
-            ..Self::first(library)
-        }
-    }
-
     pub fn choose(&mut self, choice: Choice) -> Outcome {
-        let first = if self.again {
-            Step::Accounts
-        } else {
-            Step::Welcome
-        };
         let next = match choice {
             Choice::Later if self.step == Step::Welcome => None,
             Choice::Next | Choice::Later => self.step.next(),
-            Choice::Back if self.step == first => None,
+            Choice::Back if self.step == Step::Welcome => None,
             Choice::Back => self.step.previous(),
         };
         match next {
@@ -368,10 +357,6 @@ mod tests {
         // « Plus tard » on the welcome skips everything.
         let mut o = Onboarding::first(None);
         assert_eq!(o.choose(Choice::Later), Outcome::Leave);
-        // From the account menu: B on « Tes comptes » goes out.
-        let mut o = Onboarding::again(None);
-        assert_eq!(o.step, Step::Accounts);
-        assert_eq!(o.choose(Choice::Back), Outcome::Leave);
     }
 
     #[test]
@@ -400,9 +385,10 @@ mod tests {
         let saved = Saved {
             done: true,
             library: Some(PathBuf::from("/games")),
+            card: crate::offload::Card::Integrated,
         };
         store(&file, &saved).unwrap();
-        assert_eq!(load(&file), saved);
+        assert_eq!(load(&file), saved, "the card chosen in « Menu » kept");
         assert!(!shows_by_itself(true, &load(&file)));
         std::fs::write(&file, "done=1\nlibrary=relative\nlibrary\n").unwrap();
         assert_eq!(load(&file).library, None, "a relative path is left out");

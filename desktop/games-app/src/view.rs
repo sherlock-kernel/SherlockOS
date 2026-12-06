@@ -18,8 +18,9 @@ use sherlock_ui::typography;
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 use crate::quick::{self, Item};
 
-mod accounts;
+mod menu;
 mod onboarding;
+mod panel;
 
 type Part<'a> = Element<'a, Message>;
 /// A button's style chosen at run time.
@@ -156,7 +157,7 @@ impl App {
             );
         }
         if let Some(menu) = &self.account_menu {
-            layers = layers.push(self.account_layer(menu));
+            layers = layers.push(self.menu_layer(menu));
         }
         if let Some(band) = self.discord_band() {
             layers = layers.push(band);
@@ -322,7 +323,7 @@ impl App {
             .align_y(Alignment::Center),
             look::back(self.is_focused(&Target::Search)),
         );
-        // The account menu (issue #868), named under the pointer and in the hints.
+        // The « Menu » panel (lot J-36), named under the pointer and in the hints.
         let accounts = iced::widget::tooltip(
             self.focusable(
                 Target::Accounts,
@@ -333,7 +334,7 @@ impl App {
                 ),
                 look::back(self.is_focused(&Target::Accounts) || self.account_menu.is_some()),
             ),
-            container(label(t::ACCOUNT_MENU.get(), look::META_SIZE))
+            container(label(t::HINT_MENU.get(), look::META_SIZE))
                 .padding(sherlock_ui::metrics::MENU_PADDING)
                 .style(sherlock_ui::theme::tooltip),
             iced::widget::tooltip::Position::Bottom,
@@ -1763,7 +1764,13 @@ impl App {
 
     /// What the buttons do on the focused part, in the marks of the input used last.
     fn footer(&self) -> Part<'_> {
-        let hints = self.hint_bar(self.hints().into_iter().map(|h| (h.button, h.words.get())));
+        // A panel open carries its own.
+        let hints = self.hint_bar(
+            self.hints()
+                .into_iter()
+                .filter(|_| self.account_menu.is_none())
+                .map(|h| (h.button, h.words.get())),
+        );
         let mut line = row![hints]
             .align_y(Alignment::Center)
             .height(look::FOOTER_HEIGHT);

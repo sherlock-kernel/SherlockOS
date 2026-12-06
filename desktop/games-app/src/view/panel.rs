@@ -1,0 +1,204 @@
+//! The panel of lot J-36: one component for « Menu », and later « Options », « Accès rapide »
+//! and « Trier et filtrer ». It slides in from the right over the dimmed screen, `QUICK_WIDTH`
+//! wide and `QUICK_MARGIN` from the edges: its title, its rows (a group's title, a part to
+//! choose, a sentence), its hints at the bottom. A click on the dimmed part closes it.
+
+use iced::widget::{Space, button, column, container, mouse_area, opaque, row, scrollable, text};
+use iced::{Alignment, Element, Length, Padding};
+use sherlock_ui::games as look;
+use sherlock_ui::icon::Icon;
+use sherlock_ui::theme::palette;
+use sherlock_ui::typography;
+
+use super::{label, muted, overline, title};
+use crate::app::{App, Message, Target};
+
+type Part<'a> = Element<'a, Message>;
+
+/// What leads a row.
+pub(super) enum Lead {
+    Icon(Icon),
+    /// An account's initial, on its disc.
+    Initial(String),
+    Nothing,
+}
+
+/// What ends a row.
+#[derive(PartialEq, Eq)]
+pub(super) enum End {
+    /// It opens a second page of the panel.
+    Chevron,
+    /// One choice of a list, chosen or not.
+    Chosen(bool),
+    Nothing,
+}
+
+/// A part of the panel to choose.
+pub(super) struct Choice {
+    /// What it does; `None` while it can do nothing (it is shown, not focused).
+    pub target: Option<Target>,
+    pub lead: Lead,
+    pub label: String,
+    /// A second line under the label, in the accent when `true` (« connecté »).
+    pub line: Option<(String, bool)>,
+    pub value: Option<String>,
+    pub end: End,
+}
+
+/// A row of the panel.
+pub(super) enum Row {
+    Group(String),
+    Choice(Choice),
+    Help(String),
+}
+
+impl App {
+    /// The panel titled `heading` with `rows`, over the dimmed screen.
+    pub(super) fn panel<'a>(&'a self, heading: &'a str, rows: Vec<Row>) -> Part<'a> {
+        let mut list = column![].spacing(look::TIGHT);
+        for part in rows {
+            list = list.push(match part {
+                Row::Group(words) => container(overline(&words))
+                    .padding(Padding {
+                        top: look::TIGHT,
+                        left: look::TIGHT / 2.0,
+                        ..Padding::ZERO
+                    })
+                    .into(),
+                Row::Choice(choice) => self.panel_choice(choice),
+                Row::Help(words) => container(muted(words, look::META_SIZE))
+                    .padding([look::TIGHT / 2.0, look::TIGHT / 2.0])
+                    .into(),
+            });
+        }
+        let hints = self.hint_bar(self.hints().into_iter().map(|h| (h.button, h.words.get())));
+        let body = column![
+            title(heading, look::SECTION_TITLE_SIZE),
+            scrollable(list)
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::hidden(),
+                ))
+                .height(Length::Fill),
+            container(hints)
+                .height(look::FOOTER_HEIGHT)
+                .center_y(look::FOOTER_HEIGHT),
+        ]
+        .spacing(look::SMALL_GAP);
+        let panel = container(body)
+            .padding(look::PANEL_PADDING + 4.0)
+            .width(look::QUICK_WIDTH)
+            .height(Length::Fill)
+            .style(look::sheet);
+        // It comes in from `PANEL_SLIDE` further right.
+        let slide = (1.0 - self.motion.panel_in()) * look::PANEL_SLIDE;
+        let veil = mouse_area(
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(look::scrim),
+        )
+        .on_press(Message::Activate(Target::Back));
+        iced::widget::stack![
+            veil,
+            container(row![
+                Space::new().width(Length::Fill),
+                opaque(panel),
+                Space::new().width((look::QUICK_MARGIN - slide).max(0.0)),
+            ])
+            .padding(Padding {
+                top: look::QUICK_MARGIN,
+                bottom: look::QUICK_MARGIN,
+                ..Padding::ZERO
+            })
+        ]
+        .into()
+    }
+
+    /// A part to choose: what leads it, its label and its line, its value, what ends it.
+    fn panel_choice<'a>(&self, choice: Choice) -> Part<'a> {
+        let p = sherlock_ui::color::palette();
+        let lead: Option<Part<'a>> = match choice.lead {
+            Lead::Icon(icon) => {
+                Some(sherlock_ui::component::icon(icon, look::QUICK_ICON, p.text_primary).into())
+            }
+            Lead::Initial(initial) => Some(
+                container(label(initial, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                    .center(look::AVATAR)
+                    .style(look::avatar)
+                    .into(),
+            ),
+            Lead::Nothing => None,
+        };
+        let mut words = column![
+            sherlock_ui::component::ellipsis(choice.label)
+                .size(look::BODY_SIZE)
+                .font(typography::UI_MEDIUM)
+        ]
+        .spacing(2)
+        .width(Length::Fill);
+        let two_lines = choice.line.is_some();
+        if let Some((line, accent)) = choice.line {
+            words = words.push(text(line).size(look::META_SIZE).style(move |theme| {
+                let p = palette(theme);
+                text::Style {
+                    color: Some(
+                        if accent {
+                            p.accent_text
+                        } else {
+                            p.text_secondary
+                        }
+                        .into(),
+                    ),
+                }
+            }));
+        }
+        let mut content = row![].spacing(look::TIGHT + 6.0).align_y(Alignment::Center);
+        if let Some(lead) = lead {
+            content = content.push(lead);
+        }
+        content = content.push(words);
+        if let Some(value) = choice.value {
+            content = content.push(muted(value, look::BODY_SIZE).wrapping(text::Wrapping::None));
+        }
+        match choice.end {
+            End::Chevron => {
+                content = content.push(sherlock_ui::component::icon(
+                    Icon::Chevron,
+                    look::QUICK_ICON - 4.0,
+                    p.text_secondary,
+                ));
+            }
+            End::Chosen(true) => {
+                content = content.push(sherlock_ui::component::icon(
+                    Icon::Check,
+                    look::QUICK_ICON,
+                    p.accent_text,
+                ));
+            }
+            End::Chosen(false) | End::Nothing => {}
+        }
+        let height = if two_lines {
+            Length::Shrink
+        } else if self.logical().height < look::PANEL_SHORT {
+            Length::Fixed(look::PANEL_ROW_SHORT)
+        } else {
+            Length::Fixed(look::PANEL_ROW)
+        };
+        let focused = choice.target.as_ref().is_some_and(|t| self.is_focused(t));
+        let inner = if two_lines {
+            container(content)
+        } else {
+            container(content).center_y(Length::Fill)
+        };
+        button(inner)
+            .padding([
+                if two_lines { look::TIGHT + 2.0 } else { 0.0 },
+                look::QUICK_CELL_PADDING,
+            ])
+            .width(Length::Fill)
+            .height(height)
+            .on_press_maybe(choice.target.map(Message::Activate))
+            .style(look::panel_row(focused))
+            .into()
+    }
+}

@@ -386,7 +386,7 @@ The map of `docs/design/game-mode-ux.md` (section 4). Buttons are read by their 
 | B | Escape, Backspace | Back one level. In the on-screen keyboard: « Annuler », the text cleared, the focus given back |
 | X | F2, the Menu key | The focused game's options: until the « Options » panel (J-42), its page with the focus on its options row |
 | Y | Ctrl + F | « Rechercher »: the on-screen keyboard. In it, a space |
-| ≡ (Start) | F10 | « Menu »: until the menu panel (J-36), the account menu, which ≡ closes again, the focus given back. In the on-screen keyboard: « Voir les résultats » |
+| ≡ (Start) | F10 | « Menu », the panel of J-36 (below), which ≡ closes again, the focus given back. In the on-screen keyboard: « Voir les résultats » |
 | ⧉ (View, Select) | F3 | Nothing yet: « Trier et filtrer » comes with the library (J-39) |
 | LB, RB | Shift + Tab, Tab | Previous, next tab |
 | LT, RT | Page Up, Page Down | One screen up or down in a grid, never past its first or last line |
@@ -501,7 +501,7 @@ Sherlock's word, the same as the home's side panel.
   logged as a warning; its exit code only when it wrote nothing. Its window is the game mode's
   panel (lot Q-220, `docs/compositor.md`): the compositor puts it over everything, centred, and
   says in `$XDG_RUNTIME_DIR/sherlockos-discord-panel` whether it is shown or hidden; the
-  interface reads that file each second (`quick::discord_panel`, shared with the account menu)
+  interface reads that file each second (`quick::discord_panel`, shared with « Menu »)
   and asks `show` or `hide` in `sherlockos-discord-request` (`quick::ask_panel`). While it shows,
   the band under it says that Discord runs on once hidden and that it is used with a mouse and
   keyboard (a controller can only hide it), with « Masquer Discord »; B hides it too, and the
@@ -575,9 +575,8 @@ At the first start of the game mode's session (`--session`), the Games interface
 onboarding before the library, driven by the controller like the rest. Every step has
 « Plus tard »; « Plus tard » on the welcome skips the whole of it. It shows by itself only once:
 leaving it, done or skipped, writes `done=1` to `$XDG_STATE_HOME/sherlockos/games-onboarding`
-(`~/.local/state` by default), with the library chosen (`library=<path>`). « Revoir la
-présentation » in the account menu (below) opens it again from « Tes comptes »; B there goes back
-to the library.
+(`~/.local/state` by default), with the library chosen (`library=<path>`) and the card chosen
+in « Menu » (`card=`, below).
 
 | Step | What it shows |
 | --- | --- |
@@ -616,14 +615,14 @@ screens `welcome`, `accounts`, `accounts-installing`, `connect-steam`, `accounts
 interface's scale of 1.2) and `720p`. The references are those of the welcome, « Tes comptes »,
 « Ta manette » and « Prêt ».
 
-**Tests**: the steps' state machine (`onboarding.rs`: forward, back, « Plus tard », opened
-again, the buttons tried), the state file, Steam read from a fake home (no folder, the program
+**Tests**: the steps' state machine (`onboarding.rs`: forward, back, « Plus tard », the
+buttons tried), the state file, Steam read from a fake home (no folder, the program
 alone, an account that asks each time, one that signs in by itself), Discord from a fake home and
 runtime folder (absent, Flatpak alone, installed, its socket), its install against a fake
 `flatpak` whose user installation has no remote (`quick.rs`: installed once Flathub is added,
 flatpak's last line when Flathub cannot be reached); in the interface, a whole
-onboarding with Steam's frame cancelled, then signed in under it, Discord's « Terminé », and
-« Revoir la présentation » from the account menu; Steam's wait late without a window, longer with its web helper, its update with
+onboarding with Steam's frame cancelled, then signed in under it, and Discord's « Terminé »;
+Steam's wait late without a window, longer with its web helper, its update with
 its percentage (`games::steam::update`: the updater's lines of a first start, a start without
 update, a log left halfway, the web helper by its name in a fake `/proc`).
 
@@ -632,34 +631,47 @@ under the game mode's compositor (its size, its place over our frame, the QR cod
 client stopped and started again for it, Steam Input's pointer in it, Discord's window over our
 frame and its socket as the sign of it open.
 
-## The account menu (issue #868)
+## The « Menu » panel (lot J-36, issue #868)
 
-The person icon of the header opens a sheet over the screen, as a game's sheets: « Tes comptes »,
-then a card per service, « Revoir la présentation » and « Fermer ». The controller goes from line
-to line, A chooses, B or Escape closes it and gives the focus back to the icon
-(`app/accounts.rs`, `view/accounts.rs`). The services are read every second while it shows.
+≡, F10 or the header's round button open « Menu » (`app/accounts.rs`, `view/menu.rs`), on the
+panel component of `view/panel.rs`: it slides in from the right (`PANEL_SLIDE` in
+`PANEL_ENTER`) over the dimmed screen, `QUICK_WIDTH` wide and `QUICK_MARGIN` from the edges, its
+rows 52 high (46 below 800 of height) with a label, a value, a chevron when the row opens a
+second page of the panel, a check on the choice made; its hints at its bottom. A chooses, B goes
+back one page then closes it, ≡ closes it, a click on the dimmed screen too; the focus goes back
+where it was. « Options », « Accès rapide » and « Trier et filtrer » come to the same panel
+(J-42, J-46, J-39). The services are read every second while it shows.
 
-| Card | What it shows | Its button |
+| Row | Value | A does |
 | --- | --- | --- |
-| Steam | « Connecté en tant que <nom> »: the persona name (`PersonaName`, else `AccountName`) of the account `Steam::account` finds in `config/loginusers.vdf`, control characters taken out, 64 characters at most, cut with « … » when it does not fit; otherwise « Non connecté » or « Pas installé » | Signed in: « Changer de compte ou se déconnecter », which shows Steam's own window (`steam://open/games`, the mark `sherlockos-steam-shown` as « Ouvrir dans Steam »), with the line saying where: under the account's name, at the top right. Signed out: « Se connecter », the frame of the onboarding. Absent: « Installer », Control Room's Modules page |
-| Discord | « Pas installé », « Installé » or « Ouvert », as the onboarding reads them | « Ouvrir » or « Afficher » start it as the Quick Access menu does, and the menu closes; « Installer » installs its Flatpak, a spinner while it does, then « Ouvrir » |
+| The account: the initial and the persona name (`PersonaName`, else `AccountName`, of `config/loginusers.vdf`, control characters taken out, 64 characters at most), « Compte Steam · connecté » | | The page « Compte Steam »: « Changer de compte » (« Steam se ferme et demande un autre compte. ») and « Se déconnecter » (« La bibliothèque n'est plus affichée. Les jeux restent installés. »); both show Steam's own window, the line under them saying where |
+| Signed out: « Compte Steam · non connecté » | | Steam's sign-in, the frame of the onboarding (its install when absent) |
+| « Manettes » | « Aucune », « 1 connectée » | Their page (the tab, until J-52) |
+| « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) |
+| « Discord » | « Pas installé », « Installé », « Ouvert », « Installation… » | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs |
+| « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
+| « Revenir au bureau » | | What the header's « Bureau » does (the question of #877 is J-48) |
+
+The card chosen is only kept: J-43 gives it to the games (stability rule 9, the driver); until
+then the games run as « Automatique » says, on the dedicated card. « Mettre en veille » and
+« Éteindre » wait for J-53. « Revoir la présentation » went: signing in later is the account row.
 
 **SherlockOS never changes a launcher's account.** Steam's client has no address or option that
 switches or signs out an account: its `steam://` addresses (`open/…`, `settings/…`, `nav/…`)
 and its options were looked through in the client of December 2026, and its change of account
 and sign-out are only in its own menus (« Steam » at the top left, and the account's name at the
-top right). The menu therefore opens Steam's window rather than writing its files. Locking the
-session or turning the machine off are not in the menu (stability rule 9).
+top right). The menu therefore opens Steam's window rather than writing its files.
 
-**Tests**: the persona name read from a fake home (`app/accounts.rs`); the icon opens the menu,
-not the onboarding, its lines in order, the cross, B and « Fermer », Discord without a line while
-it installs (`app/tests.rs`). **Captures** (`captures_of_the_account_menu`):
-`games-account-menu-<theme>-<size>` (Steam signed in, Discord open) and
-`games-account-menu-signed-out-<theme>-<size>` (Steam signed out, Discord installing), in `dark`
-and `light`, at `1080p` (laid out at 1600 by 900) and `720p`; the persona name found in the
-rendering, none of the menu's texts cut. References: `games-account-menu-dark-1080p` and
-`games-account-menu-light-720p` (not the signed-out ones: their spinner turns with the clock).
+**Tests**: the persona name read from a fake home (`app/accounts.rs`); the card kept in the
+state file (`onboarding.rs`); ≡ and the round button open the panel, its rows in order, the
+account's page and back on its row, « Carte graphique » with two cards only, a card chosen and
+kept, B and ≡ from a second page, the click on the dimmed screen, « Manettes », Discord shown
+but not focused while it installs, the sign-in when signed out (`app/tests.rs`). **Captures**
+(`captures_of_the_menu`): `games-menu-<state><theme>-<size>`, the states `` (signed in, two
+cards, a controller), `account-`, `card-` and `signed-out-`, in `dark` and `light`, at `1080p`
+(laid out at 1600 by 900) and `720p`; their words found in the rendering, none of the panel's
+texts cut. References: `games-menu-dark-1080p` and `games-menu-light-720p`.
 
-**Not verified on a machine**: Steam's window shown from the menu under the game mode's
-compositor, its account menu reached with Steam Input's pointer, the change of account through
-it (Steam restarts on the new account, which the library reads at its next full reading).
+**Not verified on a machine**: the panel under the game mode's compositor, Steam's window shown
+from it, its account menu reached with Steam Input's pointer, the change of account through it
+(Steam restarts on the new account, which the library reads at its next full reading).
