@@ -237,7 +237,10 @@ fn the_controller_walks_the_shelves_and_opens_a_game() {
 fn installer_opens_our_sheet_before_steam() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(9))));
-    assert_eq!(app.targets()[0], [Target::Install(id(9))]);
+    assert_eq!(
+        app.targets()[0],
+        [Target::Install(id(9)), Target::Favorite(id(9))]
+    );
     let _ = app.update(Message::Press(Press::Select));
     assert_eq!(app.sheet, Some(Sheet::Install));
     assert_eq!(app.targets(), [vec![Target::Confirm], vec![Target::Back]]);
@@ -250,7 +253,10 @@ fn installer_opens_our_sheet_before_steam() {
     let _ = app.update(Message::Press(Press::Select));
     assert_eq!(app.sheet, None);
     assert!(app.queued(&id(9)));
-    assert_eq!(app.targets()[0], [Target::CancelDownload(id(9))]);
+    assert_eq!(
+        app.targets()[0],
+        [Target::Tab(Tab::Downloads), Target::CancelDownload(id(9))]
+    );
     // B closes the sheet and installs nothing.
     let _ = app.update(Message::Activate(Target::Open(id(10))));
     let _ = app.update(Message::Activate(Target::Install(id(10))));
@@ -336,21 +342,40 @@ fn an_install_confirmed_in_our_sheet_is_asked_for_unseen() {
 fn an_installed_game_offers_what_its_source_can_do() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(1))));
-    let targets = app.targets();
-    assert_eq!(targets[0], [Target::Play(id(1))]);
-    // « Favoris », then what the source does (one library: nowhere to move it), Sherlock.
-    assert_eq!(targets[1].len(), 6);
-    assert_eq!(targets[1][5], Target::Sherlock(id(1)));
+    let options = Target::Options(id(1));
+    assert_eq!(
+        app.targets(),
+        [vec![
+            Target::Play(id(1)),
+            options.clone(),
+            Target::Favorite(id(1))
+        ]]
+    );
+    // « Options » (lot J-41, until J-42's panel): what the source does (one library: nowhere
+    // to move it), Sherlock, « Désinstaller ».
+    let _ = app.update(Message::Activate(options.clone()));
+    assert_eq!(app.sheet, Some(Sheet::Options));
+    assert_eq!(
+        app.targets(),
+        [
+            vec![Target::Verify(id(1))],
+            vec![Target::Sheet(Sheet::Proton)],
+            vec![Target::Sheet(Sheet::Repair)],
+            vec![Target::Sherlock(id(1))],
+            vec![Target::Sheet(Sheet::Uninstall)],
+            vec![Target::Back],
+        ]
+    );
     let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
     assert_eq!(app.targets(), [vec![Target::Confirm], vec![Target::Back]]);
     let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.sheet, None);
     assert_eq!(
         app.focused(),
-        Some(Target::Sheet(Sheet::Uninstall)),
-        "closed, the sheet gives the focus back to what opened it"
+        Some(options),
+        "closed, the sheet gives the focus back to « Options »"
     );
-    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
-    // A source that only launches offers only « Jouer ».
+    // A source that only launches offers only « Jouer » and the favourite.
     app.full.capabilities.insert(
         "steam".into(),
         Capabilities {
@@ -358,9 +383,48 @@ fn an_installed_game_offers_what_its_source_can_do() {
             ..Capabilities::default()
         },
     );
+    assert_eq!(
+        app.targets(),
+        [vec![Target::Play(id(1)), Target::Favorite(id(1))]]
+    );
+}
+
+/// Lot J-41: « Sur cet ordinateur » says how the last start went, read as the page opened; a
+/// start that ended within 15 s failed, and Sherlock is offered under the card.
+#[test]
+fn a_page_says_how_the_last_start_went() {
+    use crate::app::page::Facts;
+    use games::source::Launched;
+    let mut app = app();
+    let _ = app.update(Message::Activate(Target::Open(id(2))));
+    assert_eq!(app.facts(&id(2)), None, "read off the interface's thread");
+    let launched = |ran| Launched {
+        at: 1_795_000_000,
+        ended: Some((ran, 0)),
+    };
+    let read = |app: &mut App, launched| {
+        let facts = Facts {
+            library: None,
+            launched: Some(launched),
+        };
+        let _ = app.update(Message::Facts(id(2), Box::new(facts)));
+    };
+    read(&mut app, launched(3_600));
+    assert_eq!(app.failed_launch(&id(2)), None);
+    assert_eq!(app.targets().len(), 1);
+    read(&mut app, launched(8));
+    assert_eq!(app.failed_launch(&id(2)), Some(8));
+    assert_eq!(app.targets()[1], [Target::Sherlock(id(2))]);
+    // The facts of another game do not show here.
+    let _ = app.update(Message::Facts(id(3), Box::default()));
+    assert_eq!(app.failed_launch(&id(2)), Some(8));
+    // X opens « Options » from a cover too, over the game's page.
     let _ = app.update(Message::Press(Press::Back));
-    assert_eq!(app.targets()[0], [Target::Play(id(1))]);
-    assert_eq!(app.targets()[1], [Target::Favorite(id(1))]);
+    let _ = app.update(Message::Press(Press::Options));
+    assert!(matches!(app.screen, Screen::Game(_)));
+    assert_eq!(app.sheet, Some(Sheet::Options));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(matches!(app.focused(), Some(Target::Options(_))));
 }
 
 /// Lot J-37: LB and RB go through « Accueil », « Bibliothèque », « Téléchargements », without
@@ -414,8 +478,9 @@ fn b_goes_back_one_level_then_to_the_top() {
     assert_eq!(app.focused(), Some(Target::Open(id(1))));
     // « Manettes », under the menu opened on a game's page: B leads back to that page.
     let _ = app.update(Message::Activate(Target::Open(id(2))));
-    let _ = app.update(Message::Press(Press::Options));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
     let options = app.focus;
+    assert_eq!(app.focused(), Some(Target::Options(id(2))));
     let _ = app.open_controllers();
     assert_eq!(app.screen, Screen::Controllers);
     assert_eq!(app.back_label(), t::BACK);
@@ -435,7 +500,7 @@ fn b_goes_back_one_level_then_to_the_top() {
 fn a_favorite_is_kept_and_shown_on_the_home() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(9))));
-    assert_eq!(app.targets()[1][0], Target::Favorite(id(9)));
+    assert_eq!(app.targets()[0][1], Target::Favorite(id(9)));
     let _ = app.update(Message::Activate(Target::Favorite(id(9))));
     assert_eq!(app.favorites, [id(9)]);
     let _ = app.update(Message::Activate(Target::Back));
@@ -705,7 +770,7 @@ fn the_launchers_stay_reachable_on_the_home() {
     // The fake source opens no game page of its own: no « Ouvrir dans ».
     let _ = app.update(Message::Activate(Target::Open(id(1))));
     assert!(
-        !app.targets()[1]
+        !app.option_targets(&id(1))
             .iter()
             .any(|t| matches!(t, Target::OpenIn(_)))
     );
@@ -1323,15 +1388,8 @@ fn the_hints_follow_the_focused_part() {
         ]
     );
     let _ = app.update(Message::Press(Press::Options));
-    assert_eq!(
-        app.focused(),
-        Some(Target::Favorite(id(1))),
-        "X: its options"
-    );
-    assert_eq!(
-        hinted(&app),
-        [(South, t::HINT_SELECT), (East, Tab::Home.label())]
-    );
+    assert_eq!(app.sheet, Some(Sheet::Options), "X: its options");
+    assert_eq!(hinted(&app), [(South, t::VERIFY), (East, t::HINT_BACK)]);
     // A sheet held, then the account menu.
     let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
     assert_eq!(hinted(&app), [(South, t::HINT_HOLD), (East, t::HINT_BACK)]);
@@ -1346,7 +1404,7 @@ fn the_hints_follow_the_focused_part() {
     assert!(app.account_menu.is_none());
     assert_eq!(
         app.focused(),
-        Some(Target::Sheet(Sheet::Uninstall)),
+        Some(Target::Options(id(1))),
         "the focus given back, on what opened the sheet before"
     );
     // The on-screen keyboard: the controller's map; a physical keyboard types itself.
@@ -1431,10 +1489,11 @@ fn the_new_buttons_do_what_their_hints_say() {
     let _ = app.update(Message::Press(Press::View));
     assert_eq!(app.focus, Focus::at(1, 0));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    // X on a cover: its page, on its options; Y on a page: the search.
+    // X on a cover: its page, its options over it; Y on a page: the search.
     let _ = app.update(Message::Press(Press::Options));
     assert_eq!(app.screen, Screen::Game(app.full.games[0].id.clone()));
-    assert_eq!(app.focus.row, 1);
+    assert_eq!(app.sheet, Some(Sheet::Options));
+    let _ = app.update(Message::Press(Press::Back));
     let _ = app.update(Message::Press(Press::Search));
     assert!(app.keyboard.is_some());
 }
