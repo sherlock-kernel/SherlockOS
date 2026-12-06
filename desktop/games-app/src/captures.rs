@@ -381,7 +381,7 @@ fn captures_of_the_screens() {
         press(&mut app, Press::Move(Direction::Right));
         press(&mut app, Press::Move(Direction::Right));
         settle(&mut app);
-        assert_eq!(app.focused(), Some(Target::Open(id(9))));
+        assert_eq!(app.focused(), Some(Target::Open(id(10))));
         capture(&app, &format!("grid-{theme_name}"), BOARD);
 
         let _ = app.update(Message::Activate(Target::Open(id(2))));
@@ -412,17 +412,6 @@ fn captures_of_the_screens() {
     settle(&mut app);
     assert_eq!(app.screen, Screen::Game(id(3)));
     capture(&app, "uninstall-dark", BOARD);
-
-    // The on-screen keyboard over the library, a search typed.
-    let mut app = library();
-    let _ = app.update(Message::Activate(Target::Search));
-    let _ = app.update(Message::Typed("Ar".into()));
-    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
-    settle(&mut app);
-    capture(&app, "keyboard-dark", BOARD);
-    let _ = app.update(Message::Press(Press::Menu));
-    settle(&mut app);
-    capture(&app, "search-dark", BOARD);
 
     // « Manettes », a PlayStation controller used last: its marks in the hints.
     let mut app = library();
@@ -1309,6 +1298,63 @@ fn captures_of_the_hint_bar() {
                 assert!(shows(&app, cap, laid), "{name}: {cap}");
             }
             assert!(!shows(&app, "LB", laid), "the controller's marks gone");
+            cut.extend(hints_cut(&app, &name, laid));
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// « Bibliothèque » (lot J-39), at 1920 × 1080 and 1280 × 720, dark and light: the bar, the
+/// covers with their states (a game running, an update, a download, one waiting, the games not
+/// installed dimmed), then « ne » searched with a controller, its results above the keys.
+#[test]
+fn captures_of_the_library() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            app.quick.running = Some(id(2));
+            let update = Progress {
+                status: Status::Queued,
+                done: 0,
+                total: 0,
+            };
+            app.quick.downloads.push((id(4), update));
+            plug(&mut app);
+            press(&mut app, Press::Next);
+            press(&mut app, Press::Move(Direction::Right));
+            settle(&mut app);
+            let name = format!("library-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            for words in [
+                "14 jeux, 6 installés",
+                "En cours",
+                "Mise à jour",
+                "Trier par",
+            ] {
+                assert!(shows(&app, words, laid), "{name}: {words}");
+            }
+            assert!(!shows(&app, "Proton", laid), "no runtime on a cover");
+            cut.extend(hints_cut(&app, &name, laid));
+
+            press(&mut app, Press::Search);
+            let _ = app.update(Message::Activate(Target::Key(3, 6)));
+            let _ = app.update(Message::Activate(Target::Key(1, 2)));
+            settle(&mut app);
+            let name = format!("search-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            assert!(shows(&app, "3 jeux pour «\u{a0}ne\u{a0}»", laid));
+            assert!(shows(&app, "Sentinelles", laid) && shows(&app, "Espace", laid));
             cut.extend(hints_cut(&app, &name, laid));
         }
     }

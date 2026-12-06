@@ -138,8 +138,8 @@ impl App {
     /// button that would do nothing here has no hint.
     pub fn hints(&self) -> Vec<Hint> {
         use Button::*;
-        if self.keyboard.is_some() {
-            return if self.input.now.marks() {
+        if let Some(keyboard) = &self.keyboard {
+            return if keyboard.onscreen {
                 vec![
                     hint(South, t::HINT_TYPE),
                     hint(West, t::HINT_ERASE),
@@ -175,17 +175,23 @@ impl App {
             hints.push(hint(South, main));
         }
         match &self.screen {
-            Screen::Tab(_) => {
+            Screen::Tab(tab) => {
                 if matches!(focused, Some(Target::Open(_) | Target::Play(_))) {
                     hints.push(hint(West, t::HINT_OPTIONS));
                 }
                 hints.push(hint(North, t::SEARCH));
+                let library = *tab == Tab::Library;
+                if library && !matches!(focused, Some(Target::Filter(_) | Target::Sort)) {
+                    hints.push(hint(View, t::HINT_SORT));
+                }
                 if self.pages() {
                     hints.push(hint(Triggers, t::HINT_PAGE));
                 }
                 // LB and RB are drawn at the ends of the header's sections.
                 hints.push(hint(Start, t::HINT_MENU));
-                if !self.at_top() {
+                if library && !self.search.is_empty() {
+                    hints.push(hint(East, t::CLEAR_SEARCH));
+                } else if !self.at_top() {
                     hints.push(hint(East, t::HINT_TOP));
                 }
             }

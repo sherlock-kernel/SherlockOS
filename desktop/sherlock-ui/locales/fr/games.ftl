@@ -122,10 +122,6 @@ games-card-vendor = Carte graphique { $vendor }
 games-integrated-vendor = Intégrée { $vendor }
 games-dedicated-vendor = Dédiée { $vendor }
 games-paused-count = { $count } en pause
-games-count = { $count ->
-    [one] { $count } jeu
-   *[other] { $count } jeux
-}
 games-controllers = Manettes
 games-no-controller = Aucune manette détectée. Branche-la ou allume-la pour la voir ici.
 games-rumble-test = Tester la vibration
@@ -135,7 +131,6 @@ games-kind-nintendo = Manette Nintendo
 games-battery = Batterie { $percent } %
 games-search = Rechercher
 games-search-empty = Aucun jeu ne correspond à « { $query } ».
-games-search-results = Recherche : « { $query } »
 games-key-space = Espace
 games-key-done = OK
 games-hint-erase = Effacer
@@ -296,3 +291,30 @@ games-menu-sign-out-line = La bibliothèque n'est plus affichée. Les jeux reste
 games-cap-previous-tab = Maj Tab
 games-hint-top = Revenir en haut
 games-offline = Hors ligne
+games-filter-all = Tous
+games-filter-installed = Installés
+games-filter-favorites = Favoris
+games-sort-by = Trier par
+games-sort-last-played = Dernière partie
+games-sort-name = Nom
+games-sort-size = Taille
+games-sort-playtime = Temps de jeu
+games-hint-sort = Trier et filtrer
+games-library-count = { $count ->
+    [one] { $count } jeu
+   *[other] { $count } jeux
+}, { $installed ->
+    [one] { $installed } installé
+   *[other] { $installed } installés
+}
+games-search-count = { $count ->
+    [one] { $count } jeu
+   *[other] { $count } jeux
+} pour « { $query } »
+games-none-installed = Aucun jeu installé.
+games-no-favorite = Aucun favori. Ajoute un jeu aux favoris depuis ses options.
+games-clear-search = Effacer la recherche
+games-cover-running = En cours
+games-cover-not-installed = Non installé
+games-cover-update = Mise à jour
+games-cover-missing = Fichiers manquants
