@@ -240,6 +240,11 @@ impl XwmHandler for State {
             tracing::warn!("mapping the X11 window: {err}");
             return;
         }
+        // Mapped asking to start iconic (Wine's minimized window): iconic for X until it shows,
+        // normal then (`x11_window_shown`), so that the client sees the change (issue #916).
+        if starts_iconic(&surface) {
+            self.x11_wm_state(&surface, true);
+        }
         // Steam's install dialog the Games interface asked for is answered unseen
         // (`steam_install.rs`).
         if self.accept_steam_install(&surface) {
@@ -426,7 +431,13 @@ impl XwmHandler for State {
         if let Some(window) = self.x11_window(&surface)
             && window_data(&window).shown.get()
         {
-            self.minimize(&window);
+            // A game in the game mode, nothing else of the player's in front: it stays on the
+            // screen and comes back for X (issue #916, `game_front`).
+            if self.game_comes_back_after_minimize(&window) {
+                self.bounce_game(window);
+            } else {
+                self.minimize(&window);
+            }
         }
     }
 
@@ -597,6 +608,9 @@ impl State {
             return;
         }
         data.shown.set(true);
+        if starts_iconic(surface) {
+            self.x11_wm_state(surface, false);
+        }
         self.join_active_workspace(&window);
         if crate::has_buffer(&window) {
             self.focus(Some(window));
@@ -604,6 +618,14 @@ impl State {
             data.focus_on_content.set(true);
         }
     }
+}
+
+/// Whether the window asked to start iconic (`WM_HINTS`).
+fn starts_iconic(surface: &X11Surface) -> bool {
+    surface
+        .hints()
+        .and_then(|hints| hints.initial_state)
+        .is_some_and(|state| matches!(state, x11rb::properties::WmHintsState::Iconic))
 }
 
 /// Whether Steam's rule keeps this X11 window out of the space now (`steam.rs`).

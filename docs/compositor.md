@@ -2572,6 +2572,32 @@ maps them again at the panel's place, sized, with the keyboard. Where the panel 
 whole in `$XDG_RUNTIME_DIR/sherlockos-discord-panel`: `shown`, `hidden`, no file while Discord has
 no window. On the desktop, Discord's window is an ordinary one.
 
+**The game brought back in front** (issue #916, lot Q-229, `game_front.rs`): in the game mode a
+game whose window loses the keyboard often minimizes itself (Proton games do, `WM_CHANGE_STATE`
+to `IconicState`), and the mode has no dock to bring it back. The same watch reads
+`$XDG_RUNTIME_DIR/sherlockos-game-front`, a Steam app id (32 bytes at most), and removes it: the
+game's managed X11 window (class or instance `steam_app_<id>`, else a window whose process has
+`SteamAppId=<id>` in its environment; the one without a parent, the largest) leaves its minimized
+state, is raised and takes the keyboard, fullscreen as it was; a request naming no window does
+nothing. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
+`_NET_ACTIVE_WINDOW` from an application) is obeyed in the game mode while the Games interface
+or nothing has the keyboard (`game_may_come_back`); a layer surface with the keyboard (the Quick
+Access menu) keeps it, and on the desktop the rule of lot Q-52 stands.
+
+`WM_STATE` follows what is shown (ICCCM 4.1.3.1, 4.1.4; `x11_activation.rs`): smithay 0.7 writes
+it only at map and unmap, so a minimized X11 window stayed `NormalState`, and Wine, which learns
+from that property alone that its window is iconic or restored, kept the game minimized for
+itself: it refused `WM_TAKE_FOCUS` and drew nothing (black screen, measured on the reference
+laptop). A window minimized is now `IconicState`, `NormalState` again before it gets the
+keyboard back; a window mapped with the initial state iconic (`WM_HINTS`) is `IconicState` until
+it shows. Each time an X11 window gets the keyboard, `WM_TAKE_FOCUS` is handed again with the
+server's time (a `PropertyNotify` on a window of the compositor's own connection carries it), after
+smithay's own message with `CurrentTime`. In the game mode, a game (`steam_app_<id>`) that
+minimizes itself while it, the Games interface or nothing has the keyboard never leaves the
+screen: no minimize nor restore effect, drawn in place; only `WM_STATE` goes iconic, then normal
+400 ms later with the keyboard given again (Wine restores), three times within 20 s at most.
+Past that, or when something of the player's came in front meanwhile, it is minimized as asked.
+
 **Steam's windows** (`steam.rs`, lots J-23, J-32 and Q-214): a toplevel whose Wayland app id, or
 X11 class or instance, is exactly `steam` or `steamwebhelper` (case does not matter) is one of
 Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are not matched.

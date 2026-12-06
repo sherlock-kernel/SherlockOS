@@ -182,7 +182,7 @@ impl App {
         let focused = self.focused();
         let mut hints = Vec::new();
         let main = match &focused {
-            Some(Target::Play(_)) => t::PLAY,
+            Some(Target::Play(id)) => self.play_label(id),
             Some(Target::Open(_)) => t::HINT_OPEN,
             // On a page: what its button says (lot J-41).
             Some(target) if matches!(self.screen, Screen::Game(_)) => {

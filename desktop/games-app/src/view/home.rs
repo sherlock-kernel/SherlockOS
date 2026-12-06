@@ -62,7 +62,19 @@ impl App {
             t::HOME_READY
         };
         let buttons: Part<'a> = if running {
-            self.quit_button(self.is_focused(&Target::Quit))
+            // « Revenir au jeu » (issue #916), then « Quitter le jeu » held.
+            let back = Target::Play(game.id.clone());
+            row![
+                button(label(t::BACK_TO_GAME.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                    .height(look::PLAY_HEIGHT)
+                    .padding(look::PLAY_PADDING)
+                    .on_press(Message::Activate(back.clone()))
+                    .style(look::play(self.is_focused(&back))),
+                self.quit_button(self.is_focused(&Target::Quit)),
+            ]
+            .spacing(look::TIGHT + 2.0)
+            .align_y(Alignment::Center)
+            .into()
         } else {
             let play = Target::Play(game.id.clone());
             let options = Target::Options(game.id.clone());

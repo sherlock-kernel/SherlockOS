@@ -168,6 +168,7 @@ games-ready-space = { $free } left on the game's disk. Its saves could fail.
 games-ready-driver = The dedicated graphics card has no driver. The game will use the integrated graphics chip.
 games-ready-damaged = Files of the game need checking.
 games-play-anyway = Play anyway
+games-back-to-game = Back to the game
 games-hold-prefix = Hold to make the Windows folder again
 games-launchers = Launchers
 games-open-launcher = Open as it is

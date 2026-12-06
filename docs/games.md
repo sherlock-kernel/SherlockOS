@@ -592,6 +592,13 @@ Sherlock's word, the same as the home's side panel.
   Presence », the Flatpak's sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`)
   are linked at the top of the runtime folder, where the games look for them; Steam's container
   for Linux games shares that folder.
+- **Back to the game** (issue #916): a game that lost the keyboard often minimizes itself, and
+  the game mode has no dock. « Jouer » on the game running reads « Revenir au jeu » and starts
+  nothing: it writes the game's Steam app id in `$XDG_RUNTIME_DIR/sherlockos-game-front`
+  (`quick::ask_game_front`), and the compositor brings its window back in front within half a
+  second (`docs/compositor.md`). Closing the Quick Access menu (guide button, Super + G, B) while
+  a game runs asks the same, since the game may have minimized itself when the menu took the
+  keyboard.
 - **Screenshot**: the menu writes `$XDG_RUNTIME_DIR/sherlockos-screenshot-request` 350 ms after
   closing; the compositor of the game mode takes it within half a second and removes the file.
 

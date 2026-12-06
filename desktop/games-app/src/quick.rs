@@ -427,6 +427,15 @@ pub fn ask_panel(places: &Places, show: bool) -> std::io::Result<()> {
     std::fs::write(places.runtime.join(DISCORD_REQUEST_FILE), word)
 }
 
+/// The file that asks the compositor to bring the game running back in front (issue #916).
+pub const GAME_FRONT_FILE: &str = "sherlockos-game-front";
+
+/// Asks the compositor to bring the window of the Steam game `appid` back in front: out of its
+/// minimized state, raised, with the keyboard.
+pub fn ask_game_front(places: &Places, appid: u32) -> std::io::Result<()> {
+    std::fs::write(places.runtime.join(GAME_FRONT_FILE), format!("{appid}\n"))
+}
+
 /// The command that opens Discord, or installs its Flatpak from Flathub when it is absent.
 pub fn discord_command(places: &Places, how: Discord) -> Option<(PathBuf, Vec<String>)> {
     let flatpak = || places.program("flatpak");

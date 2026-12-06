@@ -318,7 +318,7 @@ impl App {
     /// What a button of the page says, when it is always the same words: also the main hint.
     pub(crate) fn page_word(&self, target: &Target) -> Option<Tr> {
         Some(match target {
-            Target::Play(_) => t::PLAY,
+            Target::Play(id) => self.play_label(id),
             Target::Install(_) => t::INSTALL,
             Target::Pause => t::PAUSE,
             Target::Continue => t::CONTINUE,

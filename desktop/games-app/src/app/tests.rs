@@ -762,6 +762,49 @@ fn ready_to_play_warns_before_the_launch() {
     assert!(app.warnings.is_empty() && app.sheet.is_none() && app.starting.is_some());
 }
 
+/// Issue #916: « Jouer » on the game running, labelled « Revenir au jeu », asks the compositor
+/// to bring its window back and starts nothing; so does the Quick Access menu closed while it
+/// runs, as the game may have minimized itself when the menu took the keyboard.
+#[test]
+fn the_game_running_is_brought_back_not_started_again() {
+    use crate::quick::{GAME_FRONT_FILE, Places};
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-front-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        home: dir.clone(),
+        path: Vec::new(),
+    });
+    let request = dir.join(GAME_FRONT_FILE);
+    let asked = |request: &std::path::Path| {
+        let said = std::fs::read_to_string(request).ok();
+        let _ = std::fs::remove_file(request);
+        said
+    };
+    assert_eq!(app.play_label(&id(1)), t::PLAY);
+    app.quick.running = Some(id(1));
+    assert_eq!(app.play_label(&id(1)), t::BACK_TO_GAME);
+    assert_eq!(app.play_label(&id(2)), t::PLAY, "another game");
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    assert!(app.starting.is_none(), "not started a second time");
+    assert_eq!(asked(&request).as_deref(), Some("1\n"));
+
+    // The Quick Access menu: opened, nothing asked; closed, the game comes back.
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.menu.is_some());
+    assert_eq!(asked(&request), None);
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.menu.is_none());
+    assert_eq!(asked(&request).as_deref(), Some("1\n"));
+    // No game running: closing it asks nothing.
+    app.quick.running = None;
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::Press(Press::Home));
+    assert_eq!(asked(&request), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Lot J-38: « Lanceurs » shows only with a launcher other than Steam, whose own interface is
 /// « Ouvrir Steam » in « Menu ».
 #[test]
@@ -1032,7 +1075,7 @@ fn a_library_with_nothing_installed_says_how_to_get_a_game() {
 }
 
 /// Lot J-38: a game installed never played comes when none played is ready; the game running
-/// comes first, with « Quitter le jeu » held as its only action.
+/// comes first, with « Revenir au jeu » (issue #916) and « Quitter le jeu » held.
 #[test]
 fn the_hero_shows_the_game_running_then_the_last_played() {
     let mut ready = to_install();
@@ -1046,12 +1089,14 @@ fn the_hero_shows_the_game_running_then_the_last_played() {
     assert_eq!(app.hero().map(|g| g.id.clone()), Some(id(1)));
     app.quick.running = Some(id(3));
     assert_eq!(app.hero().map(|g| g.id.clone()), Some(id(3)));
-    assert_eq!(app.targets()[0], [Target::Quit]);
+    assert_eq!(app.targets()[0], [Target::Play(id(3)), Target::Quit]);
     assert!(
         app.targets()[1].contains(&Target::Open(id(1))),
         "the last played back on « Récents »"
     );
     app.focus = Focus::default();
+    assert!(!app.holding_needed(), "« Revenir au jeu » first");
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
     assert!(app.holding_needed(), "held, never pressed");
     assert!(
         !app.hints()
@@ -1593,10 +1638,12 @@ fn the_options_panel_sets_the_game() {
     let _ = app.update(Message::Press(Press::Select));
     assert!(app.counter.on(&id(1)));
     assert!(crate::quick::read_shown(&mangohud));
-    // B closes it, the focus back where it was: « Jouer », now « Quitter le jeu » over it running.
+    // B closes it, the focus back where it was: « Jouer », now « Revenir au jeu » over it
+    // running.
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.options.is_none());
-    assert_eq!(app.focused(), Some(Target::Quit));
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    assert_eq!(app.play_label(&id(1)), t::BACK_TO_GAME);
     // Another game starts: the overlay hidden for it.
     app.counter.apply(Some(&id(2)));
     assert!(!crate::quick::read_shown(&mangohud));

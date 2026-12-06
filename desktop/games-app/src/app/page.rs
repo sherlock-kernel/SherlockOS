@@ -68,8 +68,9 @@ impl App {
         let mut main = Vec::new();
         match self.progress(id).map(|p| p.status) {
             None if self.queued(id) => main.extend([downloads, cancel]),
-            // TODO(J-44): « Revenir au jeu », and « Quitter le jeu » held.
+            // « Revenir au jeu » (issue #916); « Quitter le jeu » held is J-44's.
             None if self.quick.running.as_ref() == Some(id) => {
+                main.push(Target::Play(id.clone()));
                 main.extend(options);
                 main.push(favorite);
             }
