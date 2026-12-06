@@ -773,6 +773,7 @@ fn the_game_running_is_brought_back_not_started_again() {
     std::fs::create_dir_all(&dir).unwrap();
     app.quick_places = Some(Places {
         runtime: dir.clone(),
+        state: dir.join(".local/state"),
         home: dir.clone(),
         path: Vec::new(),
     });
