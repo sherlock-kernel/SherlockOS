@@ -74,7 +74,7 @@ pub const CHIP_RADIUS: f32 = 8.0;
 pub const CHIP_SIZE: f32 = 13.0;
 /// A line of the side panel.
 pub const ROW_HEIGHT: f32 = 48.0;
-/// The library's grid: columns, the gap.
+/// A shelf of the home: covers across (the library's grid counts its own, lot J-39); the gap.
 pub const COLUMNS: usize = 6;
 pub const GRID_GAP: f32 = 16.0;
 /// A grid's title and the gap under it.
@@ -85,6 +85,16 @@ pub const COVER_HEIGHT: f32 = 190.0;
 pub const COVER_RADIUS: f32 = 16.0;
 /// The words under a cover.
 pub const UNDER_COVER: f32 = 34.0;
+/// The library's grid (lot J-39): as many columns as covers this wide at least fit, each as tall
+/// as Steam's (2 by 3); its name and a second line under it; a game not installed dimmed.
+pub const LIBRARY_COVER_MIN: f32 = 176.0;
+pub const COVER_RATIO: f32 = 1.5;
+pub const UNDER_LIBRARY_COVER: f32 = 48.0;
+pub const NOT_INSTALLED_OPACITY: f32 = 0.45;
+/// The search's results above the on-screen keyboard: a wide tile, its picture's size.
+pub const RESULT_TILE: (f32, f32) = (248.0, 116.0);
+/// A key of the on-screen keyboard on a screen lower than `PANEL_SHORT`.
+pub const KEY_HEIGHT_SHORT: f32 = 44.0;
 /// Covers of a shelf at most.
 pub const SHELF_MAX: usize = 40;
 /// The ring and the glow of the focused part, its growth.
@@ -990,6 +1000,20 @@ mod style {
         }
     }
 
+    /// The bar under a cover that downloads (lot J-39): green, grey while paused.
+    pub fn cover_bar(paused: bool) -> impl Fn(&Theme) -> container::Style {
+        move |theme| {
+            let p = palette(theme);
+            container::Style {
+                background: Some(Background::Color(
+                    if paused { p.text_tertiary } else { p.accent }.into(),
+                )),
+                border: border::rounded(PROGRESS_HEIGHT / 2.0),
+                ..container::Style::default()
+            }
+        }
+    }
+
     /// The ink of a mark's shape, as `mark` colors its letters.
     pub fn mark_ink(main: bool, opacity: f32) -> Color {
         let p = color::palette();
@@ -1262,6 +1286,24 @@ pub mod text {
     pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
     pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
     pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
+
+    // « Bibliothèque » (lot J-39): its filter, its sort, the states under a cover, the search.
+    pub const FILTER_ALL: Tr = Tr("games-filter-all");
+    pub const FILTER_INSTALLED: Tr = Tr("games-filter-installed");
+    pub const FILTER_FAVORITES: Tr = Tr("games-filter-favorites");
+    pub const SORT_BY: Tr = Tr("games-sort-by");
+    pub const SORT_LAST_PLAYED: Tr = Tr("games-sort-last-played");
+    pub const SORT_NAME: Tr = Tr("games-sort-name");
+    pub const SORT_SIZE: Tr = Tr("games-sort-size");
+    pub const SORT_PLAYTIME: Tr = Tr("games-sort-playtime");
+    pub const HINT_SORT: Tr = Tr("games-hint-sort");
+    pub const NONE_INSTALLED: Tr = Tr("games-none-installed");
+    pub const NO_FAVORITE: Tr = Tr("games-no-favorite");
+    pub const CLEAR_SEARCH: Tr = Tr("games-clear-search");
+    pub const COVER_RUNNING: Tr = Tr("games-cover-running");
+    pub const COVER_NOT_INSTALLED: Tr = Tr("games-cover-not-installed");
+    pub const COVER_UPDATE: Tr = Tr("games-cover-update");
+    pub const COVER_MISSING: Tr = Tr("games-cover-missing");
 }
 
 /// « 12,4 Go » (French), « 12.4 GB » (English).

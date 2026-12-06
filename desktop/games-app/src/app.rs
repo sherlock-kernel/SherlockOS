@@ -171,6 +171,10 @@ pub enum Target {
     OpenIn(Id),
     /// Opens the keyboard to search the library.
     Search,
+    /// A filter of the library's bar, « Trier par », « Effacer la recherche » (lot J-39).
+    Filter(library::Filter),
+    Sort,
+    ClearSearch,
     /// A key of the on-screen keyboard, by its row and column.
     Key(usize, usize),
     /// Makes a controller vibrate, by its event device.
@@ -381,6 +385,9 @@ pub struct App {
     pub keyboard: Option<Keyboard>,
     /// The library's search.
     pub search: String,
+    /// The library's filter and sort (lot J-39).
+    pub filter: library::Filter,
+    pub sort: library::Sort,
     /// Where the search opened, the focus there and the section it went back to: given back
     /// when it is cancelled.
     search_from: (Screen, Focus, Tab),
@@ -535,6 +542,8 @@ impl App {
             hold: None,
             keyboard: None,
             search: String::new(),
+            filter: library::Filter::All,
+            sort: library::Sort::LastPlayed,
             search_from: (Screen::Tab(Tab::Home), Focus::default(), Tab::Home),
             menu: None,
             quick_window: None,
@@ -717,18 +726,6 @@ impl App {
         self.game(id).is_some_and(|g| g.installed) && self.progress(id).is_none()
     }
 
-    /// The games of « Bibliothèque »: all of them, or those the search finds.
-    pub fn grid(&self) -> Vec<&Listed> {
-        let games = self.full.games.iter();
-        if self.search.is_empty() {
-            return games.collect();
-        }
-        let query = osk::fold(&self.search);
-        games
-            .filter(|g| osk::fold(&g.name).contains(&query))
-            .collect()
-    }
-
     /// The shelves of « Accueil » under its hero, one line of covers each at most (J-38 makes
     /// them wide tiles): « Récents » without the hero's game, then « Favoris », each shown when
     /// it holds a game.
@@ -761,7 +758,7 @@ impl App {
             Screen::Tab(Tab::Home) => {
                 self.shelves().len() + usize::from(!self.launchers().is_empty())
             }
-            Screen::Tab(Tab::Library) => self.grid().len().div_ceil(look::COLUMNS),
+            Screen::Tab(Tab::Library) => self.grid().len().div_ceil(self.columns()),
             _ => 0,
         }
     }
@@ -770,10 +767,12 @@ impl App {
     /// the home.
     pub fn line_height(&self) -> f32 {
         let line = look::COVER_HEIGHT + look::UNDER_COVER + look::GRID_GAP;
-        if self.screen == Screen::Tab(Tab::Home) {
-            line + look::GRID_TITLE
-        } else {
-            line
+        match self.screen {
+            Screen::Tab(Tab::Home) => line + look::GRID_TITLE,
+            Screen::Tab(Tab::Library) => {
+                self.library_cover().1 + look::UNDER_LIBRARY_COVER + look::GRID_GAP
+            }
+            _ => line,
         }
     }
 
@@ -781,8 +780,8 @@ impl App {
     pub fn grid_shown(&self, under_hero: bool) -> usize {
         let mut room = self.page_room();
         if self.screen != Screen::Tab(Tab::Home) {
-            // The library's title over its grid.
-            room -= look::GRID_TITLE;
+            // The library's bar over its grid.
+            room -= library::BAR_HEIGHT + look::SMALL_GAP;
         }
         if under_hero {
             room -= look::HERO_HEIGHT + look::GAP;
@@ -790,10 +789,11 @@ impl App {
         ((room / self.line_height()).floor() as usize).max(1)
     }
 
-    /// The row where a section's grid starts: after the hero on the home.
+    /// The row where a section's grid starts: after the hero on the home, the bar in the
+    /// library.
     pub fn grid_start(&self) -> usize {
         match self.screen {
-            Screen::Tab(Tab::Home) => 1,
+            Screen::Tab(Tab::Home | Tab::Library) => 1,
             _ => 0,
         }
     }
@@ -848,7 +848,7 @@ impl App {
         if self.account_menu.is_some() {
             return self.account_targets();
         }
-        if self.keyboard.is_some() {
+        if self.keyboard.as_ref().is_some_and(|k| k.onscreen) {
             return osk::LAYOUT
                 .iter()
                 .enumerate()
@@ -887,7 +887,7 @@ impl App {
                 }
                 rows
             }
-            Screen::Tab(Tab::Library) => self.grid().chunks(look::COLUMNS).map(open).collect(),
+            Screen::Tab(Tab::Library) => self.library_targets(),
             Screen::Controllers => {
                 let mut rows = Vec::new();
                 for pad in &self.controllers {
@@ -1059,13 +1059,21 @@ impl App {
         if let Screen::Tab(tab) = self.screen {
             self.tab_focus.insert(tab, (self.focus, self.focused()));
         }
+        // The search is the library's: leaving the section clears it (lot J-39).
+        if matches!(screen, Screen::Tab(tab) if tab != Tab::Library) {
+            self.search.clear();
+            self.keyboard = None;
+        }
         if let Screen::Tab(tab) = screen {
             self.last_tab = tab;
         }
         self.screen = screen;
         self.sheet = None;
         let (focus, part) = match &self.screen {
-            Screen::Tab(tab) => self.tab_focus.get(tab).cloned().unwrap_or_default(),
+            Screen::Tab(tab) => match self.tab_focus.get(tab) {
+                Some(kept) => kept.clone(),
+                None => (self.top(), None),
+            },
             _ => (Focus::default(), None),
         };
         let targets = self.targets();
@@ -1132,8 +1140,9 @@ impl App {
                 None => self.show(Screen::Tab(self.last_tab)),
             },
             Screen::LauncherDown => self.activate(Target::Later),
+            Screen::Tab(Tab::Library) if !self.search.is_empty() => self.cancel_search(),
             Screen::Tab(_) if !self.at_top() => {
-                self.focus = Focus::default().clamp(&self.rows());
+                self.focus = self.top();
                 self.focus_changed()
             }
             _ => Task::none(),
@@ -1142,8 +1151,16 @@ impl App {
 
     /// Whether the focus is on the first row of its section, its top, where B does nothing.
     pub fn at_top(&self) -> bool {
-        let rows = self.rows();
-        self.focus.clamp(&rows).row == Focus::default().clamp(&rows).row
+        self.focus.clamp(&self.rows()).row == self.top().row
+    }
+
+    /// The first row of a section: the library's first line of covers, under its bar.
+    fn top(&self) -> Focus {
+        if self.screen == Screen::Tab(Tab::Library) {
+            self.library_top()
+        } else {
+            Focus::default().clamp(&self.rows())
+        }
     }
 
     /// What the back button of a level below names: where B leads.
@@ -1371,10 +1388,7 @@ impl App {
             Message::Typed(text) => {
                 self.input
                     .used(Input::Keyboard, self.hold.is_some(), Instant::now());
-                if let Some(keyboard) = &mut self.keyboard {
-                    keyboard.type_text(&text);
-                    self.search = keyboard.text.trim().to_owned();
-                }
+                return self.search_typed(&text);
             }
             Message::HoldStart => {
                 if self.holding_needed() && self.hold.is_none() {
@@ -1678,8 +1692,7 @@ impl App {
                     return open;
                 }
             }
-            // TODO(J-39): « Trier et filtrer », the library's filter and sort bar.
-            Press::View => {}
+            Press::View => return self.sort_and_filter(),
             Press::PageUp | Press::PageDown | Press::First | Press::Last => {
                 if self.pages_or_ends() {
                     let start = self.grid_start();
@@ -1718,21 +1731,6 @@ impl App {
 
     fn open_game(&mut self, id: Id) -> Task<Message> {
         self.show(Screen::Game(id))
-    }
-
-    /// Y, Ctrl + F or the header's field: « Bibliothèque », where the results show, and the
-    /// on-screen keyboard; where it started kept to give back.
-    fn open_search(&mut self) -> Task<Message> {
-        self.search_from = (self.screen.clone(), self.focus, self.last_tab);
-        let library = Screen::Tab(Tab::Library);
-        let shown = if self.screen == library {
-            Task::none()
-        } else {
-            self.show(library)
-        };
-        self.keyboard = Some(Keyboard::new(&self.search, false));
-        self.motion.focus_moved();
-        shown
     }
 
     /// The row of a game's page that holds its options (favourite, Proton, uninstall…).
@@ -1834,6 +1832,9 @@ impl App {
                 return self.launch(id);
             }
             Target::Search => return self.open_search(),
+            Target::Filter(_) | Target::Sort | Target::ClearSearch => {
+                return self.bar_chosen(target);
+            }
             Target::Key(row, column) => {
                 let Some(keyboard) = &mut self.keyboard else {
                     return Task::none();
@@ -2183,68 +2184,6 @@ impl App {
             s.stop(id).map(|()| t::DONE)
         });
         Task::batch([close, stop])
-    }
-
-    /// A press while the on-screen keyboard is open: the focus moves on its keys, A types,
-    /// X or Y erases, Start validates, B closes it and keeps the text.
-    fn keyboard_press(&mut self, press: Press) -> Task<Message> {
-        let Some(keyboard) = &mut self.keyboard else {
-            return Task::none();
-        };
-        let outcome = match press {
-            Press::Move(direction) => {
-                keyboard.focus = keyboard.focus.moved(&Keyboard::rows(), direction);
-                self.focus = keyboard.focus;
-                self.motion.focus_moved();
-                return Task::none();
-            }
-            // A physical keyboard types its letters: Enter shows the results.
-            Press::Select if self.input.now == Input::Keyboard => osk::Outcome::Done,
-            Press::Select => match keyboard.key(keyboard.focus) {
-                Some(key) => keyboard.press(key),
-                None => osk::Outcome::Typed,
-            },
-            Press::Options | Press::Erase => keyboard.press(osk::Key::Backspace),
-            Press::Search => keyboard.press(osk::Key::Space),
-            Press::Menu | Press::Home => osk::Outcome::Done,
-            // « Annuler »: the text cleared, the screen and the focus given back.
-            Press::Back => {
-                self.keyboard = None;
-                self.search.clear();
-                let (screen, focus, tab) = self.search_from.clone();
-                let shown = self.show_at(screen, focus);
-                self.last_tab = tab;
-                return shown;
-            }
-            Press::View
-            | Press::Previous
-            | Press::Next
-            | Press::PageUp
-            | Press::PageDown
-            | Press::First
-            | Press::Last => osk::Outcome::Typed,
-        };
-        self.keyboard_typed(outcome)
-    }
-
-    /// After a key of the on-screen keyboard: the library filtered; once done, its results.
-    fn keyboard_typed(&mut self, outcome: osk::Outcome) -> Task<Message> {
-        let Some(keyboard) = &self.keyboard else {
-            return Task::none();
-        };
-        self.focus = keyboard.focus;
-        self.search = keyboard.text.trim().to_owned();
-        if outcome == osk::Outcome::Done {
-            self.keyboard = None;
-            let tab = Screen::Tab(Tab::Library);
-            return if self.screen == tab {
-                self.focus = Focus::at(self.grid_start(), 0).clamp(&self.rows());
-                self.focus_changed()
-            } else {
-                self.show(tab)
-            };
-        }
-        Task::none()
     }
 
     fn confirm(&mut self) -> Task<Message> {
@@ -2821,6 +2760,7 @@ fn stamp() -> String {
 
 pub(crate) mod accounts;
 pub(crate) mod install;
+pub(crate) mod library;
 pub(crate) mod steps;
 #[cfg(test)]
 pub(crate) mod tests;

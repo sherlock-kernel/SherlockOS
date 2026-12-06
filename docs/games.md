@@ -272,9 +272,8 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   there is one) and « Lanceurs ». « Favoris » is ours
   (`$XDG_CONFIG_HOME/sherlockos/games-favorites`, one id per line): a game of any source can be
   one, from « Ajouter aux favoris » on its page.
-- **« Bibliothèque »**: every game in a grid of covers, six per line, with the state beside each
-  name (« Proton » or « Natif », the percentage of a download, with its bar on the cover,
-  « En attente », « Pas installé »…), and the search's results.
+- **« Bibliothèque »**: every game in a grid of covers as wide as the screen allows, its filter
+  and sort bar above, the search's results (« « Bibliothèque » and the search », lot J-39).
 - **A game's page**: its sharp picture across the top, melting into the page, its logo (its
   title without one), its chips, its figures (« Temps de jeu », « Dernière partie », « Taille »,
   « Compatibilité » for a Proton game), its state, the progress of its download with the speed and the time left
@@ -366,11 +365,10 @@ them: the bottom one always chooses.
 - **Held to confirm**: « Désinstaller » and « Réparer » are confirmed by holding the bottom
   button 1.2 s (or Enter, or the pointer): the frame fills as it is held, letting go before
   does nothing.
-- **On-screen keyboard** (`osk.rs`): « Rechercher » in the header opens it over the page: AZERTY
-  as the system's default, digits, French accents on their own keys, capitals, space, erase.
-  The bottom button types, X erases, Y types a space, Start shows the results, B cancels (lot
-  J-35); a physical keyboard types into it too, Enter showing the results. The search filters « Bibliothèque » as it is typed,
-  without case nor accents; the Quick Access menu's Wi-Fi password will use it.
+- **On-screen keyboard** (`osk.rs`): AZERTY as the system's default, digits, French accents on
+  their own keys, capitals, space, erase. The bottom button types, X erases, Y types a space,
+  Start shows the results, B cancels (lot J-35). The search uses it with a controller (lot J-39),
+  the Quick Access menu's Wi-Fi password too.
 
 ## Input: the button map, the keyboard, the hints (lot J-35)
 
@@ -452,6 +450,39 @@ goes back to the screen and the part it started from.
 Captures: `games-home-<theme>`, `games-home-shelves-dark` (the second shelf focused, the hero
 gone), `games-grid-<theme>` (« Bibliothèque »), `games-page-<theme>` (its back button).
 
+## « Bibliothèque » and the search (lot J-39)
+
+`docs/design/game-mode-ux.md` 6.3, boards `JeuBibliotheque` and `JeuRecherche`.
+
+**The grid** has as many columns as covers 176 wide at least fit between the margins
+(`App::columns`: 6 at 1280 × 720, 7 at 1440 × 900 and 1920 × 1080, 9 at 4K with a scale of 2),
+each cover as tall as Steam's (2 by 3). Under a cover, its name cut with « … », and a second line
+only when there is something to say: « En cours » in green after a dot, « Non installé » and
+« En attente » on a cover dimmed to 45 %, the percentage of a download with its bar on the
+cover (grey and « En pause » while paused), « Mise à jour » for an installed game waiting for
+its launcher, « Vérification… », « Fichiers manquants » in amber. « Proton » and « Natif » are
+no longer on the covers: the page says it.
+
+**The bar** above it: the filter « Tous », « Installés », « Favoris »; « Trier par » with the
+order, A going to the next one (« Dernière partie », « Nom », « Taille », « Temps de jeu »); on
+the right « 14 jeux, 8 installés ». ⧉ or F3 puts the focus on the chosen filter, again goes back
+to the grid; up from the first line reaches it too. The section opens on its first cover, and B
+leads back there. A filter with nothing says so (« Aucun jeu installé. », « Aucun favori. … »).
+The filter and the order last while the interface runs.
+
+**The search**: Y, Ctrl + F, the header's field, or a letter or a digit typed at the top level.
+The field holds the caret, ringed. With a controller the on-screen keyboard opens at the bottom
+and the results show above it as one shelf of wide tiles (« 3 jeux pour « ne » »), never under
+it; ≡ shows them as the grid, the focus on the first. A physical keyboard types without the
+on-screen keyboard (a key of it, or a letter, drops it; a controller's button brings it back):
+the grid filters as it types, Enter or Down shows the results. B clears the text and goes back
+to where the search started; « Effacer la recherche » when nothing matches. Leaving the section
+clears the text; a game's page opened from the results keeps it.
+
+Captures (`captures_of_the_library`): `games-library-<theme>-<1080p|720p>` and
+`games-search-<theme>-<1080p|720p>`, dark at 1920 × 1080 and light at 1280 × 720 among the visual
+references.
+
 ## Look and movement (lot J-27)
 
 The interface talks to the sources of games only (`games::source`): Steam's client is configured
@@ -484,7 +515,7 @@ its Documents' link come from `Source::details`, read with the library.
 `games-home-dark`, `games-home-light`, `games-grid-dark`, `games-grid-light`, `games-page-dark`,
 `games-page-light`, `games-home-shelves-dark`, `games-downloads-dark`, `games-page-to-install-dark`,
 `games-uninstall-dark`, `games-home-1280x720`, `games-loading-1280x720`, and since J-28
-`games-keyboard-dark`, `games-search-dark`, `games-controllers-playstation`,
+`games-controllers-playstation`,
 `games-controllers-nintendo`, `games-uninstall-held`, and since issue #854
 `games-to-install-<theme>-<1080p|720p>` (`captures_of_a_library_to_install`: twelve games, none
 installed, the window opened at the screen's size; two of them in `docs/games/`), since issue

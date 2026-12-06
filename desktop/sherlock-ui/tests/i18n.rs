@@ -255,8 +255,10 @@ fn the_game_mode_french_texts_follow_the_writing_style() {
         }
     }
     let games = std::fs::read_to_string(root.join("games.ftl")).expect("the file is readable");
-    if !games.contains("games-count = { $count ->") {
-        problems.push("games-count has no plural forms".to_owned());
+    // The library's count (lot J-39): « 1 jeu, 1 installé », « 14 jeux, 8 installés ».
+    if !games.contains("games-library-count = { $count ->") || !games.contains("}, { $installed ->")
+    {
+        problems.push("games-library-count has no plural forms".to_owned());
     }
     assert_eq!(problems, Vec::<String>::new());
 }
