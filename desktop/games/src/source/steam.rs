@@ -166,6 +166,10 @@ impl Source for SteamSource {
         self.steam.libraries()
     }
 
+    fn stamp(&self) -> Option<u64> {
+        Some(self.steam.stamp())
+    }
+
     fn library_of(&self, id: &Id) -> Option<PathBuf> {
         self.manifest(id).ok().map(|m| m.library)
     }
@@ -719,6 +723,38 @@ mod tests {
         );
         assert_eq!(details(2005).runtime, Runtime::Compat);
         assert_eq!(details(2005).documents_linked, Some(false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A game uninstalled in Steam itself, or installed there, changes the stamp the interface
+    /// polls; a manifest rewritten in place does not (issue #930).
+    #[test]
+    fn the_stamp_follows_the_manifests_of_the_steamapps() {
+        let dir = std::env::temp_dir().join(format!("games-source-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bin = dir.join("bin");
+        let steamapps = home.join(".local/share/Steam/steamapps");
+        let manifest = |appid: u32, done: u32| {
+            format!(
+                "\"AppState\" {{ \"appid\" \"{appid}\" \"name\" \"Game {appid}\" \"installdir\" \
+                 \"Game\" \"StateFlags\" \"4\" \"SizeOnDisk\" \"{done}\" }}"
+            )
+        };
+        write(&steamapps.join("appmanifest_480.acf"), &manifest(480, 1));
+        write(&bin.join("steam"), "");
+        let source = SteamSource::find(&Places::at(&home, &dir, &bin)).unwrap();
+        let first = source.stamp();
+        assert!(first.is_some());
+        assert_eq!(source.games().len(), 1);
+        write(&steamapps.join("appmanifest_480.acf"), &manifest(480, 2));
+        assert_eq!(source.stamp(), first, "a manifest rewritten: same games");
+        write(&steamapps.join("appmanifest_220.acf"), &manifest(220, 1));
+        let installed = source.stamp();
+        assert_ne!(installed, first, "a game installed in Steam");
+        std::fs::remove_file(steamapps.join("appmanifest_480.acf")).unwrap();
+        assert_ne!(source.stamp(), installed, "a game uninstalled in Steam");
+        assert_eq!(source.games().len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

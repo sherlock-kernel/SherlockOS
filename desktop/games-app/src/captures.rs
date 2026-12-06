@@ -170,6 +170,7 @@ fn library() -> App {
         health: Vec::new(),
         online: Some(true),
         starting: None,
+        stamp: None,
     })));
     app.queue.push_back(id(8));
     app.rates.insert(

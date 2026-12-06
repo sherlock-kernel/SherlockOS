@@ -253,6 +253,12 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn libraries(&self) -> Vec<Library> {
         Vec::new()
     }
+    /// A cheap stamp of what lists its games (their manifests' names, its library folders): it
+    /// changes when a game appears or disappears outside the interface, so the library is read
+    /// again at once. `None` when the source cannot tell.
+    fn stamp(&self) -> Option<u64> {
+        None
+    }
     /// The library `id` is installed in.
     fn library_of(&self, _id: &Id) -> Option<PathBuf> {
         None

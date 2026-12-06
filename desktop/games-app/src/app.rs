@@ -250,6 +250,8 @@ pub struct Quick {
     pub online: Option<bool>,
     /// What the launcher does for the game asked to start (lot J-44).
     pub starting: Option<source::Starting>,
+    /// What the sources say changed in their libraries, together (issue #930).
+    pub stamp: Option<u64>,
 }
 
 /// The speed of a download, from the bytes seen a moment ago.
@@ -386,6 +388,8 @@ pub struct App {
     pub front: bool,
     last_pad: Option<(Press, Instant)>,
     last_full: Instant,
+    /// The sources' library stamp last seen, to read the library again when it changes.
+    stamp: Option<u64>,
     pub documents: PathBuf,
     /// The window's size at a scale of 1.
     pub screen_size: Size,
@@ -564,6 +568,7 @@ impl App {
             front: true,
             last_pad: None,
             last_full: now,
+            stamp: None,
             documents: PathBuf::new(),
             screen_size: Size::new(look::REFERENCE.0, look::REFERENCE.1),
             motion: Motion::new(now),
@@ -690,6 +695,7 @@ impl App {
                     health: sources.iter().map(|s| (s.key(), s.health())).collect(),
                     online: quick::online().await,
                     starting,
+                    stamp: library_stamp(&sources),
                 })
             },
             Message::Refreshed,
@@ -1486,9 +1492,12 @@ impl App {
         let covers: Vec<Id> = full.games.iter().map(|g| g.id.clone()).collect();
         self.full = full;
         self.focus = self.focus.clamp(&self.rows());
-        let mut tasks: Vec<Task<Message>> = covers
-            .iter()
-            .map(|id| self.picture(id, Picture::Cover))
+        // The game of the open page is gone from the library (removed outside the app).
+        let vanished = matches!(&self.screen, Screen::Game(id) if self.game(id).is_none());
+        let back = vanished.then(|| self.show(Screen::Tab(Tab::Library)));
+        let mut tasks: Vec<Task<Message>> = back
+            .into_iter()
+            .chain(covers.iter().map(|id| self.picture(id, Picture::Cover)))
             .collect();
         if let Some(hero) = self.hero().map(|g| g.id.clone()) {
             tasks.push(self.picture(&hero, Picture::Hero));
@@ -1562,6 +1571,11 @@ impl App {
             .iter()
             .any(|(id, _)| !quick.downloads.iter().any(|(d, _)| d == id));
         let signed_in_now = quick.signed_in && !self.quick.signed_in;
+        // A game installed or removed in the launcher itself: the library is read again.
+        let changed = quick.stamp.is_some() && self.stamp.is_some() && quick.stamp != self.stamp;
+        if quick.stamp.is_some() {
+            self.stamp = quick.stamp;
+        }
         let mut tasks = Vec::new();
         match (&self.quick.running, &quick.running) {
             (None, Some(id)) => {
@@ -1607,7 +1621,7 @@ impl App {
                 }
             }
         }
-        if new_game || finished || signed_in_now {
+        if new_game || finished || signed_in_now || changed {
             tasks.push(self.load());
         }
         // The next install of the queue, once the launcher is free: it queues the downloads
@@ -2693,6 +2707,17 @@ fn spawn(launch: &source::Launch) -> Result<(), String> {
 }
 
 /// An instant every `QUICK`, on a thread that ends once nobody listens.
+/// The sources' stamps in one, `None` when none can tell.
+fn library_stamp(sources: &[Box<dyn Source>]) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let stamps: Vec<u64> = sources.iter().filter_map(|s| s.stamp()).collect();
+    (!stamps.is_empty()).then(|| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        stamps.hash(&mut hasher);
+        hasher.finish()
+    })
+}
+
 fn ticks() -> impl iced::futures::Stream<Item = Instant> + use<> {
     let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
     let started = std::thread::Builder::new()
