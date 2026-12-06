@@ -954,7 +954,7 @@ fn the_home_says_only_what_is_true() {
             plug(&mut app);
             app.quick.running = Some(id(1));
             settle(&mut app);
-            assert_eq!(app.targets()[0], [Target::Quit]);
+            assert_eq!(app.targets()[0], [Target::Play(id(1)), Target::Quit]);
             capture(
                 &app,
                 &format!("home-playing-{theme_name}-{size_name}"),
