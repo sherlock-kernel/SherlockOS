@@ -335,6 +335,33 @@ impl Steam {
         libraries
     }
 
+    /// A cheap stamp of what lists the installed games: the names of the manifests of every
+    /// library and the age of `libraryfolders.vdf`. Nothing is parsed: it changes when Steam
+    /// installs or removes a game, or when the libraries change, not when a manifest is rewritten.
+    pub fn stamp(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let file = self.root.join("steamapps/libraryfolders.vdf");
+        std::fs::metadata(&file)
+            .and_then(|m| m.modified())
+            .ok()
+            .hash(&mut hasher);
+        for library in self.libraries() {
+            library.path.hash(&mut hasher);
+            let mut names: Vec<String> = std::fs::read_dir(library.steamapps())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .take(MAX_MANIFESTS)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with("appmanifest_") && n.ends_with(".acf"))
+                .collect();
+            names.sort();
+            names.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// The manifests of every library.
     pub fn manifests(&self) -> Vec<Manifest> {
         let mut manifests = Vec::new();

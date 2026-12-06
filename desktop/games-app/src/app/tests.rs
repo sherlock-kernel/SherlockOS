@@ -161,6 +161,7 @@ pub fn app() -> App {
         health: Vec::new(),
         online: None,
         starting: None,
+        stamp: None,
     };
     app
 }
@@ -1797,4 +1798,48 @@ fn the_banner_says_the_failure_first_then_what_lasts() {
     );
     let _ = app.update(Message::Activate(Target::Tab(Tab::Home)));
     assert_eq!(app.banner(), Some(offline));
+}
+
+/// Issue #930: a game uninstalled in Steam itself. The library is read again when the sources'
+/// stamp changes (not before one was seen), and the page of the game stays open, « Non installé ».
+#[test]
+fn a_game_uninstalled_in_steam_reads_the_library_again() {
+    let mut app = app();
+    let quick = |stamp| Quick {
+        signed_in: true,
+        stamp,
+        ..Quick::default()
+    };
+    let _ = app.refreshed(quick(Some(1)));
+    let same = app.refreshed(quick(Some(1)));
+    let base = same.units();
+    let changed = app.refreshed(quick(Some(2)));
+    assert_eq!(changed.units(), base + 1, "the manifests changed: read");
+
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    let _ = app.update(Message::Press(Press::Select));
+    let open = match &app.screen {
+        Screen::Game(id) => id.clone(),
+        other => panic!("a game page expected, not {other:?}"),
+    };
+    assert!(app.game(&open).is_some_and(|g| g.installed));
+    let mut full = app.full.clone();
+    full.games.iter_mut().for_each(|g| {
+        if g.id == open {
+            g.installed = false;
+        }
+    });
+    let _ = app.loaded(full);
+    assert_eq!(app.screen, Screen::Game(open.clone()), "the page stays");
+    assert!(app.game(&open).is_some_and(|g| !g.installed));
+    let mut full = app.full.clone();
+    full.games.retain(|g| g.id != open);
+    let _ = app.loaded(full);
+    assert_eq!(
+        app.screen,
+        Screen::Tab(Tab::Library),
+        "gone: back to the library"
+    );
+    assert!(app.focused().is_some());
 }
