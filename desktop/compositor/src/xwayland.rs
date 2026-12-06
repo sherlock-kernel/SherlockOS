@@ -106,6 +106,7 @@ impl State {
                                 state.x_display = Some(display_number);
                                 state.connect_xdnd(display_number);
                                 state.listen_x11_activation(display_number);
+                                state.watch_steam_requests();
                                 Some(display_number)
                             }
                             Err(err) => {
@@ -258,6 +259,7 @@ impl XwmHandler for State {
                 title = surface.title(),
                 "a window of Steam is not shown"
             );
+            self.steam_hide(&surface);
             return;
         }
         self.show_x11(surface);
@@ -277,7 +279,8 @@ impl XwmHandler for State {
         {
             return;
         }
-        if self.accepting_steam_install(&surface) {
+        // The install dialog being answered stays out of the space whatever it changes.
+        if self.steam_answering(&surface) {
             return;
         }
         // Its title may come after its map.
@@ -297,6 +300,7 @@ impl XwmHandler for State {
                 tracing::info!(title = surface.title(), "a window of Steam is hidden again");
                 let focused = self.focused_window().as_ref() == Some(&window);
                 self.space.unmap_elem(&window);
+                self.steam_hide(&surface);
                 if focused {
                     self.focus(self.top_window());
                 }
@@ -591,11 +595,17 @@ impl State {
         }
     }
 
-    /// A window of Steam kept out of the space shows, as a question, with the keyboard.
+    /// A window of Steam kept out of the space shows, as a question, with the keyboard. In the
+    /// game mode it stays above the Games interface, which covers the screen: a click beside it
+    /// gives that interface the keyboard but never hides Steam's window (issue #913).
     pub(crate) fn show_steam_question(&mut self, surface: X11Surface) {
         tracing::info!(title = surface.title(), "a question of Steam is shown");
+        self.steam_hidden.retain(|s| *s != surface);
         self.show_x11(surface.clone());
         if let Some(window) = self.x11_window(&surface) {
+            if crate::mode_switch::in_game_mode() {
+                window.override_z_index(RenderZindex::Top as u8);
+            }
             self.x11_window_shown(window, &surface);
         }
     }
@@ -629,7 +639,7 @@ fn starts_iconic(surface: &X11Surface) -> bool {
 }
 
 /// Whether Steam's rule keeps this X11 window out of the space now (`steam.rs`).
-fn steam_hides(surface: &X11Surface) -> bool {
+pub(crate) fn steam_hides(surface: &X11Surface) -> bool {
     let (class, instance, title) = (surface.class(), surface.instance(), surface.title());
     let size = surface.geometry().size;
     let kind = surface.window_type();

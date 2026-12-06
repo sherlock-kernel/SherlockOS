@@ -126,9 +126,26 @@ pub fn hides<'a>(
         game_mode,
         // Read only where it matters: on the desktop.
         background: !game_mode && pid().is_some_and(started_in_background),
-        let_through: shows(runtime_file(SIGNIN_FILE), runtime_file(SHOWN_FILE)),
+        let_through: lets_through(),
     };
     hidden(seen, context)
+}
+
+/// Whether every window of Steam shows now: the sign-in, or Steam opened by the user.
+pub fn lets_through() -> bool {
+    shows(runtime_file(SIGNIN_FILE), runtime_file(SHOWN_FILE))
+}
+
+/// Shows every window of Steam, as if the user had opened it from the Games interface, which
+/// removes the file when he comes back (B): what the compositor does when Steam's library holds
+/// a question it could not answer (`steam_install.rs`).
+pub fn show_everything() {
+    let Some(file) = runtime_file(SHOWN_FILE) else {
+        return;
+    };
+    if let Err(err) = std::fs::write(&file, b"") {
+        tracing::warn!("Steam's library is not let through: {err}");
+    }
 }
 
 /// Where a file of the session's runtime folder is, if the session has one.
