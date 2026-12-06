@@ -979,7 +979,6 @@ pub mod text {
     pub const NOTIFICATIONS_MUTED: Tr = Tr("games-notifications-muted");
     pub const QUICK_SHERLOCK: Tr = Tr("games-quick-sherlock");
     pub const ASK_SHERLOCK: Tr = Tr("games-ask-sherlock");
-    pub const HINT_SHERLOCK: Tr = Tr("games-hint-sherlock");
     pub const STEP_LOG: Tr = Tr("games-step-log");
     pub const STEP_TOOL: Tr = Tr("games-step-tool");
     pub const STEP_ANTICHEAT: Tr = Tr("games-step-anticheat");

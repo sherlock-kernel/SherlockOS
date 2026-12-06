@@ -28,6 +28,8 @@ pub enum Action {
 pub struct Menu {
     /// The name the Steam account shows to its friends, as read last.
     pub persona: Option<String>,
+    /// Where the focus was when ≡ opened it: given back when it closes (lot J-35).
+    pub back_to: Option<Focus>,
 }
 
 /// The longest persona name kept: Steam allows 32 characters.
@@ -55,9 +57,13 @@ impl App {
         self.probe()
     }
 
-    /// The menu closed, the focus back on the person icon.
+    /// The menu closed, the focus back where ≡ was pressed, or on the person icon.
     pub(super) fn close_accounts(&mut self) -> Task<Message> {
-        self.account_menu = None;
+        if let Some(focus) = self.account_menu.take().and_then(|m| m.back_to) {
+            self.focus = focus.clamp(&self.rows());
+            self.motion.focus_moved();
+            return Task::none();
+        }
         let icon = self.targets().iter().enumerate().find_map(|(r, row)| {
             row.iter()
                 .position(|t| *t == Target::Accounts)
@@ -81,10 +87,10 @@ impl App {
         rows
     }
 
-    /// The controller in the menu: B closes it, the cross and A as everywhere.
+    /// The controller in the menu: B and ≡ close it, the cross and A as everywhere.
     pub(super) fn account_press(&mut self, press: Press) -> Task<Message> {
         match press {
-            Press::Back | Press::Erase => self.close_accounts(),
+            Press::Back | Press::Erase | Press::Menu => self.close_accounts(),
             Press::Move(direction) => {
                 let moved = self.focus.moved(&self.rows(), direction);
                 if moved != self.focus {

@@ -359,7 +359,7 @@ fn the_keyboard_searches_the_library() {
         let _ = app.update(Message::Press(Press::Erase));
     }
     let _ = app.update(Message::Typed("jeu 1".into()));
-    let _ = app.update(Message::Press(Press::Back));
+    let _ = app.update(Message::Press(Press::Menu));
     let names: Vec<&str> = app
         .grid(Tab::Library)
         .iter()
@@ -367,6 +367,21 @@ fn the_keyboard_searches_the_library() {
         .collect();
     assert_eq!(names, ["Jeu 1", "Jeu 10", "Jeu 11", "Jeu 12"]);
     assert_eq!(app.focused(), Some(Target::Open(id(1))));
+    // Y from a cover: a space typed; B cancels, the text cleared, the cover focused again.
+    let _ = app.update(Message::Press(Press::Search));
+    let _ = app.update(Message::Press(Press::Search));
+    assert_eq!(app.keyboard.as_ref().unwrap().text, "jeu 1 ");
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.keyboard.is_none() && app.search.is_empty());
+    assert_eq!(app.focused(), Some(Target::Open(id(1))));
+    // A physical keyboard: Enter shows the results, Space types a space.
+    let _ = app.update(Message::Key(Press::Search));
+    let _ = app.update(Message::Typed("jeu".into()));
+    let _ = app.update(Message::Typed(" ".into()));
+    assert_eq!(app.keyboard.as_ref().unwrap().text, "jeu ");
+    let _ = app.update(Message::Key(Press::Select));
+    assert!(app.keyboard.is_none());
+    assert_eq!(app.search, "jeu");
 }
 
 #[test]
@@ -381,7 +396,7 @@ fn the_controller_used_last_names_the_buttons() {
     };
     let _ = app.update(Message::Pad(crate::pad::Event::Connected(pad)));
     assert_eq!(app.kind, crate::pad::Kind::PlayStation);
-    assert!(app.controller);
+    assert_eq!(app.input.now, crate::input::Input::Controller);
     let _ = app.update(Message::Pad(crate::pad::Event::Press(
         Press::Next,
         crate::pad::Kind::Xbox,
@@ -391,7 +406,8 @@ fn the_controller_used_last_names_the_buttons() {
     let _ = app.update(Message::Activate(Target::Tab(Tab::Controllers)));
     assert_eq!(app.targets()[1], [Target::Rumble("event7".into())]);
     let _ = app.update(Message::Pad(crate::pad::Event::Gone("event7".into())));
-    assert!(!app.controller && app.controllers.is_empty());
+    assert!(app.controllers.is_empty());
+    assert_eq!(app.input.now, crate::input::Input::Keyboard, "no mark left");
     assert_eq!(app.targets().len(), 1);
 }
 
@@ -450,12 +466,12 @@ fn quitting_the_game_is_held() {
 }
 
 #[test]
-fn y_asks_sherlock_and_his_fixes_are_chosen() {
+fn sherlock_s_fixes_are_chosen() {
     use games::compat::{AntiCheat, Cause, Confidence, Diagnosis, Fix, Kind as Why, Verdict};
     let mut app = app();
     app.focus = Focus::at(2, 1);
     assert_eq!(app.focused(), Some(Target::Open(id(2))));
-    let _ = app.update(Message::Press(Press::Sherlock));
+    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
     assert_eq!(app.screen, Screen::Game(id(2)));
     assert_eq!(app.sheet, Some(Sheet::Sherlock));
     assert_eq!(
@@ -485,7 +501,7 @@ fn y_asks_sherlock_and_his_fixes_are_chosen() {
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     assert!(app.holding_needed(), "the prefix made again is held");
     // An anti-cheat that refuses Linux: nothing to choose.
-    let _ = app.update(Message::Press(Press::Sherlock));
+    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
     let blocked = Diagnosis {
         causes: vec![Cause {
             kind: Why::AntiCheatBlocked(AntiCheat::Vanguard),
@@ -992,4 +1008,75 @@ fn the_discord_tile_toggles_its_window_and_b_hides_it() {
     )));
     assert_eq!(app.discord_panel, Panel::Shown);
     assert!(app.account_menu.is_none());
+}
+
+#[test]
+fn the_last_input_used_chooses_the_marks_and_the_ring() {
+    let mut app = app();
+    assert_eq!(
+        app.input.now,
+        Input::Keyboard,
+        "nothing plugged in, nothing used"
+    );
+    assert!(app.is_focused(&Target::Play(id(1))));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.input.now, Input::Controller);
+    let _ = app.update(Message::Pointer);
+    assert_eq!(
+        app.input.now,
+        Input::Controller,
+        "Steam's click from the controller"
+    );
+    app.last_pad = None;
+    let _ = app.update(Message::Pointer);
+    assert_eq!(app.input.now, Input::Pointer);
+    assert!(
+        !app.is_focused(&Target::Open(id(1))),
+        "no ring under the pointer"
+    );
+    assert_eq!(app.focused(), Some(Target::Open(id(1))));
+    let _ = app.update(Message::Key(Press::Move(Direction::Left)));
+    assert_eq!(app.input.now, Input::Keyboard);
+    assert!(
+        app.is_focused(&Target::Play(id(1))),
+        "a key shows the ring again"
+    );
+    // Held: the marks do not change under the finger.
+    let _ = app.update(Message::Activate(Target::Open(id(3))));
+    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+    let _ = app.update(Message::Key(Press::Select));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.input.now, Input::Keyboard);
+}
+
+#[test]
+fn the_new_buttons_do_what_their_hints_say() {
+    let mut app = app();
+    for n in 13..=60 {
+        app.full
+            .games
+            .push(listed(n, &format!("Jeu {n}"), false, 0));
+    }
+    // LT, RT: a screen of the grid; Home, End: its ends; never into the hero.
+    app.focus = Focus::at(2, 1);
+    let shown = app.grid_shown(false);
+    let _ = app.update(Message::Press(Press::PageDown));
+    assert_eq!(app.focus, Focus::at(2 + shown, 1));
+    let _ = app.update(Message::Press(Press::PageUp));
+    let _ = app.update(Message::Press(Press::PageUp));
+    assert_eq!(app.focus, Focus::at(2, 1));
+    let _ = app.update(Message::Key(Press::Last));
+    assert_eq!(app.focused(), Some(Target::Open(id(60))));
+    let _ = app.update(Message::Key(Press::First));
+    assert_eq!(app.focus, Focus::at(2, 0));
+    // ⧉ waits for J-39: nothing moves.
+    let _ = app.update(Message::Press(Press::View));
+    assert_eq!(app.focus, Focus::at(2, 0));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    // X on a cover: its page, on its options; Y on a page: the search.
+    let _ = app.update(Message::Press(Press::Options));
+    assert_eq!(app.screen, Screen::Game(app.full.games[0].id.clone()));
+    assert_eq!(app.focus.row, 2);
+    let _ = app.update(Message::Press(Press::Search));
+    assert!(app.keyboard.is_some());
 }

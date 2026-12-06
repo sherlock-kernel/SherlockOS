@@ -754,8 +754,8 @@ fn the_side_panel_and_the_chips_say_only_what_is_true() {
     }
     app.full.details.clear();
     app.full.notifications = None;
-    // A controller seen once, none plugged in now.
-    app.controller = true;
+    // A controller used once, none plugged in now.
+    app.input.now = crate::input::Input::Controller;
     settle(&mut app);
     assert!(app.hero().is_some_and(|g| !g.installed));
     let hero = app.hero().map(|g| g.id.clone()).expect("a hero");
