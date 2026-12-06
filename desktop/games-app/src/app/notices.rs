@@ -1,5 +1,5 @@
 //! What the interface says unasked (lot J-40): the banner of a failure or of a cause that
-//! lasts, and the line of a result.
+//! lasts.
 
 use iced::Task;
 use sherlock_ui::games_notice::text as t;
@@ -8,13 +8,7 @@ use super::{App, Message, Screen, Tab, Target};
 use crate::notice::{Banner, Failure, Tone};
 
 impl App {
-    /// Says `words` where the interface says a result (`notice`).
-    pub(crate) fn say(&mut self, words: String) -> Task<Message> {
-        self.notice = Some(words);
-        Task::none()
-    }
-
-    /// Says `failure`: on the line of a result when it needs no answer, in a banner otherwise.
+    /// Says `failure`: in a toast when it needs no answer (`toast.rs`), in a banner otherwise.
     pub(crate) fn fail(&mut self, failure: Failure) -> Task<Message> {
         if failure.passing() {
             return self.say(failure.sentence());

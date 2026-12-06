@@ -1991,3 +1991,32 @@ fn captures_of_the_controllers() {
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
+
+/// Issue #881: the capture of « Accès rapide » says it was saved, once the compositor took it,
+/// in a toast at the bottom that takes no focus, then goes after `games::TOAST`. Captures
+/// `toast-<theme>-<size>`.
+#[test]
+fn captures_of_the_toast_of_a_capture() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let saved = "Capture enregistrée dans Images.";
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            let focus = app.focus;
+            let _ = app.update(Message::Captured(true));
+            assert_eq!(app.focus, focus, "a toast never takes the focus");
+            settle(&mut app);
+            let scale = app.scale_factor();
+            let drawn = (screen.0 / scale, screen.1 / scale);
+            assert!(shows(&app, saved, drawn));
+            capture(&app, &format!("toast-{theme_name}-{size_name}"), drawn);
+            let later = std::time::Instant::now() + sherlock_ui::games::TOAST;
+            let _ = app.update(Message::Tick(later));
+            assert!(!shows(&app, saved, drawn), "gone after its time");
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+}

@@ -62,9 +62,6 @@ impl App {
         if let Some(busy) = &self.busy {
             words = words.push(self.busy_line(busy));
         }
-        if let Some(notice) = &self.notice {
-            words = words.push(muted(notice.as_str(), look::BODY_SIZE));
-        }
         if let Some(figures) = self.figures(game) {
             words = words.push(figures);
         }
