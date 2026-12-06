@@ -125,7 +125,8 @@ impl App {
         self.install_resume = true;
         self.install_accepted = None;
         self.notice = Some(t::RESUME_STARTING.get().to_owned());
-        super::run(launch.program, launch.args)
+        let failure = crate::notice::Failure::Launcher(self.launcher_of(&id));
+        super::run(launch.program, launch.args, failure)
     }
 
     /// Reads how the compositor answered the request, every second: says it once it is known,
