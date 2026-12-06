@@ -566,39 +566,47 @@ installed, the window opened at the screen's size; two of them in `docs/games/`)
 handed to Steam, no sheet of ours; two of them in `docs/games/`), written to
 `target/tmp/`. The first six are visual references (`desktop/visual-check/references`).
 
-## The Quick Access menu (lot J-29)
+## The Quick Access menu (lots J-29 and J-46)
 
-Over a game, the guide button of a controller (Xbox, PS, Home) or Super + G opens the Quick
-Access menu: the compositor starts `sherlockos-games --quick-access`, which hands the toggle to
-the running interface through its single-instance service (`launcher::service`, socket
-`sherlockos-games` in `$XDG_RUNTIME_DIR`); the controllers are read by the interface itself, the
-game holding the keyboard or not. The menu is a surface of the overlay layer covering the screen,
-in front of a game in full screen (the compositor composes the frame while it is open), the game
-dimmed behind it and the menu on the right; it takes the keyboard while it is open only, and
-closing it gives the game its focus back. B, the guide button or Super + G close it.
+The guide button of a controller (Xbox, PS, Home) or Super + G opens « Accès rapide », over a
+game and in the interface alike: the compositor starts `sherlockos-games --quick-access`, which
+hands the toggle to the running interface through its single-instance service
+(`launcher::service`, socket `sherlockos-games` in `$XDG_RUNTIME_DIR`); the controllers are read
+by the interface itself, the game holding the keyboard or not. It is a surface of the overlay
+layer covering the screen, in front of a game in full screen (the compositor composes the frame
+while it is open); it takes the keyboard while it is open only, and closing it gives the game its
+focus back. Since lot J-46 it draws the panel of lot J-36 (`view/quick.rs` on `view/panel.rs`),
+as its board in `docs/design/planches`: 440 wide on the right, sliding in, over what runs dimmed a little;
+its title with the controller's charge (and the computer's battery when it has one) and the
+time. B goes back from a second page, then closes it, as the guide button, Super + G and a click
+on the dimmed part do. Rows are 46 high below 800 of height, where the list scrolls with the
+focus and « Revenir au bureau » stays pinned at the bottom.
 
 | Part | What it does | Through |
 | --- | --- | --- |
-| « Son » | The default output's volume, by 5 %; A mutes | `pactl` or `wpctl` (`system-services`) |
+| The game running, only then | Its cover, its name, « En cours depuis 42 min » (since the interface saw it start; « En cours » when it ran before the library was read). « Revenir au jeu », focused, closes the panel and brings the game in front (#916); « Quitter le jeu » held 1.2 s: Steam's `reaper` of the game (`SteamLaunch AppId=<appid>`) is told to end, as Steam's « Arrêter » | `Source::stop` |
+| « Son » | The default output's volume, by 5 % with left and right; A mutes | `pactl` or `wpctl` (`system-services`) |
 | « Luminosité » | The screen's brightness, by 5 %, never below 5 % | logind |
-| « Wi-Fi » | On, off; A lists the networks around, a secured one asks its password on the on-screen keyboard | NetworkManager |
-| « Bluetooth » | On, off | BlueZ |
-| « Limite d'images » | None, 30, 40, 60, 90, 120 frames per second, at once in the game running | MangoHud |
-| « Énergie » | « Économie », « Équilibré », « Performance » | power-profiles-daemon |
-| « Capture » | The menu closes, then a screenshot of the screen, as Print Screen | the compositor |
-| « Discord » | Opens Discord over the game; « Masquer Discord » while its window shows, « Afficher Discord » once hidden (lot Q-220); absent, installs its Flatpak from Flathub first (« Installation… » and the time it has taken) | `flatpak`, the compositor |
-| « Terminal » | Opens SherlockOS's terminal when it is there (`sherlockos-terminal`), the session's otherwise, over the game | — |
+| « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
+| « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
+| « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; « Masquer Discord » while its window shows, « Afficher Discord » once hidden (lot Q-220); absent, installs its Flatpak from Flathub first | the compositor, `flatpak` |
+| One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
 | « Revenir au bureau » | `sherlockos-mode desktop` | the session |
-| « Quitter le jeu » | Held 1.2 s: Steam's `reaper` of the game (`SteamLaunch AppId=<appid>`) is told to end, as Steam's « Arrêter » | `Source::stop` |
 
-The battery and the time are in its header; « Notifications coupées pendant le jeu » at its
-bottom when the notifications are read as muted (the game mode runs no notification daemon), and
-Sherlock's word, the same as the home's side panel.
+Removed by lot J-46 (design 6.8): « Terminal » (a terminal over a game, driven by a controller,
+has no user; the desktop has it), « Notifications coupées pendant le jeu » (a constant: the game
+mode runs no notification daemon) and Sherlock's word (he cannot read the journal of a game that
+still runs; he is offered when it stops). Tests: the rows as the machine has them, the values and
+the second pages (`quick.rs`), the strip and the hold (`app/tests.rs`). Captures
+(`captures_of_quick_access`): `games-quick-access-<state><theme>-<1080p|720p>` over a game, its
+page « Limite d'images » (`fps-`) and over the interface (`interface-`); the two of the board are
+visual references. **Not verified on a machine**: the panel over a real game in full screen, the
+counter's switch shown at once by MangoHud under Proton.
 
 - **Frame limit**: the gaming module brings MangoHud (`mangohud`, `lib32-mangohud`). Steam's
   client starts with `MANGOHUD=1` and `MANGOHUD_CONFIGFILE=$XDG_STATE_HOME/sherlockos/mangohud.conf` (`~/.local/state` by default: Steam's container shares the home, not `$XDG_RUNTIME_DIR`)
   (`no_display`, `fps_limit=…`), which its games inherit: MangoHud's overlay stays hidden, and it
-  reads the file again when the menu changes it. Without MangoHud, the row says to add it.
+  reads the file again when the menu changes it. Without MangoHud, the row is not shown.
 - **Discord**: never bundled. Its Flatpak (`com.discordapp.Discord`, user installation from
   Flathub) or the distribution's `discord`. Flathub is a remote of the system installation only
   (it comes with Arch's `flatpak` package), so the install (`quick::install_discord`, for the
@@ -657,8 +665,6 @@ reference laptop).
 - **The checks before the launch**: « Jouer » first checks the game's disk (less than 2 GB free:
   its saves could fail), the dedicated card's driver, and missing files. They are a state of the
   launch screen since lot J-44 (below), no longer a sheet.
-- The Quick Access menu's word: « Si le jeu s'arrête, ouvre sa page dans Jeux et choisis
-  « Demander à Sherlock ». Je lis son journal. »
 
 Captures: `games-sherlock-looking`, `games-sherlock-fixes`.
 

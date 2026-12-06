@@ -28,12 +28,8 @@ sherlock-ui = { path = "../sherlock-ui" }
 system-services = { path = "../system-services" }
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 # `sherlockos-games --quick-access` hands the toggle to the running interface through the
-# launcher's single-instance service (workspace crate); the terminal of the session.
+# launcher's single-instance service (workspace crate).
 launcher = { path = "../launcher" }
-mime-apps = { path = "../mime-apps" }
-# The side panel of the home screen reads Do not disturb from the notifications' settings file
-# (workspace crate).
-notifications-config = { path = "../notifications-config" }
 # The clock of the header and the date of a prefix put aside, in the local time zone
 # (workspace crate).
 appearance-config = { path = "../appearance-config" }

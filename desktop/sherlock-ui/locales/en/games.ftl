@@ -116,14 +116,10 @@ games-volume = Sound
 games-muted-sound = Muted
 games-brightness = Brightness
 games-wifi = Wi-Fi
-games-wifi-off = Off
 games-bluetooth = Bluetooth
-games-on = On
-games-off = Off
 games-fps-limit = Frame limit
 games-fps-none = None
-games-fps-value = { $fps } fps
-games-fps-missing = Install MangoHud to limit the frames per second.
+games-fps-value = { $fps } per second
 games-power = Power
 games-power-saver = Power saver
 games-power-balanced = Balanced
@@ -140,19 +136,14 @@ games-discord-hide = Hide Discord
 games-discord-show = Show Discord
 games-discord-over = Discord is open on top. Hidden, it keeps running, and so does a call.
 games-discord-pointer = Discord is used with a mouse and keyboard: a controller can only hide it.
-games-terminal = Terminal
 games-back-to-desktop = Back to the desktop
 games-quit-game = Quit the game
-games-hold-quit = Hold to quit the game
 games-quitting = The game is closing…
 games-joining = Connecting…
 games-not-joined = The connection did not succeed.
 games-no-flatpak = Discord cannot be installed. Flatpak is not installed on the computer.
-games-no-terminal = No terminal is installed.
 games-password-for = Password of { $network }
-games-notifications-muted = Notifications muted while playing
 games-battery-level = { $percent }%
-games-quick-sherlock = If the game stops, open its page in Games and choose “Ask Sherlock”. I read its log.
 games-ask-sherlock = Ask Sherlock
 games-sherlock-looks = Sherlock looks at { $game }
 games-step-log = I read the Proton log
@@ -353,3 +344,10 @@ games-launch-ended = { $seconds ->
     [one] The game closed after { $seconds } second.
    *[other] The game closed after { $seconds } seconds.
 } Sherlock can read its journal and suggest a fix.
+games-quick-performance = Performance
+games-quick-tools = Tools
+games-quick-running-for = Running for { $minutes } min
+games-quick-containers = { $count ->
+    [one] { $count } container is paused while playing.
+   *[other] { $count } containers are paused while playing.
+}

@@ -656,12 +656,10 @@ fn the_guide_button_opens_the_quick_access_menu_over_everything() {
         "the page's focus does not move"
     );
     let menu = app.menu.as_ref().unwrap();
-    assert_eq!(menu.focused(false), Some(crate::quick::Item::Fps));
-    // No game runs: no « Quitter le jeu ».
-    assert_eq!(
-        menu.rows(app.quick_running()).last().unwrap(),
-        &[crate::quick::Item::Desktop]
-    );
+    assert_eq!(menu.focused(), Some(crate::quick::Item::Screenshot));
+    // No game runs: no strip, no « Quitter le jeu ».
+    assert_eq!(menu.rows()[0], [crate::quick::Item::Volume]);
+    assert_eq!(menu.rows().last().unwrap(), &[crate::quick::Item::Desktop]);
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.menu.is_none(), "B closes it");
     let _ = app.update(Message::Service(launcher::service::Request::Toggle));
@@ -676,10 +674,12 @@ fn quitting_the_game_is_held() {
     app.quick.running = Some(id(1));
     let _ = app.update(Message::Press(Press::Home));
     let _ = app.update(Message::QuickRead(Box::default()));
-    let rows = app.menu.as_ref().unwrap().rows(true).len();
-    for _ in 0..rows {
-        let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    }
+    // The game's strip first, « Revenir au jeu » focused, « Quitter le jeu » beside it.
+    assert_eq!(
+        app.menu.as_ref().unwrap().focused(),
+        Some(crate::quick::Item::Resume)
+    );
+    assert!(!app.holding_needed());
     let _ = app.update(Message::Press(Press::Move(Direction::Right)));
     assert!(app.holding_needed());
     let _ = app.update(Message::Press(Press::Select));

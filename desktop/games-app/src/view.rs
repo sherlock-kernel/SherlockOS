@@ -14,7 +14,6 @@ use sherlock_ui::theme::palette;
 use sherlock_ui::typography;
 
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
-use crate::quick::{self, Item};
 
 mod home;
 mod launch;
@@ -25,6 +24,8 @@ mod onboarding;
 mod options;
 mod page;
 mod panel;
+mod quick;
+pub use quick::QUICK_LIST;
 
 type Part<'a> = Element<'a, Message>;
 /// A button's style chosen at run time.
@@ -181,7 +182,7 @@ impl App {
     /// bottom: that Discord runs on once hidden, that a controller cannot use it, and the button
     /// that hides it; « Terminé » in its sign-in frame, which hides it too.
     fn discord_band(&self) -> Option<Part<'_>> {
-        if self.discord_panel != quick::Panel::Shown {
+        if self.discord_panel != crate::quick::Panel::Shown {
             return None;
         }
         let height = self.logical().height * (1.0 - look::DISCORD_PANEL.1) / 2.0;
@@ -275,6 +276,34 @@ impl App {
         container(layers).clip(true).into()
     }
 
+    /// The controller used last, of the family whose marks are drawn, and its charge when its
+    /// driver gives it: in the header and in « Accès rapide ».
+    fn pad_status<'a>(&self) -> Option<Part<'a>> {
+        let pad = self
+            .controllers
+            .iter()
+            .find(|c| c.kind == self.kind)
+            .or(self.controllers.first())?;
+        let ink = sherlock_ui::color::palette().text_primary;
+        let mut part = row![sherlock_ui::component::icon(
+            sherlock_ui::icon::Icon::Gamepad,
+            20.0,
+            ink
+        )]
+        .spacing(look::TIGHT)
+        .align_y(Alignment::Center);
+        if let Some(percent) = pad.battery {
+            part = part.push(
+                label(
+                    sherlock_ui::t!("games-battery-level", percent = percent),
+                    look::BODY_SIZE,
+                )
+                .font(typography::UI_SEMIBOLD),
+            );
+        }
+        Some(part.into())
+    }
+
     /// The header of the sections (lot J-37): the three sections between the marks of LB and
     /// RB, the current one in cream, « Téléchargements » with its count; then the search field,
     /// the controller used and its charge, the network, the time, and the round button of
@@ -356,30 +385,8 @@ impl App {
         .on_press(Message::Activate(Target::Search))
         .style(look::back(typing));
         let mut status = row![].spacing(look::SMALL_GAP).align_y(Alignment::Center);
-        // The controller used last, of the family whose marks are drawn.
-        if let Some(pad) = self
-            .controllers
-            .iter()
-            .find(|c| c.kind == self.kind)
-            .or(self.controllers.first())
-        {
-            let mut part = row![sherlock_ui::component::icon(
-                sherlock_ui::icon::Icon::Gamepad,
-                20.0,
-                ink
-            )]
-            .spacing(look::TIGHT)
-            .align_y(Alignment::Center);
-            if let Some(percent) = pad.battery {
-                part = part.push(
-                    label(
-                        sherlock_ui::t!("games-battery-level", percent = percent),
-                        look::BODY_SIZE,
-                    )
-                    .font(typography::UI_SEMIBOLD),
-                );
-            }
-            status = status.push(part);
+        if let Some(pad) = self.pad_status() {
+            status = status.push(pad);
         }
         match self.quick.online {
             Some(true) => {
@@ -1335,355 +1342,6 @@ impl App {
             .padding(look::SHEET_PADDING)
             .width(look::KEYBOARD_WIDTH)
             .style(look::sheet)
-            .into()
-    }
-    /// The Quick Access menu's surface: the game dimmed a little, the menu on the right, and
-    /// the keyboard of a Wi-Fi password when one is typed.
-    pub fn quick_view(&self) -> Part<'_> {
-        let Some(menu) = &self.menu else {
-            return Space::new().into();
-        };
-        let playing = self.quick_running();
-        let focused = menu.focused(playing);
-        let is = |item: &Item| focused.as_ref() == Some(item);
-        let s = &menu.status;
-        let mut rows = column![].spacing(look::TIGHT);
-        for line in menu.rows(playing) {
-            let cells: Vec<Part<'_>> = line
-                .iter()
-                .map(|item| self.quick_cell(item, is(item), s))
-                .collect();
-            rows = rows.push(row(cells).spacing(look::TIGHT));
-        }
-        let battery = s.battery.as_ref().map(|b| {
-            let mark = if b.state == system_services::battery::State::Charging {
-                sherlock_ui::icon::BatteryMark::Charging
-            } else {
-                sherlock_ui::icon::BatteryMark::None
-            };
-            sherlock_ui::component::battery(
-                b.percent,
-                mark,
-                Some(sherlock_ui::t!("games-battery-level", percent = b.percent)),
-                sherlock_ui::color::palette().text_primary,
-            )
-        });
-        let mut head = row![
-            title(t::QUICK_TITLE.get(), look::SECTION_TITLE_SIZE),
-            Space::new().width(Length::Fill),
-        ]
-        .spacing(look::SMALL_GAP)
-        .align_y(Alignment::Center);
-        if let Some(battery) = battery {
-            head = head.push(battery);
-        }
-        head = head.push(
-            label(self.clock.clone().unwrap_or_else(clock), look::BODY_SIZE)
-                .font(typography::UI_SEMIBOLD),
-        );
-        // Its parts scroll when the networks' list makes them longer than the screen; the
-        // header and the hints stay.
-        let rows = scrollable(rows)
-            .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::hidden(),
-            ))
-            .height(Length::Shrink);
-        let mut body = column![head, rows].spacing(look::SMALL_GAP);
-        if let Some(notice) = &self.notice {
-            body = body.push(muted(notice.as_str(), look::META_SIZE));
-        }
-        // What the game mode does meanwhile, when read so, and Sherlock's word, as the home's
-        // side panel.
-        let mut card = column![].spacing(look::TIGHT + 2.0);
-        if self.full.notifications == Some(false) {
-            card = card.push(
-                row![
-                    sherlock_ui::component::icon(
-                        sherlock_ui::icon::Icon::SoundMuted,
-                        look::QUICK_ICON,
-                        sherlock_ui::color::palette().text_secondary,
-                    ),
-                    muted(t::NOTIFICATIONS_MUTED.get(), look::META_SIZE),
-                ]
-                .spacing(look::TIGHT + 2.0)
-                .align_y(Alignment::Center),
-            );
-        }
-        let card = card.push(
-            container(label(t::QUICK_SHERLOCK.get(), look::SHERLOCK_SIZE))
-                .padding([look::TIGHT + 2.0, look::SMALL_GAP])
-                .width(Length::Fill)
-                .style(look::sherlock),
-        );
-        body = body.push(card).push(self.quick_hints());
-        // As tall as what it holds, on the right, centred.
-        let panel = container(body)
-            .padding(look::SHEET_PADDING)
-            .width(look::QUICK_WIDTH)
-            .style(look::sheet);
-        let panel = container(panel).center_y(Length::Fill);
-        let left: Part<'_> = match &self.quick_keyboard {
-            Some((keyboard, network)) => container(
-                column![
-                    title(
-                        sherlock_ui::t!("games-password-for", network = network.ssid.as_str()),
-                        look::SECTION_TITLE_SIZE
-                    ),
-                    self.keys(keyboard, Some(sherlock_ui::icon::Icon::Lock)),
-                ]
-                .spacing(look::SMALL_GAP),
-            )
-            .center(Length::Fill)
-            .into(),
-            None => Space::new().width(Length::Fill).height(Length::Fill).into(),
-        };
-        container(row![left, panel].spacing(look::GAP))
-            .padding(look::QUICK_MARGIN)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(look::quick_scrim)
-            .into()
-    }
-
-    /// One part of the menu: its name, its value, ringed when focused.
-    fn quick_cell<'a>(&self, item: &Item, focused: bool, s: &quick::Status) -> Part<'a> {
-        use sherlock_ui::icon::Icon;
-        let on_off = |on: bool| if on { t::ON.get() } else { t::OFF.get() }.to_owned();
-        let line = |icon: Icon, name: &'static str, value: String| -> Part<'a> {
-            row![
-                sherlock_ui::component::icon(
-                    icon,
-                    look::QUICK_ICON,
-                    sherlock_ui::color::palette().text_primary
-                ),
-                label(name, look::BODY_SIZE).font(typography::UI_MEDIUM),
-                Space::new().width(Length::Fill),
-                muted(value, look::BODY_SIZE),
-            ]
-            .spacing(look::TIGHT + 4.0)
-            .align_y(Alignment::Center)
-            .into()
-        };
-        let adjustable =
-            |icon: Icon, name: &'static str, value: String, share: Option<f32>| -> Part<'a> {
-                let mut parts = column![line(icon, name, value)].spacing(look::TIGHT);
-                if let Some(share) = share {
-                    parts = parts.push(sherlock_ui::component::progress_bar(share));
-                }
-                parts.into()
-            };
-        let (content, wide): (Part<'a>, bool) = match item {
-            Item::Volume => {
-                let sound = s.sound;
-                let value = match sound {
-                    Some(sound) if sound.muted => t::MUTED_SOUND.get().to_owned(),
-                    Some(sound) => format!("{} %", sound.volume),
-                    None => "—".to_owned(),
-                };
-                let share = sound.map(|s| {
-                    if s.muted {
-                        0.0
-                    } else {
-                        f32::from(s.volume.min(100)) / 100.0
-                    }
-                });
-                (adjustable(Icon::Sound, t::VOLUME.get(), value, share), true)
-            }
-            Item::Brightness => {
-                let value = s.brightness.map_or("—".to_owned(), |b| format!("{b} %"));
-                let share = s.brightness.map(|b| f32::from(b) / 100.0);
-                (
-                    adjustable(Icon::Brightness, t::BRIGHTNESS.get(), value, share),
-                    true,
-                )
-            }
-            Item::Wifi => {
-                let value = match &s.wifi {
-                    Some(wifi) if !wifi.enabled => t::WIFI_OFF.get().to_owned(),
-                    Some(wifi) => wifi
-                        .connected()
-                        .map_or_else(|| t::ON.get().to_owned(), |n| n.ssid.clone()),
-                    None => "—".to_owned(),
-                };
-                (line(Icon::Network, t::WIFI.get(), value), true)
-            }
-            Item::Network(i) => {
-                let Some(network) = self.menu.as_ref().and_then(|m| m.networks().get(*i)) else {
-                    return Space::new().into();
-                };
-                let mut parts = row![
-                    Space::new().width(look::QUICK_ICON),
-                    label(network.ssid.clone(), look::BODY_SIZE),
-                    Space::new().width(Length::Fill),
-                ]
-                .spacing(look::TIGHT + 4.0)
-                .align_y(Alignment::Center);
-                if network.active {
-                    parts = parts.push(sherlock_ui::component::icon(
-                        Icon::Check,
-                        look::QUICK_ICON,
-                        sherlock_ui::color::palette().accent,
-                    ));
-                } else if !matches!(network.security, system_services::network::Security::Open) {
-                    parts = parts.push(sherlock_ui::component::icon(
-                        Icon::Lock,
-                        look::QUICK_ICON,
-                        sherlock_ui::color::palette().text_secondary,
-                    ));
-                }
-                (parts.into(), true)
-            }
-            Item::Bluetooth => (
-                line(
-                    Icon::Bluetooth,
-                    t::BLUETOOTH.get(),
-                    on_off(s.bluetooth.unwrap_or(false)),
-                ),
-                true,
-            ),
-            Item::Fps => {
-                let value = if !s.limiter {
-                    t::FPS_MISSING.get().to_owned()
-                } else if s.fps == 0 {
-                    t::FPS_NONE.get().to_owned()
-                } else {
-                    sherlock_ui::t!("games-fps-value", fps = s.fps)
-                };
-                (line(Icon::Chip, t::FPS_LIMIT.get(), value), true)
-            }
-            Item::Power => {
-                use system_services::power::Profile;
-                let name = |p: Profile| match p {
-                    Profile::Saver => t::POWER_SAVER,
-                    Profile::Balanced => t::POWER_BALANCED,
-                    Profile::Performance => t::POWER_PERFORMANCE,
-                };
-                let value = s
-                    .power
-                    .as_ref()
-                    .and_then(|p| p.active)
-                    .map_or("—".to_owned(), |p| name(p).get().to_owned());
-                (line(Icon::Battery, t::POWER.get(), value), true)
-            }
-            Item::Screenshot => (self.tool(Icon::Image, t::SCREENSHOT.get()), false),
-            Item::Discord => {
-                let name = match quick::discord_press(s.discord, self.discord_panel) {
-                    _ if self.discord_install.is_some() => t::INSTALLING.get(),
-                    quick::DiscordPress::Install => t::DISCORD_INSTALL.get(),
-                    quick::DiscordPress::Open => t::DISCORD.get(),
-                    quick::DiscordPress::Show => t::DISCORD_SHOW.get(),
-                    quick::DiscordPress::Hide => t::DISCORD_HIDE.get(),
-                };
-                (self.tool(Icon::Microphone, name), false)
-            }
-            Item::Terminal => (self.terminal_tool(), false),
-            Item::Desktop => (self.tool(Icon::Desktop, t::BACK_TO_DESKTOP.get()), false),
-            Item::Quit => return self.held_quit(focused),
-        };
-        let mut cell = button(content)
-            .padding(look::QUICK_CELL_PADDING)
-            .on_press(Message::QuickItem(item.clone()))
-            .style(look::row(focused));
-        cell = if wide {
-            cell.width(Length::Fill)
-        } else {
-            cell.width(Length::FillPortion(1))
-                .height(look::QUICK_TOOL_HEIGHT)
-        };
-        cell.into()
-    }
-
-    /// The terminal's tool: the icon of SherlockOS's terminal, Inquiry.
-    fn terminal_tool<'a>(&self) -> Part<'a> {
-        let icon = sherlock_ui::app_icon::AppIcon::Inquiry.at(look::QUICK_ICON, 2.0);
-        column![
-            iced::widget::svg(iced::widget::svg::Handle::from_memory(icon.as_bytes()))
-                .width(look::QUICK_ICON + 4.0)
-                .height(look::QUICK_ICON + 4.0),
-            label(t::TERMINAL.get(), look::META_SIZE)
-                .font(typography::UI_MEDIUM)
-                .align_x(Alignment::Center),
-        ]
-        .spacing(look::TIGHT - 2.0)
-        .align_x(Alignment::Center)
-        .width(Length::Fill)
-        .into()
-    }
-
-    /// A tool of the menu: its icon over its name.
-    fn tool<'a>(&self, icon: sherlock_ui::icon::Icon, name: &'static str) -> Part<'a> {
-        column![
-            sherlock_ui::component::icon(
-                icon,
-                look::QUICK_ICON,
-                sherlock_ui::color::palette().text_primary
-            ),
-            label(name, look::META_SIZE)
-                .font(typography::UI_MEDIUM)
-                .align_x(Alignment::Center),
-        ]
-        .spacing(look::TIGHT)
-        .align_x(Alignment::Center)
-        .width(Length::Fill)
-        .into()
-    }
-
-    /// « Quitter le jeu », held as the destructive confirmations are.
-    fn held_quit<'a>(&self, focused: bool) -> Part<'a> {
-        let held = self.held();
-        let mut parts = column![
-            sherlock_ui::component::icon(
-                sherlock_ui::icon::Icon::Power,
-                look::QUICK_ICON,
-                sherlock_ui::color::palette().salmon_text,
-            ),
-            label(
-                if focused {
-                    t::HOLD_QUIT.get()
-                } else {
-                    t::QUIT_GAME.get()
-                },
-                look::META_SIZE
-            )
-            .font(typography::UI_MEDIUM)
-            .align_x(Alignment::Center),
-        ]
-        .spacing(look::TIGHT)
-        .align_x(Alignment::Center)
-        .width(Length::Fill);
-        if held > 0.0 {
-            parts = parts.push(sherlock_ui::component::progress_bar(held));
-        }
-        iced::widget::mouse_area(
-            container(parts)
-                .padding(look::QUICK_CELL_PADDING)
-                .width(Length::FillPortion(1))
-                .height(look::QUICK_TOOL_HEIGHT)
-                .style(look::held(focused)),
-        )
-        .on_press(Message::HoldStart)
-        .on_release(Message::HoldEnd)
-        .into()
-    }
-
-    /// The menu's hints: choose, change a value, close.
-    fn quick_hints(&self) -> Part<'_> {
-        use look::Button::*;
-        let hints = if self.quick_keyboard.is_some() && self.input.now.marks() {
-            vec![
-                (South, t::HINT_SELECT),
-                (Start, t::HINT_DONE),
-                (East, t::HINT_CLOSE),
-            ]
-        } else if self.quick_keyboard.is_some() {
-            // A physical keyboard types the password: Enter joins.
-            vec![(South, t::HINT_DONE), (East, t::HINT_CLOSE)]
-        } else if self.holding_needed() {
-            vec![(South, t::HINT_HOLD), (East, t::HINT_CLOSE)]
-        } else {
-            vec![(South, t::HINT_SELECT), (East, t::HINT_CLOSE)]
-        };
-        self.hint_bar(hints.into_iter().map(|(b, w)| (b, w.get())))
             .into()
     }
 }

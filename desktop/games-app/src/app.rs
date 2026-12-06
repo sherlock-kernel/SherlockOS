@@ -234,8 +234,6 @@ pub struct Full {
     pub capabilities: HashMap<String, Capabilities>,
     /// Proton or native, the Documents' link, of each game, read with the library.
     pub details: HashMap<Id, source::Details>,
-    /// A notification would show now; unknown without a session bus (`surroundings`).
-    pub notifications: Option<bool>,
 }
 
 /// What is read every second.
@@ -380,6 +378,8 @@ pub struct App {
     pub cancelled: Option<(Id, Instant)>,
     /// What was changed for the game running, to be put back when it ends.
     pub kept: Option<crate::surroundings::Kept>,
+    /// When the game running was seen starting; `None` when it ran before the library was read.
+    pub game_since: Option<Instant>,
     /// The machine has a dedicated card.
     pub dedicated: bool,
     /// The input used last: the hints' marks or key caps, the focus ring (lot J-35).
@@ -563,6 +563,7 @@ impl App {
             launch: None,
             cancelled: None,
             kept: None,
+            game_since: None,
             dedicated: false,
             input: crate::input::Used::default(),
             front: true,
@@ -651,7 +652,6 @@ impl App {
             async move {
                 let mut full = Full {
                     signed_in: sources.iter().all(|s| s.signed_in()),
-                    notifications: crate::surroundings::notifications_shown(),
                     ..Full::default()
                 };
                 for source in sources.iter() {
@@ -1587,6 +1587,7 @@ impl App {
         match (&self.quick.running, &quick.running) {
             (None, Some(id)) => {
                 tracing::info!(game = id.as_str(), "a game started");
+                self.game_since = self.loaded.then(Instant::now);
                 tasks.push(Task::perform(
                     async { crate::surroundings::enter() },
                     Message::Entered,
@@ -1611,6 +1612,7 @@ impl App {
         let before = self.quick.running.clone();
         tasks.push(self.launch_read(before.as_ref(), quick.running.as_ref(), quick.starting, now));
         self.quick = quick;
+        self.quick_sync();
         self.follow_install();
         if self.screen == Screen::SignIn && self.quick.signed_in {
             sign_in_mark(false);
@@ -1957,8 +1959,7 @@ impl App {
                 .is_some_and(|f| f.level() == games::compat::Level::Destructive);
         }
         if let Some(menu) = &self.menu {
-            return self.quick_keyboard.is_none()
-                && menu.focused(self.quick_running()) == Some(Item::Quit);
+            return self.quick_keyboard.is_none() && menu.focused() == Some(Item::Quit);
         }
         if self.sheet.is_none()
             && self.keyboard.is_none()
@@ -1995,10 +1996,29 @@ impl App {
             return Task::done(Message::RemoveWindow(id));
         }
         self.menu = Some(Menu::default());
-        self.motion.focus_moved();
+        self.quick_sync();
+        self.motion.panel_opened();
         let (id, open) = Message::layershell_open(quick_surface());
         self.quick_window = Some(id);
-        Task::batch([open, self.read_quick()])
+        // The game running's cover, for its strip.
+        let cover = match self.quick.running.clone() {
+            Some(game) => self.picture(&game, Picture::Cover),
+            None => Task::none(),
+        };
+        Task::batch([open, self.read_quick(), cover])
+    }
+
+    /// The panel told whether a game runs and how its « Compteur de performances » stands.
+    fn quick_sync(&mut self) {
+        let running = self.quick.running.clone();
+        let counter = running
+            .as_ref()
+            .filter(|id| self.counter_offered(id))
+            .map(|id| self.counter.on(id));
+        if let Some(menu) = &mut self.menu {
+            menu.game = running.is_some();
+            menu.counter = counter;
+        }
     }
 
     /// The tile « Discord »: installs it from Flathub, then opens it; shows or hides its
@@ -2083,7 +2103,6 @@ impl App {
 
     /// A press while the Quick Access menu is open.
     fn quick_press(&mut self, press: Press) -> Task<Message> {
-        let playing = self.quick_running();
         if let Some((keyboard, network)) = &mut self.quick_keyboard {
             let outcome = match press {
                 Press::Move(direction) => {
@@ -2121,43 +2140,48 @@ impl App {
         };
         let ask = match press {
             Press::Move(direction) => {
-                let ask = menu.moved(direction, playing);
+                let ask = menu.moved(direction);
                 self.motion.focus_moved();
-                ask
+                return Task::batch([self.quick_ask(ask), self.quick_scroll()]);
             }
-            Press::Select if self.hold.is_none() => menu.select(playing),
+            Press::Select if self.hold.is_none() => menu.select(),
+            // B goes back from a second page, then closes.
+            Press::Back if menu.back() => Ask::Nothing,
             Press::Back | Press::Menu => Ask::Close,
             _ => Ask::Nothing,
         };
         self.quick_ask(ask)
     }
 
+    /// The panel's list scrolled so that the focused row shows: as far down as the row is in
+    /// it (it scrolls only on a short screen, by little).
+    fn quick_scroll(&self) -> Task<Message> {
+        let Some(menu) = &self.menu else {
+            return Task::none();
+        };
+        let rows = menu.rows().len().saturating_sub(1).max(1);
+        let y = menu.focus.row.min(rows) as f32 / rows as f32;
+        iced::widget::operation::snap_to(
+            crate::view::QUICK_LIST,
+            iced::widget::scrollable::RelativeOffset { x: 0.0, y },
+        )
+    }
+
     /// The pointer on a part of the menu: chosen, or its value moved (`up`).
     fn quick_at(&mut self, item: Item, up: Option<bool>) -> Task<Message> {
-        let playing = self.quick_running();
         let Some(menu) = &mut self.menu else {
             return Task::none();
         };
-        if let Some((row, column)) = menu
-            .rows(playing)
-            .iter()
-            .enumerate()
-            .find_map(|(r, line)| line.iter().position(|i| *i == item).map(|c| (r, c)))
-        {
-            menu.focus = Focus::at(row, column);
-        }
+        menu.focus_on(&item);
         let ask = match up {
-            Some(up) => menu.moved(
-                if up {
-                    Direction::Right
-                } else {
-                    Direction::Left
-                },
-                playing,
-            ),
+            Some(up) => menu.moved(if up {
+                Direction::Right
+            } else {
+                Direction::Left
+            }),
             // Held with the pointer: its own press and release.
             None if item == Item::Quit => Ask::Nothing,
-            None => menu.select(playing),
+            None => menu.select(),
         };
         self.quick_ask(ask)
     }
@@ -2211,14 +2235,14 @@ impl App {
                 let how = menu.status.discord;
                 self.quick_discord(how)
             }
-            Ask::Terminal => {
-                let Some(program) = places.as_ref().and_then(quick::terminal) else {
-                    self.notice = Some(t::NO_TERMINAL.get().to_owned());
-                    return Task::none();
-                };
-                let close = self.toggle_quick();
-                let failure = Failure::Open(t::TERMINAL.get().to_owned());
-                Task::batch([close, run(program, Vec::new(), failure)])
+            // Shown or hidden at once over the game, kept for it as in its « Options ».
+            Ask::Counter => {
+                if let Some(id) = self.quick.running.clone() {
+                    self.counter.toggle(&id);
+                    self.counter.apply(Some(&id));
+                }
+                self.quick_sync();
+                Task::none()
             }
             Ask::Desktop => {
                 let close = self.toggle_quick();
