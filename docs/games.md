@@ -130,8 +130,8 @@ the client found the compatibility tools missing while reconfiguring it.
 
 Always with the client stopped (`steam -shutdown`, then waiting for `~/.steam/steam.pid` to
 name no process; a client still there after 40 s, or hung, is ended, see below), and the client
-started again after (`steam -silent -cef-disable-gpu`, with the
-dedicated card's variables so that its games get them):
+started again after (`steam -silent -cef-disable-gpu`, never with a graphics card's variables:
+those go to each game in its launch options, « The graphics card of a game » below):
 
 - **remove** is no longer one of them (issue #864, lot J-42): the client is handed
   `steam://uninstall/<appid>`, asks in its own window (shown in our frame as Steam's questions
@@ -324,15 +324,16 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   « Reprendre » starts it again.
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
   `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
-  client not running yet is started by the interface, with the dedicated card's variables,
-  MangoHud's and `PROTON_LOG=1`. While a game's `reaper` process is there (`RunningAppID` may be
-  missing during the game, or left after it), the power profile is
+  client not running yet is started by the interface, with MangoHud's variables and
+  `PROTON_LOG=1`; the game's card is in its own launch options (lot J-43, below). While a game's
+  `reaper` process is there (`RunningAppID` may be missing during the game, or left after it),
+  the power profile is
   performance (`powerprofilesctl`) and the running containers are paused (`docker pause`); both
   go back as found when it ends (lot J-25, `surroundings.rs`). The session runs no notification
   daemon: nothing pops up.
-- **Steam's client** starts with the interface in the session, silent, with the dedicated card's
-  variables (`offload.rs`, from `/sys/class/drm`) and the environment the interface was started
-  with (`gpu::for_child`, ADR 0018). Without an account signed in, a screen asks to sign in once:
+- **Steam's client** starts with the interface in the session, silent, without a graphics
+  card's variables (issue #874: they kept the dedicated card awake for the client itself) and
+  with the environment the interface was started with (`gpu::for_child`, ADR 0018). Without an account signed in, a screen asks to sign in once:
   it creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin`, which lets the compositor show Steam's
   sign-in window (lot J-23), and removes it once `loginusers.vdf` names an account that signs in
   by itself. Without Steam installed, a screen says to add the Game module.
@@ -822,13 +823,13 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | The account: the initial and the persona name (`PersonaName`, else `AccountName`, of `config/loginusers.vdf`, control characters taken out, 64 characters at most), « Compte Steam · connecté » | | The page « Compte Steam »: « Changer de compte » (« Steam se ferme et demande un autre compte. ») and « Se déconnecter » (« La bibliothèque n'est plus affichée. Les jeux restent installés. »); both show Steam's own window, the line under them saying where |
 | Signed out: « Compte Steam · non connecté » | | Steam's sign-in, the frame of the onboarding (its install when absent) |
 | « Manettes » | « Aucune », « 1 connectée » | Their page, one level down; B goes back to where the menu was opened (the page of 6.10 is J-52) |
-| « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) |
+| « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) and is the card of every game without its own (lot J-43) |
 | « Discord » | « Pas installé », « Installé », « Ouvert », « Installation… » | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs |
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
 | « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |
 
-The card chosen is only kept: J-43 gives it to the games (stability rule 9, the driver); until
-then the games run as « Automatique » says, on the dedicated card. « Mettre en veille » and
+The card chosen is given to the games by lot J-43 (« The graphics card of a game » below).
+« Mettre en veille » and
 « Éteindre » wait for J-53. « Revoir la présentation » went: signing in later is the account row.
 
 **SherlockOS never changes a launcher's account.** Steam's client has no address or option that
@@ -862,7 +863,7 @@ ordinateur »:
 | Row | Value | Read from |
 | --- | --- | --- |
 | « Système » | « Linux », « Windows, avec Proton 9.0 » (the version chosen for the game or Steam's default one, « Proton » when none is written) | The game's systems and `config.vdf` (issue #876) |
-| « Carte graphique » | « Dédiée NVIDIA » when the dedicated card's variables are given to the games, « Intégrée AMD » otherwise; not shown with one card | `/sys/class/drm`. The card chosen per game is J-43's |
+| « Carte graphique » | « Dédiée NVIDIA » or « Intégrée AMD »: the card the game was seen rendering on after its launch, otherwise the one it will start on (its choice, or « Menu »'s); « Intégrée » when the dedicated card has no driver; not shown with one card | `/sys/class/drm`, the game's processes (lot J-43) |
 | « Emplacement » | « Disque interne · 212 Go libres » (the library's name in Steam, the internal disk for a library in the home folder, its folder otherwise), « Non installé » | `Source::library_of`, read as the page opens |
 | « Dernier lancement » | « Jamais lancé », « Hier, sans erreur » (ran 15 s or more, exit code 0), « Hier, arrêté après 8 s » (amber, and « Demander à Sherlock » under the card), or only the day when the log no longer holds that start | `Source::last_launch`: Steam's game process log (« What is read » above) |
 
@@ -907,6 +908,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 | Row | Shown | A does |
 | --- | --- | --- |
 | « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
+| « Carte graphique » · the choice | Two cards, the dedicated one with its driver, a Steam game (lot J-43) | Its page: « Automatique » (« Suit le réglage du Menu : carte graphique dédiée. », or the integrated chip when « Menu » says so), « Carte graphique dédiée », « Puce graphique intégrée » (« Consomme moins d'énergie. Moins rapide. »), the one made checked; help « S'applique au prochain lancement. Steam redémarre alors une fois. » |
 | « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
 | « Compteur de performances », a switch | MangoHud installed, a Steam game | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
 | « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
@@ -916,7 +918,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 
 « Déplacer » and « Réparer » are gone from the interface: Steam's own page (« Ouvrir dans
 Steam ») moves a game, and putting a prefix aside is one of Sherlock's fixes, where its cost is
-said. « Carte graphique » per game comes with J-43 (stability rule 9, the driver).
+said.
 
 **Tests**: the rows by what the source can do, the uninstall sheet with « Annuler » first and
 the focus given back to « Options » (`an_installed_game_offers_what_its_source_can_do`); X over a
@@ -983,3 +985,60 @@ under the default tolerance).
 **Not verified on a machine**: Steam's own « Processing Vulkan shaders » window under the game
 mode's compositor; whether `PROTON_LOG=1` reaches a game through the Steam Linux Runtime (Proton's
 documented way); a client started by the user, not by the interface, does not give it.
+
+## The graphics card of a game (lot J-43, issue #874)
+
+Stability rule 9 (the driver). With two cards and the dedicated one's driver, each game gets the
+card chosen for it in « Options », or « Menu »'s (« Automatique » is the dedicated card), and
+Steam's client gets none: given to the client (lot J-44), the variables made its web helper
+open NVIDIA's card, which stayed awake with no game (seen on the reference laptop: the web helper
+in `nvidia-smi`, 19 W at P8).
+
+| Card | Variables (`offload.rs`) |
+| --- | --- |
+| Dedicated, bound to `nvidia` | `__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia` |
+| Dedicated, another driver | `DRI_PRIME=1` |
+| Integrated | `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1`: Mesa's device selection layer lists only the chip that drives the screen to Vulkan, whatever the other card's vendor (DXVK and VKD3D would pick the dedicated card first). OpenGL stays on that chip by itself |
+
+**Given to the game alone.** « Jouer » writes them first in the game's launch options
+(`Software/Valve/Steam/apps/<appid>/LaunchOptions` of the account's `localconfig.vdf`), closed by
+`SHERLOCKOS_CARD=<card>`, the user's own options after them (before `%command%`, or with
+`%command%` added before arguments): `__NV_PRIME_RENDER_OFFLOAD=1 … SHERLOCKOS_CARD=dedicated
+%command% -novid`. At the next change everything up to `SHERLOCKOS_CARD=` is replaced; nothing
+else of the user's is touched (`source::steam::with_card`). Steam's client keeps that file in
+memory and writes it again as it stops: when the options must change, the client is stopped
+first (« What is changed »), the file written, and the client started again with the game
+(`steam://rungameid/<appid>`); the launch screen says « Démarrage de Steam… » meanwhile. Options
+that hold the card already are not written: the client is stopped once per game, at its first
+launch from the interface and after a change of card. Not while another game runs, which the
+stop would end: the game keeps its options then. The choice per game is kept in
+`$XDG_CONFIG_HOME/sherlockos/games-cards` (`<id> <card>` a line, « Automatique » not written).
+A game started from Steam's own interface before its first launch from ours has no card of
+ours.
+
+**Read back after a launch.** 15, 45 and 105 s after the game's processes appear (the processes
+under Steam's `reaper` for it), until one read answers, the interface reads the memory they hold
+on each card: on an AMD or Intel card from the `fdinfo` of their files open under `/dev/dri`
+(`drm-pdev`, `drm-total-vram` and `drm-total-gtt`, a file shared counted once), on NVIDIA's from
+`nvidia-smi --query-compute-apps=pid,used_memory`, asked only when the card is awake
+(`power/runtime_status`): asleep, nothing runs on it and asking would wake it. The card holding
+the most, 64 MiB at least, is the one the game renders on (the other holds a few MiB: the frames
+shown, the devices listed). It is what « Carte graphique » of the game's page says until its
+choice changes.
+
+**Tests**: the card's words first and replaced, the user's own kept, `%command%` once
+(`the_card_goes_first_in_the_launch_options_and_is_replaced`); « Jouer » writes the options with
+the client stopped, never the client's environment, and leaves them when they hold it, the
+game's processes (`the_card_is_given_to_the_game_not_to_the_client`, `games`); the card read from
+a fake `/proc` and `/sys/class/drm` as on the laptop, NVIDIA asleep never asked
+(`the_card_a_game_renders_on_is_read_from_its_processes`); the choice kept per game and its
+variables (`the_card_of_each_game_is_kept_and_given`, `offload.rs`); the row and its page in
+« Options » (`the_card_is_chosen_per_game_and_given_at_its_next_launch`). **Captures**:
+`games-options-card-<theme>-<size>` (`captures_of_the_options`); references
+`games-options-card-dark-1080p` and `games-options-card-light-720p`.
+
+**Not verified on a machine**: a launch through the launch options written here (the laptop was
+only read: Detroit, under Proton Experimental, ran on the NVIDIA card with the variables given
+to the client, `nvidia-smi` listing it with 1465 MiB and the web helper with 5 MiB, AMD's
+`fdinfo` 12 KiB of VRAM and 2 MiB of GTT); the integrated chip's variable inside the Steam
+Linux Runtime (checked with `vulkaninfo` on the host only); an AMD dedicated card.

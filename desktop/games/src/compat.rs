@@ -696,7 +696,7 @@ fn shader_cache(manifest: &Manifest) -> PathBuf {
 
 /// The account's `localconfig.vdf`, where Steam keeps the launch options; the user folder
 /// written last when no account is known.
-fn localconfig(steam: &Steam) -> Option<PathBuf> {
+pub(crate) fn localconfig(steam: &Steam) -> Option<PathBuf> {
     let users = steam.root.join("userdata");
     if let Some(account) = steam.account() {
         return Some(
@@ -715,9 +715,9 @@ fn localconfig(steam: &Steam) -> Option<PathBuf> {
         .map(|(_, file)| file)
 }
 
-const APPS: [&str; 4] = ["Software", "Valve", "Steam", "apps"];
+pub(crate) const APPS: [&str; 4] = ["Software", "Valve", "Steam", "apps"];
 
-fn launch_options(config: &Path, appid: u32) -> Option<String> {
+pub(crate) fn launch_options(config: &Path, appid: u32) -> Option<String> {
     let doc = crate::steam::document(config)?;
     let id = appid.to_string();
     let path = [APPS.as_slice(), &[id.as_str(), "LaunchOptions"]].concat();
