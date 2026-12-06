@@ -570,7 +570,7 @@ bottom when the notifications are read as muted (the game mode runs no notificat
 Sherlock's word, the same as the home's side panel.
 
 - **Frame limit**: the gaming module brings MangoHud (`mangohud`, `lib32-mangohud`). Steam's
-  client starts with `MANGOHUD=1` and `MANGOHUD_CONFIGFILE=$XDG_RUNTIME_DIR/sherlockos-mangohud.conf`
+  client starts with `MANGOHUD=1` and `MANGOHUD_CONFIGFILE=$XDG_STATE_HOME/sherlockos/mangohud.conf` (`~/.local/state` by default: Steam's container shares the home, not `$XDG_RUNTIME_DIR`)
   (`no_display`, `fps_limit=…`), which its games inherit: MangoHud's overlay stays hidden, and it
   reads the file again when the menu changes it. Without MangoHud, the row says to add it.
 - **Discord**: never bundled. Its Flatpak (`com.discordapp.Discord`, user installation from
@@ -819,7 +819,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 | --- | --- | --- |
 | « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
 | « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
-| « Compteur de performances », a switch | MangoHud installed, a Steam game | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_RUNTIME_DIR/sherlockos-mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
+| « Compteur de performances », a switch | MangoHud installed, a Steam game | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
 | « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
 | « Vérifier les fichiers » | Installed, no download under way | `steam://validate/<appid>` |
 | « Ouvrir dans Steam » | The source opens a game's page | Steam's page of the game, in our frame |

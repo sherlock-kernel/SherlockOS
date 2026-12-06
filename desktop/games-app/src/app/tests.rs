@@ -1344,6 +1344,7 @@ fn the_discord_tile_toggles_its_window_and_b_hides_it() {
     let dir = std::env::temp_dir().join(format!("games-discord-panel-{}", std::process::id()));
     app.quick_places = Some(Places {
         runtime: dir.clone(),
+        state: dir.join(".local/state"),
         home: dir,
         path: Vec::new(),
     });

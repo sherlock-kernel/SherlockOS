@@ -284,14 +284,23 @@ pub struct Places {
     /// `$XDG_RUNTIME_DIR`.
     pub runtime: PathBuf,
     pub home: PathBuf,
+    /// `$XDG_STATE_HOME`, `~/.local/state` by default: under the home, which Steam's container
+    /// shares (the runtime folder it does not).
+    pub state: PathBuf,
     pub path: Vec<PathBuf>,
 }
 
 impl Places {
     pub fn of_session() -> Option<Self> {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        let state = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".local/state"));
         Some(Self {
             runtime: PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?),
-            home: PathBuf::from(std::env::var_os("HOME")?),
+            home,
+            state,
             path: std::env::var_os("PATH")
                 .map(|p| std::env::split_paths(&p).collect())
                 .unwrap_or_default(),
@@ -304,12 +313,13 @@ impl Places {
 
     /// The configuration MangoHud reads, and reads again when it changes: the frame limit.
     pub fn mangohud(&self) -> PathBuf {
-        self.runtime.join(MANGOHUD_FILE)
+        self.state.join(MANGOHUD_FILE)
     }
 }
 
-/// The file of the frame limit, in the runtime folder.
-pub const MANGOHUD_FILE: &str = "sherlockos-mangohud.conf";
+/// The file of the frame limit, in the state folder: Steam's container (pressure-vessel) shares
+/// the home, not `$XDG_RUNTIME_DIR`, so MangoHud could not read a file kept there (#921).
+pub const MANGOHUD_FILE: &str = "sherlockos/mangohud.conf";
 pub const DISCORD_FLATPAK: &str = "com.discordapp.Discord";
 
 /// The variables that put MangoHud, hidden, under the games Steam starts, with our file: its
@@ -355,6 +365,9 @@ pub fn write_fps(file: &Path, fps: u32) -> std::io::Result<()> {
 
 /// Writes the frame limit and whether MangoHud's overlay shows.
 pub fn write_mangohud(file: &Path, fps: u32, shown: bool) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let tmp = file.with_extension("tmp");
     let hidden = if shown { "" } else { "no_display\n" };
     std::fs::write(&tmp, format!("{hidden}fps_limit={fps}\n"))?;
@@ -710,6 +723,7 @@ mod tests {
         let places = Places {
             runtime: dir.clone(),
             home: dir.join("home"),
+            state: dir.join("home/.local/state"),
             path: Vec::new(),
         };
         assert_eq!(discord_panel(&places), Panel::Closed);
@@ -820,6 +834,7 @@ mod tests {
         let places = Places {
             runtime: dir.clone(),
             home: dir.join("home"),
+            state: dir.join("home/.local/state"),
             path: vec![bin.clone()],
         };
         assert!(
@@ -829,6 +844,15 @@ mod tests {
         std::fs::write(bin.join("mangohud"), "").unwrap();
         let vars = limiter_variables(&places);
         assert_eq!(vars[0], ("MANGOHUD".into(), "1".into()));
+        // #921: the file is under the home Steam's container shares, never under the runtime
+        // folder it does not, and it holds `no_display` from the start.
+        let file = PathBuf::from(&vars[1].1);
+        assert!(file.starts_with(places.home.join(".local/state")));
+        assert_ne!(file.parent(), Some(places.runtime.as_path()));
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "no_display\nfps_limit=0\n"
+        );
         assert_eq!(read_fps(&places.mangohud()), 0);
         write_fps(&places.mangohud(), 60).unwrap();
         assert_eq!(read_fps(&places.mangohud()), 60);
@@ -894,6 +918,7 @@ exit 2
         let places = Places {
             runtime: dir.clone(),
             home: dir.join("home"),
+            state: dir.join("home/.local/state"),
             path: vec![bin.clone()],
         };
         let (program, args) = discord_command(&places, Discord::Absent).unwrap();
