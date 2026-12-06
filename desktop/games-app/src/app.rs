@@ -351,6 +351,8 @@ pub struct App {
     pub starting: Option<(Id, Instant)>,
     /// What was changed for the game running, to be put back when it ends.
     pub kept: Option<crate::surroundings::Kept>,
+    /// A first look at the running game was taken since the interface started.
+    pub looked: bool,
     /// The machine has a dedicated card.
     pub dedicated: bool,
     /// A controller was seen.
@@ -506,6 +508,7 @@ impl App {
             down_later: false,
             starting: None,
             kept: None,
+            looked: false,
             dedicated: false,
             controller: false,
             front: true,
@@ -1400,8 +1403,17 @@ impl App {
                     ));
                 }
             }
+            // The first look, no game: a scheduler left running by an interface that ended
+            // during a game is stopped (issue #875).
+            (None, None) if !self.looked => {
+                tasks.push(Task::perform(
+                    async { crate::scheduler::stop(&crate::scheduler::Machine::here()) },
+                    |()| Message::Left,
+                ));
+            }
             _ => {}
         }
+        self.looked = true;
         if let Some((id, _)) = &self.starting
             && quick.running.as_ref() == Some(id)
         {

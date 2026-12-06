@@ -171,8 +171,11 @@ impl Source for SteamSource {
         })
     }
 
+    /// `registry.vdf` keeps `RunningAppID` when the client dies during a game (issue #875):
+    /// the game runs only while the client does, or while its `reaper` is still there.
     fn running(&self) -> Option<Id> {
-        self.steam.running().map(id)
+        let appid = self.steam.running()?;
+        (self.client.running() || !reapers(&self.client.proc, appid).is_empty()).then(|| id(appid))
     }
 
     fn signed_in(&self) -> bool {
@@ -571,6 +574,36 @@ mod tests {
             write(&proc.join(pid).join("cmdline"), line);
         }
         assert_eq!(reapers(&proc, 1_145_360), [4242]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Issue #875: Steam's client died during a game, `RunningAppID` stayed in `registry.vdf`,
+    /// and the game was taken for running: what was set for it was never put back.
+    #[test]
+    fn a_game_runs_only_while_the_client_or_its_reaper_does() {
+        let dir = std::env::temp_dir().join(format!("games-running-steam-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bin = dir.join("bin");
+        let proc = dir.join("proc");
+        std::fs::create_dir_all(home.join(".local/share/Steam/steamapps")).unwrap();
+        std::fs::create_dir_all(&proc).unwrap();
+        write(
+            &home.join(".steam/registry.vdf"),
+            "\"Registry\" { \"HKCU\" { \"Software\" { \"Valve\" { \"Steam\" { \
+             \"RunningAppID\" \"2001\" } } } } }",
+        );
+        write(&bin.join("steam"), "");
+        let source = SteamSource::find(&Places::at(&home, &dir, &bin))
+            .unwrap()
+            .with_client(|client| client.proc = proc.clone());
+        assert_eq!(source.running(), None, "no client, no reaper");
+        // The client gone, its game still there under its reaper.
+        write(
+            &proc.join("4242/cmdline"),
+            "/steam/ubuntu12_32/reaper\0SteamLaunch\0AppId=2001\0--\0game\0",
+        );
+        assert_eq!(source.running(), Some(id(2001)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

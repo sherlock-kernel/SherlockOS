@@ -267,10 +267,12 @@ window made smaller by hand cuts. In the game mode's session the compositor show
 - **Pause**: stops Steam's client, which pauses every download (said under the progress);
   « Reprendre » starts it again.
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
-  `steam://rungameid/<appid>`. While Steam's `RunningAppID` names a game, the power profile is
-  performance (`powerprofilesctl`) and the running containers are paused (`docker pause`); both
-  go back as found when it ends (lot J-25, `surroundings.rs`). The session runs no notification
-  daemon: nothing pops up.
+  `steam://rungameid/<appid>`. While Steam's `RunningAppID` names a game and its client or the
+  game's `reaper` is alive (a client that dies leaves `RunningAppID` behind, issue #875), the
+  power profile is performance (`powerprofilesctl`), the running containers are paused
+  (`docker pause`) and the game scheduler runs (`docs/game-scheduler.md`); all go back as found
+  when it ends (lot J-25, `surroundings.rs`). The session runs no notification daemon: nothing
+  pops up.
 - **Steam's client** starts with the interface in the session, silent, with the dedicated card's
   variables (`offload.rs`, from `/sys/class/drm`) and the environment the interface was started
   with (`gpu::for_child`, ADR 0018). Without an account signed in, a screen asks to sign in once:
