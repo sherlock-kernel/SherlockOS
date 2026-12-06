@@ -17,6 +17,7 @@ use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 use crate::quick::{self, Item};
 
 mod home;
+mod launch;
 pub(crate) mod library;
 mod menu;
 mod notice;
@@ -79,6 +80,9 @@ impl App {
     pub fn view(&self) -> Part<'_> {
         if self.onboarding.is_some() || self.connecting.is_some() {
             return self.onboarding_view();
+        }
+        if let Some(launch) = &self.launch {
+            return self.launch_view(launch);
         }
         let entered = self.motion.entered();
         let rise = (1.0 - entered) * look::SCREEN_RISE;
@@ -707,34 +711,12 @@ impl App {
                 Some(self.uninstall_line(id)),
             ),
             Sheet::Sherlock => return self.sherlock_sheet(name),
-            Sheet::Ready => (t::READY_TITLE.get().to_owned(), None),
             Sheet::Install => return self.install_sheet(id, name),
         };
         let mut parts =
             column![title(heading, look::SECTION_TITLE_SIZE)].spacing(look::TIGHT + 4.0);
         if let Some(line) = line {
             parts = parts.push(muted(line, look::BODY_SIZE));
-        }
-        for warning in &self.warnings {
-            let words = match warning {
-                crate::app::Warning::Space(free) => {
-                    sherlock_ui::t!("games-ready-space", free = look::bytes(*free))
-                }
-                crate::app::Warning::Driver => t::READY_DRIVER.get().to_owned(),
-                crate::app::Warning::Damaged => t::READY_DAMAGED.get().to_owned(),
-            };
-            parts = parts.push(
-                row![
-                    sherlock_ui::component::icon(
-                        sherlock_ui::icon::Icon::Warning,
-                        look::QUICK_ICON,
-                        sherlock_ui::color::palette().amber,
-                    ),
-                    label(words, look::BODY_SIZE)
-                ]
-                .spacing(look::TIGHT + 2.0)
-                .align_y(Alignment::Center),
-            );
         }
         for line in self.targets() {
             for target in line {
@@ -971,9 +953,6 @@ impl App {
                 .font(typography::UI_SEMIBOLD)
                 .into(),
             Target::Back => label(t::CANCEL.get(), look::BODY_SIZE).into(),
-            Target::PlayAnyway(_) => label(t::PLAY_ANYWAY.get(), look::BODY_SIZE)
-                .font(typography::UI_SEMIBOLD)
-                .into(),
             _ => match self.words(&target) {
                 Some(words) => label(words, look::BODY_SIZE).into(),
                 None => Space::new().into(),
@@ -983,7 +962,7 @@ impl App {
             Target::Confirm if self.sheet == Some(Sheet::Uninstall) => {
                 Box::new(look::danger(focused))
             }
-            Target::Confirm | Target::PlayAnyway(_) => Box::new(look::play(focused)),
+            Target::Confirm => Box::new(look::play(focused)),
             Target::Back => Box::new(look::action(focused)),
             _ => Box::new(look::choice(false, focused)),
         };

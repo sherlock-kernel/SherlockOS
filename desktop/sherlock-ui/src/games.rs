@@ -1136,7 +1136,9 @@ pub mod text {
     pub const PLAY_ANYWAY: Tr = Tr("games-play-anyway");
     /// The game running brought back in front (issue #916).
     pub const BACK_TO_GAME: Tr = Tr("games-back-to-game");
-    pub const READY_TITLE: Tr = Tr("games-ready-title");
+    pub const LAUNCH_CANCEL: Tr = Tr("games-launch-cancel");
+    pub const LAUNCH_STARTING: Tr = Tr("games-launch-starting");
+    pub const LAUNCH_SLOW: Tr = Tr("games-launch-slow");
     pub const LAUNCHERS: Tr = Tr("games-launchers");
     pub const OPEN_LAUNCHER: Tr = Tr("games-open-launcher");
     pub const READY: Tr = Tr("games-ready");
@@ -1187,7 +1189,6 @@ pub mod text {
     pub const PROTON_CHOICE: Tr = Tr("games-proton-choice");
     pub const PROTON_DEFAULT: Tr = Tr("games-proton-default");
     pub const PROTON_LINE: Tr = Tr("games-proton-line");
-    pub const STARTING: Tr = Tr("games-starting");
     pub const PLAYING: Tr = Tr("games-playing");
     pub const STEAM_RESTART: Tr = Tr("games-steam-restart");
     pub const WORKING: Tr = Tr("games-working");

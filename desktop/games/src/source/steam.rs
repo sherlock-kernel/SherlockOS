@@ -6,11 +6,12 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
     Art, Capabilities, Details, Error, Health, Id, Install, LastPlayed, Launch, Launched, Library,
-    Listed, Places, Played, Progress, Runtime, Settings, Source, Status, Tool,
+    Listed, Places, Played, Progress, Runtime, Settings, Source, Starting, Status, Tool,
 };
 use crate::client::{self, Address, Client};
 use crate::steam::{FLATPAK, Manifest, Steam, live};
@@ -23,6 +24,11 @@ const MAX_LOG: u64 = 256 * 1024;
 const MAX_PROCESS_LOG: u64 = 512 * 1024;
 /// Processes followed at once for one game, at most: the log is not ours.
 const MAX_TRACKED: usize = 64;
+/// Bytes read of what the client logged since a launch, at most.
+const MAX_LAUNCH_LOG: u64 = 256 * 1024;
+/// The variable that makes Proton write the game's journal, `~/steam-<appid>.log`, which
+/// Sherlock reads (issue #873): given to every game the client started here runs.
+pub const JOURNAL: (&str, &str) = ("PROTON_LOG", "1");
 
 /// A Steam application id: 1 to 10 digits.
 pub fn valid(local: &str) -> bool {
@@ -49,6 +55,9 @@ pub struct SteamSource {
     paused: AtomicBool,
     /// What the client writes as a download runs, followed between two looks (issue #913).
     live: live::Watch,
+    /// The game asked to start last, and where the client's console and shader logs ended
+    /// then: what they say after is about that launch (lot J-44).
+    launched: Mutex<Option<(u32, u64, u64)>>,
 }
 
 impl SteamSource {
@@ -62,6 +71,7 @@ impl SteamSource {
             places: places.clone(),
             paused: AtomicBool::new(false),
             live: live::Watch::default(),
+            launched: Mutex::new(None),
         })
     }
 
@@ -171,8 +181,13 @@ impl Source for SteamSource {
             .map(|(_, p)| p)
     }
 
+    /// The client's `RunningAppID`, while the game's processes are there: it stays when the
+    /// client ends during a game (issue #866).
     fn running(&self) -> Option<Id> {
-        self.steam.running().map(id)
+        self.steam
+            .running()
+            .filter(|appid| !reapers(&self.client.proc, *appid).is_empty())
+            .map(id)
     }
 
     fn signed_in(&self) -> bool {
@@ -245,6 +260,39 @@ impl Source for SteamSource {
             .launcher(self.install(), "steam", FLATPAK, vec![address])
     }
 
+    /// Hands the client `steam://rungameid/<appid>`: a client not running yet is started here,
+    /// with the dedicated card's variables and the game's journal (issue #866).
+    fn start_game(&self, id: &Id) -> Option<Result<(), Error>> {
+        let Some(appid) = appid(id) else {
+            return Some(Err(Error::NotFound(id.to_string())));
+        };
+        let logs = self.steam.root.join("logs");
+        let end = |name: &str| std::fs::metadata(logs.join(name)).map_or(0, |m| m.len());
+        *self.launched.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((appid, end(CONSOLE_LOG), end(SHADER_LOG)));
+        Some(self.client.open(Address::Run(appid)).map_err(failed))
+    }
+
+    /// The client starting, then the step its console log names for the launch asked last,
+    /// with the shaders' progress from its shader log.
+    fn starting(&self, id: &Id) -> Option<Starting> {
+        let appid = appid(id)?;
+        if !self.client.running() {
+            return Some(Starting::Launcher);
+        }
+        let (asked, console, shaders) = (*self.launched.lock().unwrap_or_else(|e| e.into_inner()))?;
+        if asked != appid {
+            return None;
+        }
+        let logs = self.steam.root.join("logs");
+        match launch_step(&since(&logs.join(CONSOLE_LOG), console)?, appid)? {
+            Starting::Shaders(_) => Some(Starting::Shaders(
+                since(&logs.join(SHADER_LOG), shaders).and_then(|log| shaders_done(&log, appid)),
+            )),
+            step => Some(step),
+        }
+    }
+
     /// The manifests' downloads, as the client's content log and download folders say they
     /// stand now: the manifests are rewritten only now and then (issue #913).
     fn downloads(&self) -> Vec<(Id, Progress)> {
@@ -271,6 +319,9 @@ impl Source for SteamSource {
 
     fn configure(&mut self, settings: &Settings) {
         self.client.offload = settings.offload.clone();
+        self.client
+            .offload
+            .push((JOURNAL.0.to_owned(), JOURNAL.1.to_owned()));
         self.client.prepare = settings.prepare;
     }
 
@@ -418,6 +469,57 @@ impl Source for SteamSource {
         let manifest = self.manifest(id)?;
         self.stopped(|| ops::repair_prefix(&manifest.library, manifest.appid, stamp).map(|_| ()))
     }
+}
+
+/// The client's logs of its launches and of the shaders it prepares.
+const CONSOLE_LOG: &str = "console_log.txt";
+const SHADER_LOG: &str = "shader_log.txt";
+
+/// What `path` holds past `offset`, its last `MAX_LAUNCH_LOG` bytes at most; all of it when it
+/// is shorter (the client started again and began a new one).
+fn since(path: &Path, offset: u64) -> Option<String> {
+    let size = std::fs::symlink_metadata(path).ok()?.len();
+    let from = if size < offset { 0 } else { offset };
+    tail(path, (size - from).min(MAX_LAUNCH_LOG))
+}
+
+/// The step of `appid`'s launch in the client's console log, from its last line about it:
+/// `[…] GameAction [AppID 620, ActionID 1] : LaunchApp changed task to SynchronizingCloud
+/// with ""` or `… : LaunchApp waiting for user response to ProcessingShaderCache ""`. `None`
+/// for a step that takes no time to say, and once the game's process is created.
+pub fn launch_step(log: &str, appid: u32) -> Option<Starting> {
+    let wanted = format!("GameAction [AppID {appid},");
+    let line = log
+        .lines()
+        .rev()
+        .find(|l| l.contains(&wanted) && l.contains("LaunchApp "))?;
+    let (_, said) = line.split_once("LaunchApp ")?;
+    let task = |rest: &str| rest.split_whitespace().next().unwrap_or("").to_owned();
+    if let Some(rest) = said.strip_prefix("waiting for user response to ") {
+        return Some(match task(rest).as_str() {
+            "ProcessingShaderCache" => Starting::Shaders(None),
+            _ => Starting::Question,
+        });
+    }
+    match task(said.strip_prefix("changed task to ")?).as_str() {
+        "SynchronizingCloud" => Some(Starting::Cloud),
+        "ProcessingShaderCache" => Some(Starting::Shaders(None)),
+        _ => None,
+    }
+}
+
+/// How far the client prepared `appid`'s shaders, from its shader log's last line about it:
+/// `[…] Still replaying 620 (55%, 23876/42752).`
+pub fn shaders_done(log: &str, appid: u32) -> Option<u8> {
+    let wanted = format!("Still replaying {appid} (");
+    let line = log.lines().rev().find(|l| l.contains(&wanted))?;
+    let (_, rest) = line.split_once(&wanted)?;
+    rest.split('%')
+        .next()?
+        .trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|p| *p <= 100)
 }
 
 /// The last `max` bytes of the file `path`, never through a link.
@@ -688,6 +790,107 @@ mod tests {
             write(&proc.join(pid).join("cmdline"), line);
         }
         assert_eq!(reapers(&proc, 1_145_360), [4242]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Lot J-44: what the client does between « Jouer » and the game, from its console log
+    /// as it was written for a Proton game that prepared its shaders first, and the shaders'
+    /// progress from its shader log; only what was written since the launch counts.
+    #[test]
+    fn the_steps_of_a_launch_from_the_client_logs() {
+        let line = |task: &str| {
+            format!("[2026-12-06 21:48:05] GameAction [AppID 70, ActionID 1] : LaunchApp {task}\n")
+        };
+        let mut log = String::from(
+            "[2026-12-06 21:48:04] GameAction [AppID 700, ActionID 1] : LaunchApp waiting for user response to Eula \"\"\n",
+        );
+        assert_eq!(launch_step(&log, 70), None, "another game");
+        log += &line("changed task to SynchronizingCloud with \"\"");
+        assert_eq!(launch_step(&log, 70), Some(Starting::Cloud));
+        log += &line("changed task to ShowInterstitials with \"\"");
+        log += &line("waiting for user response to ShowInterstitials \"\"");
+        assert_eq!(launch_step(&log, 70), Some(Starting::Question));
+        log += &line("continues with user response \"ShowInterstitials\"");
+        assert_eq!(launch_step(&log, 70), None, "answered at once");
+        log += &line("changed task to ProcessingShaderCache with \"\"");
+        log += &line("waiting for user response to ProcessingShaderCache \"\"");
+        assert_eq!(launch_step(&log, 70), Some(Starting::Shaders(None)));
+        let shaders = "[2026-12-06 21:48:05] Starting processing job for app 70!\n\
+            [2026-12-06 21:48:11] Still replaying 70 (0%, 738/82687).\n\
+            [2026-12-06 21:49:01] Still replaying 70 (55%, 23876/42752).\n";
+        assert_eq!(shaders_done(shaders, 70), Some(55));
+        assert_eq!(shaders_done(shaders, 7), None);
+        log += &line("changed task to CreatingProcess with \"\"");
+        log += &line("changed task to Completed with \"\"");
+        assert_eq!(launch_step(&log, 70), None, "the game's process is there");
+
+        // Through the source: the logs read from where they ended at « Jouer ».
+        let dir = std::env::temp_dir().join(format!("games-starting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let logs = home.join(".local/share/Steam/logs");
+        write(
+            &home.join(".local/share/Steam/steamapps/libraryfolders.vdf"),
+            "",
+        );
+        let before = line("waiting for user response to Eula \"\"");
+        write(&logs.join(CONSOLE_LOG), &before);
+        write(&logs.join(SHADER_LOG), "");
+        let places = Places::at(&home, &dir, &dir.join("bin"));
+        let mut source = SteamSource::find(&places).unwrap();
+        source.client.proc = dir.join("proc");
+        let game = id(70);
+        assert_eq!(
+            source.starting(&game),
+            Some(Starting::Launcher),
+            "no client yet"
+        );
+        // A client answering: its pid, a process named steam.
+        write(&home.join(".steam/steam.pid"), "4000");
+        write(&dir.join("proc/4000/comm"), "steam\n");
+        let task = dir.join("proc/4000/task/4000");
+        write(
+            &task.join("stat"),
+            "4000 (steam) S 1 1 1 0 -1 0 0 0 0 0 7 3 0 0",
+        );
+        write(&task.join("status"), "voluntary_ctxt_switches:\t5\n");
+        assert!(source.client.running());
+        assert_eq!(source.starting(&game), None, "not asked to start");
+        *source.launched.lock().unwrap() = Some((70, before.len() as u64, 0));
+        assert_eq!(
+            source.starting(&game),
+            None,
+            "the old question is not this launch's"
+        );
+        let mut console = std::fs::OpenOptions::new()
+            .append(true)
+            .open(logs.join(CONSOLE_LOG))
+            .unwrap();
+        use std::io::Write;
+        console
+            .write_all(line("waiting for user response to ProcessingShaderCache \"\"").as_bytes())
+            .unwrap();
+        write(&logs.join(SHADER_LOG), shaders);
+        assert_eq!(source.starting(&game), Some(Starting::Shaders(Some(55))));
+        assert_eq!(source.starting(&id(71)), None, "another game");
+
+        // Running only while the game's processes are there (issue #866).
+        let registry = "\"Registry\" { \"HKCU\" { \"Software\" { \"Valve\" { \"Steam\" { \"RunningAppID\" \"70\" } } } } }";
+        write(&home.join(".steam/registry.vdf"), registry);
+        assert_eq!(source.steam.running(), Some(70));
+        assert_eq!(source.running(), None, "the client ended during the game");
+        write(
+            &dir.join("proc/4100/cmdline"),
+            "/steam/reaper\0SteamLaunch\0AppId=70\0--\0game.exe\0",
+        );
+        assert_eq!(source.running(), Some(game));
+        // The games of the client started here write their journal, which Sherlock reads.
+        source.configure(&Settings {
+            offload: vec![("DRI_PRIME".into(), "1".into())],
+            prepare: |command| command,
+        });
+        let journal = (JOURNAL.0.to_owned(), JOURNAL.1.to_owned());
+        assert!(source.client.offload.contains(&journal));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

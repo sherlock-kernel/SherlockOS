@@ -107,12 +107,6 @@ impl App {
             words = words.push(muted(line, look::BODY_SIZE));
         }
         words = words.push(buttons);
-        if self.starting.as_ref().is_some_and(|(id, _)| *id == game.id) {
-            words = words.push(muted(
-                sherlock_ui::t!("games-starting", game = game.name.as_str()),
-                look::META_SIZE,
-            ));
-        }
         let width = self.logical().width - 2.0 * look::MARGIN;
         let picture: Part<'a> = match self.handle(&game.id, Picture::Hero) {
             Some(pic) => self
