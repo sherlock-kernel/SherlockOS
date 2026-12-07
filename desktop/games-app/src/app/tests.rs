@@ -1042,8 +1042,23 @@ fn the_launch_screen_follows_the_game_to_its_two_failures() {
     // « Réessayer »: its processes come, then go at once: the second failure.
     press(&mut app, Press::Select);
     assert_eq!(phase(&app), Some(Phase::Starting));
+    // Steam's log caught between « waiting for user response » and its answer, as on the
+    // laptop: a question read once is not said, and none stays once the game starts.
+    read(&mut app, None, Some(Starting::Question));
+    assert_eq!(
+        app.launch.as_ref().unwrap().step,
+        None,
+        "a question read once"
+    );
+    read(&mut app, None, Some(Starting::Question));
+    assert_eq!(
+        app.launch.as_ref().unwrap().step,
+        Some(Starting::Question),
+        "a question read twice"
+    );
     read(&mut app, Some(id(1)), None);
     assert!(matches!(phase(&app), Some(Phase::Running(_))));
+    assert_eq!(app.launch.as_ref().unwrap().step, None, "a question left");
     read(&mut app, None, None);
     assert!(matches!(phase(&app), Some(Phase::Ended(s)) if s >= 1));
     assert_eq!(app.focused(), Some(Target::Sherlock(id(1))));

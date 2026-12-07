@@ -140,6 +140,7 @@ pub fn shortcut(key: &Key, physical: Physical, modifiers: Modifiers) -> Option<A
         return match c.as_str() {
             "+" | "=" => Some(Action::ZoomIn),
             "-" => Some(Action::ZoomOut),
+            // The AZERTY key of zero (check-language: allow-next-line)
             "0" | "à" => Some(Action::ZoomReset),
             _ => None,
         };
