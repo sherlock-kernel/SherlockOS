@@ -2615,11 +2615,15 @@ Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are 
   key, going offline, its update. Steam's own views stay hidden: the library (titled `Steam`,
   640 × 480 or more), the friends list, the special offers (their English and French titles)
   and the notification toasts (`notificationtoasts_…`, or `_NET_WM_WINDOW_TYPE_NOTIFICATION`).
-  A toast stays hidden whatever its type: Steam's « Starting game » card, centred while a game
-  starts, is a toast typed `_NET_WM_WINDOW_TYPE_UTILITY` (issue #939). Any other dialog by its
-  type (`_NET_WM_WINDOW_TYPE_DIALOG` or `_UTILITY`, `_NET_WM_STATE_MODAL`) or by its parent
-  (`WM_TRANSIENT_FOR`, an xdg parent) shows whatever its title. The test
-  `tests/steam_launch.rs` maps the card, then a question, in a game-mode compositor.
+  Its launch card stays hidden too (issue #939). That card is titled with Steam's
+  `GameAction_LaunchingDialog_Title` (`Launching...`, `Lancement…`, the client's 27 languages
+  copied in `steam::LAUNCHING`: the window has no other sign); it says « Starting game », then the
+  shaders it prepares, until the game's window. The Games interface's launch screen says the
+  same. A toast or the card stays hidden whatever its type: a toast window can be typed
+  `_NET_WM_WINDOW_TYPE_UTILITY`. Any other dialog by its type (`_NET_WM_WINDOW_TYPE_DIALOG` or
+  `_UTILITY`, `_NET_WM_STATE_MODAL`) or by its parent (`WM_TRANSIENT_FOR`, an xdg parent) shows
+  whatever its title. The test `tests/steam_launch.rs` maps the card and a toast, then a
+  question, in a game-mode compositor.
 - A hidden X11 window is mapped for the X server only: it never draws nor takes the keyboard. A
   window still without a title is hidden and decided again when its title, its parent or its
   type changes; a window shown that becomes one of Steam's views goes. A Wayland one is decided

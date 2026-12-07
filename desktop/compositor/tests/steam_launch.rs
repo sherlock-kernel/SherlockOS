@@ -1,7 +1,8 @@
 //! Steam's « Starting game » card stays hidden in the game mode, while a question of Steam still
-//! shows (issue #939, `src/steam.rs`). The card is what the client maps while a game starts: a
-//! toast window (`notificationtoasts_<n>_desktop`) typed `_NET_WM_WINDOW_TYPE_UTILITY`, centred.
-//! The compositor runs in the game mode, with a real XWayland.
+//! shows (issue #939, `src/steam.rs`). The card is what the client maps while a game starts, as
+//! read on the test laptop: a window of its web helper titled `Launching...`, typed
+//! `_NET_WM_WINDOW_TYPE_NORMAL`, 600 × 286, centred. A toast typed as a utility window stays
+//! hidden too. The compositor runs in the game mode, with a real XWayland.
 //!
 //! A test binary of its own: it sets the process's mode and runtime folder, which the other tests
 //! must not see.
@@ -31,7 +32,8 @@ mod tests {
 
     const STEP_BUDGET: Duration = Duration::from_secs(15);
     const XWAYLAND_STARTUP_BUDGET: Duration = Duration::from_secs(120);
-    const CARD: &str = "notificationtoasts_10003_desktop";
+    const CARD: &str = "Launching...";
+    const TOAST: &str = "notificationtoasts_10003_desktop";
     const QUESTION: &str = "Steam Subscriber Agreement";
 
     /// A window of Steam's web helper titled `title`, of the window type `kind`, mapped.
@@ -45,9 +47,9 @@ mod tests {
             window,
             root,
             340,
-            255,
+            257,
             600,
-            290,
+            286,
             0,
             WindowClass::INPUT_OUTPUT,
             0,
@@ -90,11 +92,12 @@ mod tests {
         window
     }
 
-    /// A fake Steam: at each step asked, the « Starting game » card, then a question.
+    /// A fake Steam: at each step asked, the « Starting game » card and a toast, then a question.
     fn steam(display: u32, steps: mpsc::Receiver<()>) {
         let (conn, screen) = RustConnection::connect(Some(&format!(":{display}"))).unwrap();
         steps.recv().unwrap();
-        window(&conn, screen, CARD, "_NET_WM_WINDOW_TYPE_UTILITY");
+        window(&conn, screen, CARD, "_NET_WM_WINDOW_TYPE_NORMAL");
+        window(&conn, screen, TOAST, "_NET_WM_WINDOW_TYPE_UTILITY");
         steps.recv().unwrap();
         window(&conn, screen, QUESTION, "_NET_WM_WINDOW_TYPE_DIALOG");
         // Open until the test is done.
@@ -138,8 +141,9 @@ mod tests {
             .cloned()
     }
 
-    /// Issue #939: in the game mode, Steam's « Starting game » card never shows; a question of
-    /// Steam mapped after it shows in front, with the keyboard.
+    /// Issue #939: in the game mode, Steam's « Starting game » card and a toast typed as a
+    /// utility window never show; a question of Steam mapped after them shows in front, with the
+    /// keyboard.
     #[test]
     fn the_starting_card_stays_hidden_and_a_question_shows() {
         let dir: PathBuf =
@@ -167,10 +171,13 @@ mod tests {
         let display = started.get().flatten().expect("XWayland did not start");
         let (steps, receiver) = mpsc::channel();
         let client = thread::spawn(move || steam(display, receiver));
-        let unseen = |s: &State| assert!(shown(s, CARD).is_none(), "Steam's card shows");
+        let unseen = |s: &State| {
+            assert!(shown(s, CARD).is_none(), "Steam's card shows");
+            assert!(shown(s, TOAST).is_none(), "Steam's toast shows");
+        };
 
-        // The card, then the question: the X server hands them over in that order, so once the
-        // question shows, the card was decided.
+        // The card and the toast, then the question: the X server hands them over in that order,
+        // so once the question shows, the card and the toast were decided.
         steps.send(()).unwrap();
         let at = Instant::now();
         h.run_until("a while with the card mapped", |s| {
