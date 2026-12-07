@@ -842,7 +842,9 @@ journal too). **Sleep goes through the lock:** the interface does not lock, it a
 and darkening the screens before it releases its delay inhibitor (`compositor/src/triggers.rs`,
 `before_the_sleep_the_session_locks_then_lets_the_machine_sleep`): the lid, the lock screen's
 « Veille » and the media key take the same path. No other call puts the machine to sleep. The
-panel's list scrolls to follow the focus (`PANEL_LIST`), as the menu grew by two rows. Tests:
+panel's list scrolls to follow the focus (`PANEL_LIST`), as the menu grew by two rows. A row
+whose logind answer (`CanSuspend`, `CanPowerOff`, read when the menu opens) is « na » or « no »
+is not shown; unread, it shows. Tests:
 `system-services/tests/machine.rs` (a fake logind on a private bus: the method, never
 interactive, a refusal kept) and `the_menu_sleeps_at_once_and_powers_off_held` (`app/tests.rs`:
 the rows, the sentences only when true, a press and an early release do nothing, the hold

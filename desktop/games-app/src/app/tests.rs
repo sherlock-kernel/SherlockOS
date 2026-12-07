@@ -850,6 +850,19 @@ fn the_menu_sleeps_at_once_and_powers_off_held() {
         app.account_menu.is_none(),
         "held long enough: closed, asked"
     );
+    // logind says « na » to sleep: the row is not shown, the other stays.
+    let _ = app.update(Message::Press(Press::Menu));
+    let _ = app.update(Message::Offered(Some(false), Some(true)));
+    let rows = app.account_targets();
+    assert!(!rows.contains(&vec![Target::Account(Action::Sleep)]));
+    assert!(rows.contains(&vec![Target::Account(Action::PowerOff)]));
+    let _ = app.update(Message::Offered(Some(true), Some(false)));
+    let rows = app.account_targets();
+    assert!(rows.contains(&vec![Target::Account(Action::Sleep)]));
+    assert!(!rows.contains(&vec![Target::Account(Action::PowerOff)]));
+    assert!(!app.holding_needed());
+    let _ = app.update(Message::Offered(None, None));
+    let _ = app.update(Message::Press(Press::Menu));
     // « Mettre en veille »: at once, the menu closed.
     let _ = app.update(Message::Press(Press::Menu));
     app.focus = app.place_of(&Target::Account(Action::Sleep)).unwrap();

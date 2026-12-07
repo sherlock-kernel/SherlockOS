@@ -34,6 +34,24 @@ impl Machine {
             Self::PowerOff => "PowerOff",
         }
     }
+
+    /// logind's question for it.
+    fn can(self) -> &'static str {
+        match self {
+            Self::Sleep => "CanSuspend",
+            Self::PowerOff => "CanPowerOff",
+        }
+    }
+}
+
+/// Whether logind lets `machine` be asked: its answer `CanSuspend` or `CanPowerOff` is `yes`,
+/// `challenge` (polkit may ask) or anything but `na` (the machine cannot) and `no` (refused).
+pub async fn offered(bus: &Connection, machine: Machine) -> Result<bool> {
+    let reply = bus
+        .call_method(Some(SERVICE), PATH, Some(MANAGER), machine.can(), &())
+        .await?;
+    let answer: String = reply.body().deserialize()?;
+    Ok(!matches!(answer.as_str(), "na" | "no"))
 }
 
 /// Asks logind for `machine`, without a question to the user (`interactive` false). An error

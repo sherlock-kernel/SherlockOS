@@ -334,6 +334,8 @@ pub enum Message {
     Installed(Service, Result<(), String>),
     /// The persona name of Steam's account, read for the account menu.
     Persona(Option<String>),
+    /// What logind lets the menu offer: sleep, power off (lot J-53).
+    Offered(Option<bool>, Option<bool>),
     /// Discord installed from the Quick Access menu: opened then.
     DiscordInstalled(Result<(), String>),
     /// Discord's window shown again (`true`) or hidden, from the band under it.
@@ -1475,6 +1477,13 @@ impl App {
                 if let Some(menu) = &mut self.account_menu {
                     menu.persona = persona;
                 }
+            }
+            Message::Offered(sleep, power_off) => {
+                if let Some(menu) = &mut self.account_menu {
+                    menu.sleep = sleep;
+                    menu.power_off = power_off;
+                }
+                self.focus = self.focus.clamp(&self.rows());
             }
             Message::Installed(service, Err(_)) => {
                 // Flatpak's words are in the journal (`quick::install_discord`).

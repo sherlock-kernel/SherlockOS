@@ -71,6 +71,10 @@ pub struct Menu {
     /// Where the focus was when ≡ opened it: given back when it closes (lot J-35).
     pub back_to: Option<Focus>,
     pub page: Page,
+    /// What logind said of sleep and power off: `None` while unread (shown), `Some(false)` for
+    /// « na » or « no » (hidden: a row that would do nothing is not shown, lot J-53).
+    pub sleep: Option<bool>,
+    pub power_off: Option<bool>,
 }
 
 /// The longest persona name kept: Steam allows 32 characters.
@@ -95,7 +99,24 @@ impl App {
         self.account_menu = Some(Menu::default());
         self.focus = Focus::at(0, 0).clamp(&self.rows());
         self.motion.panel_opened();
-        self.probe()
+        Task::batch([self.probe(), self.read_offered()])
+    }
+
+    /// Whether logind lets the machine sleep and power off, read off the interface thread.
+    fn read_offered(&self) -> Task<Message> {
+        Task::perform(
+            async {
+                let Ok(bus) = system_services::bus::system().await else {
+                    return (None, None);
+                };
+                let ask = |machine| {
+                    let bus = bus.clone();
+                    async move { system_services::machine::offered(&bus, machine).await.ok() }
+                };
+                (ask(Machine::Sleep).await, ask(Machine::PowerOff).await)
+            },
+            |(sleep, power_off)| Message::Offered(sleep, power_off),
+        )
     }
 
     /// The menu closed, the focus back where ≡ was pressed, or on the round button.
@@ -154,13 +175,21 @@ impl App {
                 }
                 lines.push(Line::Group(t::MENU_COMPUTER));
                 lines.push(Line::Item(Action::Desktop, true));
-                lines.push(Line::Item(Action::Sleep, true));
-                lines.push(Line::Item(Action::PowerOff, true));
+                let (sleep, power_off) = self
+                    .account_menu
+                    .as_ref()
+                    .map_or((None, None), |m| (m.sleep, m.power_off));
+                if sleep != Some(false) {
+                    lines.push(Line::Item(Action::Sleep, true));
+                }
+                if power_off != Some(false) {
+                    lines.push(Line::Item(Action::PowerOff, true));
+                }
                 // What powering off would lose, said under the row, only when it is true.
-                if self.quick_running() {
+                if power_off != Some(false) && self.quick_running() {
                     lines.push(Line::Help(t::MENU_POWER_OFF_GAME));
                 }
-                if !self.downloads().is_empty() {
+                if power_off != Some(false) && !self.downloads().is_empty() {
                     lines.push(Line::Help(t::MENU_POWER_OFF_DOWNLOADS));
                 }
                 lines

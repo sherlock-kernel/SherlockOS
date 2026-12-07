@@ -18,12 +18,21 @@ mod tests {
     struct Logind {
         seen: Seen,
         refuse: bool,
+        can: String,
     }
 
     #[zbus::interface(name = "org.freedesktop.login1.Manager")]
     impl Logind {
         fn suspend(&self, interactive: bool) -> zbus::fdo::Result<()> {
             self.ask("Suspend", interactive)
+        }
+
+        fn can_suspend(&self) -> String {
+            self.can.clone()
+        }
+
+        fn can_power_off(&self) -> String {
+            "yes".into()
         }
 
         fn power_off(&self, interactive: bool) -> zbus::fdo::Result<()> {
@@ -54,6 +63,10 @@ mod tests {
 
     impl Bus {
         fn start(name: &str, refuse: bool) -> Self {
+            Self::with(name, refuse, "yes")
+        }
+
+        fn with(name: &str, refuse: bool, can: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("machine-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
@@ -88,6 +101,7 @@ mod tests {
                     Logind {
                         seen: seen.clone(),
                         refuse,
+                        can: can.into(),
                     },
                 )
                 .unwrap()
@@ -136,5 +150,21 @@ mod tests {
         let bus = Bus::start("refused", true);
         let error = zbus::block_on(machine::run(&bus.client, Machine::Sleep)).unwrap_err();
         assert!(matches!(error, Problem::Refused(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_row_is_offered_unless_logind_says_na_or_no() {
+        for (answer, offered) in [
+            ("yes", true),
+            ("challenge", true),
+            ("na", false),
+            ("no", false),
+        ] {
+            let bus = Bus::with(&format!("can-{answer}"), false, answer);
+            let read = zbus::block_on(machine::offered(&bus.client, Machine::Sleep)).unwrap();
+            assert_eq!(read, offered, "{answer}");
+        }
+        let bus = Bus::start("can-off", false);
+        assert!(zbus::block_on(machine::offered(&bus.client, Machine::PowerOff)).unwrap());
     }
 }

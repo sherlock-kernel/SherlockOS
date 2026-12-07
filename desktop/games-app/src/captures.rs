@@ -1362,8 +1362,8 @@ fn captures_of_the_menu() {
                 assert_ne!(app.focus, before, "« Éteindre » is the last row");
             }
             let _ = app.update(Message::Press(Press::Select));
-            let since = app.hold.expect("held");
-            app.motion.now = since + sherlock_ui::games::HOLD / 2;
+            // Half held once `check` has settled the clock by five seconds.
+            app.hold = Some(app.motion.now + Duration::from_secs(5) - sherlock_ui::games::HOLD / 2);
             let shown = [
                 "Mettre en veille",
                 "Éteindre",
