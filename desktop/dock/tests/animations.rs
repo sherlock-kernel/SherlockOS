@@ -661,6 +661,94 @@ fn the_icon_stops_bouncing_at_the_timeout() {
     assert!(!dock.animating());
 }
 
+/// Issue #948: an application that fails before its first window stops its icon's bounce at
+/// once and is said in a notification, which names it and says why. Before, the icon bounced
+/// until the timeout and nothing was said. One that ends well at once (an application with a
+/// single instance hands the launch over and leaves) says nothing.
+#[test]
+fn an_application_that_fails_to_start_stops_bouncing_and_is_said() {
+    let dir = scratch("failing").join("applications");
+    assert!(std::fs::create_dir_all(&dir).is_ok(), "folder");
+    for (id, name, exec) in [
+        ("org.example.Broken", "Cassée", "false"),
+        (
+            "org.example.Missing",
+            "Absente",
+            "/nonexistent/sherlockos-test-program",
+        ),
+    ] {
+        let entry = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
+        assert!(std::fs::write(dir.join(format!("{id}.desktop")), entry).is_ok());
+    }
+    let data = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+    let quick = quick_app("failing-quick");
+    let pinned = [
+        "org.example.Broken",
+        "org.example.Missing",
+        "org.example.Quick",
+    ];
+    let mut dock = dock(&[data, quick], &pinned, flat(), None);
+    settle(&mut dock);
+    let index = |dock: &Dock, name: &str| {
+        let found = dock.items.iter().position(|i| i.name == name);
+        found.expect("pinned")
+    };
+    // Frames come while it bounces: the failure is read at the next one. A session's scope
+    // can take seconds to start the program: the frames here step 4 ms of the dock's time
+    // each, so that waiting stays far from the bounce's timeout.
+    let wait = |dock: &mut Dock, notices: usize, rounds: usize| {
+        for _ in 0..rounds {
+            let _ = dock.tick(dock.now() + ms(4));
+            if dock.notices.len() == notices {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    // Started once the request of the click's token is dropped, as without xdg-activation.
+    let start = |dock: &mut Dock, name: &str| {
+        let found = index(dock, name);
+        dock.activate(found, dock::launch::What::App);
+        drop(dock.update(Message::IconDrawn));
+    };
+    let t0 = dock.now();
+    start(&mut dock, "Cassée");
+    wait(&mut dock, 1, 1000);
+    assert!(
+        dock.now() < t0 + tokens::BOUNCE_TIMEOUT,
+        "well before the timeout"
+    );
+    assert!(
+        dock.launches[0].bounce.stopping(),
+        "the bounce stops at once"
+    );
+    let (title, body) = dock.notices[0].clone();
+    assert_eq!(title, sherlock_ui::dock::text::not_started("Cassée"));
+    assert_eq!(body, sherlock_ui::dock::text::not_started_exited(1));
+    // A program that is not there is said too, whichever way the session starts it.
+    start(&mut dock, "Absente");
+    wait(&mut dock, 2, 1000);
+    assert_eq!(dock.notices.len(), 2);
+    assert_eq!(
+        dock.notices[1].0,
+        sherlock_ui::dock::text::not_started("Absente")
+    );
+    // `true` leaves with 0 at once: nothing said, it bounces on.
+    start(&mut dock, "Rapide");
+    wait(&mut dock, 3, 50);
+    assert_eq!(
+        dock.notices.len(),
+        2,
+        "an application that ends well is not a failure"
+    );
+    let target = dock::items::Target::App(String::from("org.example.Quick"));
+    let quick = dock.launches.iter().find(|l| l.target == target);
+    assert!(
+        quick.is_some_and(|l| !l.bounce.stopping()),
+        "it still bounces"
+    );
+}
+
 /// Lot Q-52: a window that asks for attention (refused the keyboard by the compositor) makes
 /// its icon bounce a few hops, once, then rest; asking again later bounces it again.
 #[test]

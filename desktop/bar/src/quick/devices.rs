@@ -72,6 +72,7 @@ impl Quick {
             return Task::none();
         };
         self.forgetting = None;
+        self.device_failed = None;
         self.device_busy = Some(path.clone());
         if !device.paired {
             let pairing =
@@ -99,7 +100,15 @@ impl Quick {
     /// The connection, the disconnection or the pairing under way ended: only that frees the
     /// list for another device.
     pub(super) fn device_done(&mut self, result: Result<(), Problem>) -> Task<Message> {
-        self.device_busy = None;
+        // Said on the device's own line: the tile that says it is behind the list.
+        let busy = self.device_busy.take();
+        self.device_failed = match (&result, busy) {
+            (Err(problem), Some(path)) => {
+                let paired = self.find(&path).is_some_and(|d| d.paired);
+                Some((path, device_failure(problem, paired)))
+            }
+            _ => None,
+        };
         self.pairing = None;
         self.asked = None;
         self.done(Service::Bluetooth, result)
@@ -242,19 +251,32 @@ impl Quick {
             .into()
     }
 
-    fn device_row<'a>(&'a self, device: &'a Device) -> Element<'a, Message> {
+    /// What the line of `device` says, and whether something runs for it (its spinner): a
+    /// connection or a pairing under way, else how the last one failed, else its state.
+    pub(super) fn device_state(&self, device: &Device) -> (String, bool) {
         let busy = self.device_busy.as_deref() == Some(device.path.as_str());
-        let line = match (busy, device.paired) {
-            (true, true) => words::CONNECTING.get().to_owned(),
-            (true, false) => words::PAIRING.get().to_owned(),
-            (false, _) => words::device_line(device.connected, device.battery),
+        let failed = self
+            .device_failed
+            .as_ref()
+            .filter(|(path, _)| *path == device.path)
+            .map(|(_, line)| *line);
+        let line = match (busy, device.paired, failed) {
+            (true, true, _) => words::CONNECTING.get().to_owned(),
+            (true, false, _) => words::PAIRING.get().to_owned(),
+            (false, _, Some(failed)) => failed.to_owned(),
+            (false, _, None) => words::device_line(device.connected, device.battery),
         };
+        (line, busy)
+    }
+
+    fn device_row<'a>(&'a self, device: &'a Device) -> Element<'a, Message> {
+        let (line, busy) = self.device_state(device);
         let forget = device.paired.then(|| {
             let ask = Message::Forget(device.path.clone());
             ui::icon_button(Icon::Trash, words::FORGET.get(), Some(ask)).into()
         });
         let click = Some(Message::Device(device.path.clone()));
-        let line = panels::device_row(glyph(device.kind), &device.name, line, click, forget);
+        let line = panels::device_row(glyph(device.kind), &device.name, line, busy, click, forget);
         if self.forgetting.as_deref() != Some(device.path.as_str()) {
             return line;
         }
@@ -309,6 +331,16 @@ impl Quick {
             .padding(panels::CARD_PADDING)
             .style(panels::card);
         Some(card.into())
+    }
+}
+
+/// What a device's line says after its connection (`paired`) or its pairing failed: the system
+/// refused it, or it did not happen.
+fn device_failure(problem: &Problem, paired: bool) -> &'static str {
+    match (problem, paired) {
+        (Problem::Refused(_), _) => words::REFUSED.get(),
+        (_, true) => words::JOIN_FAILED.get(),
+        (_, false) => words::PAIR_FAILED.get(),
     }
 }
 

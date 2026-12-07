@@ -224,6 +224,16 @@ pub mod text {
     pub const DOCK: Tr = Tr("dock-dock");
     /// The entry of the dock's own menu that puts Sherlock back, or takes it out (checked).
     pub const SHOW_SHERLOCK: Tr = Tr("dock-show-sherlock");
+    // An application started from the dock that failed before its window (issue #948).
+    /// The notification's title: « Notes n'a pas démarré ».
+    pub fn not_started(app: &str) -> String {
+        crate::t!("dock-not-started", app = app)
+    }
+    pub const NOT_STARTED_MISSING: Tr = Tr("dock-not-started-missing");
+    pub fn not_started_exited(code: i32) -> String {
+        crate::t!("dock-not-started-exited", code = code)
+    }
+    pub const NOT_STARTED_KILLED: Tr = Tr("dock-not-started-killed");
 
     /// Number of open windows, at the top right of the menu, like « 3 en marche » on the board.
     pub fn windows(count: usize) -> String {
