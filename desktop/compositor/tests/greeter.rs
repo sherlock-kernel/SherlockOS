@@ -317,7 +317,7 @@ mod tests {
             .keyboard_key(Keycode::new(KEY_F4), KeyState::Pressed, 12);
         h.state
             .keyboard_key(Keycode::new(KEY_F4), KeyState::Released, 13);
-        // Super alone, which opens Mission Control on the desktop.
+        // Super alone, which starts the launcher on the desktop.
         h.state
             .keyboard_key(Keycode::new(KEY_SUPER), KeyState::Pressed, 14);
         h.state
