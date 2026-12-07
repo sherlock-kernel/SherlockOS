@@ -160,7 +160,11 @@ impl App {
             .spacing(look::SMALL_GAP)
             .into()
         });
-        self.panel_over(body, left, look::quick_scrim, Message::QuickToggle)
+        let panel = self.panel_over(body, left, look::quick_scrim, Message::QuickToggle);
+        match &self.leave {
+            Some(leave) => stack![panel, self.leave_layer(leave)].into(),
+            None => panel,
+        }
     }
 
     /// The game running: its cover, its name and since when, then « Revenir au jeu » and
@@ -428,6 +432,7 @@ impl App {
     fn quick_hints(&self) -> Vec<(look::Button, Tr)> {
         use look::Button::*;
         let back = match &self.menu {
+            _ if self.leave.is_some() => t::LEAVE_STAY,
             Some(menu) if menu.page != Page::Main => t::HINT_BACK,
             _ => t::HINT_CLOSE,
         };

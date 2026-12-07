@@ -18,6 +18,7 @@ use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 mod controllers;
 mod home;
 mod launch;
+mod leave;
 pub(crate) mod library;
 mod menu;
 mod notice;
@@ -183,6 +184,10 @@ impl App {
         // The toast, above the hints (lot J-40).
         if let Some(toast) = self.toast_part(look::TOP + look::FOOTER_HEIGHT + look::TOAST_LIFT) {
             layers = layers.push(toast);
+        }
+        // Over « Accès rapide » when it is open, in its own surface.
+        if let Some(leave) = self.leave.as_ref().filter(|_| self.menu.is_none()) {
+            layers = layers.push(self.leave_layer(leave));
         }
         layers.into()
     }
@@ -912,7 +917,7 @@ impl App {
                 let focused = self.is_focused(&target);
                 let words = sherlock_ui::games_compat::fix(fix.key()).map_or("", |t| t.get());
                 if fix.level() == games::compat::Level::Destructive {
-                    parts = parts.push(self.held_confirm(focused));
+                    parts = parts.push(self.held_confirm(focused, t::HOLD_PREFIX));
                     continue;
                 }
                 parts = parts.push(
@@ -947,7 +952,7 @@ impl App {
         let focused = self.is_focused(&target);
         let content: Part<'a> = match &target {
             Target::Confirm if self.sheet == Some(Sheet::Uninstall) => {
-                return self.held_confirm(focused);
+                return self.held_confirm(focused, t::HOLD_UNINSTALL);
             }
             Target::Confirm if self.sheet == Some(Sheet::Install) => {
                 let unseen = matches!(&self.screen, Screen::Game(id)
@@ -1165,11 +1170,7 @@ impl App {
 
     /// A destructive confirmation: held with the controller, the keyboard or the pointer, its
     /// frame filling as it is held.
-    fn held_confirm<'a>(&self, focused: bool) -> Part<'a> {
-        let words = match self.sheet {
-            Some(Sheet::Sherlock) => t::HOLD_PREFIX,
-            _ => t::HOLD_UNINSTALL,
-        };
+    fn held_confirm<'a>(&self, focused: bool, words: sherlock_ui::i18n::Tr) -> Part<'a> {
         let held = self.held();
         let fill: Part<'a> = if held > 0.0 {
             let share = (held * 1000.0) as u16;

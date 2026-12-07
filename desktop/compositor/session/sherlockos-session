@@ -381,6 +381,10 @@ rm -f "$mark"
 next="${XDG_RUNTIME_DIR:-$state}/sherlockos-next-mode"
 export SHERLOCKOS_NEXT_MODE="$next"
 rm -f "$next"
+# The mode the compositor runs in now, written at each start: `sherlockos-mode` and the
+# compositor read it, so that asking for the mode already running restarts nothing (issue #877).
+current="${XDG_RUNTIME_DIR:-$state}/sherlockos-current-mode"
+export SHERLOCKOS_CURRENT_MODE="$current"
 # The shell programs form a process group of their own (setsid): the shell ends them all when the
 # compositor stops, so that a mode switch leaves nothing of the mode left behind.
 isolate=""
@@ -395,6 +399,7 @@ while :; do
 	fi
 	export SHERLOCKOS_MODE="$mode"
 	note "mode: $mode"
+	printf '%s\n' "$mode" 2>/dev/null >"$current" || note "the mode is not written in $current"
 	# shellcheck disable=SC2086 # $xwayland and $isolate are empty or one word.
 	"$bin/compositor" $xwayland $isolate sh -c "$shell" "$bin" 2>&1 | keep_log
 	if [ -e "$mark" ]; then
@@ -411,6 +416,7 @@ while :; do
 	*) break ;;
 	esac
 done
+rm -f "$current"
 if [ -e "$mark" ]; then
 	rm -f "$mark"
 	note "the compositor stopped while locked: the session ends"

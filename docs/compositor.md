@@ -2546,13 +2546,30 @@ and outside a SherlockOS session. Once it accepts a switch, it stops
 status 1 when the compositor goes under it, which left the unit failed and restarted at each
 switch (lot Q-224); D-Bus starts it again on demand in the new mode.
 
+**The mode running is never restarted** (lot J-48, issue #877). The script writes the mode it
+starts the compositor in to `$XDG_RUNTIME_DIR/sherlockos-current-mode`
+(`SHERLOCKOS_CURRENT_MODE`), and removes it when the session ends. `sherlockos-mode` reads the
+mode there first, `SHERLOCKOS_MODE` only without it: a program started outside the session's
+environment (a terminal over SSH, a service, a game) has no `SHERLOCKOS_MODE`, and its
+`sherlockos-mode game` in the game mode restarted everything, a game running included. Asking
+for the mode running writes nothing and says `already in the game mode: nothing is restarted`.
+The compositor also reads the request's first line (16 bytes at most): a request for the mode
+it runs is removed and ignored.
+
 **The Games interface covers the screen.** In the game mode, the toplevel whose app id is
 `sherlockos-games` is made fullscreen when it first maps (the shell toolkit cannot ask for it): no
 bar, no rounded corners, no shadow; it has the keyboard, and gets it back when a game window
 closes. The games stay above it when they map.
 
-**Super + G** (Alt + G nested) runs `$SHERLOCKOS_BIN/sherlockos-mode game` from the desktop; in
-the game mode it runs `$SHERLOCKOS_BIN/sherlockos-games --quick-access`, which opens or closes the
+**Super + G** (Alt + G nested) runs `$SHERLOCKOS_BIN/sherlockos-mode game` from the desktop
+when no window is open (the windows the shell sees, minimized ones included). With windows open
+it asks first (lot J-48, issue #877): a notification « Passer en mode jeu ? », then the windows
+that would close and how to confirm
+(« Tes 3 fenêtres ouvertes vont se fermer. Ce qui n'est pas enregistré sera perdu. »),
+with a button « Passer en mode jeu » that switches; a second Super + G within 8 s
+(`sherlock_ui::mode_switch::CONFIRM`) does too, a later one asks again. Outside a session
+(`SHERLOCKOS_NEXT_MODE` unset) nothing is asked: the script refuses anyway. In the game mode it
+runs `$SHERLOCKOS_BIN/sherlockos-games --quick-access`, which opens or closes the
 Games interface's Quick Access menu (lot J-29, `docs/games.md`); while locked, it does nothing.
 
 **Screenshot from the Quick Access menu** (lot J-29): in the game mode, the watch of the mode's

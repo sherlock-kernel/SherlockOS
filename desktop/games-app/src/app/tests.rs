@@ -1966,3 +1966,86 @@ fn a_game_uninstalled_in_steam_reads_the_library_again() {
     );
     assert!(app.focused().is_some());
 }
+
+/// Lot J-48, issue #877: « Revenir au bureau » ended the game running, the downloads and
+/// Discord without a question. It asks when one of them would be lost, « Rester » focused; B
+/// stays; a game running is closed only by holding A. Nothing at stake: the mode is left at once.
+#[test]
+fn leaving_the_mode_asks_when_something_would_be_lost() {
+    use super::accounts::Action as Row;
+    use super::leave::Answer;
+    // From « Menu », a download under way: a plain question.
+    let mut app = super::tests::app();
+    let _ = app.update(Message::Press(Press::Menu));
+    let _ = app.update(Message::Activate(Target::Account(Row::Desktop)));
+    let leave = app.leave.clone().expect("asked");
+    assert_eq!(
+        (leave.game, leave.downloads, leave.discord),
+        (None, 1, false)
+    );
+    assert_eq!(leave.focus, Answer::Stay);
+    assert_eq!(
+        app.at_stake().lines(),
+        ["1 téléchargement s'arrête. Il reprend au prochain démarrage de Steam."]
+    );
+    assert!(app.switching.is_none(), "not left yet");
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.leave.is_none() && app.switching.is_none(), "« Rester »");
+    assert!(app.account_menu.is_some(), "back to the menu");
+    let _ = app.update(Message::Activate(Target::Account(Row::Desktop)));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.leave.is_none() && app.switching.is_none(), "B stays");
+    let _ = app.update(Message::Activate(Target::Account(Row::Desktop)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert!(!app.holding_needed(), "no game: pressed");
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.leave.is_none() && app.account_menu.is_none());
+    assert!(app.switching.is_some(), "left");
+
+    // Nothing at stake: no question.
+    let mut app = super::tests::app();
+    app.quick.downloads.clear();
+    let _ = app.update(Message::Activate(Target::Desktop));
+    assert!(app.leave.is_none());
+    assert!(app.switching.is_some());
+
+    // From « Accès rapide » over a game: held, and the guide button takes the question away.
+    let mut app = super::tests::app();
+    app.quick.running = Some(id(1));
+    app.discord_panel = crate::quick::Panel::Hidden;
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::QuickRead(Box::default()));
+    if let Some(menu) = &mut app.menu {
+        menu.focus_on(&crate::quick::Item::Desktop);
+    }
+    let _ = app.update(Message::Press(Press::Select));
+    let leave = app.leave.clone().expect("asked");
+    assert_eq!(leave.game.as_deref(), Some("Jeu 1"));
+    assert!(leave.discord && leave.held());
+    assert_eq!(app.at_stake().lines().len(), 3);
+    assert!(app.menu.is_some(), "over the panel");
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.leave.is_none() && app.menu.is_none());
+    let _ = app.update(Message::Press(Press::Home));
+    if let Some(menu) = &mut app.menu {
+        menu.focus_on(&crate::quick::Item::Desktop);
+    }
+    let _ = app.update(Message::Press(Press::Select));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert!(app.holding_needed());
+    assert_eq!(app.hints()[0].words, look::text::HINT_HOLD);
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Released(Press::Select));
+    assert!(app.leave.is_some(), "let go too early");
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.unwrap_or(since);
+    let _ = app.update(Message::Frame(since + look::HOLD));
+    assert!(app.leave.is_none() && app.menu.is_none());
+    assert!(app.switching.is_some(), "left once held");
+    // A second request while the switch is under way does nothing.
+    app.quick.running = None;
+    app.discord_panel = crate::quick::Panel::Closed;
+    let _ = app.update(Message::Activate(Target::Desktop));
+    assert!(app.leave.is_none());
+}

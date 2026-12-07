@@ -368,3 +368,12 @@ games-capture-saved = Screenshot saved in Pictures.
 games-capture-failed = Cannot save the screenshot.
 games-sign-in-steam = Sign in to Steam
 games-relaunch = Restart { $name }
+games-leave-title = Back to the desktop?
+games-leave-game = { $game } is running. The game will close. Anything not saved will be lost.
+games-leave-downloads = { $count ->
+    [one] { $count } download stops. It resumes the next time Steam starts.
+   *[other] { $count } downloads stop. They resume the next time Steam starts.
+}
+games-leave-discord = Discord will close. A call under way will end.
+games-leave-stay = Stay
+games-hold-desktop = Hold to go back to the desktop

@@ -648,7 +648,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
 | « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; « Masquer Discord » while its window shows, « Afficher Discord » once hidden (lot Q-220); absent, installs its Flatpak from Flathub first | the compositor, `flatpak` |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
-| « Revenir au bureau » | `sherlockos-mode desktop` | the session |
+| « Revenir au bureau » | `sherlockos-mode desktop`, after « Revenir au bureau ? » when something would be lost (below) | the session |
 
 Removed by lot J-46 (design 6.8): « Terminal » (a terminal over a game, driven by a controller,
 has no user; the desktop has it), « Notifications coupées pendant le jeu » (a constant: the game
@@ -825,7 +825,24 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) |
 | « Discord » | « Pas installé », « Installé », « Ouvert », « Installation… » | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs |
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
-| « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |
+| « Revenir au bureau » | | « Revenir au bureau ? » when something would be lost (below), then in the session `sherlockos-mode desktop`, otherwise the window closes |
+
+**« Revenir au bureau ? »** (lot J-48, issue #877). Leaving the mode ends its programs. From
+« Menu », « Accès rapide » or a message screen, « Revenir au bureau » asks first when one of
+them would be lost, in a sheet over the interface, or over « Accès rapide » in its own surface
+(the design's sheet of 6.8):
+
+| What would be lost | Sentence | « Revenir au bureau » |
+| --- | --- | --- |
+| The game running | « Nébuleuse est en cours. Le jeu sera fermé. Ce qui n'est pas enregistré sera perdu. » | Held 1.2 s, « Maintiens pour revenir au bureau » |
+| Downloads under way (Steam's `Downloading`, not the paused or waiting ones) | « 2 téléchargements s'arrêtent. Ils reprennent au prochain démarrage de Steam. » | Pressed |
+| Discord, its window shown or hidden | « Discord sera fermé. Un appel en cours sera coupé. » | Pressed |
+
+The sentences add up; « Rester » is focused, B, ≡, a click on the dimmed part and the guide
+button stay. With nothing at stake the mode is left at once. Once asked, a second request in
+the next 5 s does nothing (the compositor stops within a second). Tests:
+`leaving_the_mode_asks_when_something_would_be_lost` (`app/tests.rs`); captures
+`games-menu-leave-*` and `games-quick-access-leave-*`.
 
 The card chosen is only kept: J-43 gives it to the games (stability rule 9, the driver); until
 then the games run as « Automatique » says, on the dedicated card. « Mettre en veille » and

@@ -307,6 +307,8 @@ pub enum Message {
     /// The pointer pressed or let go the confirmation held.
     HoldStart,
     HoldEnd,
+    /// An answer of « Revenir au bureau ? » clicked (lot J-48).
+    Leave(leave::Answer),
     /// Another `sherlockos-games` asked something: the guide button's or Super + G's
     /// Quick Access menu.
     Service(launcher::service::Request),
@@ -416,6 +418,10 @@ pub struct App {
     pub pads: controllers::Pads,
     /// A destructive confirmation held since then.
     pub hold: Option<Instant>,
+    /// « Revenir au bureau ? », while it asks (lot J-48).
+    pub leave: Option<leave::Leave>,
+    /// When the switch to the desktop was asked: the compositor stops in a moment.
+    pub switching: Option<Instant>,
     /// The on-screen keyboard, when open.
     pub keyboard: Option<Keyboard>,
     /// The library's search.
@@ -597,6 +603,8 @@ impl App {
             kind: Kind::default(),
             pads: controllers::Pads::default(),
             hold: None,
+            leave: None,
+            switching: None,
             keyboard: None,
             search: String::new(),
             filter: library::Filter::All,
@@ -1273,6 +1281,9 @@ impl App {
                 {
                     self.hold = None;
                     pad::rumble(None, RUMBLE_DONE.0, RUMBLE_DONE.1, RUMBLE_DONE.2);
+                    if self.leave.is_some() {
+                        return self.leave_now();
+                    }
                     if self.menu.is_some() {
                         return self.quit_game();
                     }
@@ -1417,7 +1428,12 @@ impl App {
                     .used(Input::Keyboard, self.hold.is_some(), Instant::now());
                 return self.search_typed(&text);
             }
+            Message::Leave(answer) => return self.answer(Some(answer)),
             Message::HoldStart => {
+                // The pointer on « Revenir au bureau » held: that answer focused.
+                if let Some(leave) = &mut self.leave {
+                    leave.focus = leave::Answer::Go;
+                }
                 if self.holding_needed() && self.hold.is_none() {
                     self.hold = Some(Instant::now());
                     self.motion.now = Instant::now();
@@ -1682,6 +1698,9 @@ impl App {
         if press == Press::Home {
             return self.toggle_quick_to_game();
         }
+        if self.leave.is_some() {
+            return self.leave_press(press);
+        }
         if self.menu.is_some() {
             return self.quick_press(press);
         }
@@ -1833,7 +1852,7 @@ impl App {
             self.focus = place;
         }
         match target {
-            Target::Desktop => return self.desktop(),
+            Target::Desktop => return self.ask_desktop(),
             Target::Tab(tab) => {
                 if self.screen != Screen::Tab(tab) {
                     return self.show(Screen::Tab(tab));
@@ -1983,6 +2002,9 @@ impl App {
 
     /// Whether the focused part is a destructive confirmation, which is held, not pressed.
     pub fn holding_needed(&self) -> bool {
+        if let Some(leave) = &self.leave {
+            return leave.held() && leave.focus == leave::Answer::Go;
+        }
         if self.sheet == Some(Sheet::Sherlock)
             && let (Some(Target::Fix(i)), Some((_, Some(found), _))) =
                 (self.focused(), &self.diagnosis)
@@ -2023,6 +2045,8 @@ impl App {
 
     /// Opens the Quick Access menu over everything, or closes it.
     fn toggle_quick(&mut self) -> Task<Message> {
+        // The question of « Revenir au bureau » goes with the panel, and with the one it covers.
+        self.leave = None;
         if let Some(id) = self.quick_window.take() {
             self.menu = None;
             self.quick_keyboard = None;
@@ -2268,10 +2292,7 @@ impl App {
                 self.quick_sync();
                 Task::none()
             }
-            Ask::Desktop => {
-                let close = self.toggle_quick();
-                Task::batch([close, self.desktop()])
-            }
+            Ask::Desktop => self.ask_desktop(),
             change => {
                 // Shown at once, made off the interface thread, then read again.
                 match &change {
@@ -2488,6 +2509,7 @@ impl App {
                 std::thread::spawn(move || child.wait());
             }
             Err(error) => {
+                self.switching = None;
                 tracing::warn!(?program, "cannot go back to the desktop");
                 return self.fail(notice::failed(Failure::Desktop, &error));
             }
@@ -2850,6 +2872,7 @@ pub(crate) mod accounts;
 pub(crate) mod controllers;
 pub(crate) mod install;
 pub(crate) mod launch;
+pub(crate) mod leave;
 pub(crate) mod library;
 pub(crate) mod notices;
 pub(crate) mod options;

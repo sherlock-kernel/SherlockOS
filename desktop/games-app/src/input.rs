@@ -152,6 +152,15 @@ impl App {
                 vec![hint(South, t::HINT_RESULTS), hint(East, t::CANCEL)]
             };
         }
+        // « Revenir au bureau ? » (lot J-48): B stays.
+        if self.leave.is_some() {
+            let main = if self.holding_needed() {
+                t::HINT_HOLD
+            } else {
+                t::HINT_SELECT
+            };
+            return vec![hint(South, main), hint(East, t::LEAVE_STAY)];
+        }
         // The launch screen (lot J-44): its buttons, or B to cancel the wait.
         if let Some(launch) = &self.launch {
             return if launch.choosing() {

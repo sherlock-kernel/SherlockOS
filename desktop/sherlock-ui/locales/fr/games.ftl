@@ -371,3 +371,12 @@ games-capture-saved = Capture enregistrée dans Images.
 games-capture-failed = Impossible d'enregistrer la capture.
 games-sign-in-steam = Se connecter à Steam
 games-relaunch = Relancer { $name }
+games-leave-title = Revenir au bureau ?
+games-leave-game = { $game } est en cours. Le jeu sera fermé. Ce qui n'est pas enregistré sera perdu.
+games-leave-downloads = { $count ->
+    [one] { $count } téléchargement s'arrête. Il reprend au prochain démarrage de Steam.
+   *[other] { $count } téléchargements s'arrêtent. Ils reprennent au prochain démarrage de Steam.
+}
+games-leave-discord = Discord sera fermé. Un appel en cours sera coupé.
+games-leave-stay = Rester
+games-hold-desktop = Maintiens pour revenir au bureau

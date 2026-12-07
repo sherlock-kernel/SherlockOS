@@ -1290,6 +1290,8 @@ fn captures_of_the_menu() {
         t::INSTALLING,
         t::HINT_SELECT,
         t::HINT_CLOSE,
+        t::LEAVE_TITLE,
+        t::LEAVE_STAY,
     ]
     .iter()
     .map(|w| w.get())
@@ -1347,6 +1349,15 @@ fn captures_of_the_menu() {
             ]));
             let shown = ["Compte Steam · non connecté", "Installation…"];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
+            // « Revenir au bureau ? » over the menu (lot J-48): the download stops, pressed.
+            let _ = app.update(Message::Activate(Target::Account(Action::Desktop)));
+            let shown = [
+                t::LEAVE_TITLE.get(),
+                "1 téléchargement s'arrête. Il reprend au prochain démarrage de Steam.",
+                t::LEAVE_STAY.get(),
+                t::BACK_TO_DESKTOP.get(),
+            ];
+            check(&mut app, "leave-", theme_name, size_name, laid, &shown);
         }
     }
     color::set_active(Theme::Dark);
@@ -1455,6 +1466,23 @@ fn captures_of_quick_access() {
                 ]);
             }
             check(&mut app, "", theme_name, size_name, laid, &shown);
+            // « Revenir au bureau ? » over the game (lot J-48): held, the download stops too.
+            if let Some(menu) = &mut app.menu {
+                menu.focus_on(&crate::quick::Item::Desktop);
+            }
+            press(&mut app, Press::Select);
+            let shown = [
+                t::LEAVE_TITLE.get(),
+                "Nébuleuse est en cours. Le jeu sera fermé. Ce qui n'est pas enregistré sera perdu.",
+                "1 téléchargement s'arrête. Il reprend au prochain démarrage de Steam.",
+                t::LEAVE_STAY.get(),
+                t::HOLD_DESKTOP.get(),
+                t::HINT_HOLD.get(),
+            ];
+            press(&mut app, Press::Move(crate::focus::Direction::Down));
+            check(&mut app, "leave-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
+            assert!(app.leave.is_none() && app.menu.is_some(), "B stays");
             if let Some(menu) = &mut app.menu {
                 menu.focus_on(&crate::quick::Item::Fps);
             }
