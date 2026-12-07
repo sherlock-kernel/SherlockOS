@@ -1543,7 +1543,10 @@ fn a_launcher_down_shows_its_screen_until_it_is_back() {
     assert_eq!(app.screen, Screen::LauncherDown);
     assert_eq!(app.trouble(), Some(("Steam", Health::Crashing)));
     assert_eq!(app.focused(), Some(Target::Retry));
-    assert_eq!(app.targets(), [[Target::Retry, Target::Later]]);
+    assert_eq!(
+        app.targets(),
+        [[Target::Retry, Target::Later, Target::Desktop]]
+    );
     // « Plus tard »: the library, not that screen again while Steam is down.
     let _ = app.update(Message::Activate(Target::Later));
     let _ = app.refreshed(health(Health::Stalled));
@@ -1556,6 +1559,8 @@ fn a_launcher_down_shows_its_screen_until_it_is_back() {
     let _ = app.refreshed(health(Health::Fine));
     let _ = app.refreshed(health(Health::Stalled));
     assert_eq!(app.screen, Screen::LauncherDown);
+    // Hung: nothing to read in its journal yet, no « Revenir au bureau ».
+    assert_eq!(app.targets(), [[Target::Retry, Target::Later]]);
     let _ = app.refreshed(health(Health::Fine));
     assert_eq!(app.screen, Screen::Tab(Tab::Home));
 }
