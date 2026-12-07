@@ -2598,10 +2598,13 @@ screen: no minimize nor restore effect, drawn in place; only `WM_STATE` goes ico
 400 ms later with the keyboard given again (Wine restores), three times within 20 s at most.
 Past that, or when another window came in front meanwhile, it is minimized as asked. Under an
 anchored surface of the shell with the keyboard (the Quick Access menu, Discord's panel; issue
-#976), it is kept on the screen instead, under the panel and without the keyboard: only
-`WM_STATE` goes iconic (`hold_game`), so that the panel shows over the game, not over the Games
-interface, and « Capture » captures the game. It is `NormalState` again as soon as it gets the
-keyboard back, the panel closed (`release_held`, in `focus`), and Wine restores it.
+#976), it is kept on the screen instead, under the panel and without the keyboard
+(`hold_game`), so that the panel shows over the game, not over the Games interface, and
+« Capture » captures the game. `WM_STATE` goes iconic, as it asked, then `NormalState` again
+400 ms later, still without the keyboard: Wine restores the window and draws it (Proton draws a
+minimized window black, seen on the reference laptop). Once per opening of the panel: minimized
+again under it, it stays iconic, no loop. It is `NormalState` again, if it is not already, as
+soon as it gets the keyboard back, the panel closed (`release_held`, in `focus`).
 
 **Steam's windows** (`steam.rs`, lots J-23, J-32 and Q-214): a toplevel whose Wayland app id, or
 X11 class or instance, is exactly `steam` or `steamwebhelper` (case does not matter) is one of

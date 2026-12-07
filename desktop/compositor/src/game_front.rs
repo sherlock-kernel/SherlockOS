@@ -20,10 +20,12 @@
 //!   keyboard given again: what makes Wine restore it. `BOUNCES` times at most within
 //!   `BOUNCE_SPAN`; past that, it is minimized as asked until the Games interface asks.
 //! - The game minimizes itself under the Quick Access menu or Discord's panel, an anchored
-//!   surface of the shell with the keyboard (issue #976): it stays on the screen under the panel,
-//!   only iconic for X (`hold_game`), so that the panel shows over the game and « Capture »
-//!   captures the game, not the Games interface behind it. It is normal again for X as soon as
-//!   it gets the keyboard back (`release_held`), when the panel closes.
+//!   surface of the shell with the keyboard (issue #976): it stays on the screen under the panel
+//!   (`hold_game`), so that the panel shows over the game and « Capture » captures the game, not
+//!   the Games interface behind it. `WM_STATE` goes iconic, as it asked, then normal again after
+//!   `BOUNCE_DELAY`, without the keyboard: Wine restores the window and draws it again (iconic,
+//!   Proton shows it black). Once per opening of the panel: minimized again under it, it stays
+//!   iconic, no loop. It is normal for X again when it gets the keyboard back (`release_held`).
 
 use std::cell::{Cell, RefCell};
 use std::io::Read as _;
@@ -58,9 +60,13 @@ const BOUNCE_SPAN: Duration = Duration::from_secs(20);
 #[derive(Default)]
 struct Bounces(RefCell<Vec<Instant>>);
 
-/// A game kept on the screen under a panel, iconic for X (`hold_game`).
+/// A game kept on the screen under a panel (`hold_game`): whether it is iconic for X, and whether
+/// it was already made normal again under this panel.
 #[derive(Default)]
-struct Held(Cell<bool>);
+struct Held {
+    iconic: Cell<bool>,
+    restored: Cell<bool>,
+}
 
 /// Whether one of `names` is a game Steam started (`steam_app_<id>`).
 pub fn names_a_game<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
@@ -193,33 +199,64 @@ impl State {
         held_under_panel(crate::mode_switch::in_game_mode(), game, self.front())
     }
 
-    /// The game `window` asked to be minimized under a panel: iconic for X, as it asked, but
-    /// shown in place, without the keyboard, until it gets the keyboard back.
+    /// The game `window` asked to be minimized under a panel: shown in place, without the
+    /// keyboard. Iconic for X, as it asked, then normal again after `BOUNCE_DELAY`, still without
+    /// the keyboard, once per opening of the panel: Wine draws a minimized window black.
     pub(crate) fn hold_game(&mut self, window: &Window) {
         if let Some(surface) = window.x11_surface() {
             self.x11_wm_state(surface, true);
         }
-        window.user_data().get_or_insert(Held::default).0.set(true);
+        let held = window.user_data().get_or_insert(Held::default);
+        held.iconic.set(true);
+        let restore = !held.restored.replace(true);
         tracing::info!(
             title = State::title(window),
+            restore,
             "the game minimized itself under a panel: kept on the screen"
         );
         self.queue_redraw();
+        if !restore {
+            return;
+        }
+        let window = window.clone();
+        let timer = Timer::from_duration(BOUNCE_DELAY);
+        let inserted = self.loop_handle.insert_source(timer, move |_, _, state| {
+            let held = window.user_data().get::<Held>();
+            if window.alive()
+                && !state.is_minimized(&window)
+                && held.is_some_and(|h| h.iconic.replace(false))
+                && let Some(surface) = window.x11_surface()
+            {
+                tracing::info!(
+                    title = State::title(&window),
+                    "the game under a panel: normal again, drawn"
+                );
+                state.x11_wm_state(surface, false);
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(err) = inserted {
+            tracing::warn!("the game under the panel stays iconic: {}", err.error);
+        }
     }
 
     /// Whether `window` is a game kept on the screen under a panel, iconic for X.
     pub fn is_held(&self, window: &Window) -> bool {
-        window.user_data().get::<Held>().is_some_and(|h| h.0.get())
+        window
+            .user_data()
+            .get::<Held>()
+            .is_some_and(|h| h.iconic.get())
     }
 
-    /// `window` gets the keyboard or is minimized: no longer held. Getting the keyboard, it is
-    /// normal again for X first, as `activate` does for a minimized window: Wine restores its
-    /// window on that change, and only then takes the focus.
+    /// `window` gets the keyboard or is minimized: no longer held, and a next panel may make it
+    /// normal again once more. Getting the keyboard while iconic, it is normal again for X
+    /// first, as `activate` does for a minimized window: Wine restores its window on that change.
     pub(crate) fn release_held(&self, window: &Window, focused: bool) {
         let Some(held) = window.user_data().get::<Held>() else {
             return;
         };
-        if held.0.replace(false)
+        held.restored.set(false);
+        if held.iconic.replace(false)
             && focused
             && let Some(surface) = window.x11_surface()
         {

@@ -476,8 +476,9 @@ mod tests {
 
         // Issue #976: the Quick Access menu opens over the game and takes the keyboard; the game
         // minimizes itself, as Wine does when it loses the keyboard. It stays on the screen under
-        // the menu, iconic for X only, without the keyboard. Before the fix, it was minimized and
-        // the menu showed over the Games interface, which « Capture » captured.
+        // the menu, without the keyboard, and is told normal again so that it draws (Proton draws
+        // a minimized window black). Before the fix, it was minimized and the menu showed over
+        // the Games interface, which « Capture » captured.
         let (server, stream) = UnixStream::pair().unwrap();
         h.state.insert_client(server);
         let (panel_quit, quit) = mpsc::channel();
@@ -496,23 +497,43 @@ mod tests {
             assert!(!s.is_minimized(&game), "the game left the screen");
             seen.lock().unwrap().iconic_seen > before
         });
-        thread::sleep(game_front::BOUNCE_DELAY * 2);
-        h.settle();
-        assert!(
-            !h.state.is_minimized(&game),
-            "under the menu, on the screen"
-        );
         assert!(h.state.is_held(&game));
+        assert_eq!(
+            wm_state(&x, id, wm_state_atom),
+            Some(3),
+            "iconic for X first"
+        );
+        h.run_until("the game restored for itself under the menu", |s| {
+            assert!(!s.is_minimized(&game), "the game left the screen");
+            !seen.lock().unwrap().minimized
+        });
+        assert!(!h.state.is_held(&game));
         assert!(
             h.state.minimize_progress(&game, h.state.now()).is_none(),
             "no minimize effect"
         );
-        assert_eq!(wm_state(&x, id, wm_state_atom), Some(3), "iconic for X");
+        assert_eq!(
+            wm_state(&x, id, wm_state_atom),
+            Some(1),
+            "normal for X, drawn"
+        );
         assert_ne!(
             h.state.focused_window().as_ref(),
             Some(&game),
             "the menu keeps the keyboard"
         );
+        // It minimizes itself again under the same menu: it stays iconic, on the screen, no loop.
+        let before = seen.lock().unwrap().iconic_seen;
+        commands.send(Command::Iconify).unwrap();
+        h.run_until("the game iconic again under the menu", |s| {
+            assert!(!s.is_minimized(&game), "the game left the screen");
+            seen.lock().unwrap().iconic_seen > before
+        });
+        thread::sleep(game_front::BOUNCE_DELAY * 2);
+        h.settle();
+        assert!(h.state.is_held(&game));
+        assert!(seen.lock().unwrap().minimized, "not made normal twice");
+        assert_eq!(wm_state(&x, id, wm_state_atom), Some(3));
         // The menu closes: the game plays again, normal for X, with the keyboard.
         panel_quit.send(()).unwrap();
         panel.join().unwrap();
