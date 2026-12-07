@@ -344,9 +344,10 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   client that ends less than 90 s after its start while `steam.pid` names no live client is a
   crash; one that lived longer resets the count. After **two crashes in a row** the interface no
   longer starts it by itself (it used to every 60 s, without end): a screen says « Steam s'est
-  arrêté », that it closed twice right after starting, that its logs are in its `logs` folder,
-  with « Réessayer » (the count forgotten, started again) and « Plus tard » (the library, the
-  screen not shown again until Steam is back). « Revenir au bureau » stays in « Menu ».
+  arrêté », that it closed twice right after starting, to restart it or to go back to the desktop
+  to read its journal, with « Relancer Steam » (the count forgotten, started again), « Plus
+  tard » (the library, the screen not shown again until Steam is back) and « Revenir au bureau »
+  (lot J-40).
 - **"Running" means answering.** The client's main thread (`/proc/<pid>/task/<pid>`) wakes about
   25 times a second when it answers (measured on the reference laptop, idle). Its context
   switches (`status`) and processor time (`stat`) are read at each look, every second; when
@@ -355,7 +356,7 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   answers nothing), `steam -ifrunning` (it only checks the pid file, as we did), the web helper
   (alive while the client is hung) and Steam's logs (their wording is Valve's to change): it
   costs two small reads, needs nothing from Steam, and a hung main thread cannot fake it. The
-  screen then says « Steam ne répond plus »; « Réessayer » ends it and starts it again. A zombie
+  screen then says « Steam ne répond plus »; « Relancer Steam » ends it and starts it again. A zombie
   is not running.
 - **Ending the client**: told `-shutdown` when it answers, ended at once when hung, ended when
   still there after 40 s. Ended means `SIGTERM`, then `SIGKILL` after 5 s, sent only to the
@@ -546,7 +547,7 @@ version de Proton… », and so on. « Vérifier les fichiers » while the game 
 before Steam is asked: « Steam télécharge déjà ce jeu. » A sentence names a game, a launcher or
 a network by its name and never agrees a word with it. The failures of a setting of « Accès
 rapide » (« Service du son indisponible. », « Mot de passe refusé par le réseau Maison. »…) need
-no answer: they are said where a result is said, and tried again from the panel.
+no answer: they are said in a toast, and tried again from the panel.
 
 **The banner** (`view/notice.rs`) is under the header across the page (under the back button on
 a game's page): an icon, amber for a warning and salmon for an error, the sentence, one action.
@@ -556,6 +557,31 @@ Steam », while it lasts; no network on « Accueil » and « Téléchargements �
 (« Accès rapide »). Up from the content's top reaches its action; down or B goes back.
 
 Captures: `games-banner-error-<theme>-<1080p|720p>` (`a_failed_change_says_its_sentence_in_a_banner`).
+
+## The toast, the capture's toast, the message screen (lot J-40, issue #881)
+
+- **The toast** (`view/toast.rs`, `app/toast.rs`), bottom centre above the hints: a result that
+  needs no answer (« Terminé. », « Capture enregistrée dans Images. »). It shows 4 s
+  (`games::TOAST`) and never takes the focus. Over a game or another window it is drawn in a
+  strip of its own at the bottom of the screen (layer `sherlockos-games-toast`, overlay, no
+  keyboard, the pointer going through). It replaces the small grey line at the bottom right and
+  under a game's page.
+- **The capture** of « Accès rapide »: the menu leaves the screen, the request file is written
+  (`sherlockos-screenshot-request`), and the toast says it saved once the compositor took the
+  request (it removes the file when it draws the screen); a request not taken in 3 s is taken
+  back, so that no capture comes later, and the toast says « Impossible d'enregistrer la
+  capture. » The compositor's own notification is absent in the game mode: this toast is the
+  feedback (#881).
+- **The message screen** replaces everything when the library cannot be used (design 6.12): an
+  icon, a title of 36, two sentences at most, three buttons at most, the first focused.
+  « Steam s'est arrêté »: « Steam s'est fermé deux fois juste après son démarrage. Relance Steam,
+  ou reviens au bureau pour consulter son journal. » with « Relancer Steam », « Plus tard »,
+  « Revenir au bureau ». « Steam ne répond plus »: « Relance Steam pour retrouver ta
+  bibliothèque. Un jeu en cours sera fermé. » with « Relancer Steam », « Plus tard ». « Steam
+  n'est pas installé » and « Connecte-toi à Steam » (« Se connecter à Steam »).
+
+Captures: `games-toast-<theme>-<1080p|720p>` (`captures_of_the_toast_of_a_capture`), the
+message screens `games-steam-crashed-…` and `games-steam-stalled-…` (`captures_of_steam_down`).
 
 ## Look and movement (lot J-27)
 
@@ -920,7 +946,7 @@ line, the hints at the bottom.
 | Steam not running | « Démarrage de Steam… » | `steam.pid` |
 | Cloud saves | « Steam synchronise les sauvegardes du jeu… » | `logs/console_log.txt`: `GameAction [AppID <id>, …] : LaunchApp changed task to SynchronizingCloud` |
 | Shaders | « Steam prépare les shaders du jeu · 55 % » and why it takes minutes | `ProcessingShaderCache` in the console log, the percentage from `logs/shader_log.txt` (`Still replaying <id> (55%, …)`) |
-| Steam asks something | Amber « Steam attend une réponse », « Réponds dans la fenêtre de Steam pour lancer le jeu. » | `LaunchApp waiting for user response to <task>`, any task but the shaders |
+| Steam asks something | Amber « Steam attend une réponse », « Réponds dans la fenêtre de Steam pour lancer le jeu. » | `LaunchApp waiting for user response to <task>`, any task but the shaders, read twice in a row (a second): Steam asks itself and answers in the same second for `ShowInterstitials` and `CreatingProcess`. Cleared when the game starts |
 | Nothing after 90 s | « Nébuleuse n'a pas démarré », « Réessayer », « Demander à Sherlock », « Retour » | 90 s (`START_SECONDS`) counted from Steam's last step: the shaders and a question hold the wait |
 | Closed within 15 s | « Le lancement de Nébuleuse a échoué », « Le jeu s'est fermé après 8 secondes. … », « Demander à Sherlock » first | the game's processes seen, then gone (`EARLY_END`) |
 
