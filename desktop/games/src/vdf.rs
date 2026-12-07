@@ -206,6 +206,26 @@ fn map(tokens: &mut std::vec::IntoIter<Token>, depth: usize) -> Option<Vdf> {
     }
 }
 
+/// Whether every map of `text` is closed: a file cut short reads as KeyValues all the same,
+/// and must not be written back (lot J-43).
+pub fn complete(text: &str) -> bool {
+    let Some(tokens) = tokens(text) else {
+        return false;
+    };
+    let mut depth: usize = 0;
+    for token in tokens {
+        match token {
+            Token::Open => depth += 1,
+            Token::Close => match depth.checked_sub(1) {
+                Some(less) => depth = less,
+                None => return false,
+            },
+            Token::Text(_) => {}
+        }
+    }
+    depth == 0
+}
+
 /// Reads a file's text: its root key and value. `None` when it is not KeyValues.
 pub fn parse(text: &str) -> Option<Document> {
     let mut tokens = tokens(text)?.into_iter();
@@ -312,6 +332,13 @@ mod tests {
         assert!(parse("\"a\" { \"b\" }").is_none());
         let deep = format!("\"a\" {}{}", "{ \"k\" ".repeat(40), "}".repeat(41));
         assert!(parse(&deep).is_none());
+    }
+
+    #[test]
+    fn tells_a_file_cut_short() {
+        assert!(complete(MANIFEST));
+        assert!(!complete("\"a\" { \"b\" {"));
+        assert!(!complete("\"a\" { } }"));
     }
 
     #[test]

@@ -2,7 +2,9 @@
 //! shows (issue #939, `src/steam.rs`). The card is what the client maps while a game starts, as
 //! read on the test laptop: a window of its web helper titled `Launching...`, typed
 //! `_NET_WM_WINDOW_TYPE_NORMAL`, 600 × 286, centred. A toast typed as a utility window stays
-//! hidden too. The compositor runs in the game mode, with a real XWayland.
+//! hidden too, managed or override-redirect as Steam maps its toasts (issue #956), while a menu
+//! of Steam, override-redirect, shows. The compositor runs in the game mode, with a real
+//! XWayland.
 //!
 //! A test binary of its own: it sets the process's mode and runtime folder, which the other tests
 //! must not see.
@@ -34,14 +36,27 @@ mod tests {
     const XWAYLAND_STARTUP_BUDGET: Duration = Duration::from_secs(120);
     const CARD: &str = "Launching...";
     const TOAST: &str = "notificationtoasts_10003_desktop";
+    /// « Controller Disconnected », override-redirect as the client maps it (issue #956).
+    const TOAST_ABOVE: &str = "notificationtoasts_10004_desktop";
+    /// A menu of the question, override-redirect.
+    const MENU: &str = "";
     const QUESTION: &str = "Steam Subscriber Agreement";
 
-    /// A window of Steam's web helper titled `title`, of the window type `kind`, mapped.
-    fn window(conn: &RustConnection, screen: usize, title: &str, kind: &str) -> XWindow {
+    /// A window of Steam's web helper titled `title`, of the window type `kind`, mapped;
+    /// `above`: override-redirect.
+    fn window(
+        conn: &RustConnection,
+        screen: usize,
+        title: &str,
+        kind: &str,
+        above: bool,
+    ) -> XWindow {
         let root = conn.setup().roots[screen].root;
         let white = conn.setup().roots[screen].white_pixel;
         let window = conn.generate_id().unwrap();
-        let aux = CreateWindowAux::new().background_pixel(white);
+        let aux = CreateWindowAux::new()
+            .background_pixel(white)
+            .override_redirect(u32::from(above));
         conn.create_window(
             0,
             window,
@@ -96,10 +111,19 @@ mod tests {
     fn steam(display: u32, steps: mpsc::Receiver<()>) {
         let (conn, screen) = RustConnection::connect(Some(&format!(":{display}"))).unwrap();
         steps.recv().unwrap();
-        window(&conn, screen, CARD, "_NET_WM_WINDOW_TYPE_NORMAL");
-        window(&conn, screen, TOAST, "_NET_WM_WINDOW_TYPE_UTILITY");
+        window(&conn, screen, CARD, "_NET_WM_WINDOW_TYPE_NORMAL", false);
+        window(&conn, screen, TOAST, "_NET_WM_WINDOW_TYPE_UTILITY", false);
+        window(
+            &conn,
+            screen,
+            TOAST_ABOVE,
+            "_NET_WM_WINDOW_TYPE_UTILITY",
+            true,
+        );
         steps.recv().unwrap();
-        window(&conn, screen, QUESTION, "_NET_WM_WINDOW_TYPE_DIALOG");
+        window(&conn, screen, QUESTION, "_NET_WM_WINDOW_TYPE_DIALOG", false);
+        steps.recv().unwrap();
+        window(&conn, screen, MENU, "_NET_WM_WINDOW_TYPE_POPUP_MENU", true);
         // Open until the test is done.
         let _ = steps.recv();
     }
@@ -143,7 +167,8 @@ mod tests {
 
     /// Issue #939: in the game mode, Steam's « Starting game » card and a toast typed as a
     /// utility window never show; a question of Steam mapped after them shows in front, with the
-    /// keyboard.
+    /// keyboard. Issue #956: nor does a toast mapped override-redirect, as the client maps them;
+    /// a menu of Steam does.
     #[test]
     fn the_starting_card_stays_hidden_and_a_question_shows() {
         let dir: PathBuf =
@@ -174,6 +199,10 @@ mod tests {
         let unseen = |s: &State| {
             assert!(shown(s, CARD).is_none(), "Steam's card shows");
             assert!(shown(s, TOAST).is_none(), "Steam's toast shows");
+            assert!(
+                shown(s, TOAST_ABOVE).is_none(),
+                "Steam's override-redirect toast shows"
+            );
         };
 
         // The card and the toast, then the question: the X server hands them over in that order,
@@ -190,6 +219,12 @@ mod tests {
             shown(s, QUESTION).is_some_and(|w| s.focused_window() == Some(w))
         });
         unseen(&h.state);
+        // A menu of Steam, override-redirect too, shows.
+        steps.send(()).unwrap();
+        h.run_until("Steam's menu shown", |s| {
+            unseen(s);
+            shown(s, MENU).is_some()
+        });
 
         drop(steps);
         client.join().unwrap();

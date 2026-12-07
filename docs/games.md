@@ -744,6 +744,17 @@ The first part of « Integrate, never restrict » (ADR 0062, amended by lot J-32
   library and views stay hidden (`docs/compositor.md`). The clients this interface starts carry
   `SHERLOCKOS_STEAM_BACKGROUND=1` (`games::client::BACKGROUND_VAR`), which tells the compositor
   that their library stays hidden on the desktop too, where a Steam the user started shows.
+- **Steam's toasts for controllers** (issue #956): in the game mode the interface says itself
+  that a controller connected (« Manettes »), and Steam's « Controller Connected /
+  Disconnected » toast would show over the game, drawn by Steam's overlay. Before it starts a
+  stopped client, never stopping a running one, the interface writes Steam's own setting
+  « When I connect or disconnect a controller: Show Toast » off: `"system" {
+  "ControllerConnectNotificationToast" "0" }` in the account's `localconfig.vdf` (the client
+  writes that file when it stops), the rest of the file as the client wrote it and a file cut
+  short never written. The user's value is kept beside it (`sherlockos-controller-toasts`); the
+  interface on the desktop puts it back before it starts the client, so that the desktop's toasts
+  are left as the user set them. The compositor keeps Steam's other toasts out of the game mode
+  (`docs/compositor.md`).
 - Left for beta 4: the other sources' entries, the desktop setting « Afficher les jeux et
   lanceurs sur le Bureau », the virtual pointer on the stick, the launch screen.
 
