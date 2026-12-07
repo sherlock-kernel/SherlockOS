@@ -735,8 +735,8 @@ counter's switch shown at once by MangoHud under Proton.
   nothing: it writes the game's Steam app id in `$XDG_RUNTIME_DIR/sherlockos-game-front`
   (`quick::ask_game_front`), and the compositor brings its window back in front within half a
   second (`docs/compositor.md`). Closing the Quick Access menu (guide button, Super + G, B) while
-  a game runs asks the same, since the game may have minimized itself when the menu took the
-  keyboard.
+  a game runs asks the same. Under the menu, a game that minimizes itself stays on the screen
+  (issue #976, `docs/compositor.md`): the menu shows over the game, and « Capture » captures it.
 - **Screenshot**: the menu writes `$XDG_RUNTIME_DIR/sherlockos-screenshot-request` 350 ms after
   closing; the compositor of the game mode takes it within half a second and removes the file.
 
