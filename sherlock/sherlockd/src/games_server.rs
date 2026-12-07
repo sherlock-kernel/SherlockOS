@@ -255,9 +255,8 @@ fn diagnosis(game: &Listed, found: &compat::Diagnosis) -> Value {
         .iter()
         .map(|f| {
             let (level, tool) = match f.level() {
-                compat::Level::Read => ("lecture", None),
-                compat::Level::Action => ("action", Some("corriger_jeu")),
-                compat::Level::Destructive => ("destructif", Some("refaire_prefixe_jeu")),
+                compat::Level::Action => ("action", "corriger_jeu"),
+                compat::Level::Destructive => ("destructif", "refaire_prefixe_jeu"),
             };
             json!({
                 "correctif": f.id(),
@@ -461,17 +460,8 @@ fn call(
                     plain(&wanted, 64)
                 ));
             };
-            match (fix.level(), name) {
-                (compat::Level::Destructive, "corriger_jeu") => {
-                    return Err(String::from("ce correctif passe par refaire_prefixe_jeu"));
-                }
-                (compat::Level::Read, _) => {
-                    return Ok(String::from(
-                        "protontricks n'est pas installé : il s'installe depuis Flathub \
-                         (com.github.Matoking.protontricks). Rien n'a changé.",
-                    ));
-                }
-                _ => {}
+            if (fix.level(), name) == (compat::Level::Destructive, "corriger_jeu") {
+                return Err(String::from("ce correctif passe par refaire_prefixe_jeu"));
             }
             compat::apply(source, &game.id, fix, places)
                 .map_err(|e| format!("le correctif a échoué : {}", plain(&e.to_string(), 200)))?;
@@ -526,7 +516,6 @@ mod tests {
             Fix::SwitchTool("proton_9".into()),
             Fix::InstallRuntime(eac),
             Fix::RestoreLaunchOptions,
-            Fix::GetProtontricks,
             Fix::ClearShaderCache,
             Fix::RepairPrefix,
             Fix::LinkDocuments,
@@ -548,7 +537,9 @@ mod tests {
         for verdict in [
             Verdict::Fixable,
             Verdict::Outside,
+            Verdict::NoFix,
             Verdict::Blocked { why: eac },
+            Verdict::NoJournal,
             Verdict::Unknown,
         ] {
             assert!(
