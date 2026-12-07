@@ -905,6 +905,42 @@ fn captures_of_the_launch() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// Every text of `ui` that « … » shortened (`sherlock_ui::ellipsis`) although it is one of
+/// `known`, the wordings that must show whole: `cut_texts` cannot see these, the text drawn is
+/// the shortened one and it fits its box (issue #977).
+fn elided_texts(ui: &mut Simulator<'_, Message>, known: &[&str]) -> Vec<String> {
+    use iced_test::selector::{Candidate, Selector};
+    use std::sync::{Mutex, PoisonError};
+    struct Elided<'k> {
+        known: &'k [&'k str],
+        found: Arc<Mutex<Vec<String>>>,
+    }
+    impl Selector for Elided<'_> {
+        type Output = ();
+        fn select(&mut self, candidate: Candidate<'_>) -> Option<()> {
+            if let Candidate::Text { content, .. } = candidate
+                && let Some(start) = content.strip_suffix(sherlock_ui::ellipsis::MARK)
+                && !start.is_empty()
+                && !self.known.contains(&content)
+                && let Some(whole) = self.known.iter().find(|k| k.starts_with(start))
+            {
+                let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+                found.push(format!("{content:?} for {whole:?}"));
+            }
+            None
+        }
+        fn description(&self) -> String {
+            String::from("every wording that « … » shortened")
+        }
+    }
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let _ = ui.find(Elided {
+        known,
+        found: found.clone(),
+    });
+    std::mem::take(&mut *found.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
 /// The texts of `app`'s window cut at `size`.
 fn cut_of(app: &App, size: (f32, f32)) -> Vec<String> {
     let settings = Settings {
@@ -1271,6 +1307,12 @@ fn captures_of_the_menu() {
                 .filter(|text| ours.iter().any(|o| text.starts_with(&format!("{o:?}"))))
                 .map(|text| format!("{name}: {text}")),
         );
+        // « Carte graphique » cut as « Carte graphi… » is drawn whole as far as the window goes.
+        cut.extend(
+            elided_texts(&mut ui, &ours)
+                .into_iter()
+                .map(|text| format!("{name}: {text}")),
+        );
     };
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(which);
@@ -1314,6 +1356,65 @@ fn captures_of_the_menu() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// The width `words` take in the panels' body size and `font`, drawn with the interface's fonts
+/// loaded (`ellipsis::width` outside a window measures with another font).
+fn drawn_width(words: &str, font: iced::Font) -> f32 {
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let view: iced::Element<'_, Message> = sherlock_ui::component::ellipsis(words)
+        .font(font)
+        .size(sherlock_ui::games::BODY_SIZE)
+        .into();
+    let mut ui = Simulator::with_size(settings, (1200.0, 100.0), view);
+    ui.find(words).expect("the words are drawn").bounds().width
+}
+
+/// Issue #977: the labels of the half-width cells of « Accès rapide » (Wi-Fi and Bluetooth, the
+/// tools) fit with room to spare, in both languages: the captures draw the interface's own
+/// fonts, so a label that fits to the pixel there is cut by the slightest difference in a
+/// session. The room left is counted from the metrics the cell is built from.
+#[test]
+fn the_half_cells_of_quick_access_keep_room_for_their_labels() {
+    use sherlock_ui::games as look;
+    use sherlock_ui::games::text as t;
+    use sherlock_ui::i18n::{Language, set_thread_language};
+    // The panel, its padding on both sides, and the gap between the two cells.
+    let cell = (look::QUICK_WIDTH - 2.0 * (look::PANEL_PADDING + 4.0) - look::TIGHT) / 2.0;
+    let chrome = 2.0 * look::QUICK_CELL_PADDING + look::QUICK_ICON;
+    let switch = sherlock_ui::metrics::TOGGLE_WIDTH + look::PANEL_ROW_GAP;
+    let mut tight = Vec::new();
+    for language in [Language::French, Language::English] {
+        set_thread_language(Some(language));
+        for (label, with_switch) in [
+            (t::WIFI, true),
+            (t::BLUETOOTH, true),
+            (t::SCREENSHOT, false),
+            (t::DISCORD_INSTALL, false),
+        ] {
+            let label = label.get();
+            let width = drawn_width(label, typography::UI_MEDIUM);
+            let spare = cell
+                - chrome
+                - look::PANEL_ROW_GAP
+                - width
+                - if with_switch { switch } else { 0.0 };
+            if spare < 10.0 {
+                tight.push(format!("{label}: {spare:.1} px to spare"));
+            }
+        }
+    }
+    set_thread_language(None);
+    assert!(
+        tight.is_empty(),
+        "labels too tight in their cell:\n{}",
+        tight.join("\n")
+    );
+}
+
 /// Lot J-46: « Accès rapide » on the panel component, as its board draws it,
 /// in both themes, at 1080p (laid out at 1600 by 900) and at 1280 by 720: over a game running
 /// (its strip, « Performances » with its counter, « Outils », three containers paused), its page
@@ -1354,6 +1455,21 @@ fn captures_of_quick_access() {
             cut_texts(&mut ui, laid)
                 .into_iter()
                 .filter(|text| shown.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+                .map(|text| format!("{name}: {text}")),
+        );
+        // « Bluetooth » cut as « Bluetoo… »: every wording of the panel, scrolled out or not.
+        let wordings = [
+            t::WIFI,
+            t::BLUETOOTH,
+            t::VOLUME,
+            t::BRIGHTNESS,
+            t::POWER,
+            t::FPS_LIMIT,
+        ]
+        .map(|w| w.get());
+        cut.extend(
+            elided_texts(&mut ui, &wordings)
+                .into_iter()
                 .map(|text| format!("{name}: {text}")),
         );
     };
