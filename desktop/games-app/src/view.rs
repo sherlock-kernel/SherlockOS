@@ -189,8 +189,9 @@ impl App {
     }
 
     /// Under Discord's window shown over the screen (lot Q-220), in the band it leaves at the
-    /// bottom: that Discord runs on once hidden, that a controller cannot use it, and the button
-    /// that hides it; « Terminé » in its sign-in frame, which hides it too.
+    /// bottom: that Discord runs on once hidden, with a controller that it needs a mouse or a
+    /// keyboard (lot J-49), and the button that hides it; « Terminé » in its sign-in frame,
+    /// which hides it too.
     fn discord_band(&self) -> Option<Part<'_>> {
         if self.discord_panel != crate::quick::Panel::Shown {
             return None;
@@ -212,23 +213,29 @@ impl App {
             .padding([4.0, look::TAB_PADDING])
             .on_press(press)
             .style(look::action(true));
+        let mut words = column![
+            sherlock_ui::component::ellipsis(t::DISCORD_OVER.get())
+                .size(look::BODY_SIZE)
+                .width(Length::Fill),
+        ]
+        .spacing(2)
+        .width(Length::Fill);
+        // With a controller, that Discord needs a mouse or a keyboard (lot J-49).
+        if self.input.now.marks() {
+            words = words.push(
+                sherlock_ui::component::ellipsis(t::DISCORD_POINTER.get())
+                    .size(look::META_SIZE)
+                    .color(sherlock_ui::color::palette().text_secondary)
+                    .width(Length::Fill),
+            );
+        }
         let line = row![
             sherlock_ui::component::icon(
                 sherlock_ui::icon::Icon::Microphone,
                 look::QUICK_ICON,
                 sherlock_ui::color::palette().text_primary
             ),
-            column![
-                sherlock_ui::component::ellipsis(t::DISCORD_OVER.get())
-                    .size(look::BODY_SIZE)
-                    .width(Length::Fill),
-                sherlock_ui::component::ellipsis(t::DISCORD_POINTER.get())
-                    .size(look::META_SIZE)
-                    .color(sherlock_ui::color::palette().text_secondary)
-                    .width(Length::Fill),
-            ]
-            .spacing(2)
-            .width(Length::Fill),
+            words,
             self.mark(look::Button::East),
             hide,
         ]

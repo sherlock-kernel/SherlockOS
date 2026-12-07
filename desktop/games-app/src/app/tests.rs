@@ -1753,6 +1753,82 @@ fn the_discord_tile_toggles_its_window_and_b_hides_it() {
     assert!(app.account_menu.is_none());
 }
 
+/// Lot J-49: Discord says one state in the tile and in the menu's row. Without flatpak it is
+/// greyed and A does nothing; open as a Flatpak, X on its tile ends it; its install failed,
+/// the banner says « Réessayer », which installs it again.
+#[test]
+fn discord_has_one_state_and_its_tile_closes_it() {
+    use crate::quick::{Discord, DiscordState, Item, Places, Status};
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-discord-state-{}", std::process::id()));
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        state: dir.join(".local/state"),
+        home: dir.clone(),
+        path: vec![bin.clone()],
+    });
+
+    app.discord = DiscordState::NoFlatpak;
+    let _ = app.update(Message::Activate(Target::Accounts));
+    assert!(
+        !app.targets()
+            .contains(&vec![Target::Account(super::accounts::Action::Discord)])
+    );
+    let _ = app.update(Message::Press(Press::Back));
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::QuickItem(Item::Discord));
+    assert_eq!(app.discord_install, None, "nothing to install it with");
+    assert_eq!(app.notice, None, "A does nothing");
+
+    // Open as a Flatpak: X on its tile ends it.
+    let flatpak = bin.join("flatpak");
+    std::fs::write(
+        &flatpak,
+        "#!/bin/sh\necho \"$*\" > \"$(dirname \"$0\")/calls\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+    app.discord = DiscordState::Open;
+    let status = Status {
+        discord: Discord::Flatpak,
+        ..Status::default()
+    };
+    let _ = app.update(Message::QuickRead(Box::new(status)));
+    app.menu.as_mut().unwrap().focus_on(&Item::Discord);
+    assert!(
+        app.quick_hints()
+            .contains(&(look::Button::West, t::DISCORD_CLOSE))
+    );
+    let _ = app.update(Message::Press(Press::Options));
+    assert_eq!(app.discord_state(), DiscordState::Installed);
+    let calls = bin.join("calls");
+    for _ in 0..100 {
+        if calls.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap(),
+        format!("kill {}\n", crate::quick::DISCORD_FLATPAK)
+    );
+    assert!(
+        !app.quick_hints()
+            .contains(&(look::Button::West, t::DISCORD_CLOSE))
+    );
+
+    // Its install failed: « Réessayer ».
+    let _ = app.update(Message::DiscordInstalled(Err("offline".into())));
+    let _ = app.update(Message::Press(Press::Back));
+    let failed = app.banner().expect("the failure");
+    assert_eq!(failed.action, Target::InstallDiscord);
+    assert_eq!(failed.label, t::RETRY.get());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The hints shown, as buttons and words.
 fn hinted(app: &App) -> Vec<(look::Button, Tr)> {
     app.hints().iter().map(|h| (h.button, h.words)).collect()

@@ -1149,7 +1149,6 @@ pub mod text {
     pub const DISCORD_INSTALL: Tr = Tr("games-discord-install");
     pub const DISCORD_INSTALLING: Tr = Tr("games-discord-installing");
     pub const DISCORD_HIDE: Tr = Tr("games-discord-hide");
-    pub const DISCORD_SHOW: Tr = Tr("games-discord-show");
     pub const DISCORD_OVER: Tr = Tr("games-discord-over");
     pub const DISCORD_POINTER: Tr = Tr("games-discord-pointer");
     pub const BACK_TO_DESKTOP: Tr = Tr("games-back-to-desktop");
@@ -1382,6 +1381,10 @@ pub mod text {
     pub const DOWNLOADS_NEXT: Tr = Tr("games-downloads-next");
     pub const DOWNLOADS_DONE: Tr = Tr("games-downloads-done");
     pub const HOLD_CANCEL: Tr = Tr("games-hold-cancel");
+    // Discord's states (lot J-49).
+    pub const DISCORD_ABSENT: Tr = Tr("games-discord-absent");
+    pub const DISCORD_NO_FLATPAK: Tr = Tr("games-discord-no-flatpak");
+    pub const DISCORD_CLOSE: Tr = Tr("games-discord-close");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at
