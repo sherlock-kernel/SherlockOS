@@ -33,6 +33,8 @@ pub struct Launch {
     pub heard: Instant,
     /// What the launcher does now, as read last.
     pub step: Option<Starting>,
+    /// A question was read last time: one is shown once read twice in a row.
+    pub asked: bool,
     /// The focus where « Jouer » was pressed: B and « Retour » give it back.
     pub from: Focus,
 }
@@ -109,6 +111,7 @@ impl App {
             since: now,
             heard: now,
             step: None,
+            asked: false,
             from,
         });
         self.cancelled = None;
@@ -246,13 +249,23 @@ impl App {
         match launch.phase {
             Phase::Starting if running == Some(&launch.id) => {
                 launch.phase = Phase::Running(now);
+                // Steam's last step read is over: a question caught in its log between asking
+                // and its answer (on the laptop, `CreatingProcess`) never stays on the screen.
+                launch.step = None;
             }
             Phase::Starting => {
                 // A question or the shaders take the time the user or the launcher needs.
                 if step.is_some() {
                     launch.heard = now;
                 }
-                launch.step = step;
+                // Steam asks itself and answers at once for some steps (`ShowInterstitials`,
+                // `CreatingProcess` on the laptop): a question read once, a second ago or less,
+                // is not said yet.
+                let question = step == Some(Starting::Question);
+                if !question || launch.asked {
+                    launch.step = step;
+                }
+                launch.asked = question;
             }
             Phase::Running(at) if running.is_none() && before == Some(&launch.id) => {
                 let seconds = now.saturating_duration_since(at).as_secs().max(1);
