@@ -131,6 +131,13 @@ pub const PAGE_WIDTH: f32 = 880.0;
 pub const PAGE_PICTURE: f32 = 0.62;
 pub const SHEET_WIDTH: f32 = 620.0;
 pub const SHERLOCK_SHEET_HEIGHT: f32 = 760.0;
+/// Sherlock's sheet (lot J-51): wider than the others, his face beside its title, his journal's
+/// lines under a cause hidden on a screen lower than this, and how far a press scrolls the
+/// journal.
+pub const SHERLOCK_SHEET_WIDTH: f32 = 680.0;
+pub const SHERLOCK_FACE: f32 = 56.0;
+pub const EVIDENCE_HEIGHT: f32 = 800.0;
+pub const JOURNAL_SCROLL: f32 = 160.0;
 pub const SHEET_RADIUS: f32 = 24.0;
 pub const SHEET_PADDING: f32 = 28.0;
 pub const CHOICE_PADDING: f32 = 14.0;
@@ -1157,7 +1164,6 @@ pub mod text {
     pub const STEP_TOOL: Tr = Tr("games-step-tool");
     pub const STEP_ANTICHEAT: Tr = Tr("games-step-anticheat");
     pub const STEP_PREFIX: Tr = Tr("games-step-prefix");
-    pub const FIXED: Tr = Tr("games-fixed");
     pub const READY_DRIVER: Tr = Tr("games-ready-driver");
     pub const READY_DAMAGED: Tr = Tr("games-ready-damaged");
     pub const PLAY_ANYWAY: Tr = Tr("games-play-anyway");

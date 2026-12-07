@@ -38,3 +38,24 @@ games-compat-verdict-unknown = Sherlock n'a rien trouvé d'anormal dans le journ
 games-compat-verdict-no-fix = Aucun correctif ne peut être fait sur cet ordinateur.
 games-compat-verdict-no-journal = Aucun journal pour ce jeu. Lance-le une fois, puis redemande.
 
+# Sherlock's sheet in the Games interface (lot J-51).
+games-compat-reading = Sherlock lit le journal de { $game }…
+games-compat-read = Sherlock a lu le journal de { $game }
+games-compat-last-launch = { $seconds ->
+    [one] Dernier lancement : { $when } à { $time }, arrêté après { $seconds } seconde.
+   *[other] Dernier lancement : { $when } à { $time }, arrêté après { $seconds } secondes.
+}
+games-compat-undoable = Annulable
+games-compat-kept-aside = L'ancien est conservé
+games-compat-final = Non annulable
+games-compat-running = En cours…
+games-compat-undoing = Annulation…
+games-compat-done = Correctif terminé. Relance le jeu pour vérifier.
+games-compat-failed = Le correctif a échoué. Rien n'a été modifié.
+games-compat-failed-partly = Le correctif a échoué. Une partie du dossier Windows du jeu a pu être modifiée.
+games-compat-undo = Annuler le correctif
+games-compat-undone = Correctif annulé. Le jeu est revenu à son réglage d'avant.
+games-compat-undo-failed = Impossible d'annuler le correctif. Le jeu garde le réglage du correctif.
+games-compat-apply = Appliquer
+games-compat-journal = Voir le journal
+games-compat-journal-empty = Le journal est vide.
