@@ -37,9 +37,9 @@ fn themes_at(step: u8) -> &'static (Theme, Theme) {
             .map(|s| {
                 let p = Palette::at_step(s);
                 let (desktop, window) = match s {
-                    0 => ("Sherlock", "Sherlock, fenêtre"),
-                    color::MIX_STEPS => ("Sherlock clair", "Sherlock clair, fenêtre"),
-                    _ => ("Sherlock, fondu", "Sherlock, fenêtre, fondu"),
+                    0 => ("Sherlock", "Sherlock, window"),
+                    color::MIX_STEPS => ("Sherlock light", "Sherlock light, window"),
+                    _ => ("Sherlock, fade", "Sherlock, window, fade"),
                 };
                 (custom(desktop, p, p.desktop), custom(window, p, p.window))
             })

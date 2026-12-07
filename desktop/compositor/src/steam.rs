@@ -39,6 +39,7 @@ const VIEWS: &[&str] = &[
     "Friends List",
     "Liste d'amis",
     "Special Offers",
+    // Steam's French title, matched as is (check-language: allow-next-line)
     "Offres spéciales",
 ];
 

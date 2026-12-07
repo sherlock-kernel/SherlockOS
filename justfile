@@ -174,10 +174,12 @@ uninstall-themes:
     cargo build --release -p toolkit-theme
     "${CARGO_TARGET_DIR:-target}/release/toolkit-theme" uninstall
 
-# Reports French left in development text (ADR 0017), after the checker's own test cases
+# Reports French left in development text (ADR 0017) and in Rust string literals of the interface, after the checker's own test cases
 check-language *paths:
     python3 distro/tests/check-language.py --self-test
     python3 distro/tests/check-language.py {{ paths }}
+    python3 distro/tests/check-ui-strings.py --self-test
+    python3 distro/tests/check-ui-strings.py
 
 # Builds the image of the build container of the distribution
 # Our patches of a crate vendored in third_party/: diff -ru between the published crate of the
