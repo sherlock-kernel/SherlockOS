@@ -33,7 +33,6 @@ launcher-confirm = Appuie encore sur Entrée pour confirmer
 launcher-home = Dossier personnel
 launcher-ask = Demander à Sherlock
 launcher-ask-line = Tab pour envoyer la recherche à Sherlock
-launcher-soon = Bientôt
 
 ## The panel « Demande à Sherlock »
 
