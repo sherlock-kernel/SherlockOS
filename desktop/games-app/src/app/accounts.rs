@@ -1,6 +1,6 @@
 //! The « Menu » panel (lot J-36), built on the account menu of issue #868: ≡, F10 or the
 //! header's round button. The Steam account, then the group « Mode jeu » (« Manettes »,
-//! « Carte graphique » with two cards, « Discord », « Ouvrir Steam »), then « Ordinateur »
+//! « Carte graphique » with two cards, « Discord », « Ouvrir Steam », « Premiers pas »), then « Ordinateur »
 //! (« Revenir au bureau »). The account and the card open a second page inside the panel; B goes
 //! back one page, then closes it. SherlockOS never changes a launcher's account itself: Steam has
 //! no address that switches or signs out an account, so its own window is shown for both.
@@ -29,6 +29,8 @@ pub enum Action {
     Discord,
     /// « Ouvrir Steam »: Steam's own interface in our frame (ADR 0062).
     Steam,
+    /// « Premiers pas »: the first start's three steps again (lot J-50).
+    FirstSteps,
     /// « Revenir au bureau ».
     Desktop,
     /// « Changer de compte » and « Se déconnecter »: both in Steam's own window.
@@ -147,6 +149,7 @@ impl App {
                 if self.steam_launcher().is_some() {
                     lines.push(Line::Item(Action::Steam, true));
                 }
+                lines.push(Line::Item(Action::FirstSteps, true));
                 lines.push(Line::Group(t::MENU_COMPUTER));
                 lines.push(Line::Item(Action::Desktop, true));
                 lines
@@ -237,6 +240,13 @@ impl App {
             Action::Desktop => {
                 let _ = self.close_accounts();
                 self.desktop()
+            }
+            Action::FirstSteps => {
+                let _ = self.close_accounts();
+                self.onboarding = Some(crate::onboarding::Onboarding::first());
+                self.motion.screen_changed();
+                self.focus = Focus::at(0, 0).clamp(&self.rows());
+                self.probe()
             }
         }
     }

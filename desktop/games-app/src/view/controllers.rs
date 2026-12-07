@@ -15,9 +15,6 @@ use crate::app::{App, Message, Target};
 use crate::input::Input;
 use crate::pad::{Controller, Link};
 
-/// The guide button's mark: a dot, the same on every controller.
-const GUIDE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="black"/></svg>"#;
-
 impl App {
     /// The page: the cards on the left, « Boutons » on the right.
     pub(super) fn controllers_page(&self) -> Part<'_> {
@@ -154,12 +151,14 @@ impl App {
 fn guide_mark<'a>() -> Part<'a> {
     let ink = look::mark_ink(false, 1.0);
     container(
-        iced::widget::svg(iced::widget::svg::Handle::from_memory(GUIDE.as_bytes()))
-            .width(look::GLYPH_SHAPE)
-            .height(look::GLYPH_SHAPE)
-            .style(move |_, _| iced::widget::svg::Style {
-                color: Some(ink.into()),
-            }),
+        iced::widget::svg(iced::widget::svg::Handle::from_memory(
+            look::GUIDE_SVG.as_bytes(),
+        ))
+        .width(look::GLYPH_SHAPE)
+        .height(look::GLYPH_SHAPE)
+        .style(move |_, _| iced::widget::svg::Style {
+            color: Some(ink.into()),
+        }),
     )
     .center_y(look::BUTTON_GLYPH)
     .padding([0.0, look::GLYPH_PADDING])

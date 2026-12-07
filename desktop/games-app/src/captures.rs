@@ -1105,8 +1105,9 @@ fn the_home_says_only_what_is_true() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
-/// The onboarding of the game mode (lot J-34), every screen in both themes, at 1080p (laid out
-/// as the interface lays it out there: 1600 by 900 at a scale of 1.2) and at 1280 by 720.
+/// The onboarding of the game mode (lots J-34 and J-50), every screen in both themes, at 1080p
+/// (laid out as the interface lays it out there: 1600 by 900 at a scale of 1.2) and at 1280 by
+/// 720.
 #[test]
 fn captures_of_the_onboarding() {
     use crate::onboarding::{Choice, Onboarding, Presence, Service, Step};
@@ -1128,24 +1129,13 @@ fn captures_of_the_onboarding() {
             };
             let mut app = library();
             app.screen_size = iced::Size::new(screen.0, screen.1);
-            app.full.libraries.push(games::source::Library {
-                path: PathBuf::from("/run/media/jeux"),
-                label: Some("Disque de jeux".into()),
-                space: Some(games::source::Space {
-                    free: 1_650_000_000_000,
-                    total: 2_000_000_000_000,
-                }),
-            });
-            app.onboarding = Some(Onboarding::first(None));
+            app.onboarding = Some(Onboarding::first());
             app.focus = Focus::at(0, 0);
             app.notice = None;
             let _ = app.update(Message::Probed(vec![
                 (Service::Steam, Presence::SignedOut),
                 (Service::Discord, Presence::Absent),
             ]));
-            shot(&mut app, "welcome");
-
-            let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
             assert_eq!(app.focused(), Some(Target::Connect(Service::Steam)));
             shot(&mut app, "accounts");
             // Discord installing from its card: for how long (lot Q-220).
@@ -1231,13 +1221,12 @@ fn captures_of_the_onboarding() {
             );
             shot(&mut app, "controller");
 
+            // « Trois boutons à connaître », in the controller's marks, then as keys.
             let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
-            let _ = app.update(Message::Activate(Target::Place(1)));
-            shot(&mut app, "library");
-
-            let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
-            assert_eq!(app.saved.library, Some(PathBuf::from("/run/media/jeux")));
-            shot(&mut app, "ready");
+            assert_eq!(app.onboarding.as_ref().map(|o| o.step), Some(Step::Buttons));
+            shot(&mut app, "buttons");
+            let _ = app.update(Message::Key(Press::Move(crate::focus::Direction::Down)));
+            shot(&mut app, "buttons-keys");
         }
     }
     color::set_active(Theme::Dark);
@@ -1680,19 +1669,17 @@ fn the_desktop_window_shows_the_onboarding_whole() {
 
             // « Comptes » from the header: the onboarding again, then Steam's own window.
             app.screen = Screen::Tab(Tab::Home);
-            app.onboarding = Some(Onboarding::first(None));
+            app.onboarding = Some(Onboarding::first());
             app.focus = Focus::at(0, 0);
             let _ = app.update(Message::Probed(vec![
                 (Service::Steam, Presence::SignedOut),
                 (Service::Discord, Presence::Absent),
             ]));
-            check(&mut app, "welcome");
-            let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
             check(&mut app, "accounts");
             app.connecting = Some((Service::Steam, std::time::Instant::now()));
             check(&mut app, "connect-steam");
             app.connecting = None;
-            for screen in ["controller", "library", "ready"] {
+            for screen in ["controller", "buttons"] {
                 let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
                 check(&mut app, screen);
             }
