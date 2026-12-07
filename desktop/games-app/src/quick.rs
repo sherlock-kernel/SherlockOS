@@ -10,8 +10,8 @@
 //! (`pactl` or `wpctl`), logind for the brightness, NetworkManager, BlueZ, power-profiles-daemon.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::time::Duration;
 
 use system_services::audio::{Device, Mixer, Sound};
 use system_services::battery::{self, Battery};
