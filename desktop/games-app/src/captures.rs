@@ -1898,3 +1898,125 @@ fn a_failed_change_says_its_sentence_in_a_banner() {
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
+
+/// « Manettes » (lot J-52), at 1920 × 1080 and 1280 × 720, dark and light: a controller on
+/// Bluetooth with its charge, pressed last (« Utilisée »), one on a cable that charges
+/// (« Sur secteur »), the card « Boutons » in the marks of the one used last; then no
+/// controller. Captures `controllers-<theme>-<size>` and `controllers-none-<theme>-<size>`.
+#[test]
+fn captures_of_the_controllers() {
+    use crate::pad::{Details, Link};
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            for (device, name, kind, battery, link, charging) in [
+                (
+                    "event7",
+                    "Manette sans fil",
+                    Kind::PlayStation,
+                    Some(80),
+                    Link::Bluetooth,
+                    false,
+                ),
+                (
+                    "event9",
+                    "Manette filaire",
+                    Kind::Xbox,
+                    Some(100),
+                    Link::Usb,
+                    true,
+                ),
+            ] {
+                let pad = Controller {
+                    device: device.into(),
+                    name: name.into(),
+                    kind,
+                    battery,
+                    rumble: true,
+                };
+                let _ = app.update(Message::Pad(PadEvent::Connected(pad)));
+                let link = Some(link);
+                let details = Details { link, charging };
+                let _ = app.update(Message::Pad(PadEvent::Details(device.into(), details)));
+            }
+            let _ = app.open_controllers();
+            let _ = app.update(Message::Pad(PadEvent::Used("event7".into())));
+            let _ = app.update(Message::Pad(PadEvent::Press(
+                Press::Move(Direction::Up),
+                Kind::PlayStation,
+            )));
+            settle(&mut app);
+            let name = format!("controllers-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            for words in [
+                "Utilisée",
+                "Bluetooth · Batterie 80\u{a0}%",
+                "USB · Sur secteur",
+                "Boutons",
+                "Accès rapide, même pendant un jeu",
+                "Tester la vibration",
+            ] {
+                assert!(shows(&app, words, laid), "{name}: {words}");
+            }
+            assert_eq!(app.focused(), Some(Target::Rumble("event7".into())));
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+
+            for device in ["event7", "event9"] {
+                let _ = app.update(Message::Pad(PadEvent::Gone(device.into())));
+            }
+            settle(&mut app);
+            let name = format!("controllers-none-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            assert!(shows(&app, "Aucune manette détectée.", laid), "{name}");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Issue #881: the capture of « Accès rapide » says it was saved, once the compositor took it,
+/// in a toast at the bottom that takes no focus, then goes after `games::TOAST`. Captures
+/// `toast-<theme>-<size>`.
+#[test]
+fn captures_of_the_toast_of_a_capture() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let saved = "Capture enregistrée dans Images.";
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            let focus = app.focus;
+            let _ = app.update(Message::Captured(true));
+            assert_eq!(app.focus, focus, "a toast never takes the focus");
+            settle(&mut app);
+            let scale = app.scale_factor();
+            let drawn = (screen.0 / scale, screen.1 / scale);
+            assert!(shows(&app, saved, drawn));
+            capture(&app, &format!("toast-{theme_name}-{size_name}"), drawn);
+            let later = std::time::Instant::now() + sherlock_ui::games::TOAST;
+            let _ = app.update(Message::Tick(later));
+            assert!(!shows(&app, saved, drawn), "gone after its time");
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+}

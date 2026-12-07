@@ -15,6 +15,7 @@ use sherlock_ui::typography;
 
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 
+mod controllers;
 mod home;
 mod launch;
 pub(crate) mod library;
@@ -26,6 +27,7 @@ mod page;
 mod panel;
 mod quick;
 pub use quick::QUICK_LIST;
+mod toast;
 
 type Part<'a> = Element<'a, Message>;
 /// A button's style chosen at run time.
@@ -75,6 +77,9 @@ impl App {
         if self.is_quick_window(id) {
             return self.quick_view();
         }
+        if self.is_toast_window(id) {
+            return self.toast_view();
+        }
         self.view()
     }
 
@@ -95,7 +100,7 @@ impl App {
                 self.message_screen(
                     t::NO_STEAM.get(),
                     t::NO_STEAM_LINE.get(),
-                    vec![(Target::Desktop, t::BACK_TO_DESKTOP.get())],
+                    vec![(Target::Desktop, t::BACK_TO_DESKTOP.get().to_owned())],
                 ),
             ),
             Screen::SignIn => (
@@ -104,8 +109,8 @@ impl App {
                     t::SIGN_IN.get(),
                     t::SIGN_IN_LINE.get(),
                     vec![
-                        (Target::SignIn, t::SIGN_IN_BUTTON.get()),
-                        (Target::Desktop, t::BACK_TO_DESKTOP.get()),
+                        (Target::SignIn, t::SIGN_IN_STEAM.get().to_owned()),
+                        (Target::Desktop, t::BACK_TO_DESKTOP.get().to_owned()),
                     ],
                 ),
             ),
@@ -174,6 +179,10 @@ impl App {
         }
         if let Some(band) = self.discord_band() {
             layers = layers.push(band);
+        }
+        // The toast, above the hints (lot J-40).
+        if let Some(toast) = self.toast_part(look::TOP + look::FOOTER_HEIGHT + look::TOAST_LIFT) {
+            layers = layers.push(toast);
         }
         layers.into()
     }
@@ -276,14 +285,10 @@ impl App {
         container(layers).clip(true).into()
     }
 
-    /// The controller used last, of the family whose marks are drawn, and its charge when its
-    /// driver gives it: in the header and in « Accès rapide ».
+    /// The controller used last (lot J-52), and its charge when its driver gives it: in the
+    /// header and in « Accès rapide ».
     fn pad_status<'a>(&self) -> Option<Part<'a>> {
-        let pad = self
-            .controllers
-            .iter()
-            .find(|c| c.kind == self.kind)
-            .or(self.controllers.first())?;
+        let pad = self.shown_controller()?;
         let ink = sherlock_ui::color::palette().text_primary;
         let mut part = row![sherlock_ui::component::icon(
             sherlock_ui::icon::Icon::Gamepad,
@@ -981,23 +986,28 @@ impl App {
             .into()
     }
 
-    /// A screen of one message: its heading, its line, its buttons side by side, the first
-    /// one the main one.
+    /// A screen of one message (lot J-40, design 6.12): its icon, its title, its sentences,
+    /// its buttons side by side, the first one the main one.
     fn message_screen<'a>(
         &self,
         heading: impl text::IntoFragment<'a>,
         line: impl text::IntoFragment<'a>,
-        actions: Vec<(Target, &'a str)>,
+        actions: Vec<(Target, String)>,
     ) -> Part<'a> {
         let mut parts = column![
-            title(heading, typography::TITLE_SIZE),
+            sherlock_ui::component::icon(
+                sherlock_ui::icon::Icon::Warning,
+                look::MESSAGE_ICON,
+                sherlock_ui::color::palette().amber_text,
+            ),
+            title(heading, look::MESSAGE_TITLE_SIZE).align_x(Alignment::Center),
             muted(line, look::BODY_SIZE).align_x(Alignment::Center)
         ]
-        .spacing(look::SMALL_GAP)
-        .max_width(look::SHEET_WIDTH)
+        .spacing(look::MESSAGE_GAP)
+        .max_width(look::MESSAGE_WIDTH)
         .align_x(Alignment::Center);
         let shown = !actions.is_empty();
-        let mut buttons = row![].spacing(look::SMALL_GAP);
+        let mut buttons = row![].spacing(look::MESSAGE_BUTTON_GAP);
         for (i, (target, words)) in actions.into_iter().enumerate() {
             let focused = self.is_focused(&target);
             let style: Style = if i == 0 {
@@ -1014,34 +1024,42 @@ impl App {
             );
         }
         if shown {
-            parts = parts.push(buttons);
+            parts = parts.push(container(buttons).padding(Padding {
+                top: look::MESSAGE_BUTTONS_LIFT,
+                ..Padding::ZERO
+            }));
         }
         container(parts).center(Length::Fill).into()
     }
 
-    /// The background launcher crashed twice in a row or hung (issue #863): what happened, where
-    /// its logs are, « Réessayer » and « Plus tard ».
+    /// The background launcher crashed twice in a row or hung (issues #863, #886): what
+    /// happened and what to do, « Relancer Steam » first; « Revenir au bureau » to read its
+    /// journal when it crashed.
     fn launcher_down(&self) -> Part<'_> {
         let (name, health) = self.trouble().unwrap_or(("Steam", Health::Crashing));
-        let (heading, line) = if health == Health::Stalled {
+        let relaunch = (
+            Target::Retry,
+            sherlock_ui::t!("games-relaunch", name = name),
+        );
+        let later = (Target::Later, t::LATER.get().to_owned());
+        let (heading, line, actions) = if health == Health::Stalled {
             (
                 sherlock_ui::t!("games-launcher-stalled", name = name),
-                t::LAUNCHER_STALLED_LINE.get(),
+                sherlock_ui::t!("games-launcher-stalled-line", name = name),
+                vec![relaunch, later],
             )
         } else {
             (
                 sherlock_ui::t!("games-launcher-crashed", name = name),
-                t::LAUNCHER_CRASHED_LINE.get(),
+                sherlock_ui::t!("games-launcher-crashed-line", name = name),
+                vec![
+                    relaunch,
+                    later,
+                    (Target::Desktop, t::BACK_TO_DESKTOP.get().to_owned()),
+                ],
             )
         };
-        self.message_screen(
-            heading,
-            line,
-            vec![
-                (Target::Retry, t::RETRY.get()),
-                (Target::Later, t::LATER.get()),
-            ],
-        )
+        self.message_screen(heading, line, actions)
     }
 
     /// The mark of `button` for the input used last.
@@ -1141,9 +1159,6 @@ impl App {
         if let (Screen::Tab(_), Some(busy)) = (&self.screen, &self.busy) {
             line = line.push(Space::new().width(Length::Fill));
             line = line.push(self.busy_line(busy));
-        } else if let (Screen::Tab(_), Some(notice)) = (&self.screen, &self.notice) {
-            line = line.push(Space::new().width(Length::Fill));
-            line = line.push(muted(notice.as_str(), look::META_SIZE));
         }
         line.into()
     }
@@ -1193,79 +1208,6 @@ impl App {
         )
         .on_press(Message::HoldStart)
         .on_release(Message::HoldEnd)
-        .into()
-    }
-
-    /// « Manettes »: the controllers plugged in, their maker, their charge, a vibration to try.
-    fn controllers_page(&self) -> Part<'_> {
-        if self.controllers.is_empty() {
-            return container(
-                column![
-                    sherlock_ui::component::icon(
-                        sherlock_ui::icon::Icon::Gamepad,
-                        look::EMPTY_ICON,
-                        sherlock_ui::color::palette().text_secondary,
-                    ),
-                    muted(t::NO_CONTROLLER.get(), look::BODY_SIZE),
-                ]
-                .spacing(look::SMALL_GAP)
-                .align_x(Alignment::Center),
-            )
-            .center(Length::Fill)
-            .into();
-        }
-        let cards = self.controllers.iter().map(|pad| {
-            let kind = match pad.kind {
-                crate::pad::Kind::Xbox => t::KIND_XBOX,
-                crate::pad::Kind::PlayStation => t::KIND_PLAYSTATION,
-                crate::pad::Kind::Nintendo => t::KIND_NINTENDO,
-            };
-            let mut words = column![
-                label(pad.name.clone(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                muted(kind.get(), look::META_SIZE),
-            ]
-            .spacing(4)
-            .width(Length::Fill);
-            if let Some(percent) = pad.battery {
-                words = words.push(muted(
-                    sherlock_ui::t!("games-battery", percent = percent),
-                    look::META_SIZE,
-                ));
-            }
-            let mut line = row![
-                sherlock_ui::component::icon(
-                    sherlock_ui::icon::Icon::Gamepad,
-                    look::CONTROLLER_ICON,
-                    sherlock_ui::color::palette().text_primary,
-                ),
-                words,
-            ]
-            .spacing(look::PANEL_PADDING)
-            .align_y(Alignment::Center);
-            if pad.rumble {
-                let target = Target::Rumble(pad.device.clone());
-                let focused = self.is_focused(&target);
-                line = line.push(
-                    button(
-                        label(t::RUMBLE_TEST.get(), look::BODY_SIZE).font(typography::UI_MEDIUM),
-                    )
-                    .height(look::PLAY_HEIGHT)
-                    .padding(look::ACTION_PADDING)
-                    .on_press(Message::Activate(target))
-                    .style(look::action(focused)),
-                );
-            }
-            container(line)
-                .padding(look::PANEL_PADDING)
-                .width(Length::Fill)
-                .style(look::panel)
-                .into()
-        });
-        column![
-            title(t::CONTROLLERS.get(), look::SECTION_TITLE_SIZE),
-            column(cards).spacing(look::SMALL_GAP)
-        ]
-        .spacing(look::SMALL_GAP)
         .into()
     }
 

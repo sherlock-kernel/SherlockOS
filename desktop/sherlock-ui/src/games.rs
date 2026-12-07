@@ -343,6 +343,29 @@ pub const PANEL_ENTER: Duration = SCREEN_ENTER;
 /// A game's page (lot J-41): the width of « Sur cet ordinateur » and the height of its rows.
 pub const FACTS_WIDTH: f32 = 400.0;
 pub const FACT_ROW: f32 = 46.0;
+/// « Manettes » (lot J-52): a controller's card at least this high, a row of the card
+/// « Boutons », the page's title.
+pub const PAD_CARD: f32 = 96.0;
+pub const BUTTONS_ROW: f32 = 40.0;
+pub const PAGE_TITLE_SIZE: f32 = 32.0;
+
+/// The toast of lot J-40: how long it shows, its corners, the room around its words, its
+/// widest, its distance above the hint bar, and the strip at the bottom of the screen it is
+/// drawn in over a game (logical pixels).
+pub const TOAST: Duration = Duration::from_secs(4);
+pub const TOAST_RADIUS: f32 = 14.0;
+pub const TOAST_PADDING: [f32; 2] = [12.0, 20.0];
+pub const TOAST_WIDTH: f32 = 620.0;
+pub const TOAST_LIFT: f32 = 12.0;
+pub const TOAST_STRIP: u32 = 140;
+/// The message screen of lot J-40: its icon, its title, the width of its sentences, the room
+/// between its parts, between its buttons and above them.
+pub const MESSAGE_ICON: f32 = 44.0;
+pub const MESSAGE_TITLE_SIZE: f32 = 36.0;
+pub const MESSAGE_WIDTH: f32 = 620.0;
+pub const MESSAGE_GAP: f32 = 16.0;
+pub const MESSAGE_BUTTON_GAP: f32 = 10.0;
+pub const MESSAGE_BUTTONS_LIFT: f32 = 14.0;
 
 /// The styles, for the programs that draw with iced.
 #[cfg(feature = "iced")]
@@ -685,6 +708,22 @@ mod style {
                 .color(p.card_border)
                 .rounded(PANEL_RADIUS),
             ..container::Style::default()
+        }
+    }
+
+    /// A toast (lot J-40): the panel's colour, lifted by a shadow.
+    pub fn toast(theme: &Theme) -> container::Style {
+        let p = palette(theme);
+        container::Style {
+            shadow: Shadow {
+                color: p.shadow_base.into(),
+                offset: Vector::new(0.0, 12.0),
+                blur_radius: 32.0,
+            },
+            border: border::width(1.0)
+                .color(p.card_border)
+                .rounded(TOAST_RADIUS),
+            ..panel(theme)
         }
     }
 
@@ -1034,6 +1073,17 @@ mod style {
         }
     }
 
+    /// « Utilisée » beside a controller's name (lot J-52): green on a soft green.
+    pub fn tag(theme: &Theme) -> container::Style {
+        let p = palette(theme);
+        container::Style {
+            background: Some(Background::Color(p.accent_soft.into())),
+            text_color: Some(p.accent_text.into()),
+            border: border::rounded(CHIP_RADIUS),
+            ..container::Style::default()
+        }
+    }
+
     /// The ink of a mark's shape, as `mark` colors its letters.
     pub fn mark_ink(main: bool, opacity: f32) -> Color {
         let p = color::palette();
@@ -1204,9 +1254,7 @@ pub mod text {
     pub const SIGN_IN_LINE: Tr = Tr("games-sign-in-line");
     pub const SIGN_IN_BUTTON: Tr = Tr("games-sign-in-button");
     pub const LAUNCHER_CRASHED: Tr = Tr("games-launcher-crashed");
-    pub const LAUNCHER_CRASHED_LINE: Tr = Tr("games-launcher-crashed-line");
     pub const LAUNCHER_STALLED: Tr = Tr("games-launcher-stalled");
-    pub const LAUNCHER_STALLED_LINE: Tr = Tr("games-launcher-stalled-line");
     pub const RETRY: Tr = Tr("games-retry");
     pub const DOWNLOAD_STALLED: Tr = Tr("games-download-stalled");
     pub const DOWNLOAD_LAUNCHER_STOPPED: Tr = Tr("games-download-launcher-stopped");
@@ -1333,6 +1381,19 @@ pub mod text {
     // « Accès rapide » on the panel (lot J-46).
     pub const QUICK_PERFORMANCE: Tr = Tr("games-quick-performance");
     pub const QUICK_TOOLS: Tr = Tr("games-quick-tools");
+    // « Manettes » of lot J-52.
+    pub const NO_CONTROLLER_LINE: Tr = Tr("games-no-controller-line");
+    pub const CONTROLLER_USED: Tr = Tr("games-controller-used");
+    pub const LINK_USB: Tr = Tr("games-link-usb");
+    pub const ON_POWER: Tr = Tr("games-on-power");
+    pub const BUTTONS: Tr = Tr("games-buttons");
+    pub const BUTTONS_OPTIONS: Tr = Tr("games-buttons-options");
+    pub const BUTTONS_SECTIONS: Tr = Tr("games-buttons-sections");
+    pub const BUTTONS_QUICK: Tr = Tr("games-buttons-quick");
+    // The capture's toast and the message screens of lot J-40.
+    pub const CAPTURE_SAVED: Tr = Tr("games-capture-saved");
+    pub const CAPTURE_FAILED: Tr = Tr("games-capture-failed");
+    pub const SIGN_IN_STEAM: Tr = Tr("games-sign-in-steam");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at

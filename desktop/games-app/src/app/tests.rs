@@ -724,8 +724,31 @@ fn the_controller_used_last_names_the_buttons() {
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
     let _ = app.open_controllers();
     assert_eq!(app.targets(), [[Target::Rumble("event7".into())]]);
+    // Lot J-52: the card says how it is joined, its charge, and that it was pressed last.
+    assert_eq!(
+        app.controller_line(&app.controllers[0]),
+        Some("Batterie 80\u{a0}%".into())
+    );
+    let details = crate::pad::Details {
+        link: Some(crate::pad::Link::Bluetooth),
+        charging: false,
+    };
+    let _ = app.update(Message::Pad(crate::pad::Event::Details(
+        "event7".into(),
+        details,
+    )));
+    let _ = app.update(Message::Pad(crate::pad::Event::Used("event7".into())));
+    let pad = &app.controllers[0];
+    assert!(app.pads.is_used(pad));
+    assert_eq!(app.shown_controller(), Some(pad));
+    assert_eq!(
+        app.controller_line(pad),
+        Some("Bluetooth · Batterie 80\u{a0}%".into())
+    );
+    assert_eq!(app.hints()[0].words, t::RUMBLE_TEST);
     let _ = app.update(Message::Pad(crate::pad::Event::Gone("event7".into())));
     assert!(app.controllers.is_empty());
+    assert!(app.pads.used.is_none() && app.pads.details.is_empty());
     assert_eq!(app.input.now, crate::input::Input::Keyboard, "no mark left");
     assert!(app.targets().is_empty());
 }
@@ -928,8 +951,23 @@ fn the_launch_screen_follows_the_game_to_its_two_failures() {
     // « Réessayer »: its processes come, then go at once: the second failure.
     press(&mut app, Press::Select);
     assert_eq!(phase(&app), Some(Phase::Starting));
+    // Steam's log caught between « waiting for user response » and its answer, as on the
+    // laptop: a question read once is not said, and none stays once the game starts.
+    read(&mut app, None, Some(Starting::Question));
+    assert_eq!(
+        app.launch.as_ref().unwrap().step,
+        None,
+        "a question read once"
+    );
+    read(&mut app, None, Some(Starting::Question));
+    assert_eq!(
+        app.launch.as_ref().unwrap().step,
+        Some(Starting::Question),
+        "a question read twice"
+    );
     read(&mut app, Some(id(1)), None);
     assert!(matches!(phase(&app), Some(Phase::Running(_))));
+    assert_eq!(app.launch.as_ref().unwrap().step, None, "a question left");
     read(&mut app, None, None);
     assert!(matches!(phase(&app), Some(Phase::Ended(s)) if s >= 1));
     assert_eq!(app.focused(), Some(Target::Sherlock(id(1))));
@@ -1520,7 +1558,10 @@ fn a_launcher_down_shows_its_screen_until_it_is_back() {
     assert_eq!(app.screen, Screen::LauncherDown);
     assert_eq!(app.trouble(), Some(("Steam", Health::Crashing)));
     assert_eq!(app.focused(), Some(Target::Retry));
-    assert_eq!(app.targets(), [[Target::Retry, Target::Later]]);
+    assert_eq!(
+        app.targets(),
+        [[Target::Retry, Target::Later, Target::Desktop]]
+    );
     // « Plus tard »: the library, not that screen again while Steam is down.
     let _ = app.update(Message::Activate(Target::Later));
     let _ = app.refreshed(health(Health::Stalled));
@@ -1533,6 +1574,8 @@ fn a_launcher_down_shows_its_screen_until_it_is_back() {
     let _ = app.refreshed(health(Health::Fine));
     let _ = app.refreshed(health(Health::Stalled));
     assert_eq!(app.screen, Screen::LauncherDown);
+    // Hung: nothing to read in its journal yet, no « Revenir au bureau ».
+    assert_eq!(app.targets(), [[Target::Retry, Target::Later]]);
     let _ = app.refreshed(health(Health::Fine));
     assert_eq!(app.screen, Screen::Tab(Tab::Home));
 }

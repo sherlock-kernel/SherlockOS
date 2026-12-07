@@ -19,7 +19,6 @@ panel-until-tomorrow = Until tomorrow morning
 panel-on = On
 panel-off = Off
 panel-loading = …
-panel-soon = Soon
 panel-unavailable = Unavailable
 panel-refused = Operation refused
 panel-failed = Operation failed

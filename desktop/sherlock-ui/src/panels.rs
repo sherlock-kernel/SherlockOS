@@ -366,7 +366,6 @@ pub mod text {
     pub const ON: Tr = Tr("panel-on");
     pub const OFF: Tr = Tr("panel-off");
     pub const LOADING: Tr = Tr("panel-loading");
-    pub const SOON: Tr = Tr("panel-soon");
     pub const UNAVAILABLE: Tr = Tr("panel-unavailable");
     pub const REFUSED: Tr = Tr("panel-refused");
     pub const FAILED: Tr = Tr("panel-failed");

@@ -32,7 +32,6 @@ launcher-confirm = Press Enter again to confirm
 launcher-home = Home folder
 launcher-ask = Ask Sherlock
 launcher-ask-line = Tab to send the search to Sherlock
-launcher-soon = Soon
 
 ## The panel "Ask Sherlock"
 

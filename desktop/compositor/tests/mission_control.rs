@@ -1636,35 +1636,35 @@ mod tests {
         for (line, error) in [
             (
                 String::from(r#"{"id":4,"op":"focus","window":999999}"#),
-                "aucune fenêtre",
+                "no window",
             ),
             (
                 format!(r#"{{"id":4,"op":"workspace","window":{id},"workspace":0}}"#),
-                "aucun bureau",
+                "no workspace",
             ),
             (
                 format!(r#"{{"id":4,"op":"workspace","window":{id},"workspace":99}}"#),
-                "aucun bureau",
+                "no workspace",
             ),
             (
                 format!(r#"{{"id":4,"op":"workspace","window":{id}}}"#),
-                "bureau non précisé",
+                "workspace not specified",
             ),
             (
                 format!(r#"{{"id":4,"op":"output","window":{id},"output":"X\nY"}}"#),
-                "aucun écran XY",
+                "no display XY",
             ),
             (
                 format!(r#"{{"id":4,"op":"snap","window":{id},"side":"top"}}"#),
-                "côté",
+                "expected side",
             ),
             (
                 format!(r#"{{"id":4,"op":"reboot","window":{id}}}"#),
-                "opération inconnue",
+                "unknown operation",
             ),
             (
                 String::from(r#"{"id":4,"op":"close"}"#),
-                "fenêtre non précisée",
+                "window not specified",
             ),
         ] {
             let answer = request(&mut h, &mut stream, &line).unwrap();
@@ -1679,7 +1679,7 @@ mod tests {
         h.state.lock_session();
         let line = format!(r#"{{"id":5,"op":"minimize","window":{id}}}"#);
         let answer = request(&mut h, &mut stream, &line).unwrap();
-        assert_eq!(answer["error"], "la session est verrouillée");
+        assert_eq!(answer["error"], "the session is locked");
         assert!(!h.state.is_minimized(&h.window(&trap)));
 
         // A field unknown, a malformed line or one too long closes the connection.
