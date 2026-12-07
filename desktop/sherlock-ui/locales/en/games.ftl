@@ -368,3 +368,7 @@ games-capture-saved = Screenshot saved in Pictures.
 games-capture-failed = Cannot save the screenshot.
 games-sign-in-steam = Sign in to Steam
 games-relaunch = Restart { $name }
+games-menu-sleep = Sleep
+games-menu-power-off = Power off
+games-menu-power-off-game = The game running will be closed.
+games-menu-power-off-downloads = The downloads stop.

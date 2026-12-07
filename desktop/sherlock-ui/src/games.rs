@@ -1328,6 +1328,11 @@ pub mod text {
     pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
     pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
     pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
+    // « Mettre en veille » and « Éteindre » (lot J-53).
+    pub const MENU_SLEEP: Tr = Tr("games-menu-sleep");
+    pub const MENU_POWER_OFF: Tr = Tr("games-menu-power-off");
+    pub const MENU_POWER_OFF_GAME: Tr = Tr("games-menu-power-off-game");
+    pub const MENU_POWER_OFF_DOWNLOADS: Tr = Tr("games-menu-power-off-downloads");
 
     // « Bibliothèque » (lot J-39): its filter, its sort, the states under a cover, the search.
     pub const FILTER_ALL: Tr = Tr("games-filter-all");

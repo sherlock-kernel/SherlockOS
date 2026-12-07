@@ -33,6 +33,9 @@ impl App {
             .map(|line| match line {
                 Line::Group(words) => Row::Group(words.get().to_owned()),
                 Line::Help(words) => Row::Help(words.get().to_owned()),
+                Line::Item(Action::PowerOff, enabled) => {
+                    Row::Held(self.menu_choice(menu, Action::PowerOff, enabled))
+                }
                 Line::Item(action, enabled) => Row::Choice(self.menu_choice(menu, action, enabled)),
             })
             .collect();
@@ -111,6 +114,18 @@ impl App {
             Action::Desktop => plain(
                 Lead::Icon(Icon::Desktop),
                 t::BACK_TO_DESKTOP.get(),
+                None,
+                End::Nothing,
+            ),
+            Action::Sleep => plain(
+                Lead::Icon(Icon::Sleep),
+                t::MENU_SLEEP.get(),
+                None,
+                End::Nothing,
+            ),
+            Action::PowerOff => plain(
+                Lead::Danger(Icon::Power),
+                t::MENU_POWER_OFF.get(),
                 None,
                 End::Nothing,
             ),

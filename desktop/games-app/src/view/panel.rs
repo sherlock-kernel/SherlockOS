@@ -16,7 +16,7 @@ use crate::app::{App, Message, Target};
 type Part<'a> = Element<'a, Message>;
 
 /// The list of a panel.
-const PANEL_LIST: &str = "games-panel-list";
+pub const PANEL_LIST: &str = "games-panel-list";
 
 /// What leads a row.
 pub(super) enum Lead {
@@ -56,6 +56,8 @@ pub(super) struct Choice {
 pub(super) enum Row {
     Group(String),
     Choice(Choice),
+    /// A part to choose by holding it, salmon filling it as it is held (lot J-53).
+    Held(Choice),
     Help(String),
 }
 
@@ -83,6 +85,7 @@ impl App {
                     })
                     .into(),
                 Row::Choice(choice) => self.panel_choice(choice),
+                Row::Held(choice) => self.panel_held(choice),
                 Row::Help(words) => container(muted(words, look::META_SIZE))
                     .padding([look::TIGHT / 2.0, look::TIGHT / 2.0])
                     .into(),
@@ -189,6 +192,33 @@ impl App {
         let focused = choice.target.as_ref().is_some_and(|t| self.is_focused(t));
         let press = choice.target.clone().map(Message::Activate);
         self.choice_row(choice, press, focused)
+    }
+
+    /// A part to choose by holding it, as « Quitter le jeu » of « Accès rapide » is.
+    fn panel_held<'a>(&self, choice: Choice) -> Part<'a> {
+        let focused = choice.target.as_ref().is_some_and(|t| self.is_focused(t));
+        let held = self.held();
+        let share = (held * 1000.0) as u16;
+        let fill: Part<'a> = if held > 0.0 {
+            row![
+                container(Space::new().width(Length::Fill).height(Length::Fill))
+                    .width(Length::FillPortion(share.max(1)))
+                    .style(look::hold_fill),
+                Space::new()
+                    .width(Length::FillPortion(1000 - share.min(999)))
+                    .height(Length::Fill),
+            ]
+            .into()
+        } else {
+            Space::new().into()
+        };
+        mouse_area(iced::widget::stack![
+            self.choice_row(choice, None, focused),
+            fill
+        ])
+        .on_press(Message::HoldPowerOff)
+        .on_release(Message::HoldEnd)
+        .into()
     }
 
     /// A part to choose that sends `press` (none: shown, not chosen), ringed when `focused`.

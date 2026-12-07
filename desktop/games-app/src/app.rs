@@ -307,6 +307,8 @@ pub enum Message {
     /// The pointer pressed or let go the confirmation held.
     HoldStart,
     HoldEnd,
+    /// A press on « Éteindre » of the menu: the row is focused, then held (lot J-53).
+    HoldPowerOff,
     /// Another `sherlockos-games` asked something: the guide button's or Super + G's
     /// Quick Access menu.
     Service(launcher::service::Request),
@@ -1273,6 +1275,9 @@ impl App {
                 {
                     self.hold = None;
                     pad::rumble(None, RUMBLE_DONE.0, RUMBLE_DONE.1, RUMBLE_DONE.2);
+                    if self.focused() == Some(Target::Account(accounts::Action::PowerOff)) {
+                        return self.power_off();
+                    }
                     if self.menu.is_some() {
                         return self.quit_game();
                     }
@@ -1424,6 +1429,12 @@ impl App {
                 }
             }
             Message::HoldEnd => self.hold = None,
+            Message::HoldPowerOff => {
+                if let Some(place) = self.place_of(&Target::Account(accounts::Action::PowerOff)) {
+                    self.focus = place;
+                }
+                return self.update(Message::HoldStart);
+            }
             Message::Service(launcher::service::Request::Toggle) | Message::QuickToggle => {
                 return self.toggle_quick_to_game();
             }
@@ -1994,6 +2005,9 @@ impl App {
         }
         if let Some(menu) = &self.menu {
             return self.quick_keyboard.is_none() && menu.focused() == Some(Item::Quit);
+        }
+        if self.account_menu.is_some() {
+            return self.focused() == Some(Target::Account(accounts::Action::PowerOff));
         }
         if self.sheet.is_none()
             && self.keyboard.is_none()

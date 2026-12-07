@@ -371,3 +371,7 @@ games-capture-saved = Capture enregistrée dans Images.
 games-capture-failed = Impossible d'enregistrer la capture.
 games-sign-in-steam = Se connecter à Steam
 games-relaunch = Relancer { $name }
+games-menu-sleep = Mettre en veille
+games-menu-power-off = Éteindre
+games-menu-power-off-game = Le jeu en cours sera fermé.
+games-menu-power-off-downloads = Les téléchargements s'arrêtent.

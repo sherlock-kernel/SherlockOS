@@ -8,6 +8,7 @@
 use iced::Task;
 use sherlock_ui::games::text as t;
 use sherlock_ui::i18n::Tr;
+use system_services::machine::Machine;
 
 use super::{App, Message, Target};
 use crate::focus::Focus;
@@ -31,6 +32,10 @@ pub enum Action {
     Steam,
     /// « Revenir au bureau ».
     Desktop,
+    /// « Mettre en veille »: at once, through the lock (lot J-53).
+    Sleep,
+    /// « Éteindre »: held, never pressed (lot J-53).
+    PowerOff,
     /// « Changer de compte » and « Se déconnecter »: both in Steam's own window.
     SwitchAccount,
     SignOut,
@@ -149,6 +154,15 @@ impl App {
                 }
                 lines.push(Line::Group(t::MENU_COMPUTER));
                 lines.push(Line::Item(Action::Desktop, true));
+                lines.push(Line::Item(Action::Sleep, true));
+                lines.push(Line::Item(Action::PowerOff, true));
+                // What powering off would lose, said under the row, only when it is true.
+                if self.quick_running() {
+                    lines.push(Line::Help(t::MENU_POWER_OFF_GAME));
+                }
+                if !self.downloads().is_empty() {
+                    lines.push(Line::Help(t::MENU_POWER_OFF_DOWNLOADS));
+                }
                 lines
             }
         }
@@ -174,11 +188,20 @@ impl App {
                 _ => self.close_accounts(),
             },
             Press::Menu => self.close_accounts(),
+            // « Éteindre » is held: `Message::Frame` powers off once the hold is over.
+            Press::Select if self.holding_needed() => {
+                if self.hold.is_none() {
+                    self.hold = Some(std::time::Instant::now());
+                    self.motion.now = std::time::Instant::now();
+                }
+                Task::none()
+            }
             Press::Move(direction) => {
                 let moved = self.focus.moved(&self.rows(), direction);
                 if moved != self.focus {
                     self.focus = moved;
                     self.motion.focus_moved();
+                    return self.menu_scroll();
                 }
                 Task::none()
             }
@@ -188,6 +211,17 @@ impl App {
             },
             _ => Task::none(),
         }
+    }
+
+    /// The panel's list scrolled so that the focused row shows, as far down as the row is in it:
+    /// the menu grew with the two power rows (lot J-53) and scrolls on a short screen.
+    fn menu_scroll(&self) -> Task<Message> {
+        let rows = self.account_targets().len().saturating_sub(1).max(1);
+        let y = self.focus.row.min(rows) as f32 / rows as f32;
+        iced::widget::operation::snap_to(
+            crate::view::PANEL_LIST,
+            iced::widget::scrollable::RelativeOffset { x: 0.0, y },
+        )
     }
 
     /// Shows `page`, the focus on `on`'s row, or on its first.
@@ -238,7 +272,34 @@ impl App {
                 let _ = self.close_accounts();
                 self.desktop()
             }
+            Action::Sleep => {
+                let _ = self.close_accounts();
+                self.machine(Machine::Sleep, Failure::Sleep)
+            }
+            // Held, never pressed: `Message::Frame` powers off once the hold is over.
+            Action::PowerOff => Task::none(),
         }
+    }
+
+    /// Powers off, after the hold of « Éteindre »: the menu closes, logind is asked.
+    pub(super) fn power_off(&mut self) -> Task<Message> {
+        let _ = self.close_accounts();
+        self.machine(Machine::PowerOff, Failure::PowerOff)
+    }
+
+    /// Asks logind for `machine` off the interface thread. Sleep goes through the lock: the
+    /// compositor locks the session on logind's `PrepareForSleep` (rule 9). A refusal is said.
+    fn machine(&self, machine: Machine, failure: Failure) -> Task<Message> {
+        Task::perform(
+            async move {
+                let bus = system_services::bus::system_for_actions().await?;
+                system_services::machine::run(&bus, machine).await
+            },
+            move |result| match result {
+                Ok(()) => Message::Left,
+                Err(error) => Message::Done(Err(crate::notice::failed(failure.clone(), &error))),
+            },
+        )
     }
 
     /// How Steam's own interface opens, when Steam is a source of the session.
