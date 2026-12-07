@@ -88,6 +88,9 @@ pub type Sources = Arc<Vec<Box<dyn Source>>>;
 
 /// The id of the grids' scrollable, which the focus moves.
 pub const GRID: &str = "games-grid";
+/// Sherlock's sheet: its frame, and what scrolls in it (issue #964).
+pub const SHERLOCK_FRAME: &str = "games-sherlock-frame";
+pub const SHERLOCK_SHEET: &str = "games-sherlock-sheet";
 
 /// The three sections of the header (lot J-37): resume, find, follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -183,6 +186,8 @@ pub enum Target {
     Key(usize, usize),
     /// Makes a controller vibrate, by its event device.
     Rumble(String),
+    /// « Appairer une manette Bluetooth » and its page (lot J-52b).
+    Pair(controllers::Pick),
     /// A choice on a step of the onboarding (lot J-34).
     Onboard(Choice),
     /// « Se connecter », « Installer » or « Afficher » on a service's card.
@@ -195,8 +200,6 @@ pub enum Target {
     Accounts,
     /// A row of the « Menu » panel.
     Account(accounts::Action),
-    /// A library chosen in « Où installer tes jeux », by its index.
-    Place(usize),
     /// « Réessayer » once the background launcher crashed or hung.
     Retry,
     /// « Plus tard »: the library without it, until it comes back.
@@ -298,6 +301,8 @@ pub enum Message {
     Front(window::Id, bool),
     /// A controller pressed, released, came or went.
     Pad(pad::Event),
+    /// What BlueZ answers while a controller is paired (lot J-52b).
+    Bluetooth(controllers::Bt),
     /// A button or key let go.
     Released(Press),
     /// Text typed on a physical keyboard.
@@ -539,7 +544,7 @@ impl App {
         app.saved = onboard::load(&state);
         app.state_file = Some(state);
         if onboard::shows_by_itself(session, &app.saved) {
-            app.onboarding = Some(Onboarding::first(app.saved.library.clone()));
+            app.onboarding = Some(Onboarding::first());
             app.focus = Focus::at(0, 0);
         }
         let load = Task::batch([app.load(), app.probe()]);
@@ -1157,6 +1162,9 @@ impl App {
         }
         match &self.screen {
             Screen::Game(_) => self.show(Screen::Tab(self.last_tab)),
+            Screen::Controllers if self.pads.search.is_some() => {
+                self.search_back().unwrap_or_else(Task::none)
+            }
             Screen::Controllers => match self.controllers_from.take() {
                 Some((screen, focus)) => self.show_at(screen, focus),
                 None => self.show(Screen::Tab(self.last_tab)),
@@ -1188,6 +1196,7 @@ impl App {
     /// What the back button of a level below names: where B leads.
     pub fn back_label(&self) -> Tr {
         match (&self.screen, &self.controllers_from) {
+            (Screen::Controllers, _) if self.pads.search.is_some() => t::CONTROLLERS,
             (Screen::Controllers, Some((Screen::Tab(tab), _))) => tab.label(),
             (Screen::Controllers, Some(_)) => t::BACK,
             _ => self.last_tab.label(),
@@ -1214,6 +1223,9 @@ impl App {
             self.motion.slide_to(start, first, self.line_height());
             scroll = self.scroll_grid();
         }
+        if self.sheet == Some(Sheet::Sherlock) {
+            scroll = self.scroll_sherlock();
+        }
         match game {
             Some(id) => {
                 let mut wanted = vec![Picture::Backdrop];
@@ -1229,6 +1241,21 @@ impl App {
             }
             None => scroll,
         }
+    }
+
+    /// Sherlock's sheet scrolled so that the part focused shows, on a screen too short for it
+    /// whole (issue #964): its rows from the first fix to « Annuler », top to bottom.
+    fn scroll_sherlock(&self) -> Task<Message> {
+        let rows = self.sheet_targets(Sheet::Sherlock).len();
+        let y = if rows > 1 {
+            (self.focus.row as f32 / (rows - 1) as f32).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        iced::widget::operation::snap_to(
+            SHERLOCK_SHEET,
+            iced::widget::scrollable::RelativeOffset { x: 0.0, y },
+        )
     }
 
     /// Moves the grid to where its slide is now.
@@ -1391,6 +1418,7 @@ impl App {
             Message::Pad(event @ (pad::Event::Details(..) | pad::Event::Used(_))) => {
                 self.pads.event(event);
             }
+            Message::Bluetooth(message) => return self.bluetooth(message),
             Message::Pad(pad::Event::Gone(device)) => {
                 self.pads.event(pad::Event::Gone(device.clone()));
                 self.controllers.retain(|c| c.device != device);
@@ -1929,6 +1957,7 @@ impl App {
                 };
                 return self.keyboard_typed(outcome);
             }
+            Target::Pair(pick) => return self.pick(pick),
             Target::Rumble(device) => {
                 pad::rumble(Some(&device), RUMBLE_TEST.0, RUMBLE_TEST.1, RUMBLE_TEST.2)
             }
@@ -1969,12 +1998,6 @@ impl App {
             Target::ConnectRetry => return self.retry_connect(),
             Target::Accounts => return self.open_accounts(),
             Target::Account(action) => return self.account_action(action),
-            Target::Place(index) => {
-                let path = self.full.libraries.get(index).map(|l| l.path.clone());
-                if let (Some(onboarding), Some(path)) = (&mut self.onboarding, path) {
-                    onboarding.library = Some(path);
-                }
-            }
             // Held, never pressed: `Message::Frame` ends the game once the hold is over.
             Target::Quit => {}
         }
@@ -2653,6 +2676,11 @@ impl App {
             frames,
             keys,
             Subscription::run(pad::events).map(Message::Pad),
+            if self.pads.search.is_some() {
+                Subscription::run(controllers::changes)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 

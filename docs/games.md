@@ -418,6 +418,19 @@ them: the bottom one always chooses.
   détectée. » and how to make one appear. Captures `games-controllers-<theme>-<1080p|720p>`
   and `games-controllers-none-<theme>-<1080p|720p>`; the dark 1080p and light 720p ones are
   visual references.
+- **Pairing a controller** (lot J-52b): « Appairer une manette Bluetooth » under the cards opens
+  a second page, « Mets la manette en mode appairage. ». While it is open BlueZ looks for
+  devices around (`Adapter1.StartDiscovery` on the first adapter, switched on first when it is
+  off) and the page lists the controllers found and not paired yet
+  (`system_services::bluetooth::controllers_found`: BlueZ's icon `input-gaming`), read again at
+  each change BlueZ announces. A on one pairs it with the agent the bar and Control Room use
+  (`bluetooth::pair`: `Pair`, then `Trusted` and `Connect`); a « Just Works » pairing, the
+  controllers' usual one, asks nothing. A code the agent asks to confirm shows with
+  « Confirmer » (A); B refuses it. Paired: « Manette appairée. » and back on « Manettes »,
+  where its card comes with its input device. Failed: « L'appairage a échoué. … » under the
+  title. B, or a pairing done, stops the scan; leaving cancels a pairing under way. No adapter:
+  « Bluetooth absent. ». Captures `games-controllers-pair-` and `games-controllers-code-<theme>-<size>`;
+  `games-controllers-pair-dark-1080p` and `-light-720p` are references.
 - **Vibration**: a rumble effect uploaded (`EVIOCSFF`) and played (an `EV_FF` event) on the
   event device, opened writable when the session may; a short one when a held action is done.
 - **Held to confirm**: « Désinstaller » is confirmed by holding the bottom
@@ -727,11 +740,15 @@ reference laptop).
   interface thread (lot J-30), then what he found (each cause with its first line of log as
   data), his verdict, and the fixes to choose. Nothing changes before the user chooses one;
   remaking the prefix is held. An anti-cheat that refuses Linux leaves no fix at all.
+  The sheet stays within the screen (issue #964, lot Q-262): on a screen too short for it whole
+  (1280 by 720), the steps, all done, give their room to what he found, and the sheet scrolls to
+  follow the focus down to « Annuler ».
 - **The checks before the launch**: « Jouer » first checks the game's disk (less than 2 GB free:
   its saves could fail), the dedicated card's driver, and missing files. They are a state of the
   launch screen since lot J-44 (below), no longer a sheet.
 
-Captures: `games-sherlock-looking`, `games-sherlock-fixes`.
+Captures: `games-sherlock-looking`, `games-sherlock-fixes`, `games-sherlock-light-720p` (a
+reference), `games-sherlock-dark-800p`.
 
 ## The launchers as they are, for Steam (lot J-33)
 
@@ -752,25 +769,41 @@ The first part of « Integrate, never restrict » (ADR 0062, amended by lot J-32
   library and views stay hidden (`docs/compositor.md`). The clients this interface starts carry
   `SHERLOCKOS_STEAM_BACKGROUND=1` (`games::client::BACKGROUND_VAR`), which tells the compositor
   that their library stays hidden on the desktop too, where a Steam the user started shows.
+- **Steam's toasts for controllers** (issue #956): in the game mode the interface says itself
+  that a controller connected (« Manettes »), and Steam's « Controller Connected /
+  Disconnected » toast would show over the game, drawn by Steam's overlay. Before it starts a
+  stopped client, never stopping a running one, the interface writes Steam's own setting
+  « When I connect or disconnect a controller: Show Toast » off: `"system" {
+  "ControllerConnectNotificationToast" "0" }` in the account's `localconfig.vdf` (the client
+  writes that file when it stops), the rest of the file as the client wrote it and a file cut
+  short never written. The user's value is kept beside it (`sherlockos-controller-toasts`); the
+  interface on the desktop puts it back before it starts the client, so that the desktop's toasts
+  are left as the user set them. The compositor keeps Steam's other toasts out of the game mode
+  (`docs/compositor.md`).
 - Left for beta 4: the other sources' entries, the desktop setting « Afficher les jeux et
   lanceurs sur le Bureau », the virtual pointer on the stick, the launch screen.
 
-## The first start: the onboarding (lot J-34)
+## The first start: the onboarding (lots J-34 and J-50)
 
 At the first start of the game mode's session (`--session`), the Games interface shows its
-onboarding before the library, driven by the controller like the rest. Every step has
-« Plus tard »; « Plus tard » on the welcome skips the whole of it. It shows by itself only once:
-leaving it, done or skipped, writes `done=1` to `$XDG_STATE_HOME/sherlockos/games-onboarding`
-(`~/.local/state` by default), with the library chosen (`library=<path>`) and the card chosen
-in « Menu » (`card=`, below).
+onboarding before the library, driven by the controller like the rest: three steps (lot J-50,
+`docs/design/game-mode-ux.md` 6.1), each with « Plus tard », which skips it; B goes back one
+step, and out from the first one. It shows by itself only once: leaving it, done or skipped,
+writes `done=1` to `$XDG_STATE_HOME/sherlockos/games-onboarding` (`~/.local/state` by default),
+with the card chosen in « Menu » (`card=`, below). « Premiers pas », in « Menu », opens it again
+at its first step.
 
 | Step | What it shows |
 | --- | --- |
-| Welcome | Sherlock's tile and his sentence, « Commencer », « Plus tard » |
 | « Tes comptes » | A card per service: its name (no maker's logo, our generic icons), its state, its action. Steam and Discord; the other services come with their sources, not before (a card without an action was a promise, issue #868) |
 | « Ta manette » | The controller seen last, its charge, « Tester la vibration », and its buttons in its own marks, lit once tried: a button's first press there only lights it (B tried does not leave the step) |
-| « Où installer tes jeux » | Steam's libraries with their free space; « Continuer » keeps the one chosen, which the install sheet then focuses first |
-| « Prêt » | Steam signed in, a controller, the card the games run on (or the dedicated card without its driver), the free space where they install; « Aller à la bibliothèque » |
+| « Trois boutons à connaître » | A « Choisir », B « Revenir en arrière », the guide button « Accès rapide : son, Discord, quitter le jeu », in the marks of the controller used last, or « Entrée », « Échap », « Super + G » after the keyboard; « Terminer » |
+
+Gone with lot J-50: the welcome (its sentence said nothing the first step does not), « Où
+installer tes jeux » (Steam's own install dialog chooses, #884; a `library=` line of an older
+state file is read past), « Prêt » (a list of claims). The accounts stay on one step, Steam and
+Discord side by side, rather than the design's two steps: the author asked for one page of
+every service.
 
 **Signing in never goes through us.** No field of ours asks for an identifier or a password:
 « Se connecter » opens the service's own window, and our interface draws only the frame around
@@ -780,7 +813,7 @@ that SherlockOS does not see the password, and B to cancel.
 
 | Service | State read | « Se connecter » |
 | --- | --- | --- |
-| Steam | `config/loginusers.vdf`: the last account (`MostRecent`, or, the client of 2026 no longer writing it, the latest `timestamp`) that signs in by itself (`AllowAutoLogin`, `AutoLogin` or `RememberPassword`) is « Connecté »; the folder or the program `steam` alone is « Non connecté »; neither is « Pas installé » | Creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the compositor then maps Steam's windows, lot J-23), and `Source::sign_in(true)`: Steam's client stopped if it runs without an account (its sign-in window was hidden when it mapped) and started again, silent, so that only its sign-in window shows. Never started before: `steam -silent`, its first start making its folder. The interface reads the services every second; once signed in, the mark goes, the frame fades out, the card glows and says « Connecté », and the library is read (the sources found again when Steam had no folder). The wait has an end (issue #876): while the updater's log, written in the last 2 minutes, ends in an update under way, the frame says « Steam se met à jour… » with its percentage once the log gives it, and the wait starts again once it ends; otherwise, after 60 seconds without Steam's web helper (`steamwebhelper` in `/proc`, which draws its windows) or 5 minutes with it (the user may be signing in), the frame says « Steam ne s'ouvre pas » with « Réessayer » (the client stopped and started again, as at first) and « Plus tard » (as B, cancelled). Cancelled: `Source::sign_in(false)` stops the client without an account, its window with it. « Installer »: Control Room's Modules page (the Gaming module brings Steam) |
+| Steam | `config/loginusers.vdf`: the last account (`MostRecent`, or, the client of 2026 no longer writing it, the latest `timestamp`) that signs in by itself (`AllowAutoLogin`, `AutoLogin` or `RememberPassword`) is « Connecté »; the folder or the program `steam` alone is « Non connecté »; neither is « Pas installé » | Creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the compositor then maps Steam's windows, lot J-23), and `Source::sign_in(true)`: Steam's client stopped if it runs without an account (its sign-in window was hidden when it mapped) and started again, silent, so that only its sign-in window shows. Never started before: `steam -silent`, its first start making its folder. The interface reads the services every second; once signed in, the mark goes, the frame fades out, the card glows and says « Connecté », and the library is read (the sources found again when Steam had no folder). The wait has an end (issue #876): while the updater's log, written in the last 2 minutes, ends in an update under way, the frame says « Steam se met à jour… » with its percentage once the log gives it, and the wait starts again each time it moves and once it ends; an update whose progress stays the same for 5 minutes (`UPDATE_STALLED`) is late too (lot J-50); otherwise, after 60 seconds without Steam's web helper (`steamwebhelper` in `/proc`, which draws its windows) or 5 minutes with it (the user may be signing in), the frame says « Steam met du temps à s'ouvrir » with « Réessayer » (the client stopped and started again, as at first) and « Plus tard » (as B, cancelled). Cancelled: `Source::sign_in(false)` stops the client without an account, its window with it. « Installer »: Control Room's Modules page (the Gaming module brings Steam) |
 | Discord | Installed (`quick::discord`), « Ouvert » when one of its sockets (`discord-ipc-N`, native or the Flatpak's) is there. Whether an account is signed in is never read: Discord keeps it with a token | Opens Discord: its window shows over the screen (lot Q-220); the slot says « La fenêtre de Discord s'ouvre… », then to sign in in its window and choose « Terminé », or that it is hidden, or after 30 s that it did not open. « Terminé » (in the band under Discord's window), A or B end the frame and hide the window, Discord running on; hidden by us, « Afficher » shows it again. « Installer »: its Flatpak from Flathub (`--user`, Flathub added to the user installation first, as for the Quick Access menu), then opened; a failure shows flatpak's last error line |
 
 The window chosen for Steam is its desktop sign-in dialog, not Big Picture's (`-gamepadui`):
@@ -792,21 +825,23 @@ Without any source of games but with the program `steam`, the interface shows th
 (not « Steam n'est pas installé »), whose button opens the same frame.
 
 **Captures** (`captures_of_the_onboarding`): `games-onboarding-<screen>-<theme>-<size>`, the
-screens `welcome`, `accounts`, `accounts-installing`, `connect-steam`, `accounts-connected`,
-`connect-discord`, `connect-discord-shown` (under a stand-in for Discord's window),
-`controller`, `library`, `ready`, in `dark` and `light`, at `1080p` (laid out at 1600 by 900, the
-interface's scale of 1.2) and `720p`. The references are those of the welcome, « Tes comptes »,
-« Ta manette » and « Prêt ».
+screens `accounts`, `accounts-installing`, `connect-steam`, `connect-steam-updating`,
+`connect-steam-late`, `accounts-connected`, `connect-discord`, `connect-discord-shown` (under a
+stand-in for Discord's window), `controller`, `buttons` (a PlayStation controller's marks),
+`buttons-keys` (after a key), in `dark` and `light`, at `1080p` (laid out at 1600 by 900, the
+interface's scale of 1.2) and `720p`. The references are those of « Tes comptes », « Ta
+manette » and « Trois boutons à connaître ».
 
-**Tests**: the steps' state machine (`onboarding.rs`: forward, back, « Plus tard », the
-buttons tried), the state file, Steam read from a fake home (no folder, the program
+**Tests**: the steps' state machine (`onboarding.rs`: three steps, forward, back, « Plus
+tard », the buttons tried), the state file (an older one's `library=` read past), Steam read from a fake home (no folder, the program
 alone, an account that asks each time, one that signs in by itself), Discord from a fake home and
 runtime folder (absent, Flatpak alone, installed, its socket), its install against a fake
 `flatpak` whose user installation has no remote (`quick.rs`: installed once Flathub is added,
 flatpak's last line when Flathub cannot be reached); in the interface, a whole
-onboarding with Steam's frame cancelled, then signed in under it, and Discord's « Terminé »;
+onboarding with Steam's frame cancelled, then signed in under it, and Discord's « Terminé »,
+then opened again from « Menu »;
 Steam's wait late without a window, longer with its web helper, its update with
-its percentage (`games::steam::update`: the updater's lines of a first start, a start without
+its percentage, late once it no longer moves (`games::steam::update`: the updater's lines of a first start, a start without
 update, a log left halfway, the web helper by its name in a fake `/proc`).
 
 **Not verified on a machine** (the reference laptop was off): Steam's desktop sign-in window
@@ -833,6 +868,7 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) |
 | « Discord » | « Pas installé », « Installé », « Ouvert », « Installation… » | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs |
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
+| « Premiers pas » | | The first start's three steps again (lot J-50) |
 | « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |
 
 The card chosen is only kept: J-43 gives it to the games (stability rule 9, the driver); until

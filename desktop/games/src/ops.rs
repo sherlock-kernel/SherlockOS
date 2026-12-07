@@ -162,6 +162,80 @@ pub fn choose_tool(config: &Path, appid: u32, tool: Option<&str>) -> Result<(), 
     write_whole(config, &vdf::write(&doc))
 }
 
+/// Where the account's `localconfig.vdf` keeps Steam's setting « When I connect or disconnect a
+/// controller: Show Toast » (`ControllerConnectNotificationToast`, read in the client's
+/// `steamui.so`), on by default.
+const CONTROLLER_TOASTS: [&str; 2] = ["system", "ControllerConnectNotificationToast"];
+
+/// Beside `localconfig.vdf`: the user's own value of that setting, kept while the game mode
+/// turns it off (empty: Steam's default).
+const KEPT_TOASTS: &str = "sherlockos-controller-toasts";
+
+fn kept_toasts(config: &Path) -> PathBuf {
+    config.with_file_name(KEPT_TOASTS)
+}
+
+/// `localconfig.vdf` read whole, every map closed: a file cut short is never written back.
+/// `None` without the file (no account yet: the client makes it).
+fn read_whole(config: &Path) -> Result<Option<Document>, Error> {
+    let text = match std::fs::read_to_string(config) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(io(config)(error)),
+    };
+    let format = || Error::Format(config.display().to_string());
+    if !vdf::complete(&text) {
+        return Err(format());
+    }
+    vdf::parse(&text).map(Some).ok_or_else(format)
+}
+
+/// The game mode turns off Steam's toasts when a controller connects or goes (issue #956): the
+/// Games interface says it itself (« Manettes »), and Steam's toast would show over the game,
+/// drawn by its overlay. The user's value is kept the first time, for the desktop. With the
+/// client stopped: it writes the file when it stops. `true` when the file was written.
+pub fn quiet_controller_toasts(config: &Path) -> Result<bool, Error> {
+    let Some(mut doc) = read_whole(config)? else {
+        return Ok(false);
+    };
+    let current = doc.value.text_at(&CONTROLLER_TOASTS).map(str::to_owned);
+    if current.as_deref() == Some("0") {
+        return Ok(false);
+    }
+    let kept = kept_toasts(config);
+    if !kept.exists() {
+        std::fs::write(&kept, current.unwrap_or_default()).map_err(io(&kept))?;
+    }
+    let [section, key] = CONTROLLER_TOASTS;
+    doc.value.map_mut(section).set(key, Vdf::Text("0".into()));
+    write_whole(config, &vdf::write(&doc))?;
+    Ok(true)
+}
+
+/// Outside the game mode, the user's own value of that setting back, as the game mode found it.
+/// With the client stopped. `true` when the file was written.
+pub fn restore_controller_toasts(config: &Path) -> Result<bool, Error> {
+    let kept = kept_toasts(config);
+    let value = match std::fs::read_to_string(&kept) {
+        Ok(value) => value,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(io(&kept)(error)),
+    };
+    let Some(mut doc) = read_whole(config)? else {
+        std::fs::remove_file(&kept).map_err(io(&kept))?;
+        return Ok(false);
+    };
+    let [section, key] = CONTROLLER_TOASTS;
+    let system = doc.value.map_mut(section);
+    match value.trim() {
+        "" => system.remove(key),
+        value => system.set(key, Vdf::Text(value.to_owned())),
+    }
+    write_whole(config, &vdf::write(&doc))?;
+    std::fs::remove_file(&kept).map_err(io(&kept))?;
+    Ok(true)
+}
+
 /// The prefix of `appid` in `library`.
 pub fn prefix(library: &Path, appid: u32) -> PathBuf {
     library.join("steamapps/compatdata").join(appid.to_string())
@@ -234,6 +308,65 @@ mod tests {
         assert!(!manifest_path(&root.join("b"), 620).exists());
         // The prefix stays.
         assert!(prefix(&root.join("b"), 620).is_dir());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Issue #956: the game mode turns Steam's controller toasts off in the account's settings,
+    /// the rest of the file kept, and the desktop puts the user's value back; a file cut short is
+    /// left alone, and without the file there is nothing to do.
+    #[test]
+    fn turns_off_the_controller_toasts_then_puts_them_back() {
+        let root = dir("toasts");
+        let config = root.join("localconfig.vdf");
+        assert!(!quiet_controller_toasts(&config).unwrap());
+        assert!(!config.exists());
+        // As the client writes it, the setting never changed: Steam's default.
+        let file = "\"UserLocalConfigStore\"\n{\n\t\"system\"\n\t{\n\t\t\"PushToTalkKey\"\t\t\"0\"\n\t}\n\t\
+                    \"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\
+                    \"620\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n";
+        std::fs::write(&config, file).unwrap();
+        let toasts = || {
+            crate::steam::document(&config)
+                .unwrap()
+                .value
+                .text_at(&CONTROLLER_TOASTS)
+                .map(str::to_owned)
+        };
+        assert!(quiet_controller_toasts(&config).unwrap());
+        assert_eq!(toasts().as_deref(), Some("0"));
+        let doc = crate::steam::document(&config).unwrap();
+        assert_eq!(doc.value.text_at(&["system", "PushToTalkKey"]), Some("0"));
+        assert_eq!(
+            doc.value
+                .text_at(&["Software", "Valve", "Steam", "apps", "620", "LaunchOptions"]),
+            Some("-novid")
+        );
+        // Already off: not written again, the user's value still kept.
+        assert!(!quiet_controller_toasts(&config).unwrap());
+        // The desktop: Steam's default back, the file as the client wrote it.
+        assert!(restore_controller_toasts(&config).unwrap());
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), file);
+        assert!(!restore_controller_toasts(&config).unwrap());
+
+        // A user who turned them on himself gets his value back.
+        std::fs::write(
+            &config,
+            file.replace(
+                "\"PushToTalkKey\"",
+                "\"ControllerConnectNotificationToast\"\t\t\"1\"\n\t\t\"PushToTalkKey\"",
+            ),
+        )
+        .unwrap();
+        assert!(quiet_controller_toasts(&config).unwrap());
+        assert_eq!(toasts().as_deref(), Some("0"));
+        assert!(restore_controller_toasts(&config).unwrap());
+        assert_eq!(toasts().as_deref(), Some("1"));
+
+        // Cut short: an error, the file unchanged.
+        let cut = &file[..file.len() - 4];
+        std::fs::write(&config, cut).unwrap();
+        assert!(quiet_controller_toasts(&config).is_err());
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), cut);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

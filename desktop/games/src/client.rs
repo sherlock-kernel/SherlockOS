@@ -104,6 +104,8 @@ pub struct Client {
     pub prepare: fn(&mut Command) -> &mut Command,
     /// Where the processes are read: `/proc`, a fake in the tests.
     pub proc: PathBuf,
+    /// The session runs in the game mode (`SHERLOCKOS_MODE=game`).
+    pub game_mode: bool,
     watch: Arc<Mutex<Watch>>,
 }
 
@@ -118,6 +120,7 @@ impl Client {
             path,
             prepare: |command| command,
             proc: PathBuf::from("/proc"),
+            game_mode: std::env::var_os("SHERLOCKOS_MODE").is_some_and(|mode| mode == "game"),
             watch: Arc::default(),
         }
     }
@@ -227,6 +230,9 @@ impl Client {
             program: program.into(),
             source: std::io::ErrorKind::NotFound.into(),
         })?;
+        if keep {
+            self.quiet_toasts();
+        }
         (self.prepare)(&mut command);
         command.env(BACKGROUND_VAR, "1");
         if offload {
@@ -248,6 +254,26 @@ impl Client {
             reap(Some((child, Instant::now())));
         }
         Ok(())
+    }
+
+    /// Before the client starts, stopped: in the game mode its toasts for controllers turned
+    /// off, the user's value put back outside it (issue #956, `ops::quiet_controller_toasts`).
+    /// A failure only leaves the setting as it is.
+    fn quiet_toasts(&self) {
+        let Some(config) = crate::compat::localconfig(&self.steam) else {
+            return;
+        };
+        let written = if self.game_mode {
+            crate::ops::quiet_controller_toasts(&config)
+        } else {
+            crate::ops::restore_controller_toasts(&config)
+        };
+        match written {
+            Ok(true) if self.game_mode => tracing::info!("Steam's toasts for controllers off"),
+            Ok(true) => tracing::info!("Steam's toasts for controllers as the user left them"),
+            Ok(false) => {}
+            Err(error) => tracing::warn!("Steam's toasts for controllers unchanged: {error}"),
+        }
     }
 
     /// Starts the client without a window, its games on the dedicated card. Nothing when it runs,
@@ -522,6 +548,35 @@ mod tests {
         client.retry().unwrap();
         assert_eq!(settled(&client), State::Stopped);
         assert_eq!(starts(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Issue #956: in the game mode, the client reads its settings with its toasts for
+    /// controllers already off; on the desktop, as the user left them.
+    #[test]
+    fn the_client_starts_with_its_controller_toasts_off_in_the_game_mode() {
+        let (mut client, dir) = fake(
+            "toasts",
+            "cp \"$(dirname \"$0\")/../Steam/userdata/7/config/localconfig.vdf\" \
+             \"$(dirname \"$0\")/seen\"",
+        );
+        let config = dir.join("Steam/userdata/7/config/localconfig.vdf");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "\"UserLocalConfigStore\"\n{\n}\n").unwrap();
+        let seen = |client: &Client| {
+            // `retry`: a second end soon after its start is no crash to stop for here.
+            client.retry().unwrap();
+            assert_ne!(settled(client), State::Starting);
+            crate::steam::document(&dir.join("bin/seen"))
+                .expect("the client started")
+                .value
+                .text_at(&["system", "ControllerConnectNotificationToast"])
+                .map(str::to_owned)
+        };
+        client.game_mode = true;
+        assert_eq!(seen(&client).as_deref(), Some("0"));
+        client.game_mode = false;
+        assert_eq!(seen(&client), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
