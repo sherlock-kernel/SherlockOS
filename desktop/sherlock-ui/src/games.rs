@@ -1,5 +1,5 @@
 //! The Games interface of the game mode (ADR 0062, lot J-24): its sizes, colors, styles and
-//! texts, after the « Mode jeu » board (`docs/design/planches/Jeu.dc.html`). A full-screen
+//! texts, after the game mode's boards (`docs/design/planches/Jeu*.dc.html`). A full-screen
 //! window driven by a controller: every focusable part has a ring of the accent when focused.
 
 use std::time::Duration;

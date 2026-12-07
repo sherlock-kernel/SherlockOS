@@ -279,12 +279,41 @@ on fake logs (each cause, the kernel anti-cheats that block every fix, Easy Anti
 with its runtime, the launch options joined, saved and restored, a shader cache put aside). Nothing here was run
 against the reference laptop's Steam yet (unreachable while the lot was written).
 
-## The interface (lot J-24)
+## The interface (lots J-24 and J-54)
 
 `sherlockos-games` (crate `desktop/games-app`) is the Games interface. The game mode's session
 starts it with `--session` (lot J-23); started from a terminal it is an ordinary window. It
-follows the « Mode jeu » board (`docs/design/planches/Jeu.dc.html`); sizes, colors and texts are
-in `sherlock_ui::games` and `locales/*/games.ftl`.
+follows the game mode's boards (`docs/design/planches/Jeu<Écran>.dc.html`, light in
+`planches-clair/`), described in `docs/design/game-mode-ux.md`; they replaced the single board
+`Jeu.dc.html` (lot J-54). Sizes, colors and texts are in `sherlock_ui::games` and
+`locales/*/games.ftl`.
+
+**Every screen, its board, its references** (lot J-54, issue #880). Each state of a board that
+the interface builds has a capture test in `src/captures.rs` (fictional games drawn as discs on
+a color); its capture dark at 1920 by 1080 and light at 1280 by 720 is a visual reference
+(`desktop/visual-check/references/games-<name>.png`), checked by `just check-screenshots` in
+the CI. The references at the board's size of lot J-27 (`games-home-<theme>`,
+`games-grid-<theme>`, `games-page-<theme>`) are gone: the boards' states replace them.
+
+| Screen | Board | Section below | References (`games-…`) |
+| --- | --- | --- | --- |
+| « Accueil » | `JeuAccueil` | « Accueil », this section | `home-dark-1080p`, `home-light-720p`, `home-playing-dark-1080p`, `home-first-game-light-720p` |
+| « Bibliothèque » | `JeuBibliotheque` | « « Bibliothèque » and the search » | `library-dark-1080p`, `library-light-720p` |
+| The search | `JeuRecherche` | « « Bibliothèque » and the search » | `search-dark-1080p`, `search-light-720p` |
+| A game's page, installed | `JeuFiche` | « A game's page » | `page-installed-dark-1080p`, `page-installed-light-720p`, `page-failed-dark-1080p` |
+| A game's page, downloading | `JeuFicheTelechargement` | « A game's page », « How a game is installed » | `page-download-dark-1080p`, `page-download-light-720p`, `paused-download-dark-1080p`, `paused-download-light-720p` |
+| The install sheet | none (lot Q-225b, after the design's sheets) | « How a game is installed » | `install-sheet-one-dark-1080p`, `install-sheet-two-light-720p` |
+| « Options » | `JeuOptions` | « The « Options » panel of a game » | `options-dark-1080p`, `options-light-720p` |
+| « Téléchargements » | `JeuTelechargements` | — | none yet: its three groups come with lot J-45 |
+| The launch | `JeuLancement` | « The launch screen » | `launch-question-…`, `launch-shaders-…`, `launch-checks-…`, `launch-not-started-…` (`dark-1080p`, `light-720p`) |
+| The launch failed | `JeuLancementEchec` | « The launch screen » | `launch-failed-dark-1080p`, `launch-failed-light-720p` |
+| « Accès rapide » | `JeuAccesRapide` | « The Quick Access menu » | `quick-access-dark-1080p`, `quick-access-light-720p` |
+| « Menu » | `JeuMenu` | « The « Menu » panel » | `menu-dark-1080p`, `menu-light-720p` |
+| « Manettes » | `JeuManettes` | « Controller », this section | `controllers-dark-1080p`, `controllers-light-720p`; pairing over Bluetooth comes with lot J-52 |
+| The first start | `JeuPremierDemarrage`, `JeuPremierDemarrageManette` | « The first start: the onboarding » | `onboarding-welcome-dark-1080p`, `onboarding-accounts-dark-1080p`, `onboarding-accounts-light-1080p`, `onboarding-controller-dark-720p`, `onboarding-ready-light-720p`, until its three steps of lot J-50 |
+| The message screen | `JeuSteamArrete` | « The toast, the capture's toast, the message screen » | `steam-crashed-dark-1080p`, `steam-crashed-light-720p` |
+| Sherlock | `JeuSherlock` | « Sherlock and « Prêt à jouer » » | `sherlock-dark-1080p`, `sherlock-light-720p` (the sheet as it is, within the screen at 1280 by 720 since lot Q-262). The sheet's states of lot J-51b, `sherlock-<state>-…`, will replace them |
+| The banner, the toast, the hints | design section 5 | « Banners and one sentence per failure », « The toast… », « Input » | `banner-error-dark-1080p`, `banner-error-light-720p`, `toast-dark-1080p`, `toast-light-720p`, `hints-controller-…`, `hints-keyboard-…` (`dark-1080p`, `light-720p`) |
 
 **Its window on the desktop** (lot Q-210): it opens at `games::WINDOW` (1280 by 800, fitted to
 the work area by the compositor), then asks to be maximized, once the runtime knows the window
@@ -318,10 +347,9 @@ window made smaller by hand cuts. In the game mode's session the compositor show
 - **« Bibliothèque »**: every game in a grid of covers as wide as the screen allows, its filter
   and sort bar above, the search's results (« « Bibliothèque » and the search », lot J-39).
 - **A game's page**: see « A game's page » (lot J-41) below.
-- **Install**: « Installer » opens Steam's own install dialog in our frame, which chooses the
-  library (« How a game is installed » above); no sheet of ours before it.
-- **Pause**: stops Steam's client, which pauses every download (said under the progress);
-  « Reprendre » starts it again.
+- **Install**: « Installer » opens our sheet « Installer <jeu> ? » and answers Steam's dialog
+  (« How a game is installed » above).
+- **Pause and « Reprendre »**: see « How a game is installed » above (issue #913).
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
   `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
   client not running yet is started by the interface, with the dedicated card's variables,
@@ -621,7 +649,7 @@ its Documents' link come from `Source::details`, read with the library.
 installed, the window opened at the screen's size; two of them in `docs/games/`), since issue
 #862 `games-install-asked-<theme>-<1080p|720p>` (`captures_of_an_install_asked`: « Installer »
 handed to Steam, no sheet of ours; two of them in `docs/games/`), written to
-`target/tmp/`. The first six are visual references (`desktop/visual-check/references`).
+`target/tmp/`. The visual references are listed by screen in « The interface » (lot J-54).
 
 ## The Quick Access menu (lots J-29 and J-46)
 
@@ -726,8 +754,8 @@ reference laptop).
   its saves could fail), the dedicated card's driver, and missing files. They are a state of the
   launch screen since lot J-44 (below), no longer a sheet.
 
-Captures: `games-sherlock-looking`, `games-sherlock-fixes`, `games-sherlock-light-720p` (a
-reference), `games-sherlock-dark-800p`.
+Captures: `games-sherlock-looking`, `games-sherlock-fixes`, `games-sherlock-dark-1080p` and
+`games-sherlock-light-720p` (references), `games-sherlock-dark-800p`.
 
 ## The launchers as they are, for Steam (lot J-33)
 

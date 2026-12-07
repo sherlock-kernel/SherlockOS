@@ -2056,13 +2056,14 @@ fn bounds_of(
 
 /// Issue #964: at 1280 by 720 and 1280 by 800, Sherlock's sheet with what he found and his
 /// fixes stays within the screen, every text whole, « Annuler » too once focused. It used to run
-/// below the screen at 1280 by 720, « Annuler » cut. Captures `sherlock-<theme>-<size>`; the
-/// light 720p one is a visual reference.
+/// below the screen at 1280 by 720, « Annuler » cut. Captures `sherlock-<theme>-<size>`; the dark
+/// 1080p and light 720p ones are the visual references of the board `JeuSherlock` (lot J-54).
 #[test]
 fn sherlocks_sheet_fits_a_small_screen() {
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
     let mut cut = Vec::new();
     for (which, theme_name, size_name, screen) in [
+        (Theme::Dark, "dark", "1080p", (1920.0, 1080.0)),
         (Theme::Light, "light", "720p", (1280.0, 720.0)),
         (Theme::Dark, "dark", "800p", (1280.0, 800.0)),
     ] {
