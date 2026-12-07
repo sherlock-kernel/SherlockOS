@@ -196,6 +196,8 @@ impl App {
             Some(Target::Play(id)) => self.play_label(id),
             Some(Target::Open(_)) => t::HINT_OPEN,
             Some(Target::Rumble(_)) => t::RUMBLE_TEST,
+            Some(Target::Pair(crate::app::controllers::Pick::Device(_))) => t::PAIR_HINT,
+            Some(Target::Pair(crate::app::controllers::Pick::Confirm)) => t::PAIR_CONFIRM,
             // On a page: what its button says (lot J-41).
             Some(target) if matches!(self.screen, Screen::Game(_)) => {
                 self.page_word(target).unwrap_or(t::HINT_SELECT)

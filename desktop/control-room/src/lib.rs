@@ -14,6 +14,7 @@ pub mod clipboard;
 pub mod containers;
 pub mod displays;
 pub mod energy;
+pub mod fans;
 pub mod follow;
 pub mod graphics;
 pub mod instance;
