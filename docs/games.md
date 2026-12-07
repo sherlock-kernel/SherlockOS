@@ -952,7 +952,7 @@ line, the hints at the bottom.
 | Steam not running | « Démarrage de Steam… » | `steam.pid` |
 | Cloud saves | « Steam synchronise les sauvegardes du jeu… » | `logs/console_log.txt`: `GameAction [AppID <id>, …] : LaunchApp changed task to SynchronizingCloud` |
 | Shaders | « Steam prépare les shaders du jeu · 55 % » and why it takes minutes | `ProcessingShaderCache` in the console log, the percentage from `logs/shader_log.txt` (`Still replaying <id> (55%, …)`) |
-| Steam asks something | Amber « Steam attend une réponse », « Réponds dans la fenêtre de Steam pour lancer le jeu. » | `LaunchApp waiting for user response to <task>`, any task but the shaders |
+| Steam asks something | Amber « Steam attend une réponse », « Réponds dans la fenêtre de Steam pour lancer le jeu. » | `LaunchApp waiting for user response to <task>`, any task but the shaders, read twice in a row (a second): Steam asks itself and answers in the same second for `ShowInterstitials` and `CreatingProcess`. Cleared when the game starts |
 | Nothing after 90 s | « Nébuleuse n'a pas démarré », « Réessayer », « Demander à Sherlock », « Retour » | 90 s (`START_SECONDS`) counted from Steam's last step: the shaders and a question hold the wait |
 | Closed within 15 s | « Le lancement de Nébuleuse a échoué », « Le jeu s'est fermé après 8 secondes. … », « Demander à Sherlock » first | the game's processes seen, then gone (`EARLY_END`) |
 

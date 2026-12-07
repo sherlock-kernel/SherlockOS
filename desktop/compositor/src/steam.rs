@@ -51,16 +51,17 @@ const VIEWS: &[&str] = &[
 /// and a space for a no-break space. The window itself has no sign of its own: an ordinary
 /// window of fixed size, as some of Steam's questions are.
 const LAUNCHING: &[&str] = &[
-    "Launching...",        // English
-    "Lancement...",        // French
-    "Wird gestartet ...",  // German
-    "Iniciando...",        // Spanish, Latin American, Brazilian
-    "A iniciar...",        // Portuguese
-    "Avvio in corso...",   // Italian
-    "Wordt gestart ...",   // Dutch
-    "Starter...",          // Danish
-    "Starter ...",         // Norwegian
-    "Startar ...",         // Swedish
+    "Launching...",       // English
+    "Lancement...",       // French
+    "Wird gestartet ...", // German
+    "Iniciando...",       // Spanish, Latin American, Brazilian
+    "A iniciar...",       // Portuguese
+    "Avvio in corso...",  // Italian
+    "Wordt gestart ...",  // Dutch
+    "Starter...",         // Danish
+    "Starter ...",        // Norwegian
+    "Startar ...",        // Swedish
+    // check-language: allow-next-line: Steam's own title in Finnish, matched, never shown.
     "Käynnistetään...",    // Finnish
     "Uruchamianie...",     // Polish
     "Spouštění...",        // Czech
