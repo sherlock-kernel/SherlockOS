@@ -647,6 +647,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
 | « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
 | « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; « Masquer Discord » while its window shows, « Afficher Discord » once hidden (lot Q-220); absent, installs its Flatpak from Flathub first | the compositor, `flatpak` |
+| « Fenêtres », only when another window is open in the mode (lot J-47, #878) | One row per window, its title: a browser opened from Steam, a program a game started. A shows it in front with the keyboard (the panel closes, out of its minimized state); X (F2 on a keyboard) asks its application to close it, its row gone at once, back at the next read if the application kept it (a question about unsaved work). Not listed: the interface, Discord (its row in « Outils »), a game Steam started, a dialog with a parent | the compositor (`game_windows.rs`): `$XDG_RUNTIME_DIR/sherlockos-game-windows` read, `sherlockos-game-window-request` written |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
 | « Revenir au bureau » | `sherlockos-mode desktop` | the session |
 
@@ -656,8 +657,8 @@ mode runs no notification daemon) and Sherlock's word (he cannot read the journa
 still runs; he is offered when it stops). Tests: the rows as the machine has them, the values and
 the second pages (`quick.rs`), the strip and the hold (`app/tests.rs`). Captures
 (`captures_of_quick_access`): `games-quick-access-<state><theme>-<1080p|720p>` over a game, its
-page « Limite d'images » (`fps-`) and over the interface (`interface-`); the two of the board are
-visual references. **Not verified on a machine**: the panel over a real game in full screen, the
+page « Limite d'images » (`fps-`), over the interface (`interface-`) and with two other windows
+(`windows-`, lot J-47); the two of the board and the two of « Fenêtres » are visual references. **Not verified on a machine**: the panel over a real game in full screen, the
 counter's switch shown at once by MangoHud under Proton.
 
 - **Frame limit**: the gaming module brings MangoHud (`mangohud`, `lib32-mangohud`). Steam's

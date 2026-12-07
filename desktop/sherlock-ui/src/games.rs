@@ -1394,6 +1394,9 @@ pub mod text {
     pub const CAPTURE_SAVED: Tr = Tr("games-capture-saved");
     pub const CAPTURE_FAILED: Tr = Tr("games-capture-failed");
     pub const SIGN_IN_STEAM: Tr = Tr("games-sign-in-steam");
+    /// The group of the other windows of the game mode, in « Accès rapide » (lot J-47).
+    pub const QUICK_WINDOWS: Tr = Tr("games-quick-windows");
+    pub const HINT_CLOSE_WINDOW: Tr = Tr("games-hint-close-window");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at

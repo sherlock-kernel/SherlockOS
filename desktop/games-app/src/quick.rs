@@ -51,6 +51,8 @@ pub enum Item {
     Counter,
     Screenshot,
     Discord,
+    /// Another window of the game mode, by its place in « Fenêtres » (lot J-47).
+    Window(usize),
     Desktop,
 }
 
@@ -77,6 +79,16 @@ pub struct Status {
     pub limiter: bool,
     pub fps: u32,
     pub discord: Discord,
+    /// The other windows of the game mode, as the compositor lists them (lot J-47).
+    pub windows: Vec<OtherWindow>,
+}
+
+/// Another window open in the game mode: a browser from Steam, a program a game started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherWindow {
+    /// The compositor's id of the window.
+    pub id: u32,
+    pub title: String,
 }
 
 /// Discord, as the session has it.
@@ -151,6 +163,10 @@ pub enum Ask {
     Counter,
     Screenshot,
     Discord,
+    /// Shows another window of the game mode, by its id: the panel closes.
+    ShowWindow(u32),
+    /// Asks another window's application to close it.
+    CloseWindow(u32),
     Desktop,
     /// Ends the game: held, never pressed.
     HoldQuit,
@@ -205,6 +221,7 @@ impl Quick {
         }
         rows.extend(self.performances().into_iter().map(|item| vec![item]));
         rows.push(vec![Item::Screenshot, Item::Discord]);
+        rows.extend((0..self.status.windows.len()).map(|i| vec![Item::Window(i)]));
         rows.push(vec![Item::Desktop]);
         rows
     }
@@ -377,9 +394,29 @@ impl Quick {
             Some(Item::Counter) => Ask::Counter,
             Some(Item::Screenshot) => Ask::Screenshot,
             Some(Item::Discord) => Ask::Discord,
+            Some(Item::Window(i)) => self
+                .status
+                .windows
+                .get(i)
+                .map_or(Ask::Nothing, |w| Ask::ShowWindow(w.id)),
             Some(Item::Desktop) => Ask::Desktop,
             Some(Item::Brightness) | None => Ask::Nothing,
         }
+    }
+}
+
+impl Quick {
+    /// X on a window of « Fenêtres »: closed, its row gone at once; the focus stays on the
+    /// row now in its place.
+    pub fn close_window(&mut self) -> Ask {
+        let Some(Item::Window(i)) = self.focused() else {
+            return Ask::Nothing;
+        };
+        if i >= self.status.windows.len() {
+            return Ask::Nothing;
+        }
+        let window = self.status.windows.remove(i);
+        Ask::CloseWindow(window.id)
     }
 }
 
@@ -553,6 +590,48 @@ pub fn ask_panel(places: &Places, show: bool) -> std::io::Result<()> {
     std::fs::write(places.runtime.join(DISCORD_REQUEST_FILE), word)
 }
 
+/// The file where the compositor lists the other windows of the game mode, one per line: its
+/// id, a tab, its title (`desktop/compositor/src/game_windows.rs`); no file while there are
+/// none.
+pub const WINDOWS_FILE: &str = "sherlockos-game-windows";
+/// The file that asks the compositor to `show <id>` or `close <id>` one of them.
+pub const WINDOW_REQUEST_FILE: &str = "sherlockos-game-window-request";
+/// The longest list read, in bytes, and the windows kept at most.
+const MAX_WINDOWS_FILE: u64 = 4096;
+const MAX_WINDOWS: usize = 12;
+
+/// The other windows of the game mode, as the compositor wrote them.
+pub fn other_windows(places: &Places) -> Vec<OtherWindow> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    let read = std::fs::File::open(places.runtime.join(WINDOWS_FILE))
+        .and_then(|file| file.take(MAX_WINDOWS_FILE).read_to_string(&mut text));
+    if read.is_err() {
+        return Vec::new();
+    }
+    text.lines()
+        .filter_map(|line| {
+            let (id, title) = line.split_once('\t')?;
+            let id = id.parse().ok().filter(|id| *id != 0)?;
+            let title = title.trim();
+            (!title.is_empty()).then(|| OtherWindow {
+                id,
+                title: title.to_owned(),
+            })
+        })
+        .take(MAX_WINDOWS)
+        .collect()
+}
+
+/// Asks the compositor to show the window `id` in front, with the keyboard, or to close it.
+pub fn ask_window(places: &Places, id: u32, show: bool) -> std::io::Result<()> {
+    let word = if show { "show" } else { "close" };
+    std::fs::write(
+        places.runtime.join(WINDOW_REQUEST_FILE),
+        format!("{word} {id}\n"),
+    )
+}
+
 /// The file that asks the compositor to bring the game running back in front (issue #916).
 pub const GAME_FRONT_FILE: &str = "sherlockos-game-front";
 
@@ -681,6 +760,7 @@ pub async fn read(places: Option<Places>) -> Status {
         status.limiter = limiter_installed(places);
         status.fps = read_fps(&places.mangohud());
         status.discord = discord(places);
+        status.windows = other_windows(places);
     }
     if let Ok(bus) = zbus::Connection::system().await {
         status.wifi = network::read(&bus).await.ok();
@@ -873,6 +953,7 @@ mod tests {
             limiter: true,
             fps: 0,
             discord: Discord::Absent,
+            windows: Vec::new(),
         }
     }
 
@@ -988,6 +1069,75 @@ mod tests {
             ],
             "no brightness on a desktop, no daemon, no MangoHud"
         );
+    }
+
+    /// Issue #878: a window opened in the game mode can be brought back and closed from here.
+    #[test]
+    fn the_other_windows_are_shown_and_closed_from_their_group() {
+        let dir = std::env::temp_dir().join(format!("games-windows-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let places = Places {
+            runtime: dir.clone(),
+            home: dir.join("home"),
+            state: dir.join("home/.local/state"),
+            path: Vec::new(),
+        };
+        assert!(other_windows(&places).is_empty(), "no file, no window");
+        std::fs::write(
+            dir.join(WINDOWS_FILE),
+            "4\tAide de Nébuleuse\nnot a line\n0\tZéro\n9\t \n12\tNavigateur\n",
+        )
+        .unwrap();
+        let windows = other_windows(&places);
+        assert_eq!(
+            windows,
+            vec![
+                OtherWindow {
+                    id: 4,
+                    title: "Aide de Nébuleuse".into()
+                },
+                OtherWindow {
+                    id: 12,
+                    title: "Navigateur".into()
+                },
+            ]
+        );
+
+        let mut quick = Quick {
+            status: Status {
+                windows,
+                ..status()
+            },
+            ..Quick::default()
+        };
+        let rows = quick.rows();
+        assert_eq!(
+            rows[rows.len() - 3..],
+            [
+                vec![Item::Window(0)],
+                vec![Item::Window(1)],
+                vec![Item::Desktop]
+            ],
+            "after « Outils », before the last row"
+        );
+        quick.focus_on(&Item::Window(1));
+        assert_eq!(quick.select(), Ask::ShowWindow(12));
+        assert_eq!(quick.close_window(), Ask::CloseWindow(12));
+        assert_eq!(quick.status.windows.len(), 1, "its row gone at once");
+        assert_eq!(quick.focused(), Some(Item::Desktop));
+        assert_eq!(
+            quick.close_window(),
+            Ask::Nothing,
+            "X elsewhere does nothing"
+        );
+
+        ask_window(&places, 4, true).unwrap();
+        let asked = std::fs::read_to_string(dir.join(WINDOW_REQUEST_FILE)).unwrap();
+        assert_eq!(asked, "show 4\n");
+        ask_window(&places, 4, false).unwrap();
+        let asked = std::fs::read_to_string(dir.join(WINDOW_REQUEST_FILE)).unwrap();
+        assert_eq!(asked, "close 4\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

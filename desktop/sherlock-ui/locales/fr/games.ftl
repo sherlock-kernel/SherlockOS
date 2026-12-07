@@ -371,3 +371,5 @@ games-capture-saved = Capture enregistrée dans Images.
 games-capture-failed = Impossible d'enregistrer la capture.
 games-sign-in-steam = Se connecter à Steam
 games-relaunch = Relancer { $name }
+games-quick-windows = Fenêtres
+games-hint-close-window = Fermer la fenêtre

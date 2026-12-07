@@ -368,3 +368,5 @@ games-capture-saved = Screenshot saved in Pictures.
 games-capture-failed = Cannot save the screenshot.
 games-sign-in-steam = Sign in to Steam
 games-relaunch = Restart { $name }
+games-quick-windows = Windows
+games-hint-close-window = Close the window

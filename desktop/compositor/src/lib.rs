@@ -29,6 +29,7 @@ pub mod focus;
 pub mod fullscreen;
 pub mod game_front;
 pub mod game_panel;
+pub mod game_windows;
 pub mod genie;
 pub mod gestures;
 mod greeter;
@@ -363,6 +364,8 @@ pub struct State {
     clipboard: clipboard_history::ClipboardHistory,
     /// Discord's window in the game mode, shown over the screen or hidden (lot Q-220).
     game_panel: game_panel::Panel,
+    /// The other windows of the game mode, as last written for the Games interface (lot J-47).
+    game_windows: Option<String>,
 }
 
 /// Delay before a held key repeats, in milliseconds, and repeats per second, until the keyboard
@@ -559,6 +562,7 @@ impl State {
             power: power::Power::new(),
             clipboard: clipboard_history::ClipboardHistory::default(),
             game_panel: game_panel::Panel::default(),
+            game_windows: None,
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             start_time: Instant::now(),

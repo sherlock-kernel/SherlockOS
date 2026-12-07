@@ -290,6 +290,7 @@ fn quick_status() -> crate::quick::Status {
         limiter: true,
         fps: 60,
         discord: crate::quick::Discord::Absent,
+        windows: Vec::new(),
     }
 }
 
@@ -1489,6 +1490,42 @@ fn captures_of_quick_access() {
             ] {
                 assert!(!shows_in(app.quick_view(), gone, laid), "« {gone} » shown");
             }
+
+            // Lot J-47, issue #878: two other windows open in the mode, the first focused. At
+            // 720 of height, a desktop's panel (no brightness, no power profiles), so that the
+            // list shows whole: the captures run no scroll task.
+            let short = size_name == "720p";
+            let _ = app.update(Message::QuickRead(Box::new(crate::quick::Status {
+                brightness: if short { None } else { Some(80) },
+                power: if short { None } else { quick_status().power },
+                windows: vec![
+                    crate::quick::OtherWindow {
+                        id: 4,
+                        title: "Aide de Nébuleuse".into(),
+                    },
+                    crate::quick::OtherWindow {
+                        id: 9,
+                        title: "Navigateur · Guide des succès".into(),
+                    },
+                ],
+                ..quick_status()
+            })));
+            for _ in 0..20 {
+                if app.menu.as_ref().and_then(|m| m.focused())
+                    == Some(crate::quick::Item::Window(0))
+                {
+                    break;
+                }
+                press(&mut app, Press::Move(Direction::Down));
+            }
+            let shown = [
+                t::HINT_CLOSE_WINDOW.get(),
+                "FENÊTRES",
+                "Aide de Nébuleuse",
+                "Navigateur · Guide des succès",
+            ];
+            check(&mut app, "windows-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
         }
     }
     let _ = std::fs::remove_dir_all(&dir);

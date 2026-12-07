@@ -2555,6 +2555,28 @@ closes. The games stay above it when they map.
 the game mode it runs `$SHERLOCKOS_BIN/sherlockos-games --quick-access`, which opens or closes the
 Games interface's Quick Access menu (lot J-29, `docs/games.md`); while locked, it does nothing.
 
+**The desktop's shortcuts in the game mode** (lot J-47, issue #878): they go to the game instead,
+because what they open (desktop windows, layer panels) has no bar nor dock to be found again
+there: Super + Space (the launcher), Super + comma (Control Room), Super + V (the clipboard), F4
+and the four finger pinch (the applications), Mission Control (Super alone, Super + Tab, Ctrl +
+Up, Ctrl + Down, F3, the three finger swipe), the workspaces (Super + 1 to 9, Super + Ctrl + Left
+or Right), the snaps (Super + arrows), Super + P (the projection) and Super + Shift + S (the
+screenshot tool). Still taken: the session's keys (Ctrl + Alt + Fn, Ctrl + Alt + Backspace), the
+lock's (Super + L, Super + Shift + Escape), Super + G, the media keys, Print Screen and
+Sherlock's (his consent window, Super + click). `Shortcut::acts_in_game_mode` decides it; the
+test `tests/game_mode_keys.rs` runs the compositor in the game mode.
+
+**The other windows of the game mode** (lot J-47, `game_windows.rs`): the watch of the mode's
+file also writes `$XDG_RUNTIME_DIR/sherlockos-game-windows` when the list changes, one line per
+main window (no parent, no X11 menu) that is not the Games interface, Discord or a game Steam
+started (`steam_app_<id>`, or `SteamAppId` in its X11 process's environment, read once per
+window): its id (`shell::window_id`), a tab, its title on one line (80 characters at most, its
+app id when it has none), 12 windows at most, minimized ones included; no file while there are
+none. It reads `sherlockos-game-window-request` (32 bytes at most), `show <id>` (the window out of
+its minimized state, raised, with the keyboard, as the dock does) or `close <id>` (its
+application asked to close it, as its title bar's button does), and removes it. The Games
+interface lists them in « Accès rapide », group « Fenêtres » (`docs/games.md`).
+
 **Screenshot from the Quick Access menu** (lot J-29): in the game mode, the watch of the mode's
 file also looks for `$XDG_RUNTIME_DIR/sherlockos-screenshot-request` twice a second; when it is
 there, it is removed and the screen is captured as Print Screen captures it (never while locked).
