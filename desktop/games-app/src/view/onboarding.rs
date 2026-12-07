@@ -413,9 +413,9 @@ impl App {
     /// used last, or as keys (« Entrée », « Échap », « Super + G ») after the keyboard.
     fn buttons_page(&self) -> Part<'_> {
         let lines = [
-            (Some(look::Button::South), t::BUTTONS_CHOOSE),
-            (Some(look::Button::East), t::BUTTONS_BACK),
-            (None, t::BUTTONS_QUICK),
+            (Some(look::Button::South), t::FIRST_BUTTONS_CHOOSE),
+            (Some(look::Button::East), t::FIRST_BUTTONS_BACK),
+            (None, t::FIRST_BUTTONS_QUICK),
         ]
         .into_iter()
         .enumerate()
@@ -445,7 +445,10 @@ impl App {
             }
         });
         column![
-            self.heading(t::BUTTONS_TITLE.get().to_owned(), t::BUTTONS_LINE.get()),
+            self.heading(
+                t::FIRST_BUTTONS.get().to_owned(),
+                t::FIRST_BUTTONS_LINE.get()
+            ),
             container(column(lines))
                 .padding([look::TIGHT, look::PANEL_PADDING])
                 .width(Length::Fill)

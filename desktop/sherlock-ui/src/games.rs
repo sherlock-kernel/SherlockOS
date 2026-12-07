@@ -316,8 +316,9 @@ pub fn shape_svg(face: Face) -> Option<&'static str> {
     })
 }
 
-/// The guide button's mark (lot J-50): a disc, tinted by the one who draws it.
-pub const GUIDE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="black"/></svg>"#;
+/// The guide button's mark (« Manettes », the first start): a dot, the same on every
+/// controller, tinted by the one who draws it.
+pub const GUIDE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="black"/></svg>"#;
 /// Sherlock's words in his bubbles.
 pub const SHERLOCK_SIZE: f32 = 14.0;
 /// The movements: the focused cover growing, a screen coming in (and from how far below), the
@@ -1285,11 +1286,11 @@ pub mod text {
     pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
     // The first start in three steps (lot J-50), and « Premiers pas » in « Menu ».
     pub const STEP_BUTTONS: Tr = Tr("games-onboarding-buttons-step");
-    pub const BUTTONS_TITLE: Tr = Tr("games-onboarding-buttons");
-    pub const BUTTONS_LINE: Tr = Tr("games-onboarding-buttons-line");
-    pub const BUTTONS_CHOOSE: Tr = Tr("games-onboarding-buttons-choose");
-    pub const BUTTONS_BACK: Tr = Tr("games-onboarding-buttons-back");
-    pub const BUTTONS_QUICK: Tr = Tr("games-onboarding-buttons-quick");
+    pub const FIRST_BUTTONS: Tr = Tr("games-onboarding-buttons");
+    pub const FIRST_BUTTONS_LINE: Tr = Tr("games-onboarding-buttons-line");
+    pub const FIRST_BUTTONS_CHOOSE: Tr = Tr("games-onboarding-buttons-choose");
+    pub const FIRST_BUTTONS_BACK: Tr = Tr("games-onboarding-buttons-back");
+    pub const FIRST_BUTTONS_QUICK: Tr = Tr("games-onboarding-buttons-quick");
     pub const CAP_GUIDE: Tr = Tr("games-cap-guide");
     pub const ONBOARDING_DONE: Tr = Tr("games-onboarding-done");
     pub const MENU_FIRST_STEPS: Tr = Tr("games-menu-first-steps");
