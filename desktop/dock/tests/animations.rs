@@ -484,6 +484,34 @@ fn only_pinned_applications_can_be_dragged_out() {
     settle(&mut dock);
 }
 
+/// Issue #944: « Afficher les jeux et lanceurs sur le Bureau » in Control Room gives the pinned
+/// launcher its icon at once (the dock follows `games.conf`), and takes it away again.
+#[test]
+fn a_pinned_launcher_shows_when_the_games_are_shown_on_the_desktop() {
+    let dir = scratch("games-shown").join("applications");
+    assert!(std::fs::create_dir_all(&dir).is_ok(), "folder");
+    let entry = "[Desktop Entry]\nType=Application\nName=Steam\nExec=steam %U\n";
+    assert!(
+        std::fs::write(dir.join("steam.desktop"), entry).is_ok(),
+        "entry"
+    );
+    let data = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut dock = dock(&[data], &["steam", "org.example.Files"], flat(), None);
+    settle(&mut dock);
+    assert_eq!(
+        names(&dock),
+        ["Fichiers", "Sherlock"],
+        "hidden by default (ADR 0062)"
+    );
+    let _ = dock.update(Message::Games(true));
+    settle(&mut dock);
+    // Sherlock in the middle of the pinned ones, as always without a place of its own.
+    assert_eq!(names(&dock), ["Steam", "Sherlock", "Fichiers"]);
+    let _ = dock.update(Message::Games(false));
+    settle(&mut dock);
+    assert_eq!(names(&dock), ["Fichiers", "Sherlock"]);
+}
+
 /// A data folder with an application that starts and exits at once (`true`), whose windows
 /// would be `QuickExample`.
 fn quick_app(name: &str) -> PathBuf {

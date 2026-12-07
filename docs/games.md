@@ -800,8 +800,14 @@ The first part of « Integrate, never restrict » (ADR 0062, amended by lot J-32
   interface on the desktop puts it back before it starts the client, so that the desktop's toasts
   are left as the user set them. The compositor keeps Steam's other toasts out of the game mode
   (`docs/compositor.md`).
-- Left for beta 4: the other sources' entries, the desktop setting « Afficher les jeux et
-  lanceurs sur le Bureau », the virtual pointer on the stick, the launch screen.
+- **« Afficher les jeux et lanceurs sur le Bureau »** (issue #944): a switch in Control Room,
+  Default applications, « Jeux » card, off by default, written as `desktop = on` in
+  `~/.config/sherlockos/games.conf` (`desktop_config::games`). On, the launcher's search, the
+  Applications view and the dock list the games and the launchers too (pinned or open; Steam's
+  web helper never gets an icon). The dock follows the file at once; the launcher and the
+  Applications view read it at their next opening.
+- Left for beta 4: the other sources' entries, the virtual pointer on the stick, the launch
+  screen.
 
 ## The first start: the onboarding (lots J-34 and J-50)
 
