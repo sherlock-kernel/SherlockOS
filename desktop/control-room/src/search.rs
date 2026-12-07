@@ -366,6 +366,8 @@ pub enum Setting {
     PresenceCompanion,
     PresenceBar,
     PresenceSeasons,
+    /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944).
+    GamesOnDesktop,
     Version,
     Build,
     Kernel,
@@ -416,7 +418,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 135] = [
+    pub const ALL: [Self; 136] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -493,6 +495,7 @@ impl Setting {
         Self::App(Kind::Images),
         Self::App(Kind::Video),
         Self::App(Kind::Music),
+        Self::GamesOnDesktop,
         Self::AlertDisk,
         Self::AlertDiskPercent,
         Self::AlertUnits,
@@ -655,6 +658,11 @@ impl Setting {
             ),
             Self::Effects => (Accessibility, t::EFFECTS.get(), t::EFFECTS_WORDS.get()),
             Self::App(kind) => (DefaultApps, kind.texts().0, t::APPS_WORDS.get()),
+            Self::GamesOnDesktop => (
+                DefaultApps,
+                t::GAMES_ON_DESKTOP.get(),
+                t::GAMES_ON_DESKTOP_WORDS.get(),
+            ),
             Self::AlertDisk => (Sherlock, t::ALERT_DISK.get(), t::ALERT_WORDS.get()),
             Self::AlertDiskPercent => (Sherlock, t::ALERT_DISK_PERCENT.get(), t::ALERT_WORDS.get()),
             Self::AlertUnits => (Sherlock, t::ALERT_UNITS.get(), t::ALERT_WORDS.get()),
@@ -835,13 +843,16 @@ impl Setting {
                 _ => File::Alerts,
             },
             Page::Accessibility => File::Appearance,
+            Page::DefaultApps => match self {
+                Self::GamesOnDesktop => File::Games,
+                _ => return None,
+            },
             Page::Displays
             | Page::Containers
             | Page::Modules
             | Page::Sound
             | Page::Bluetooth
             | Page::Network
-            | Page::DefaultApps
             | Page::About
             | Page::Updates
             | Page::KeyLight

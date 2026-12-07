@@ -89,6 +89,8 @@ pub enum Message {
     Gesture(Gesture),
     /// The configuration file changed.
     Config(Box<DockConfig>),
+    /// `games.conf` read: whether the games and their launchers have icons (issue #944).
+    Games(bool),
     /// The icons looked up again, off the interface thread, for the icon theme of the file.
     Icons(Option<String>, Box<IconLookup>),
     Key(Key),
@@ -155,6 +157,8 @@ pub struct Dock {
     pub pinned: Vec<String>,
     /// Sherlock is in the dock.
     pub sherlock: bool,
+    /// The games and their launchers have icons: `games.conf` (issue #944), followed live.
+    pub games: bool,
     pub(crate) sources: Sources,
     glyphs: HashMap<String, Glyph>,
     /// The icons of the kinds of the stack's items in the icon theme, by name, for its fan (lot
@@ -253,6 +257,7 @@ impl Dock {
             separator: None,
             pinned: sources.pinned.clone(),
             sherlock: sources.config.sherlock,
+            games: false,
             sources,
             glyphs: HashMap::new(),
             fan_icons: HashMap::new(),
@@ -307,6 +312,12 @@ impl Dock {
     }
 
     /// The dock, offering « Lancer avec la carte graphique dédiée » when `dedicated_gpu`.
+    /// The games and their launchers shown, as `games.conf` says at the start (issue #944).
+    pub fn with_games(mut self, games: bool) -> Self {
+        self.games = games;
+        self
+    }
+
     pub fn with_dedicated_gpu(mut self, dedicated_gpu: bool) -> Self {
         self.dedicated_gpu = dedicated_gpu;
         self
@@ -531,6 +542,7 @@ impl Dock {
                     (s.folder.as_path(), s.name.as_str(), pile)
                 }),
             catalog: &self.sources.catalog,
+            games: self.games,
             lookup: &self.sources.lookup,
             icon_size,
             glyphs: &mut self.glyphs,
@@ -691,6 +703,14 @@ impl Dock {
             }
             None => Subscription::none(),
         };
+        // Control Room's switch shows the games at once (issue #944).
+        let games = desktop_config::games::config_file(|key| std::env::var_os(key)).map_or_else(
+            Subscription::none,
+            |path| {
+                Subscription::run_with(path, |path| crate::watch::games(path.clone()))
+                    .map(Message::Games)
+            },
+        );
         let appearance = match appearance_config::path() {
             Some(path) => Subscription::run_with(path, |path| appearance(path)).map(Message::Theme),
             None => Subscription::none(),
@@ -740,6 +760,7 @@ impl Dock {
             window::close_events().map(Message::Closed),
             keyboard::listen().filter_map(on_key),
             config,
+            games,
             frames,
             sherlock_ui::raster::drawn().map(|()| Message::IconDrawn),
             trash,
@@ -928,6 +949,11 @@ impl Dock {
             }
             Message::Gesture(gesture) => return self.gesture(gesture),
             Message::Config(config) => return self.configure(*config),
+            Message::Games(games) if games != self.games => {
+                self.games = games;
+                return self.refresh(self.geometry);
+            }
+            Message::Games(_) => {}
             Message::Icons(theme, lookup) => {
                 // A lookup for a theme the file no longer names came late: the newer one comes.
                 if theme == self.sources.config.icon_theme {

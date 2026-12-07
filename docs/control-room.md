@@ -141,7 +141,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Sherlock » | Its alerts (lot A-22): disk almost full and its threshold (5 to 25 % free), failed service, worn battery and its threshold (50 to 80 % of its capacity), updates waiting, each on or off | `$XDG_CONFIG_HOME/sherlockos/alerts.conf` (`disk`, `disk-percent`, `units`, `battery`, `battery-percent`, `updates`) | « `sherlockd --watch` », « at its next round (A-22) » |
 | « Sherlock », « Mémoire » | Sherlock's memory (lot A-23b): each fact read, changed in place (`sherlock_memory::sentence`'s rules: one line, 180 bytes, nothing hidden, no Markdown mark at its start, the reason shown otherwise) or forgotten, and « Tout oublier », pressed twice; read again each time the page opens, read and written off the interface thread; each change made on the file as it is when written, by the fact's text, so that a fact Sherlock kept meanwhile stays (lot A-23c) | `$XDG_STATE_HOME/sherlock/memoire.md` (`sherlock-memory`) | « sherlockd's memory server (A-23) » |
 | « Mises à jour » | The mode of the automatic updates (« Installer », « Me prévenir », « Jamais »), their time (half-hour steps) and the least battery they install on (lot D-26k3) | `/etc/sherlockos/update.conf` (`mode`, `time`, `min_battery`), through `pkexec sherlockos-update-settings` | « `sherlockos-update` (S-19) » |
-| « Applications par défaut » | Browser, mail, text editor, terminal, files, images, video, music | `$XDG_CONFIG_HOME/mimeapps.list`; the terminal in `xdg-terminals.list` | « Every program that opens a file or a link » |
+| « Applications par défaut » | Browser, mail, text editor, terminal, files, images, video, music; « Afficher les jeux et lanceurs sur le Bureau » (issue #944) | `$XDG_CONFIG_HOME/mimeapps.list`; the terminal in `xdg-terminals.list`; the games in `sherlockos/games.conf` | « Every program that opens a file or a link » |
 
 A file is only written once a setting changes: until then, the programs keep their own
 defaults. Writing never starts from what Control Room read when it opened: the file is read
@@ -242,7 +242,10 @@ are written one after the other, each from the file as it is then. The terminal 
 type: the page offers the entries of category `TerminalEmulator` and writes
 `xdg-terminals.list`, the file of the proposed freedesktop specification that
 `xdg-terminal-exec` reads (`mime_apps::terminals`). The desktop's own programs still pick their
-terminal from `$TERMINAL` (`mime_apps::pick_terminal`).
+terminal from `$TERMINAL` (`mime_apps::pick_terminal`). Below the kinds, the « Jeux » card holds
+« Afficher les jeux et lanceurs sur le Bureau » (issue #944, ADR 0062), off by default: it writes
+`desktop = on` in `games.conf` (`desktop_config::games`), which the launcher, the Applications
+view and the dock read (`docs/games.md`).
 
 The wallpaper picker shows the wallpapers of the collection (`sherlock_ui::wallpapers`) found in
 the wallpaper folders (`desktop_config::wallpaper::dirs`), from the smallest variant of each,

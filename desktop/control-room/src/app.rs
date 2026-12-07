@@ -422,6 +422,8 @@ pub enum Change {
     Alert(Alert),
     /// Where Sherlock shows itself (lot A-24c).
     Presence(Presence),
+    /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944, `games.conf`).
+    GamesOnDesktop(bool),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
     ReduceTransparency(bool),
@@ -1658,6 +1660,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::ClipboardHistory(_) | Change::ClipboardKeep(_) => File::Clipboard,
         Change::Alert(_) => File::Alerts,
         Change::Presence(_) => File::Sherlock,
+        Change::GamesOnDesktop(_) => File::Games,
         Change::MainCard(_) => File::Graphics,
         _ => File::Touchpad,
     }
@@ -1781,6 +1784,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Presence(Presence::Companion(on)) => s.sherlock.companion = on,
         Change::Presence(Presence::Bar(on)) => s.sherlock.bar = on,
         Change::Presence(Presence::Seasons(on)) => s.sherlock.seasons = on,
+        Change::GamesOnDesktop(on) => s.games.desktop = on,
         Change::ClipboardKeep(on) => s.clipboard.keep_on_disk = on,
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,

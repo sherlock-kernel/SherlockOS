@@ -744,8 +744,14 @@ The first part of « Integrate, never restrict » (ADR 0062, amended by lot J-32
   library and views stay hidden (`docs/compositor.md`). The clients this interface starts carry
   `SHERLOCKOS_STEAM_BACKGROUND=1` (`games::client::BACKGROUND_VAR`), which tells the compositor
   that their library stays hidden on the desktop too, where a Steam the user started shows.
-- Left for beta 4: the other sources' entries, the desktop setting « Afficher les jeux et
-  lanceurs sur le Bureau », the virtual pointer on the stick, the launch screen.
+- **« Afficher les jeux et lanceurs sur le Bureau »** (issue #944): a switch in Control Room,
+  Default applications, « Jeux » card, off by default, written as `desktop = on` in
+  `~/.config/sherlockos/games.conf` (`desktop_config::games`). On, the launcher's search, the
+  Applications view and the dock list the games and the launchers too (pinned or open; Steam's
+  web helper never gets an icon). The dock follows the file at once; the launcher and the
+  Applications view read it at their next opening.
+- Left for beta 4: the other sources' entries, the virtual pointer on the stick, the launch
+  screen.
 
 ## The first start: the onboarding (lot J-34)
 

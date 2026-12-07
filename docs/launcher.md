@@ -248,7 +248,9 @@ the files' walk cancels it. Without a session given (tests, or
 `$SHERLOCKOS_BIN` (`system::game_mode_program`); when that script is not installed, the command is
 not offered. It asks for the second Enter like the others, and its line says why: « Tes fenêtres
 ouvertes vont se fermer. » The games and their launchers are not among the applications found
-(`Apps::new` drops what `mime_apps::games::is_game_related` names, `docs/apps.md`), and an entry
+(`Apps::new` drops what `mime_apps::games::is_game_related` names, `docs/apps.md`) unless
+« Afficher les jeux et lanceurs sur le Bureau » is on (`games.conf`, read at each opening, issue
+#944), and an entry
 with `PrefersNonDefaultGPU=true` starts through `sherlockos-gpu-run` (`docs/hardware.md`) on a
 machine with a dedicated card.
 

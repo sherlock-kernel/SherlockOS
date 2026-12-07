@@ -139,7 +139,9 @@ names: `Game` or a `*Game` category (`ActionGame`, `BoardGame`…), the launcher
 `com.heroicgameslauncher.hgl`), and an entry whose `Exec` has a launcher's URL
 (`steam://rungameid/`, `lutris:rungame/`, `heroic://launch`). They belong to the game mode, which
 the launcher and the bar's Sherlock menu offer. As the view then never holds a game, it has no
-« Jeux » chip. The dock's file keeps a pinned game in its list, unseen.
+« Jeux » chip. The dock's file keeps a pinned game in its list, unseen. With « Afficher les jeux et
+lanceurs sur le Bureau » on in Control Room (`desktop = on` in `games.conf`, issue #944), they are
+listed like any application, from the next opening of the view.
 
 ### Search
 

@@ -150,7 +150,10 @@ pub fn run() -> Result<(), iced_exwlshell::Error> {
     let new_dock = move || {
         let dock = Dock::new(Sources::load())
             .with_screens(screens.clone())
-            .with_dedicated_gpu(launch::dedicated_runner().is_some());
+            .with_dedicated_gpu(launch::dedicated_runner().is_some())
+            .with_games(desktop_config::games::on_desktop(|key| {
+                std::env::var_os(key)
+            }));
         match &recorder {
             Some(recorder) => dock.with_session(recorder.clone()),
             None => dock,
