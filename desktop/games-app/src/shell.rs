@@ -44,14 +44,22 @@ pub fn run(session: bool) -> Result<(), iced_exwlshell::Error> {
         .subscription(App::subscription)
         .scale_factor(|app: &App, _| app.scale_factor())
         .settings(settings())
-        .wl_settings(ExWlSettings {
-            layer_settings: LayerShellSettings {
-                start_mode: StartMode::Background,
-                ..LayerShellSettings::default()
-            },
-            ..ExWlSettings::default()
-        })
+        .wl_settings(wl_settings())
         .run()
+}
+
+/// On the shell socket, the only one where the compositor offers anchored surfaces (lot D-46):
+/// the Quick Access menu and the toast over a game are such surfaces, and never opened on the
+/// session's ordinary socket (issue #973). Its windows are the same there.
+fn wl_settings() -> ExWlSettings {
+    ExWlSettings {
+        with_connection: Some(shell_protocol::connect.into()),
+        layer_settings: LayerShellSettings {
+            start_mode: StartMode::Background,
+            ..LayerShellSettings::default()
+        },
+        ..ExWlSettings::default()
+    }
 }
 
 fn namespace() -> String {
@@ -65,5 +73,15 @@ fn settings() -> iced::Settings {
         default_font: typography::UI,
         default_text_size: typography::UI_SIZE.into(),
         ..iced::Settings::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Issue #973: on the session's ordinary socket the compositor offers no
+    /// `zwlr_layer_shell_v1`, and « Accès rapide » never opened.
+    #[test]
+    fn the_interface_connects_on_the_shell_socket() {
+        assert!(super::wl_settings().with_connection.is_some());
     }
 }

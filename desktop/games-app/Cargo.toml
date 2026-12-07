@@ -30,6 +30,9 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 # `sherlockos-games --quick-access` hands the toggle to the running interface through the
 # launcher's single-instance service (workspace crate).
 launcher = { path = "../launcher" }
+# The connection to the compositor's shell socket, the only one that offers anchored surfaces:
+# the Quick Access menu and the toast over a game (lot D-46, issue #973; workspace crate).
+shell-protocol = { path = "../shell-protocol", features = ["client"] }
 # The clock of the header and the date of a prefix put aside, in the local time zone
 # (workspace crate).
 appearance-config = { path = "../appearance-config" }
