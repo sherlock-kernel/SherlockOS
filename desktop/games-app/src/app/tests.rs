@@ -39,7 +39,6 @@ impl Source for Fake {
             uninstall: true,
             relocate: true,
             verify: true,
-            pause: true,
             compat_tools: true,
             repair_prefix: true,
             launch: true,
@@ -234,7 +233,8 @@ fn the_controller_walks_the_shelves_and_opens_a_game() {
     let _ = app.update(Message::Press(Press::Select));
     assert_eq!(
         app.targets()[0],
-        [Target::Pause, Target::CancelDownload(id(5))]
+        [Target::CancelDownload(id(5))],
+        "no « Mettre en pause »: Steam's own pause has no address"
     );
     // The library read again in another order meanwhile (the game played since, first in the
     // order of the last played): the same cover found where it went.
@@ -434,9 +434,6 @@ fn a_paused_download_is_taken_up_again_in_steam_unseen() {
     refreshed(&mut app);
     assert_eq!(app.notice.as_deref(), Some(t::INSTALL_NO_ANSWER.get()));
 
-    // A download paused by the interface itself (Steam stopped): « Reprendre » starts Steam.
-    app.paused = true;
-    assert_eq!(app.targets()[0][0], Target::Continue);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -544,10 +541,7 @@ fn sections_follow_the_shoulders_at_the_top_level_only() {
     assert_eq!(app.screen, Screen::Tab(Tab::Downloads));
     assert_eq!(
         app.targets(),
-        [
-            vec![Target::Pause],
-            vec![Target::Open(id(5)), Target::CancelDownload(id(5))]
-        ]
+        [vec![Target::Open(id(5)), Target::CancelDownload(id(5))]]
     );
     let _ = app.update(Message::Press(Press::Next));
     assert_eq!(app.screen, Screen::Tab(Tab::Downloads));
@@ -1643,12 +1637,21 @@ fn a_download_without_a_byte_says_it_is_stuck() {
     );
     let _ = app.refreshed(quick(Health::Stalled));
     assert_eq!(app.state_line(&id(5)), "Bloqué\u{a0}: Steam ne répond plus");
-    // Paused by the user: nothing expected.
-    app.paused = true;
-    let _ = app.refreshed(quick(Health::Stopped));
+    // Paused by Steam: nothing expected.
+    let paused = Quick {
+        downloads: vec![(
+            id(5),
+            Progress {
+                status: Status::Paused,
+                ..waiting
+            },
+        )],
+        signed_in: true,
+        ..Quick::default()
+    };
+    let _ = app.refreshed(paused);
     assert_eq!(app.state_line(&id(5)), t::PAUSED.get());
-    app.paused = false;
-    let _ = app.refreshed(quick(Health::Stopped));
+    let _ = app.refreshed(quick(Health::Fine));
     assert_eq!(
         app.state_line(&id(5)),
         t::QUEUED.get(),
@@ -2093,4 +2096,148 @@ fn a_game_uninstalled_in_steam_reads_the_library_again() {
         "gone: back to the library"
     );
     assert!(app.focused().is_some());
+}
+
+/// Lot J-45 (#864): « Téléchargements » in three groups, the buttons on the rows, no global
+/// pause (it stopped Steam's client, and a game running with it). A download under way is
+/// cancelled held; a game waiting, at once. A download that ends installed shows in
+/// « Terminés » with « Jouer »; one cancelled does not.
+#[test]
+fn downloads_show_three_groups_and_buttons_on_their_rows() {
+    use super::downloads::Group;
+    let mut app = app();
+    app.clock = Some("21:12".into());
+    let progress = |status, done| Progress {
+        status,
+        done,
+        total: 100,
+    };
+    let quick = |downloads: Vec<(Id, Progress)>| Quick {
+        downloads,
+        signed_in: true,
+        ..Quick::default()
+    };
+    let _ = app.refreshed(quick(vec![
+        (id(5), progress(Status::Downloading, 25)),
+        (id(6), progress(Status::Queued, 0)),
+        (id(7), progress(Status::Queued, 0)),
+    ]));
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+    let groups: Vec<(Group, usize)> = app
+        .download_groups()
+        .iter()
+        .map(|(g, games)| (*g, games.len()))
+        .collect();
+    assert_eq!(groups, [(Group::Running, 1), (Group::Next, 2)]);
+    assert_eq!(
+        app.targets(),
+        [
+            vec![Target::Open(id(5)), Target::CancelDownload(id(5))],
+            vec![Target::Open(id(6)), Target::CancelDownload(id(6))],
+            vec![Target::Open(id(7)), Target::CancelDownload(id(7))],
+        ],
+        "no « Mettre en pause » row"
+    );
+    // « Annuler » on the download under way is held: a press only starts the hold.
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.focused(), Some(Target::CancelDownload(id(5))));
+    assert!(app.holding_needed());
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.hold.is_some());
+    assert!(app.busy.is_none(), "nothing cancelled yet");
+    let _ = app.update(Message::HoldEnd);
+    // A waiting game's is not.
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert_eq!(app.focused(), Some(Target::CancelDownload(id(6))));
+    assert!(!app.holding_needed());
+
+    // 5 ends installed, 6 is cancelled (its manifest goes, the game is not installed).
+    let _ = app.refreshed(quick(vec![(id(7), progress(Status::Downloading, 10))]));
+    app.full.games[4].installed = true;
+    let groups: Vec<(Group, Vec<Id>)> = app
+        .download_groups()
+        .iter()
+        .map(|(g, games)| (*g, games.iter().map(|g| g.id.clone()).collect()))
+        .collect();
+    assert_eq!(
+        groups,
+        [(Group::Running, vec![id(7)]), (Group::Done, vec![id(5)])]
+    );
+    assert_eq!(app.finished_at(&id(5)), Some("21:12"));
+    assert_eq!(
+        app.targets()[1],
+        [Target::Open(id(5)), Target::Play(id(5))],
+        "« Jouer » on a finished one"
+    );
+    // The section's count is what still downloads.
+    assert_eq!(app.downloads().len(), 1);
+}
+
+/// Lot J-45, after #913: `steam://install` does nothing on a game Steam paused, only Steam's
+/// « Resume » takes it up again. « Reprendre » on its row and on its page asks the compositor
+/// to press it (`resume <appid>`, the request of #915 and #917) and opens Steam's page of the
+/// game, unseen.
+#[test]
+fn a_download_steam_paused_is_resumed_by_steams_own_button() {
+    use install::{Answer, read_answer};
+    let dir = std::env::temp_dir().join(format!("games-resume-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join(install::INSTALL_MARK);
+    let mut app = app();
+    let fake = Fake {
+        games: app.full.games.clone(),
+        page: true,
+        ..Fake::default()
+    };
+    app.sources = Arc::new(vec![Box::new(fake)]);
+    let paused = Progress {
+        status: Status::Paused,
+        done: 25,
+        total: 100,
+    };
+    let quick = Quick {
+        downloads: vec![(id(5), paused)],
+        signed_in: true,
+        ..Quick::default()
+    };
+    let _ = app.refreshed(quick.clone());
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+    assert_eq!(
+        app.targets(),
+        [vec![Target::Open(id(5)), Target::CancelDownload(id(5))]],
+        "no way to press Steam's button: no « Reprendre »"
+    );
+    app.install_mark = Some(mark.clone());
+    assert_eq!(
+        app.targets(),
+        [vec![
+            Target::Open(id(5)),
+            Target::ResumeIn(id(5)),
+            Target::CancelDownload(id(5))
+        ]]
+    );
+    let _ = app.update(Message::Activate(Target::Open(id(5))));
+    assert_eq!(
+        app.targets()[0],
+        [Target::ResumeIn(id(5)), Target::CancelDownload(id(5))]
+    );
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(5))));
+    assert_eq!(std::fs::read_to_string(&mark).unwrap(), "resume 5\n");
+    assert_eq!(read_answer(&mark, 5), Some(Answer::Waiting));
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTING.get()));
+    std::fs::write(&mark, "accepted 5\n").unwrap();
+    let running = Quick {
+        downloads: vec![(
+            id(5),
+            Progress {
+                status: Status::Downloading,
+                ..paused
+            },
+        )],
+        ..quick
+    };
+    let _ = app.refreshed(running);
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTED.get()));
+    assert!(!mark.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -99,8 +99,6 @@ pub struct Capabilities {
     /// Moves an installed game to another library.
     pub relocate: bool,
     pub verify: bool,
-    /// Pauses and resumes its downloads (all of them at once for Steam).
-    pub pause: bool,
     /// Chooses the compatibility tool (Proton) of a game.
     pub compat_tools: bool,
     /// Puts a broken Windows prefix aside for a new one.
@@ -369,12 +367,6 @@ pub trait Source: Send + Sync + fmt::Debug {
         Err(Error::Unsupported(self.key()))
     }
     fn verify(&self, _id: &Id) -> Result<(), Error> {
-        Err(Error::Unsupported(self.key()))
-    }
-    fn pause_downloads(&self) -> Result<(), Error> {
-        Err(Error::Unsupported(self.key()))
-    }
-    fn resume_downloads(&self) -> Result<(), Error> {
         Err(Error::Unsupported(self.key()))
     }
     fn tools(&self) -> Vec<Tool> {

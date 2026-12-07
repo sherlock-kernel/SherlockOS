@@ -141,6 +141,10 @@ pub const FIGURE_GAP: f32 = 36.0;
 /// A row of the downloads: its height, its cover.
 pub const DOWNLOAD_HEIGHT: f32 = 112.0;
 pub const DOWNLOAD_COVER: (f32, f32) = (60.0, 90.0);
+/// The width of a button on a download's row, so that they line up from row to row (lot J-45).
+pub const ROW_BUTTON: f32 = 196.0;
+/// The games « Terminés » lists at most, the last ones first.
+pub const FINISHED_MAX: usize = 6;
 /// The hints of the controller's buttons at the bottom.
 pub const HINT_SIZE: f32 = 13.0;
 pub const BUTTON_GLYPH: f32 = 24.0;
@@ -1208,8 +1212,6 @@ pub mod text {
     pub const RESUME_SHOWN: Tr = Tr("games-resume-shown");
     pub const NOT_ENOUGH: Tr = Tr("games-not-enough");
     pub const SIZE_UNKNOWN: Tr = Tr("games-size-unknown");
-    pub const PAUSE: Tr = Tr("games-pause");
-    pub const PAUSE_ALL: Tr = Tr("games-pause-all");
     pub const CONTINUE: Tr = Tr("games-continue");
     pub const CANCEL: Tr = Tr("games-cancel");
     pub const BACK: Tr = Tr("games-back");
@@ -1371,6 +1373,12 @@ pub mod text {
     pub const PAIR_FAILED: Tr = Tr("games-pair-failed");
     pub const PAIR_SEARCH_FAILED: Tr = Tr("games-pair-search-failed");
     pub const PAIRED: Tr = Tr("games-paired");
+    // « Téléchargements » of lot J-45.
+    pub const NO_DOWNLOAD_LINE: Tr = Tr("games-no-download-line");
+    pub const DOWNLOADS_RUNNING: Tr = Tr("games-downloads-running");
+    pub const DOWNLOADS_NEXT: Tr = Tr("games-downloads-next");
+    pub const DOWNLOADS_DONE: Tr = Tr("games-downloads-done");
+    pub const HOLD_CANCEL: Tr = Tr("games-hold-cancel");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at

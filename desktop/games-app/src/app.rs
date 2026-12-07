@@ -149,8 +149,6 @@ pub enum Target {
     Play(Id),
     /// « Installer »: our sheet, then the game's launcher (#862, #897).
     Install(Id),
-    Pause,
-    Continue,
     CancelDownload(Id),
     Verify(Id),
     /// The « Options » panel of a game (lot J-42), and a row of it.
@@ -377,11 +375,11 @@ pub struct App {
     notice_since: Option<Instant>,
     /// The surface of a toast over a game or another window.
     toast_window: Option<window::Id>,
-    /// Installs asked while a change is under way or the downloads are paused: handed to the
-    /// launcher once it is free again.
+    /// Installs asked while a change is under way: handed to the launcher once it is free.
     pub queue: VecDeque<Id>,
-    /// The downloads paused by « Mettre en pause ».
-    pub paused: bool,
+    /// The downloads that left the list since the interface started, and at what time:
+    /// « Terminés » (lot J-45).
+    pub finished: Vec<(Id, String)>,
     pub rates: HashMap<Id, Rate>,
     /// Each download's bytes as last seen changing, and since when.
     pub moved: HashMap<Id, (u64, Instant)>,
@@ -579,7 +577,7 @@ impl App {
             notice_since: None,
             toast_window: None,
             queue: VecDeque::new(),
-            paused: false,
+            finished: Vec::new(),
             rates: HashMap::new(),
             moved: HashMap::new(),
             down_later: false,
@@ -785,12 +783,10 @@ impl App {
     /// How long the download of `id` has received nothing, once that is `DOWNLOAD_STALL` or more
     /// and no other download moves meanwhile (it would only wait its turn).
     pub fn stalled(&self, id: &Id) -> Option<Duration> {
-        if self.paused
-            || !matches!(
-                self.progress(id).map(|p| p.status),
-                Some(Status::Downloading | Status::Queued)
-            )
-        {
+        if !matches!(
+            self.progress(id).map(|p| p.status),
+            Some(Status::Downloading | Status::Queued)
+        ) {
             return None;
         }
         let since = self.moved.get(id)?.1.elapsed();
@@ -1004,33 +1000,9 @@ impl App {
             }
             Screen::Tab(Tab::Library) => self.library_targets(),
             Screen::Controllers => self.controllers_rows(),
-            Screen::Tab(Tab::Downloads) => {
-                let mut rows = Vec::new();
-                let downloads = self.downloads();
-                if !downloads.is_empty() && self.pausable() {
-                    rows.push(vec![if self.paused {
-                        Target::Continue
-                    } else {
-                        Target::Pause
-                    }]);
-                }
-                for game in downloads {
-                    rows.push(vec![
-                        Target::Open(game.id.clone()),
-                        Target::CancelDownload(game.id.clone()),
-                    ]);
-                }
-                rows
-            }
+            Screen::Tab(Tab::Downloads) => self.download_targets(),
             Screen::Game(id) => self.game_targets(id),
         }
-    }
-
-    /// Whether a source of the downloads can pause them.
-    fn pausable(&self) -> bool {
-        self.downloads()
-            .iter()
-            .any(|g| self.capabilities(&g.id).pause)
     }
 
     fn sheet_targets(&self, sheet: Sheet) -> Vec<Vec<Target>> {
@@ -1303,10 +1275,11 @@ impl App {
                     if self.menu.is_some() {
                         return self.quit_game();
                     }
-                    if self.focused() == Some(Target::Quit) {
-                        return self.stop_game();
+                    match self.focused() {
+                        Some(Target::Quit) => return self.stop_game(),
+                        Some(Target::CancelDownload(id)) => return self.cancel_download(id),
+                        _ => return self.confirm(),
                     }
-                    return self.confirm();
                 }
                 if self.motion.sliding(self.grid_start()) {
                     return self.scroll_grid();
@@ -1603,8 +1576,8 @@ impl App {
             .retain(|id, _| quick.downloads.iter().any(|(d, _)| d == id));
         for (id, progress) in &quick.downloads {
             let moved = self.moved.entry(id.clone()).or_insert((progress.done, now));
-            // Paused, nothing is expected: the wait starts again at « Reprendre ».
-            if moved.0 != progress.done || self.paused {
+            // Paused by Steam, nothing is expected: the wait starts again once it runs.
+            if moved.0 != progress.done || progress.status == Status::Paused {
                 *moved = (progress.done, now);
             }
         }
@@ -1672,6 +1645,7 @@ impl App {
         }
         let before = self.quick.running.clone();
         tasks.push(self.launch_read(before.as_ref(), quick.running.as_ref(), quick.starting, now));
+        self.note_finished(&quick);
         self.quick = quick;
         self.quick_sync();
         self.follow_install();
@@ -1696,8 +1670,7 @@ impl App {
         }
         // The next install of the queue, once the launcher is free: it queues the downloads
         // itself.
-        if !self.paused
-            && self.busy.is_none()
+        if self.busy.is_none()
             && let Some(id) = self.queue.pop_front()
         {
             tasks.push(self.install_now(id));
@@ -1872,38 +1845,16 @@ impl App {
             Target::Options(id) => return self.open_options(id),
             Target::Setting(action) => return self.option_action(action),
             Target::Install(id) => return self.open_install(id),
-            Target::Pause => {
-                self.paused = true;
-                return self.on_sources(
-                    "",
-                    |s| s.capabilities().pause,
-                    |s| s.pause_downloads(),
-                    t::PAUSED,
-                );
-            }
-            Target::Continue => {
-                self.paused = false;
-                return self.on_sources(
-                    "",
-                    |s| s.capabilities().pause,
-                    |s| s.resume_downloads(),
-                    t::DONE,
-                );
-            }
-            Target::CancelDownload(id) => {
-                self.queue.retain(|q| *q != id);
-                if self.progress(&id).is_some() {
-                    let said = uninstall_said(self.source(&id));
-                    let failure = Failure::Launcher(self.launcher_of(&id));
-                    return self.change(
-                        id,
-                        t::CANCEL.get().to_owned(),
-                        None,
-                        failure,
-                        move |s, id| s.uninstall(id).map(|()| said),
-                    );
+            // A download under way is held (lot J-45): `Message::Frame` cancels it once the
+            // hold is over. A click starts the hold.
+            Target::CancelDownload(id) if self.under_way(&id) => {
+                if self.hold.is_none() {
+                    self.hold = Some(Instant::now());
+                    self.motion.now = Instant::now();
                 }
             }
+            Target::CancelDownload(id) => return self.cancel_download(id),
+            Target::ResumeIn(id) => return self.resume_in(id),
             Target::Verify(id) => {
                 let (game, launcher) = (self.name_of(&id), self.launcher_of(&id));
                 // Steam refuses it while it downloads the game: said without asking it.
@@ -1934,7 +1885,6 @@ impl App {
                     .and_then(|s| s.launcher());
                 return self.open_launcher(key, launch);
             }
-            Target::ResumeIn(id) => return self.resume_in(id),
             Target::OpenIn(id) => {
                 let launch = self.source(&id).and_then(|s| s.open_in_launcher(&id));
                 let key = self.source(&id).map_or("", |s| s.key());
@@ -2023,7 +1973,11 @@ impl App {
             && self.account_menu.is_none()
             && self.options.is_none()
         {
-            return self.focused() == Some(Target::Quit);
+            return match self.focused() {
+                Some(Target::Quit) => true,
+                Some(Target::CancelDownload(id)) => self.under_way(&id),
+                _ => false,
+            };
         }
         self.sheet == Some(Sheet::Uninstall) && self.focused() == Some(Target::Confirm)
     }
@@ -2343,7 +2297,7 @@ impl App {
         self.close_sheet();
         match sheet {
             Sheet::Install => {
-                if self.busy.is_some() || self.paused {
+                if self.busy.is_some() {
                     if !self.queued(&id) {
                         self.queue.push_back(id);
                     }
@@ -2876,6 +2830,7 @@ fn uninstall_said(source: Option<&dyn Source>) -> Tr {
 
 pub(crate) mod accounts;
 pub(crate) mod controllers;
+pub(crate) mod downloads;
 pub(crate) mod install;
 pub(crate) mod launch;
 pub(crate) mod library;

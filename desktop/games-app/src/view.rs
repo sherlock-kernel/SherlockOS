@@ -16,6 +16,7 @@ use sherlock_ui::typography;
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 
 mod controllers;
+mod downloads;
 mod home;
 mod launch;
 pub(crate) mod library;
@@ -522,7 +523,6 @@ impl App {
         }
         if let Some(progress) = self.progress(id) {
             return match progress.status {
-                Status::Downloading if self.paused => t::PAUSED.get().to_owned(),
                 Status::Downloading => match fraction(progress) {
                     Some(f) => sherlock_ui::t!("games-percent", value = (f * 100.0).floor() as u32),
                     None => t::QUEUED.get().to_owned(),
@@ -568,94 +568,8 @@ impl App {
         }
     }
 
-    /// The downloads: the one under way, then the queue, each with its progress.
-    fn downloads_page(&self) -> Part<'_> {
-        let downloads = self.downloads();
-        if downloads.is_empty() {
-            return container(muted(t::NO_DOWNLOAD.get(), look::BODY_SIZE))
-                .center(Length::Fill)
-                .into();
-        }
-        let mut parts = column![].spacing(look::SMALL_GAP);
-        let toggle = if self.paused {
-            Target::Continue
-        } else {
-            Target::Pause
-        };
-        if self.targets().iter().any(|row| row.contains(&toggle)) {
-            let words = if self.paused { t::CONTINUE } else { t::PAUSE };
-            let style: Style = if self.paused {
-                Box::new(look::play(self.is_focused(&toggle)))
-            } else {
-                Box::new(look::action(self.is_focused(&toggle)))
-            };
-            parts = parts.push(
-                row![
-                    button(label(words.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
-                        .height(look::PLAY_HEIGHT)
-                        .padding(look::ACTION_PADDING)
-                        .on_press(Message::Activate(toggle))
-                        .style(style),
-                    muted(t::PAUSE_ALL.get(), look::META_SIZE),
-                ]
-                .spacing(look::SMALL_GAP)
-                .align_y(Alignment::Center),
-            );
-        }
-        for game in downloads {
-            parts = parts.push(self.download_row(game));
-        }
-        container(parts).height(Length::Fill).clip(true).into()
-    }
-
-    fn download_row<'a>(&'a self, game: &'a Listed) -> Part<'a> {
-        let open = Target::Open(game.id.clone());
-        let cancel = Target::CancelDownload(game.id.clone());
-        let (w, h) = look::DOWNLOAD_COVER;
-        let picture: Part<'a> = match self.handle(&game.id, Picture::Cover) {
-            Some(pic) => self.fill(pic, w, h, look::CHIP_RADIUS).into(),
-            None => container(Space::new().width(w).height(h))
-                .style(look::skeleton(look::SKELETON_ALPHA.1, look::CHIP_RADIUS))
-                .into(),
-        };
-        let mut words = column![
-            label(game.name.as_str(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-            muted(self.state_line(&game.id), look::META_SIZE),
-        ]
-        .spacing(4)
-        .width(Length::Fill);
-        if let Some(progress) = self.progress(&game.id)
-            && progress.total > 0
-        {
-            words = words.push(sherlock_ui::component::progress_bar(
-                progress.done as f32 / progress.total as f32,
-            ));
-            words = words.push(muted(self.progress_line(&game.id), look::META_SIZE));
-        }
-        let main = button(
-            row![picture, words]
-                .spacing(look::PANEL_PADDING)
-                .align_y(Alignment::Center),
-        )
-        .padding(look::SMALL_GAP)
-        .width(Length::Fill)
-        .height(look::DOWNLOAD_HEIGHT)
-        .on_press(Message::Activate(open.clone()))
-        .style(look::row(self.is_focused(&open)));
-        let cancel_button =
-            button(label(t::CANCEL.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
-                .height(look::PLAY_HEIGHT)
-                .padding(look::ACTION_PADDING)
-                .on_press(Message::Activate(cancel.clone()))
-                .style(look::danger(self.is_focused(&cancel)));
-        row![main, cancel_button]
-            .spacing(look::SMALL_GAP)
-            .align_y(Alignment::Center)
-            .into()
-    }
-
     /// « 4,2 Go sur 12,4 Go · 18 Mo/s, encore 7 min ».
-    fn progress_line(&self, id: &Id) -> String {
+    pub(crate) fn progress_line(&self, id: &Id) -> String {
         let Some(progress) = self.progress(id) else {
             return String::new();
         };
@@ -664,9 +578,7 @@ impl App {
             done = look::bytes(progress.done),
             total = look::bytes(progress.total)
         );
-        if let Some((speed, Some(left))) = self.rate(id)
-            && !self.paused
-        {
+        if let Some((speed, Some(left))) = self.rate(id) {
             line = format!(
                 "{line} · {}",
                 sherlock_ui::t!(
@@ -1338,7 +1250,7 @@ fn when(seconds: u64) -> String {
 }
 
 /// The time in the header, « 21:46 ».
-fn clock() -> String {
+pub(crate) fn clock() -> String {
     match appearance_config::local(appearance_config::epoch_now()) {
         Ok(tm) => format!("{:02}:{:02}", tm.tm_hour, tm.tm_min),
         Err(_) => String::new(),

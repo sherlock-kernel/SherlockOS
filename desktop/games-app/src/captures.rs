@@ -2170,3 +2170,107 @@ fn sherlocks_sheet_fits_a_small_screen() {
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
+
+/// Lot J-45: « Téléchargements » in its three groups (a download under way, one Steam paused
+/// with « Reprendre », a game and an update waiting, a game installed since the start), its
+/// « Annuler » held, then with nothing at all. Captures `downloads-<theme>-<size>` and
+/// `downloads-empty-<theme>-<size>`.
+#[test]
+fn captures_of_the_downloads() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            let fake = Fake {
+                games: app.full.games.clone(),
+                page: true,
+                ..Fake::default()
+            };
+            app.sources = Arc::new(vec![Box::new(fake)]);
+            app.install_mark = Some(PathBuf::from("/nonexistent/sherlockos-steam-install"));
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            let paused = Progress {
+                status: Status::Paused,
+                done: 9_800_000_000,
+                total: 31_200_000_000,
+            };
+            let waiting = |total| Progress {
+                status: Status::Queued,
+                done: 0,
+                total,
+            };
+            app.quick.downloads.extend([
+                (id(10), paused),
+                (id(9), waiting(8_200_000_000)),
+                (id(4), waiting(1_400_000_000)),
+            ]);
+            app.queue.clear();
+            app.finished.push((id(3), "21:12".into()));
+            plug(&mut app);
+            let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+            press(&mut app, Press::Move(Direction::Right));
+            settle(&mut app);
+            assert_eq!(app.focused(), Some(Target::CancelDownload(id(7))));
+            let name = format!("downloads-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            for words in [
+                "EN COURS",
+                "À SUIVRE",
+                "Reprendre",
+                "Maintiens pour annuler",
+                "En attente · 8,2 Go",
+            ] {
+                assert!(shows(&app, words, laid), "{name}: {words}");
+            }
+            assert!(!shows(&app, "Mettre en pause", laid), "no global pause");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+            // Down to the last row: the list follows the focus to « Terminés ».
+            for _ in 0..4 {
+                press(&mut app, Press::Move(Direction::Down));
+            }
+            settle(&mut app);
+            assert_eq!(app.focused(), Some(Target::Play(id(3))));
+            for words in [
+                "TERMINÉS",
+                "Installé à 21:12",
+                "Mise à jour en attente · 1,4 Go",
+            ] {
+                assert!(shows(&app, words, laid), "{name}, at the end: {words}");
+            }
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+
+            app.quick.downloads.clear();
+            app.queue.clear();
+            app.finished.clear();
+            app.focus = Focus::default();
+            settle(&mut app);
+            let name = format!("downloads-empty-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            assert_eq!(app.focused(), Some(Target::Tab(Tab::Library)));
+            assert!(shows(&app, "Ouvrir la bibliothèque", laid), "{name}");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
