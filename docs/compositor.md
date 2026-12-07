@@ -2620,10 +2620,12 @@ Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are 
   copied in `steam::LAUNCHING`: the window has no other sign); it says « Starting game », then the
   shaders it prepares, until the game's window. The Games interface's launch screen says the
   same. A toast or the card stays hidden whatever its type: a toast window can be typed
-  `_NET_WM_WINDOW_TYPE_UTILITY`. Any other dialog by its type (`_NET_WM_WINDOW_TYPE_DIALOG` or
+  `_NET_WM_WINDOW_TYPE_UTILITY`, and the client maps its toasts override-redirect, above
+  everything: in the game mode, an override-redirect window of Steam that is a toast stays out of
+  the space too (issue #956), while its menus show; on the desktop its toasts show. Any other dialog by its type (`_NET_WM_WINDOW_TYPE_DIALOG` or
   `_UTILITY`, `_NET_WM_STATE_MODAL`) or by its parent (`WM_TRANSIENT_FOR`, an xdg parent) shows
-  whatever its title. The test `tests/steam_launch.rs` maps the card and a toast, then a
-  question, in a game-mode compositor.
+  whatever its title. The test `tests/steam_launch.rs` maps the card and two toasts (one
+  override-redirect), then a question and an override-redirect menu, in a game-mode compositor.
 - A hidden X11 window is mapped for the X server only: it never draws nor takes the keyboard. A
   window still without a title is hidden and decided again when its title, its parent or its
   type changes; a window shown that becomes one of Steam's views goes. A Wayland one is decided
