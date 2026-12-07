@@ -9,12 +9,18 @@
 //! It needs `Xwayland` on the machine, as launching the compositor does (`docs/compositor.md`).
 //! Its own test binary: it runs the compositor in the game mode (`SHERLOCKOS_MODE=game`), set
 //! before any thread starts.
+//!
+//! Issue #976: under the Quick Access menu, an anchored surface with the keyboard, the game that
+//! minimizes itself stays on the screen, iconic for X only, and plays again when the menu closes.
 
 // Test module: clippy allows unwrap and expect there, as in unit tests.
 #[cfg(test)]
 mod tests {
     use std::{
         cell::Cell,
+        fs::File,
+        io::Write as _,
+        os::{fd::AsFd as _, unix::net::UnixStream},
         path::Path,
         rc::Rc,
         sync::{Arc, Mutex, mpsc},
@@ -23,7 +29,26 @@ mod tests {
     };
 
     use compositor::{State, game_front};
-    use smithay::{desktop::Window, reexports::calloop::EventLoop};
+    use smithay::{
+        desktop::{Window, layer_map_for_output},
+        reexports::calloop::EventLoop,
+    };
+    use wayland_client::{
+        Connection as WlConnection, Dispatch, QueueHandle, delegate_noop,
+        globals::{GlobalListContents, registry_queue_init},
+        protocol::{
+            wl_buffer::WlBuffer,
+            wl_compositor::WlCompositor,
+            wl_registry,
+            wl_shm::{Format, WlShm},
+            wl_shm_pool::WlShmPool,
+            wl_surface::WlSurface,
+        },
+    };
+    use wayland_protocols_wlr::layer_shell::v1::client::{
+        zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1},
+        zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
+    };
     use x11rb::{
         connection::Connection,
         properties::{WmHints, WmHintsState},
@@ -181,6 +206,94 @@ mod tests {
         }
     }
 
+    /// The Quick Access menu, as the Games interface opens it: the overlay layer along the right
+    /// edge, the keyboard exclusive.
+    const PANEL: &str = "sherlockos-quick-access";
+    const PANEL_SIZE: (i32, i32) = (300, 600);
+
+    #[derive(Default)]
+    struct Panel {
+        configured: bool,
+    }
+
+    impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Panel {
+        fn event(
+            _: &mut Self,
+            _: &wl_registry::WlRegistry,
+            _: wl_registry::Event,
+            _: &GlobalListContents,
+            _: &WlConnection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    impl Dispatch<ZwlrLayerSurfaceV1, ()> for Panel {
+        fn event(
+            panel: &mut Self,
+            surface: &ZwlrLayerSurfaceV1,
+            event: zwlr_layer_surface_v1::Event,
+            _: &(),
+            _: &WlConnection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let zwlr_layer_surface_v1::Event::Configure { serial, .. } = event {
+                surface.ack_configure(serial);
+                panel.configured = true;
+            }
+        }
+    }
+
+    delegate_noop!(Panel: WlCompositor);
+    delegate_noop!(Panel: ignore WlSurface);
+    delegate_noop!(Panel: ignore WlShm);
+    delegate_noop!(Panel: WlShmPool);
+    delegate_noop!(Panel: ignore WlBuffer);
+    delegate_noop!(Panel: ZwlrLayerShellV1);
+
+    /// The panel, a Wayland client, drawn once; it closes (its connection ends) when `quit`
+    /// speaks.
+    fn panel_client(stream: UnixStream, quit: mpsc::Receiver<()>) {
+        let conn = WlConnection::from_socket(stream).unwrap();
+        let (globals, mut queue) = registry_queue_init::<Panel>(&conn).unwrap();
+        let qh = queue.handle();
+        let compositor: WlCompositor = globals.bind(&qh, 1..=6, ()).unwrap();
+        let shm: WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
+        let layer_shell: ZwlrLayerShellV1 = globals.bind(&qh, 1..=4, ()).unwrap();
+        let surface = compositor.create_surface(&qh, ());
+        let layer =
+            layer_shell.get_layer_surface(&surface, None, Layer::Overlay, PANEL.into(), &qh, ());
+        layer.set_anchor(Anchor::Right);
+        let (w, h) = PANEL_SIZE;
+        layer.set_size(w as u32, h as u32);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        surface.commit();
+        let mut panel = Panel::default();
+        while !panel.configured {
+            queue.blocking_dispatch(&mut panel).unwrap();
+        }
+        let path = std::env::temp_dir().join(format!("game-front-panel-{}", std::process::id()));
+        let mut file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        file.write_all(&vec![0x80; (w * h * 4) as usize]).unwrap();
+        let pool = shm.create_pool(file.as_fd(), w * h * 4, &qh, ());
+        let buffer = pool.create_buffer(0, w, h, w * 4, Format::Argb8888, &qh, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, w, h);
+        surface.commit();
+        queue.roundtrip(&mut panel).unwrap();
+        let _ = quit.recv();
+        layer.destroy();
+        surface.destroy();
+        conn.flush().unwrap();
+    }
+
     struct Harness {
         event_loop: EventLoop<'static, State>,
         state: State,
@@ -242,6 +355,7 @@ mod tests {
         unsafe { std::env::set_var("SHERLOCKOS_MODE", "game") };
         let event_loop = EventLoop::try_new().unwrap();
         let mut state = State::new(&event_loop).unwrap();
+        state.share_layer_shell();
         state.add_output((800, 600).into(), 1.0);
         let socket = std::env::temp_dir().join(format!("game-front-{}", std::process::id()));
         state.listen_at(socket, &event_loop).unwrap();
@@ -359,6 +473,54 @@ mod tests {
         );
         // No request, nothing happens.
         h.state.game_front_tick(&runtime);
+
+        // Issue #976: the Quick Access menu opens over the game and takes the keyboard; the game
+        // minimizes itself, as Wine does when it loses the keyboard. It stays on the screen under
+        // the menu, iconic for X only, without the keyboard. Before the fix, it was minimized and
+        // the menu showed over the Games interface, which « Capture » captured.
+        let (server, stream) = UnixStream::pair().unwrap();
+        h.state.insert_client(server);
+        let (panel_quit, quit) = mpsc::channel();
+        let panel = thread::spawn(move || panel_client(stream, quit));
+        let output = h.state.space.outputs().next().unwrap().clone();
+        h.run_until("the menu with the keyboard", |s| {
+            let panel = layer_map_for_output(&output)
+                .layers()
+                .find(|l| l.namespace() == PANEL)
+                .map(|l| l.wl_surface().clone());
+            panel.is_some() && s.keyboard_focus() == panel
+        });
+        let before = seen.lock().unwrap().iconic_seen;
+        commands.send(Command::Iconify).unwrap();
+        h.run_until("the game told it is iconic under the menu", |s| {
+            assert!(!s.is_minimized(&game), "the game left the screen");
+            seen.lock().unwrap().iconic_seen > before
+        });
+        thread::sleep(game_front::BOUNCE_DELAY * 2);
+        h.settle();
+        assert!(
+            !h.state.is_minimized(&game),
+            "under the menu, on the screen"
+        );
+        assert!(h.state.is_held(&game));
+        assert!(
+            h.state.minimize_progress(&game, h.state.now()).is_none(),
+            "no minimize effect"
+        );
+        assert_eq!(wm_state(&x, id, wm_state_atom), Some(3), "iconic for X");
+        assert_ne!(
+            h.state.focused_window().as_ref(),
+            Some(&game),
+            "the menu keeps the keyboard"
+        );
+        // The menu closes: the game plays again, normal for X, with the keyboard.
+        panel_quit.send(()).unwrap();
+        panel.join().unwrap();
+        h.run_until("the game playing after the menu", |s| {
+            playing(s, &game, &seen, &x)
+        });
+        assert!(!h.state.is_held(&game));
+        assert_eq!(wm_state(&x, id, wm_state_atom), Some(1), "normal for X");
 
         drop(commands);
         client.join().unwrap();
