@@ -38,7 +38,7 @@ the mascot's tests need.
 | --- | --- |
 | `just verify` | Everything the CI checks: `fmt-check`, `check-language`, `lint`, `test` |
 | `just fmt` | Applies the format |
-| `just check-language` | Reports French left in development text |
+| `just check-language` | Reports French left in development text and in Rust string literals of the interface (`distro/tests/check-ui-strings.py`) |
 | `just lint` | Clippy on the whole workspace, warnings refused |
 | `cargo test -p <crate> <filter>` | The tests of your crate, faster than the whole suite |
 

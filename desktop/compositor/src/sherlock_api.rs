@@ -206,9 +206,7 @@ impl State {
         let id = asked.id;
         if asked.op == "token" {
             if self.is_locked() {
-                return Some(
-                    json!({ "id": id, "ok": false, "error": "la session est verrouillée" }),
-                );
+                return Some(json!({ "id": id, "ok": false, "error": "the session is locked" }));
             }
             tracing::info!("activation token for a program Sherlock starts");
             return Some(
@@ -225,7 +223,7 @@ impl State {
 
     fn sherlock_do(&mut self, asked: &Asked) -> Result<Option<Value>, String> {
         if self.is_locked() {
-            return Err(String::from("la session est verrouillée"));
+            return Err(String::from("the session is locked"));
         }
         if asked.op == "list" {
             return Ok(Some(self.sherlock_list()));
@@ -234,11 +232,11 @@ impl State {
             self.sherlock_arrange();
             return Ok(None);
         }
-        let id = asked.window.ok_or("fenêtre non précisée")?;
+        let id = asked.window.ok_or("window not specified")?;
         let window = self
             .window_by_id(id)
             .filter(|w| !is_override_redirect(w) && window_data(w).shown.get())
-            .ok_or_else(|| format!("aucune fenêtre {id}"))?;
+            .ok_or_else(|| format!("no window {id}"))?;
         tracing::info!(op = asked.op, window = id, "Sherlock acts on a window");
         match asked.op.as_str() {
             "focus" => self.activate(&window),
@@ -246,22 +244,22 @@ impl State {
             "minimize" => self.minimize(&window),
             "close" => State::close(&window),
             "workspace" => {
-                let index = asked.workspace.ok_or("bureau non précisé")?;
+                let index = asked.workspace.ok_or("workspace not specified")?;
                 let workspace = index
                     .checked_sub(1)
                     .and_then(|i| self.workspaces().id_at(i))
                     .map(str::to_owned)
-                    .ok_or_else(|| format!("aucun bureau {index}"))?;
+                    .ok_or_else(|| format!("no workspace {index}"))?;
                 self.move_to_workspace(&window, &workspace);
             }
             "output" => {
-                let name = asked.output.as_deref().ok_or("écran non précisé")?;
+                let name = asked.output.as_deref().ok_or("display not specified")?;
                 let output = self
                     .space
                     .outputs()
                     .find(|o| o.name() == name)
                     .cloned()
-                    .ok_or_else(|| format!("aucun écran {}", clean(name)))?;
+                    .ok_or_else(|| format!("no display {}", clean(name)))?;
                 // Maximized or snapped, it stays so on the other screen.
                 let zone = window_data(&window).zone.get();
                 let zone = zone.or(is_maximized(&window).then_some(Zone::Maximized));
@@ -271,11 +269,11 @@ impl State {
                 let zone = match asked.side.as_deref() {
                     Some("left") => Zone::Left,
                     Some("right") => Zone::Right,
-                    _ => return Err(String::from("côté attendu : left ou right")),
+                    _ => return Err(String::from("expected side: left or right")),
                 };
                 self.snap(&window, Some(zone), None);
             }
-            other => return Err(format!("opération inconnue : {}", clean(other))),
+            other => return Err(format!("unknown operation: {}", clean(other))),
         }
         Ok(None)
     }
