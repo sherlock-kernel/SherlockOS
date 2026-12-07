@@ -811,6 +811,15 @@ The first part of « Integrate, never restrict » (ADR 0062, amended by lot J-32
   Applications view and the dock list the games and the launchers too (pinned or open; Steam's
   web helper never gets an icon). The dock follows the file at once; the launcher and the
   Applications view read it at their next opening.
+- **Steam's guide button** (issue #975): in the game mode the guide button opens the Quick
+  Access menu, and Steam, at the same press, opened its Big Picture over the interface (which
+  covered everything) and its overlay over a game. Steam's own setting « Guide button focuses
+  Steam » is turned off the same way, at the same moment: `"Controller_CheckGuideButton" "0"` at
+  the top of the account's `localconfig.vdf` (where the client puts it when it is turned off in
+  its settings; read in its `steamui.so`), the user's value kept beside it
+  (`sherlockos-guide-button`) and put back on the desktop. Steam's « Guide Button Chords » stay
+  on. Both settings are `games::ops::QUIETED`. Limit: only a client the interface starts gets
+  them; a client already running keeps its settings until it is started again.
 - Left for beta 4: the other sources' entries, the virtual pointer on the stick, the launch
   screen.
 
