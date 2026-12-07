@@ -32,7 +32,6 @@ pub enum Failure {
     Power,
     FrameLimit,
     Discord,
-    Capture,
 }
 
 impl Failure {
@@ -62,12 +61,11 @@ impl Failure {
             Self::Power => t::POWER.get().to_owned(),
             Self::FrameLimit => t::FRAME_LIMIT.get().to_owned(),
             Self::Discord => t::DISCORD.get().to_owned(),
-            Self::Capture => t::CAPTURE_FAILED.get().to_owned(),
         }
     }
 
     /// Whether it needs no answer: said as a result, not in a banner. The settings of « Accès
-    /// rapide » and the capture are tried again from where they failed.
+    /// rapide » are tried again from where they failed.
     pub fn passing(&self) -> bool {
         matches!(
             self,
@@ -78,7 +76,6 @@ impl Failure {
                 | Self::Bluetooth
                 | Self::Power
                 | Self::FrameLimit
-                | Self::Capture
         )
     }
 }
@@ -135,7 +132,6 @@ mod tests {
             Failure::Power,
             Failure::FrameLimit,
             Failure::Discord,
-            Failure::Capture,
         ];
         let sentences: Vec<String> = all.iter().map(Failure::sentence).collect();
         for (failure, sentence) in all.iter().zip(&sentences) {

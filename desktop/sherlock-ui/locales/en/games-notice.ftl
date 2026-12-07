@@ -18,7 +18,6 @@ games-notice-power = Power profiles unavailable.
 games-notice-frame-limit = Cannot set the frame limit.
 games-notice-discord = Cannot install Discord. Check the connection, then try again.
 
-games-notice-capture-failed = Cannot save the screenshot.
 
 games-notice-stopped = { $launcher } is stopped. Games cannot be launched.
 games-notice-offline = No connection. You can play the installed games.

@@ -320,6 +320,8 @@ pub enum Message {
     QuickDone(Result<(), Failure>),
     /// A network joined, by its name.
     Joined(String, Result<system_services::network::Outcome, Failure>),
+    /// The capture of « Accès rapide » taken by the compositor, or not (lot J-40).
+    Captured(bool),
     /// Sherlock's diagnosis of a game.
     Diagnosed(Id, Box<games::compat::Diagnosis>),
     /// The services of « Tes comptes », read again.
@@ -359,12 +361,17 @@ pub struct App {
     /// Pictures asked for, so that each is decoded once.
     asked: std::collections::HashSet<(Id, Picture)>,
     pub busy: Option<Busy>,
+    /// The toast: a result that needs no answer, shown `games::TOAST` from `notice_since`
+    /// (lot J-40).
     pub notice: Option<String>,
     /// What failed last, said in a banner until it is closed or another action starts (lot
     /// J-40).
     pub failure: Option<Failure>,
     /// The banner's action has the focus: up from the content reaches it.
     pub banner_focus: bool,
+    notice_since: Option<Instant>,
+    /// The surface of a toast over a game or another window.
+    toast_window: Option<window::Id>,
     /// Installs asked while a change is under way or the downloads are paused: handed to the
     /// launcher once it is free again.
     pub queue: VecDeque<Id>,
@@ -405,6 +412,8 @@ pub struct App {
     /// The controllers plugged in, the family of the one used last.
     pub controllers: Vec<Controller>,
     pub kind: Kind,
+    /// What « Manettes » says besides their names (lot J-52).
+    pub pads: controllers::Pads,
     /// A destructive confirmation held since then.
     pub hold: Option<Instant>,
     /// The on-screen keyboard, when open.
@@ -562,6 +571,8 @@ impl App {
             notice: None,
             failure: None,
             banner_focus: false,
+            notice_since: None,
+            toast_window: None,
             queue: VecDeque::new(),
             paused: false,
             rates: HashMap::new(),
@@ -584,6 +595,7 @@ impl App {
             favorites_file: None,
             controllers: Vec::new(),
             kind: Kind::default(),
+            pads: controllers::Pads::default(),
             hold: None,
             keyboard: None,
             search: String::new(),
@@ -952,7 +964,10 @@ impl App {
         match &self.screen {
             Screen::NoSource => vec![vec![Target::Desktop]],
             Screen::SignIn => vec![vec![Target::SignIn, Target::Desktop]],
-            Screen::LauncherDown => vec![vec![Target::Retry, Target::Later]],
+            Screen::LauncherDown => vec![match self.trouble() {
+                Some((_, Health::Stalled)) => vec![Target::Retry, Target::Later],
+                _ => vec![Target::Retry, Target::Later, Target::Desktop],
+            }],
             Screen::Tab(Tab::Home) => {
                 let mut rows = vec![match self.hero() {
                     // « Revenir au jeu » first (issue #916), « Quitter le jeu » held.
@@ -983,17 +998,7 @@ impl App {
                 rows
             }
             Screen::Tab(Tab::Library) => self.library_targets(),
-            Screen::Controllers => {
-                let mut rows = Vec::new();
-                for pad in &self.controllers {
-                    rows.push(if pad.rumble {
-                        vec![Target::Rumble(pad.device.clone())]
-                    } else {
-                        Vec::new()
-                    });
-                }
-                rows
-            }
+            Screen::Controllers => self.controllers_rows(),
             Screen::Tab(Tab::Downloads) => {
                 let mut rows = Vec::new();
                 let downloads = self.downloads();
@@ -1245,9 +1250,11 @@ impl App {
                     self.discord_panel = quick::discord_panel(places);
                 }
                 self.launch_tick(now);
-                return Task::batch([self.refresh(), self.read_quick()]);
+                let toast = self.toast_tick(now);
+                return Task::batch([self.refresh(), self.read_quick(), toast]);
             }
             Message::Tick(now) => {
+                let toast = self.toast_tick(now);
                 if let Some(places) = &self.quick_places {
                     quick::link_discord_sockets(places);
                     self.discord_panel = quick::discord_panel(places);
@@ -1255,9 +1262,9 @@ impl App {
                 self.launch_tick(now);
                 if now.duration_since(self.last_full) > FULL {
                     self.last_full = now;
-                    return Task::batch([self.load(), self.refresh(), self.probe()]);
+                    return Task::batch([self.load(), self.refresh(), self.probe(), toast]);
                 }
-                return Task::batch([self.refresh(), self.probe()]);
+                return Task::batch([self.refresh(), self.probe(), toast]);
             }
             Message::Frame(now) => {
                 self.motion.now = now;
@@ -1381,7 +1388,11 @@ impl App {
                 self.controllers.push(controller);
                 self.focus = self.focus.clamp(&self.rows());
             }
+            Message::Pad(event @ (pad::Event::Details(..) | pad::Event::Used(_))) => {
+                self.pads.event(event);
+            }
             Message::Pad(pad::Event::Gone(device)) => {
+                self.pads.event(pad::Event::Gone(device.clone()));
                 self.controllers.retain(|c| c.device != device);
                 if self.controllers.is_empty() {
                     self.input.unplugged(Instant::now());
@@ -1478,6 +1489,14 @@ impl App {
                 if let Some(menu) = &mut self.menu {
                     menu.status = *status;
                 }
+            }
+            Message::Captured(saved) => {
+                let said = if saved {
+                    t::CAPTURE_SAVED
+                } else {
+                    t::CAPTURE_FAILED
+                };
+                return self.say(said.get().to_owned());
             }
             Message::QuickDone(result) => {
                 let said = match result {
@@ -2229,20 +2248,10 @@ impl App {
             Ask::Screenshot => {
                 let close = self.toggle_quick();
                 let file = places.map(|p| p.runtime.join(quick::SCREENSHOT_FILE));
+                // The menu gone from the screen first; the toast once the compositor took it.
                 let shot = Task::perform(
-                    async move {
-                        // The menu gone from the screen first.
-                        std::thread::sleep(SCREENSHOT_DELAY);
-                        match file {
-                            Some(file) => std::fs::write(file, b"")
-                                .map_err(|error| notice::failed(Failure::Capture, &error)),
-                            None => Err(notice::failed(Failure::Capture, &"no XDG_RUNTIME_DIR")),
-                        }
-                    },
-                    |result| match result {
-                        Ok(()) => Message::Left,
-                        Err(failure) => Message::Done(Err(failure)),
-                    },
+                    async move { quick::screenshot(file.as_deref(), SCREENSHOT_DELAY) },
+                    Message::Captured,
                 );
                 Task::batch([close, shot])
             }
@@ -2838,6 +2847,7 @@ fn uninstall_said(source: Option<&dyn Source>) -> Tr {
 }
 
 pub(crate) mod accounts;
+pub(crate) mod controllers;
 pub(crate) mod install;
 pub(crate) mod launch;
 pub(crate) mod library;
@@ -2847,3 +2857,4 @@ pub(crate) mod page;
 pub(crate) mod steps;
 #[cfg(test)]
 pub(crate) mod tests;
+pub(crate) mod toast;

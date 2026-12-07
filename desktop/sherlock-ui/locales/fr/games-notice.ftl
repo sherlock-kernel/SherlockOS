@@ -18,7 +18,6 @@ games-notice-power = Profils d'énergie indisponibles.
 games-notice-frame-limit = Impossible de régler la limite d'images.
 games-notice-discord = Impossible d'installer Discord. Vérifie la connexion, puis réessaie.
 
-games-notice-capture-failed = Impossible d'enregistrer la capture.
 
 games-notice-stopped = { $launcher } est arrêté. Les jeux ne peuvent pas être lancés.
 games-notice-offline = Pas de connexion. Tu peux jouer aux jeux installés.

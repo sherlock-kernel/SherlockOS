@@ -34,8 +34,10 @@ pub fn first_word(command: &str, output: &str, code: i32) -> Option<Help> {
     let line = if code == 127 || has("command not found") || has("commande introuvable") {
         let program = command.split_whitespace().next().unwrap_or(command);
         look::sherlock_not_found(program)
+    // The French message of the shell's libraries (check-language: allow-next-line)
     } else if has("libseat") && (has("denied") || has("refusé")) {
         t::SHERLOCK_SEAT.get().to_owned()
+    // The French message of the shell's libraries (check-language: allow-next-line)
     } else if has("permission denied") || has("accès refusé") || has("operation not permitted") {
         t::SHERLOCK_DENIED.get().to_owned()
     } else if has("cannot connect to the docker daemon") || has("docker.sock") {
