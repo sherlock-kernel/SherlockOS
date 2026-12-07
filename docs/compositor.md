@@ -3326,7 +3326,7 @@ lot (`sherlock_ui::mission_control`), to review with the design.
 
 | Input (Alt in place of Super with `--nested`) | Effect |
 | --- | --- |
-| Super alone, pressed then released with nothing in between | Opens, or closes |
+| Super alone, pressed then released with nothing in between | Does not open Mission Control: it opens, or closes, the launcher, as Super + Space does (lot Q-269) |
 | Super + Tab | Opens, or closes |
 | Ctrl + Up, F3 alone, or the Mission Control key (`XF86LaunchA`) | Opens, or closes, as on macOS (lot D-33c) |
 | Ctrl + Down | App Expose of the application in front (its windows of every workspace, minimized ones included since lot D-48), or closes (lot D-33c) |
@@ -3428,7 +3428,7 @@ under its class, which only the dock groups (by its desktop entries, see `docs/d
 - **No strip**: the windows take its room, under a margin of 32 like the sides
   (`overview_strip` is empty, so no thumbnail is drawn nor hit).
 - Everything else is Mission Control: the same grid, animation, titles and highlight; a click
-  on a window chooses it, a click elsewhere, Escape or the gesture key close the view. Asked
+  on a window chooses it, a click elsewhere, Escape or Super + Tab close the view. Asked
   while the view is open, it shows the new windows at once. Opened by its keys or the fingers
   afterwards, the view shows every window again.
 ![App Expose: one window from the second workspace in the grid, two minimized ones below](../desktop/compositor/screenshots/mission-control-app-expose-dark.png)
@@ -3496,9 +3496,9 @@ scale; a window alone shrinks to 0.8 and is centered; the grid keeps the order o
 draws it. `tests/mission_control.rs`, like `tests/headless.rs`, with a client of decorated
 windows on a screen of 1440 × 900:
 
-- **Keys.** Super alone opens (animated, then fully open) and takes the keyboard; Escape closes
-  and gives it back; Super + Tab opens and closes; Super with A or with a click between is not
-  alone; Super alone twice opens and closes.
+- **Keys.** Super + Tab opens (animated, then fully open) and takes the keyboard; Escape closes
+  and gives it back; Super + Tab again closes; Super alone opens nothing here (it asks the
+  launcher, `tests/headless.rs`); Super with A or with a click between is not alone.
 - **Three fingers.** 150 units up: half open, held without an animation, following the fingers
   back down; lifted past the trigger, it opens the rest of the way from there; 30 down stays
   open; 150 down closes and gives the keyboard back; 40 up, or cancelled, stays closed.
@@ -3530,10 +3530,10 @@ decorated windows, the pointer on one, into `screenshots/mission-control-dark.pn
 
 1. Start the session (nested: `--nested`, the gesture key is then Alt), open four or five
    windows, Konsole (Qt), a GTK application and an X11 one (`xterm`).
-2. Super alone: the windows shrink into the grid on a spring, titles below, the strip comes
+2. Super + Tab: the windows shrink into the grid on a spring, titles below, the strip comes
    down, the wallpaper dims. Hover: the accent border follows the pointer. Click a window: it
    comes on top with the keyboard, the others go back to their place.
-3. Super + Tab, then Escape. Typing in the view reaches no application.
+3. Ctrl + Up, then Escape. Typing in the view reaches no application.
 4. Three fingers up slowly, stop halfway: the windows stay halfway. Lift: the view opens. Three
    fingers down: it closes.
 5. Drag a window onto the second thumbnail: it leaves the grid. Click the second thumbnail: the
