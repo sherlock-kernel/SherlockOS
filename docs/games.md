@@ -719,11 +719,15 @@ reference laptop).
   interface thread (lot J-30), then what he found (each cause with its first line of log as
   data), his verdict, and the fixes to choose. Nothing changes before the user chooses one;
   remaking the prefix is held. An anti-cheat that refuses Linux leaves no fix at all.
+  The sheet stays within the screen (issue #964, lot Q-262): on a screen too short for it whole
+  (1280 by 720), the steps, all done, give their room to what he found, and the sheet scrolls to
+  follow the focus down to « Annuler ».
 - **The checks before the launch**: « Jouer » first checks the game's disk (less than 2 GB free:
   its saves could fail), the dedicated card's driver, and missing files. They are a state of the
   launch screen since lot J-44 (below), no longer a sheet.
 
-Captures: `games-sherlock-looking`, `games-sherlock-fixes`.
+Captures: `games-sherlock-looking`, `games-sherlock-fixes`, `games-sherlock-light-720p` (a
+reference), `games-sherlock-dark-800p`.
 
 ## The launchers as they are, for Steam (lot J-33)
 
