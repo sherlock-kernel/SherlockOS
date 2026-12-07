@@ -134,9 +134,8 @@ games-discord-installing-for = { $minutes ->
    *[other] Installing… { $minutes } min { $seconds } s
 }
 games-discord-hide = Hide Discord
-games-discord-show = Show Discord
 games-discord-over = Discord is open on top. Hidden, it keeps running, and so does a call.
-games-discord-pointer = Discord is used with a mouse and keyboard: a controller can only hide it.
+games-discord-pointer = Discord is used with a mouse or a keyboard.
 games-back-to-desktop = Back to the desktop
 games-quit-game = Quit the game
 games-quitting = The game is closing…
@@ -372,3 +371,7 @@ games-downloads-installed-at = Installed at { $time }
 games-downloads-waiting = Waiting · { $size }
 games-downloads-update-waiting = Update waiting · { $size }
 games-hold-cancel = Hold to cancel
+games-discord-absent = Not installed
+games-discord-no-flatpak = Flatpak is not installed on the computer.
+games-discord-progress = Installing Discord… { $percent }%
+games-discord-close = Close Discord

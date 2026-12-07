@@ -1282,14 +1282,18 @@ fn captures_of_the_menu() {
         t::MENU_SIGN_OUT,
         t::MENU_SIGN_OUT_LINE,
         t::ACCOUNT_STEAM_WHERE,
-        t::INSTALLED_APP,
-        t::INSTALLING,
+        t::OPEN,
         t::HINT_SELECT,
         t::HINT_CLOSE,
     ]
     .iter()
     .map(|w| w.get())
-    .chain(["Watson", "Discord", "1 connectée"])
+    .chain([
+        "Watson",
+        "Discord",
+        "1 connectée",
+        "Installation de Discord",
+    ])
     .collect();
     let mut cut = Vec::new();
     let mut check = |app: &mut App, state: &str, theme: &str, size: &str, laid, shown: &[&str]| {
@@ -1328,11 +1332,14 @@ fn captures_of_the_menu() {
                 (Service::Discord, Presence::Installed),
             ]));
             let _ = app.update(Message::Persona(Some("Watson".into())));
+            // Discord's row says what its tile says (lot J-49).
+            app.discord = crate::quick::DiscordState::Open;
             let shown = [
                 "Watson",
                 "Compte Steam · connecté",
                 "1 connectée",
                 "Automatique",
+                t::OPEN.get(),
             ];
             check(&mut app, "", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Select));
@@ -1347,8 +1354,13 @@ fn captures_of_the_menu() {
                 (Service::Steam, Presence::SignedOut),
                 (Service::Discord, Presence::Installing),
             ]));
-            let shown = ["Compte Steam · non connecté", "Installation…"];
+            crate::quick::show_progress(Some(40));
+            let shown = [
+                "Compte Steam · non connecté",
+                "Installation de Discord… 40\u{a0}%",
+            ];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
+            crate::quick::show_progress(None);
         }
     }
     color::set_active(Theme::Dark);
@@ -1565,6 +1577,50 @@ fn captures_of_quick_access() {
             ] {
                 assert!(!shows_in(app.quick_view(), gone, laid), "« {gone} » shown");
             }
+
+            // Discord's tile (lot J-49): open, a green dot, X closes it; then greyed, nothing
+            // to install it with; then installing, how far.
+            let _ = app.update(Message::QuickRead(Box::new(crate::quick::Status {
+                discord: crate::quick::Discord::Flatpak,
+                ..quick_status()
+            })));
+            app.discord = crate::quick::DiscordState::Open;
+            if let Some(menu) = &mut app.menu {
+                menu.focus_on(&crate::quick::Item::Discord);
+            }
+            let shown = [t::DISCORD.get(), t::OPEN.get(), t::DISCORD_CLOSE.get()];
+            check(
+                &mut app,
+                "discord-open-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            app.discord = crate::quick::DiscordState::NoFlatpak;
+            let shown = [t::DISCORD.get(), t::DISCORD_NO_FLATPAK.get()];
+            check(
+                &mut app,
+                "discord-no-flatpak-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            app.discord = crate::quick::DiscordState::Absent;
+            app.discord_install = Some(std::time::Instant::now());
+            crate::quick::show_progress(Some(40));
+            let shown = ["Installation de Discord… 40\u{a0}%"];
+            check(
+                &mut app,
+                "discord-installing-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            crate::quick::show_progress(None);
+            app.discord_install = None;
         }
     }
     let _ = std::fs::remove_dir_all(&dir);

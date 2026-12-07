@@ -26,6 +26,15 @@ impl App {
         ) {
             return None;
         }
+        // Discord's install failed: « Réessayer » installs it again (lot J-49).
+        if let Some(failure @ Failure::Discord) = &self.failure {
+            return Some(Banner {
+                tone: Tone::Error,
+                words: failure.sentence(),
+                action: Target::InstallDiscord,
+                label: sherlock_ui::games::text::RETRY.get().to_owned(),
+            });
+        }
         if let Some(failure) = &self.failure {
             return Some(Banner {
                 tone: Tone::Error,

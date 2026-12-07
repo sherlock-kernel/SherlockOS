@@ -134,9 +134,8 @@ games-discord-installing-for = { $minutes ->
    *[other] Installation… { $minutes } min { $seconds } s
 }
 games-discord-hide = Masquer Discord
-games-discord-show = Afficher Discord
 games-discord-over = Discord est ouvert par-dessus. Masqué, il continue de tourner, un appel en cours aussi.
-games-discord-pointer = Discord se pilote à la souris et au clavier : la manette ne peut que le masquer.
+games-discord-pointer = Discord se pilote à la souris ou au clavier.
 games-back-to-desktop = Revenir au bureau
 games-quit-game = Quitter le jeu
 games-quitting = Le jeu se ferme…
@@ -375,3 +374,7 @@ games-downloads-installed-at = Installé à { $time }
 games-downloads-waiting = En attente · { $size }
 games-downloads-update-waiting = Mise à jour en attente · { $size }
 games-hold-cancel = Maintiens pour annuler
+games-discord-absent = Non installé
+games-discord-no-flatpak = Flatpak n'est pas installé sur l'ordinateur.
+games-discord-progress = Installation de Discord… { $percent } %
+games-discord-close = Fermer Discord
