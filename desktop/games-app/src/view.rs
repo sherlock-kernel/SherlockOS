@@ -837,12 +837,17 @@ impl App {
         let steps = [t::STEP_LOG, t::STEP_TOOL, t::STEP_ANTICHEAT, t::STEP_PREFIX];
         let shown = (elapsed.as_millis() / look::STEP_EVERY.as_millis().max(1)) as usize + 1;
         let done = found.is_some() && elapsed >= look::STEPS_SHOWN;
+        // Its frame within the screen (issue #964). On a screen too short for it whole, the
+        // steps, all done, give their room to what he found and the fixes.
+        let room = self.logical().height - 2.0 * look::TOP;
+        let short = room < look::SHERLOCK_SHEET_HEIGHT;
+        let listed = match (done, short) {
+            (true, true) => 0,
+            (true, false) => steps.len(),
+            _ => shown,
+        };
         let mut lines = column![].spacing(look::TIGHT);
-        for (i, step) in steps
-            .iter()
-            .enumerate()
-            .take(if done { steps.len() } else { shown })
-        {
+        for (i, step) in steps.iter().enumerate().take(listed) {
             let last = i + 1 == shown.min(steps.len());
             let mark: Part<'a> = if done || !last {
                 sherlock_ui::component::icon(
@@ -860,14 +865,14 @@ impl App {
                     .align_y(Alignment::Center),
             );
         }
-        let mut parts = column![
-            title(
-                sherlock_ui::t!("games-sherlock-looks", game = name),
-                look::SECTION_TITLE_SIZE
-            ),
-            lines
-        ]
+        let mut parts = column![title(
+            sherlock_ui::t!("games-sherlock-looks", game = name),
+            look::SECTION_TITLE_SIZE
+        )]
         .spacing(look::SMALL_GAP);
+        if listed > 0 {
+            parts = parts.push(lines);
+        }
         if let (true, Some(found)) = (done, found) {
             for cause in &found.causes {
                 let words =
@@ -933,12 +938,13 @@ impl App {
                 .on_press(Message::Activate(back))
                 .style(look::action(back_focused)),
         );
-        container(scrollable(parts).direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::hidden(),
-        )))
+        container(scrollable(parts).id(crate::app::SHERLOCK_SHEET).direction(
+            scrollable::Direction::Vertical(scrollable::Scrollbar::hidden()),
+        ))
+        .id(crate::app::SHERLOCK_FRAME)
         .padding(look::SHEET_PADDING)
         .width(look::SHEET_WIDTH)
-        .max_height(look::SHERLOCK_SHEET_HEIGHT)
+        .max_height(look::SHERLOCK_SHEET_HEIGHT.min(room))
         .style(look::sheet)
         .into()
     }

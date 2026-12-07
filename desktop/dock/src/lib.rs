@@ -16,6 +16,7 @@ pub mod items;
 pub mod launch;
 pub mod layout;
 pub mod menu;
+pub mod notice;
 pub mod pins;
 pub mod previews;
 pub mod save;
@@ -147,13 +148,18 @@ pub fn run() -> Result<(), iced_exwlshell::Error> {
         use desktop_config::session::{CONSUME_WAIT, SAVE_DELAY};
         session::Recorder::start(path, SAVE_DELAY, CONSUME_WAIT)
     });
+    // The launches that fail are said in notifications (issue #948).
+    let notifier = notice::notifier();
     let new_dock = move || {
-        let dock = Dock::new(Sources::load())
+        let mut dock = Dock::new(Sources::load())
             .with_screens(screens.clone())
             .with_dedicated_gpu(launch::dedicated_runner().is_some())
             .with_games(desktop_config::games::on_desktop(|key| {
                 std::env::var_os(key)
             }));
+        if let Some(notifier) = &notifier {
+            dock = dock.with_notifier(notifier.clone());
+        }
         match &recorder {
             Some(recorder) => dock.with_session(recorder.clone()),
             None => dock,

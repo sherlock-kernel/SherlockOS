@@ -108,6 +108,12 @@ impl App {
                 None,
                 End::Nothing,
             ),
+            Action::FirstSteps => plain(
+                Lead::Icon(Icon::Information),
+                t::MENU_FIRST_STEPS.get(),
+                None,
+                End::Chevron,
+            ),
             Action::Desktop => plain(
                 Lead::Icon(Icon::Desktop),
                 t::BACK_TO_DESKTOP.get(),

@@ -911,7 +911,8 @@ joins a hidden network by its name (32 bytes at most), its protection and its pa
 before the network is joined: the bar then follows the activation they return (`StateChanged`
 of `org.freedesktop.NetworkManager.Connection.Active`, listened to before its `State` is read),
 for `network::ACTIVATION_LIMIT` (60 s) at most. The tile and the network's line read
-« Connexion… » until it ends, for a saved network too, and a second click waits. Activated, the
+« Connexion… » until it ends, for a saved network too, the line after a spinner (issue #948),
+and a second click waits. Activated, the
 network shows checked. Deactivated without secrets or after a failed login (reasons 9 and
 10), the password was wrong: the line and the tile say « Mot de passe incorrect », the field
 comes back under the line and shakes as on the lock screen (`panels::shake`). Another reason
@@ -968,7 +969,10 @@ them.
   list is open, « Recherche… » on the right of the section, and stops (`StopDiscovery`) when
   the list closes, by « Retour » or with the panel. A click pairs the device: `Pair`, then
   `Trusted=true` and `Connect`. One device at a time; its line reads « Connexion… » or
-  « Appairage… ».
+  « Appairage… » after a spinner. One that fails says it on its own line (issue #948), since
+  the list hides the tile: « Connexion impossible » for a paired device, « Appairage
+  impossible » for one found, « Opération refusée » when the system refused; the next click
+  on a device clears it (`Quick::device_state`).
 - **The agent.** For each pairing only, the bar serves `org.bluez.Agent1` at
   `/org/sherlockos/agent` and registers it (`KeyboardDisplay`), and unregisters it at the
   end, whatever the end. It answers BlueZ alone: the unique name that owns `org.bluez`, read

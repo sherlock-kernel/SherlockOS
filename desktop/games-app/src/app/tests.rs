@@ -1088,6 +1088,24 @@ fn the_wait_for_steam_s_sign_in_ends() {
     }));
     assert_eq!(app.steam_wait(), Some(Wait::Updating(Some(25))));
     assert_eq!(app.targets(), [vec![Target::Back]]);
+    // Lot J-50: an update that no longer moves ends the wait too; one that moves waits anew.
+    let stuck = onboard::Opening {
+        update: Some(Update {
+            progress: Some((100, 400)),
+        }),
+        helper: false,
+    };
+    app.connecting = Some((Service::Steam, ago(onboard::UPDATE_STALLED)));
+    let _ = app.update(Message::Opened(stuck));
+    assert_eq!(app.steam_wait(), Some(Wait::Late), "stuck at 25 %");
+    assert_eq!(app.targets(), [vec![Target::ConnectRetry, Target::Back]]);
+    let _ = app.update(Message::Opened(onboard::Opening {
+        update: Some(Update {
+            progress: Some((200, 400)),
+        }),
+        helper: false,
+    }));
+    assert_eq!(app.steam_wait(), Some(Wait::Updating(Some(50))));
     let _ = app.update(Message::Opened(onboard::Opening::default()));
     assert_eq!(
         app.steam_wait(),
@@ -1109,20 +1127,21 @@ fn the_wait_for_steam_s_sign_in_ends() {
     assert_eq!(app.steam_wait(), None);
 }
 
+/// Lot J-50: three steps, the accounts first, each skipped with « Plus tard », the last one
+/// ending on « Terminer »; « Premiers pas » in « Menu » opens them again.
 #[test]
 fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     use crate::onboarding::{Choice, Onboarding, Presence, Service, Step};
     let mut app = app();
-    app.onboarding = Some(Onboarding::first(None));
+    app.onboarding = Some(Onboarding::first());
     app.focus = Focus::at(0, 0);
     let _ = app.update(Message::Probed(vec![
         (Service::Steam, Presence::SignedOut),
         (Service::Discord, Presence::Installed),
     ]));
     let step = |app: &App| app.onboarding.as_ref().map(|o| o.step);
-    assert_eq!(app.focused(), Some(Target::Onboard(Choice::Next)));
-    let _ = app.update(Message::Press(Press::Select));
-    assert_eq!(step(&app), Some(Step::Accounts));
+    assert_eq!(step(&app), Some(Step::Accounts), "no welcome before");
+    assert_eq!(app.focused(), Some(Target::Connect(Service::Steam)));
     assert_eq!(
         app.targets(),
         [
@@ -1155,15 +1174,25 @@ fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     assert_eq!(app.targets(), [vec![Target::ConnectDone]]);
     let _ = app.update(Message::Activate(Target::ConnectDone));
     assert!(app.connecting.is_none());
-    // « Plus tard » on each step, then « Aller à la bibliothèque ».
-    for next in [Step::Controller, Step::Library, Step::Ready] {
+    // « Plus tard » on each step, then « Terminer » alone on the last one.
+    for next in [Step::Controller, Step::Buttons] {
         let _ = app.update(Message::Activate(Target::Onboard(Choice::Later)));
         assert_eq!(step(&app), Some(next));
     }
+    assert_eq!(app.targets(), [vec![Target::Onboard(Choice::Next)]]);
     let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
     assert!(app.onboarding.is_none());
     assert!(app.saved.done);
     assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    // Opened again from « Menu »: the accounts first; B there leaves it.
+    let _ = app.update(Message::Press(Press::Menu));
+    let _ = app.update(Message::Activate(Target::Account(
+        super::accounts::Action::FirstSteps,
+    )));
+    assert!(app.account_menu.is_none());
+    assert_eq!(step(&app), Some(Step::Accounts));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.onboarding.is_none());
 }
 
 /// Issue #868 and lot J-36: the person icon opened the onboarding again, ≡ an account sheet.
@@ -1197,6 +1226,7 @@ fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
             row(Action::Controllers),
             row(Action::Discord),
             row(Action::Steam),
+            row(Action::FirstSteps),
             row(Action::Desktop),
         ]
     );

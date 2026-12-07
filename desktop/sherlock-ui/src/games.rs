@@ -170,12 +170,12 @@ pub const QUICK_CELL_PADDING: f32 = 14.0;
 pub const QUICK_ICON: f32 = 20.0;
 pub const QUICK_COVER: (f32, f32) = (42.0, 60.0);
 pub const FOOTER_HEIGHT: f32 = 32.0;
-/// The onboarding of the game mode (lot J-34): its column, Sherlock's tile, a service's card,
-/// the frame left for a service's own sign-in window, a button tried, the
-/// steps' marks, and how long « Connecté » glows.
+/// The onboarding of the game mode (lots J-34 and J-50): its column, a service's card, the
+/// frame left for a service's own sign-in window, a button tried, the steps' marks, and how
+/// long « Connecté » glows.
 pub const ONBOARD_WIDTH: f32 = 920.0;
-pub const SHERLOCK_TILE: f32 = 120.0;
-pub const WELCOME_TITLE_SIZE: f32 = 40.0;
+/// The marks' column of « Trois boutons à connaître » (lot J-50): « Super + G » fits.
+pub const BUTTONS_MARK: f32 = 96.0;
 pub const SERVICE_HEIGHT: f32 = 96.0;
 pub const SERVICE_ICON: f32 = 28.0;
 pub const SERVICE_BADGE: f32 = 52.0;
@@ -315,10 +315,12 @@ pub fn shape_svg(face: Face) -> Option<&'static str> {
         Face::Letters(_) => return None,
     })
 }
+
+/// The guide button's mark (« Manettes », the first start): a dot, the same on every
+/// controller, tinted by the one who draws it.
+pub const GUIDE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="black"/></svg>"#;
 /// Sherlock's words in his bubbles.
 pub const SHERLOCK_SIZE: f32 = 14.0;
-/// Below this much free space, the « Prêt à jouer » panel does not show it as fine.
-pub const LOW_SPACE: u64 = 20_000_000_000;
 /// The movements: the focused cover growing, a screen coming in (and from how far below), the
 /// background crossing to another game, the parallax, a shelf sliding, the placeholders'
 /// breath and their opacity's bounds.
@@ -1005,32 +1007,6 @@ mod style {
         }
     }
 
-    /// A place to install games: the panel's color, the selection's when chosen, ringed when
-    /// focused.
-    pub fn place(chosen: bool, focused: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-        move |theme, _status| {
-            let p = palette(theme);
-            let base = panel(theme);
-            button::Style {
-                background: Some(Background::Color(
-                    if chosen {
-                        p.selected_row
-                    } else {
-                        p.terminal_block
-                    }
-                    .into(),
-                )),
-                text_color: p.text_primary.into(),
-                border: if focused {
-                    ring(true, PANEL_RADIUS)
-                } else {
-                    base.border
-                },
-                ..button::Style::default()
-            }
-        }
-    }
-
     /// A controller button's letter in the hints.
     pub fn glyph(theme: &Theme) -> container::Style {
         mark(false, false, 1.0)(theme)
@@ -1192,7 +1168,6 @@ pub mod text {
     pub const LAUNCH_SLOW: Tr = Tr("games-launch-slow");
     pub const LAUNCHERS: Tr = Tr("games-launchers");
     pub const OPEN_LAUNCHER: Tr = Tr("games-open-launcher");
-    pub const READY: Tr = Tr("games-ready");
     pub const CONTROLLER: Tr = Tr("games-controller");
     pub const CONTROLLER_SEEN: Tr = Tr("games-controller-seen");
     pub const CONTROLLER_NONE: Tr = Tr("games-controller-none");
@@ -1263,17 +1238,11 @@ pub mod text {
     pub const HINT_BACK: Tr = Tr("games-hint-back");
     pub const HINT_OPTIONS: Tr = Tr("games-hint-options");
     pub const DOCUMENTS_LINKED: Tr = Tr("games-documents-linked");
-    // The onboarding (lot J-34).
-    pub const WELCOME_TITLE: Tr = Tr("games-welcome-title");
-    pub const WELCOME_LINE: Tr = Tr("games-welcome-line");
-    pub const WELCOME_START: Tr = Tr("games-welcome-start");
+    // The onboarding (lots J-34 and J-50).
     pub const LATER: Tr = Tr("games-later");
     pub const NEXT: Tr = Tr("games-next");
-    pub const TO_LIBRARY: Tr = Tr("games-to-library");
     pub const STEP_ACCOUNTS: Tr = Tr("games-onboarding-accounts-step");
     pub const STEP_CONTROLLER: Tr = Tr("games-onboarding-controller-step");
-    pub const STEP_LIBRARY: Tr = Tr("games-onboarding-library-step");
-    pub const STEP_READY: Tr = Tr("games-onboarding-ready-step");
     pub const ACCOUNTS: Tr = Tr("games-accounts");
     pub const ACCOUNTS_LINE: Tr = Tr("games-accounts-line");
     pub const SIGNED_IN: Tr = Tr("games-presence-signed-in");
@@ -1295,19 +1264,6 @@ pub mod text {
     pub const CONTROLLER_TITLE: Tr = Tr("games-onboarding-controller");
     pub const CONTROLLER_LINE: Tr = Tr("games-onboarding-controller-line");
     pub const CONTROLLER_MISSING: Tr = Tr("games-onboarding-controller-missing");
-    pub const LIBRARY_TITLE: Tr = Tr("games-onboarding-library");
-    pub const LIBRARY_LINE_ONBOARD: Tr = Tr("games-onboarding-library-line");
-    pub const LIBRARY_NONE: Tr = Tr("games-onboarding-library-none");
-    pub const DEFAULT: Tr = Tr("games-onboarding-default");
-    pub const READY_LINE: Tr = Tr("games-onboarding-ready-line");
-    pub const CHECK_STEAM: Tr = Tr("games-check-steam");
-    pub const CHECK_NO_STEAM: Tr = Tr("games-check-no-steam");
-    pub const CHECK_CONTROLLER: Tr = Tr("games-check-controller");
-    pub const CHECK_NO_CONTROLLER: Tr = Tr("games-check-no-controller");
-    pub const CHECK_DRIVER: Tr = Tr("games-check-driver");
-    pub const CHECK_INTEGRATED: Tr = Tr("games-check-integrated");
-    pub const CHECK_NO_LIBRARY: Tr = Tr("games-check-no-library");
-    pub const HINT_LATER: Tr = Tr("games-hint-later");
     // The account menu of the header's person icon (issue #868).
     pub const ACCOUNT_STEAM_WHERE: Tr = Tr("games-account-steam-where");
     // The « Menu » panel of lot J-36.
@@ -1328,6 +1284,16 @@ pub mod text {
     pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
     pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
     pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
+    // The first start in three steps (lot J-50), and « Premiers pas » in « Menu ».
+    pub const STEP_BUTTONS: Tr = Tr("games-onboarding-buttons-step");
+    pub const FIRST_BUTTONS: Tr = Tr("games-onboarding-buttons");
+    pub const FIRST_BUTTONS_LINE: Tr = Tr("games-onboarding-buttons-line");
+    pub const FIRST_BUTTONS_CHOOSE: Tr = Tr("games-onboarding-buttons-choose");
+    pub const FIRST_BUTTONS_BACK: Tr = Tr("games-onboarding-buttons-back");
+    pub const FIRST_BUTTONS_QUICK: Tr = Tr("games-onboarding-buttons-quick");
+    pub const CAP_GUIDE: Tr = Tr("games-cap-guide");
+    pub const ONBOARDING_DONE: Tr = Tr("games-onboarding-done");
+    pub const MENU_FIRST_STEPS: Tr = Tr("games-menu-first-steps");
 
     // « Bibliothèque » (lot J-39): its filter, its sort, the states under a cover, the search.
     pub const FILTER_ALL: Tr = Tr("games-filter-all");
