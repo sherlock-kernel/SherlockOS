@@ -5,7 +5,7 @@
 ## The state of a line, when its icon is not enough.
 sherlock-steps-waiting = Waiting for your permission
 sherlock-steps-refused = Refused
-sherlock-steps-failed = Did not work
+sherlock-steps-failed = Action failed
 sherlock-steps-stopped = Interrupted
 
 ## One line per tool of Sherlock's servers.
