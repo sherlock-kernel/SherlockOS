@@ -310,7 +310,8 @@ impl App {
                     self.focus = moved;
                     self.motion.focus_moved();
                 }
-                Task::none()
+                // On a short screen the answer scrolls to keep the row focused in sight (#964).
+                self.scroll_sherlock()
             }
             Press::Select if self.holding_needed() => {
                 if self.hold.is_none() {
