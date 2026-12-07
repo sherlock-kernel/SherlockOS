@@ -692,7 +692,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Luminosité » | The screen's brightness, by 5 %, never below 5 % | logind |
 | « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
 | « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
-| « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; « Masquer Discord » while its window shows, « Afficher Discord » once hidden (lot Q-220); absent, installs its Flatpak from Flathub first | the compositor, `flatpak` |
+| « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; shows or hides its window once open (lot Q-220); absent, installs its Flatpak from Flathub first. Its states are those of « Discord's states » below (lot J-49) | the compositor, `flatpak` |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
 | « Revenir au bureau » | `sherlockos-mode desktop` | the session |
 
@@ -723,8 +723,9 @@ counter's switch shown at once by MangoHud under Proton.
   says in `$XDG_RUNTIME_DIR/sherlockos-discord-panel` whether it is shown or hidden; the
   interface reads that file each second (`quick::discord_panel`, shared with « Menu »)
   and asks `show` or `hide` in `sherlockos-discord-request` (`quick::ask_panel`). While it shows,
-  the band under it says that Discord runs on once hidden and that it is used with a mouse and
-  keyboard (a controller can only hide it), with « Masquer Discord »; B hides it too, and the
+  the band under it says that Discord runs on once hidden and, while a controller is used,
+  « Discord se pilote à la souris ou au clavier. » (lot J-49), with « Masquer Discord »; B hides
+  it too, and the
   controller's other presses do nothing unseen behind it. Hidden, Discord runs on, a call with
   it. For the games' « Rich
   Presence », the Flatpak's sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`)
@@ -739,6 +740,25 @@ counter's switch shown at once by MangoHud under Proton.
   keyboard.
 - **Screenshot**: the menu writes `$XDG_RUNTIME_DIR/sherlockos-screenshot-request` 350 ms after
   closing; the compositor of the game mode takes it within half a second and removes the file.
+
+- **Discord's states** (lot J-49): the tile of « Accès rapide », the row of « Menu » and the
+  card of the first start say the same, from `App::discord_state` (one function: the first
+  start's card calls it too, with `discord_words` for its words). `quick::discord_now` reads it
+  once a second off what is there: its program, its sockets, the compositor's file of its
+  window, an install running, `flatpak`. Not installed: « Installer Discord » on the tile,
+  « Non installé » in the menu. No `flatpak` and no `discord`: greyed, « Flatpak n'est pas
+  installé sur l'ordinateur. », A does nothing. Installing: « Installation de Discord… 40 % »,
+  the percentage flatpak writes as it goes (`quick::install_progress`, its output read on one
+  pipe with its errors); before flatpak says one, the time it has been installing. Installed:
+  « Discord », « Installé ». Open (its socket or its window): « Discord », a green dot,
+  « Ouvert »; X on the tile, « Fermer Discord », ends its Flatpak (`flatpak kill
+  com.discordapp.Discord`; the distribution's `discord` is not ended from here). Its install
+  failed: the banner « Impossible d'installer Discord. Vérifie la connexion, puis réessaie. »
+  with « Réessayer », which installs it again. « Connecté » is never written for Discord.
+  Captures `games-quick-access-discord-<open|no-flatpak|installing>-<theme>-<size>` and
+  `games-menu-*`. **Not verified on a machine**: the percentage of a real `flatpak install`
+  written to a pipe (flatpak may write it only to a terminal: the time shows then), and X ending
+  a call in progress.
 
 **Not verified on a machine** (the reference laptop was not used): Steam's client also opens
 its own overlay on the guide button when Steam Input handles the controller; MangoHud reading
@@ -906,7 +926,7 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | Signed out: « Compte Steam · non connecté » | | Steam's sign-in, the frame of the onboarding (its install when absent) |
 | « Manettes » | « Aucune », « 1 connectée » | Their page, one level down; B goes back to where the menu was opened (the page of 6.10 is J-52) |
 | « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) |
-| « Discord » | « Pas installé », « Installé », « Ouvert », « Installation… » | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs |
+| « Discord » | « Non installé », « Installé », « Ouvert » (green dot), « Installation de Discord… 40 % », greyed « Flatpak n'est pas installé sur l'ordinateur. » (lot J-49) | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs or without flatpak |
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
 | « Premiers pas » | | The first start's three steps again (lot J-50) |
 | « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |

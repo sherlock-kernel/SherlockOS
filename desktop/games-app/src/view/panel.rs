@@ -25,6 +25,9 @@ pub(super) enum Lead {
     Initial(String),
     /// A row that destroys (« Désinstaller »): its icon and its label in the error's colour.
     Danger(Icon),
+    /// A row that cannot do anything here (Discord without flatpak, lot J-49): its icon and its
+    /// label greyed.
+    Greyed(Icon),
     Nothing,
 }
 
@@ -37,6 +40,9 @@ pub(super) enum End {
     Chosen(bool),
     /// A switch, on or off: A turns it over.
     Switch(bool),
+    /// Running: a green dot before the second line, else before the value (Discord « Ouvert »,
+    /// lot J-49).
+    Open,
     Nothing,
 }
 
@@ -200,12 +206,16 @@ impl App {
     ) -> Part<'a> {
         let p = sherlock_ui::color::palette();
         let danger = matches!(choice.lead, Lead::Danger(_));
+        let greyed = matches!(choice.lead, Lead::Greyed(_));
         let lead: Option<Part<'a>> = match choice.lead {
             Lead::Icon(icon) => {
                 Some(sherlock_ui::component::icon(icon, look::QUICK_ICON, p.text_primary).into())
             }
             Lead::Danger(icon) => {
                 Some(sherlock_ui::component::icon(icon, look::QUICK_ICON, p.salmon_text).into())
+            }
+            Lead::Greyed(icon) => {
+                Some(sherlock_ui::component::icon(icon, look::QUICK_ICON, p.text_secondary).into())
             }
             Lead::Initial(initial) => Some(
                 container(label(initial, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
@@ -220,7 +230,11 @@ impl App {
                 .size(look::BODY_SIZE)
                 .font(typography::UI_MEDIUM)
                 .style(move |theme| text::Style {
-                    color: danger.then(|| palette(theme).salmon_text.into()),
+                    color: if danger {
+                        Some(palette(theme).salmon_text.into())
+                    } else {
+                        greyed.then(|| palette(theme).text_secondary.into())
+                    },
                 })
         ]
         .spacing(2)
@@ -232,8 +246,11 @@ impl App {
             Length::Fill
         });
         let two_lines = choice.line.is_some();
+        let dot = || {
+            container(Space::new().width(look::DOT).height(look::DOT)).style(look::presence(true))
+        };
         if let Some((line, accent)) = choice.line {
-            words = words.push(text(line).size(look::META_SIZE).style(move |theme| {
+            let line = text(line).size(look::META_SIZE).style(move |theme| {
                 let p = palette(theme);
                 text::Style {
                     color: Some(
@@ -245,7 +262,16 @@ impl App {
                         .into(),
                     ),
                 }
-            }));
+            });
+            words = if choice.end == End::Open {
+                words.push(
+                    row![dot(), line]
+                        .spacing(look::TIGHT)
+                        .align_y(Alignment::Center),
+                )
+            } else {
+                words.push(line)
+            };
         }
         let mut content = row![]
             .spacing(look::PANEL_ROW_GAP)
@@ -254,6 +280,9 @@ impl App {
             content = content.push(lead);
         }
         content = content.push(words);
+        if choice.end == End::Open && !two_lines {
+            content = content.push(dot());
+        }
         if let Some(value) = choice.value {
             content = content.push(Space::new().width(Length::Fill));
             content = content.push(
@@ -286,7 +315,7 @@ impl App {
                         .height(sherlock_ui::metrics::TOGGLE_HEIGHT),
                 );
             }
-            End::Chosen(false) | End::Nothing => {}
+            End::Chosen(false) | End::Open | End::Nothing => {}
         }
         let height = if two_lines {
             Length::Shrink

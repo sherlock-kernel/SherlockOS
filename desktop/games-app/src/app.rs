@@ -206,6 +206,8 @@ pub enum Target {
     Dismiss,
     /// « Wi-Fi » on the banner of no network: « Accès rapide ».
     QuickAccess,
+    /// « Réessayer » on the banner of Discord's failed install (lot J-49).
+    InstallDiscord,
 }
 
 /// What the checks before a launch found (lot J-44).
@@ -465,6 +467,8 @@ pub struct App {
     pub discord_panel: quick::Panel,
     /// Discord's Flatpak installing, since then.
     pub discord_install: Option<Instant>,
+    /// Discord as read last, once a second (lot J-49): `discord_state` says it.
+    pub discord: quick::DiscordState,
     /// The variables Steam's client gets, for the sources found again.
     offload: Vec<(String, String)>,
     /// The « Menu » panel of ≡, F10 or the header's round button, while it shows.
@@ -626,6 +630,7 @@ impl App {
             opening: onboard::Opening::default(),
             discord_panel: quick::Panel::Closed,
             discord_install: None,
+            discord: quick::DiscordState::default(),
             connected: None,
             offload: Vec::new(),
             account_menu: None,
@@ -1247,6 +1252,7 @@ impl App {
                 if let Some(places) = &self.quick_places {
                     quick::link_discord_sockets(places);
                     self.discord_panel = quick::discord_panel(places);
+                    self.discord = quick::discord_now(places);
                 }
                 self.launch_tick(now);
                 let toast = self.toast_tick(now);
@@ -1257,6 +1263,7 @@ impl App {
                 if let Some(places) = &self.quick_places {
                     quick::link_discord_sockets(places);
                     self.discord_panel = quick::discord_panel(places);
+                    self.discord = quick::discord_now(places);
                 }
                 self.launch_tick(now);
                 if now.duration_since(self.last_full) > FULL {
@@ -1453,6 +1460,7 @@ impl App {
             Message::Opened(opening) => self.opened(opening),
             Message::Installed(service, Ok(())) if self.account_menu.is_some() => {
                 // From the menu: its row says so once it is read there.
+                self.discord_install = None;
                 self.accounts.retain(|(s, _)| *s != service);
                 return self.probe();
             }
@@ -1942,6 +1950,7 @@ impl App {
             }
             Target::Dismiss => {}
             Target::QuickAccess => return self.toggle_quick(),
+            Target::InstallDiscord => return self.quick_discord(quick::Discord::Absent),
             Target::Onboard(choice) => return self.onboard(choice),
             Target::Connect(service) => return self.connect(service),
             Target::ConnectDone => return self.end_connect(false),
@@ -2035,7 +2044,10 @@ impl App {
     /// The tile « Discord »: installs it from Flathub, then opens it; shows or hides its
     /// window over the screen (lot Q-220).
     fn quick_discord(&mut self, how: quick::Discord) -> Task<Message> {
-        if self.discord_install.is_some() {
+        if matches!(
+            self.discord_state(),
+            quick::DiscordState::Installing(_) | quick::DiscordState::NoFlatpak
+        ) {
             return Task::none();
         }
         let places = self.quick_places.clone();
@@ -2069,6 +2081,39 @@ impl App {
                 Task::batch([close, run(program, args, Failure::Open("Discord".into()))])
             }
         }
+    }
+
+    /// Discord's state, the same in every place that shows it (lot J-49): the tile of « Accès
+    /// rapide », the row of « Menu », the card of the first start. An install started here
+    /// shows at once; the rest is read once a second (`quick::discord_now`).
+    pub fn discord_state(&self) -> quick::DiscordState {
+        let installing = self.discord_install.is_some()
+            || self.presence(Service::Discord) == Some(Presence::Installing);
+        if installing {
+            return quick::DiscordState::Installing(quick::install_progress());
+        }
+        if self.discord_panel != quick::Panel::Closed {
+            return quick::DiscordState::Open;
+        }
+        self.discord
+    }
+
+    /// Whether X ends Discord in « Accès rapide »: its tile focused, its Flatpak running.
+    pub fn closes_discord(&self) -> bool {
+        self.menu.as_ref().is_some_and(|menu| {
+            menu.focused() == Some(Item::Discord) && menu.status.discord == quick::Discord::Flatpak
+        }) && self.discord_state() == quick::DiscordState::Open
+    }
+
+    /// Ends Discord's Flatpak, its window and its calls with it: X on its tile while it runs.
+    fn close_discord(&mut self) -> Task<Message> {
+        let command = self.quick_places.as_ref().and_then(quick::discord_kill);
+        let (true, Some((program, args))) = (self.closes_discord(), command) else {
+            return Task::none();
+        };
+        self.discord_panel = quick::Panel::Closed;
+        self.discord = quick::DiscordState::Installed;
+        run(program, args, Failure::Open("Discord".into()))
     }
 
     /// How long Discord's Flatpak has been installing, as shown (lot Q-220).
@@ -2156,6 +2201,7 @@ impl App {
                 return Task::batch([self.quick_ask(ask), self.quick_scroll()]);
             }
             Press::Select if self.hold.is_none() => menu.select(),
+            Press::Options if menu.focused() == Some(Item::Discord) => Ask::CloseDiscord,
             // B goes back from a second page, then closes.
             Press::Back if menu.back() => Ask::Nothing,
             Press::Back | Press::Menu => Ask::Close,
@@ -2236,6 +2282,7 @@ impl App {
                 let how = menu.status.discord;
                 self.quick_discord(how)
             }
+            Ask::CloseDiscord => self.close_discord(),
             // Shown or hidden at once over the game, kept for it as in its « Options ».
             Ask::Counter => {
                 if let Some(id) = self.quick.running.clone() {
