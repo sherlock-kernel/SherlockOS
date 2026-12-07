@@ -673,7 +673,9 @@ The guide button of a controller (Xbox, PS, Home) or Super + G opens « Accès r
 game and in the interface alike: the compositor starts `sherlockos-games --quick-access`, which
 hands the toggle to the running interface through its single-instance service
 (`launcher::service`, socket `sherlockos-games` in `$XDG_RUNTIME_DIR`); the controllers are read
-by the interface itself, the game holding the keyboard or not. It is a surface of the overlay
+by the interface itself, the game holding the keyboard or not. The interface connects on the
+compositor's shell socket (`shell_protocol::connect`), the only one that offers anchored
+surfaces: on the ordinary socket the menu never opened (issue #973). It is a surface of the overlay
 layer covering the screen, in front of a game in full screen (the compositor composes the frame
 while it is open); it takes the keyboard while it is open only, and closing it gives the game its
 focus back. Since lot J-46 it draws the panel of lot J-36 (`view/quick.rs` on `view/panel.rs`),

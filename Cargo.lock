@@ -1529,6 +1529,7 @@ dependencies = [
  "image",
  "launcher",
  "libc",
+ "shell-protocol",
  "sherlock-ui",
  "system-services",
  "tracing",
