@@ -524,7 +524,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
             // « Éclairage du clavier » waits for a lit device (lot H-10): scenarios/keylight.rs.
             let shown: Vec<Page> = Page::ALL
                 .into_iter()
-                .filter(|page| *page != Page::KeyLight)
+                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
                 .collect();
             assert_eq!(entries.len(), shown.len(), "one entry per page shown");
             assert!(
@@ -595,7 +595,7 @@ fn in_theme(which: Theme) -> MutexGuard<'static, ()> {
 fn shown_pages() -> Vec<Page> {
     Page::ALL
         .into_iter()
-        .filter(|page| *page != Page::KeyLight)
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
         .collect()
 }
 
@@ -2303,6 +2303,7 @@ fn the_updates_page_says_the_state_and_asks_the_service() {
 mod ask;
 mod bar;
 mod containers;
+mod fans;
 mod graphics;
 mod keylight;
 mod modules;
