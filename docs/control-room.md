@@ -201,7 +201,7 @@ interface thread (`system_services::network`, shared with the bar), and polkit a
 policy wants it; the secrets are bounded (256 bytes, 32 for a name) and never logged.
 
 **One window (lot D-26n).** `control-room --page <id>` opens a page: `displays`, `network`,
-`bluetooth`, `energy`, `sound`, `appearance`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
+`bluetooth`, `energy`, `sound`, `appearance`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
 `$XDG_RUNTIME_DIR/sherlockos-control-room.sock`; a second one hands it its page (one line of at
 most 64 bytes) and leaves, and the window shows that page and takes the focus. The bar's
 « Ouvrir les Réglages », under a network it cannot join, runs `control-room --page network`.
@@ -366,6 +366,33 @@ last mode themselves. Tests: `scenarios/keylight.rs` with stand-ins for both pro
 | Wide, dark | ![Keyboard lighting](control-room/keylight-wide-dark.png) |
 | Narrow, light | ![Keyboard lighting, narrow](control-room/keylight-narrow-light.png) |
 | In English | ![Keyboard lighting, English](control-room/keylight-en-wide-light.png) |
+
+### Fans (Q-242, ADR 0063)
+
+« Ventilateurs » is in the sidebar, under « Énergie », only when the machine exposes something to
+show, read at the start of the program (`App::sections`, `src/fans.rs`); otherwise the page, its
+settings in the search and its entry do not exist (opened by its name, `control-room --page
+fans`, it says « Aucun ventilateur n'a été trouvé »). Two things are read, nothing is written to
+sysfs:
+
+- **The speed of each fan**: the `fanN_input` of every chip of `/sys/class/hwmon`, named by its
+  `fanN_label` (`cpu_fan`, `gpu_fan` of an ASUS laptop's `asus` chip: « Ventilateur du
+  processeur », « … de la carte graphique »), read again every 5 s while the page is open. The
+  chip `asus_custom_fan_curve` has no `fanN_input` and shows nothing.
+- **The cooling mode** where `asusd` answers: `asusctl profile list` gives the modes (« Silencieux »,
+  « Équilibré », « Performance »), `profile get` the active one, `profile set <Mode>` changes it
+  (asusd drives the firmware's thermal policy, `platform_profile` and `throttle_thermal_policy`).
+  A refusal is said under the row and the mode shown goes back to the firmware's. Without `asusd`
+  (a desktop, another maker) only the speeds are shown; custom fan curves are not offered yet.
+
+Tests: `scenarios/fans.rs` with a folder standing for hwmon and a stand-in for `asusctl`;
+captures `fans-<size>-<theme>`, `fans-en-wide-light`.
+
+| Captures | |
+| --- | --- |
+| Wide, dark | ![Fans](control-room/fans-wide-dark.png) |
+| Narrow, light | ![Fans, narrow](control-room/fans-narrow-light.png) |
+| In English | ![Fans, English](control-room/fans-en-wide-light.png) |
 
 ### About (D-26e, D-26h)
 
