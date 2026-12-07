@@ -369,24 +369,30 @@ last mode themselves. Tests: `scenarios/keylight.rs` with stand-ins for both pro
 
 ### Fans (Q-242, ADR 0063)
 
-« Ventilateurs » is in the sidebar, under « Énergie », only when the machine exposes something to
-show, read at the start of the program (`App::sections`, `src/fans.rs`); otherwise the page, its
-settings in the search and its entry do not exist (opened by its name, `control-room --page
-fans`, it says « Aucun ventilateur n'a été trouvé »). Two things are read, nothing is written to
-sysfs:
+« Ventilateurs » is in the sidebar, under « Énergie », only when the kernel exposes a fan, read at
+the start of the program (`App::sections`, `src/fans.rs`); otherwise the page, its settings in
+the search and its entry do not exist (opened by its name, `control-room --page fans`, it says
+« Aucun ventilateur n'a été trouvé »). It is read-only, and reads three things in sysfs:
 
 - **The speed of each fan**: the `fanN_input` of every chip of `/sys/class/hwmon`, named by its
   `fanN_label` (`cpu_fan`, `gpu_fan` of an ASUS laptop's `asus` chip: « Ventilateur du
-  processeur », « … de la carte graphique »), read again every 5 s while the page is open. The
-  chip `asus_custom_fan_curve` has no `fanN_input` and shows nothing.
-- **The cooling mode** where `asusd` answers: `asusctl profile list` gives the modes (« Silencieux »,
-  « Équilibré », « Performance »), `profile get` the active one, `profile set <Mode>` changes it
-  (asusd drives the firmware's thermal policy, `platform_profile` and `throttle_thermal_policy`).
-  A refusal is said under the row and the mode shown goes back to the firmware's. Without `asusd`
-  (a desktop, another maker) only the speeds are shown; custom fan curves are not offered yet.
+  processeur », « … de la carte graphique »), read again every 5 s while the page is open.
+- **The power profile**: the kernel's `/sys/firmware/acpi/platform_profile`, which
+  power-profiles-daemon drives (the profile of « Énergie » and of the bar's quick settings). The
+  page shows it and a button « Ouvrir Énergie »: there is one control for it, not a second one
+  here. `asusctl` is not used (not in the image).
+- **The fan curve**, where a chip has one: the `pwmN_auto_pointM_temp` and `_pwm` files (the
+  `asus_custom_fan_curve` chip of an ASUS laptop: eight points), shown as temperature and percent
+  of the maximum; `pwmN_enable` 1 says it is the user's curve, else it is the firmware's.
 
-Tests: `scenarios/fans.rs` with a folder standing for hwmon and a stand-in for `asusctl`;
-captures `fans-<size>-<theme>`, `fans-en-wide-light`.
+Writing a curve is not offered. It would need a root helper and its polkit action, as the charge
+limit has (`sherlockos-charge-limit`, rule 9): the files are `0644` root, so the page cannot write
+them. The way to write (all the points of a fan, then `pwmN_enable` 1; 2 gives the curve back to
+the firmware) is the asus-wmi driver's as read from its files, and how the curve follows the
+profile changes is not checked: both are to be tried on the laptop before any writing is built.
+
+Tests: `scenarios/fans.rs` with folders standing for hwmon and `platform_profile` (an ASUS
+G713IM's layout); captures `fans-<size>-<theme>`, `fans-en-wide-light`.
 
 | Captures | |
 | --- | --- |

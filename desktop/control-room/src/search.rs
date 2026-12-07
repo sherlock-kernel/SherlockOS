@@ -313,7 +313,8 @@ pub enum Setting {
     KeyLightEffect,
     KeyLightBrightness,
     FanSpeed,
-    FanMode,
+    FanProfile,
+    FanCurve,
     ScreenOff,
     PowerProfile,
     Theme,
@@ -425,7 +426,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 137] = [
+    pub const ALL: [Self; 138] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -445,7 +446,8 @@ impl Setting {
         Self::KeyLightEffect,
         Self::KeyLightBrightness,
         Self::FanSpeed,
-        Self::FanMode,
+        Self::FanProfile,
+        Self::FanCurve,
         Self::ScreenOff,
         Self::PowerProfile,
         Self::Theme,
@@ -596,7 +598,8 @@ impl Setting {
                 t::KEYLIGHT_WORDS.get(),
             ),
             Self::FanSpeed => (Fans, t::FAN_SPEED.get(), t::FANS_WORDS.get()),
-            Self::FanMode => (Fans, t::FAN_MODE.get(), t::FANS_WORDS.get()),
+            Self::FanProfile => (Fans, t::FAN_PROFILE.get(), t::FANS_WORDS.get()),
+            Self::FanCurve => (Fans, t::FAN_CURVE.get(), t::FANS_WORDS.get()),
             Self::ScreenOff => (Energy, t::SCREEN_OFF.get(), t::SCREEN_OFF_WORDS.get()),
             Self::PowerProfile => (Energy, t::POWER_PROFILE.get(), t::PROFILE_WORDS.get()),
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),

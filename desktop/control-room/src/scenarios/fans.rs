@@ -1,26 +1,11 @@
-//! « Ventilateurs » (lot Q-242) with a folder standing for `/sys/class/hwmon` (an ASUS laptop's
-//! `asus` chip with two fans, a chip without any, the custom curve chip) and a stand-in for
-//! `asusctl`: the page is hidden until something is found, then in the sidebar; a mode chosen
-//! reaches `asusctl profile set`. Captures: `fans-<size>-<theme>`, `fans-en-wide-light`.
+//! « Ventilateurs » (lot Q-242) with folders standing for `/sys/class/hwmon` and the kernel's
+//! `platform_profile` (an ASUS G713IM's layout: the `asus` chip with two fans, the
+//! `asus_custom_fan_curve` chip with the curve points): the page is hidden until a fan is found,
+//! then in the sidebar; it shows the speeds, the profile with a way to « Énergie », and the
+//! curves, and changes nothing. Captures: `fans-<size>-<theme>`, `fans-en-wide-light`.
 
 use super::*;
 use crate::fans::{self, Msg, Roots};
-
-/// A stand-in that logs its arguments in `<name>.log` and answers the lines of `answers`
-/// (`arguments=answer`, the answer ending the line with `|` for a new line).
-fn stand_in(path: &Path, answers: &[(&str, &str)]) {
-    use std::os::unix::fs::PermissionsExt;
-    let mut cases = String::new();
-    for (asked, said) in answers {
-        cases.push_str(&format!("  '{asked}') printf '{said}' ;;\n"));
-    }
-    let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'{0}.log'\n[ -f '{0}.code' ] && exit \"$(cat '{0}.code')\"\ncase \"$*\" in\n{cases}esac\nexit 0\n",
-        path.display()
-    );
-    fs::write(path, script).expect("stand-in");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("executable");
-}
 
 fn chip(hwmon: &Path, name: &str, files: &[(&str, &str)]) {
     let dir = hwmon.join(name);
@@ -39,25 +24,51 @@ fn read_into(app: &mut App) {
     super::users::drain(app, task);
 }
 
+/// The points of the curve of the G713IM, as read: (temperature, pwm 0 to 255).
+const CURVE: [(u32, u32); 8] = [
+    (54, 45),
+    (58, 61),
+    (63, 76),
+    (67, 91),
+    (71, 107),
+    (75, 140),
+    (78, 150),
+    (98, 255),
+];
+
+fn curve_files() -> Vec<(String, String)> {
+    let mut files = vec![
+        ("name".to_owned(), "asus_custom_fan_curve\n".to_owned()),
+        ("pwm1_enable".to_owned(), "2\n".to_owned()),
+    ];
+    for (i, (temp, pwm)) in CURVE.iter().enumerate() {
+        files.push((
+            format!("pwm1_auto_point{}_temp", i + 1),
+            format!("{temp}\n"),
+        ));
+        files.push((format!("pwm1_auto_point{}_pwm", i + 1), format!("{pwm}\n")));
+    }
+    files
+}
+
 #[test]
-fn the_fan_page_shows_only_with_a_fan_or_a_mode_and_sets_the_mode() {
+fn the_fan_page_shows_only_with_a_fan_and_changes_nothing() {
     let (tmp, mut app) = bench("fans", Vec::new());
     let hwmon = tmp.0.join("hwmon");
-    let bin = tmp.0.join("bin");
-    fs::create_dir_all(&bin).expect("bin");
-    let asusctl = bin.join("asusctl");
+    let profile = tmp.0.join("platform_profile");
     app.fans.roots = Roots {
         hwmon: hwmon.clone(),
-        asusctl: bin.join("none").into_os_string(),
+        platform_profile: profile.clone(),
     };
 
-    // A machine without fans in its sensors and without asusd: not in the sidebar, nothing
-    // found by the search, and the page says so when opened by its name.
+    // A machine without a fan in its sensors: not in the sidebar, nothing found by the search,
+    // and the page says so when opened by its name. A profile alone does not show it.
     chip(
         &hwmon,
         "hwmon0",
         &[("name", "acpitz\n"), ("temp1_input", "41000\n")],
     );
+    fs::write(&profile, "balanced\n").expect("profile");
     read_into(&mut app);
     assert!(!app.fans.found());
     let without: Vec<Page> = Page::ALL
@@ -76,8 +87,7 @@ fn the_fan_page_shows_only_with_a_fan_or_a_mode_and_sets_the_mode() {
     }
     let _ = app.update(Message::Go(Page::Displays));
 
-    // What an ASUS G713IM shows: the `asus` chip with two fans, the custom curve chip with
-    // none of the fans' files.
+    // What an ASUS G713IM shows.
     chip(
         &hwmon,
         "hwmon6",
@@ -90,30 +100,29 @@ fn the_fan_page_shows_only_with_a_fan_or_a_mode_and_sets_the_mode() {
             ("pwm1_enable", "2\n"),
         ],
     );
-    chip(
-        &hwmon,
-        "hwmon7",
-        &[("name", "asus_custom_fan_curve\n"), ("pwm1_enable", "1\n")],
-    );
-    let found = fans::fans(&hwmon);
+    let files = curve_files();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    chip(&hwmon, "hwmon7", &files);
+    fs::write(&profile, "performance\n").expect("profile");
+    let (found, curves) = fans::chips(&hwmon);
     assert_eq!(found.len(), 2);
     assert_eq!((found[0].label.as_str(), found[0].rpm), ("cpu_fan", 2300));
     assert_eq!((found[1].number, found[1].rpm), (2, 2500));
+    // The chip with the points has a curve and no fan; its points in percent, the firmware's.
+    assert_eq!(curves.len(), 1);
+    assert_eq!(curves[0].points[0], (54, 18));
+    assert_eq!(curves[0].points[7], (98, 100));
+    assert!(!curves[0].custom);
 
-    // asusd answers.
-    stand_in(
-        &asusctl,
-        &[
-            ("profile list", "Quiet\\nBalanced\\nPerformance\\n"),
-            ("profile get", "Active profile: Balanced\\n"),
-        ],
-    );
-    app.fans.roots.asusctl = asusctl.clone().into_os_string();
     read_into(&mut app);
     assert!(app.fans.found());
-    let read = app.fans.read.clone().expect("read");
-    assert_eq!(read.modes, ["Quiet", "Balanced", "Performance"]);
-    assert_eq!(read.active, Some(1));
+    assert_eq!(
+        app.fans.read.as_ref().expect("read").profile.as_deref(),
+        Some("performance")
+    );
     let all_but_light: Vec<Page> = Page::ALL
         .into_iter()
         .filter(|page| *page != Page::KeyLight)
@@ -124,7 +133,7 @@ fn the_fan_page_shows_only_with_a_fan_or_a_mode_and_sets_the_mode() {
         "the page is in the sidebar"
     );
 
-    // The page, then a mode: asusctl is asked for it, and only for it.
+    // The page: the speeds, the profile and its way to « Énergie », the curve.
     let _ = app.update(Message::Go(Page::Fans));
     app.settle();
     {
@@ -132,46 +141,32 @@ fn the_fan_page_shows_only_with_a_fan_or_a_mode_and_sets_the_mode() {
         ui.find(t::fan_rpm(2300)).expect("the first fan's speed");
         ui.find(t::FAN_CPU.get()).expect("the processor fan");
         ui.find(t::FAN_GPU.get()).expect("the graphics fan");
-        ui.find(t::FAN_QUIET.get()).expect("the modes");
+        ui.find(t::PROFILE_PERFORMANCE.get()).expect("the profile");
+        let points: Vec<String> = curves[0]
+            .points
+            .iter()
+            .map(|(temp, percent)| t::fan_point(*temp, *percent))
+            .collect();
+        ui.find(points.join("  ")).expect("the curve");
+        ui.click(t::FAN_PROFILE_OPEN.get())
+            .expect("the way to Energy");
+        let opened: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            opened
+                .iter()
+                .any(|m| matches!(m, Message::Go(Page::Energy))),
+            "{opened:?}"
+        );
     }
-    let task = app.fans.update(Msg::Mode(0)).map(Message::Fans);
-    super::users::drain(&mut app, task);
-    let asked = fs::read_to_string(bin.join("asusctl.log")).expect("asusctl ran");
-    assert!(asked.contains("profile set Quiet\n"), "{asked}");
-    assert!(!asked.contains("profile set Performance"), "{asked}");
-    assert!(!app.fans.refused);
-
-    // A refusal is said, and the mode shown goes back to the firmware's.
-    fs::write(bin.join("asusctl.code"), "1").expect("code");
-    let task = app.fans.update(Msg::Mode(2)).map(Message::Fans);
-    super::users::drain(&mut app, task);
-    assert!(app.fans.refused);
-    assert_eq!(app.fans.read.as_ref().expect("read").active, Some(0));
-    app.settle();
-    {
-        let mut ui = simulator(&app, SIZES[0].0);
-        ui.find(t::FAN_REFUSED.get()).expect("the refusal said");
-    }
-    let _ = fs::remove_file(bin.join("asusctl.code"));
-    // The next change, taken, clears it.
-    let task = app.fans.update(Msg::Mode(1)).map(Message::Fans);
-    super::users::drain(&mut app, task);
-    assert!(!app.fans.refused);
-
-    // Fans without asusd (a desktop): the speeds, no mode to choose.
-    app.fans.roots.asusctl = bin.join("none").into_os_string();
-    read_into(&mut app);
-    let read = app.fans.read.clone().expect("read");
-    assert!(read.modes.is_empty() && read.fans.len() == 2);
-    stand_in(
-        &asusctl,
-        &[
-            ("profile list", "Quiet\\nBalanced\\nPerformance\\n"),
-            ("profile get", "Active profile: Balanced\\n"),
-        ],
+    // Nothing was written: the files are as they were.
+    assert_eq!(
+        fs::read_to_string(&profile).expect("profile"),
+        "performance\n"
     );
-    app.fans.roots.asusctl = asusctl.into_os_string();
-    read_into(&mut app);
+    assert_eq!(
+        fs::read_to_string(hwmon.join("hwmon7/pwm1_enable")).expect("enable"),
+        "2\n"
+    );
 
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         let _theme = in_theme(which);
