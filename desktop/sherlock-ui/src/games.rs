@@ -50,6 +50,9 @@ pub const HERO_MIN: f32 = 260.0;
 pub const HERO_MAX: f32 = 388.0;
 pub const PANEL_RADIUS: f32 = 24.0;
 pub const PANEL_PADDING: f32 = 20.0;
+/// The gap between the parts of a panel's row (its icon, its label, its value or switch): tight, a
+/// half-width cell of « Accès rapide » is 192 wide and « Bluetooth » must show whole in it.
+pub const PANEL_ROW_GAP: f32 = TIGHT;
 pub const HERO_PADDING: f32 = 40.0;
 /// The words of the hero sit on the left of its picture.
 pub const HERO_WORDS: f32 = 420.0;

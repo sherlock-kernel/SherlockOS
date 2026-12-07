@@ -224,7 +224,13 @@ impl App {
                 })
         ]
         .spacing(2)
-        .width(Length::Fill);
+        // With a value on its right, the label keeps its whole width and the value is the one
+        // cut with « … »: « Carte graphique » stays whole beside a long value (issue #977).
+        .width(if choice.value.is_some() {
+            Length::Shrink
+        } else {
+            Length::Fill
+        });
         let two_lines = choice.line.is_some();
         if let Some((line, accent)) = choice.line {
             words = words.push(text(line).size(look::META_SIZE).style(move |theme| {
@@ -241,13 +247,22 @@ impl App {
                 }
             }));
         }
-        let mut content = row![].spacing(look::TIGHT + 6.0).align_y(Alignment::Center);
+        let mut content = row![]
+            .spacing(look::PANEL_ROW_GAP)
+            .align_y(Alignment::Center);
         if let Some(lead) = lead {
             content = content.push(lead);
         }
         content = content.push(words);
         if let Some(value) = choice.value {
-            content = content.push(muted(value, look::BODY_SIZE).wrapping(text::Wrapping::None));
+            content = content.push(Space::new().width(Length::Fill));
+            content = content.push(
+                sherlock_ui::component::ellipsis(value)
+                    .size(look::BODY_SIZE)
+                    .style(|theme| text::Style {
+                        color: Some(palette(theme).text_secondary.into()),
+                    }),
+            );
         }
         match choice.end {
             End::Chevron => {
