@@ -57,6 +57,12 @@ pub enum Pointer {
     Released,
 }
 
+/// The notices of failed launches the dock keeps (`Dock::notices`).
+const NOTICES: usize = 8;
+
+/// A launch that failed before its first window: its icon, and how (issue #948).
+type Failed = (Target, launch::Failure);
+
 #[to_layer_message(multi)]
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -186,6 +192,16 @@ pub struct Dock {
     pub launches: Vec<Launch>,
     /// Launches waiting for the activation token of their click (lot Q-52).
     asks: Vec<iced_exwlshell::reexport::ActivationTokenSink>,
+    /// The launches that failed before their first window, told by the thread that started or
+    /// reaped them (issue #948).
+    failed: (
+        std::sync::mpsc::Sender<Failed>,
+        std::sync::mpsc::Receiver<Failed>,
+    ),
+    /// What the dock said of them, the last ones first dropped (`NOTICES`).
+    pub notices: Vec<crate::notice::Notice>,
+    /// Where they are sent as desktop notifications, in a session.
+    notifier: Option<std::sync::mpsc::SyncSender<crate::notice::Notice>>,
     /// Applications whose window asks for attention, bouncing a few hops (lot Q-52), and the
     /// windows that asked at the last list: a window that keeps asking bounces once.
     pub calls: Vec<(Target, Bounce)>,
@@ -269,6 +285,9 @@ impl Dock {
             leaving: Vec::new(),
             launches: Vec::new(),
             asks: Vec::new(),
+            failed: std::sync::mpsc::channel(),
+            notices: Vec::new(),
+            notifier: None,
             calls: Vec::new(),
             calling: Vec::new(),
             dropping: None,
@@ -313,6 +332,15 @@ impl Dock {
     }
 
     /// The dock, keeping the applications with a window in `recorder` (lot D-49).
+    /// The launches that fail are said as desktop notifications through `notifier`.
+    pub fn with_notifier(
+        mut self,
+        notifier: std::sync::mpsc::SyncSender<crate::notice::Notice>,
+    ) -> Self {
+        self.notifier = Some(notifier);
+        self
+    }
+
     pub fn with_session(mut self, recorder: crate::session::Recorder) -> Self {
         self.session = Some(recorder);
         self.record_session();
@@ -1136,6 +1164,7 @@ impl Dock {
     /// that left are gone.
     pub fn tick(&mut self, now: Duration) -> Task<Message> {
         self.frame(now);
+        self.say_failures();
         let busy = self.busy();
         self.hide.tick(self.now, busy);
         let settled = self.settle();
@@ -1143,6 +1172,43 @@ impl Dock {
             self.ask_previews(crate::previews::Step::Show(target), false);
         }
         Task::batch([settled, self.apply_hide()])
+    }
+
+    /// The launches that failed before their first window (issue #948): their icon stops
+    /// bouncing and a notification says which and why. A failure after the bounce ended (its
+    /// window came, or it timed out) says nothing: the application ran.
+    fn say_failures(&mut self) {
+        while let Ok((target, failure)) = self.failed.1.try_recv() {
+            let now = self.now;
+            let Some(launch) = self
+                .launches
+                .iter_mut()
+                .find(|l| l.target == target && !l.bounce.stopping())
+            else {
+                continue;
+            };
+            launch.bounce.stop(now);
+            let name = self
+                .items
+                .iter()
+                .find(|i| i.target() == target)
+                .map_or_else(String::new, |i| i.name.clone());
+            tracing::warn!(
+                app = name,
+                ?failure,
+                "the application failed before its window"
+            );
+            let notice = crate::notice::said(&name, failure);
+            if let Some(notifier) = &self.notifier
+                && notifier.try_send(notice.clone()).is_err()
+            {
+                tracing::warn!("the dock's notifications are late: one dropped");
+            }
+            if self.notices.len() == NOTICES {
+                self.notices.remove(0);
+            }
+            self.notices.push(notice);
+        }
     }
 
     /// A menu is open, an icon is held or the strip of previews is open: a dock brought back
@@ -1958,11 +2024,23 @@ impl Dock {
         // Started once the compositor gave the activation token of the click (lot Q-52): an
         // application already open that gets the launch brings its window forward with it.
         let app = entry.clone();
-        let start =
-            move |token: Option<String>| match launch::launch_with(&app, what, token.as_deref()) {
-                Ok(pid) => tracing::info!(app = app.id, pid, ?what, "started"),
-                Err(error) => tracing::warn!(app = app.id, %error, "cannot start"),
+        let failed = self.failed.0.clone();
+        let failing = target.clone();
+        let start = move |token: Option<String>| {
+            let (told, which) = (failed.clone(), failing.clone());
+            let exited = move |status| {
+                if let Some(failure) = launch::failure(status) {
+                    let _ = told.send((which, failure));
+                }
             };
+            match launch::launch_watched(&app, what, token.as_deref(), exited) {
+                Ok(pid) => tracing::info!(app = app.id, pid, ?what, "started"),
+                Err(error) => {
+                    tracing::warn!(app = app.id, %error, "cannot start");
+                    let _ = failed.send((failing, launch::Failure::NotStarted));
+                }
+            }
+        };
         match self.surface {
             Some(_) => self.asks.push(launch::after_token(start)),
             None => start(None),
