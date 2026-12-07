@@ -723,7 +723,13 @@ fn the_controller_used_last_names_the_buttons() {
     assert_eq!(app.kind, crate::pad::Kind::Xbox);
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
     let _ = app.open_controllers();
-    assert_eq!(app.targets(), [[Target::Rumble("event7".into())]]);
+    assert_eq!(
+        app.targets(),
+        [
+            [Target::Rumble("event7".into())],
+            [Target::Pair(super::controllers::Pick::Open)]
+        ]
+    );
     // Lot J-52: the card says how it is joined, its charge, and that it was pressed last.
     assert_eq!(
         app.controller_line(&app.controllers[0]),
@@ -750,7 +756,84 @@ fn the_controller_used_last_names_the_buttons() {
     assert!(app.controllers.is_empty());
     assert!(app.pads.used.is_none() && app.pads.details.is_empty());
     assert_eq!(app.input.now, crate::input::Input::Keyboard, "no mark left");
-    assert!(app.targets().is_empty());
+    assert_eq!(
+        app.targets(),
+        [[Target::Pair(super::controllers::Pick::Open)]]
+    );
+}
+
+/// Lot J-52b: « Appairer une manette Bluetooth » opens its page, which lists the controllers
+/// BlueZ found, pairs one with A, confirms the agent's code with A or refuses it with B, says a
+/// failure, and closes on « Manettes » once paired or with B.
+#[test]
+fn a_controller_is_paired_from_its_page() {
+    use super::controllers::{Bt, Pick};
+    use system_services::bluetooth::{Asked, Bluetooth, Device, Kind, Pairing, Reply};
+    let mut app = app();
+    let _ = app.open_controllers();
+    let open = Target::Pair(Pick::Open);
+    assert_eq!(app.targets(), [[open.clone()]], "no controller yet");
+    let _ = app.update(Message::Activate(open.clone()));
+    assert!(app.pads.search.is_some());
+    assert_eq!(app.back_label(), t::CONTROLLERS);
+    let path = "/org/bluez/hci0/dev_1";
+    let found = Bluetooth {
+        adapter: "/org/bluez/hci0".into(),
+        powered: true,
+        connected: 0,
+        devices: vec![Device {
+            path: path.into(),
+            name: "Manette sans fil".into(),
+            kind: Kind::Gamepad,
+            paired: false,
+            connected: false,
+            battery: None,
+        }],
+    };
+    let bt = |m| Message::Bluetooth(m);
+    let _ = app.update(bt(Bt::Read(Ok(found))));
+    let search = app.pads.search.as_ref().unwrap();
+    assert!(search.scanning.is_some(), "the scan starts");
+    let device = Target::Pair(Pick::Device(path.into()));
+    assert_eq!(app.targets(), [[device.clone()]]);
+    assert_eq!(app.hints()[0].words, t::PAIR_HINT);
+    let _ = app.update(Message::Activate(device));
+    assert_eq!(
+        app.pads.search.as_ref().unwrap().busy.as_deref(),
+        Some(path)
+    );
+    // The agent asks: A confirms, B refuses.
+    let (sender, mut answer) = iced::futures::channel::oneshot::channel();
+    let asked = Pairing::Ask(Asked::Confirm("042042".into()), Reply::new(sender));
+    let _ = app.update(bt(Bt::Pairing(asked)));
+    assert_eq!(app.targets(), [[Target::Pair(Pick::Confirm)]]);
+    assert_eq!(app.hints()[0].words, t::PAIR_CONFIRM);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(answer.try_recv(), Ok(Some(false)));
+    assert!(app.pads.search.is_some(), "still on the page");
+    let (sender, mut answer) = iced::futures::channel::oneshot::channel();
+    let asked = Pairing::Ask(Asked::Confirm("042042".into()), Reply::new(sender));
+    let _ = app.update(bt(Bt::Pairing(asked)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(answer.try_recv(), Ok(Some(true)));
+    // A failure is said; the controller can be paired again.
+    let failed = Pairing::Done(Err(system_services::Problem::Failed("no".into())));
+    let _ = app.update(bt(Bt::Pairing(failed)));
+    let search = app.pads.search.as_ref().unwrap();
+    assert_eq!(search.failure, Some(t::PAIR_FAILED));
+    assert!(search.busy.is_none());
+    // Paired: back on « Manettes », on its button, with a word.
+    let _ = app.update(bt(Bt::Pairing(Pairing::Done(Ok(())))));
+    assert!(app.pads.search.is_none());
+    assert_eq!(app.notice.as_deref(), Some("Manette appairée."));
+    assert_eq!(app.screen, Screen::Controllers);
+    // B on the page closes it on « Manettes », then B leaves « Manettes ».
+    let _ = app.update(Message::Activate(open.clone()));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.pads.search.is_none());
+    assert_eq!(app.focused(), Some(open));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(matches!(app.screen, Screen::Tab(_)));
 }
 
 #[test]
