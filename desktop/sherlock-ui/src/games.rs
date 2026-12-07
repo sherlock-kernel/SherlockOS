@@ -343,6 +343,11 @@ pub const PANEL_ENTER: Duration = SCREEN_ENTER;
 /// A game's page (lot J-41): the width of « Sur cet ordinateur » and the height of its rows.
 pub const FACTS_WIDTH: f32 = 400.0;
 pub const FACT_ROW: f32 = 46.0;
+/// « Manettes » (lot J-52): a controller's card at least this high, a row of the card
+/// « Boutons », the page's title.
+pub const PAD_CARD: f32 = 96.0;
+pub const BUTTONS_ROW: f32 = 40.0;
+pub const PAGE_TITLE_SIZE: f32 = 32.0;
 
 /// The styles, for the programs that draw with iced.
 #[cfg(feature = "iced")]
@@ -1034,6 +1039,17 @@ mod style {
         }
     }
 
+    /// « Utilisée » beside a controller's name (lot J-52): green on a soft green.
+    pub fn tag(theme: &Theme) -> container::Style {
+        let p = palette(theme);
+        container::Style {
+            background: Some(Background::Color(p.accent_soft.into())),
+            text_color: Some(p.accent_text.into()),
+            border: border::rounded(CHIP_RADIUS),
+            ..container::Style::default()
+        }
+    }
+
     /// The ink of a mark's shape, as `mark` colors its letters.
     pub fn mark_ink(main: bool, opacity: f32) -> Color {
         let p = color::palette();
@@ -1333,6 +1349,15 @@ pub mod text {
     // « Accès rapide » on the panel (lot J-46).
     pub const QUICK_PERFORMANCE: Tr = Tr("games-quick-performance");
     pub const QUICK_TOOLS: Tr = Tr("games-quick-tools");
+    // « Manettes » of lot J-52.
+    pub const NO_CONTROLLER_LINE: Tr = Tr("games-no-controller-line");
+    pub const CONTROLLER_USED: Tr = Tr("games-controller-used");
+    pub const LINK_USB: Tr = Tr("games-link-usb");
+    pub const ON_POWER: Tr = Tr("games-on-power");
+    pub const BUTTONS: Tr = Tr("games-buttons");
+    pub const BUTTONS_OPTIONS: Tr = Tr("games-buttons-options");
+    pub const BUTTONS_SECTIONS: Tr = Tr("games-buttons-sections");
+    pub const BUTTONS_QUICK: Tr = Tr("games-buttons-quick");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at

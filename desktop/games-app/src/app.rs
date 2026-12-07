@@ -405,6 +405,8 @@ pub struct App {
     /// The controllers plugged in, the family of the one used last.
     pub controllers: Vec<Controller>,
     pub kind: Kind,
+    /// What « Manettes » says besides their names (lot J-52).
+    pub pads: controllers::Pads,
     /// A destructive confirmation held since then.
     pub hold: Option<Instant>,
     /// The on-screen keyboard, when open.
@@ -584,6 +586,7 @@ impl App {
             favorites_file: None,
             controllers: Vec::new(),
             kind: Kind::default(),
+            pads: controllers::Pads::default(),
             hold: None,
             keyboard: None,
             search: String::new(),
@@ -983,17 +986,7 @@ impl App {
                 rows
             }
             Screen::Tab(Tab::Library) => self.library_targets(),
-            Screen::Controllers => {
-                let mut rows = Vec::new();
-                for pad in &self.controllers {
-                    rows.push(if pad.rumble {
-                        vec![Target::Rumble(pad.device.clone())]
-                    } else {
-                        Vec::new()
-                    });
-                }
-                rows
-            }
+            Screen::Controllers => self.controllers_rows(),
             Screen::Tab(Tab::Downloads) => {
                 let mut rows = Vec::new();
                 let downloads = self.downloads();
@@ -1381,7 +1374,11 @@ impl App {
                 self.controllers.push(controller);
                 self.focus = self.focus.clamp(&self.rows());
             }
+            Message::Pad(event @ (pad::Event::Details(..) | pad::Event::Used(_))) => {
+                self.pads.event(event);
+            }
             Message::Pad(pad::Event::Gone(device)) => {
+                self.pads.event(pad::Event::Gone(device.clone()));
                 self.controllers.retain(|c| c.device != device);
                 if self.controllers.is_empty() {
                     self.input.unplugged(Instant::now());
@@ -2838,6 +2835,7 @@ fn uninstall_said(source: Option<&dyn Source>) -> Tr {
 }
 
 pub(crate) mod accounts;
+pub(crate) mod controllers;
 pub(crate) mod install;
 pub(crate) mod launch;
 pub(crate) mod library;

@@ -100,7 +100,7 @@ games-favorites = Favoris
 games-favorite-add = Ajouter aux favoris
 games-favorite-remove = Retirer des favoris
 games-controllers = Manettes
-games-no-controller = Aucune manette détectée. Branche-la ou allume-la pour la voir ici.
+games-no-controller = Aucune manette détectée.
 games-rumble-test = Tester la vibration
 games-kind-xbox = Manette type Xbox
 games-kind-playstation = Manette PlayStation
@@ -358,3 +358,12 @@ games-quick-containers = { $count ->
     [one] { $count } conteneur est en pause pendant le jeu.
    *[other] { $count } conteneurs sont en pause pendant le jeu.
 }
+games-no-controller-line = Branche-la, ou allume-la si elle est déjà appairée.
+games-controller-used = Utilisée
+games-link-usb = USB
+games-on-power = Sur secteur
+games-controller-line = { $link } · { $power }
+games-buttons = Boutons
+games-buttons-options = Options du jeu
+games-buttons-sections = Changer de section
+games-buttons-quick = Accès rapide, même pendant un jeu

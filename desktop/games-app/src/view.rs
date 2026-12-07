@@ -15,6 +15,7 @@ use sherlock_ui::typography;
 
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 
+mod controllers;
 mod home;
 mod launch;
 pub(crate) mod library;
@@ -276,14 +277,10 @@ impl App {
         container(layers).clip(true).into()
     }
 
-    /// The controller used last, of the family whose marks are drawn, and its charge when its
-    /// driver gives it: in the header and in « Accès rapide ».
+    /// The controller used last (lot J-52), and its charge when its driver gives it: in the
+    /// header and in « Accès rapide ».
     fn pad_status<'a>(&self) -> Option<Part<'a>> {
-        let pad = self
-            .controllers
-            .iter()
-            .find(|c| c.kind == self.kind)
-            .or(self.controllers.first())?;
+        let pad = self.shown_controller()?;
         let ink = sherlock_ui::color::palette().text_primary;
         let mut part = row![sherlock_ui::component::icon(
             sherlock_ui::icon::Icon::Gamepad,
@@ -1193,79 +1190,6 @@ impl App {
         )
         .on_press(Message::HoldStart)
         .on_release(Message::HoldEnd)
-        .into()
-    }
-
-    /// « Manettes »: the controllers plugged in, their maker, their charge, a vibration to try.
-    fn controllers_page(&self) -> Part<'_> {
-        if self.controllers.is_empty() {
-            return container(
-                column![
-                    sherlock_ui::component::icon(
-                        sherlock_ui::icon::Icon::Gamepad,
-                        look::EMPTY_ICON,
-                        sherlock_ui::color::palette().text_secondary,
-                    ),
-                    muted(t::NO_CONTROLLER.get(), look::BODY_SIZE),
-                ]
-                .spacing(look::SMALL_GAP)
-                .align_x(Alignment::Center),
-            )
-            .center(Length::Fill)
-            .into();
-        }
-        let cards = self.controllers.iter().map(|pad| {
-            let kind = match pad.kind {
-                crate::pad::Kind::Xbox => t::KIND_XBOX,
-                crate::pad::Kind::PlayStation => t::KIND_PLAYSTATION,
-                crate::pad::Kind::Nintendo => t::KIND_NINTENDO,
-            };
-            let mut words = column![
-                label(pad.name.clone(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                muted(kind.get(), look::META_SIZE),
-            ]
-            .spacing(4)
-            .width(Length::Fill);
-            if let Some(percent) = pad.battery {
-                words = words.push(muted(
-                    sherlock_ui::t!("games-battery", percent = percent),
-                    look::META_SIZE,
-                ));
-            }
-            let mut line = row![
-                sherlock_ui::component::icon(
-                    sherlock_ui::icon::Icon::Gamepad,
-                    look::CONTROLLER_ICON,
-                    sherlock_ui::color::palette().text_primary,
-                ),
-                words,
-            ]
-            .spacing(look::PANEL_PADDING)
-            .align_y(Alignment::Center);
-            if pad.rumble {
-                let target = Target::Rumble(pad.device.clone());
-                let focused = self.is_focused(&target);
-                line = line.push(
-                    button(
-                        label(t::RUMBLE_TEST.get(), look::BODY_SIZE).font(typography::UI_MEDIUM),
-                    )
-                    .height(look::PLAY_HEIGHT)
-                    .padding(look::ACTION_PADDING)
-                    .on_press(Message::Activate(target))
-                    .style(look::action(focused)),
-                );
-            }
-            container(line)
-                .padding(look::PANEL_PADDING)
-                .width(Length::Fill)
-                .style(look::panel)
-                .into()
-        });
-        column![
-            title(t::CONTROLLERS.get(), look::SECTION_TITLE_SIZE),
-            column(cards).spacing(look::SMALL_GAP)
-        ]
-        .spacing(look::SMALL_GAP)
         .into()
     }
 
