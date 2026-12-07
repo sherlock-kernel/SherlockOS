@@ -497,36 +497,7 @@ fn captures_of_the_screens() {
 
     // Sherlock asked on a game: his steps, what he found, the fixes.
     let mut app = library();
-    let _ = app.update(Message::Activate(Target::Open(id(2))));
-    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
-    {
-        use games::compat::{Cause, Confidence, Diagnosis, Fix, Kind as Why, Preset, Verdict};
-        let found = Diagnosis {
-            causes: vec![
-                Cause {
-                    kind: Why::VcRuntime,
-                    evidence: vec![
-                        "err:module:import_dll Library MSVCP140.dll (needed by Game.exe) not found"
-                            .into(),
-                    ],
-                    confidence: Confidence::High,
-                },
-                Cause {
-                    kind: Why::Dxvk,
-                    evidence: vec!["err:   DXVK: No adapters found".into()],
-                    confidence: Confidence::Medium,
-                },
-            ],
-            steps: vec![
-                Fix::Redistributable("vcrun2022"),
-                Fix::LaunchOptions(Preset::Wined3d),
-                Fix::SwitchTool("proton_experimental".into()),
-                Fix::RepairPrefix,
-            ],
-            verdict: Verdict::Fixable,
-        };
-        let _ = app.update(Message::Diagnosed(id(2), Box::new(found)));
-    }
+    sherlock_found(&mut app);
     settle(&mut app);
     capture(&app, "sherlock-fixes", BOARD);
     // Halfway through his steps.
@@ -2019,4 +1990,140 @@ fn captures_of_the_toast_of_a_capture() {
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// Sherlock asked on a game, `Nébuleuse`: what he found in its journal and the fixes he offers.
+fn sherlock_found(app: &mut App) {
+    let _ = app.update(Message::Activate(Target::Open(id(2))));
+    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
+    use games::compat::{Cause, Confidence, Diagnosis, Fix, Kind as Why, Preset, Verdict};
+    let found = Diagnosis {
+        causes: vec![
+            Cause {
+                kind: Why::VcRuntime,
+                evidence: vec![
+                    "err:module:import_dll Library MSVCP140.dll (needed by Game.exe) not found"
+                        .into(),
+                ],
+                confidence: Confidence::High,
+            },
+            Cause {
+                kind: Why::Dxvk,
+                evidence: vec!["err:   DXVK: No adapters found".into()],
+                confidence: Confidence::Medium,
+            },
+        ],
+        steps: vec![
+            Fix::Redistributable("vcrun2022"),
+            Fix::LaunchOptions(Preset::Wined3d),
+            Fix::SwitchTool("proton_experimental".into()),
+            Fix::RepairPrefix,
+        ],
+        verdict: Verdict::Fixable,
+    };
+    let _ = app.update(Message::Diagnosed(id(2), Box::new(found)));
+}
+
+/// The bounds of the container or scrollable `id` in `app`'s window at `size`, with the bounds
+/// of a scrollable's content.
+fn bounds_of(
+    app: &App,
+    id: &'static str,
+    size: (f32, f32),
+) -> Option<(iced::Rectangle, Option<iced::Rectangle>)> {
+    use iced_test::selector::{Candidate, Selector};
+    type Found = (iced::Rectangle, Option<iced::Rectangle>);
+    struct Part(iced::widget::Id);
+    impl Selector for Part {
+        type Output = Found;
+        fn select(&mut self, candidate: Candidate<'_>) -> Option<Found> {
+            match candidate {
+                Candidate::Container {
+                    id: Some(id),
+                    bounds,
+                    ..
+                } if *id == self.0 => Some((bounds, None)),
+                Candidate::Scrollable {
+                    id: Some(id),
+                    bounds,
+                    content_bounds,
+                    ..
+                } if *id == self.0 => Some((bounds, Some(content_bounds))),
+                _ => None,
+            }
+        }
+        fn description(&self) -> String {
+            format!("the part {:?}", self.0)
+        }
+    }
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    Simulator::with_size(settings, size, app.view())
+        .find(Part(iced::widget::Id::new(id)))
+        .ok()
+}
+
+/// Issue #964: at 1280 by 720 and 1280 by 800, Sherlock's sheet with what he found and his
+/// fixes stays within the screen, every text whole, « Annuler » too once focused. It used to run
+/// below the screen at 1280 by 720, « Annuler » cut. Captures `sherlock-<theme>-<size>`; the
+/// light 720p one is a visual reference.
+#[test]
+fn sherlocks_sheet_fits_a_small_screen() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut cut = Vec::new();
+    for (which, theme_name, size_name, screen) in [
+        (Theme::Light, "light", "720p", (1280.0, 720.0)),
+        (Theme::Dark, "dark", "800p", (1280.0, 800.0)),
+    ] {
+        color::set_active(which);
+        let mut app = library();
+        app.screen_size = iced::Size::new(screen.0, screen.1);
+        sherlock_found(&mut app);
+        settle(&mut app);
+        let scale = app.scale_factor();
+        let drawn = (screen.0 / scale, screen.1 / scale);
+        let name = format!("sherlock-{theme_name}-{size_name}");
+        // Its frame keeps the screen's margin, and what it holds fits in it unscrolled.
+        let (frame, _) = bounds_of(&app, crate::app::SHERLOCK_FRAME, drawn).expect("the frame");
+        let top = sherlock_ui::games::TOP - 0.5;
+        assert!(
+            frame.y >= top && frame.y + frame.height <= drawn.1 - top,
+            "{name}: the sheet at {frame:?} on a screen {drawn:?} high"
+        );
+        let (shown, held) = bounds_of(&app, crate::app::SHERLOCK_SHEET, drawn).expect("the sheet");
+        let held = held.expect("a scrollable");
+        assert!(
+            held.height <= shown.height + 0.5,
+            "{name}: {} of its {} shown",
+            shown.height,
+            held.height
+        );
+        capture(&app, &name, drawn);
+        cut.extend(
+            cut_of(&app, drawn)
+                .into_iter()
+                .map(|t| format!("{name}: {t}")),
+        );
+        // Down to « Annuler »: the sheet follows the focus.
+        for _ in 0..8 {
+            if app.focused() == Some(Target::Back) {
+                break;
+            }
+            press(&mut app, Press::Move(Direction::Down));
+        }
+        assert_eq!(app.focused(), Some(Target::Back), "{name}");
+        assert!(shows(&app, "Annuler", drawn), "{name}");
+        cut.extend(
+            cut_of(&app, drawn)
+                .into_iter()
+                .map(|t| format!("{name}, « Annuler » focused: {t}")),
+        );
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
