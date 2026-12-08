@@ -132,7 +132,12 @@ as `sherlockos-greeter`, each line with the priority of its level:
 ```sh
 journalctl -b -t sherlockos-greeter        # this boot
 journalctl -b -1 -t sherlockos-greeter     # the boot before
+sherlockos-hardware graphics               # the cards, their drivers, what to do (docs/hardware.md)
 ```
+
+When the login screen does not show (a black screen, or it flickers as it starts again), log in
+on a text console (Ctrl + Alt + F3) and run `sherlockos-hardware graphics`: it says the card the
+compositor chose or why there was none, and what to read next.
 
 Run by hand outside the login screen (in a terminal, `2> file`), both keep their standard
 error. Besides its start (version, renderer, users and sessions), the greeter says each surface
