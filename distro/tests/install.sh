@@ -28,6 +28,8 @@
 #                      alone (lot S-36): virtio (/dev/vdb, the default), nvme (/dev/nvme0n1), ahci
 #                      or usb (/dev/sda); the plan's target is changed to match
 #   INSTALL_VGA        the graphics card of both boots: std (the default) or virtio
+#   INSTALL_WIFI_CHECK 0: the installed disk's boot does not look for the key's Wi-Fi network
+#                      (wifi-check.sh), for a key whose installer came before the copy
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -97,8 +99,10 @@ if [[ -n "${INSTALL_MIRROR:-}" ]] &&
 fi
 
 # The installed system's boot runs this check (issue #832): the Wi-Fi network the key saved,
-# made up by sherlockos-install-auto, is in the installed system, root's only.
+# made up by sherlockos-install-auto, is in the installed system, root's only. Not for a key made
+# before the copy (INSTALL_WIFI_CHECK=0: upgrade.sh's last preview), whose installer drops it.
 wifi_check="$here/install/wifi-check.sh"
+[[ "${INSTALL_WIFI_CHECK:-1}" == 0 ]] && wifi_check=
 
 if [[ -z "${INSTALL_DISK:-}" ]]; then
     printf 'install: the installed disk boots alone\n'
