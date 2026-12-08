@@ -122,7 +122,13 @@ the dependency): a kitty installed explicitly, or needed by another package, sta
 Until the first index is read, `/etc/pacman.d/sherlockos-mirrors` points at the folder `0`, made
 by the build: `sherlockos` without a server (no release is known when the disk is built: it is
 published after its test), `arch` at the date of `distro/arch/snapshot` the disk was built from.
-The first index replaces both. The installer makes pacman's keyring on the machine, which
+The first index replaces both. A system installed from the network names its release from the
+start: the installer's engine read and checked a signed index, and the recipe
+(`--release-server`, `--release-serial`, `docs/disk.md`) writes the folder of that index's serial,
+`sherlockos` naming the release installed (`<releases_url>/<tag>`, the same `SigLevel`), and the
+serial in `/var/lib/sherlockos-update/serial`, as `sherlockos-update` would have: pacman has a
+server from the first start, offline too, an index of the same serial changes nothing and an older
+one is ignored. Installed with the bench's `file://` mirror, the system names none, as the build's. The installer makes pacman's keyring on the machine, which
 `pacman-key --populate` fills with the key of `sherlockos-keyring`. The timer is enabled by its
 package.
 

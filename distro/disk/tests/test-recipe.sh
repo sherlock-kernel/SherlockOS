@@ -104,6 +104,49 @@ check "configure refuses a migration that is not NNNN" bash -c '! "$@"' _ "${rec
 check "configure with the last migration the recipe knows" "${recipe[@]}" configure "$root" 2026/11/27 0002
 check "  marks those up to it only" grep -qxF '/usr/lib/sherlockos/sherlockos-migrate baseline --through 0002' "$work/chroot.log"
 
+# Installed from an index (the installer's engine): [sherlockos] names its release from the first
+# start, in the folder of its serial, which sherlockos-update reads as the one taken.
+fresh() {
+    rm -rf "$work/fresh"
+    cp -a "$root" "$work/fresh"
+    printf '[options]\nHoldPkg = pacman glibc\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n' \
+        >"$work/fresh/etc/pacman.conf"
+    rm -rf "$work/fresh/etc/pacman.d" "$work/fresh/var/lib/sherlockos-update"
+}
+server=https://github.com/sherlock-kernel/packages/releases/download/repo-2026.11.30-2
+fresh
+check "configure with the release server and the serial of the index" "${recipe[@]}" \
+    --release-server "$server/" --release-serial 20261130120000 configure "$work/fresh" 2026/11/27
+mirrors="$work/fresh/etc/pacman.d/sherlockos-mirrors"
+check "  the mirrors link to the folder of the serial" \
+    test "$(readlink "$mirrors")" = sherlockos-mirrors.d/20261130120000
+check "  [sherlockos] names the release installed" grep -qx "Server = $server" "$mirrors/sherlockos"
+check "  one server only" test "$(grep -c '^Server' "$mirrors/sherlockos")" = 1
+check "  Arch at the date" grep -q 'repos/2026/11/27/' "$mirrors/arch"
+check "  still signed" grep -qx 'SigLevel = Required DatabaseRequired' "$work/fresh/etc/pacman.conf"
+check "  the serial recorded for sherlockos-update" \
+    test "$(cat "$work/fresh/var/lib/sherlockos-update/serial")" = 20261130120000
+check "  no folder 0" test ! -e "$work/fresh/etc/pacman.d/sherlockos-mirrors.d/0"
+fresh
+check "configure with the release server alone" "${recipe[@]}" --release-server "$server" \
+    configure "$work/fresh" 2026/11/27
+check "  in the folder 0, the release named" grep -qx "Server = $server" \
+    "$work/fresh/etc/pacman.d/sherlockos-mirrors.d/0/sherlockos"
+check "  no serial recorded" test ! -e "$work/fresh/var/lib/sherlockos-update/serial"
+for bad in http://example.org/repo-2026.11.30-2 file:///run/mirror/repo-2026.11.30-2 \
+    'https://example.org/a b' 'https://example.org/$repo' https://example.org \
+    "$(printf 'https://example.org/x\nServer = https://evil.example')"; do
+    fresh
+    check "configure refuses the release server ${bad%%$'\n'*}" bash -c '! "$@"' _ "${recipe[@]}" \
+        --release-server "$bad" configure "$work/fresh" 2026/11/27
+done
+fresh
+check "configure refuses a serial that is not 14 digits" bash -c '! "$@"' _ "${recipe[@]}" \
+    --release-server "$server" --release-serial 2026 configure "$work/fresh" 2026/11/27
+check "configure refuses a serial without a server" bash -c '! "$@"' _ "${recipe[@]}" \
+    --release-serial 20261130120000 configure "$work/fresh" 2026/11/27
+check "an unknown option is refused" bash -c '! "$@"' _ "${recipe[@]}" --mirror x configure "$work/fresh" 2026/11/27
+
 if [[ "$failures" -gt 0 ]]; then
     printf 'test-recipe: %d failure(s)\n' "$failures"
     exit 1
