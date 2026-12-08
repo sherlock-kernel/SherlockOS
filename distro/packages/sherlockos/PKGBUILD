@@ -402,6 +402,9 @@ package_sherlockos-plymouth() {
   # The screen's KMS driver loaded before plymouth (lot Q-161).
   install -Dm644 distro/packages/sherlockos/plymouth/zz-sherlockos-kms.conf \
     "$pkgdir/etc/mkinitcpio.conf.d/zz-sherlockos-kms.conf"
+  # The initramfs built again when NVIDIA's driver comes or goes (lot G-01).
+  install -Dm644 distro/packages/sherlockos/plymouth/90-sherlockos-nvidia-initramfs.hook \
+    "$pkgdir/usr/share/libalpm/hooks/90-sherlockos-nvidia-initramfs.hook"
   # The disk's question through the splash in a systemd initramfs (lot S-31d).
   install -Dm644 distro/packages/sherlockos/plymouth/ask-password.install \
     "$pkgdir/usr/lib/initcpio/install/sherlockos-ask-password"
