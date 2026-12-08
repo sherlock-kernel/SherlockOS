@@ -847,4 +847,85 @@ mod tests {
             !Path::new(&format!("/tmp/.X11-unix/X{display}")).exists()
         });
     }
+
+    /// The environment of the XWayland server of `display` started by this process, read in
+    /// `/proc` (it is a direct child): `None` if it is not found.
+    fn xwayland_environment(display: u32) -> Option<Vec<String>> {
+        let me = std::process::id().to_string();
+        let argument = format!(":{display}");
+        std::fs::read_dir("/proc")
+            .ok()?
+            .flatten()
+            .find_map(|entry| {
+                let dir = entry.path();
+                let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
+                // `pid (comm) state ppid …`: the fields after the last parenthesis.
+                let ppid = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?;
+                let cmdline = std::fs::read(dir.join("cmdline")).ok()?;
+                let mut words = cmdline.split(|b| *b == 0).map(String::from_utf8_lossy);
+                let program = words.next()?;
+                let ours = ppid == me
+                    && program.ends_with("Xwayland")
+                    && words.next().is_some_and(|w| w == argument);
+                ours.then(|| {
+                    let environ = std::fs::read(dir.join("environ")).ok()?;
+                    Some(
+                        environ
+                            .split(|b| *b == 0)
+                            .filter(|v| !v.is_empty())
+                            .map(|v| String::from_utf8_lossy(v).into_owned())
+                            .collect(),
+                    )
+                })?
+            })
+    }
+
+    /// Lot G-03: when the NVIDIA card renders the session (a desktop without an integrated chip),
+    /// XWayland must keep NVIDIA's GBM backend, or its glamor falls back to llvmpipe and every
+    /// X11 window (Steam, the games run through Proton) is drawn by the processor. When the
+    /// integrated chip renders, XWayland is still kept off the NVIDIA card.
+    #[test]
+    fn xwayland_keeps_nvidia_s_gbm_backend_when_the_nvidia_card_renders() {
+        for nvidia_renders in [true, false] {
+            let event_loop = EventLoop::try_new().unwrap();
+            let mut state = State::new(&event_loop).unwrap();
+            state.add_output((800, 600).into(), 1.0);
+            let socket = std::env::temp_dir().join(format!(
+                "compositor-xwayland-gbm-{}-{nvidia_renders}",
+                std::process::id()
+            ));
+            state.listen_at(socket, &event_loop).unwrap();
+            let started = Rc::new(Cell::new(None));
+            let done = started.clone();
+            state.set_first_x_display(compositor::TEST_X_DISPLAY);
+            state.set_xwayland_on_nvidia(nvidia_renders);
+            state
+                .start_xwayland(&event_loop, move |_, display| done.set(Some(display)))
+                .unwrap();
+            let mut h = Harness {
+                event_loop,
+                state,
+                time: 0,
+            };
+            h.run_within(XWAYLAND_STARTUP_BUDGET, "XWayland startup", |_| {
+                started.get().is_some()
+            });
+            let display = started.get().flatten().expect("XWayland did not start");
+            let env = xwayland_environment(display).expect("XWayland's environment");
+            let gbm = env.iter().find(|v| v.starts_with("GBM_BACKENDS_PATH="));
+            if nvidia_renders {
+                assert_eq!(gbm, None, "{env:?}");
+            } else if std::env::var_os("XDG_RUNTIME_DIR").is_some() {
+                // The folder without NVIDIA's backend, in the runtime folder.
+                assert!(
+                    gbm.is_some_and(|v| v.ends_with("/sherlockos/gbm-backends")),
+                    "{env:?}"
+                );
+            }
+            h.state.shutdown();
+            h.run_until("XWayland stopped", |_| {
+                !Path::new(&format!("/tmp/.X11-unix/X{display}")).exists()
+            });
+        }
+    }
 }

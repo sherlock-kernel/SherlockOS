@@ -31,7 +31,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/damage.rs` | Stable identity of the elements the compositor draws itself, so that only what changed is redrawn (lot P-01) |
 | `src/perf.rs` | Where the time of the event loop goes: totals every 5 s, stalls at once (lot P-01) |
 | `src/card.rs` | Choice of the card the real session drives, from `/sys` |
-| `src/mesa.rs` | What keeps the NVIDIA card asleep: EGL restricted to Mesa, Xwayland's environment (GBM backends without NVIDIA's) |
+| `src/mesa.rs` | What keeps the NVIDIA card asleep: EGL restricted to Mesa, Xwayland's environment (GBM backends without NVIDIA's, unless the NVIDIA card renders) |
 | `src/cursor.rs` | Cursor of the real session: the house theme or the user's, size and scale, the turn of the waiting cursors, the fade of a new shape, shake to find (lot D-07, see `docs/cursor.md`) |
 | `src/keyboard.rs` | Keyboard layout and repeat: `keyboard.conf`, `XKB_DEFAULT_*`, the system setting, or French AZERTY |
 | `session/` | Session entry of the login screen (`sherlockos.desktop`), start script, `install.sh` |
@@ -2402,6 +2402,17 @@ How it works (`src/udev.rs`):
   keeps off the NVIDIA card in the real session is still to be seen on the reference laptop
   (lot D-35b asks for that test before its merge). Nested mode starts it as before, with the
   same environment.
+- **XWayland when the NVIDIA card renders (lot G-03).** None of the above: Xwayland gets no
+  `GBM_BACKENDS_PATH` (`mesa::xwayland_gbm`), set by `udev::init` once the NVIDIA card is open
+  (`State::set_xwayland_on_nvidia`; a fallback to the integrated chip keeps the restriction).
+  Its glamor draws on the card that renders, whose render node linux-dmabuf names; without
+  NVIDIA's backend, libgbm takes Mesa's, which has no driver for that card. Seen on a desktop
+  with an RTX 3060 Ti and no integrated chip, before the fix, in `session.log`:
+  `pci id for fd 5: 10de:2489, driver (null)`, `Refusing to try glamor on llvmpipe`,
+  `GLX: Initialized DRISWRAST GL provider`: Steam and every game run through Proton were drawn
+  by the processor. With the fix: `GLX: Initialized glamor GL provider`. The log line
+  `Xwayland environment nvidia_renders=… env=[…]` tells what Xwayland was given;
+  `tests/xwayland.rs` reads that environment in `/proc` for both cases.
 - **Screens.** Every connector with a screen gets a CRTC, its preferred mode and a
   `DrmCompositor` (GBM buffers, `XRGB8888`). They sit side by side in the space, in the order
   the card lists them; `--scale S` sets their scale, one per screen in order, the last one
@@ -2965,6 +2976,8 @@ seat, and the integrated chip renders in the same session.
 **When the NVIDIA card renders:**
 
 - EGL is not restricted to Mesa's (`mesa.rs`);
+- Xwayland keeps NVIDIA's GBM backend, so that its glamor draws on the card (lot G-03, "Real
+  session" above): X11 applications and games run through Proton are drawn by the GPU;
 - the integrated chip becomes « another card » (lot D-16), and its internal screen is shown
   through it (PRIME, linear buffers drawn on the NVIDIA card).
 
@@ -4178,7 +4191,7 @@ just verify
 | `src/keyboard.rs` | AZERTY without a setting, `vconsole.conf` read, `XKB_DEFAULT_LAYOUT` left to xkbcommon, an unknown layout refused by xkb where AZERTY is accepted (the fallback) |
 | `src/options.rs` | Real session without `--nested`, scales repeated, the command and its own options, wrong options refused; the real session refused under `DISPLAY` or `WAYLAND_DISPLAY` with a message naming `--nested`; XWayland only with `--xwayland` in the real session; `--greeter` stops with its command, given after `--` |
 | `src/input.rs` | Ctrl + Alt + Fn and Ctrl + Alt + Backspace in a real session, nothing in nested mode |
-| `src/mesa.rs` | Mesa's EGL vendor file found and NVIDIA's left out; Xwayland's environment: the EGL restriction and a GBM folder without NVIDIA's backend (an older link to it removed), nothing more without a runtime folder |
+| `src/mesa.rs` | Mesa's EGL vendor file found and NVIDIA's left out; Xwayland's environment: the EGL restriction and a GBM folder without NVIDIA's backend (an older link to it removed), nothing more without a runtime folder; no GBM folder at all when the NVIDIA card renders (lot G-03) |
 | `src/udev.rs` | The pointer kept on screens of different heights |
 | `src/pacing.rs` | Nothing drawn at rest, one frame per change, none while a frame waits for its blank, an animation drawn at every blank until its end, a frame without damage waiting for the estimated blank, a failed or reset screen drawing again |
 | `src/damage.rs` | An element keeps its identity and its commit while its parameters stay, a new commit when they change, forgotten after a frame without it; one identity per part |

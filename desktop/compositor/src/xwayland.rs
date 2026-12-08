@@ -64,10 +64,17 @@ impl State {
     ) -> Result<(), Error> {
         ensure_x11_unix_dir().map_err(Error::Xwayland)?;
         // Smithay starts Xwayland with an empty environment: it gets what keeps it off the
-        // NVIDIA card (`mesa`).
+        // NVIDIA card (`mesa`), unless that card renders the session: there, without NVIDIA's
+        // GBM backend, glamor finds llvmpipe only and every X11 window is drawn by the
+        // processor (lot G-03).
         let var = |key: &str| std::env::var_os(key);
-        let env = mesa::xwayland_env(var, mesa::backends_without_nvidia(var));
-        tracing::debug!(?env, "Xwayland environment");
+        let gbm = mesa::xwayland_gbm(self.x_nvidia_renders, var);
+        let env = mesa::xwayland_env(var, gbm);
+        tracing::info!(
+            nvidia_renders = self.x_nvidia_renders,
+            ?env,
+            "Xwayland environment"
+        );
         let spawn = |display: Option<u32>| {
             XWayland::spawn(
                 &self.display_handle,
@@ -145,6 +152,13 @@ impl State {
     /// before binding it again: the tests start at `TEST_X_DISPLAY`, far from the user's.
     pub fn set_first_x_display(&mut self, first: u32) {
         self.x_first_display = Some(first);
+    }
+
+    /// The NVIDIA card renders the session (lot D-40): XWayland keeps NVIDIA's GBM backend, the
+    /// only one its glamor can draw with on that card (lot G-03). Set by `udev::init` once the
+    /// card is open, before XWayland starts.
+    pub fn set_xwayland_on_nvidia(&mut self, nvidia_renders: bool) {
+        self.x_nvidia_renders = nvidia_renders;
     }
 
     /// Stops XWayland: it exits, and its lock and its socket (`/tmp/.X11-unix/X<N>`) go away.
