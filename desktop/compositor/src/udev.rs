@@ -392,10 +392,10 @@ fn open_main(
     }
 }
 
-/// Opens the session and the card `plan` chose, or the integrated chip if the NVIDIA card
-/// cannot render (lot D-40), creates one screen per connector with a screen, and plugs input,
-/// screen changes, frames and console switches into the loop. Fails if no screen can be
-/// driven.
+/// Opens the session and the card `plan` chose, or its fallback if it cannot render: the
+/// integrated chip if the NVIDIA card cannot (lot D-40), the firmware's framebuffer (lot G-06);
+/// creates one screen per connector with a screen, and plugs input, screen changes, frames and
+/// console switches into the loop. Fails if no screen can be driven.
 pub fn init(
     event_loop: &EventLoop<'static, State>,
     state: &mut State,
@@ -407,8 +407,11 @@ pub fn init(
     let udev = UdevBackend::new(session.seat()).map_err(|e| fail("udev", &e))?;
     tracing::info!(
         card = plan.main.name,
+        driver = plan.main.chip.driver,
         nvidia = plan.nvidia,
+        software = plan.software,
         why = plan.why,
+        waited_ms = plan.waited.as_millis() as u64,
         "the card that renders"
     );
     let (opened, nvidia_renders) =
@@ -418,7 +421,7 @@ pub fn init(
                 tracing::warn!(
                     card = plan.main.name,
                     fallback = fallback.name,
-                    "the NVIDIA card cannot render, the integrated chip does: {err}"
+                    "the card cannot render, its fallback does: {err}"
                 );
                 (open_main(&mut session, &udev, fallback)?, false)
             }

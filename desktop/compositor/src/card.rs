@@ -10,8 +10,17 @@
 //! opens with the laptop's screen out of use and a screen plugged into the NVIDIA card; only
 //! with NVIDIA's own driver, and the integrated chip renders if it fails (`plan`, lot D-40,
 //! ADR 0038).
+//!
+//! A machine whose only card is NVIDIA's (a desktop without an integrated chip) always gets a
+//! session (lot G-06): on NVIDIA's own driver as above; on nouveau, Mesa renders on the card
+//! (in software, through its `kms_swrast`, if nouveau lacks the firmware to accelerate); without
+//! a driver that drives its screens yet, the compositor waits a little for it while the system
+//! starts, then renders in software on the firmware's framebuffer (`simpledrm`).
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 use desktop_config::{
     displays,
@@ -64,14 +73,125 @@ pub fn cards(drm: &Path) -> Vec<Card> {
 }
 
 /// The card to drive: the one the firmware showed its boot screen on (`boot_vga`) with a
-/// screen plugged in, or else the `boot_vga` one, or else any card with a screen. Never an
-/// NVIDIA card: this is the integrated chip, which renders unless `plan` says otherwise.
+/// screen plugged in, or else the `boot_vga` one, or else any card with a screen, or else any
+/// card. Never an NVIDIA card: this is the integrated chip, which renders unless `plan` says
+/// otherwise.
 pub fn choose(cards: &[Card]) -> Option<&Card> {
-    let allowed = || cards.iter().filter(|c| c.chip.vendor != NVIDIA);
-    allowed()
+    best(cards.iter().filter(|c| c.chip.vendor != NVIDIA))
+}
+
+/// The first of `cards` in this order: `boot_vga` with a screen, `boot_vga`, with a screen, any.
+fn best<'a>(cards: impl Iterator<Item = &'a Card> + Clone) -> Option<&'a Card> {
+    let mut all = cards.clone();
+    cards
+        .clone()
         .find(|c| c.chip.boot_vga && c.screen)
-        .or_else(|| allowed().find(|c| c.chip.boot_vga))
-        .or_else(|| allowed().find(|c| c.screen))
+        .or_else(|| cards.clone().find(|c| c.chip.boot_vga))
+        .or_else(|| cards.clone().find(|c| c.screen))
+        .or_else(|| all.next())
+}
+
+/// The firmware's framebuffers under `drm` (`/sys/class/drm`): the cards whose device is not
+/// on PCI (`simpledrm`, `efidrm`, `vesadrm`), which `cards` leaves out since they have no
+/// vendor. They show the picture the firmware set up until the real driver takes the screen
+/// over; nothing renders on them but the processor (lot G-06). Their `vendor` is 0, their
+/// driver the platform driver bound (`simple-framebuffer`), or `unknown`.
+pub fn framebuffers(drm: &Path) -> Vec<Card> {
+    let Ok(entries) = std::fs::read_dir(drm) else {
+        return Vec::new();
+    };
+    let mut cards: Vec<Card> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            name.strip_prefix("card")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .filter_map(|name| {
+            let device = drm.join(&name).join("device");
+            if !device.exists() || device.join("vendor").exists() {
+                return None;
+            }
+            let driver = std::fs::read_link(device.join("driver"))
+                .ok()
+                .and_then(|d| Some(d.file_name()?.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| "unknown".to_owned());
+            let screen = has_screen(drm, &name);
+            Some(Card {
+                name,
+                chip: Chip {
+                    vendor: 0,
+                    driver,
+                    boot_vga: false,
+                },
+                screen,
+            })
+        })
+        .collect();
+    cards.sort_by(|a, b| a.name.cmp(&b.name));
+    cards
+}
+
+/// Where the PCI devices are, to see the graphics cards whose DRM driver is not there yet.
+pub const PCI_DEVICES: &str = "/sys/bus/pci/devices";
+
+/// The graphics cards under `pci` (`/sys/bus/pci/devices`, display class `03`) that have no
+/// DRM card yet: no driver bound, or one whose DRM part is not loaded (`nvidia` before
+/// `nvidia-drm`). The login screen may start before a driver that is not in the initramfs is
+/// loaded (lot G-06). A card given to a virtual machine (`vfio-pci`, `pci-stub`) never gets one.
+pub fn awaited(pci: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(pci) else {
+        return Vec::new();
+    };
+    let mut awaited: Vec<String> = entries
+        .flatten()
+        .filter(|entry| {
+            let device = entry.path();
+            let display = std::fs::read_to_string(device.join("class"))
+                .is_ok_and(|class| class.trim().starts_with("0x03"));
+            let driver = std::fs::read_link(device.join("driver")).ok();
+            let passed_through = driver
+                .as_deref()
+                .and_then(Path::file_name)
+                .is_some_and(|d| d == "vfio-pci" || d == "pci-stub");
+            let card = std::fs::read_dir(device.join("drm")).is_ok_and(|mut entries| {
+                entries
+                    .any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("card")))
+            });
+            display && !passed_through && !card
+        })
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    awaited.sort();
+    awaited
+}
+
+/// How long the compositor waits at most for a graphics card's driver before rendering in
+/// software on the firmware's framebuffer, or giving up (lot G-06).
+pub const WAIT: Duration = Duration::from_secs(20);
+/// It waits only this long after the system started: later, a driver missing is not loading.
+pub const WAIT_AFTER_BOOT: Duration = Duration::from_secs(90);
+
+/// Whether to wait for a graphics card's driver: when the plan found nothing to render on or
+/// only the firmware's framebuffer, a graphics card has no DRM card yet (`awaited`), the wait
+/// is shorter than `WAIT` and the system started less than `WAIT_AFTER_BOOT` ago (`uptime`).
+pub fn keep_waiting(
+    plan: Option<&Plan>,
+    awaited: usize,
+    waited: Duration,
+    uptime: Option<Duration>,
+) -> bool {
+    plan.is_none_or(|p| p.software)
+        && awaited > 0
+        && waited < WAIT
+        && uptime.is_none_or(|u| u < WAIT_AFTER_BOOT)
+}
+
+/// The time since the system started, from `/proc/uptime`.
+fn uptime() -> Option<Duration> {
+    let text = std::fs::read_to_string("/proc/uptime").ok()?;
+    let seconds: f64 = text.split_whitespace().next()?.parse().ok()?;
+    Duration::try_from_secs_f64(seconds).ok()
 }
 
 /// Whether a screen is plugged into the card `name` (`card1`) under `drm`: the status of its
@@ -125,6 +245,9 @@ pub const MAIN_CARD_VAR: &str = "SHERLOCKOS_MAIN_CARD";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Machine {
     pub cards: Vec<Card>,
+    /// The firmware's framebuffers (`framebuffers`): rendered on in software when no card can
+    /// be (lot G-06).
+    pub framebuffers: Vec<Card>,
     /// `nvidia-drm` drives the screens (`modeset=Y`).
     pub nvidia_modeset: bool,
     /// The laptop's lid is closed.
@@ -140,10 +263,15 @@ pub struct Plan {
     pub main: Card,
     /// The NVIDIA card renders, through its own EGL: Mesa's alone would not do.
     pub nvidia: bool,
-    /// The card to render on if the NVIDIA card cannot: the integrated chip.
+    /// The card renders in software: the firmware's framebuffer (lot G-06).
+    pub software: bool,
+    /// The card to render on if the main card cannot: the integrated chip, or the firmware's
+    /// framebuffer.
     pub fallback: Option<Card>,
     /// Why, for the log.
     pub why: &'static str,
+    /// How long the compositor waited for a graphics card's driver (`keep_waiting`).
+    pub waited: Duration,
 }
 
 impl Plan {
@@ -158,12 +286,17 @@ impl Plan {
 /// - the NVIDIA card when asked (`nvidia`), or by itself (`auto`) when the laptop's screen is
 ///   out of use (lid closed, or switched off) and a screen is plugged into the NVIDIA card, or
 ///   when there is no other card;
-/// - only with NVIDIA's own driver, `nvidia-drm.modeset=1`: never with nouveau, nor without a
-///   driver;
+/// - only with NVIDIA's own driver, `nvidia-drm.modeset=1`; with nouveau the integrated chip
+///   renders;
 /// - the integrated chip otherwise (`choose`), as before.
+///
+/// Without another card (lot G-06): an NVIDIA card on nouveau (or another driver of Mesa)
+/// renders through Mesa, and with no card that can render, the firmware's framebuffer renders
+/// in software. `None` only when there is nothing at all to render on.
 pub fn plan_for(machine: &Machine, setting: MainCard) -> Option<Plan> {
     let integrated = choose(&machine.cards).cloned();
-    let nvidia = machine.cards.iter().find(|c| c.chip.vendor == NVIDIA);
+    let nvidia = best(machine.cards.iter().filter(|c| c.chip.vendor == NVIDIA));
+    let framebuffer = best(machine.framebuffers.iter()).cloned();
     let wanted = match setting {
         _ if integrated.is_none() => Some("no other card renders"),
         MainCard::Integrated => None,
@@ -185,25 +318,51 @@ pub fn plan_for(machine: &Machine, setting: MainCard) -> Option<Plan> {
         Some(_) if !machine.nvidia_modeset => Some("nvidia-drm.modeset=1 is not set"),
         Some(_) => None,
     };
-    match (wanted, refused, nvidia) {
-        (Some(why), None, Some(card)) => Some(Plan {
-            main: card.clone(),
-            nvidia: true,
-            fallback: integrated,
+    let plan = |main: Card, nvidia, software, fallback, why| Plan {
+        main,
+        nvidia,
+        software,
+        fallback,
+        why,
+        waited: Duration::ZERO,
+    };
+    match (wanted, refused, nvidia, integrated) {
+        (Some(why), None, Some(card), integrated) => Some(plan(
+            card.clone(),
+            true,
+            false,
+            integrated.or(framebuffer),
             why,
-        }),
-        (Some(_), Some(refused), _) => integrated.map(|main| Plan {
+        )),
+        (Some(_), Some(refused), _, Some(main)) => Some(plan(main, false, false, None, refused)),
+        (_, _, _, Some(main)) => Some(plan(
             main,
-            nvidia: false,
-            fallback: None,
-            why: refused,
-        }),
-        _ => integrated.map(|main| Plan {
-            main,
-            nvidia: false,
-            fallback: None,
-            why: "the integrated chip renders, the NVIDIA card only shows its screens",
-        }),
+            false,
+            false,
+            None,
+            "the integrated chip renders, the NVIDIA card only shows its screens",
+        )),
+        // The NVIDIA card alone, on nouveau: Mesa renders on it, in software if nouveau cannot
+        // accelerate (its firmware missing).
+        (_, _, Some(card), None) if card.chip.driver != "nvidia" => Some(plan(
+            card.clone(),
+            false,
+            false,
+            framebuffer,
+            "the NVIDIA card alone, without NVIDIA's driver: Mesa renders on it (nouveau)",
+        )),
+        (_, _, nvidia, None) => {
+            let why = match nvidia {
+                Some(_) => {
+                    "NVIDIA's driver drives no screen (nvidia-drm.modeset=1 is not set): \
+                     the firmware's framebuffer renders, in software"
+                }
+                None => {
+                    "no graphics card is ready: the firmware's framebuffer renders, in software"
+                }
+            };
+            framebuffer.map(|main| plan(main, false, true, None, why))
+        }
     }
 }
 
@@ -263,7 +422,9 @@ pub fn internal_off(drm: &Path, cards: &[Card], saved: &displays::Config) -> boo
 
 /// The card that renders this session: `SHERLOCKOS_MAIN_CARD`, or else `graphics.conf`, read
 /// with the machine (lot D-40). Read once, before the first thread: whether the NVIDIA card
-/// renders decides which EGL libraries may load (`mesa.rs`).
+/// renders decides which EGL libraries may load (`mesa.rs`). While the system starts, it waits
+/// for a graphics card whose driver is not loaded yet rather than rendering in software or
+/// failing (`keep_waiting`, lot G-06).
 pub fn plan(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<(Plan, MainCard), String> {
     let setting = var(MAIN_CARD_VAR)
         .and_then(|v| v.to_str().and_then(MainCard::parse))
@@ -273,26 +434,56 @@ pub fn plan(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<(Plan, M
         })
         .unwrap_or_default();
     let drm = Path::new("/sys/class/drm");
+    let start = Instant::now();
+    loop {
+        let machine = machine(&var, setting, drm);
+        let plan = plan_for(&machine, setting);
+        let awaited = awaited(Path::new(PCI_DEVICES));
+        if keep_waiting(plan.as_ref(), awaited.len(), start.elapsed(), uptime()) {
+            std::thread::sleep(Duration::from_millis(250));
+            continue;
+        }
+        return match plan {
+            Some(plan) => Ok((
+                Plan {
+                    waited: start.elapsed(),
+                    ..plan
+                },
+                setting,
+            )),
+            None => Err(format!(
+                "no card to render among {:?}, nor a framebuffer of the firmware; graphics cards \
+                 without a driver: {awaited:?} (`sherlockos-hardware graphics` says why)",
+                machine.cards
+            )),
+        };
+    }
+}
+
+/// What the machine tells now, for the setting `setting`.
+fn machine(
+    var: &impl Fn(&str) -> Option<std::ffi::OsString>,
+    setting: MainCard,
+    drm: &Path,
+) -> Machine {
     let cards = cards(drm);
     let auto = setting == MainCard::Auto;
     let nvidia_screen = cards.iter().any(|c| c.chip.vendor == NVIDIA && c.screen);
     // Read only when it can change the choice.
     let saved = || {
-        let path = displays::config_file(&var)?;
+        let path = displays::config_file(var)?;
         displays::Config::read(&path).ok().map(|(c, _)| c)
     };
-    let machine = Machine {
+    Machine {
         nvidia_modeset: std::fs::read_to_string(NVIDIA_MODESET)
             .is_ok_and(|s| matches!(s.trim(), "Y" | "1")),
         lid_closed: auto && nvidia_screen && lid_closed(Path::new(LIDS)),
         internal_off: auto
             && nvidia_screen
             && saved().is_some_and(|saved| internal_off(drm, &cards, &saved)),
+        framebuffers: framebuffers(drm),
         cards,
-    };
-    plan_for(&machine, setting)
-        .map(|plan| (plan, setting))
-        .ok_or_else(|| format!("no card to render among {:?}", machine.cards))
+    }
 }
 
 #[cfg(test)]
@@ -316,7 +507,10 @@ mod tests {
             for (card, vendor, driver, boot_vga, connectors) in cards {
                 let device = root.join(card).join("device");
                 std::fs::create_dir_all(&device).unwrap();
-                std::fs::write(device.join("vendor"), format!("{vendor:#06x}\n")).unwrap();
+                // Vendor 0: a framebuffer of the firmware, not on PCI (`simpledrm`).
+                if *vendor != 0 {
+                    std::fs::write(device.join("vendor"), format!("{vendor:#06x}\n")).unwrap();
+                }
                 std::fs::write(
                     device.join("boot_vga"),
                     if *boot_vga { "1\n" } else { "0\n" },
@@ -537,6 +731,7 @@ mod tests {
                 nvidia_modeset: true,
                 lid_closed: true,
                 internal_off: true,
+                framebuffers: Vec::new(),
             };
             for setting in MainCard::ALL {
                 assert_eq!(
@@ -612,5 +807,194 @@ mod tests {
         // Unplugged, its saved setting no longer counts.
         std::fs::write(sys.0.join("card0-HDMI-A-1/status"), "disconnected\n").unwrap();
         assert!(!internal_off(&sys.0, &cards, &saved));
+    }
+
+    /// The desktop of lot G-06: an RTX 3060 Ti alone (`card1`, `boot_vga`), two screens.
+    fn desktop(test: &str, driver: &str, framebuffer: bool) -> FakeSys {
+        let simpledrm: FakeCard = (
+            "card0",
+            0,
+            "simple-framebuffer",
+            false,
+            &[("Unknown-1", "connected")],
+        );
+        let nvidia: FakeCard = (
+            "card1",
+            NVIDIA,
+            driver,
+            true,
+            &[("DP-2", "connected"), ("HDMI-A-2", "connected")],
+        );
+        match framebuffer {
+            true => FakeSys::new(test, &[simpledrm, nvidia]),
+            false => FakeSys::new(test, &[nvidia]),
+        }
+    }
+
+    fn desktop_machine(sys: &FakeSys, modeset: bool) -> Machine {
+        Machine {
+            cards: cards(&sys.0),
+            framebuffers: framebuffers(&sys.0),
+            nvidia_modeset: modeset,
+            ..Machine::default()
+        }
+    }
+
+    #[test]
+    fn an_nvidia_card_alone_on_nouveau_renders_through_mesa() {
+        // The crash loop of the login screen: `no card to render among [card1 nouveau]`.
+        let sys = desktop("desktop-nouveau", "nouveau", false);
+        let machine = desktop_machine(&sys, false);
+        for setting in MainCard::ALL {
+            let plan = plan_for(&machine, setting).unwrap();
+            assert_eq!(plan.main.name, "card1", "{setting:?}");
+            assert!(!plan.nvidia, "Mesa's EGL, not NVIDIA's");
+            assert!(!plan.software);
+            assert_eq!(plan.fallback, None);
+            assert!(plan.why.contains("nouveau"), "{}", plan.why);
+        }
+        // `simpledrm` still there: it is the fallback.
+        let sys = desktop("desktop-nouveau-fb", "nouveau", true);
+        let plan = plan_for(&desktop_machine(&sys, false), MainCard::Auto).unwrap();
+        assert_eq!(plan.main.name, "card1");
+        assert_eq!(plan.fallback.map(|c| c.name).as_deref(), Some("card0"));
+    }
+
+    #[test]
+    fn an_nvidia_card_alone_on_its_own_driver_renders_as_before() {
+        let sys = desktop("desktop-nvidia", "nvidia", true);
+        let plan = plan_for(&desktop_machine(&sys, true), MainCard::Integrated).unwrap();
+        assert_eq!(
+            (plan.main.name.as_str(), plan.nvidia, plan.software),
+            ("card1", true, false)
+        );
+        assert_eq!(plan.fallback.map(|c| c.name).as_deref(), Some("card0"));
+        // Without modeset NVIDIA's driver drives no screen: the firmware's framebuffer, in
+        // software, rather than no session.
+        let plan = plan_for(&desktop_machine(&sys, false), MainCard::Auto).unwrap();
+        assert_eq!(
+            (plan.main.name.as_str(), plan.nvidia, plan.software),
+            ("card0", false, true)
+        );
+        assert!(plan.why.contains("modeset"), "{}", plan.why);
+        // Nor a framebuffer: nothing to render on.
+        let sys = desktop("desktop-nvidia-alone", "nvidia", false);
+        assert_eq!(
+            plan_for(&desktop_machine(&sys, false), MainCard::Auto),
+            None
+        );
+    }
+
+    #[test]
+    fn the_firmware_s_framebuffer_is_read_but_never_chosen_beside_a_card() {
+        let sys = FakeSys::new(
+            "framebuffer",
+            &[
+                (
+                    "card0",
+                    0,
+                    "simple-framebuffer",
+                    false,
+                    &[("Unknown-1", "connected")],
+                ),
+                ("card1", AMD, "amdgpu", false, &[("eDP-1", "disconnected")]),
+            ],
+        );
+        assert_eq!(
+            cards(&sys.0).iter().map(|c| &c.name).collect::<Vec<_>>(),
+            ["card1"]
+        );
+        let found = framebuffers(&sys.0);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "card0");
+        assert_eq!(found[0].chip.driver, "simple-framebuffer");
+        assert!(found[0].screen);
+        // An AMD card neither `boot_vga` nor with a screen still renders, not the framebuffer.
+        let machine = desktop_machine(&sys, false);
+        let plan = plan_for(&machine, MainCard::Auto).unwrap();
+        assert_eq!((plan.main.name.as_str(), plan.software), ("card1", false));
+        // Nothing but the framebuffer (the driver not loaded yet): it renders, in software.
+        let only = FakeSys::new(
+            "framebuffer-only",
+            &[(
+                "card0",
+                0,
+                "simple-framebuffer",
+                false,
+                &[("Unknown-1", "connected")],
+            )],
+        );
+        let plan = plan_for(&desktop_machine(&only, false), MainCard::Nvidia).unwrap();
+        assert_eq!((plan.main.name.as_str(), plan.software), ("card0", true));
+        assert_eq!(plan_for(&Machine::default(), MainCard::Auto), None);
+    }
+
+    #[test]
+    fn the_session_waits_for_a_card_whose_driver_is_loading() {
+        let sys = FakeSys::new("awaited", &[]);
+        let pci = sys.0.join("pci");
+        let device = |name: &str, class: &str, driver: Option<&str>, card: bool| {
+            let dir = pci.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("class"), format!("{class}\n")).unwrap();
+            if let Some(driver) = driver {
+                let bound = sys.0.join("drivers").join(driver);
+                std::fs::create_dir_all(&bound).unwrap();
+                std::os::unix::fs::symlink(&bound, dir.join("driver")).unwrap();
+            }
+            if card {
+                std::fs::create_dir_all(dir.join("drm/card1")).unwrap();
+            }
+        };
+        assert!(awaited(&pci).is_empty(), "no PCI folder");
+        // The RTX bound to `nvidia`, `nvidia-drm` not loaded yet; its sound chip; a bridge.
+        device("0000:2b:00.0", "0x030000", Some("nvidia"), false);
+        device("0000:2b:00.1", "0x040300", Some("snd_hda_intel"), false);
+        device("0000:00:03.1", "0x060400", Some("pcieport"), false);
+        // A card given to a virtual machine, and one without a driver at all.
+        device("0000:0c:00.0", "0x030000", Some("vfio-pci"), false);
+        device("0000:0d:00.0", "0x030200", None, false);
+        assert_eq!(awaited(&pci), ["0000:0d:00.0", "0000:2b:00.0"]);
+        std::fs::create_dir_all(pci.join("0000:2b:00.0/drm/card1")).unwrap();
+        assert_eq!(awaited(&pci), ["0000:0d:00.0"]);
+
+        let framebuffer = Plan {
+            main: Card {
+                name: "card0".into(),
+                chip: Chip {
+                    vendor: 0,
+                    driver: "simple-framebuffer".into(),
+                    boot_vga: false,
+                },
+                screen: true,
+            },
+            nvidia: false,
+            software: true,
+            fallback: None,
+            why: "",
+            waited: Duration::ZERO,
+        };
+        let real = Plan {
+            software: false,
+            ..framebuffer.clone()
+        };
+        let second = Duration::from_secs(1);
+        let early = Some(Duration::from_secs(8));
+        assert!(keep_waiting(None, 1, Duration::ZERO, early));
+        assert!(keep_waiting(Some(&framebuffer), 1, second, early));
+        assert!(keep_waiting(Some(&framebuffer), 1, second, None));
+        assert!(
+            !keep_waiting(Some(&real), 1, second, early),
+            "a card renders"
+        );
+        assert!(
+            !keep_waiting(Some(&framebuffer), 0, second, early),
+            "nothing awaited"
+        );
+        assert!(!keep_waiting(None, 1, WAIT, early), "waited long enough");
+        assert!(
+            !keep_waiting(None, 1, second, Some(WAIT_AFTER_BOOT)),
+            "long after the start, the driver is not coming"
+        );
     }
 }

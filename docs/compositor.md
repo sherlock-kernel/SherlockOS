@@ -3054,8 +3054,32 @@ NVIDIA card also renders when it is the only card. Otherwise the integrated chip
 **NVIDIA's own driver only.** The card must be bound to `nvidia`, with `nvidia-drm.modeset=1`.
 Otherwise, whatever the setting, the integrated chip renders and the log says why.
 
-**Falling back.** If the NVIDIA card fails at DRM, GBM, EGL or renderer, it goes back to the
-seat, and the integrated chip renders in the same session.
+**An NVIDIA card alone (lot G-06).** A desktop without an integrated chip always gets a session,
+whatever the setting:
+
+| The NVIDIA card | Renders |
+| --- | --- |
+| On `nvidia`, `modeset=Y` | The card, through NVIDIA's EGL, as above |
+| On nouveau (or another driver of Mesa) | The card, through Mesa (EGL kept to Mesa's). Without nouveau's firmware (`firmware unavailable` in the kernel's log) nouveau cannot accelerate, and Mesa's GBM falls back by itself to `kms_swrast`: the processor draws, the card shows |
+| On `nvidia` without modeset, or no driver yet | The firmware's framebuffer (`simpledrm`, a card of `/sys/class/drm` that is not on PCI, `card::framebuffers`), in software |
+| Nothing at all | No session: the compositor exits, its error naming the cards and `sherlockos-hardware graphics` |
+
+The firmware's framebuffer is never chosen beside a card that can render; when the NVIDIA card
+renders it is its fallback.
+
+**Waiting for the card's driver.** The login screen can start before the driver of the card is
+bound: NVIDIA's modules not in the initramfs, `nvidia-drm` loaded after `nvidia`. When the plan
+would render in software or has nothing to render on, while a graphics card on PCI (class `03`,
+not given to a virtual machine: `vfio-pci`, `pci-stub`) has no DRM card yet (`card::awaited`),
+`card::plan` reads the machine again every 250 ms, for at most 20 s (`card::WAIT`), and only in
+the 90 s after the system started (`/proc/uptime`, `card::WAIT_AFTER_BOOT`). This is before the
+first thread. It then goes on with what it finds. A session on `simpledrm` whose driver arrives
+later loses its card when the driver takes the screen over: the login screen starts again, this
+time on the card.
+
+**Falling back.** If the card that renders fails at DRM, GBM, EGL or renderer, it goes back to
+the seat, and its fallback renders in the same session: the integrated chip, else the firmware's
+framebuffer.
 
 **When the NVIDIA card renders:**
 
@@ -3068,9 +3092,13 @@ seat, and the integrated chip renders in the same session.
 **In the log:**
 
 - `main card setting setting=…`;
-- `the card that renders card=… nvidia=… why=…`;
-- `real session card=… renderer=…`: the GL renderer's name;
-- on a fallback, `the NVIDIA card cannot render, the integrated chip does`.
+- `the card that renders card=… driver=… nvidia=… software=… why=… waited_ms=…`;
+- `real session card=… renderer=…`: the GL renderer's name (`llvmpipe` when the processor
+  draws);
+- on a fallback, `the card cannot render, its fallback does`.
+
+From a text console, `sherlockos-hardware graphics` gathers these lines with the cards, their
+drivers and modules (`docs/hardware.md`).
 
 ### Explicit synchronization and direct scan-out (lot D-15)
 
