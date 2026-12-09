@@ -312,6 +312,8 @@ pub enum Message {
     /// The pointer pressed or let go the confirmation held.
     HoldStart,
     HoldEnd,
+    /// A press on « Éteindre » of the menu: the row is focused, then held (lot J-53).
+    HoldPowerOff,
     /// Another `sherlockos-games` asked something: the guide button's or Super + G's
     /// Quick Access menu.
     Service(launcher::service::Request),
@@ -337,12 +339,16 @@ pub enum Message {
     Installed(Service, Result<(), String>),
     /// The persona name of Steam's account, read for the account menu.
     Persona(Option<String>),
+    /// What logind lets the menu offer: sleep, power off (lot J-53).
+    Offered(Option<bool>, Option<bool>),
     /// Discord installed from the Quick Access menu: opened then.
     DiscordInstalled(Result<(), String>),
     /// Discord's window shown again (`true`) or hidden, from the band under it.
     DiscordPanel(bool),
     /// The facts of a game's « Sur cet ordinateur », read as its page opens.
     Facts(Id, Box<page::Facts>),
+    /// The card a game was seen rendering on after its launch, if it was (lot J-43).
+    CardSeen(Id, Option<crate::offload::Card>),
 }
 
 pub struct App {
@@ -393,6 +399,8 @@ pub struct App {
     pub cancelled: Option<(Id, Instant)>,
     /// What was changed for the game running, to be put back when it ends.
     pub kept: Option<crate::surroundings::Kept>,
+    /// A first look at the running game was taken since the interface started.
+    pub looked: bool,
     /// When the game running was seen starting; `None` when it ran before the library was read.
     pub game_since: Option<Instant>,
     /// The machine has a dedicated card.
@@ -469,8 +477,11 @@ pub struct App {
     pub discord_install: Option<Instant>,
     /// Discord as read last, once a second (lot J-49): `discord_state` says it.
     pub discord: quick::DiscordState,
-    /// The variables Steam's client gets, for the sources found again.
+    /// The variables Steam's client gets, for the sources found again: never the card's.
     offload: Vec<(String, String)>,
+    /// The card of each game: chosen, given in its launch options, seen after a launch (lot
+    /// J-43).
+    pub gpu: crate::offload::Cards,
     /// The « Menu » panel of ≡, F10 or the header's round button, while it shows.
     pub account_menu: Option<accounts::Menu>,
     /// The « Options » panel of a game, while it shows (lot J-42).
@@ -495,14 +506,17 @@ impl App {
             .as_ref()
             .map(|p| p.config_home.clone())
             .unwrap_or_default();
-        let offload = crate::offload::variables(std::path::Path::new("/sys/class/drm"));
+        let drm = std::path::Path::new("/sys/class/drm");
+        let offload = crate::offload::variables(drm);
         let quick_places = quick::Places::of_session();
         // MangoHud under the games, hidden, for the Quick Access menu's frame limit.
         let limiter = quick_places
             .as_ref()
             .map(quick::limiter_variables)
             .unwrap_or_default();
-        let variables: Vec<(String, String)> = offload.iter().cloned().chain(limiter).collect();
+        // The card's variables go to each game in its launch options, not to Steam's client,
+        // which would keep the dedicated card awake (issue #874).
+        let variables: Vec<(String, String)> = limiter;
         let mut app = Self::with_sources(discover(places.as_ref(), &variables), session);
         app.offload = variables;
         app.quick_places = quick_places;
@@ -532,7 +546,8 @@ impl App {
             .filter(|p| quick::limiter_installed(p))
             .map(quick::Places::mangohud);
         app.counter = options::Counter::read(config.join("sherlockos/games-counter"), mangohud);
-        app.cards = crate::offload::vendors(std::path::Path::new("/sys/class/drm"));
+        app.cards = crate::offload::vendors(drm);
+        app.gpu = crate::offload::Cards::read(drm, config.join("sherlockos/games-cards"));
         // Steam installed, never started: its folder comes with its first sign-in.
         if app.sources.is_empty()
             && app
@@ -588,6 +603,7 @@ impl App {
             launch: None,
             cancelled: None,
             kept: None,
+            looked: false,
             game_since: None,
             dedicated: false,
             input: crate::input::Used::default(),
@@ -633,6 +649,7 @@ impl App {
             discord: quick::DiscordState::default(),
             connected: None,
             offload: Vec::new(),
+            gpu: crate::offload::Cards::default(),
             account_menu: None,
             options: None,
             counter: options::Counter::default(),
@@ -1279,6 +1296,9 @@ impl App {
                 {
                     self.hold = None;
                     pad::rumble(None, RUMBLE_DONE.0, RUMBLE_DONE.1, RUMBLE_DONE.2);
+                    if self.focused() == Some(Target::Account(accounts::Action::PowerOff)) {
+                        return self.power_off();
+                    }
                     if self.menu.is_some() {
                         return self.quit_game();
                     }
@@ -1432,10 +1452,20 @@ impl App {
                 }
             }
             Message::HoldEnd => self.hold = None,
+            Message::HoldPowerOff => {
+                if let Some(place) = self.place_of(&Target::Account(accounts::Action::PowerOff)) {
+                    self.focus = place;
+                }
+                return self.update(Message::HoldStart);
+            }
             Message::Service(launcher::service::Request::Toggle) | Message::QuickToggle => {
                 return self.toggle_quick_to_game();
             }
             Message::Service(_) => {}
+            Message::CardSeen(id, Some(card)) => {
+                self.gpu.seen.insert(id, card);
+            }
+            Message::CardSeen(_, None) => {}
             Message::Facts(id, facts) => {
                 if self.screen == Screen::Game(id.clone()) {
                     let focused = self.focused();
@@ -1473,6 +1503,13 @@ impl App {
                 if let Some(menu) = &mut self.account_menu {
                     menu.persona = persona;
                 }
+            }
+            Message::Offered(sleep, power_off) => {
+                if let Some(menu) = &mut self.account_menu {
+                    menu.sleep = sleep;
+                    menu.power_off = power_off;
+                }
+                self.focus = self.focus.clamp(&self.rows());
             }
             Message::Installed(service, Err(_)) => {
                 // Flatpak's words are in the journal (`quick::install_discord`).
@@ -1649,8 +1686,17 @@ impl App {
                     ));
                 }
             }
+            // The first look, no game: a scheduler left running by an interface that ended
+            // during a game is stopped (issue #875).
+            (None, None) if !self.looked => {
+                tasks.push(Task::perform(
+                    async { crate::scheduler::stop(&crate::scheduler::Machine::here()) },
+                    |()| Message::Left,
+                ));
+            }
             _ => {}
         }
+        self.looked = true;
         let before = self.quick.running.clone();
         tasks.push(self.launch_read(before.as_ref(), quick.running.as_ref(), quick.starting, now));
         self.note_finished(&quick);
@@ -1976,6 +2022,9 @@ impl App {
         }
         if let Some(menu) = &self.menu {
             return self.quick_keyboard.is_none() && menu.focused() == Some(Item::Quit);
+        }
+        if self.account_menu.is_some() {
+            return self.focused() == Some(Target::Account(accounts::Action::PowerOff));
         }
         if self.sheet.is_none()
             && self.keyboard.is_none()
@@ -2409,10 +2458,12 @@ impl App {
         let (Some(id), Some(places)) = (&self.quick.running, &self.quick_places) else {
             return;
         };
-        let Some(appid) = games::source::steam::appid(id) else {
-            return;
+        let game = match games::source::steam::appid(id) {
+            Some(appid) => appid.to_string(),
+            None if id.source() == games::source::rsi::KEY => quick::STAR_CITIZEN_FRONT.to_owned(),
+            None => return,
         };
-        if let Err(error) = quick::ask_game_front(places, appid) {
+        if let Err(error) = quick::ask_game_front(places, &game) {
             tracing::warn!(%error, "the game is not brought back");
         }
     }

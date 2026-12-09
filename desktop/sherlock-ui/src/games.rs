@@ -345,6 +345,12 @@ pub const SKELETON_ALPHA: (f32, f32) = (0.05, 0.12);
 pub const PANEL_ROW: f32 = 52.0;
 pub const PANEL_ROW_SHORT: f32 = 46.0;
 pub const PANEL_SHORT: f32 = 800.0;
+/// « Menu » below `PANEL_SHORT` (lot J-53, ten rows and a sentence at 1280 by 720): the gap
+/// between its rows, above a group's title, and its padding above and below, tighter; its rows
+/// and texts keep their sizes.
+pub const PANEL_GAP_SHORT: f32 = 4.0;
+pub const PANEL_GROUP_GAP_SHORT: f32 = 2.0;
+pub const PANEL_PADDING_SHORT: f32 = 16.0;
 pub const PANEL_ROW_RADIUS: f32 = 14.0;
 pub const AVATAR: f32 = 40.0;
 pub const PANEL_SLIDE: f32 = 24.0;
@@ -1288,6 +1294,11 @@ pub mod text {
     pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
     pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
     pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
+    // « Mettre en veille » and « Éteindre » (lot J-53).
+    pub const MENU_SLEEP: Tr = Tr("games-menu-sleep");
+    pub const MENU_POWER_OFF: Tr = Tr("games-menu-power-off");
+    pub const MENU_POWER_OFF_GAME: Tr = Tr("games-menu-power-off-game");
+    pub const MENU_POWER_OFF_DOWNLOADS: Tr = Tr("games-menu-power-off-downloads");
     // The first start in three steps (lot J-50), and « Premiers pas » in « Menu ».
     pub const STEP_BUTTONS: Tr = Tr("games-onboarding-buttons-step");
     pub const FIRST_BUTTONS: Tr = Tr("games-onboarding-buttons");
@@ -1364,6 +1375,11 @@ pub mod text {
     pub const CAPTURE_SAVED: Tr = Tr("games-capture-saved");
     pub const CAPTURE_FAILED: Tr = Tr("games-capture-failed");
     pub const SIGN_IN_STEAM: Tr = Tr("games-sign-in-steam");
+    // The card of a game, in its « Options » (lot J-43).
+    pub const OPTIONS_CARD_AUTO_DEDICATED: Tr = Tr("games-options-card-auto-dedicated");
+    pub const OPTIONS_CARD_AUTO_INTEGRATED: Tr = Tr("games-options-card-auto-integrated");
+    pub const OPTIONS_CARD_INTEGRATED_LINE: Tr = Tr("games-options-card-integrated-line");
+    pub const OPTIONS_CARD_HELP: Tr = Tr("games-options-card-help");
     // Its Bluetooth pairing, lot J-52b.
     pub const PAIR_OPEN: Tr = Tr("games-pair-open");
     pub const PAIR_LINE: Tr = Tr("games-pair-line");

@@ -210,6 +210,14 @@ its colours and shape (whatever its language or place), and clicks it with the X
 if the player had opened Steam; B in the Games interface hides it again. `sherlockos-steam-shown`
 is now followed while Steam runs, so « Ouvrir dans Steam » shows a library already open.
 
+**Amended on 2026-12-09 (lot G-08): Star Citizen through the LUG's way, not Lutris.** The Star
+Citizen Linux Users Group supports its own install only (its Wine runner, Easy Anti-Cheat
+refusing plain Wine past 10.1) and calls Lutris a third party. Star Citizen is therefore a source
+of its own, `rsi:star-citizen`, whose helper `sherlockos-star-citizen` makes the LUG Helper's
+prefix with every download checked, and whose « Jouer » opens the RSI Launcher, where the player
+signs in and starts the game. Listed only once installed or installing; the RSI Launcher is on
+« Lanceurs » and installs itself the first time (`docs/games.md`).
+
 ## Consequences
 
 - J-20 is this record. J-21: the `games` crate's reading of Steam (KeyValues, binary

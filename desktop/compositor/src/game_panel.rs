@@ -148,9 +148,10 @@ impl State {
         Some(content)
     }
 
-    /// The place of `window`'s content as the panel, on the screen under the pointer.
+    /// The place of `window`'s content as the panel, on the game mode's screen, the main one
+    /// (`placement_output`, lot G-04).
     fn panel_content(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
-        let output = self.pointer_output()?;
+        let output = self.placement_output()?;
         let rect = place(self.space.output_geometry(&output)?);
         let inset = crate::decorations::inset(window);
         Some(Rectangle::new(

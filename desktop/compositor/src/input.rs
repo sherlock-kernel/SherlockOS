@@ -9,8 +9,8 @@ use sherlock_ui::window as ui;
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, Switch, SwitchState,
-        SwitchToggleEvent,
+        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        Switch, SwitchState, SwitchToggleEvent,
     },
     desktop::{Window, WindowSurfaceType},
     input::{
@@ -684,7 +684,9 @@ impl State {
 
     /// Cursor shape, `None` to hide it. During a gesture and over the grab band, the compositor
     /// chooses it. Over a client, the client does, if it names it (cursor shape protocol); if it
-    /// draws its cursor itself, the arrow.
+    /// draws its cursor itself, the arrow, unless its image shows nothing: hidden then, as with
+    /// a null cursor (a browser over a playing video, an X11 program's invisible cursor, lot
+    /// Q-276).
     pub fn cursor_icon(&self) -> Option<CursorIcon> {
         if self.picking_area() {
             return self.tool_cursor();
@@ -716,6 +718,11 @@ impl State {
             return match (self.lock_hit(location), &self.cursor_status) {
                 (Some(_), CursorImageStatus::Named(icon)) => Some(*icon),
                 (Some(_), CursorImageStatus::Hidden) => None,
+                (Some(_), CursorImageStatus::Surface(image))
+                    if crate::cursor::shows_nothing(image) =>
+                {
+                    None
+                }
                 _ => Some(CursorIcon::Default),
             };
         }
@@ -725,6 +732,11 @@ impl State {
                 Some(*icon)
             }
             (Some(Hit::Surface(..) | Hit::Layer(..)), CursorImageStatus::Hidden) => None,
+            (Some(Hit::Surface(..) | Hit::Layer(..)), CursorImageStatus::Surface(image))
+                if crate::cursor::shows_nothing(image) =>
+            {
+                None
+            }
             _ => Some(CursorIcon::Default),
         }
     }
@@ -734,6 +746,11 @@ impl State {
     /// there, it is a Super + click, which asks Sherlock about what is under the pointer
     /// (cursor boards); dragged, it becomes the move of the window.
     pub fn cursor_shape(&self) -> Option<crate::cursor::Shape> {
+        // Locked, the client's choice holds wherever the pointer is: hidden stays hidden
+        // (lot Q-279).
+        if self.pointer_locked() && matches!(self.cursor_status, CursorImageStatus::Hidden) {
+            return None;
+        }
         let sherlock = self.gesture.as_ref().is_some_and(|g| {
             matches!(g.source, GestureSource::Modifier)
                 && g.edges.is_none()
@@ -911,8 +928,10 @@ impl State {
                 .and_then(|f| WaylandFocus::wl_surface(&f).map(|s| s.into_owned()));
             self.note_press(serial, focus.as_ref());
         }
+        let mut x11_key = None;
         let shortcut = keyboard.input(self, key, key_state, serial, time, |state, mods, sym| {
             let sym = sym.modified_sym();
+            x11_key = Some(crate::x11_keys::Key::of(sym, mods));
             // The gesture key pressed and released alone toggles the launcher (lot Q-269).
             let other = if state.nested { mods.logo } else { mods.alt };
             let alone = !mods.ctrl && !mods.shift && !other;
@@ -1040,6 +1059,10 @@ impl State {
                 _ => FilterResult::Forward,
             }
         });
+        // Discord's push to talk under XWayland hears it too, when it is not in front (lot J-16).
+        if let Some(x11_key) = x11_key {
+            self.forward_key_to_x11(key, key_state, time, x11_key);
+        }
         if let Some(Some(shortcut)) = shortcut {
             self.run_shortcut(shortcut);
         }
@@ -1209,6 +1232,16 @@ impl State {
                 };
                 self.pointer_motion(pos, event.time_msec());
             }
+            // The mouse and the touchpad: relative motion, then the pointer by that step,
+            // unless a client holds it (lot Q-279).
+            InputEvent::PointerMotion { event } => {
+                self.pointer_relative_motion(
+                    event.delta(),
+                    event.delta_unaccel(),
+                    event.time(),
+                    event.time_msec(),
+                );
+            }
             InputEvent::PointerButton { event } => {
                 self.pointer_button(event.button_code(), event.state(), event.time_msec());
             }
@@ -1353,6 +1386,8 @@ impl State {
         {
             self.set_keyboard_focus(None);
         }
+        // Inside the region of a constraint that may hold: it starts (lot Q-279).
+        self.refresh_pointer_constraint();
     }
 
     /// A still pointer follows what is under it (lot Q-35): a window that opens, closes,
@@ -1375,7 +1410,10 @@ impl State {
             || self.projection_open()
             || self.picking_area()
             || self.overview_open()
-            || self.over_thumbnail(location);
+            || self.over_thumbnail(location)
+            // Locked, the pointer is the client's: what comes under its place does not take it
+            // (lot Q-279).
+            || self.pointer_locked();
         if keeps {
             return;
         }
@@ -1411,6 +1449,8 @@ impl State {
         else {
             return;
         };
+        // A side button is push to talk's too, for Discord under XWayland (lot J-16).
+        self.forward_button_to_x11(button, state, time);
         let location = pointer.current_location();
         let serial = SERIAL_COUNTER.next_serial();
         let event = ButtonEvent {
