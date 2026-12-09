@@ -4,7 +4,8 @@
 //! `docker` command, no shell. Its calls block: a program runs them off its interface thread.
 //! Control Room's « Conteneurs » page (lot D-26s) and the Lab (lot L-10) read Docker through it.
 //!
-//! A container's logs and when it started are read by `logs` (lot L-11).
+//! A container's logs and when it started are read by `logs` (lot L-11); the Lab's sandboxes
+//! are made, frozen, cut from the network and thrown away by `sandbox` (lot L-12).
 //!
 //! Docker missing is a state of its own (ADR 0060): no `dockerd`, the Development module is not
 //! there; its socket refusing, the service is stopped; the socket closed to this user, the
@@ -20,6 +21,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub mod logs;
+pub mod sandbox;
 
 pub use logs::{logs, started};
 
@@ -30,7 +32,7 @@ pub const DOCS: &str = "https://docs.docker.com/get-started/";
 /// The longest wait for a read; for a start or a stop, which waits `STOP_SECONDS` for the
 /// container to end before killing it.
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(5);
-const ACTION_TIMEOUT: Duration = Duration::from_secs(40);
+pub(crate) const ACTION_TIMEOUT: Duration = Duration::from_secs(40);
 const STOP_SECONDS: u32 = 10;
 /// The longest wait for the room taken: Docker measures every volume.
 const DISK_TIMEOUT: Duration = Duration::from_secs(60);
@@ -105,6 +107,10 @@ pub struct Container {
     /// When it last started, in seconds since 1970: only for a running one, once `started`
     /// asked Docker.
     pub started: Option<i64>,
+    /// One of the Lab's sandboxes: it has their label (`sandbox::LABEL`).
+    pub sandbox: bool,
+    /// On a network other than `none`: it can reach out.
+    pub networked: bool,
 }
 
 /// A port of a container: published on the host's `public`, or only exposed.
@@ -182,7 +188,7 @@ pub fn act(socket: &Path, id: &str, action: Action) -> Result<(), Failure> {
 
 /// The `message` of an error Docker answers, one line of `MAX_NAME * 2` characters at most;
 /// its status when it gives none.
-fn message(status: u16, body: &[u8]) -> String {
+pub(crate) fn message(status: u16, body: &[u8]) -> String {
     let text = serde_json::from_slice::<Value>(body)
         .ok()
         .and_then(|v| v.get("message")?.as_str().map(str::to_owned))
@@ -269,8 +275,8 @@ pub fn containers(body: &[u8]) -> Vec<Container> {
                 Some(digest) => digest.chars().take(12).collect(),
                 None => image.to_owned(),
             };
-            let project = c
-                .get("Labels")
+            let labels = c.get("Labels");
+            let project = labels
                 .and_then(|l| l.get("com.docker.compose.project"))
                 .and_then(Value::as_str)
                 .map(|p| clip(p, MAX_NAME));
@@ -282,6 +288,12 @@ pub fn containers(body: &[u8]) -> Vec<Container> {
                 state: State::parse(c.get("State").and_then(Value::as_str).unwrap_or("")),
                 ports: ports(c.get("Ports")),
                 started: None,
+                sandbox: labels.and_then(|l| l.get(sandbox::LABEL)).is_some(),
+                networked: c
+                    .get("NetworkSettings")
+                    .and_then(|n| n.get("Networks"))
+                    .and_then(Value::as_object)
+                    .is_some_and(|n| n.keys().any(|k| k != "none")),
             })
         })
         .take(MAX_CONTAINERS)
@@ -374,12 +386,29 @@ pub fn request(
     path: &str,
     timeout: Duration,
 ) -> std::io::Result<(u16, Vec<u8>)> {
+    send(socket, method, path, None, timeout)
+}
+
+/// As [`request`], with a JSON `body` when there is one.
+pub fn send(
+    socket: &Path,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    timeout: Duration,
+) -> std::io::Result<(u16, Vec<u8>)> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
+    let body = body.unwrap_or_default();
+    let kind = match body.is_empty() {
+        true => "",
+        false => "Content-Type: application/json\r\n",
+    };
     let head = format!(
         "{method} {API}{path} HTTP/1.1\r\nHost: docker\r\nUser-Agent: sherlockos\r\n\
-         Connection: close\r\nContent-Length: 0\r\n\r\n"
+         Connection: close\r\n{kind}Content-Length: {}\r\n\r\n{body}",
+        body.len()
     );
     stream.write_all(head.as_bytes())?;
     read_response(BufReader::new(stream))
