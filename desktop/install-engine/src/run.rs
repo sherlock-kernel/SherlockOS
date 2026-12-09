@@ -39,6 +39,8 @@ pub struct Paths {
     pub work: PathBuf,
     /// The drivers' packages and their lists, made by `distro/disk/drivers.sh` (lot S-23b).
     pub drivers: PathBuf,
+    /// The key's NetworkManager connections: the Wi-Fi joined on the network page is among them.
+    pub connections: PathBuf,
 }
 
 impl Default for Paths {
@@ -52,6 +54,7 @@ impl Default for Paths {
             recipe: PathBuf::from(source::RECIPE),
             recipe_data: PathBuf::from(source::RECIPE_DATA),
             work: PathBuf::from("/run/sherlockos-install/network"),
+            connections: PathBuf::from(steps::NETWORK_CONNECTIONS),
         }
     }
 }
@@ -379,6 +382,7 @@ impl Runner<'_> {
                     self.recipe(state)?;
                 }
                 self.configure()?;
+                self.wifi();
                 if state.luks.is_some() {
                     self.configure_luks(state)?;
                 }
@@ -1395,6 +1399,25 @@ impl Runner<'_> {
         Ok(())
     }
 
+    /// The Wi-Fi joined on the key, carried into the installed system, so that it starts on that
+    /// network (issue #832). Never a reason to stop: without it, the system asks for the network
+    /// at its first session. Neither the network's name (a profile's file is named after it) nor
+    /// its password goes to the journal.
+    fn wifi(&mut self) {
+        let to = self.target(steps::NETWORK_CONNECTIONS);
+        match carry_wifi(&self.paths.connections, &to) {
+            Ok(0) => self.note("no Wi-Fi network joined on the key"),
+            Ok(count) => self.note(&format!(
+                "> {}: {count} Wi-Fi profile(s) joined on the key, root's only (0600)",
+                steps::NETWORK_CONNECTIONS
+            )),
+            Err(err) => self.note(&format!(
+                "!! the Wi-Fi joined on the key is not carried over: {}",
+                err.kind()
+            )),
+        }
+    }
+
     /// What `sherlockos-hardware-packages` names for this machine, installed from the key's
     /// packages, put in the system's cache as if downloaded. A machine that needs nothing (QEMU, a
     /// machine without an NVIDIA card or a known maker) gets nothing. Never a reason to stop: a
@@ -1567,6 +1590,60 @@ impl Runner<'_> {
 
 /// Whether a file exists, its path read without case as FAT does (Windows writes `EFI/Microsoft`,
 /// others `EFI/microsoft`).
+/// Copies the Wi-Fi profiles NetworkManager keeps on the key, in `from`, into the installed
+/// system's folder `to` (issue #832); returns how many. Only regular `.nmconnection` files of
+/// `MAX_CONNECTION_BYTES` at most that `steps::carried_connection` takes, each copied byte for
+/// byte as NetworkManager keeps it: root's, 0600 from its creation, in a folder 0700. A key
+/// without the folder has joined nothing.
+pub fn carry_wifi(from: &Path, to: &Path) -> io::Result<usize> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let entries = match fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(err) => return Err(err),
+    };
+    let mut profiles = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let keyfile = name
+            .to_str()
+            .is_some_and(|n| n.ends_with(".nmconnection") && !n.starts_with('.'));
+        // The entry's own type: a link is not followed.
+        if !keyfile || !entry.file_type()?.is_file() {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        File::open(entry.path())?
+            .take(steps::MAX_CONNECTION_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        let carried = bytes.len() <= steps::MAX_CONNECTION_BYTES
+            && std::str::from_utf8(&bytes).is_ok_and(steps::carried_connection);
+        if carried {
+            profiles.push((name, bytes));
+        }
+    }
+    if profiles.is_empty() {
+        return Ok(0);
+    }
+    fs::create_dir_all(to)?;
+    fs::set_permissions(to, fs::Permissions::from_mode(0o700))?;
+    for (name, bytes) in &profiles {
+        let path = to.join(name);
+        // Made anew with its mode: never a file or a link already there, never readable by all.
+        let _ = fs::remove_file(&path);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        // Whatever the umask: 0600, as NetworkManager writes it.
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(bytes)?;
+    }
+    Ok(profiles.len())
+}
+
 fn find_ignoring_case(path: &Path) -> bool {
     if path.exists() {
         return true;
@@ -1624,4 +1701,87 @@ fn wait_for(path: &Path) -> Result<(), RunError> {
         "{} did not appear",
         path.display()
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use super::*;
+
+    /// A Wi-Fi profile as NetworkManager writes it once the network page joined a WPA2 network
+    /// (made-up name and password).
+    const JOINED: &str = "[connection]\nid=Example Network\nuuid=00000000-0000-4000-8000-000000000001\n\
+        type=wifi\n\n[wifi]\nmode=infrastructure\nssid=Example Network\n\n[wifi-security]\n\
+        key-mgmt=wpa-psk\npsk=not-a-real-passphrase\n\n[ipv4]\nmethod=auto\n";
+
+    /// Issue #832: the key's folder holds the network joined on the network page, the wired
+    /// profile of the key's machine, an enterprise network, a link and a stray file; the
+    /// installed system gets the joined network alone, byte for byte, root's only.
+    #[test]
+    fn the_wifi_joined_on_the_key_is_carried_root_only() {
+        let root = std::env::temp_dir().join(format!("install-engine-wifi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let key = root.join("key/etc/NetworkManager/system-connections");
+        let target = root.join("target/etc/NetworkManager/system-connections");
+        fs::create_dir_all(&key).unwrap();
+        fs::write(key.join("Example Network.nmconnection"), JOINED).unwrap();
+        fs::write(
+            key.join("Wired connection 1.nmconnection"),
+            "[connection]\nid=Wired connection 1\ntype=ethernet\n",
+        )
+        .unwrap();
+        fs::write(
+            key.join("Example Campus.nmconnection"),
+            "[connection]\ntype=wifi\n[802-1x]\neap=peap;\nca-cert=/root/ca.pem\n",
+        )
+        .unwrap();
+        symlink(
+            key.join("Example Network.nmconnection"),
+            key.join("Link.nmconnection"),
+        )
+        .unwrap();
+        fs::write(key.join("notes.txt"), JOINED).unwrap();
+
+        assert_eq!(carry_wifi(&key, &target).unwrap(), 1);
+        let mut names: Vec<_> = fs::read_dir(&target)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Example Network.nmconnection"]);
+        let copied = target.join("Example Network.nmconnection");
+        assert_eq!(fs::read_to_string(&copied).unwrap(), JOINED);
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&copied), 0o600);
+        assert_eq!(mode(&target), 0o700);
+
+        // Installed again over it: the same file, still 0600.
+        fs::set_permissions(&copied, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(carry_wifi(&key, &target).unwrap(), 1);
+        assert_eq!(mode(&copied), 0o600);
+
+        // A key that joined nothing, or has no folder: nothing written.
+        let none = root.join("none");
+        assert_eq!(carry_wifi(&root.join("absent"), &none).unwrap(), 0);
+        assert!(!none.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_wifi_profiles_are_carried() {
+        assert!(steps::carried_connection(JOINED));
+        assert!(steps::carried_connection(
+            "[connection]\ntype=802-11-wireless\n[802-11-wireless]\nssid=Example\n"
+        ));
+        assert!(!steps::carried_connection(
+            "[connection]\ntype=ethernet\n[wifi]\nssid=Example\n"
+        ));
+        assert!(!steps::carried_connection(
+            "[connection]\ntype=wifi\n[802-1x]\neap=ttls;\n"
+        ));
+        // The type of another section is not the connection's.
+        assert!(!steps::carried_connection("[vpn]\ntype=wifi\n"));
+        assert!(!steps::carried_connection(""));
+    }
 }

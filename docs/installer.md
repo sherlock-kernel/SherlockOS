@@ -144,13 +144,29 @@ One JSON object per line: `{"event":"step","step":"write-system","index":3,"coun
 | `write-system` | The system image (btrfs, `docs/disk.md`) written on the second partition | yes |
 | `identity` | A new UUID for btrfs (`btrfstune -U`), the EFI partition's read | |
 | `mount` | The subvolumes as the image's fstab lists them, btrfs grown to the partition, the new UUIDs in fstab and GRUB's menu | |
-| `configure` | Language, keyboard (console and X11), time zone, host name, grub-btrfs's submenu in the system's language (« Snapshots », or « Instantanés » in French), a new machine id, every migration marked applied (`docs/updates.md`) | |
+| `configure` | Language, keyboard (console and X11), time zone, host name, grub-btrfs's submenu in the system's language (« Snapshots », or « Instantanés » in French), a new machine id, every migration marked applied (`docs/updates.md`); the Wi-Fi joined on the network page carried over (below) | |
 | `account` | root locked, the user's account in `wheel`, its password through `chpasswd` | |
 | `keyring` | pacman's keyring made on the machine | |
 | `drivers` | What `sherlockos-hardware-packages` names for the machine (NVIDIA's modules, ASUS's tools), from the key's `/usr/share/sherlockos/installer/drivers`: copied into the system's pacman cache, then `pacman -U --needed`; nothing on a machine that needs nothing; a failure is said in the journal, never stops the installation (`docs/hardware.md`). When the key's script fails or names nothing, the installed system's is asked (`arch-chroot`, which binds `/sys`). The journal lists the display controllers (`display controllers: 10de:2489`), what each script named or why it failed, and ends with one `graphics:` line: what was named and what is installed, `!! graphics: … NOT installed` when an NVIDIA package named is missing (a Turing or later card then falls back to nouveau without its GSP firmware, ADR 0042). From the network there is no such step: pacstrap installs them with the system's packages | |
 | `initramfs` | `mkinitcpio -P`, with the chosen keyboard: `linux`'s with the machine's drivers (`zz-sherlockos-autodetect.conf`), `linux-lts`'s with every one (its preset), lot S-31, `docs/splash.md` | |
 | `bootloader` | As the disk image (lot S-11c, `docs/disk.md`): the menu written on the EFI partition, `/efi/grub/grub.cfg`, by `sherlockos-grub-config` for the default subvolume; `grub-install --boot-directory=/efi` for the firmware's entry « SherlockOS » and the fallback path `EFI/BOOT/BOOTX64.EFI`; then the menu's theme, `sherlockos-boot-theme --no-probe` (lot S-19: the key is not listed as another system, the first boot that reaches the login screen probes) | |
 | `finish` | The journal copied, everything unmounted; with LUKS, the volume closed after every other mount of it is gone (a desktop session may have mounted it as it appeared), tried for a few seconds, a failure only a warning: everything is written by then (lot S-29) | |
+
+### The Wi-Fi joined on the key
+
+Before issue #832, a network joined on the network page stayed on the key, whose root is in
+memory: the installed system started without it, and its password was asked again. The page
+joins through NetworkManager (`AddAndActivateConnection`), which saves the profile in the key's
+`/etc/NetworkManager/system-connections`, its password inside, readable by root only. At
+`configure`, the engine (root) copies the Wi-Fi profiles found there into the same folder of the
+installed system, byte for byte (`carry_wifi`, `run.rs`): created 0600, the folder 0700, as
+NetworkManager keeps them; the system then starts on that network, without a session. Only
+regular `.nmconnection` files of 64 KiB at most whose `[connection]` says `type=wifi`
+(`carried_connection`, `steps.rs`): the key's wired profile and an enterprise network (802.1X,
+which names files of the key's and the page never makes) stay, a link is not followed. The key
+boots with none: what is there is what the page joined (a failed join deletes its profile).
+The journal says how many profiles were copied, never their names (a file is named after its
+network) nor their content; a failure is said there and never stops the installation.
 
 ### From the network (ADR 0055)
 
@@ -315,6 +331,7 @@ machine), most of it through the recipe it shares with the engine,
 | `partition`, `encrypt`, encrypted | The clear `/boot` (ext4), the LUKS2 container, its recovery key in a second slot | never |
 | `configure`, encrypted | `/boot` in `/etc/fstab`, `/etc/mkinitcpio.conf.d/zz-sherlockos-luks.conf`, `cryptdevice=` in `/etc/kernel/cmdline` | migration |
 | `configure` | GRUB's password hash in `/etc/sherlockos/grub-password`, when the plan gives one | never |
+| `configure` | The Wi-Fi joined on the key: its profile in `/etc/NetworkManager/system-connections` (0600, the folder 0700), « The Wi-Fi joined on the key » above | never (NetworkManager's, the user changes it in Control Room) |
 
 ## The system image
 
@@ -346,6 +363,13 @@ machine only, doing nothing without a plan) runs the engine and writes `INSTALL-
 port. The installed disk then boots alone, and its boot marker writes `BOOT-OK`
 (`docs/image.md`). The bench passes the plan through `BOOT_DRIVE`, `BOOT_FW_CFG` and
 `BOOT_MARKER` (`docs/boot-tests.md`).
+
+The bench has no Wi-Fi card: before the engine runs, `sherlockos-install-auto` saves a made-up
+network, `sherlockos-bench-wifi`, through NetworkManager as the page saves the one it joins. The
+installed disk's boot runs `distro/tests/install/wifi-check.sh` (`BOOT_FW_CFG_SCRIPT`): the
+profile is there, `600 root:root` in a folder `700 root`, and NetworkManager lists it; otherwise
+no `BOOT-OK` (issue #832). It never connects: a real Wi-Fi network joined, then a first start on
+it, is tried on a machine only.
 
 `just test-install-beside <iso>` makes a fake Windows disk in the Arch container
 (`distro/tests/install/windows-disk.sh`: Windows' four partitions, an empty NTFS volume, a boot
