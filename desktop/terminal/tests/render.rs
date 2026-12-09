@@ -352,6 +352,7 @@ mod tests {
             .to_vec(),
             directory: Some(std::env::temp_dir()),
             inside: None,
+            read_back: false,
         };
         let size = GridSize {
             columns: 40,

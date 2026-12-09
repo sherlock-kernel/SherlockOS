@@ -91,6 +91,31 @@ mascot output="":
         fetch "$sha" "saisons/$name" "$(dirname "$output")/seasons/$name"
     done < assets/mascot/seasons.sha256
 
+# Downloads esctest2, the terminal conformance suite Inquiry's test runs (lot L-15b), at the commit of desktop/terminal/tests/conformance/esctest.pin, its SHA-256 checked; it is not in this repository
+esctest output="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    read -r revision sha < <(grep -v '^#' desktop/terminal/tests/conformance/esctest.pin)
+    output={{ quote(output) }}
+    if [[ -z "$output" ]]; then
+        output="${XDG_CACHE_HOME:-$HOME/.cache}/sherlockos/esctest2/$revision"
+    fi
+    if [[ -f "$output/esctest/esctest.py" ]]; then
+        echo "already there: $output"
+        exit 0
+    fi
+    partial=$(mktemp -d)
+    trap 'rm -rf "$partial"' EXIT
+    curl --fail --silent --show-error --location --retry 3 --output "$partial/esctest2.tar.gz" \
+        "https://codeload.github.com/ThomasDickey/esctest2/tar.gz/$revision"
+    echo "$sha  $partial/esctest2.tar.gz" | sha256sum --check --quiet
+    mkdir -p "$partial/tree"
+    tar -xzf "$partial/esctest2.tar.gz" -C "$partial/tree" --strip-components=1
+    mkdir -p "$(dirname "$output")"
+    rm -rf "$output"
+    mv "$partial/tree" "$output"
+    echo "downloaded: $output"
+
 # Generates the cursor themes sherlockos and sherlockos-light from the SVGs of assets/cursors
 cursors output="target/cursors":
     cargo run --release -p cursor-theme --features render -- build assets/cursors {{ quote(output) }}

@@ -50,6 +50,12 @@ Not stored here: Sherlock's 3D model (`sherlock.glb`). `just mascot` downloads i
 repository `dodolereporter/sherlock` at a pinned revision and checks its SHA-256 (ADR 0024). It
 is reserved like the rest of the mascot.
 
+Not stored here either: esctest2 (George Nachman and Thomas E. Dickey, GPL-2.0), the terminal
+conformance suite Inquiry's tests run. `just esctest` downloads it from
+`github.com/ThomasDickey/esctest2` at the commit and SHA-256 of
+`desktop/terminal/tests/conformance/esctest.pin`; it runs as a separate program in a terminal
+pane, and nothing of it is copied into this repository or the system.
+
 ## Rust crates
 
 The programs are built from about 480 crates of crates.io, pinned in `Cargo.lock`. All of them
