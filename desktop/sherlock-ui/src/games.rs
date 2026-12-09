@@ -1180,6 +1180,11 @@ pub mod text {
     pub const LAUNCH_SLOW: Tr = Tr("games-launch-slow");
     pub const LAUNCHERS: Tr = Tr("games-launchers");
     pub const OPEN_LAUNCHER: Tr = Tr("games-open-launcher");
+    /// Heroic's tile of « Lanceurs », with the stores it opens (lot G-11).
+    pub const HEROIC_LAUNCHER: Tr = Tr("games-heroic-launcher");
+    /// A launcher still to install: its tile installs it first.
+    pub const INSTALL_LAUNCHER: Tr = Tr("games-install-launcher");
+    pub const INSTALLING_LAUNCHER: Tr = Tr("games-installing-launcher");
     pub const CONTROLLER: Tr = Tr("games-controller");
     pub const CONTROLLER_SEEN: Tr = Tr("games-controller-seen");
     pub const CONTROLLER_NONE: Tr = Tr("games-controller-none");
@@ -1428,6 +1433,11 @@ fn decimal() -> &'static str {
         crate::i18n::Language::French => ",",
         crate::i18n::Language::English => ".",
     }
+}
+
+/// « Installation… 40 % »: a launcher being installed (lot G-11).
+pub fn installing_launcher(percent: u8) -> String {
+    crate::t!("games-installing-launcher-percent", percent = percent)
 }
 
 /// « 2 h 05 », « 12 min », « 40 s »: the time left of a download.

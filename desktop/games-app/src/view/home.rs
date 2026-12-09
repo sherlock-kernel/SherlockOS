@@ -253,6 +253,7 @@ impl App {
                     .map(|(column, (key, name))| {
                         let target = Target::Launcher(key);
                         let focused = self.focus.row == line && self.focus.column == column;
+                        let (name, note) = self.launcher_words(key, name);
                         button(
                             row![
                                 sherlock_ui::component::icon(
@@ -262,7 +263,7 @@ impl App {
                                 ),
                                 column![
                                     label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                                    muted(t::OPEN_LAUNCHER.get(), look::META_SIZE),
+                                    muted(note, look::META_SIZE),
                                 ]
                                 .spacing(2),
                             ]

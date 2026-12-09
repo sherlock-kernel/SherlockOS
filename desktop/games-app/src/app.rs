@@ -2536,6 +2536,29 @@ impl App {
             .collect()
     }
 
+    /// The words of a launcher's tile: its name, then what pressing it does, installing it
+    /// first when it is missing (Heroic, lot G-11).
+    pub fn launcher_words(&self, key: &str, name: &str) -> (String, String) {
+        let label = if key == games::source::heroic::KEY {
+            t::HEROIC_LAUNCHER.get().to_owned()
+        } else {
+            name.to_owned()
+        };
+        let state = self
+            .sources
+            .iter()
+            .find(|s| s.key() == key)
+            .map(|s| s.launcher_state())
+            .unwrap_or_default();
+        let note = match state {
+            source::LauncherState::Ready => t::OPEN_LAUNCHER.get().to_owned(),
+            source::LauncherState::Missing => t::INSTALL_LAUNCHER.get().to_owned(),
+            source::LauncherState::Installing(Some(percent)) => look::installing_launcher(percent),
+            source::LauncherState::Installing(None) => t::INSTALLING_LAUNCHER.get().to_owned(),
+        };
+        (label, note)
+    }
+
     /// Opens a launcher as it is, in our frame: Steam's windows show while the user has it
     /// open himself (ADR 0062, amended by lot J-32).
     fn open_launcher(&mut self, key: &str, launch: Option<source::Launch>) -> Task<Message> {
