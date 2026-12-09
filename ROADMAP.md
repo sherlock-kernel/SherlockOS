@@ -222,7 +222,8 @@ on the desktop, is still to be checked on the reference laptop.
 | Q-35 | Check and fix: invisible but clickable X11 windows (a still pointer follows the windows), Super+click through the top layer (bar and dock only) | Done (#666) |
 | D-24k, D-24l, Q-143 | Windows' menus over the bar and the dock and on their own screen; minimize, maximize and close on windows that draw their own title bar | Done (#722, #730, #734) |
 | - | Text input method and accent input beyond dead keys | Open question |
-| - | GlobalShortcuts portal (push-to-talk) and key forwarding to XWayland applications | Planned (with J-16) |
+| J-16 | Key forwarding to XWayland applications: Discord's push to talk over a game, `x11-keys` never/safe/all (ADR 0064, proposed) | In review |
+| - | GlobalShortcuts portal (push-to-talk for Wayland applications) | Planned |
 
 ### Evidence
 
