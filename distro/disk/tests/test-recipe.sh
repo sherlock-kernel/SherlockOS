@@ -37,7 +37,7 @@ check "the files enable systemd-timesyncd (lot Q-227)" test -L "$files/etc/syste
 for path in etc/shadow etc/mkinitcpio.conf.d/archiso.conf etc/pacman.d/hooks \
     usr/share/polkit-1/rules.d/49-sherlockos-live.rules etc/sysusers.d/sherlockos-live.conf \
     etc/systemd/system/display-manager.service etc/fstab \
-    etc/systemd/system/systemd-networkd-wait-online.service; do
+    etc/systemd/system/systemd-networkd-wait-online.service etc/modprobe.d/nvidia-utils.conf; do
     check "the files leave out the key's $path" test ! -e "$files/$path"
 done
 
