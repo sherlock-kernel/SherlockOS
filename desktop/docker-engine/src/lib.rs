@@ -4,6 +4,8 @@
 //! `docker` command, no shell. Its calls block: a program runs them off its interface thread.
 //! Control Room's « Conteneurs » page (lot D-26s) and the Lab (lot L-10) read Docker through it.
 //!
+//! A container's logs and when it started are read by `logs` (lot L-11).
+//!
 //! Docker missing is a state of its own (ADR 0060): no `dockerd`, the Development module is not
 //! there; its socket refusing, the service is stopped; the socket closed to this user, the
 //! account is not (yet) in `docker`.
@@ -17,13 +19,17 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+pub mod logs;
+
+pub use logs::{logs, started};
+
 /// The API version asked for: Docker 20.10 and later.
 pub const API: &str = "/v1.41";
 /// Where Docker's documentation starts, opened with the default browser.
 pub const DOCS: &str = "https://docs.docker.com/get-started/";
 /// The longest wait for a read; for a start or a stop, which waits `STOP_SECONDS` for the
 /// container to end before killing it.
-const READ_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const ACTION_TIMEOUT: Duration = Duration::from_secs(40);
 const STOP_SECONDS: u32 = 10;
 /// The longest wait for the room taken: Docker measures every volume.
@@ -35,6 +41,8 @@ const MAX_HEADERS: usize = 64;
 /// Most containers shown, and the longest name or image kept.
 pub const MAX_CONTAINERS: usize = 256;
 const MAX_NAME: usize = 128;
+/// Most ports kept for a container.
+const MAX_PORTS: usize = 32;
 
 /// Where Docker is: its socket, its daemon's program, and the `systemctl` that starts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +100,30 @@ pub struct Container {
     /// Its Compose project, when Compose made it.
     pub project: Option<String>,
     pub state: State,
+    /// The ports it publishes or exposes, each once.
+    pub ports: Vec<Port>,
+    /// When it last started, in seconds since 1970: only for a running one, once `started`
+    /// asked Docker.
+    pub started: Option<i64>,
+}
+
+/// A port of a container: published on the host's `public`, or only exposed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Port {
+    pub public: Option<u16>,
+    pub private: u16,
+    pub udp: bool,
+}
+
+/// Why Docker did not do what it was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// The container is gone (404).
+    Gone,
+    /// Docker refused, with its message (in English, bounded).
+    Refused(String),
+    /// The socket did not answer, or not in time.
+    Silent,
 }
 
 /// The room Docker takes, in bytes (`GET /system/df`).
@@ -123,24 +155,41 @@ pub enum Engine {
 pub enum Action {
     Start,
     Stop,
+    Restart,
 }
 
 /// Asks Docker to `action` the container `id` (64 hexadecimal digits, else nothing is asked):
-/// whether it did, or found it already so.
-pub fn act(socket: &Path, id: &str, action: Action) -> bool {
+/// done, or found already so; else why not.
+pub fn act(socket: &Path, id: &str, action: Action) -> Result<(), Failure> {
     if !valid_id(id) {
-        return false;
+        return Err(Failure::Gone);
     }
     let path = match action {
         Action::Start => format!("/containers/{id}/start"),
         Action::Stop => format!("/containers/{id}/stop?t={STOP_SECONDS}"),
+        Action::Restart => format!("/containers/{id}/restart?t={STOP_SECONDS}"),
     };
-    match request(socket, "POST", &path, ACTION_TIMEOUT).map(|(status, _)| status) {
-        Ok(204 | 304) => true,
-        other => {
-            tracing::warn!(container = %id, ?other, "docker refused the action");
-            false
-        }
+    let answer = request(socket, "POST", &path, ACTION_TIMEOUT);
+    let failure = match answer {
+        Ok((204 | 304, _)) => return Ok(()),
+        Ok((404, _)) => Failure::Gone,
+        Ok((status, body)) => Failure::Refused(message(status, &body)),
+        Err(_) => Failure::Silent,
+    };
+    tracing::warn!(container = %id, ?action, ?failure, "docker did not do it");
+    Err(failure)
+}
+
+/// The `message` of an error Docker answers, one line of `MAX_NAME * 2` characters at most;
+/// its status when it gives none.
+fn message(status: u16, body: &[u8]) -> String {
+    let text = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| v.get("message")?.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    match text.lines().next().map(str::trim) {
+        Some(line) if !line.is_empty() => clip(line, MAX_NAME * 2),
+        _ => format!("HTTP {status}"),
     }
 }
 
@@ -231,11 +280,40 @@ pub fn containers(body: &[u8]) -> Vec<Container> {
                 image: clip(&image, MAX_NAME),
                 project,
                 state: State::parse(c.get("State").and_then(Value::as_str).unwrap_or("")),
+                ports: ports(c.get("Ports")),
+                started: None,
             })
         })
         .take(MAX_CONTAINERS)
         .collect();
     found.sort_by(|a, b| (!a.state.running(), &a.name).cmp(&(!b.state.running(), &b.name)));
+    found
+}
+
+/// The ports of a container's `Ports`: one per host port and protocol (Docker lists a port
+/// published on IPv4 and IPv6 twice), sorted, a few dozen at most.
+fn ports(list: Option<&Value>) -> Vec<Port> {
+    let mut found: Vec<Port> = list
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let number = |key: &str| {
+                p.get(key)
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u16::try_from(n).ok())
+            };
+            Some(Port {
+                public: number("PublicPort"),
+                private: number("PrivatePort")?,
+                udp: p.get("Type").and_then(Value::as_str) == Some("udp"),
+            })
+        })
+        .take(MAX_PORTS * 4)
+        .collect();
+    found.sort();
+    found.dedup();
+    found.truncate(MAX_PORTS);
     found
 }
 
@@ -276,7 +354,7 @@ pub fn disk_of(body: &[u8]) -> Option<Disk> {
 
 /// A container's id as Docker gives it: 64 lowercase hexadecimal digits. Only such an id goes
 /// into a request's path.
-fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     id.len() == 64
         && id
             .bytes()
@@ -284,7 +362,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// `text` cut to `max` characters.
-fn clip(text: &str, max: usize) -> String {
+pub(crate) fn clip(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
@@ -425,7 +503,10 @@ mod tests {
         let body = format!(
             r#"[{{"Id":"{}","Names":["/shop-db-1"],"Image":"postgres:16","State":"exited",
                 "Labels":{{"com.docker.compose.project":"shop"}}}},
-               {{"Id":"{}","Names":["/front-next"],"Image":"sha256:0123456789abcdef0123","State":"running","Labels":{{}}}},
+               {{"Id":"{}","Names":["/front-next"],"Image":"sha256:0123456789abcdef0123","State":"running","Labels":{{}},
+                "Ports":[{{"IP":"0.0.0.0","PrivatePort":3000,"PublicPort":3000,"Type":"tcp"}},
+                         {{"IP":"::","PrivatePort":3000,"PublicPort":3000,"Type":"tcp"}},
+                         {{"PrivatePort":9229,"Type":"tcp"}},{{"PrivatePort":99999,"Type":"tcp"}}]}},
                {{"Id":"../../x","Names":["/evil"],"Image":"x","State":"running"}}]"#,
             id('a'),
             id('b')
@@ -436,6 +517,23 @@ mod tests {
         assert_eq!(found[0].image, "0123456789ab");
         assert_eq!(found[0].state, State::Running);
         assert_eq!(found[1].project.as_deref(), Some("shop"));
+        assert_eq!(
+            found[0].ports,
+            [
+                Port {
+                    public: None,
+                    private: 9229,
+                    udp: false
+                },
+                Port {
+                    public: Some(3000),
+                    private: 3000,
+                    udp: false
+                },
+            ],
+            "IPv4 and IPv6 once, the exposed port first"
+        );
+        assert!(found[1].ports.is_empty());
         assert_eq!(found[1].state, State::Exited);
         assert!(containers(b"{}").is_empty());
 
