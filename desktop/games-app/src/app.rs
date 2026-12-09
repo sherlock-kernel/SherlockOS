@@ -78,6 +78,22 @@ fn run(program: PathBuf, args: Vec<String>, failure: Failure) -> Task<Message> {
     }
 }
 
+/// Asks the compositor to show another window of the game mode, or to close it (lot J-47). A
+/// request that cannot be written is only logged: the row stays, or comes back, as it is.
+fn ask_window(places: Option<quick::Places>, id: u32, show: bool) -> Task<Message> {
+    let Some(places) = places else {
+        return Task::none();
+    };
+    Task::perform(
+        async move {
+            if let Err(error) = quick::ask_window(&places, id, show) {
+                tracing::warn!(id, show, "asking for a window of the game mode: {error}");
+            }
+        },
+        |()| Message::QuickDone(Ok(())),
+    )
+}
+
 /// The vibrations: their length in milliseconds, their strong and weak motors out of 65535.
 const RUMBLE_TEST: (u16, u16, u16) = (400, 40_000, 20_000);
 const RUMBLE_DONE: (u16, u16, u16) = (120, 24_000, 12_000);
@@ -2251,6 +2267,8 @@ impl App {
             }
             Press::Select if self.hold.is_none() => menu.select(),
             Press::Options if menu.focused() == Some(Item::Discord) => Ask::CloseDiscord,
+            // X closes the window of « Fenêtres » focused (lot J-47).
+            Press::Options => menu.close_window(),
             // B goes back from a second page, then closes.
             Press::Back if menu.back() => Ask::Nothing,
             Press::Back | Press::Menu => Ask::Close,
@@ -2331,6 +2349,12 @@ impl App {
                 let how = menu.status.discord;
                 self.quick_discord(how)
             }
+            // Another window of the game mode in front, with the keyboard: the panel closes.
+            Ask::ShowWindow(id) => {
+                let close = self.toggle_quick();
+                Task::batch([close, ask_window(places, id, true)])
+            }
+            Ask::CloseWindow(id) => ask_window(places, id, false),
             Ask::CloseDiscord => self.close_discord(),
             // Shown or hidden at once over the game, kept for it as in its « Options ».
             Ask::Counter => {

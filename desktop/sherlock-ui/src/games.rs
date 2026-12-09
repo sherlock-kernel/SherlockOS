@@ -1380,6 +1380,9 @@ pub mod text {
     pub const CAPTURE_SAVED: Tr = Tr("games-capture-saved");
     pub const CAPTURE_FAILED: Tr = Tr("games-capture-failed");
     pub const SIGN_IN_STEAM: Tr = Tr("games-sign-in-steam");
+    /// The group of the other windows of the game mode, in « Accès rapide » (lot J-47).
+    pub const QUICK_WINDOWS: Tr = Tr("games-quick-windows");
+    pub const HINT_CLOSE_WINDOW: Tr = Tr("games-hint-close-window");
     // The card of a game, in its « Options » (lot J-43).
     pub const OPTIONS_CARD_AUTO_DEDICATED: Tr = Tr("games-options-card-auto-dedicated");
     pub const OPTIONS_CARD_AUTO_INTEGRATED: Tr = Tr("games-options-card-auto-integrated");
