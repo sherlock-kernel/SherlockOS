@@ -7,7 +7,7 @@
 //! controller's hints at the bottom.
 
 use games::source::{Health, Id, Listed, Runtime, Status};
-use iced::widget::{Space, button, column, container, image, pin, row, scrollable, stack, text};
+use iced::widget::{Space, button, column, container, image, pin, row, stack, text};
 use iced::{Alignment, ContentFit, Element, Length, Padding};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::theme::palette;
@@ -29,6 +29,7 @@ mod panel;
 mod quick;
 pub use panel::PANEL_LIST;
 pub use quick::QUICK_LIST;
+mod sherlock;
 mod toast;
 
 type Part<'a> = Element<'a, Message>;
@@ -747,128 +748,6 @@ impl App {
         Some((words.spacing(6), room))
     }
 
-    /// Sherlock's « Rendre compatible »: his steps one after the other, then what he found, the
-    /// verdict, and the fixes to choose; an anti-cheat that refuses Linux leaves no fix.
-    fn sherlock_sheet<'a>(&'a self, name: &str) -> Part<'a> {
-        let Some((_, found, since)) = &self.diagnosis else {
-            return Space::new().into();
-        };
-        let elapsed = self.motion.now.saturating_duration_since(*since);
-        let steps = [t::STEP_LOG, t::STEP_TOOL, t::STEP_ANTICHEAT, t::STEP_PREFIX];
-        let shown = (elapsed.as_millis() / look::STEP_EVERY.as_millis().max(1)) as usize + 1;
-        let done = found.is_some() && elapsed >= look::STEPS_SHOWN;
-        // Its frame within the screen (issue #964). On a screen too short for it whole, the
-        // steps, all done, give their room to what he found and the fixes.
-        let room = self.logical().height - 2.0 * look::TOP;
-        let short = room < look::SHERLOCK_SHEET_HEIGHT;
-        let listed = match (done, short) {
-            (true, true) => 0,
-            (true, false) => steps.len(),
-            _ => shown,
-        };
-        let mut lines = column![].spacing(look::TIGHT);
-        for (i, step) in steps.iter().enumerate().take(listed) {
-            let last = i + 1 == shown.min(steps.len());
-            let mark: Part<'a> = if done || !last {
-                sherlock_ui::component::icon(
-                    sherlock_ui::icon::Icon::Check,
-                    look::QUICK_ICON,
-                    sherlock_ui::color::palette().accent,
-                )
-                .into()
-            } else {
-                sherlock_ui::component::spinner(look::QUICK_ICON)
-            };
-            lines = lines.push(
-                row![mark, muted(step.get(), look::BODY_SIZE)]
-                    .spacing(look::TIGHT + 2.0)
-                    .align_y(Alignment::Center),
-            );
-        }
-        let mut parts = column![title(
-            sherlock_ui::t!("games-sherlock-looks", game = name),
-            look::SECTION_TITLE_SIZE
-        )]
-        .spacing(look::SMALL_GAP);
-        if listed > 0 {
-            parts = parts.push(lines);
-        }
-        if let (true, Some(found)) = (done, found) {
-            for cause in &found.causes {
-                let words =
-                    sherlock_ui::games_compat::cause(cause.kind.key()).map_or("", |t| t.get());
-                let mut block = column![
-                    row![
-                        sherlock_ui::component::icon(
-                            sherlock_ui::icon::Icon::Warning,
-                            look::QUICK_ICON,
-                            sherlock_ui::color::palette().amber,
-                        ),
-                        label(words, look::BODY_SIZE).font(typography::UI_MEDIUM),
-                    ]
-                    .spacing(look::TIGHT + 2.0)
-                    .align_y(Alignment::Center)
-                ]
-                .spacing(4);
-                if let Some(evidence) = cause.evidence.first() {
-                    block = block.push(
-                        container(
-                            sherlock_ui::component::ellipsis(evidence.as_str())
-                                .font(typography::CODE)
-                                .size(typography::CODE_SIZE)
-                                .width(Length::Fill),
-                        )
-                        .padding([look::TIGHT - 2.0, look::TIGHT + 2.0])
-                        .style(look::field),
-                    );
-                }
-                parts = parts.push(block);
-            }
-            let verdict =
-                sherlock_ui::games_compat::verdict(found.verdict.key()).map_or("", |t| t.get());
-            parts = parts.push(
-                container(label(verdict, look::SHERLOCK_SIZE))
-                    .padding([look::TIGHT + 2.0, look::SMALL_GAP])
-                    .width(Length::Fill)
-                    .style(look::sherlock),
-            );
-            for (i, fix) in found.steps.iter().enumerate() {
-                let target = Target::Fix(i);
-                let focused = self.is_focused(&target);
-                let words = sherlock_ui::games_compat::fix(fix.key()).map_or("", |t| t.get());
-                if fix.level() == games::compat::Level::Destructive {
-                    parts = parts.push(self.held_confirm(focused));
-                    continue;
-                }
-                parts = parts.push(
-                    button(label(words, look::BODY_SIZE))
-                        .padding(look::CHOICE_PADDING)
-                        .width(Length::Fill)
-                        .on_press(Message::Activate(target))
-                        .style(look::choice(false, focused)),
-                );
-            }
-        }
-        let back = Target::Back;
-        let back_focused = self.is_focused(&back);
-        parts = parts.push(
-            button(label(t::CANCEL.get(), look::BODY_SIZE))
-                .padding(look::CHOICE_PADDING)
-                .width(Length::Fill)
-                .on_press(Message::Activate(back))
-                .style(look::action(back_focused)),
-        );
-        container(scrollable(parts).id(crate::app::SHERLOCK_SHEET).direction(
-            scrollable::Direction::Vertical(scrollable::Scrollbar::hidden()),
-        ))
-        .id(crate::app::SHERLOCK_FRAME)
-        .padding(look::SHEET_PADDING)
-        .width(look::SHEET_WIDTH)
-        .max_height(look::SHERLOCK_SHEET_HEIGHT.min(room))
-        .style(look::sheet)
-        .into()
-    }
-
     fn sheet_choice<'a>(&self, target: Target) -> Part<'a> {
         let focused = self.is_focused(&target);
         let content: Part<'a> = match &target {
@@ -1076,7 +955,12 @@ impl App {
         let hints = self.hint_bar(
             self.hints()
                 .into_iter()
-                .filter(|_| self.account_menu.is_none() && self.options.is_none())
+                .filter(|_| {
+                    // Sherlock's sheet draws its own (lot J-51).
+                    self.account_menu.is_none()
+                        && self.options.is_none()
+                        && self.sheet != Some(Sheet::Sherlock)
+                })
                 .map(|h| (h.button, h.words.get())),
         );
         let mut line = row![hints]
@@ -1092,10 +976,7 @@ impl App {
     /// A destructive confirmation: held with the controller, the keyboard or the pointer, its
     /// frame filling as it is held.
     fn held_confirm<'a>(&self, focused: bool) -> Part<'a> {
-        let words = match self.sheet {
-            Some(Sheet::Sherlock) => t::HOLD_PREFIX,
-            _ => t::HOLD_UNINSTALL,
-        };
+        let words = t::HOLD_UNINSTALL;
         let held = self.held();
         let fill: Part<'a> = if held > 0.0 {
             let share = (held * 1000.0) as u16;
