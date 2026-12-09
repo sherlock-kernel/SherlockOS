@@ -14,6 +14,7 @@ use sherlock_ui::typography;
 use super::{Part, Style, fraction, label, muted, overline, title, when};
 use crate::app::page::EARLY_END;
 use crate::app::{App, Message, Picture, Tab, Target};
+use crate::offload::Card;
 
 /// How a state or a fact reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,7 +195,7 @@ impl App {
             .width(Length::Fill);
         let facts = [
             (t::PAGE_SYSTEM, self.system_fact(&game.id)),
-            (t::MENU_CARD, self.card_fact()),
+            (t::MENU_CARD, self.card_fact(&game.id)),
             (t::PAGE_PLACE, self.place_fact(game)),
             (t::PAGE_LAST_LAUNCH, self.launch_fact(game)),
         ];
@@ -242,18 +243,22 @@ impl App {
         Some((words, Tone::Plain))
     }
 
-    /// The card the game starts on, with two cards only: the dedicated one when its variables
-    /// are given to the games, the integrated one otherwise.
-    /// TODO(J-43): the card chosen for the game, read back after a launch.
-    fn card_fact(&self) -> Option<(String, Tone)> {
+    /// The card of the game, with two cards only: the one it was seen rendering on after its
+    /// launch, otherwise the one it starts on (its choice, or « Menu »'s); the integrated chip
+    /// when the dedicated card has no driver (lot J-43).
+    fn card_fact(&self, id: &Id) -> Option<(String, Tone)> {
         let dedicated = self.cards.1?;
-        let words = if self.dedicated {
-            sherlock_ui::t!("games-page-dedicated", vendor = dedicated)
-        } else {
-            match self.cards.0 {
-                Some(vendor) => sherlock_ui::t!("games-page-integrated", vendor = vendor),
-                None => t::MENU_CARD_INTEGRATED.get().to_owned(),
+        let card = match self.gpu.seen.get(id) {
+            Some(seen) => *seen,
+            None if self.dedicated => self.gpu.planned(id, self.saved.card),
+            None => Card::Integrated,
+        };
+        let words = match (card, self.cards.0) {
+            (Card::Integrated, Some(vendor)) => {
+                sherlock_ui::t!("games-page-integrated", vendor = vendor)
             }
+            (Card::Integrated, None) => t::MENU_CARD_INTEGRATED.get().to_owned(),
+            _ => sherlock_ui::t!("games-page-dedicated", vendor = dedicated),
         };
         Some((words, Tone::Plain))
     }
