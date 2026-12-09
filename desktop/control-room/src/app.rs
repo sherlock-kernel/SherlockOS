@@ -422,6 +422,8 @@ pub enum Change {
     Alert(Alert),
     /// Where Sherlock shows itself (lot A-24c).
     Presence(Presence),
+    /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944, `games.conf`).
+    GamesOnDesktop(bool),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
     ReduceTransparency(bool),
@@ -499,6 +501,7 @@ pub enum Message {
     /// or done (lot D-32).
     Energy(crate::energy::Msg),
     KeyLight(crate::keylight::Msg),
+    Fans(crate::fans::Msg),
     /// « À propos »: the system and the machine read (lot D-26e); its link to the release notes.
     About(Box<crate::about::About>),
     OpenReleaseNotes,
@@ -614,6 +617,8 @@ pub struct App {
     /// The lit keyboards and other devices found: the page shows only when there are some (lot
     /// H-10).
     pub(crate) keylight: crate::keylight::KeyLight,
+    /// The fans and the cooling modes found (lot Q-242): the page shows only when there are some.
+    pub(crate) fans: crate::fans::Fans,
     /// The system and the machine, once read (« À propos », lot D-26e), and where from.
     pub(crate) about: Option<crate::about::About>,
     pub(crate) security: crate::security::View,
@@ -725,6 +730,7 @@ impl App {
             bluetooth: crate::bluetooth::State::default(),
             energy: crate::energy::Energy::default(),
             keylight: crate::keylight::KeyLight::default(),
+            fans: crate::fans::Fans::default(),
             about: None,
             security: crate::security::View::default(),
             recommendations: crate::recommendations::Recommendations::default(),
@@ -788,6 +794,8 @@ impl App {
             .keylight
             .update(crate::keylight::Msg::Detect)
             .map(Message::KeyLight);
+        // Which fans there are, to show or hide their page.
+        let fans = app.fans.update(crate::fans::Msg::Tick).map(Message::Fans);
         let updates = match app.page == Page::Updates {
             true => Task::batch([
                 app.updates.update(crate::updates::Msg::Tick),
@@ -810,8 +818,8 @@ impl App {
         (
             app,
             Task::batch([
-                load, audio, catalog, bluetooth, network, about, energy, keylight, updates, users,
-                opened, health,
+                load, audio, catalog, bluetooth, network, about, energy, keylight, fans, updates,
+                users, opened, health,
             ]),
         )
     }
@@ -819,7 +827,8 @@ impl App {
     /// Whether `page` is in the sidebar: all of them, but « Éclairage du clavier », which
     /// waits for a lit device (lot H-10).
     pub(crate) fn page_shown(&self, page: Page) -> bool {
-        page != Page::KeyLight || self.keylight.found()
+        (page != Page::KeyLight || self.keylight.found())
+            && (page != Page::Fans || self.fans.found())
     }
 
     /// The sidebar's sections with the pages shown.
@@ -991,6 +1000,12 @@ impl App {
                 .map(|()| Message::Energy(crate::energy::Msg::Tick)),
             false => Subscription::none(),
         };
+        // The fans, read again while their page is open (lot Q-242).
+        let fans = match self.page == Page::Fans {
+            true => Subscription::run_with((), crate::energy::ticks)
+                .map(|()| Message::Fans(crate::fans::Msg::Tick)),
+            false => Subscription::none(),
+        };
         // The settings and the state of the updates, read again while their page is open.
         let updates = match self.page == Page::Updates {
             true => Subscription::run_with((), crate::energy::ticks)
@@ -1019,7 +1034,7 @@ impl App {
         // A popup the compositor closed, or the window (lot CR-01b).
         let closed = window::close_events().map(Message::WindowClosed);
         Subscription::batch([
-            frames, tab, keys, appearance, screens, files, sound, bluetooth, network, energy,
+            frames, tab, keys, appearance, screens, files, sound, bluetooth, network, energy, fans,
             updates, containers, graphics, modules, asked, closed,
         ])
     }
@@ -1075,6 +1090,9 @@ impl App {
             }
             Message::Energy(message) => {
                 return self.energy.update(message).map(Message::Energy);
+            }
+            Message::Fans(message) => {
+                return self.fans.update(message).map(Message::Fans);
             }
             Message::KeyLight(message) => {
                 return self.keylight.update(message).map(Message::KeyLight);
@@ -1427,6 +1445,11 @@ impl App {
                 let tick = crate::energy::Msg::Tick;
                 return self.energy.update(tick).map(Message::Energy);
             }
+            // The fans, read as the page opens (lot Q-242).
+            if page == Page::Fans {
+                self.sidebar.show(now, false);
+                return self.fans.update(crate::fans::Msg::Tick).map(Message::Fans);
+            }
             // The settings and the state of the updates, read as the page opens (lot D-26k).
             if page == Page::Updates {
                 self.sidebar.show(now, false);
@@ -1658,6 +1681,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::ClipboardHistory(_) | Change::ClipboardKeep(_) => File::Clipboard,
         Change::Alert(_) => File::Alerts,
         Change::Presence(_) => File::Sherlock,
+        Change::GamesOnDesktop(_) => File::Games,
         Change::MainCard(_) => File::Graphics,
         _ => File::Touchpad,
     }
@@ -1781,6 +1805,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Presence(Presence::Companion(on)) => s.sherlock.companion = on,
         Change::Presence(Presence::Bar(on)) => s.sherlock.bar = on,
         Change::Presence(Presence::Seasons(on)) => s.sherlock.seasons = on,
+        Change::GamesOnDesktop(on) => s.games.desktop = on,
         Change::ClipboardKeep(on) => s.clipboard.keep_on_disk = on,
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,

@@ -1,6 +1,6 @@
 //! The « Menu » panel (lot J-36), built on the account menu of issue #868: ≡, F10 or the
 //! header's round button. The Steam account, then the group « Mode jeu » (« Manettes »,
-//! « Carte graphique » with two cards, « Discord », « Ouvrir Steam »), then « Ordinateur »
+//! « Carte graphique » with two cards, « Discord », « Ouvrir Steam », « Premiers pas »), then « Ordinateur »
 //! (« Revenir au bureau »). The account and the card open a second page inside the panel; B goes
 //! back one page, then closes it. SherlockOS never changes a launcher's account itself: Steam has
 //! no address that switches or signs out an account, so its own window is shown for both.
@@ -15,6 +15,7 @@ use crate::notice::Failure;
 use crate::offload::Card;
 use crate::onboarding::{Presence, Service};
 use crate::pad::Press;
+use crate::quick::DiscordState;
 
 /// What a row of the menu does when chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub enum Action {
     Discord,
     /// « Ouvrir Steam »: Steam's own interface in our frame (ADR 0062).
     Steam,
+    /// « Premiers pas »: the first start's three steps again (lot J-50).
+    FirstSteps,
     /// « Revenir au bureau ».
     Desktop,
     /// « Changer de compte » and « Se déconnecter »: both in Steam's own window.
@@ -142,11 +145,15 @@ impl App {
                 if self.cards.1.is_some() {
                     lines.push(Line::Item(Action::Card, true));
                 }
-                let installing = self.presence(Service::Discord) == Some(Presence::Installing);
-                lines.push(Line::Item(Action::Discord, !installing));
+                let can = !matches!(
+                    self.discord_state(),
+                    DiscordState::Installing(_) | DiscordState::NoFlatpak
+                );
+                lines.push(Line::Item(Action::Discord, can));
                 if self.steam_launcher().is_some() {
                     lines.push(Line::Item(Action::Steam, true));
                 }
+                lines.push(Line::Item(Action::FirstSteps, true));
                 lines.push(Line::Group(t::MENU_COMPUTER));
                 lines.push(Line::Item(Action::Desktop, true));
                 lines
@@ -236,6 +243,13 @@ impl App {
             }
             // Asked first when something would be lost (lot J-48), the menu closed on leaving.
             Action::Desktop => self.ask_desktop(),
+            Action::FirstSteps => {
+                let _ = self.close_accounts();
+                self.onboarding = Some(crate::onboarding::Onboarding::first());
+                self.motion.screen_changed();
+                self.focus = Focus::at(0, 0).clamp(&self.rows());
+                self.probe()
+            }
         }
     }
 
@@ -275,6 +289,7 @@ impl App {
         if how == crate::quick::Discord::Absent {
             self.accounts.retain(|(s, _)| *s != Service::Discord);
             self.accounts.push((Service::Discord, Presence::Installing));
+            self.discord_install = Some(std::time::Instant::now());
             self.focus = self.focus.clamp(&self.rows());
             return Task::perform(
                 async move { crate::quick::install_discord(&program, &args) },

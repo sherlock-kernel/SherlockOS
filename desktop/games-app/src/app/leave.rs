@@ -128,7 +128,7 @@ impl App {
         match press {
             Press::Move(Direction::Up) => leave.focus = Answer::Stay,
             Press::Move(Direction::Down) => leave.focus = Answer::Go,
-            Press::Select => return self.answer(None),
+            Press::Select => return self.answer_leave(None),
             Press::Back | Press::Erase | Press::Menu => self.leave = None,
             _ => {}
         }
@@ -138,7 +138,7 @@ impl App {
 
     /// An answer chosen, by a press (`None`: the focused one) or a click. « Revenir au bureau »
     /// is held when a game runs: its press only starts the hold.
-    pub(super) fn answer(&mut self, clicked: Option<Answer>) -> Task<Message> {
+    pub(super) fn answer_leave(&mut self, clicked: Option<Answer>) -> Task<Message> {
         let Some(leave) = &mut self.leave else {
             return Task::none();
         };

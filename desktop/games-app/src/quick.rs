@@ -10,6 +10,7 @@
 //! (`pactl` or `wpctl`), logind for the brightness, NetworkManager, BlueZ, power-profiles-daemon.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 use system_services::audio::{Device, Mixer, Sound};
@@ -121,6 +122,57 @@ pub fn discord_press(how: Discord, panel: Panel) -> DiscordPress {
     }
 }
 
+/// Discord as every place that shows it says it (lot J-49): the tile of « Accès rapide », the
+/// row of « Menu », the card of the first start. Whether an account is signed in is never
+/// read: Discord keeps it in a store of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DiscordState {
+    /// Not installed: A installs its Flatpak.
+    #[default]
+    Absent,
+    /// Not installed, and no `flatpak` to install it with: shown greyed, nothing to do.
+    NoFlatpak,
+    /// Its Flatpak installing; how far, when flatpak said it.
+    Installing(Option<u8>),
+    /// Installed, neither its window nor its socket there.
+    Installed,
+    /// Running: its socket or its window is there.
+    Open,
+}
+
+/// Discord's state from what was read: `presence` (`onboarding::discord`), its window as the
+/// compositor says, an install running, `flatpak` found.
+pub fn discord_state(
+    presence: crate::onboarding::Presence,
+    panel: Panel,
+    installing: bool,
+    flatpak: bool,
+) -> DiscordState {
+    use crate::onboarding::Presence;
+    if installing || presence == Presence::Installing {
+        return DiscordState::Installing(install_progress());
+    }
+    if panel != Panel::Closed || presence == Presence::Open {
+        return DiscordState::Open;
+    }
+    match presence {
+        Presence::Absent if !flatpak => DiscordState::NoFlatpak,
+        Presence::Absent => DiscordState::Absent,
+        _ => DiscordState::Installed,
+    }
+}
+
+/// Discord's state read now: its program, its sockets, its window, an install running, flatpak.
+/// Off the interface thread, or once a second at most: it looks at files.
+pub fn discord_now(places: &Places) -> DiscordState {
+    discord_state(
+        crate::onboarding::discord(places),
+        discord_panel(places),
+        INSTALLING.load(Ordering::Relaxed),
+        places.program("flatpak").is_some(),
+    )
+}
+
 /// The panel « Accès rapide »: what it shows and where its focus is.
 #[derive(Debug, Clone, Default)]
 pub struct Quick {
@@ -151,6 +203,8 @@ pub enum Ask {
     Counter,
     Screenshot,
     Discord,
+    /// Ends Discord's Flatpak (X on its tile while it runs).
+    CloseDiscord,
     Desktop,
     /// Ends the game: held, never pressed.
     HoldQuit,
@@ -581,18 +635,55 @@ pub fn discord_command(places: &Places, how: Discord) -> Option<(PathBuf, Vec<St
     }
 }
 
+/// The command that ends Discord's Flatpak, its window and its calls with it.
+pub fn discord_kill(places: &Places) -> Option<(PathBuf, Vec<String>)> {
+    Some((
+        places.program("flatpak")?,
+        vec!["kill".into(), DISCORD_FLATPAK.into()],
+    ))
+}
+
 /// Where Flathub describes itself, for the user installation.
 pub const FLATHUB_REPO: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 /// The longest reason shown for a failed install, in characters.
 const MAX_REASON: usize = 200;
-/// The end of flatpak's errors kept while it runs, in bytes.
+/// The end of what flatpak writes kept while it runs, in bytes.
 const MAX_STDERR: usize = 16 * 1024;
+
+/// How far the install of Discord's Flatpak is, as flatpak last wrote it; `NO_PROGRESS` before
+/// it says. One install at a time: the tile, the menu and the first start all wait for it.
+static PROGRESS: AtomicU8 = AtomicU8::new(NO_PROGRESS);
+/// An install of Discord's Flatpak is running.
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+const NO_PROGRESS: u8 = u8::MAX;
+
+/// How far the install of Discord is, in percent, once flatpak said it (lot J-49).
+pub fn install_progress() -> Option<u8> {
+    let percent = PROGRESS.load(Ordering::Relaxed);
+    (percent <= 100).then_some(percent)
+}
+
+/// How far the install shows, for the captures.
+#[cfg(test)]
+pub fn show_progress(percent: Option<u8>) {
+    PROGRESS.store(percent.unwrap_or(NO_PROGRESS), Ordering::Relaxed);
+}
+
+/// The last percentage in what flatpak wrote: « Installing 1/1… ████ 40%  1.2 MB/s ».
+fn progress_in(text: &str) -> Option<u8> {
+    text.split(|c: char| c.is_whitespace() || c == '…')
+        .filter_map(|word| word.strip_suffix('%'))
+        .filter_map(|n| n.parse::<u8>().ok())
+        .rfind(|n| *n <= 100)
+}
 
 /// Installs Discord's Flatpak: `install` is the command `discord_command` gives when Discord is
 /// absent. Flathub comes with the system installation only (Arch's `flatpak` package), so it is
-/// added to the user installation first. Blocking: off the interface thread. On failure, the
-/// last line flatpak wrote, logged too.
+/// added to the user installation first. Blocking: off the interface thread. How far it is can
+/// be read meanwhile (`install_progress`). On failure, the last line flatpak wrote, logged too.
 pub fn install_discord(flatpak: &Path, install: &[String]) -> Result<(), String> {
+    PROGRESS.store(NO_PROGRESS, Ordering::Relaxed);
+    INSTALLING.store(true, Ordering::Relaxed);
     let remote: Vec<String> = [
         "remote-add",
         "--user",
@@ -602,7 +693,10 @@ pub fn install_discord(flatpak: &Path, install: &[String]) -> Result<(), String>
     ]
     .map(String::from)
     .into();
-    let done = run_flatpak(flatpak, &remote).and_then(|()| run_flatpak(flatpak, install));
+    let done =
+        run_flatpak(flatpak, &remote, false).and_then(|()| run_flatpak(flatpak, install, true));
+    PROGRESS.store(NO_PROGRESS, Ordering::Relaxed);
+    INSTALLING.store(false, Ordering::Relaxed);
     match &done {
         Ok(()) => tracing::info!("Discord's Flatpak installed from Flathub"),
         Err(reason) => tracing::warn!(%reason, "Discord's Flatpak is not installed"),
@@ -610,32 +704,40 @@ pub fn install_discord(flatpak: &Path, install: &[String]) -> Result<(), String>
     done
 }
 
-/// Runs flatpak; on failure, the last line of its errors, or its exit code when it wrote none.
-fn run_flatpak(flatpak: &Path, args: &[String]) -> Result<(), String> {
+/// Runs flatpak, its output and its errors on one pipe; with `follow`, the percentages it writes
+/// are kept for `install_progress`. On failure, its last error line, or its exit code when it
+/// wrote none.
+fn run_flatpak(flatpak: &Path, args: &[String], follow: bool) -> Result<(), String> {
     use std::io::Read as _;
-    let mut child = std::process::Command::new(flatpak)
+    let (mut output, writer) = std::io::pipe().map_err(|e| format!("pipe: {e}"))?;
+    let errors = writer.try_clone().map_err(|e| format!("pipe: {e}"))?;
+    let mut command = std::process::Command::new(flatpak);
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("flatpak: {e}"))?;
+        .stdout(writer)
+        .stderr(errors);
+    let mut child = command.spawn().map_err(|e| format!("flatpak: {e}"))?;
+    // Our ends of the pipe closed, so that it ends with flatpak.
+    drop(command);
     // Read to its end, so that flatpak never waits on a full pipe, keeping only the end.
     let mut tail = Vec::new();
-    if let Some(mut stderr) = child.stderr.take() {
-        let mut chunk = [0u8; 4096];
-        loop {
-            match stderr.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    tail.extend_from_slice(&chunk[..n]);
-                    if tail.len() > MAX_STDERR {
-                        tail.drain(..tail.len() - MAX_STDERR);
-                    }
+    let mut chunk = [0u8; 4096];
+    loop {
+        match output.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if follow && let Some(percent) = progress_in(&String::from_utf8_lossy(&chunk[..n]))
+                {
+                    PROGRESS.store(percent, Ordering::Relaxed);
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => break,
+                tail.extend_from_slice(&chunk[..n]);
+                if tail.len() > MAX_STDERR {
+                    tail.drain(..tail.len() - MAX_STDERR);
+                }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
         }
     }
     let status = child.wait().map_err(|e| format!("flatpak: {e}"))?;
@@ -646,12 +748,13 @@ fn run_flatpak(flatpak: &Path, args: &[String]) -> Result<(), String> {
         .unwrap_or_else(|| format!("flatpak {}", status.code().unwrap_or(-1))))
 }
 
-/// The last line that says something, bounded (flatpak rewrites its progress with `\r`).
+/// The last error line, else the last line that says something, bounded (flatpak rewrites its
+/// progress with `\r`).
 fn last_line(text: &str) -> Option<String> {
-    let line = text
-        .split(['\n', '\r'])
-        .map(str::trim)
-        .rfind(|l| !l.is_empty())?;
+    let lines = || text.split(['\n', '\r']).map(str::trim);
+    let line = lines()
+        .rfind(|l| l.starts_with("error:"))
+        .or_else(|| lines().rfind(|l| !l.is_empty()))?;
     let mut bounded: String = line
         .chars()
         .filter(|c| !c.is_control())
@@ -1163,7 +1266,7 @@ case "$1 $2" in
     touch "$here/user-flathub"; exit 0 ;;
 "install --user")
     [ -e "$here/user-flathub" ] || { echo 'error: Remote "flathub" not found in the user installation' >&2; exit 1; }
-    echo "Installing $5"; exit 0 ;;
+    printf 'Installing 1/1… ████████             40%%  1.2 MB/s\r' ; echo "Installing $5"; exit 0 ;;
 esac
 exit 2
 "#;
@@ -1236,5 +1339,94 @@ exit 2
         assert_eq!(last_line(" \r\n"), None);
         let long = last_line(&"x".repeat(1000)).unwrap();
         assert_eq!(long.chars().count(), MAX_REASON + 1, "bounded, then …");
+        assert_eq!(
+            last_line("error: Unable to pull\nInstalling 1/1… 0%\r"),
+            Some("error: Unable to pull".into()),
+            "its error, though its progress follows on the same pipe"
+        );
+    }
+
+    /// How far the install is, from what flatpak writes as it goes (lot J-49).
+    #[test]
+    fn the_install_says_how_far_it_is() {
+        assert_eq!(
+            progress_in("Installing 1/1… ████              40%  1.2 MB/s"),
+            Some(40)
+        );
+        assert_eq!(
+            progress_in("Installing 1/1…  10%\rInstalling 1/1…  57%\r"),
+            Some(57)
+        );
+        assert_eq!(progress_in("Installing 1/1… 100%  done"), Some(100));
+        assert_eq!(progress_in("Looking for matches…"), None);
+        assert_eq!(progress_in("150%"), None);
+    }
+
+    /// Discord says the same in every place from what is read: installing first, then open
+    /// (its window or its socket), then installed, absent, or impossible without flatpak.
+    #[test]
+    fn discord_has_one_state_everywhere() {
+        use crate::onboarding::Presence;
+        let state = |presence, panel, installing, flatpak| {
+            discord_state(presence, panel, installing, flatpak)
+        };
+        assert_eq!(
+            state(Presence::Absent, Panel::Closed, false, true),
+            DiscordState::Absent
+        );
+        assert_eq!(
+            state(Presence::Absent, Panel::Closed, false, false),
+            DiscordState::NoFlatpak
+        );
+        assert!(matches!(
+            state(Presence::Absent, Panel::Closed, true, true),
+            DiscordState::Installing(_)
+        ));
+        assert!(matches!(
+            state(Presence::Installing, Panel::Closed, false, true),
+            DiscordState::Installing(_)
+        ));
+        assert_eq!(
+            state(Presence::Installed, Panel::Closed, false, true),
+            DiscordState::Installed
+        );
+        assert_eq!(
+            state(Presence::Installed, Panel::Closed, false, false),
+            DiscordState::Installed,
+            "the program of the distribution needs no flatpak"
+        );
+        assert_eq!(
+            state(Presence::Open, Panel::Closed, false, true),
+            DiscordState::Open
+        );
+        assert_eq!(
+            state(Presence::Installed, Panel::Hidden, false, true),
+            DiscordState::Open,
+            "hidden, it runs"
+        );
+
+        let dir = std::env::temp_dir().join(format!("games-discord-now-{}", std::process::id()));
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let places = Places {
+            runtime: dir.clone(),
+            home: dir.join("home"),
+            state: dir.join("home/.local/state"),
+            path: vec![bin.clone()],
+        };
+        assert_eq!(discord_now(&places), DiscordState::NoFlatpak);
+        std::fs::write(bin.join("flatpak"), "").unwrap();
+        assert_eq!(discord_now(&places), DiscordState::Absent);
+        std::fs::create_dir_all(dir.join("home/.var/app").join(DISCORD_FLATPAK)).unwrap();
+        assert_eq!(discord_now(&places), DiscordState::Installed);
+        let sockets = dir.join("app").join(DISCORD_FLATPAK);
+        std::fs::create_dir_all(&sockets).unwrap();
+        std::fs::write(sockets.join("discord-ipc-0"), "").unwrap();
+        assert_eq!(discord_now(&places), DiscordState::Open);
+        assert_eq!(
+            discord_kill(&places).map(|(_, args)| args),
+            Some(vec!["kill".to_owned(), DISCORD_FLATPAK.to_owned()])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

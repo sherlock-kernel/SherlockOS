@@ -202,6 +202,9 @@ pub const SHERLOCK_APP: &str = "sherlock-app";
 pub const HOLE: &str = "<hole>";
 
 /// Builds the icons, and finds their glyphs once: `glyphs` keeps them by desktop file id.
+/// The `app_id` of the windows of Steam's web helper.
+const STEAM_HELPER: &str = "steamwebhelper";
+
 pub struct Builder<'a> {
     /// The « Applications » button first.
     pub applications: bool,
@@ -213,6 +216,9 @@ pub struct Builder<'a> {
     /// Its cards when it shows as a stack, none to show the folder.
     pub stack: Option<(&'a Path, &'a str, &'a [dock::PileCard])>,
     pub catalog: &'a Catalog,
+    /// The games and their launchers have icons too: « Afficher les jeux et lanceurs sur le
+    /// Bureau » (`desktop_config::games`, issue #944).
+    pub games: bool,
     pub lookup: &'a IconLookup,
     /// Size the icon files are looked up for: a fully magnified icon.
     pub icon_size: u32,
@@ -242,7 +248,7 @@ impl Builder<'_> {
             }
             match self.catalog.get(id) {
                 // Hidden, not removed: the list keeps it (ADR 0062).
-                Some(entry) if entry.is_game_related() => {}
+                Some(entry) if entry.is_game_related() && !self.games => {}
                 Some(entry) => items.push(self.app(entry, true)),
                 None => tracing::warn!(id, "pinned application not installed"),
             }
@@ -260,9 +266,13 @@ impl Builder<'_> {
                 continue;
             }
             let owner = self.catalog.entries.iter().find(|e| e.owns(&window.app_id));
-            // A launcher or a game open on the desktop shows no icon (ADR 0062).
-            if owner.is_some_and(DesktopEntry::is_game_related)
-                || mime_apps::games::is_game_window(&window.app_id)
+            // A launcher or a game open on the desktop shows no icon (ADR 0062), unless the
+            // user shows them there.
+            // Steam's web helper is its own machinery, never an application of its own.
+            if window.app_id.eq_ignore_ascii_case(STEAM_HELPER)
+                || (!self.games
+                    && (owner.is_some_and(DesktopEntry::is_game_related)
+                        || mime_apps::games::is_game_window(&window.app_id)))
             {
                 continue;
             }
@@ -382,6 +392,7 @@ mod tests {
             trash: None,
             stack: None,
             catalog: &catalog,
+            games: false,
             lookup: &lookup,
             icon_size: 88,
             glyphs: &mut glyphs,
@@ -480,6 +491,7 @@ mod tests {
             trash: None,
             stack: None,
             catalog: &catalog,
+            games: false,
             lookup: &lookup,
             icon_size: 88,
             glyphs: &mut glyphs,
@@ -494,6 +506,18 @@ mod tests {
             Placeholder::new("steam,fun,steam_app_220,steamwebhelper,notes", None);
         let (items, _) = builder.build(&[], Some(&windows));
         assert_eq!(names(&items), ["Notes"]);
+        // Issue #944: shown on the desktop, they have their icons, pinned or open; a game's
+        // Proton window without an entry gets one of its own.
+        builder.games = true;
+        let (items, _) = builder.build(&pinned, None);
+        assert_eq!(names(&items), ["Steam", "Fun", "Fun URL", "Notes"]);
+        let (items, _) = builder.build(&[], Some(&windows));
+        assert_eq!(
+            items.len(),
+            4,
+            "Steam, Fun, the game's window, Notes: {:?}",
+            names(&items)
+        );
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -509,6 +533,7 @@ mod tests {
             trash: Some(true),
             stack: Some((Path::new("/home/me/Downloads"), "Downloads", &[])),
             catalog: &catalog,
+            games: false,
             lookup: &lookup,
             icon_size: 88,
             glyphs: &mut glyphs,

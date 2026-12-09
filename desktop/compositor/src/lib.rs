@@ -724,6 +724,11 @@ impl State {
                 window_data(window).focused_at.set(count);
                 // It has what it asked for (lot Q-52).
                 self.attention_done(Some(window));
+                // A game kept under a panel: normal for X again once the panel no longer keeps
+                // the keyboard (issue #976).
+                if self.exclusive_layer().is_none() {
+                    self.release_held(window, true);
+                }
                 // From behind another window, it comes to the front with an animation (lot D-19d).
                 self.start_raise(window);
                 self.space.raise_element(window, true);

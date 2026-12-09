@@ -135,6 +135,18 @@ fn device(path: &str, interfaces: &Interfaces) -> Option<Device> {
 
 /// Reads the first adapter and its devices; `Problem::Absent` without one.
 pub async fn read(bus: &Connection) -> Result<Bluetooth> {
+    listed(&objects(bus).await?, |_| true)
+}
+
+/// The first adapter and the controllers a scan found around it, not paired yet (lot J-52b):
+/// what the game mode offers to pair. `Problem::Absent` without an adapter.
+pub async fn controllers_found(bus: &Connection) -> Result<Bluetooth> {
+    listed(&objects(bus).await?, |d| {
+        d.kind == Kind::Gamepad && !d.paired
+    })
+}
+
+async fn objects(bus: &Connection) -> Result<Objects> {
     let reply = bus
         .call_method(
             Some(SERVICE),
@@ -144,7 +156,12 @@ pub async fn read(bus: &Connection) -> Result<Bluetooth> {
             &(),
         )
         .await?;
-    let objects: Objects = reply.body().deserialize()?;
+    Ok(reply.body().deserialize()?)
+}
+
+/// The first adapter of `objects` and its devices that `keep` keeps: the paired ones, connected
+/// first, then at most `MAX_FOUND` found by a scan, by name.
+fn listed(objects: &Objects, keep: impl Fn(&Device) -> bool) -> Result<Bluetooth> {
     let mut adapters: Vec<(&str, bool)> = objects
         .iter()
         .filter_map(|(path, interfaces)| {
@@ -163,6 +180,7 @@ pub async fn read(bus: &Connection) -> Result<Bluetooth> {
         .iter()
         .filter(|(path, _)| path.as_str().starts_with(&prefix))
         .filter_map(|(path, interfaces)| device(path.as_str(), interfaces))
+        .filter(|d| keep(d))
         .collect();
     devices.sort_by(|a, b| {
         (b.paired, b.connected)
@@ -658,6 +676,49 @@ mod tests {
         assert_eq!(Kind::of(""), Kind::Other);
         assert_eq!(code(42), "000042");
         assert!(fresh_code() < 1_000_000);
+    }
+
+    #[test]
+    fn the_controllers_found_are_the_gamepads_not_paired() {
+        let value = |v: Value<'_>| OwnedValue::try_from(v).unwrap();
+        let device = |name: &str, icon: &str, paired: bool| {
+            let properties = HashMap::from([
+                (String::from("Name"), value(Value::from(name))),
+                (String::from("Icon"), value(Value::from(icon))),
+                (String::from("Paired"), value(Value::from(paired))),
+            ]);
+            HashMap::from([(String::from(DEVICE), properties)])
+        };
+        let path = |p: &str| OwnedObjectPath::try_from(p).unwrap();
+        let adapter = HashMap::from([(String::from("Powered"), value(Value::from(true)))]);
+        let objects: Objects = HashMap::from([
+            (
+                path("/org/bluez/hci0"),
+                HashMap::from([(String::from(ADAPTER), adapter)]),
+            ),
+            (
+                path("/org/bluez/hci0/dev_1"),
+                device("Manette sans fil", "input-gaming", false),
+            ),
+            (
+                path("/org/bluez/hci0/dev_2"),
+                device("Casque", "audio-headset", false),
+            ),
+            (
+                path("/org/bluez/hci0/dev_3"),
+                device("Manette du salon", "input-gaming", true),
+            ),
+        ]);
+        let all = listed(&objects, |_| true).unwrap();
+        assert_eq!(all.devices.len(), 3);
+        let found = listed(&objects, |d| d.kind == Kind::Gamepad && !d.paired).unwrap();
+        assert!(found.powered);
+        let names: Vec<&str> = found.devices.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["Manette sans fil"]);
+        assert!(matches!(
+            listed(&Objects::new(), |_| true),
+            Err(Problem::Absent(_))
+        ));
     }
 
     #[test]

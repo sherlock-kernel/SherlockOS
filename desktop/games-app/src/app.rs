@@ -88,6 +88,9 @@ pub type Sources = Arc<Vec<Box<dyn Source>>>;
 
 /// The id of the grids' scrollable, which the focus moves.
 pub const GRID: &str = "games-grid";
+/// Sherlock's sheet: its frame, and what scrolls in it (issue #964).
+pub const SHERLOCK_FRAME: &str = "games-sherlock-frame";
+pub const SHERLOCK_SHEET: &str = "games-sherlock-sheet";
 
 /// The three sections of the header (lot J-37): resume, find, follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -146,8 +149,6 @@ pub enum Target {
     Play(Id),
     /// « Installer »: our sheet, then the game's launcher (#862, #897).
     Install(Id),
-    Pause,
-    Continue,
     CancelDownload(Id),
     Verify(Id),
     /// The « Options » panel of a game (lot J-42), and a row of it.
@@ -183,6 +184,8 @@ pub enum Target {
     Key(usize, usize),
     /// Makes a controller vibrate, by its event device.
     Rumble(String),
+    /// « Appairer une manette Bluetooth » and its page (lot J-52b).
+    Pair(controllers::Pick),
     /// A choice on a step of the onboarding (lot J-34).
     Onboard(Choice),
     /// « Se connecter », « Installer » or « Afficher » on a service's card.
@@ -195,8 +198,6 @@ pub enum Target {
     Accounts,
     /// A row of the « Menu » panel.
     Account(accounts::Action),
-    /// A library chosen in « Où installer tes jeux », by its index.
-    Place(usize),
     /// « Réessayer » once the background launcher crashed or hung.
     Retry,
     /// « Plus tard »: the library without it, until it comes back.
@@ -205,6 +206,8 @@ pub enum Target {
     Dismiss,
     /// « Wi-Fi » on the banner of no network: « Accès rapide ».
     QuickAccess,
+    /// « Réessayer » on the banner of Discord's failed install (lot J-49).
+    InstallDiscord,
 }
 
 /// What the checks before a launch found (lot J-44).
@@ -298,6 +301,8 @@ pub enum Message {
     Front(window::Id, bool),
     /// A controller pressed, released, came or went.
     Pad(pad::Event),
+    /// What BlueZ answers while a controller is paired (lot J-52b).
+    Bluetooth(controllers::Bt),
     /// A button or key let go.
     Released(Press),
     /// Text typed on a physical keyboard.
@@ -374,11 +379,11 @@ pub struct App {
     notice_since: Option<Instant>,
     /// The surface of a toast over a game or another window.
     toast_window: Option<window::Id>,
-    /// Installs asked while a change is under way or the downloads are paused: handed to the
-    /// launcher once it is free again.
+    /// Installs asked while a change is under way: handed to the launcher once it is free.
     pub queue: VecDeque<Id>,
-    /// The downloads paused by « Mettre en pause ».
-    pub paused: bool,
+    /// The downloads that left the list since the interface started, and at what time:
+    /// « Terminés » (lot J-45).
+    pub finished: Vec<(Id, String)>,
     pub rates: HashMap<Id, Rate>,
     /// Each download's bytes as last seen changing, and since when.
     pub moved: HashMap<Id, (u64, Instant)>,
@@ -468,6 +473,8 @@ pub struct App {
     pub discord_panel: quick::Panel,
     /// Discord's Flatpak installing, since then.
     pub discord_install: Option<Instant>,
+    /// Discord as read last, once a second (lot J-49): `discord_state` says it.
+    pub discord: quick::DiscordState,
     /// The variables Steam's client gets, for the sources found again.
     offload: Vec<(String, String)>,
     /// The « Menu » panel of ≡, F10 or the header's round button, while it shows.
@@ -545,7 +552,7 @@ impl App {
         app.saved = onboard::load(&state);
         app.state_file = Some(state);
         if onboard::shows_by_itself(session, &app.saved) {
-            app.onboarding = Some(Onboarding::first(app.saved.library.clone()));
+            app.onboarding = Some(Onboarding::first());
             app.focus = Focus::at(0, 0);
         }
         let load = Task::batch([app.load(), app.probe()]);
@@ -580,7 +587,7 @@ impl App {
             notice_since: None,
             toast_window: None,
             queue: VecDeque::new(),
-            paused: false,
+            finished: Vec::new(),
             rates: HashMap::new(),
             moved: HashMap::new(),
             down_later: false,
@@ -631,6 +638,7 @@ impl App {
             opening: onboard::Opening::default(),
             discord_panel: quick::Panel::Closed,
             discord_install: None,
+            discord: quick::DiscordState::default(),
             connected: None,
             offload: Vec::new(),
             account_menu: None,
@@ -788,12 +796,10 @@ impl App {
     /// How long the download of `id` has received nothing, once that is `DOWNLOAD_STALL` or more
     /// and no other download moves meanwhile (it would only wait its turn).
     pub fn stalled(&self, id: &Id) -> Option<Duration> {
-        if self.paused
-            || !matches!(
-                self.progress(id).map(|p| p.status),
-                Some(Status::Downloading | Status::Queued)
-            )
-        {
+        if !matches!(
+            self.progress(id).map(|p| p.status),
+            Some(Status::Downloading | Status::Queued)
+        ) {
             return None;
         }
         let since = self.moved.get(id)?.1.elapsed();
@@ -1007,33 +1013,9 @@ impl App {
             }
             Screen::Tab(Tab::Library) => self.library_targets(),
             Screen::Controllers => self.controllers_rows(),
-            Screen::Tab(Tab::Downloads) => {
-                let mut rows = Vec::new();
-                let downloads = self.downloads();
-                if !downloads.is_empty() && self.pausable() {
-                    rows.push(vec![if self.paused {
-                        Target::Continue
-                    } else {
-                        Target::Pause
-                    }]);
-                }
-                for game in downloads {
-                    rows.push(vec![
-                        Target::Open(game.id.clone()),
-                        Target::CancelDownload(game.id.clone()),
-                    ]);
-                }
-                rows
-            }
+            Screen::Tab(Tab::Downloads) => self.download_targets(),
             Screen::Game(id) => self.game_targets(id),
         }
-    }
-
-    /// Whether a source of the downloads can pause them.
-    fn pausable(&self) -> bool {
-        self.downloads()
-            .iter()
-            .any(|g| self.capabilities(&g.id).pause)
     }
 
     fn sheet_targets(&self, sheet: Sheet) -> Vec<Vec<Target>> {
@@ -1165,6 +1147,9 @@ impl App {
         }
         match &self.screen {
             Screen::Game(_) => self.show(Screen::Tab(self.last_tab)),
+            Screen::Controllers if self.pads.search.is_some() => {
+                self.search_back().unwrap_or_else(Task::none)
+            }
             Screen::Controllers => match self.controllers_from.take() {
                 Some((screen, focus)) => self.show_at(screen, focus),
                 None => self.show(Screen::Tab(self.last_tab)),
@@ -1196,6 +1181,7 @@ impl App {
     /// What the back button of a level below names: where B leads.
     pub fn back_label(&self) -> Tr {
         match (&self.screen, &self.controllers_from) {
+            (Screen::Controllers, _) if self.pads.search.is_some() => t::CONTROLLERS,
             (Screen::Controllers, Some((Screen::Tab(tab), _))) => tab.label(),
             (Screen::Controllers, Some(_)) => t::BACK,
             _ => self.last_tab.label(),
@@ -1222,6 +1208,9 @@ impl App {
             self.motion.slide_to(start, first, self.line_height());
             scroll = self.scroll_grid();
         }
+        if self.sheet == Some(Sheet::Sherlock) {
+            scroll = self.scroll_sherlock();
+        }
         match game {
             Some(id) => {
                 let mut wanted = vec![Picture::Backdrop];
@@ -1237,6 +1226,21 @@ impl App {
             }
             None => scroll,
         }
+    }
+
+    /// Sherlock's sheet scrolled so that the part focused shows, on a screen too short for it
+    /// whole (issue #964): its rows from the first fix to « Annuler », top to bottom.
+    fn scroll_sherlock(&self) -> Task<Message> {
+        let rows = self.sheet_targets(Sheet::Sherlock).len();
+        let y = if rows > 1 {
+            (self.focus.row as f32 / (rows - 1) as f32).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        iced::widget::operation::snap_to(
+            SHERLOCK_SHEET,
+            iced::widget::scrollable::RelativeOffset { x: 0.0, y },
+        )
     }
 
     /// Moves the grid to where its slide is now.
@@ -1256,6 +1260,7 @@ impl App {
                 if let Some(places) = &self.quick_places {
                     quick::link_discord_sockets(places);
                     self.discord_panel = quick::discord_panel(places);
+                    self.discord = quick::discord_now(places);
                 }
                 self.launch_tick(now);
                 let toast = self.toast_tick(now);
@@ -1266,6 +1271,7 @@ impl App {
                 if let Some(places) = &self.quick_places {
                     quick::link_discord_sockets(places);
                     self.discord_panel = quick::discord_panel(places);
+                    self.discord = quick::discord_now(places);
                 }
                 self.launch_tick(now);
                 if now.duration_since(self.last_full) > FULL {
@@ -1287,10 +1293,11 @@ impl App {
                     if self.menu.is_some() {
                         return self.quit_game();
                     }
-                    if self.focused() == Some(Target::Quit) {
-                        return self.stop_game();
+                    match self.focused() {
+                        Some(Target::Quit) => return self.stop_game(),
+                        Some(Target::CancelDownload(id)) => return self.cancel_download(id),
+                        _ => return self.confirm(),
                     }
-                    return self.confirm();
                 }
                 if self.motion.sliding(self.grid_start()) {
                     return self.scroll_grid();
@@ -1402,6 +1409,7 @@ impl App {
             Message::Pad(event @ (pad::Event::Details(..) | pad::Event::Used(_))) => {
                 self.pads.event(event);
             }
+            Message::Bluetooth(message) => return self.bluetooth(message),
             Message::Pad(pad::Event::Gone(device)) => {
                 self.pads.event(pad::Event::Gone(device.clone()));
                 self.controllers.retain(|c| c.device != device);
@@ -1428,7 +1436,7 @@ impl App {
                     .used(Input::Keyboard, self.hold.is_some(), Instant::now());
                 return self.search_typed(&text);
             }
-            Message::Leave(answer) => return self.answer(Some(answer)),
+            Message::Leave(answer) => return self.answer_leave(Some(answer)),
             Message::HoldStart => {
                 // The pointer on « Revenir au bureau » held: that answer focused.
                 if let Some(leave) = &mut self.leave {
@@ -1468,6 +1476,7 @@ impl App {
             Message::Opened(opening) => self.opened(opening),
             Message::Installed(service, Ok(())) if self.account_menu.is_some() => {
                 // From the menu: its row says so once it is read there.
+                self.discord_install = None;
                 self.accounts.retain(|(s, _)| *s != service);
                 return self.probe();
             }
@@ -1591,8 +1600,8 @@ impl App {
             .retain(|id, _| quick.downloads.iter().any(|(d, _)| d == id));
         for (id, progress) in &quick.downloads {
             let moved = self.moved.entry(id.clone()).or_insert((progress.done, now));
-            // Paused, nothing is expected: the wait starts again at « Reprendre ».
-            if moved.0 != progress.done || self.paused {
+            // Paused by Steam, nothing is expected: the wait starts again once it runs.
+            if moved.0 != progress.done || progress.status == Status::Paused {
                 *moved = (progress.done, now);
             }
         }
@@ -1660,6 +1669,7 @@ impl App {
         }
         let before = self.quick.running.clone();
         tasks.push(self.launch_read(before.as_ref(), quick.running.as_ref(), quick.starting, now));
+        self.note_finished(&quick);
         self.quick = quick;
         self.quick_sync();
         self.follow_install();
@@ -1684,8 +1694,7 @@ impl App {
         }
         // The next install of the queue, once the launcher is free: it queues the downloads
         // itself.
-        if !self.paused
-            && self.busy.is_none()
+        if self.busy.is_none()
             && let Some(id) = self.queue.pop_front()
         {
             tasks.push(self.install_now(id));
@@ -1863,38 +1872,16 @@ impl App {
             Target::Options(id) => return self.open_options(id),
             Target::Setting(action) => return self.option_action(action),
             Target::Install(id) => return self.open_install(id),
-            Target::Pause => {
-                self.paused = true;
-                return self.on_sources(
-                    "",
-                    |s| s.capabilities().pause,
-                    |s| s.pause_downloads(),
-                    t::PAUSED,
-                );
-            }
-            Target::Continue => {
-                self.paused = false;
-                return self.on_sources(
-                    "",
-                    |s| s.capabilities().pause,
-                    |s| s.resume_downloads(),
-                    t::DONE,
-                );
-            }
-            Target::CancelDownload(id) => {
-                self.queue.retain(|q| *q != id);
-                if self.progress(&id).is_some() {
-                    let said = uninstall_said(self.source(&id));
-                    let failure = Failure::Launcher(self.launcher_of(&id));
-                    return self.change(
-                        id,
-                        t::CANCEL.get().to_owned(),
-                        None,
-                        failure,
-                        move |s, id| s.uninstall(id).map(|()| said),
-                    );
+            // A download under way is held (lot J-45): `Message::Frame` cancels it once the
+            // hold is over. A click starts the hold.
+            Target::CancelDownload(id) if self.under_way(&id) => {
+                if self.hold.is_none() {
+                    self.hold = Some(Instant::now());
+                    self.motion.now = Instant::now();
                 }
             }
+            Target::CancelDownload(id) => return self.cancel_download(id),
+            Target::ResumeIn(id) => return self.resume_in(id),
             Target::Verify(id) => {
                 let (game, launcher) = (self.name_of(&id), self.launcher_of(&id));
                 // Steam refuses it while it downloads the game: said without asking it.
@@ -1925,7 +1912,6 @@ impl App {
                     .and_then(|s| s.launcher());
                 return self.open_launcher(key, launch);
             }
-            Target::ResumeIn(id) => return self.resume_in(id),
             Target::OpenIn(id) => {
                 let launch = self.source(&id).and_then(|s| s.open_in_launcher(&id));
                 let key = self.source(&id).map_or("", |s| s.key());
@@ -1948,6 +1934,7 @@ impl App {
                 };
                 return self.keyboard_typed(outcome);
             }
+            Target::Pair(pick) => return self.pick(pick),
             Target::Rumble(device) => {
                 pad::rumble(Some(&device), RUMBLE_TEST.0, RUMBLE_TEST.1, RUMBLE_TEST.2)
             }
@@ -1982,18 +1969,13 @@ impl App {
             }
             Target::Dismiss => {}
             Target::QuickAccess => return self.toggle_quick(),
+            Target::InstallDiscord => return self.quick_discord(quick::Discord::Absent),
             Target::Onboard(choice) => return self.onboard(choice),
             Target::Connect(service) => return self.connect(service),
             Target::ConnectDone => return self.end_connect(false),
             Target::ConnectRetry => return self.retry_connect(),
             Target::Accounts => return self.open_accounts(),
             Target::Account(action) => return self.account_action(action),
-            Target::Place(index) => {
-                let path = self.full.libraries.get(index).map(|l| l.path.clone());
-                if let (Some(onboarding), Some(path)) = (&mut self.onboarding, path) {
-                    onboarding.library = Some(path);
-                }
-            }
             // Held, never pressed: `Message::Frame` ends the game once the hold is over.
             Target::Quit => {}
         }
@@ -2022,7 +2004,11 @@ impl App {
             && self.account_menu.is_none()
             && self.options.is_none()
         {
-            return self.focused() == Some(Target::Quit);
+            return match self.focused() {
+                Some(Target::Quit) => true,
+                Some(Target::CancelDownload(id)) => self.under_way(&id),
+                _ => false,
+            };
         }
         self.sheet == Some(Sheet::Uninstall) && self.focused() == Some(Target::Confirm)
     }
@@ -2082,7 +2068,10 @@ impl App {
     /// The tile « Discord »: installs it from Flathub, then opens it; shows or hides its
     /// window over the screen (lot Q-220).
     fn quick_discord(&mut self, how: quick::Discord) -> Task<Message> {
-        if self.discord_install.is_some() {
+        if matches!(
+            self.discord_state(),
+            quick::DiscordState::Installing(_) | quick::DiscordState::NoFlatpak
+        ) {
             return Task::none();
         }
         let places = self.quick_places.clone();
@@ -2116,6 +2105,39 @@ impl App {
                 Task::batch([close, run(program, args, Failure::Open("Discord".into()))])
             }
         }
+    }
+
+    /// Discord's state, the same in every place that shows it (lot J-49): the tile of « Accès
+    /// rapide », the row of « Menu », the card of the first start. An install started here
+    /// shows at once; the rest is read once a second (`quick::discord_now`).
+    pub fn discord_state(&self) -> quick::DiscordState {
+        let installing = self.discord_install.is_some()
+            || self.presence(Service::Discord) == Some(Presence::Installing);
+        if installing {
+            return quick::DiscordState::Installing(quick::install_progress());
+        }
+        if self.discord_panel != quick::Panel::Closed {
+            return quick::DiscordState::Open;
+        }
+        self.discord
+    }
+
+    /// Whether X ends Discord in « Accès rapide »: its tile focused, its Flatpak running.
+    pub fn closes_discord(&self) -> bool {
+        self.menu.as_ref().is_some_and(|menu| {
+            menu.focused() == Some(Item::Discord) && menu.status.discord == quick::Discord::Flatpak
+        }) && self.discord_state() == quick::DiscordState::Open
+    }
+
+    /// Ends Discord's Flatpak, its window and its calls with it: X on its tile while it runs.
+    fn close_discord(&mut self) -> Task<Message> {
+        let command = self.quick_places.as_ref().and_then(quick::discord_kill);
+        let (true, Some((program, args))) = (self.closes_discord(), command) else {
+            return Task::none();
+        };
+        self.discord_panel = quick::Panel::Closed;
+        self.discord = quick::DiscordState::Installed;
+        run(program, args, Failure::Open("Discord".into()))
     }
 
     /// How long Discord's Flatpak has been installing, as shown (lot Q-220).
@@ -2203,6 +2225,7 @@ impl App {
                 return Task::batch([self.quick_ask(ask), self.quick_scroll()]);
             }
             Press::Select if self.hold.is_none() => menu.select(),
+            Press::Options if menu.focused() == Some(Item::Discord) => Ask::CloseDiscord,
             // B goes back from a second page, then closes.
             Press::Back if menu.back() => Ask::Nothing,
             Press::Back | Press::Menu => Ask::Close,
@@ -2283,6 +2306,7 @@ impl App {
                 let how = menu.status.discord;
                 self.quick_discord(how)
             }
+            Ask::CloseDiscord => self.close_discord(),
             // Shown or hidden at once over the game, kept for it as in its « Options ».
             Ask::Counter => {
                 if let Some(id) = self.quick.running.clone() {
@@ -2341,7 +2365,7 @@ impl App {
         self.close_sheet();
         match sheet {
             Sheet::Install => {
-                if self.busy.is_some() || self.paused {
+                if self.busy.is_some() {
                     if !self.queued(&id) {
                         self.queue.push_back(id);
                     }
@@ -2675,6 +2699,11 @@ impl App {
             frames,
             keys,
             Subscription::run(pad::events).map(Message::Pad),
+            if self.pads.search.is_some() {
+                Subscription::run(controllers::changes)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
@@ -2870,6 +2899,7 @@ fn uninstall_said(source: Option<&dyn Source>) -> Tr {
 
 pub(crate) mod accounts;
 pub(crate) mod controllers;
+pub(crate) mod downloads;
 pub(crate) mod install;
 pub(crate) mod launch;
 pub(crate) mod leave;
