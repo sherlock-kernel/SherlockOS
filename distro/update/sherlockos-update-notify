@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Shows a notification of the updates in the user's session, as the user: started by
 # sherlockos-update (as root) through `systemd-run --user --machine=<user>@.host`
-# (docs/updates.md). Its texts are interface text, in French.
+# (docs/updates.md). Its texts are interface text, in the user's language (lot Q-275: French or
+# English).
 #
 #   sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware [COUNT] [SNAPSHOT]
 #
@@ -15,93 +16,122 @@ snapshot="${3:-}"
 [[ "$count" =~ ^[0-9]{1,5}$ ]] || count=0
 [[ "$snapshot" =~ ^[0-9]{1,7}$ ]] || snapshot=""
 
+# The interface's language, as sherlock_ui::i18n reads it: Control Room's choice in
+# $XDG_CONFIG_HOME/locale.conf (this runs in the user's manager, not in the session), then
+# LANGUAGE, LC_ALL, LC_MESSAGES and LANG; French when none is French or English.
+language() {
+    local conf="${XDG_CONFIG_HOME:-${HOME:-}/.config}/locale.conf" value one
+    for value in "$(sed -n 's/^LANGUAGE=//p' "$conf" 2>/dev/null)" \
+        "$(sed -n 's/^LANG=//p' "$conf" 2>/dev/null)" \
+        "${LANGUAGE:-}" "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"; do
+        value="${value//\"/}"
+        for one in ${value//:/ }; do
+            case "$one" in
+                fr | fr[_.@-]*) echo fr && return ;;
+                en | en[_.@-]*) echo en && return ;;
+            esac
+        done
+    done
+    echo fr
+}
+lang="$(language)"
+# say ENGLISH FRENCH: the text in the interface's language.
+say() {
+    if [[ "$lang" == en ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+
 plural=""
 [[ "$count" -le 1 ]] || plural=s
+# English counts one update, but zero updates.
+en_plural=s
+[[ "$count" != 1 ]] || en_plural=""
 # check-language: allow-next-line
-updates="$count mise$plural à jour"
+updates="$(say "$count update$en_plural" "$count mise$plural à jour")"
 # check-language: allow-next-line
-back="Pour revenir en arrière, choisis « Avant la mise à jour » dans le menu de démarrage."
+back="$(say "To go back, choose “Before the update” in the boot menu." "Pour revenir en arrière, choisis « Avant la mise à jour » dans le menu de démarrage.")"
 # check-language: allow-next-line
-[[ -z "$snapshot" ]] || back="${back%.} (instantané $snapshot)."
+[[ -z "$snapshot" ]] || back="${back%.} ($(say snapshot instantané) $snapshot)."
+# check-language: allow-next-line
+restart_action=(--action=restart="$(say Restart Redémarrer)")
 action=()
 urgency=normal
 failure=0
 case "$kind" in
     installed)
         # check-language: allow-next-line
-        title="SherlockOS est à jour"
+        title="$(say "SherlockOS is up to date" "SherlockOS est à jour")"
         # check-language: allow-next-line
-        body="$updates installée$plural."
+        body="$(say "$updates installed." "$updates installée$plural.")"
         urgency=low
         ;;
     restart)
         # check-language: allow-next-line
-        title="Redémarre pour finir la mise à jour"
+        title="$(say "Restart to finish the update" "Redémarre pour finir la mise à jour")"
         # check-language: allow-next-line
-        body="$updates installée$plural. Redémarre l'ordinateur pour utiliser le nouveau système."
-        # check-language: allow-next-line
-        action=(--action=restart=Redémarrer)
+        body="$(say "$updates installed. Restart the computer to use the new system." "$updates installée$plural. Redémarre l'ordinateur pour utiliser le nouveau système.")"
+        action=("${restart_action[@]}")
         ;;
     ready)
         # check-language: allow-next-line
-        title="Mises à jour prêtes"
+        title="$(say "Updates ready" "Mises à jour prêtes")"
         # check-language: allow-next-line
-        body="$updates téléchargée$plural, prête$plural à installer."
-        action=(--action=install=Installer)
+        body="$(say "$updates downloaded, ready to install." "$updates téléchargée$plural, prête$plural à installer.")"
+        action=(--action=install="$(say Install Installer)")
         ;;
     problems)
         # check-language: allow-next-line
-        title="Mise à jour installée, avec un problème"
+        title="$(say "Update installed, with a problem" "Mise à jour installée, avec un problème")"
         # check-language: allow-next-line
-        body="Un service ne fonctionne plus correctement. $back"
+        body="$(say "A service no longer works correctly." "Un service ne fonctionne plus correctement.") $back"
         urgency=critical
         failure=1
         ;;
     error)
         # check-language: allow-next-line
-        title="La mise à jour a échoué"
+        title="$(say "The update failed" "La mise à jour a échoué")"
         # check-language: allow-next-line
-        body="Le système n'a pas été modifié, ou il peut revenir en arrière. $back"
+        body="$(say "The system was not changed, or it can go back." "Le système n'a pas été modifié, ou il peut revenir en arrière.") $back"
         urgency=critical
         failure=1
         ;;
     rolled-back)
         # check-language: allow-next-line
-        title="La mise à jour a été annulée"
+        title="$(say "The update was canceled" "La mise à jour a été annulée")"
         # check-language: allow-next-line
-        body="Une étape de la mise à jour a échoué. Redémarre l'ordinateur pour retrouver le système précédent"
+        body="$(say "A step of the update failed. Restart the computer to get the previous system back" "Une étape de la mise à jour a échoué. Redémarre l'ordinateur pour retrouver le système précédent")"
         # check-language: allow-next-line
-        [[ -z "$snapshot" ]] || body="$body (instantané $snapshot)"
+        [[ -z "$snapshot" ]] || body="$body ($(say snapshot instantané) $snapshot)"
         body="$body."
-        # check-language: allow-next-line
-        action=(--action=restart=Redémarrer)
+        action=("${restart_action[@]}")
         urgency=critical
         failure=1
         ;;
     pacnew)
         # check-language: allow-next-line
-        title="Fichiers de configuration à comparer"
+        title="$(say "Configuration files to compare" "Fichiers de configuration à comparer")"
         verb=a
         [[ -z "$plural" ]] || verb=ont
+        en_verb=has
+        [[ -z "$en_plural" ]] || en_verb=have
         # check-language: allow-next-line
-        body="$count fichier$plural de /etc $verb une nouvelle version (.pacnew). Rien n'a été écrasé. Compare les deux versions avant de choisir."
+        body="$(say "$count file$en_plural of /etc $en_verb a new version (.pacnew). Nothing was overwritten. Compare both versions before you choose." "$count fichier$plural de /etc $verb une nouvelle version (.pacnew). Rien n'a été écrasé. Compare les deux versions avant de choisir.")"
         urgency=low
         ;;
     firmware)
         # check-language: allow-next-line
-        title="Nouveau firmware disponible"
+        title="$(say "New firmware available" "Nouveau firmware disponible")"
         # check-language: allow-next-line
         can=peut
         [[ -z "$plural" ]] || can=peuvent
         # check-language: allow-next-line
-        body="$count appareil$plural de ton ordinateur $can recevoir un nouveau firmware. Il n'est pas installé automatiquement. Installe-le avec fwupd, dans Control Room, page Firmwares."
+        body="$(say "$count device$en_plural of your computer can get new firmware. It is not installed automatically. Install it with fwupd, from “Firmware” in Control Room." "$count appareil$plural de ton ordinateur $can recevoir un nouveau firmware. Il n'est pas installé automatiquement. Installe-le avec fwupd, dans Control Room, page Firmwares.")"
         urgency=low
         ;;
     held)
         # check-language: allow-next-line
-        title="Mise à jour en attente"
+        title="$(say "Update on hold" "Mise à jour en attente")"
         # check-language: allow-next-line
-        body="La mise à jour du noyau attend un pilote NVIDIA vérifié. Elle sera installée dès qu'il sera disponible."
+        body="$(say "The kernel update waits for a verified NVIDIA driver. It will be installed as soon as one is available." "La mise à jour du noyau attend un pilote NVIDIA vérifié. Elle sera installée dès qu'il sera disponible.")"
         urgency=low
         ;;
     *)
@@ -114,12 +144,12 @@ esac
 # written in it, to send or not; nothing is done without his plan and the consent window.
 if [[ "$failure" == 1 ]]; then
     # check-language: allow-next-line
-    action+=(--action=explain=Expliquer --action=repair=Réparer)
+    action+=(--action=explain="$(say Explain Expliquer)" --action=repair="$(say Repair Réparer)")
 fi
 # check-language: allow-next-line
-explain="La mise à jour de SherlockOS a échoué ou a posé un problème : explique-moi ce qui s'est passé, d'après son journal. Ne change rien."
+explain="$(say "The SherlockOS update failed or caused a problem: explain what happened, from its journal. Do not change anything." "La mise à jour de SherlockOS a échoué ou a posé un problème : explique-moi ce qui s'est passé, d'après son journal. Ne change rien.")"
 # check-language: allow-next-line
-repair="La mise à jour de SherlockOS a échoué ou a posé un problème : regarde ce qui s'est passé et propose-moi de le réparer."
+repair="$(say "The SherlockOS update failed or caused a problem: look at what happened and offer to repair it." "La mise à jour de SherlockOS a échoué ou a posé un problème : regarde ce qui s'est passé et propose-moi de le réparer.")"
 ask_sherlock() {
     "${SHERLOCKOS_BIN:-/usr/lib/sherlockos}/launcher" --ask "$1" || true
 }

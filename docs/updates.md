@@ -339,6 +339,15 @@ by `notify-send` and our notification daemon:
 
 « Prêtes » and « en attente » are said once per release of the index, not at every run.
 
+The texts are in the language of the user's interface (lot Q-275), as `sherlock_ui::i18n` reads
+it: the one Control Room writes in `$XDG_CONFIG_HOME/locale.conf` first (the user's manager, where
+the notifier runs, does not have the session's variables), then `LANGUAGE`, `LC_ALL`,
+`LC_MESSAGES` and `LANG`; French when none is French or English. In English: « SherlockOS is up
+to date », « Restart to finish the update », « Updates ready »… with « Restart », « Install »,
+« Explain » and « Repair ». The snapshots' descriptions (« Avant la mise à jour du … », « Before
+the update of … ») and the reason a shutdown is held (« Update in progress ») follow the system's
+language instead, `/etc/locale.conf`: the boot menu that lists them is the system's.
+
 On a failure (lot A-32), « Expliquer » and « Réparer » run `launcher --ask <request>`
 (`$SHERLOCKOS_BIN`, else `/usr/lib/sherlockos`): Sherlock's panel opens with the request written
 in it, which the user reads and sends or not. « Expliquer » asks him to say what happened from the
