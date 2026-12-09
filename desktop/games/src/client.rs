@@ -95,7 +95,8 @@ struct Watch {
 #[derive(Debug, Clone)]
 pub struct Client {
     pub steam: Steam,
-    /// The dedicated card's offload variables, empty with one card.
+    /// The variables the client is started with, which its games inherit: never a graphics
+    /// card's, which would keep the dedicated card awake for the client (issue #874).
     pub offload: Vec<(String, String)>,
     /// Where `steam` and `flatpak` are looked for.
     pub path: Vec<PathBuf>,
@@ -279,8 +280,8 @@ impl Client {
         }
     }
 
-    /// Starts the client without a window, its games on the dedicated card. Nothing when it runs,
-    /// is starting, or is hung (`retry` ends that one).
+    /// Starts the client without a window. Nothing when it runs, is starting, or is hung
+    /// (`retry` ends that one).
     pub fn start(&self) -> Result<(), Error> {
         if !matches!(self.state(), State::Stopped | State::Crashing) {
             return Ok(());
@@ -424,7 +425,7 @@ fn alive(proc: &Path, pid: u32) -> bool {
 }
 
 /// `roots` and every process under them, read from the parents in `proc`.
-fn tree(proc: &Path, roots: &[u32]) -> Vec<u32> {
+pub(crate) fn tree(proc: &Path, roots: &[u32]) -> Vec<u32> {
     let parents: Vec<(u32, u32)> = std::fs::read_dir(proc)
         .into_iter()
         .flatten()
