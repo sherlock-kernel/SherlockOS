@@ -147,6 +147,58 @@ pub struct Progress {
     pub total: u64,
 }
 
+/// Why an install failed, as the source tells it (lot G-08b): the interface says it in plain
+/// words, and offers to try again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// Not enough free space where the game goes.
+    Space,
+    /// A download failed: no network, or the site did not answer.
+    Download,
+    /// A file downloaded did not match its checksum: not used.
+    Checksum,
+    /// The Windows prefix could not be made (Proton, winetricks).
+    Prepare,
+    /// The installer ended without the program installed.
+    Installer,
+    /// A program the install needs is missing.
+    Missing,
+    /// The launcher was open while its prefix had to be made again.
+    Busy,
+    /// The install stopped half way: the machine was turned off, or it was killed.
+    Interrupted,
+    /// Anything else: the log tells.
+    Other,
+}
+
+impl Fault {
+    /// The word a source writes for it; an unknown word is `Other`.
+    pub fn parse(word: &str) -> Self {
+        match word {
+            "space" => Self::Space,
+            "download" => Self::Download,
+            "checksum" => Self::Checksum,
+            "prepare" => Self::Prepare,
+            "installer" => Self::Installer,
+            "missing" => Self::Missing,
+            "busy" => Self::Busy,
+            "interrupted" => Self::Interrupted,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// What an uninstall can leave behind (lot G-08b): the sheet then offers « Tout supprimer »
+/// beside « Désinstaller ».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Leftovers {
+    /// The game's files « Désinstaller » keeps aside for a later install, and their size when
+    /// it is known; `None` when there are none.
+    pub kept: Option<Option<u64>>,
+    /// Folders of older installs, which only « Tout supprimer » removes.
+    pub old: bool,
+}
+
 /// The program and the arguments that start a game: its launcher and the game's address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
@@ -354,6 +406,19 @@ pub trait Source: Send + Sync + fmt::Debug {
     }
     fn uninstall(&self, _id: &Id) -> Result<(), Error> {
         Err(Error::Unsupported(self.key()))
+    }
+    /// What an uninstall of `id` leaves behind, when it can (lot G-08b); `None`: it removes
+    /// all at once.
+    fn leftovers(&self, _id: &Id) -> Option<Leftovers> {
+        None
+    }
+    /// Uninstalls `id` with its leftovers: the sheet's « Tout supprimer ».
+    fn uninstall_all(&self, id: &Id) -> Result<(), Error> {
+        self.uninstall(id)
+    }
+    /// The log of `id`'s install, said when it failed (`Status::Failed`).
+    fn install_log(&self, _id: &Id) -> Option<PathBuf> {
+        None
     }
     /// Moves `id` to `library`; `moved` is told the bytes copied so far.
     fn relocate(

@@ -10,13 +10,19 @@
 //! launcher runs without the game, the launch screen says that it waits for the player
 //! (`Starting::Question`); the game runs while a process of the user is `StarCitizen.exe`.
 //!
+//! An install that failed stays listed, with why (`Status::Failed`, lot G-08b): the helper
+//! writes `failed <reason>` in its state file, and the interface offers to try again. Its
+//! uninstall is the helper's too: the game's files (about 100 GB) are kept aside for a later
+//! install, or removed with everything else (docs/games.md).
+//!
 //! A Star Citizen that Lutris installed is Lutris' game: this source then stays out.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use super::{
-    Capabilities, Error, Id, Install, Launch, Listed, Places, Progress, Source, Starting, Status,
+    Capabilities, Error, Fault, Id, Install, Launch, Leftovers, Listed, Places, Progress, Source,
+    Starting, Status,
 };
 
 pub const KEY: &str = "rsi";
@@ -29,12 +35,19 @@ pub const DEFAULT_PREFIX: &str = "Games/star-citizen";
 /// The launcher, inside the prefix.
 pub const LAUNCHER_EXE: &str =
     "drive_c/Program Files/Roberts Space Industries/RSI Launcher/RSI Launcher.exe";
+/// The game's folder, inside the prefix: what an uninstall can keep aside.
+const GAME_DIR: &str = "drive_c/Program Files/Roberts Space Industries/StarCitizen";
 /// The game's main archive, inside the prefix: its size is the game's.
 const DATA_P4K: &str = "drive_c/Program Files/Roberts Space Industries/StarCitizen/LIVE/Data.p4k";
 /// The launch script the LUG Helper writes, and the helper too, in the same format.
 pub const LAUNCH_SCRIPT: &str = "sc-launch.sh";
 /// The helper's state while it installs, under the user's data folder.
 pub const STATE_FILE: &str = "sherlockos/games/star-citizen-install";
+/// The helper's log of its installs and uninstalls, beside it.
+pub const INSTALL_LOG: &str = "sherlockos/games/star-citizen-install.log";
+/// The marks of the folders an older install left beside the prefix: a Wine prefix of before
+/// Proton, the game's files kept by an uninstall.
+const OLD_MARKS: [&str; 2] = [".wine-", ".keep-"];
 /// Where the LUG Helper writes the prefix it installed, under the user's configuration folder.
 const LUG_PREFIX_FILE: &str = "starcitizen-lug/winedir.conf";
 /// Bytes read of a small file of this source, at most.
@@ -73,6 +86,20 @@ pub fn parse_state(text: &str) -> Option<Installing> {
         done: done.min(total),
         total,
     })
+}
+
+/// The state file's text, if it says an install failed: `failed <reason>`, the reason one word
+/// (an unknown one is `Fault::Other`).
+pub fn parse_failure(text: &str) -> Option<Fault> {
+    let mut words = text.lines().next()?.split_ascii_whitespace();
+    (words.next()? == "failed").then(|| words.next().map_or(Fault::Other, Fault::parse))
+}
+
+/// Where the helper's install stands, from its state file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Installing(Installing),
+    Failed(Fault),
 }
 
 /// A small regular file's text, never through a link.
@@ -203,13 +230,85 @@ impl Rsi {
         self.prefix.join(LAUNCHER_EXE).is_file()
     }
 
+    /// The helper's install: under way while its process lives, failed when it said so or
+    /// when it died without ending (`Fault::Interrupted`).
+    pub fn state(&self) -> Option<State> {
+        let text = small(&self.places.data_home.join(STATE_FILE))?;
+        if let Some(fault) = parse_failure(&text) {
+            return Some(State::Failed(fault));
+        }
+        let state = parse_state(&text)?;
+        Some(if Path::new("/proc").join(state.pid.to_string()).is_dir() {
+            State::Installing(state)
+        } else {
+            State::Failed(Fault::Interrupted)
+        })
+    }
+
     /// The helper's install under way: its process alive.
     pub fn installing(&self) -> Option<Installing> {
-        let state = parse_state(&small(&self.places.data_home.join(STATE_FILE))?)?;
-        Path::new("/proc")
-            .join(state.pid.to_string())
-            .is_dir()
-            .then_some(state)
+        match self.state()? {
+            State::Installing(installing) => Some(installing),
+            State::Failed(_) => None,
+        }
+    }
+
+    /// Whether the game's folder holds files of the game, beyond the empty `LIVE` the install
+    /// makes: the uninstall can keep them.
+    fn game_files(&self) -> bool {
+        std::fs::read_dir(self.prefix.join(GAME_DIR))
+            .into_iter()
+            .flat_map(|entries| entries.take(1000).flatten())
+            .any(|entry| {
+                let path = entry.path();
+                !entry.file_type().is_ok_and(|t| t.is_dir())
+                    || std::fs::read_dir(&path).is_ok_and(|mut inner| inner.next().is_some())
+            })
+    }
+
+    /// Whether folders of older installs stand beside the prefix: `<prefix>.wine-<date>`,
+    /// `<prefix>.keep-<date>`.
+    fn old_installs(&self) -> bool {
+        let (Some(parent), Some(name)) = (self.prefix.parent(), self.prefix.file_name()) else {
+            return false;
+        };
+        let name = name.to_string_lossy();
+        std::fs::read_dir(parent)
+            .into_iter()
+            .flat_map(|entries| entries.take(10_000).flatten())
+            .any(|entry| {
+                let other = entry.file_name();
+                let other = other.to_string_lossy();
+                other
+                    .strip_prefix(name.as_ref())
+                    .is_some_and(|rest| OLD_MARKS.iter().any(|mark| rest.starts_with(mark)))
+                    && entry.file_type().is_ok_and(|t| t.is_dir())
+            })
+    }
+
+    /// The helper's `uninstall`, with `how` (`--keep-game`, `--all`); it refuses while the
+    /// launcher or the game runs, or an install is under way.
+    fn remove(&self, id: &Id, how: &str) -> Result<(), Error> {
+        if id.source() != KEY || !valid(id.local()) {
+            return Err(Error::NotFound(id.to_string()));
+        }
+        let helper = self.helper.as_ref().ok_or(Error::Missing(HELPER))?;
+        let status = std::process::Command::new(helper)
+            .args(["uninstall", "--prefix"])
+            .arg(&self.prefix)
+            .arg(how)
+            .env_clear()
+            .envs(super::environment(&self.places))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|error| Error::Failed(format!("{HELPER}: {error}")))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(Error::Failed(format!("{HELPER} uninstall {how}: {status}")))
+        }
     }
 
     /// The helper run with `command` on this prefix, or the prefix's own launch script when
@@ -249,14 +348,16 @@ impl Source for Rsi {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             launch: true,
+            uninstall: self.helper.is_some(),
             ..Capabilities::default()
         }
     }
 
     fn games(&self) -> Vec<Listed> {
+        let state = self.state();
         let installing = self.installing();
         let installed = self.launcher_installed() && installing.is_none();
-        if !installed && installing.is_none() {
+        if !installed && state.is_none() {
             return Vec::new();
         }
         let size = if installed {
@@ -280,13 +381,51 @@ impl Source for Rsi {
 
     fn progress(&self, id: &Id) -> Option<Progress> {
         (id.source() == KEY && valid(id.local()))
-            .then(|| self.installing())
+            .then(|| self.state())
             .flatten()
-            .map(|i| Progress {
-                status: Status::Downloading,
-                done: i.done,
-                total: i.total,
+            .map(|state| match state {
+                State::Installing(i) => Progress {
+                    status: Status::Downloading,
+                    done: i.done,
+                    total: i.total,
+                },
+                State::Failed(fault) => Progress {
+                    status: Status::Failed(fault),
+                    done: 0,
+                    total: 0,
+                },
             })
+    }
+
+    /// The game's files kept aside by « Désinstaller », when it has some; the folders of older
+    /// installs, which « Tout supprimer » removes too.
+    fn leftovers(&self, id: &Id) -> Option<Leftovers> {
+        if id.source() != KEY || !valid(id.local()) {
+            return None;
+        }
+        let kept = self.game_files().then(|| {
+            std::fs::symlink_metadata(self.prefix.join(DATA_P4K))
+                .ok()
+                .filter(std::fs::Metadata::is_file)
+                .map(|m| m.len())
+        });
+        let old = self.old_installs();
+        (kept.is_some() || old).then_some(Leftovers { kept, old })
+    }
+
+    /// The prefix removed, the game's files kept beside it (`<prefix>.keep-<date>`): the next
+    /// install takes them back.
+    fn uninstall(&self, id: &Id) -> Result<(), Error> {
+        self.remove(id, "--keep-game")
+    }
+
+    /// The prefix, the game's files, and the folders of older installs removed.
+    fn uninstall_all(&self, id: &Id) -> Result<(), Error> {
+        self.remove(id, "--all")
+    }
+
+    fn install_log(&self, id: &Id) -> Option<PathBuf> {
+        (id.source() == KEY).then(|| self.places.data_home.join(INSTALL_LOG))
     }
 
     fn downloads(&self) -> Vec<(Id, Progress)> {
@@ -436,13 +575,113 @@ mod tests {
         assert_eq!(downloads.len(), 1);
         assert_eq!(downloads[0].0.as_str(), "rsi:star-citizen");
         assert_eq!((downloads[0].1.done, downloads[0].1.total), (150, 600));
-        // A helper that died: no install under way.
+        // A helper that died half way: its install was interrupted.
         home.file(
             &format!(".local/share/{STATE_FILE}"),
             "running 4194305 150 600\n",
         );
-        assert!(rsi.games().is_empty());
-        assert!(rsi.downloads().is_empty());
+        assert_eq!(rsi.installing(), None);
+        assert_eq!(rsi.games().len(), 1);
+        assert_eq!(
+            rsi.downloads()[0].1.status,
+            Status::Failed(Fault::Interrupted)
+        );
+    }
+
+    #[test]
+    fn the_reason_of_a_failed_install() {
+        assert_eq!(parse_failure("failed space\n"), Some(Fault::Space));
+        assert_eq!(parse_failure("failed checksum"), Some(Fault::Checksum));
+        assert_eq!(parse_failure("failed"), Some(Fault::Other));
+        assert_eq!(
+            parse_failure("failed from-a-newer-helper"),
+            Some(Fault::Other)
+        );
+        for other in ["", "running 42 1 2", "failedspace", " "] {
+            assert_eq!(parse_failure(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_failed_install_is_listed_with_its_reason_and_its_log() {
+        let (home, places) = Home::new("failed");
+        home.file("bin/sherlockos-star-citizen", "");
+        home.file(&format!(".local/share/{STATE_FILE}"), "failed download\n");
+        let rsi = Rsi::find(&places).unwrap();
+        let games = rsi.games();
+        assert_eq!(games.len(), 1);
+        assert!(!games[0].installed);
+        assert_eq!(games[0].size, None);
+        let progress = rsi.progress(&Rsi::id()).unwrap();
+        assert_eq!(progress.status, Status::Failed(Fault::Download));
+        assert_eq!(rsi.downloads().len(), 1);
+        assert_eq!(
+            rsi.install_log(&Rsi::id()),
+            Some(home.0.join(".local/share").join(INSTALL_LOG))
+        );
+        assert!(rsi.launch(&Rsi::id()).is_err(), "nothing to play");
+        assert!(
+            rsi.launcher().is_some(),
+            "the launcher's tile installs again"
+        );
+    }
+
+    #[test]
+    fn what_an_uninstall_leaves() {
+        let (home, places) = Home::new("leftovers");
+        home.file("bin/sherlockos-star-citizen", "");
+        home.file(&format!("Games/star-citizen/{LAUNCHER_EXE}"), "MZ");
+        std::fs::create_dir_all(home.0.join(format!("Games/star-citizen/{GAME_DIR}/LIVE")))
+            .unwrap();
+        let rsi = Rsi::find(&places).unwrap();
+        assert!(rsi.capabilities().uninstall);
+        assert_eq!(rsi.leftovers(&Rsi::id()), None, "an empty LIVE is nothing");
+        home.file(&format!("Games/star-citizen/{DATA_P4K}"), "12345");
+        assert_eq!(
+            rsi.leftovers(&Rsi::id()),
+            Some(Leftovers {
+                kept: Some(Some(5)),
+                old: false
+            })
+        );
+        std::fs::remove_file(home.0.join(format!("Games/star-citizen/{DATA_P4K}"))).unwrap();
+        home.file("Games/star-citizen.wine-20261208-101010/system.reg", "");
+        home.file("Games/star-citizen.other/x", "");
+        assert_eq!(
+            rsi.leftovers(&Rsi::id()),
+            Some(Leftovers {
+                kept: None,
+                old: true
+            })
+        );
+        assert_eq!(rsi.leftovers(&Id::new("steam", "70")), None);
+    }
+
+    #[test]
+    fn the_uninstall_is_the_helpers_and_says_when_it_refused() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (home, places) = Home::new("uninstall");
+        let told = home.0.join("told");
+        let helper = home.file(
+            "bin/sherlockos-star-citizen",
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >>'{}'\n[ \"$4\" = --keep-game ]\n",
+                told.display()
+            ),
+        );
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let rsi = Rsi::find(&places).unwrap();
+        rsi.uninstall(&Rsi::id()).unwrap();
+        assert!(rsi.uninstall_all(&Rsi::id()).is_err(), "the helper refused");
+        let prefix = home.0.join("Games/star-citizen");
+        assert_eq!(
+            std::fs::read_to_string(&told).unwrap(),
+            format!(
+                "uninstall\n--prefix\n{p}\n--keep-game\nuninstall\n--prefix\n{p}\n--all\n",
+                p = prefix.display()
+            )
+        );
+        assert!(rsi.uninstall(&Id::new(KEY, "ptu")).is_err());
     }
 
     #[test]

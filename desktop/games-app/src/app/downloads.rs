@@ -74,6 +74,10 @@ impl App {
                 if status == Some(Status::Paused) && self.can_resume_in(id) {
                     row.push(Target::ResumeIn(id.clone()));
                 }
+                // An install that failed (lot G-08b): « Réessayer »; « Options » removes it.
+                if matches!(status, Some(Status::Failed(_))) {
+                    row.push(Target::Reinstall(id.clone()));
+                }
                 if matches!(status, Some(Status::Downloading | Status::Paused)) {
                     row.push(Target::CancelDownload(id.clone()));
                 }

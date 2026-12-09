@@ -112,6 +112,13 @@ impl App {
             block = block.push(sherlock_ui::component::progress_bar(done));
             block = block.push(muted(self.progress_line(id), look::META_SIZE));
         }
+        // An install that failed: why, and where its log is (lot G-08b).
+        if let Some(Status::Failed(fault)) = self.progress(id).map(|p| p.status) {
+            block = block.push(muted(super::fault_words(fault).get(), look::BODY_SIZE));
+            if let Some(log) = self.install_log_line(id) {
+                block = block.push(muted(log, look::META_SIZE));
+            }
+        }
         block.into()
     }
 
@@ -142,6 +149,7 @@ impl App {
             Some(Status::Validating) => (t::PAGE_VERIFYING.get().to_owned(), Tone::Plain),
             Some(Status::Uninstalling) => (t::UNINSTALLING.get().to_owned(), Tone::Plain),
             Some(Status::Damaged) => (t::PAGE_FILES_MISSING.get().to_owned(), Tone::Warning),
+            Some(Status::Failed(_)) => (t::INSTALL_FAILED.get().to_owned(), Tone::Warning),
             None if self.quick.running.as_ref() == Some(id) => {
                 (t::PAGE_RUNNING.get().to_owned(), Tone::Fine)
             }
@@ -317,6 +325,7 @@ impl App {
             Target::Play(id) => self.play_label(id),
             Target::Install(_) => t::INSTALL,
             Target::ResumeIn(_) => t::CONTINUE,
+            Target::Reinstall(_) => t::RETRY,
             Target::CancelDownload(_) => t::CANCEL,
             Target::Verify(_) => t::VERIFY,
             Target::Sherlock(_) => t::ASK_SHERLOCK,
@@ -353,7 +362,7 @@ impl App {
         }
         let words = self.words(&target).unwrap_or_default();
         let (style, big): (Style, bool) = match &target {
-            Target::Play(_) | Target::Install(_) | Target::ResumeIn(_) => {
+            Target::Play(_) | Target::Install(_) | Target::ResumeIn(_) | Target::Reinstall(_) => {
                 (Box::new(look::play(focused)), true)
             }
             Target::CancelDownload(_) => (Box::new(look::danger(focused)), false),

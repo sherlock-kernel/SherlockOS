@@ -262,7 +262,7 @@ impl App {
                                 ),
                                 column![
                                     label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                                    muted(t::OPEN_LAUNCHER.get(), look::META_SIZE),
+                                    muted(self.launcher_line(key).get(), look::META_SIZE),
                                 ]
                                 .spacing(2),
                             ]
@@ -290,6 +290,19 @@ impl App {
             .width(Length::Fill)
             .height(room)
             .into()
+    }
+
+    /// What a launcher's tile says under its name: that its install failed, when it did (its
+    /// tile installs it again, lot G-08b), else that it opens as it is.
+    pub(crate) fn launcher_line(&self, key: &str) -> sherlock_ui::i18n::Tr {
+        let failed = self.quick.downloads.iter().any(|(id, p)| {
+            id.source() == key && matches!(p.status, games::source::Status::Failed(_))
+        });
+        if failed {
+            t::INSTALL_FAILED
+        } else {
+            t::OPEN_LAUNCHER
+        }
     }
 
     /// A wide tile: the game's header picture, its name, when it was played.
