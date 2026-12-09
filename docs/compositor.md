@@ -1846,11 +1846,11 @@ the window switcher, a click, Mission Control, its application), no longer jumps
 raised (`State::focus`, through `State::start_raise` in `src/window_anim.rs`):
 
 - if a window above it on its workspace covers part of it (the whole windows, title bars
-  included), it grows from `motion::RAISE_SCALE` (0.97) to 1 around its center on
+  included), it grows from `motion::RAISE_SCALE` (0.99) to 1 around its center on
   `motion::RAISE_SPRING` (ratio 1.0: no visible bounce, settled in about 200 ms), and its shadow
-  grows and softens from `motion::RAISE_SHADOW` (0.6) of its offset and blur to its own
+  grows and softens from `motion::RAISE_SHADOW` (0.85) of its offset and blur to its own
   (`Visual::shadow`);
-- the windows it now covers step back to `motion::RECEDE_SCALE` (0.995) around their center
+- the windows it now covers step back to `motion::RECEDE_SCALE` (0.998) around their center
   and come back, over `motion::RECEDE` (200 ms), along half a sinusoid (`motion::recede`);
 - nothing when it was fully visible, for a fullscreen window, with `--window-animations off`,
   or while its genie runs: a window restored from the dock comes back by the genie only.
