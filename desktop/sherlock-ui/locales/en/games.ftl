@@ -19,7 +19,7 @@ games-validating = Verifying…
 games-uninstalling = Uninstalling…
 games-damaged = Files to verify
 games-install = Install
-games-install-asked = Choose where to install the game in Steam's window, then « Install ».
+games-install-asked = Choose where to install the game in Steam's window, then “Install”.
 games-install-title = Install { $game }?
 games-install-size = About { $size } to download.
 games-install-line = Steam installs it here with no other question. The download shows in Downloads.
@@ -104,7 +104,7 @@ games-kind-playstation = PlayStation controller
 games-kind-nintendo = Nintendo controller
 games-battery = Battery { $percent }%
 games-search = Search
-games-search-empty = No game matches « { $query } ».
+games-search-empty = No game matches “{ $query }”.
 games-key-space = Space
 games-key-done = OK
 games-hint-erase = Erase
@@ -246,7 +246,7 @@ games-library-count = { $count ->
 games-search-count = { $count ->
     [one] { $count } game
    *[other] { $count } games
-} for « { $query } »
+} for “{ $query }”
 games-none-installed = No game installed.
 games-no-favorite = No favorite. Add a game to the favorites from its options.
 games-clear-search = Clear the search
