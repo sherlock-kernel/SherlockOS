@@ -21,6 +21,14 @@ pub const ENGINE_RADIUS: f32 = 12.0;
 pub const DOT: f32 = 8.0;
 /// The widest a notice of the engine grows.
 pub const NOTICE_MAX_WIDTH: f32 = 560.0;
+/// A container of the list: its height, the gap between rows, the width of its state column.
+pub const ROW_HEIGHT: f32 = 56.0;
+pub const ROW_GAP: f32 = 2.0;
+pub const STATE_WIDTH: f32 = 220.0;
+/// Narrower than this, the list puts a container's actions under its name and state.
+pub const NARROW_LIST: f32 = 820.0;
+/// The lines of a log kept on screen, read again with each tick while followed.
+pub const LOG_TAIL: usize = 500;
 
 /// The texts of the Lab (`lab.ftl`).
 pub mod text {
@@ -48,10 +56,50 @@ pub mod text {
     pub const START_DOCKER: Tr = Tr("lab-start-docker");
     pub const STARTING: Tr = Tr("lab-starting");
     pub const START_REFUSED: Tr = Tr("lab-start-refused");
+    /// The containers (lot L-11): the list, a container's state and actions, its logs.
+    pub const REFRESH: Tr = Tr("lab-refresh");
+    pub const NO_CONTAINER: Tr = Tr("lab-no-container");
+    pub const CONTAINER_RUNNING: Tr = Tr("lab-container-running");
+    pub const CONTAINER_PAUSED: Tr = Tr("lab-container-paused");
+    pub const CONTAINER_RESTARTING: Tr = Tr("lab-container-restarting");
+    pub const CONTAINER_EXITED: Tr = Tr("lab-container-exited");
+    pub const CONTAINER_CREATED: Tr = Tr("lab-container-created");
+    pub const CONTAINER_OTHER: Tr = Tr("lab-container-other");
+    pub const START: Tr = Tr("lab-start");
+    pub const STOP: Tr = Tr("lab-stop");
+    pub const RESTART: Tr = Tr("lab-restart");
+    pub const LOGS: Tr = Tr("lab-logs");
+    pub const WORKING: Tr = Tr("lab-working");
+    pub const FAILED_GONE: Tr = Tr("lab-failed-gone");
+    pub const FAILED_SILENT: Tr = Tr("lab-failed-silent");
+    pub const LOGS_READING: Tr = Tr("lab-logs-reading");
+    pub const LOGS_EMPTY: Tr = Tr("lab-logs-empty");
+    pub const BACK: Tr = Tr("lab-back");
+    pub const FOLLOW: Tr = Tr("lab-follow");
 
-    /// « Docker 29.1.0 est en marche. »
-    pub fn docker_running(version: &str) -> String {
-        crate::t!("lab-docker-running", version = version)
+    /// « En marche depuis 3 h »: `seconds` said in its largest whole unit.
+    pub fn running_since(seconds: i64) -> String {
+        let seconds = seconds.max(0);
+        let duration = match seconds {
+            ..60 => crate::t!("lab-seconds", count = seconds),
+            60..3600 => crate::t!("lab-minutes", count = seconds / 60),
+            3600..86_400 => crate::t!("lab-hours", count = seconds / 3600),
+            _ => crate::t!("lab-days", count = seconds / 86_400),
+        };
+        crate::t!("lab-running-since", duration = duration)
+    }
+
+    /// Docker's own words for a refusal.
+    pub fn failed_refused(message: &str) -> String {
+        crate::t!("lab-failed-refused", message = message)
+    }
+
+    pub fn logs_title(name: &str) -> String {
+        crate::t!("lab-logs-title", name = name)
+    }
+
+    pub fn logs_line(count: usize) -> String {
+        crate::t!("lab-logs-line", count = count)
     }
 
     /// What to do when the socket is closed to `user`: the group, and the login after.

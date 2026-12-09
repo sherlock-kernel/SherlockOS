@@ -12,6 +12,8 @@ use sherlock_ui::{color, metrics, theme, typography};
 
 use crate::app::{App, Message, Section, WindowAction};
 
+mod containers;
+
 impl Section {
     pub fn label(self) -> &'static str {
         match self {
@@ -145,13 +147,17 @@ impl App {
 
     /// The section open: its title and line, then what it holds.
     fn page(&self) -> Element<'_, Message> {
-        let heading = column![
-            ui::title(self.section.label()),
-            ui::description(self.section.line()),
-        ]
-        .spacing(metrics::GAP_TIGHT);
-        let content = match self.section {
-            Section::Containers => self.containers_section(),
+        let (heading, content) = match (self.section, self.open_logs()) {
+            (Section::Containers, Some(logs)) => (self.logs_heading(logs), self.logs_view(logs)),
+            (Section::Containers, None) => {
+                let refresh = self
+                    .containers()
+                    .map(|_| ui::secondary_button(t::REFRESH.get(), Some(Message::Refresh)).into());
+                (
+                    heading(self.section.label(), self.section.line(), refresh),
+                    self.containers_section(),
+                )
+            }
         };
         let (vertical, horizontal) = look::PAGE_PADDING;
         container(column![heading, content].spacing(look::PAGE_GAP))
@@ -165,9 +171,7 @@ impl App {
     fn containers_section(&self) -> Element<'_, Message> {
         match &self.engine {
             None => ui::description(t::DOCKER_READING.get()).into(),
-            Some(Engine::Running { version, .. }) => {
-                ui::description(t::docker_running(version)).into()
-            }
+            Some(Engine::Running { containers, .. }) => self.container_list(containers),
             Some(Engine::Absent) => {
                 notice(t::DOCKER_ABSENT.get(), t::DOCKER_ABSENT_LINE.get(), None)
             }
@@ -198,6 +202,24 @@ impl App {
             }
         }
     }
+}
+
+/// A section's title and line, with its button on the right.
+pub(crate) fn heading<'a>(
+    title: impl Into<String>,
+    line: impl Into<String>,
+    action: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let texts = column![ui::title(title.into()), ui::description(line.into())]
+        .spacing(metrics::GAP_TIGHT)
+        .width(Length::Fill);
+    let mut line = row![texts]
+        .spacing(metrics::GAP_ROW)
+        .align_y(Alignment::End);
+    if let Some(action) = action {
+        line = line.push(action);
+    }
+    line.into()
 }
 
 /// A card that says why Docker cannot be used, what to do, and the button that does it.

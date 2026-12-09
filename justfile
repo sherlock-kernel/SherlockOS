@@ -42,7 +42,7 @@ check-screenshots:
 
 # Runs the tests that write the captures, a process each as the CI does (needs cargo-nextest), then compares them with their references
 test-visual:
-    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal
+    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal -p lab
     cargo run -q -p visual-check -- check
 
 # The current captures become the references: every one, or those named (a new one is added); --captures <folder> takes them from the CI's artifact
@@ -353,6 +353,7 @@ test-update:
     distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     distro/packages/tests/test-installed-set.sh
     distro/packages/sherlockos/containers/tests/test-docker-group.sh
+    distro/packages/sherlockos/gaming/tests/test-heroic.sh
     distro/update/tests/test-pacnew.sh
     distro/arch/container.sh distro/update/tests/test-check.sh
     distro/arch/container.sh distro/update/tests/test-run.sh
@@ -390,6 +391,7 @@ check-scripts:
     shellcheck -s sh distro/packages/sherlockos/greeter/sherlockos-login-screens
     shellcheck -x distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     shellcheck -x distro/packages/sherlockos/containers/sherlockos-docker-group distro/packages/sherlockos/containers/tests/test-docker-group.sh
+    shellcheck -x distro/packages/sherlockos/gaming/sherlockos-heroic distro/packages/sherlockos/gaming/tests/test-heroic.sh
     shellcheck -x distro/update/sherlockos-pacnew distro/update/tests/test-pacnew.sh
     shellcheck -s sh distro/packages/sherlockos-keyring/sherlockos-keyring.install distro/packages/sherlockos/sherlockos-plymouth.install
     shellcheck distro/update/migrations/[0-9]*

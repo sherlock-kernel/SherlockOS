@@ -4,13 +4,16 @@
 
 use std::time::Instant;
 
-use docker_engine::{Engine, Paths};
+use docker_engine::{Action, Engine, Failure, Paths};
 use iced::{Event, Subscription, Task, event, window};
 use sherlock_ui::color::{Theme, ThemeFade};
 use sherlock_ui::lab::text as t;
 
+mod containers;
 #[cfg(test)]
 mod tests;
+
+pub use containers::{LOGS, Logs};
 
 /// A section of the Lab, in the order of its column. Only those that do something are there:
 /// the sandboxes, the tools and the templates come with their lots (L-12 to L-14).
@@ -38,6 +41,16 @@ pub enum Message {
     /// Docker read, and the tick that reads it again.
     Read(Box<Engine>),
     Tick,
+    /// « Actualiser »: Docker read now.
+    Refresh,
+    /// « Démarrer », « Arrêter » or « Redémarrer » of a container, and Docker's answer.
+    Act(String, Action),
+    Acted(String, Result<(), Failure>),
+    /// « Journal » of a container: its logs opened, read, followed, closed.
+    Logs(String),
+    LogsRead(String, Result<Vec<String>, Failure>),
+    Follow(bool),
+    CloseLogs,
     /// « Démarrer Docker »: systemd took the start, or polkit refused it.
     StartDocker,
     DockerStarted(bool),
@@ -58,6 +71,14 @@ pub struct App {
     pub start_refused: bool,
     /// The account, named in what to do when Docker is closed to it.
     pub user: String,
+    /// When Docker was read last, in seconds since 1970: the containers' uptimes count from it.
+    pub now: i64,
+    /// The container Docker is acting on: its buttons wait.
+    pub busy: Option<String>,
+    /// The container Docker did not act on last, and why: its row says so.
+    pub failed: Option<(String, Failure)>,
+    /// The logs open in place of the list.
+    pub logs: Option<Logs>,
     /// A read under way: the tick waits for it.
     reading: bool,
     theme: ThemeFade,
@@ -78,6 +99,10 @@ impl App {
                 .ok()
                 .filter(|u| !u.is_empty())
                 .unwrap_or_else(|| "$USER".to_owned()),
+            now: 0,
+            busy: None,
+            failed: None,
+            logs: None,
             reading: false,
             theme: ThemeFade::default(),
             main: None,
@@ -113,10 +138,24 @@ impl App {
             Message::Open(section) => self.section = section,
             Message::Read(engine) => {
                 self.reading = false;
+                self.now = appearance_config::epoch_now();
                 self.engine = Some(*engine);
             }
-            Message::Tick if !self.reading => return self.read(),
-            Message::Tick => {}
+            Message::Tick => {
+                let logs = self.follow_logs();
+                // A change of ours on its way shows itself once done.
+                if self.reading || self.busy.is_some() {
+                    return logs;
+                }
+                return Task::batch([self.read(), logs]);
+            }
+            Message::Refresh if !self.reading => return self.read(),
+            Message::Act(..)
+            | Message::Acted(..)
+            | Message::Logs(_)
+            | Message::LogsRead(..)
+            | Message::Follow(_)
+            | Message::CloseLogs => return self.update_containers(message),
             Message::StartDocker => {
                 if self.starting {
                     return Task::none();
@@ -156,13 +195,20 @@ impl App {
         Task::none()
     }
 
-    /// Reads Docker off the interface thread.
-    fn read(&mut self) -> Task<Message> {
+    /// Reads Docker off the interface thread, and when its running containers started.
+    pub(crate) fn read(&mut self) -> Task<Message> {
         self.reading = true;
         let paths = self.paths.clone();
-        Task::perform(async move { docker_engine::read(&paths) }, |engine| {
-            Message::Read(Box::new(engine))
-        })
+        Task::perform(
+            async move {
+                let mut engine = docker_engine::read(&paths);
+                if let Engine::Running { containers, .. } = &mut engine {
+                    docker_engine::started(&paths.socket, containers);
+                }
+                engine
+            },
+            |engine| Message::Read(Box::new(engine)),
+        )
     }
 
     pub fn subscription(&self) -> Subscription<Message> {

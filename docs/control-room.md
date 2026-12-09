@@ -131,7 +131,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
 | « Barre » | The date before the time, the seconds, the battery's percentage (D-26s) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`) | « Bar », « live (500 ms) » |
 | « Jeu et carte graphique » | The card that draws the desktop (on « Écrans » until D-26s) | `$XDG_CONFIG_HOME/sherlockos/graphics.conf` (`main-card`) | « Compositor », « at the next session (D-40) » |
-| « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
+| « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
 | « Pavé tactile et souris » | Right click: « Appuyer à deux doigts » (default) or « Coin en bas à droite »; tap to click; natural scrolling; speed; off while typing | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | Gestures: three fingers down (« Rien » or « Réduire la fenêtre »), tap and drag, drag lock; the gestures that do not change are listed | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | « Montrer les clics » | `$XDG_CONFIG_HOME/sherlockos/pointer.conf` | « Compositor » |
@@ -871,8 +871,22 @@ configuration:
 - the keyboard page: layout, delay and rate written, read back after the application is opened
   again (a restart), a hand-written layout kept, « Celle du système » emptying the key, the
   field to try bounded; the right click offers « Appuyer à deux doigts » first and the corner;
+- « Touches en arrière-plan » (lot J-16b): « Toutes » clicked writes `x11-keys = all` beside
+  the user's lines and says that a password is heard too, « Aucune » writes `never`, the search
+  finds it by « discord » and « appuyer pour parler », a file that cannot be written disables it;
 - captures of every page, dark and light, at 1920 by 1032 (a window maximized on a 1080p
   screen, under the bar) and 520 by 760, in `target/tmp/control-room-*.png`.
+
+**Keys in the background (lot J-16b).** « Touches en arrière-plan », on the keyboard page in a
+card of its own, sets `x11-keys` of `keyboard.conf` (ADR 0064, « Keys for X11 applications » in
+`docs/compositor.md`): the keys Discord and the other X11 applications hear while another window
+is in front, for their push to talk. Three choices: « Aucune » (`never`), « Raccourcis »
+(`safe`, the default: keys that type nothing, keys held with Ctrl, Alt or Super, the mouse's
+side buttons) and « Toutes » (`all`). The help under the name says what the chosen one lets
+through; with « Toutes », that what is typed goes too, a password included, as ADR 0064 asks.
+The compositor reads the file again within 2 seconds, nothing else to reload. Search words:
+« discord », « appuyer pour parler », « push to talk », « micro », « raccourcis globaux », « jeu »,
+« arrière-plan », « x11 ».
 
 **Accessibility (lot D-26p).** « Réduire les animations », « Réduire la transparence » and
 « Augmenter le contraste » (switches), and « Effets visuels » (« Complets », « Réduits », « Aucun »), in the

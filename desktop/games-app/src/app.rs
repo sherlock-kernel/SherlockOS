@@ -78,6 +78,22 @@ fn run(program: PathBuf, args: Vec<String>, failure: Failure) -> Task<Message> {
     }
 }
 
+/// Asks the compositor to show another window of the game mode, or to close it (lot J-47). A
+/// request that cannot be written is only logged: the row stays, or comes back, as it is.
+fn ask_window(places: Option<quick::Places>, id: u32, show: bool) -> Task<Message> {
+    let Some(places) = places else {
+        return Task::none();
+    };
+    Task::perform(
+        async move {
+            if let Err(error) = quick::ask_window(&places, id, show) {
+                tracing::warn!(id, show, "asking for a window of the game mode: {error}");
+            }
+        },
+        |()| Message::QuickDone(Ok(())),
+    )
+}
+
 /// The vibrations: their length in milliseconds, their strong and weak motors out of 65535.
 const RUMBLE_TEST: (u16, u16, u16) = (400, 40_000, 20_000);
 const RUMBLE_DONE: (u16, u16, u16) = (120, 24_000, 12_000);
@@ -2366,6 +2382,8 @@ impl App {
             }
             Press::Select if self.hold.is_none() => menu.select(),
             Press::Options if menu.focused() == Some(Item::Discord) => Ask::CloseDiscord,
+            // X closes the window of « Fenêtres » focused (lot J-47).
+            Press::Options => menu.close_window(),
             // B goes back from a second page, then closes.
             Press::Back if menu.back() => Ask::Nothing,
             Press::Back | Press::Menu => Ask::Close,
@@ -2446,6 +2464,12 @@ impl App {
                 let how = menu.status.discord;
                 self.quick_discord(how)
             }
+            // Another window of the game mode in front, with the keyboard: the panel closes.
+            Ask::ShowWindow(id) => {
+                let close = self.toggle_quick();
+                Task::batch([close, ask_window(places, id, true)])
+            }
+            Ask::CloseWindow(id) => ask_window(places, id, false),
             Ask::CloseDiscord => self.close_discord(),
             Ask::RsiLauncher => {
                 let panel = menu.status.rsi_launcher.unwrap_or_default();
@@ -2653,6 +2677,29 @@ impl App {
             .filter(|s| s.key() != games::source::steam::KEY && s.launcher().is_some())
             .map(|s| (s.key(), s.name()))
             .collect()
+    }
+
+    /// The words of a launcher's tile: its name, then what pressing it does, installing it
+    /// first when it is missing (Heroic, lot G-11).
+    pub fn launcher_words(&self, key: &str, name: &str) -> (String, String) {
+        let label = if key == games::source::heroic::KEY {
+            t::HEROIC_LAUNCHER.get().to_owned()
+        } else {
+            name.to_owned()
+        };
+        let state = self
+            .sources
+            .iter()
+            .find(|s| s.key() == key)
+            .map(|s| s.launcher_state())
+            .unwrap_or_default();
+        let note = match state {
+            source::LauncherState::Ready => t::OPEN_LAUNCHER.get().to_owned(),
+            source::LauncherState::Missing => t::INSTALL_LAUNCHER.get().to_owned(),
+            source::LauncherState::Installing(Some(percent)) => look::installing_launcher(percent),
+            source::LauncherState::Installing(None) => t::INSTALLING_LAUNCHER.get().to_owned(),
+        };
+        (label, note)
     }
 
     /// Opens a launcher as it is, in our frame: Steam's windows show while the user has it

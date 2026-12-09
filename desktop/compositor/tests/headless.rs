@@ -773,6 +773,43 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The other windows of the game mode (lot J-47, issue #878): listed with their titles,
+    /// Discord's not, minimized one shown again with the keyboard, then closed by its
+    /// application at the Games interface's request.
+    #[test]
+    fn the_game_mode_s_other_windows_are_listed_shown_and_closed() {
+        use compositor::game_windows::Request;
+        let mut h = Harness::start();
+        let shown = h.show_window();
+        shown.toplevel.set_title("Aide de Nébuleuse".into());
+        shown.surface.commit();
+        h.run_until("its title", |_, s| !s.other_windows_text().is_empty());
+        let text = h.state.other_windows_text();
+        let (id, title) = text.trim_end().split_once('\t').unwrap();
+        assert_eq!(title, "Aide de Nébuleuse");
+        let id: u32 = id.parse().unwrap();
+
+        let window = h.state.space.elements().next().cloned().unwrap();
+        h.state.minimize(&window);
+        h.state.focus(None);
+        assert!(h.state.is_minimized(&window));
+        assert_eq!(h.state.other_windows().len(), 1, "minimized, still listed");
+        assert!(h.state.other_window_request(Request::Show(id)));
+        assert!(!h.state.is_minimized(&window));
+        assert_eq!(h.state.focused_window(), Some(window), "with the keyboard");
+
+        assert!(
+            !h.state.other_window_request(Request::Close(id + 1)),
+            "no such window"
+        );
+        assert!(h.state.other_window_request(Request::Close(id)));
+        h.run_until("asked to close", |c, _| c.closed);
+
+        shown.toplevel.set_app_id("com.discordapp.Discord".into());
+        shown.surface.commit();
+        h.run_until("Discord's", |_, s| s.other_windows().is_empty());
+    }
+
     #[test]
     fn a_client_creates_a_window_and_receives_its_configure() {
         let mut h = Harness::start();
@@ -3124,7 +3161,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let marker = dir.join("started");
         let program = dir.join("control-room");
-        let script = format!("#!/bin/sh\necho started >> '{}'\n", marker.display());
+        // It also writes the Wayland display it was given: a compositor without a socket (this
+        // harness) gives none, never the one of the session the tests run in (lot Q-280).
+        let script = format!(
+            "#!/bin/sh\necho \"started ${{WAYLAND_DISPLAY:-none}} ${{WAYLAND_SOCKET:-none}}\" >> '{}'\n",
+            marker.display()
+        );
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         h.state.set_settings_program(program);
@@ -3141,6 +3183,11 @@ mod tests {
         let comma = comma_key();
         h.shortcut(comma);
         assert_eq!(started(1), 1, "Control Room is started");
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap().trim(),
+            "started none none",
+            "no display of another session"
+        );
         assert!(!h.state.overview_open(), "the gesture key was not alone");
         h.state
             .keyboard_key(Keycode::new(comma), KeyState::Pressed, 9);

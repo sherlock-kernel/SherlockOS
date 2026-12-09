@@ -184,6 +184,31 @@ enum Shortcut {
 }
 
 impl Shortcut {
+    /// Whether the shortcut acts in the game mode (lot J-47, issue #878): the session's keys,
+    /// the lock's, Super + G (« Accès rapide »), the media keys, Print Screen, Sherlock's
+    /// consent. The desktop's go to the game instead: the launcher, Control Room, the
+    /// clipboard, the applications, Mission Control, the workspaces, the snaps, the
+    /// projection and the screenshot tool, which opened desktop windows the mode cannot show.
+    fn acts_in_game_mode(self) -> bool {
+        !matches!(
+            self,
+            Self::Workspace(_)
+                | Self::SendToWorkspace(_)
+                | Self::NeighborWorkspace(_)
+                | Self::ToggleMaximized
+                | Self::Snap(_)
+                | Self::Restore
+                | Self::ToggleOverview
+                | Self::AppExpose
+                | Self::Projection
+                | Self::Launcher
+                | Self::Settings
+                | Self::ClipboardHistory
+                | Self::Applications
+                | Self::ScreenshotTool
+        )
+    }
+
     /// Keys of the session, which never reach a client. xkb turns Ctrl + Alt + Fn into
     /// `XF86Switch_VT_n`.
     fn for_session(nested: bool, m: &ModifiersState, sym: Keysym) -> Option<Self> {
@@ -937,7 +962,9 @@ impl State {
             let alone = !mods.ctrl && !mods.shift && !other;
             let gesture_key = crate::mission_control::is_gesture_key(state.nested, sym);
             let pressed = key_state == KeyState::Pressed;
-            if !state.is_locked() && !state.greeter {
+            // The game mode has no Mission Control (lot J-47).
+            let desktop = !crate::mode_switch::in_game_mode();
+            if !state.is_locked() && !state.greeter && desktop {
                 state.overview.key(gesture_key, pressed, alone);
             }
             if key_state == KeyState::Released {
@@ -1046,13 +1073,17 @@ impl State {
                 .or(screenshot.map(Shortcut::Screenshot))
                 .or(tool)
                 .or_else(|| Shortcut::for_applications(mods, sym))
-                .or_else(|| Shortcut::for_mission_control(mods, sym));
+                .or_else(|| Shortcut::for_mission_control(mods, sym))
+                .filter(|s| desktop || s.acts_in_game_mode());
             if let Some(shortcut) = shortcut {
                 state.intercepted_keys.push(key);
                 return FilterResult::Intercept(Some(shortcut));
             }
             match Shortcut::for_key(sym) {
-                Some(shortcut) if gesture_modifier_alone(state.nested, mods) => {
+                Some(shortcut)
+                    if gesture_modifier_alone(state.nested, mods)
+                        && (desktop || shortcut.acts_in_game_mode()) =>
+                {
                     state.intercepted_keys.push(key);
                     FilterResult::Intercept(Some(shortcut))
                 }
@@ -1693,6 +1724,49 @@ mod tests {
             Shortcut::for_key(Keysym::g),
             Some(Shortcut::GameMode)
         ));
+    }
+
+    #[test]
+    fn only_the_lock_s_and_the_mode_s_shortcuts_act_in_the_game_mode() {
+        let kept = |sym| Shortcut::for_key(sym).is_some_and(Shortcut::acts_in_game_mode);
+        assert!(kept(Keysym::l), "the lock");
+        assert!(kept(Keysym::g), "« Accès rapide »");
+        for desktop in [
+            Keysym::space,
+            Keysym::comma,
+            Keysym::v,
+            Keysym::p,
+            Keysym::Tab,
+            Keysym::Up,
+            Keysym::Left,
+        ] {
+            assert!(!kept(desktop), "{desktop:?}");
+        }
+        let none = mods(false, false);
+        let f4 = Shortcut::for_applications(&none, Keysym::F4).unwrap();
+        assert!(!f4.acts_in_game_mode(), "F4 goes to the game");
+        let ctrl = ModifiersState {
+            ctrl: true,
+            ..ModifiersState::default()
+        };
+        let up = Shortcut::for_mission_control(&ctrl, Keysym::Up).unwrap();
+        assert!(!up.acts_in_game_mode(), "Ctrl + Up goes to the game");
+        let ctrl_alt = mods(true, true);
+        let quit = Shortcut::for_session(false, &ctrl_alt, Keysym::BackSpace).unwrap();
+        assert!(quit.acts_in_game_mode());
+        let off = Shortcut::screen_off(
+            false,
+            &ModifiersState {
+                logo: true,
+                shift: true,
+                ..none
+            },
+            Keysym::Escape,
+        );
+        assert!(
+            off.is_some_and(Shortcut::acts_in_game_mode),
+            "the lock, screens off"
+        );
     }
 
     #[test]

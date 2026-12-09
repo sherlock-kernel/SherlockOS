@@ -51,7 +51,7 @@ it (« Flèche droite pour accepter »; fish suggests by itself, so not there).
   dedans » opens a tab in a running container. The sidebar shows when the folder has recipes or
   containers.
 
-## Project recipes (lot L-15a)
+## Project recipes (lots L-15a and L-15c)
 
 ![A Cargo project's commands in the sidebar, 1920 × 1080, dark](terminal/terminal-cargo-dark.png)
 
@@ -62,9 +62,10 @@ it (« Flèche droite pour accepter »; fish suggests by itself, so not there).
   the root (`pnpm-lock.yaml`, `yarn.lock`, `bun.lock` or `bun.lockb`, `package-lock.json`), else
   npm: « pnpm run dev », « yarn run build », « bun run test ». Before L-15a every script ran with
   npm, which in a pnpm or Yarn project installs nothing the project expects.
-- **Deno.** The `tasks` of a `deno.json`, run with `deno task`; a task written as an object
-  (Deno 2) is described by its `description`, else its `command`. A `deno.jsonc` is not read
-  (comments are not JSON).
+- **Deno.** The `tasks` of a `deno.json` or a `deno.jsonc`, run with `deno task`; a task written
+  as an object (Deno 2) is described by its `description`, else its `command`. Comments (`//`,
+  `/* */`) and trailing commas are taken out before the JSON is read, never inside a string (a
+  `https://` in a task stays) (L-15c).
 - **Cargo.** A Rust project without its own recipes gets « cargo build », « cargo run »,
   « cargo test », « cargo clippy », each with a short line (« Compile le projet »…). `run` is
   offered for each binary when there are several (`[[bin]]`, `src/main.rs` named after the
@@ -72,15 +73,46 @@ it (« Flèche droite pour accepter »; fish suggests by itself, so not there).
   workspace without a package of its own. The aliases of the nearest `.cargo/config.toml` follow
   (« cargo xtask », described by what it runs); an alias named as one of the four commands keeps
   one entry. The sidebar's note names the `Cargo.toml`.
-- Scripts and tasks are listed by name (`serde_json` sorts an object's keys), justfile and
-  Makefile recipes in file order.
+- **Workspace members** (L-15c). At the root of a workspace, each member (its `members`, globs
+  such as `crates/*` expanded in the order of their names, its `exclude` and the root's own
+  package left out) gets « cargo test -p lea-cli » (« Lance les tests de lea-cli »), after
+  « cargo test », and, when it has a program, « cargo run -p lea-cli » after the root's own `run`;
+  a member with several binaries and no `default-run` gets one `run -p … --bin …` each. The first
+  eight members only, and eight `run -p` at most, as the binaries: in a workspace of forty crates
+  the sidebar stays a list one reads, and the shell is there for the rest. From inside a member,
+  its own `Cargo.toml` is read, as before.
+- **Composer** (L-15c). The `scripts` of a `composer.json`, run with `composer run-script`,
+  described by their `scripts-descriptions`, else their command (a list joined by `&&`).
+  Composer's own events (`post-install-cmd`, `pre-autoload-dump`…) are not listed: Composer runs
+  them itself.
+- **Python** (L-15c). A `pyproject.toml` gives, in this order: the tasks of Poe the Poet
+  (`[tool.poe.tasks]`, written as a command, a list, an inline table or a `[tool.poe.tasks.x]`
+  table, described by their `help` else their command; the hidden `_…` ones left out), the
+  scripts of Hatch's default environment (`[tool.hatch.envs.default.scripts]`, « hatch run
+  cov »), PDM's scripts (`[tool.pdm.scripts]`, « pdm run start »), then the entry points of
+  `[project.scripts]` and Poetry's `[tool.poetry.scripts]`, described by the function they call
+  (`lea_notes.cli:main`). Entry points and Poe's tasks run through the project's tool: `uv run`
+  for a `uv.lock` beside the file or above it up to the root, `poetry run` for a `poetry.lock`,
+  `pdm run` for a `pdm.lock`, else `poetry run` when the file has a `[tool.poetry]`, else the
+  command as it is (installed in the environment the shell has). A `pyproject.toml` without any
+  of these (a library's metadata only) is passed over for the next file.
+- **File order** (L-15c). Scripts and tasks keep the order of the file, as justfile and Makefile
+  recipes: `serde_json` reads the JSON (and says whether it is valid), then a short walk over
+  the text gives the keys of `scripts` or `tasks` in order. `serde_json`'s `preserve_order`
+  feature would do it too, but a feature is unified over the whole workspace: every map of every
+  crate would change its order and its cost for one list in the sidebar.
 
 Decided here: **the project's recipes before Cargo's.** A justfile or a Makefile usually wraps
 Cargo (this repository's `just verify`), so in a crate of a workspace the workspace's justfile
 wins over the crate's `Cargo.toml`, and Cargo's commands show only when nothing else does. One
 source at a time, as on the board (« Les recettes sont lues dans le justfile »): the sidebar never
-mixes two files. `Cargo.toml` and `.cargo/config.toml` are read line by line (sections and
-`key = value`), as the toolchain's files already are: no TOML dependency for four keys.
+mixes two files; a `pyproject.toml`'s Poe tasks, Hatch and PDM scripts and entry points are one
+file. The files are tried in this order in each folder: justfile, Makefile, `package.json`,
+`deno.json`, `deno.jsonc`, `composer.json`, `pyproject.toml`; then `Cargo.toml`. `Cargo.toml`,
+`.cargo/config.toml` and `pyproject.toml` are read line by line (sections and `key = value`, an
+array or inline table over several lines joined, a multi-line string kept whole), as the
+toolchain's files already are: no TOML dependency for a few keys (the workspace has `toml_edit`
+only as a build-time dependency of a macro crate).
 - **Tabs** are named by their project (the root of the git repository, else the folder), a
   container's or sandbox's by it (« bac à sable : essai-smithay », with the flask), else by the
   title the shell gives, its folder, or its number (« Onglet 3 »). A folder goes by its name, the
@@ -334,10 +366,6 @@ and the engine (`tests/conformance.rs`, above).
 Four captures are visual references (`desktop/visual-check/references/terminal-*.png`).
 
 ## Not yet
-
-- Recipes: `cargo run -p <member>` for the binaries of a workspace's members (their globs are not
-  expanded), the scripts of `composer.json` and `pyproject.toml`, a `deno.jsonc`, and the file
-  order of scripts and tasks.
 
 - A block's output keeps the width it was written at: after a narrower resize its rows are cut,
   not rewrapped. A running command shows its screen; its whole output is in its block once done.
