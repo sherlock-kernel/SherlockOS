@@ -411,18 +411,22 @@ pub fn init(
         why = plan.why,
         "the card that renders"
     );
-    let opened = match (open_main(&mut session, &udev, &plan.main), &plan.fallback) {
-        (Ok(opened), _) => opened,
-        (Err(err), Some(fallback)) => {
-            tracing::warn!(
-                card = plan.main.name,
-                fallback = fallback.name,
-                "the NVIDIA card cannot render, the integrated chip does: {err}"
-            );
-            open_main(&mut session, &udev, fallback)?
-        }
-        (Err(err), None) => return Err(err),
-    };
+    let (opened, nvidia_renders) =
+        match (open_main(&mut session, &udev, &plan.main), &plan.fallback) {
+            (Ok(opened), _) => (opened, plan.nvidia),
+            (Err(err), Some(fallback)) => {
+                tracing::warn!(
+                    card = plan.main.name,
+                    fallback = fallback.name,
+                    "the NVIDIA card cannot render, the integrated chip does: {err}"
+                );
+                (open_main(&mut session, &udev, fallback)?, false)
+            }
+            (Err(err), None) => return Err(err),
+        };
+    // XWayland draws on the card that renders: with NVIDIA's GBM backend when it is that card
+    // (lot G-03).
+    state.set_xwayland_on_nvidia(nvidia_renders);
     let Opened {
         path,
         device_id,
