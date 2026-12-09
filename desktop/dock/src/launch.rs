@@ -26,6 +26,21 @@ pub enum LaunchError {
     Spawn { program: String, source: io::Error },
 }
 
+/// How an application started from the dock failed before its first window (issue #948).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// It could not be started: no command, or its program is not there.
+    NotStarted,
+    /// It stopped at once with this status code; `None`: a signal ended it.
+    Exited(Option<i32>),
+}
+
+/// The failure an application's exit `status` says: none when it ended well (an application
+/// with a single instance hands the launch to the one open, then leaves with 0).
+pub fn failure(status: std::process::ExitStatus) -> Option<Failure> {
+    (!status.success()).then(|| Failure::Exited(status.code()))
+}
+
 /// What to start: the application itself, a new window of it, or one of its actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum What {
@@ -65,13 +80,24 @@ pub fn launch_with(
     what: What,
     token: Option<&str>,
 ) -> Result<u32, LaunchError> {
+    launch_watched(app, what, token, |_| {})
+}
+
+/// `launch_with`, `exited` told how the application ended once it does (issue #948).
+pub fn launch_watched(
+    app: &DesktopEntry,
+    what: What,
+    token: Option<&str>,
+    exited: impl FnOnce(std::process::ExitStatus) + Send + 'static,
+) -> Result<u32, LaunchError> {
     let line = command_line(app, what).ok_or_else(|| LaunchError::NoCommand(app.id.clone()))?;
     let line = on_dedicated_card(line, app, what, dedicated_runner().as_deref());
     let (program, args) = line
         .split_first()
         .ok_or_else(|| LaunchError::NoCommand(app.id.clone()))?;
     let dir = app.path.as_deref().map(Path::new);
-    spawn(Path::new(program), args, dir, token, Some(&app.id))
+    let exited = Box::new(exited);
+    spawn_watched(Path::new(program), args, dir, token, Some(&app.id), exited)
 }
 
 /// `line` started through `runner` (`sherlockos-gpu-run`) when the menu asked for the dedicated
@@ -295,6 +321,18 @@ pub(crate) fn spawn<S: AsRef<std::ffi::OsStr>>(
     token: Option<&str>,
     app: Option<&str>,
 ) -> Result<u32, LaunchError> {
+    spawn_watched(program, args, dir, token, app, Box::new(|_| {}))
+}
+
+/// `spawn`, `exited` told by the thread that reaps the program how it ended.
+fn spawn_watched<S: AsRef<std::ffi::OsStr>>(
+    program: &Path,
+    args: &[S],
+    dir: Option<&Path>,
+    token: Option<&str>,
+    app: Option<&str>,
+    exited: Box<dyn FnOnce(std::process::ExitStatus) + Send>,
+) -> Result<u32, LaunchError> {
     let mut command = match app {
         Some(id) => mime_apps::launch::command(id, program),
         None => {
@@ -323,7 +361,9 @@ pub(crate) fn spawn<S: AsRef<std::ffi::OsStr>>(
     let reaper = std::thread::Builder::new()
         .name(String::from("reap"))
         .spawn(move || {
-            let _ = child.wait();
+            if let Ok(status) = child.wait() {
+                exited(status);
+            }
         });
     if let Err(error) = reaper {
         tracing::warn!(%error, pid, "cannot watch the application: it will stay a zombie");

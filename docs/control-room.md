@@ -141,7 +141,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Sherlock » | Its alerts (lot A-22): disk almost full and its threshold (5 to 25 % free), failed service, worn battery and its threshold (50 to 80 % of its capacity), updates waiting, each on or off | `$XDG_CONFIG_HOME/sherlockos/alerts.conf` (`disk`, `disk-percent`, `units`, `battery`, `battery-percent`, `updates`) | « `sherlockd --watch` », « at its next round (A-22) » |
 | « Sherlock », « Mémoire » | Sherlock's memory (lot A-23b): each fact read, changed in place (`sherlock_memory::sentence`'s rules: one line, 180 bytes, nothing hidden, no Markdown mark at its start, the reason shown otherwise) or forgotten, and « Tout oublier », pressed twice; read again each time the page opens, read and written off the interface thread; each change made on the file as it is when written, by the fact's text, so that a fact Sherlock kept meanwhile stays (lot A-23c) | `$XDG_STATE_HOME/sherlock/memoire.md` (`sherlock-memory`) | « sherlockd's memory server (A-23) » |
 | « Mises à jour » | The mode of the automatic updates (« Installer », « Me prévenir », « Jamais »), their time (half-hour steps) and the least battery they install on (lot D-26k3) | `/etc/sherlockos/update.conf` (`mode`, `time`, `min_battery`), through `pkexec sherlockos-update-settings` | « `sherlockos-update` (S-19) » |
-| « Applications par défaut » | Browser, mail, text editor, terminal, files, images, video, music | `$XDG_CONFIG_HOME/mimeapps.list`; the terminal in `xdg-terminals.list` | « Every program that opens a file or a link » |
+| « Applications par défaut » | Browser, mail, text editor, terminal, files, images, video, music; « Afficher les jeux et lanceurs sur le Bureau » (issue #944) | `$XDG_CONFIG_HOME/mimeapps.list`; the terminal in `xdg-terminals.list`; the games in `sherlockos/games.conf` | « Every program that opens a file or a link » |
 
 A file is only written once a setting changes: until then, the programs keep their own
 defaults. Writing never starts from what Control Room read when it opened: the file is read
@@ -201,7 +201,7 @@ interface thread (`system_services::network`, shared with the bar), and polkit a
 policy wants it; the secrets are bounded (256 bytes, 32 for a name) and never logged.
 
 **One window (lot D-26n).** `control-room --page <id>` opens a page: `displays`, `network`,
-`bluetooth`, `energy`, `sound`, `appearance`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
+`bluetooth`, `energy`, `sound`, `appearance`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
 `$XDG_RUNTIME_DIR/sherlockos-control-room.sock`; a second one hands it its page (one line of at
 most 64 bytes) and leaves, and the window shows that page and takes the focus. The bar's
 « Ouvrir les Réglages », under a network it cannot join, runs `control-room --page network`.
@@ -242,7 +242,10 @@ are written one after the other, each from the file as it is then. The terminal 
 type: the page offers the entries of category `TerminalEmulator` and writes
 `xdg-terminals.list`, the file of the proposed freedesktop specification that
 `xdg-terminal-exec` reads (`mime_apps::terminals`). The desktop's own programs still pick their
-terminal from `$TERMINAL` (`mime_apps::pick_terminal`).
+terminal from `$TERMINAL` (`mime_apps::pick_terminal`). Below the kinds, the « Jeux » card holds
+« Afficher les jeux et lanceurs sur le Bureau » (issue #944, ADR 0062), off by default: it writes
+`desktop = on` in `games.conf` (`desktop_config::games`), which the launcher, the Applications
+view and the dock read (`docs/games.md`).
 
 The wallpaper picker shows the wallpapers of the collection (`sherlock_ui::wallpapers`) found in
 the wallpaper folders (`desktop_config::wallpaper::dirs`), from the smallest variant of each,
@@ -366,6 +369,39 @@ last mode themselves. Tests: `scenarios/keylight.rs` with stand-ins for both pro
 | Wide, dark | ![Keyboard lighting](control-room/keylight-wide-dark.png) |
 | Narrow, light | ![Keyboard lighting, narrow](control-room/keylight-narrow-light.png) |
 | In English | ![Keyboard lighting, English](control-room/keylight-en-wide-light.png) |
+
+### Fans (Q-242, ADR 0063)
+
+« Ventilateurs » is in the sidebar, under « Énergie », only when the kernel exposes a fan, read at
+the start of the program (`App::sections`, `src/fans.rs`); otherwise the page, its settings in
+the search and its entry do not exist (opened by its name, `control-room --page fans`, it says
+« Aucun ventilateur n'a été trouvé »). It is read-only, and reads three things in sysfs:
+
+- **The speed of each fan**: the `fanN_input` of every chip of `/sys/class/hwmon`, named by its
+  `fanN_label` (`cpu_fan`, `gpu_fan` of an ASUS laptop's `asus` chip: « Ventilateur du
+  processeur », « … de la carte graphique »), read again every 5 s while the page is open.
+- **The power profile**: the kernel's `/sys/firmware/acpi/platform_profile`, which
+  power-profiles-daemon drives (the profile of « Énergie » and of the bar's quick settings). The
+  page shows it and a button « Ouvrir Énergie »: there is one control for it, not a second one
+  here. `asusctl` is not used (not in the image).
+- **The fan curve**, where a chip has one: the `pwmN_auto_pointM_temp` and `_pwm` files (the
+  `asus_custom_fan_curve` chip of an ASUS laptop: eight points), shown as temperature and percent
+  of the maximum; `pwmN_enable` 1 says it is the user's curve, else it is the firmware's.
+
+Writing a curve is not offered. It would need a root helper and its polkit action, as the charge
+limit has (`sherlockos-charge-limit`, rule 9): the files are `0644` root, so the page cannot write
+them. The way to write (all the points of a fan, then `pwmN_enable` 1; 2 gives the curve back to
+the firmware) is the asus-wmi driver's as read from its files, and how the curve follows the
+profile changes is not checked: both are to be tried on the laptop before any writing is built.
+
+Tests: `scenarios/fans.rs` with folders standing for hwmon and `platform_profile` (an ASUS
+G713IM's layout); captures `fans-<size>-<theme>`, `fans-en-wide-light`.
+
+| Captures | |
+| --- | --- |
+| Wide, dark | ![Fans](control-room/fans-wide-dark.png) |
+| Narrow, light | ![Fans, narrow](control-room/fans-narrow-light.png) |
+| In English | ![Fans, English](control-room/fans-en-wide-light.png) |
 
 ### About (D-26e, D-26h)
 

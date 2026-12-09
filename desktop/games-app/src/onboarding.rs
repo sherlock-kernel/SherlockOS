@@ -1,6 +1,6 @@
-//! The first start of the game mode (lot J-34): a welcome, « Tes comptes », « Ta manette »,
-//! « Où installer tes jeux », « Prêt », each one skippable. It shows by itself once, at the
-//! first start of the game mode's session.
+//! The first start of the game mode (lots J-34 and J-50): three steps, « Tes comptes », « Ta
+//! manette », « Trois boutons à connaître », each one skippable. It shows by itself once, at the
+//! first start of the game mode's session; « Premiers pas », in « Menu », opens it again.
 //!
 //! A service is always signed in through its own window: SherlockOS never asks for a password.
 //! Steam's sign-in window shows over our frame while the compositor's mark is there; Discord's
@@ -18,21 +18,16 @@ use crate::quick::{self, Places};
 /// The steps, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
-    Welcome,
+    /// Every service, each signed in through its own window.
     Accounts,
+    /// The controller seen last, its buttons tried.
     Controller,
-    Library,
-    Ready,
+    /// A, B and the guide button: the last step, which ends on « Terminer ».
+    Buttons,
 }
 
 impl Step {
-    pub const ALL: [Self; 5] = [
-        Self::Welcome,
-        Self::Accounts,
-        Self::Controller,
-        Self::Library,
-        Self::Ready,
-    ];
+    pub const ALL: [Self; 3] = [Self::Accounts, Self::Controller, Self::Buttons];
 
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
@@ -137,9 +132,11 @@ pub fn read(places: &Places) -> Vec<(Service, Presence)> {
 
 /// How long Steam's sign-in window is awaited before the frame says it is late (issue #876):
 /// while no window of Steam can show (its web helper is not running), and while one can (the
-/// user may be signing in). An update of the client starts the wait again once it ends.
+/// user may be signing in). An update of the client starts the wait again each time it moves
+/// and once it ends; one that stays where it is this long is late too.
 pub const OPENING: Duration = Duration::from_secs(60);
 pub const SIGNING_IN: Duration = Duration::from_secs(300);
+pub const UPDATE_STALLED: Duration = Duration::from_secs(300);
 
 /// What Steam does while its sign-in window is awaited, read off the interface thread.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -162,12 +159,14 @@ pub enum Wait {
 }
 
 impl Opening {
-    /// What the frame says `waited` after the sign-in began or the update was last seen.
+    /// What the frame says `waited` after the sign-in began, or the update last moved or ended.
     pub fn wait(&self, waited: Duration) -> Wait {
-        if let Some(update) = self.update {
-            return Wait::Updating(update.percent());
-        }
-        let patience = if self.helper { SIGNING_IN } else { OPENING };
+        let patience = match self.update {
+            Some(update) if waited < UPDATE_STALLED => return Wait::Updating(update.percent()),
+            Some(_) => UPDATE_STALLED,
+            None if self.helper => SIGNING_IN,
+            None => OPENING,
+        };
         if waited >= patience {
             Wait::Late
         } else {
@@ -184,13 +183,11 @@ pub fn opening(places: &Places) -> Opening {
     }
 }
 
-/// What is kept between two starts: the onboarding shown, the library chosen, the card chosen
-/// in « Menu ».
+/// What is kept between two starts: the onboarding shown, the card chosen in « Menu ». The
+/// `library=` line of lot J-34 (« Où installer tes jeux ») is read past and no longer written.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Saved {
     pub done: bool,
-    /// Where « Installer » goes first.
-    pub library: Option<PathBuf>,
     pub card: crate::offload::Card,
 }
 
@@ -210,9 +207,6 @@ pub fn load(file: &Path) -> Saved {
     for line in text.lines().take(16) {
         match line.split_once('=') {
             Some(("done", value)) => saved.done = value.trim() == "1",
-            Some(("library", value)) if value.starts_with('/') => {
-                saved.library = Some(PathBuf::from(value));
-            }
             Some(("card", value)) => {
                 saved.card = crate::offload::Card::from_key(value.trim()).unwrap_or_default();
             }
@@ -227,11 +221,7 @@ pub fn store(file: &Path, saved: &Saved) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut text = format!("done={}\n", u8::from(saved.done));
-    if let Some(library) = &saved.library {
-        text.push_str(&format!("library={}\n", library.display()));
-    }
-    text.push_str(&format!("card={}\n", saved.card.key()));
+    let text = format!("done={}\ncard={}\n", u8::from(saved.done), saved.card.key());
     let tmp = file.with_extension("tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, file)
@@ -245,11 +235,11 @@ pub fn shows_by_itself(session: bool, saved: &Saved) -> bool {
 /// What the user chose on a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
-    /// « Commencer », « Continuer », « Aller à la bibliothèque ».
+    /// « Continuer », and « Terminer » on the last step.
     Next,
-    /// « Plus tard »: the step skipped; on the welcome, the whole onboarding.
+    /// « Plus tard »: the step skipped.
     Later,
-    /// B: the step before; out of the onboarding from its first step.
+    /// B: the step before; out of the onboarding from its first step, as skipped.
     Back,
 }
 
@@ -267,25 +257,20 @@ pub struct Onboarding {
     pub step: Step,
     /// The buttons pressed in « Ta manette », lit as they are tried.
     pub tried: Vec<Button>,
-    /// The library chosen, by its path.
-    pub library: Option<PathBuf>,
 }
 
 impl Onboarding {
-    /// At the first start of the game mode.
-    pub fn first(library: Option<PathBuf>) -> Self {
+    /// At the first start of the game mode, or opened again from « Menu ».
+    pub fn first() -> Self {
         Self {
-            step: Step::Welcome,
+            step: Step::Accounts,
             tried: Vec::new(),
-            library,
         }
     }
 
     pub fn choose(&mut self, choice: Choice) -> Outcome {
         let next = match choice {
-            Choice::Later if self.step == Step::Welcome => None,
             Choice::Next | Choice::Later => self.step.next(),
-            Choice::Back if self.step == Step::Welcome => None,
             Choice::Back => self.step.previous(),
         };
         match next {
@@ -340,29 +325,28 @@ mod tests {
         dir
     }
 
+    /// Lot J-50: three steps, no welcome, no « Où installer tes jeux », no « Prêt ».
     #[test]
-    fn every_step_goes_on_back_or_out() {
-        let mut o = Onboarding::first(None);
-        assert_eq!(o.choose(Choice::Back), Outcome::Leave, "nothing before");
-        assert_eq!(o.choose(Choice::Next), Outcome::Stay);
-        assert_eq!(o.step, Step::Accounts);
+    fn three_steps_each_skipped_or_gone_back_from() {
+        let mut o = Onboarding::first();
+        assert_eq!(o.step, Step::Accounts, "the accounts first");
         assert_eq!(o.choose(Choice::Later), Outcome::Stay, "a step skipped");
         assert_eq!(o.step, Step::Controller);
         assert_eq!(o.choose(Choice::Back), Outcome::Stay);
         assert_eq!(o.step, Step::Accounts);
-        for step in [Step::Controller, Step::Library, Step::Ready] {
-            o.choose(Choice::Next);
+        assert_eq!(o.choose(Choice::Back), Outcome::Leave, "nothing before");
+        let mut o = Onboarding::first();
+        for step in [Step::Controller, Step::Buttons] {
+            assert_eq!(o.choose(Choice::Next), Outcome::Stay);
             assert_eq!(o.step, step);
         }
-        assert_eq!(o.choose(Choice::Next), Outcome::Leave, "past « Prêt »");
-        // « Plus tard » on the welcome skips everything.
-        let mut o = Onboarding::first(None);
-        assert_eq!(o.choose(Choice::Later), Outcome::Leave);
+        assert_eq!(o.choose(Choice::Next), Outcome::Leave, "« Terminer »");
+        assert_eq!(Step::ALL.len(), 3);
     }
 
     #[test]
     fn the_buttons_tried_are_lit_once_on_their_step() {
-        let mut o = Onboarding::first(None);
+        let mut o = Onboarding::first();
         assert!(!o.try_press(Press::Select));
         assert!(o.tried.is_empty(), "only in « Ta manette »");
         o.step = Step::Controller;
@@ -385,14 +369,14 @@ mod tests {
         assert!(!shows_by_itself(false, &first), "not from a terminal");
         let saved = Saved {
             done: true,
-            library: Some(PathBuf::from("/games")),
             card: crate::offload::Card::Integrated,
         };
         store(&file, &saved).unwrap();
         assert_eq!(load(&file), saved, "the card chosen in « Menu » kept");
         assert!(!shows_by_itself(true, &load(&file)));
-        std::fs::write(&file, "done=1\nlibrary=relative\nlibrary\n").unwrap();
-        assert_eq!(load(&file).library, None, "a relative path is left out");
+        // A file of lot J-34, with the library « Où installer tes jeux » chose.
+        std::fs::write(&file, "done=1\nlibrary=/games\ncard=integrated\n").unwrap();
+        assert_eq!(load(&file), saved, "the library line read past");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -455,7 +439,12 @@ mod tests {
             }),
             helper: false,
         };
-        assert_eq!(update.wait(SIGNING_IN), Wait::Updating(Some(25)));
+        assert_eq!(update.wait(OPENING), Wait::Updating(Some(25)));
+        assert_eq!(
+            update.wait(UPDATE_STALLED),
+            Wait::Late,
+            "an update that no longer moves"
+        );
     }
 
     #[test]

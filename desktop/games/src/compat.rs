@@ -696,7 +696,7 @@ fn shader_cache(manifest: &Manifest) -> PathBuf {
 
 /// The account's `localconfig.vdf`, where Steam keeps the launch options; the user folder
 /// written last when no account is known.
-fn localconfig(steam: &Steam) -> Option<PathBuf> {
+pub(crate) fn localconfig(steam: &Steam) -> Option<PathBuf> {
     let users = steam.root.join("userdata");
     if let Some(account) = steam.account() {
         return Some(

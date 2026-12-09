@@ -112,6 +112,8 @@ pub const TILE_PADDING: f32 = 10.0;
 pub const GLYPH: f32 = 18.0;
 /// The glyph of a tile: 2 under the board's 18, for the same room as its title.
 pub const TILE_GLYPH: f32 = 16.0;
+/// The spinner of a row while it connects or pairs (issue #948): as high as its small text.
+pub const ROW_SPINNER: f32 = metrics::ICON_SIZE_SMALL;
 pub const TILE_ICON_GAP: f32 = 8.0;
 pub const CHEVRON: f32 = 28.0;
 /// A slider row: the button or icon on its left, the gap, the rail and handle; the room under
@@ -481,6 +483,8 @@ pub mod text {
     pub const BLUETOOTH_OFF_LINE: Tr = Tr("panel-bluetooth-off-line");
     pub const CONNECTED: Tr = Tr("panel-connected");
     pub const PAIRING: Tr = Tr("panel-pairing");
+    /// A pairing that ended badly, said on its device's line (issue #948).
+    pub const PAIR_FAILED: Tr = Tr("panel-pair-failed");
     pub const CONFIRM_BUTTON: Tr = Tr("panel-confirm-button");
     pub const CANCEL: Tr = Tr("panel-cancel");
     pub const FORGET: Tr = Tr("panel-forget");
@@ -905,11 +909,13 @@ mod styles {
 
     /// A Bluetooth device of the list (D-20d), as a menu entry: its glyph and its name, its
     /// state on the right (« Connecté · 80 % »), then `more` (« Oublier »). `on_press`
-    /// connects, disconnects or pairs it.
+    /// connects, disconnects or pairs it. `busy`: a spinner before the state while a
+    /// connection or a pairing runs (issue #948).
     pub fn device_row<'a, Message: Clone + 'a>(
         glyph_of: Glyph,
         name: &'a str,
         line: String,
+        busy: bool,
         on_press: Option<Message>,
         more: Option<Element<'a, Message>>,
     ) -> Element<'a, Message> {
@@ -920,9 +926,12 @@ mod styles {
         ]
         .spacing(metrics::GAP_ICON)
         .align_y(iced::Alignment::Center);
-        let end = ellipsis(line)
-            .size(typography::SMALL_SIZE)
-            .color(p.text_tertiary);
+        let end = row_state(
+            ellipsis(line)
+                .size(typography::SMALL_SIZE)
+                .color(p.text_tertiary),
+            busy,
+        );
         let content = iced::widget::row![container(start).width(Length::Fill), end]
             .spacing(metrics::GAP_INLINE)
             .align_y(iced::Alignment::Center)
@@ -948,6 +957,20 @@ mod styles {
         line.into()
     }
 
+    /// The state written on the right of a row, after a spinner while it is `busy`.
+    fn row_state<'a, Message: 'a>(
+        line: impl Into<Element<'a, Message>>,
+        busy: bool,
+    ) -> Element<'a, Message> {
+        if !busy {
+            return line.into();
+        }
+        iced::widget::row![crate::component::spinner(ROW_SPINNER), line.into()]
+            .spacing(metrics::GAP_TIGHT * 2.0)
+            .align_y(iced::Alignment::Center)
+            .into()
+    }
+
     /// The Wi-Fi arcs of a signal at `level` (0 to 3), built once per level.
     fn wifi_handle(level: u8) -> iced::widget::svg::Handle {
         static HANDLES: std::sync::OnceLock<Vec<iced::widget::svg::Handle>> =
@@ -969,14 +992,17 @@ mod styles {
     }
 
     /// A Wi-Fi network of the list (D-20e), as a menu entry: the arcs of its signal (`level`,
-    /// 0 to 3) and its name, then `line` (« Connexion… »), a padlock when it is `secured` and a
-    /// check when it is in use; then `more` (« Oublier ce réseau »). `on_press` joins it.
+    /// 0 to 3) and its name, then `line` (« Connexion… »), after a spinner while it is `busy`
+    /// (issue #948), a padlock when it is `secured` and a check when it is in use; then `more`
+    /// (« Oublier ce réseau »). `on_press` joins it.
+    #[allow(clippy::too_many_arguments)]
     pub fn network_row<'a, Message: Clone + 'a>(
         level: u8,
         secured: bool,
         active: bool,
         name: &'a str,
         line: Option<&'a str>,
+        busy: bool,
         on_press: Option<Message>,
         more: Option<Element<'a, Message>>,
     ) -> Element<'a, Message> {
@@ -994,11 +1020,12 @@ mod styles {
             .align_y(iced::Alignment::Center)
             .height(Length::Fill);
         if let Some(line) = line {
-            content = content.push(
+            content = content.push(row_state(
                 ellipsis(line)
                     .size(typography::SMALL_SIZE)
                     .color(p.text_tertiary),
-            );
+                busy,
+            ));
         }
         if secured {
             content = content.push(glyph_sized(Glyph::Padlock, p.text_tertiary, TILE_GLYPH));

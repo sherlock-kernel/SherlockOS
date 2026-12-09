@@ -16,7 +16,7 @@ use sherlock_ui::typography;
 use super::panel::{Choice, End, Lead};
 use super::{label, muted, overline, title};
 use crate::app::{App, Message, Picture};
-use crate::quick::{self, Item, Page};
+use crate::quick::{DiscordState, Item, Page};
 
 type Part<'a> = Element<'a, Message>;
 
@@ -362,19 +362,35 @@ impl App {
                 End::Nothing,
             ),
             Item::Discord => {
-                let words = match quick::discord_press(s.discord, self.discord_panel) {
-                    _ if self.discord_install.is_some() => t::INSTALLING,
-                    quick::DiscordPress::Install => t::DISCORD_INSTALL,
-                    quick::DiscordPress::Open => t::DISCORD,
-                    quick::DiscordPress::Show => t::DISCORD_SHOW,
-                    quick::DiscordPress::Hide => t::DISCORD_HIDE,
-                };
-                choice(
-                    Lead::Icon(Icon::Microphone),
-                    words.get(),
-                    None,
-                    End::Nothing,
-                )
+                let lead = Lead::Icon(Icon::Microphone);
+                match self.discord_state() {
+                    DiscordState::Absent => {
+                        choice(lead, t::DISCORD_INSTALL.get(), None, End::Nothing)
+                    }
+                    DiscordState::Installing(_) => Choice {
+                        line: Some((self.discord_words(), false)),
+                        ..choice(lead, t::DISCORD.get(), None, End::Nothing)
+                    },
+                    DiscordState::Installed => choice(lead, t::DISCORD.get(), None, End::Nothing),
+                    // Its state under its name: the tile is half the panel wide.
+                    DiscordState::Open => Choice {
+                        line: Some((self.discord_words(), false)),
+                        ..choice(lead, t::DISCORD.get(), None, End::Open)
+                    },
+                    // Greyed, A does nothing: nothing can install it.
+                    DiscordState::NoFlatpak => {
+                        let greyed = Choice {
+                            line: Some((self.discord_words(), false)),
+                            ..choice(
+                                Lead::Greyed(Icon::Microphone),
+                                t::DISCORD.get(),
+                                None,
+                                End::Nothing,
+                            )
+                        };
+                        return self.choice_row(greyed, None, ringed);
+                    }
+                }
             }
             Item::Desktop => choice(
                 Lead::Icon(Icon::Desktop),
@@ -425,7 +441,25 @@ impl App {
     }
 
     /// The panel's hints: choose (or hold), then close, or back from a second page.
-    fn quick_hints(&self) -> Vec<(look::Button, Tr)> {
+    /// Discord's state in words (lot J-49), for the tile, the menu's row and the first start's
+    /// card: « Non installé », « Installation de Discord… 40 % » (its time while flatpak has
+    /// not said how far), « Installé », « Ouvert », or why it cannot be installed.
+    pub(super) fn discord_words(&self) -> String {
+        match self.discord_state() {
+            DiscordState::Absent => t::DISCORD_ABSENT.get().to_owned(),
+            DiscordState::NoFlatpak => t::DISCORD_NO_FLATPAK.get().to_owned(),
+            DiscordState::Installing(Some(percent)) => {
+                sherlock_ui::t!("games-discord-progress", percent = percent)
+            }
+            DiscordState::Installing(None) => self
+                .discord_installing()
+                .unwrap_or_else(|| t::DISCORD_INSTALLING.get().to_owned()),
+            DiscordState::Installed => t::INSTALLED_APP.get().to_owned(),
+            DiscordState::Open => t::OPEN.get().to_owned(),
+        }
+    }
+
+    pub(crate) fn quick_hints(&self) -> Vec<(look::Button, Tr)> {
         use look::Button::*;
         let back = match &self.menu {
             Some(menu) if menu.page != Page::Main => t::HINT_BACK,
@@ -442,6 +476,12 @@ impl App {
             vec![(South, t::HINT_DONE), (East, t::HINT_CLOSE)]
         } else if self.holding_needed() {
             vec![(South, t::HINT_HOLD), (East, back)]
+        } else if self.closes_discord() {
+            vec![
+                (South, t::HINT_SELECT),
+                (West, t::DISCORD_CLOSE),
+                (East, back),
+            ]
         } else {
             vec![(South, t::HINT_SELECT), (East, back)]
         }

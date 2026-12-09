@@ -432,7 +432,7 @@ fn succeeds(program: &OsString, args: &[&str]) -> bool {
 
 /// What `program` prints when it ends well within `WAIT`; none when it is not there, fails or
 /// takes too long (it is then killed).
-fn output(program: &OsString, args: &[&str]) -> Option<String> {
+pub(crate) fn output(program: &OsString, args: &[&str]) -> Option<String> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())

@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use appearance_config::AppearanceConfig;
 use desktop_config::{
-    alerts, clipboard, graphics, keyboard, locale, lock, pointer, power, sherlock, time, touchpad,
-    wallpaper,
+    alerts, clipboard, games, graphics, keyboard, locale, lock, pointer, power, sherlock, time,
+    touchpad, wallpaper,
 };
 use dock_config::DockConfig;
 use dock_config::bar::BarConfig;
@@ -36,6 +36,8 @@ pub struct Paths {
     pub alerts: PathBuf,
     /// Where Sherlock shows itself: its three presences (lot A-24).
     pub sherlock: PathBuf,
+    /// Whether the desktop shows the games and their launchers (issue #944).
+    pub games: PathBuf,
     /// The card that renders the session (lot D-40).
     pub graphics: PathBuf,
     /// The session's language and region, `$XDG_CONFIG_HOME/locale.conf`, and whether the
@@ -71,6 +73,7 @@ impl Paths {
             clipboard: desktop.join(clipboard::FILE),
             alerts: desktop.join(alerts::FILE),
             sherlock: desktop.join(sherlock::FILE),
+            games: desktop.join(games::FILE),
             graphics: desktop.join(graphics::FILE),
             locale: config_home.join(locale::FILE),
             time: desktop.join(time::FILE),
@@ -103,6 +106,7 @@ impl Paths {
             clipboard: clipboard::config_file(var)?,
             alerts: alerts::config_file(var)?,
             sherlock: sherlock::config_file(var)?,
+            games: games::config_file(var)?,
             graphics: graphics::config_file(var)?,
             locale: std::env::var_os("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
@@ -143,6 +147,7 @@ pub enum File {
     Locale,
     Time,
     Sherlock,
+    Games,
     Bar,
 }
 
@@ -164,6 +169,7 @@ impl Paths {
             File::Locale => &self.locale,
             File::Time => &self.time,
             File::Sherlock => &self.sherlock,
+            File::Games => &self.games,
             File::Bar => &self.bar,
         }
     }
@@ -180,7 +186,7 @@ impl File {
         }
     }
 
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Appearance,
         Self::Dock,
         Self::Wallpaper,
@@ -195,6 +201,7 @@ impl File {
         Self::Locale,
         Self::Time,
         Self::Sherlock,
+        Self::Games,
         Self::Bar,
     ];
 }
@@ -216,6 +223,7 @@ pub struct Settings {
     pub locale: locale::Config,
     pub time: time::Config,
     pub sherlock: sherlock::Config,
+    pub games: games::Config,
     pub bar: BarConfig,
 }
 
@@ -316,6 +324,11 @@ impl Settings {
                 self.sherlock = config;
                 problems.iter().map(ToString::to_string).collect()
             }
+            File::Games => {
+                let (config, problems) = games::Config::parse_lenient(text);
+                self.games = config;
+                problems.iter().map(ToString::to_string).collect()
+            }
             File::Bar => {
                 let (config, problems) = BarConfig::parse(text);
                 self.bar = config;
@@ -345,6 +358,7 @@ impl Settings {
             File::Locale => self.locale = other.locale.clone(),
             File::Time => self.time = other.time,
             File::Sherlock => self.sherlock = other.sherlock,
+            File::Games => self.games = other.games,
             File::Bar => self.bar = other.bar,
         }
     }
@@ -398,6 +412,7 @@ impl Settings {
             File::Locale => self.locale.write_into(text),
             File::Time => self.time.write_into(text),
             File::Sherlock => self.sherlock.write_into(text),
+            File::Games => self.games.write_into(text),
             File::Bar => self.bar.write_into(text),
         }
     }

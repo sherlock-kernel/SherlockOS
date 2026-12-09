@@ -51,6 +51,16 @@ folded too. In both files, `@TAG@` and `@REPO@` become the tag and the repositor
 pictures at this release. Beta 1 was published with its French presentation alone (its title says
 « bêta 1 »); both files are kept for it.
 
+### The notes of an update between two releases
+
+An update the `[sherlockos]` repository brings between two releases (installed by
+`sherlockos-update`, with no new ISO) has notes of its own when it changes what the user sees:
+`docs/releases/<version>-<YYYY-MM-DD>.md` and `.fr.md`, named after the release it updates and
+the day it is published (`2027.0.0-beta.3-2026-12-07.md`). They follow the presentation's form,
+with no installation: how to get the update, what is new by part of the system, what is fixed,
+what is known not to work. They name the repository release they start from in a comment, and
+use no `@TAG@` nor `@REPO@`, as no release carries them. The workflow Release does not read them.
+
 ## Cutting a release
 
 1. Check that **CI distro** passed on the head of `main` with every job green, the job `publish`

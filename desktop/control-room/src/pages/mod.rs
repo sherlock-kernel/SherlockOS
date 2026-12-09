@@ -11,6 +11,7 @@ mod containers;
 pub(crate) mod displays;
 mod dock;
 mod energy;
+mod fans;
 mod graphics;
 mod keyboard;
 mod keylight;

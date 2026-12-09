@@ -1,4 +1,4 @@
-//! The onboarding in the interface (lot J-34): its parts for the controller, its steps, the
+//! The onboarding in the interface (lots J-34 and J-50): its parts for the controller, its steps, the
 //! services read again every second while it shows, and a service signed in through its own
 //! window over our frame.
 
@@ -14,11 +14,11 @@ use crate::pad::Press;
 use crate::quick::Panel;
 
 impl App {
-    /// The parts of a step, in rows: the cards' actions, the controllers that vibrate, the
-    /// libraries, then « Continuer » and « Plus tard ».
+    /// The parts of a step, in rows: the cards' actions, the controllers that vibrate, then
+    /// « Continuer » and « Plus tard », or « Terminer » alone on the last step.
     pub(super) fn onboarding_targets(&self, onboarding: &Onboarding) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match onboarding.step {
-            Step::Welcome | Step::Ready => Vec::new(),
+            Step::Buttons => Vec::new(),
             Step::Accounts => Service::NOW
                 .into_iter()
                 .filter(|s| self.presence(*s).is_some_and(|p| actionable(*s, p)))
@@ -37,12 +37,9 @@ impl App {
                     vec![vibrating]
                 }
             }
-            Step::Library => (0..self.full.libraries.len())
-                .map(|i| vec![Target::Place(i)])
-                .collect(),
         };
         rows.push(match onboarding.step {
-            Step::Ready => vec![Target::Onboard(Choice::Next)],
+            Step::Buttons => vec![Target::Onboard(Choice::Next)],
             _ => vec![
                 Target::Onboard(Choice::Next),
                 Target::Onboard(Choice::Later),
@@ -73,15 +70,11 @@ impl App {
         }
     }
 
-    /// A step's choice: the next step, the one before, or the library once done or skipped.
-    /// « Continuer » on « Où installer tes jeux » keeps the library chosen.
+    /// A step's choice: the next step, the one before, or the interface once done or left.
     pub(super) fn onboard(&mut self, choice: Choice) -> Task<Message> {
         let Some(onboarding) = &mut self.onboarding else {
             return Task::none();
         };
-        if choice == Choice::Next && onboarding.step == Step::Library {
-            self.saved.library = onboarding.library.clone();
-        }
         let outcome = onboarding.choose(choice);
         self.motion.screen_changed();
         if outcome == Outcome::Stay {
@@ -95,8 +88,7 @@ impl App {
         Task::batch([self.load(), self.focus_changed()])
     }
 
-    /// What is kept between two starts, written: the onboarding done, the library and the
-    /// card chosen.
+    /// What is kept between two starts, written: the onboarding done, the card chosen.
     pub(super) fn store_saved(&self) {
         if let Some(file) = &self.state_file
             && let Err(error) = onboard::store(file, &self.saved)
@@ -124,10 +116,11 @@ impl App {
         Task::batch([Some(read), opening, persona].into_iter().flatten())
     }
 
-    /// What Steam does under its sign-in: while it updates, the wait starts again.
+    /// What Steam does under its sign-in: the wait starts again when its update starts, moves
+    /// or ends, not while it stays where it is (issue #876: an update stuck has an end too).
     pub(super) fn opened(&mut self, opening: onboard::Opening) {
         if let Some((Service::Steam, since)) = &mut self.connecting {
-            if opening.update.is_some() {
+            if opening.update != self.opening.update {
                 *since = Instant::now();
             }
             self.opening = opening;

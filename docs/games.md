@@ -74,7 +74,7 @@ Steam's main window, opened with it, stays hidden (`docs/compositor.md`, issue #
 user confirms, Steam writes
 the game's manifest, installs what the game needs first (Proton, the Steam Linux Runtime, for a
 Windows game) and downloads; « Téléchargements » follows the download from that manifest. An
-install asked while another change is under way, or while the downloads are paused, waits in the
+install asked while another change is under way waits in the
 interface's queue (« En attente », « Annuler ») and is handed to Steam once it is free; Steam
 queues the downloads themselves.
 
@@ -162,7 +162,7 @@ a launcher installed later shows at the next reading.
 
 | Source | Module | Ids | What it can do |
 | --- | --- | --- | --- |
-| Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, pause, Proton per game, repair a prefix, launch, Proton's log |
+| Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>` | Its installed games (Epic through Legendary, GOG), play time, launch |
 
@@ -279,12 +279,41 @@ on fake logs (each cause, the kernel anti-cheats that block every fix, Easy Anti
 with its runtime, the launch options joined, saved and restored, a shader cache put aside). Nothing here was run
 against the reference laptop's Steam yet (unreachable while the lot was written).
 
-## The interface (lot J-24)
+## The interface (lots J-24 and J-54)
 
 `sherlockos-games` (crate `desktop/games-app`) is the Games interface. The game mode's session
 starts it with `--session` (lot J-23); started from a terminal it is an ordinary window. It
-follows the « Mode jeu » board (`docs/design/planches/Jeu.dc.html`); sizes, colors and texts are
-in `sherlock_ui::games` and `locales/*/games.ftl`.
+follows the game mode's boards (`docs/design/planches/Jeu<Écran>.dc.html`, light in
+`docs/design/planches-clair/`), described in `docs/design/game-mode-ux.md`; they replaced the single board
+`Jeu.dc.html` (lot J-54). Sizes, colors and texts are in `sherlock_ui::games` and
+`locales/*/games.ftl`.
+
+**Every screen, its board, its references** (lot J-54, issue #880). Each state of a board that
+the interface builds has a capture test in `src/captures.rs` (fictional games drawn as discs on
+a color); its capture dark at 1920 by 1080 and light at 1280 by 720 is a visual reference
+(`desktop/visual-check/references/games-<name>.png`), checked by `just check-screenshots` in
+the CI. The references at the board's size of lot J-27 (`games-home-<theme>`,
+`games-grid-<theme>`, `games-page-<theme>`) are gone: the boards' states replace them.
+
+| Screen | Board | Section below | References (`games-…`) |
+| --- | --- | --- | --- |
+| « Accueil » | JeuAccueil | « Accueil », this section | `home-dark-1080p`, `home-light-720p`, `home-playing-dark-1080p`, `home-first-game-light-720p` |
+| « Bibliothèque » | JeuBibliotheque | « « Bibliothèque » and the search » | `library-dark-1080p`, `library-light-720p` |
+| The search | JeuRecherche | « « Bibliothèque » and the search » | `search-dark-1080p`, `search-light-720p` |
+| A game's page, installed | JeuFiche | « A game's page » | `page-installed-dark-1080p`, `page-installed-light-720p`, `page-failed-dark-1080p` |
+| A game's page, downloading | JeuFicheTelechargement | « A game's page », « How a game is installed » | `page-download-dark-1080p`, `page-download-light-720p`, `paused-download-dark-1080p`, `paused-download-light-720p` |
+| The install sheet | none (lot Q-225b, after the design's sheets) | « How a game is installed » | `install-sheet-one-dark-1080p`, `install-sheet-two-light-720p` |
+| « Options » | JeuOptions | « The « Options » panel of a game » | `options-dark-1080p`, `options-light-720p` |
+| « Téléchargements » | JeuTelechargements | — | none yet: its three groups come with lot J-45 |
+| The launch | JeuLancement | « The launch screen » | `launch-question-…`, `launch-shaders-…`, `launch-checks-…`, `launch-not-started-…` (`dark-1080p`, `light-720p`) |
+| The launch failed | JeuLancementEchec | « The launch screen » | `launch-failed-dark-1080p`, `launch-failed-light-720p` |
+| « Accès rapide » | JeuAccesRapide | « The Quick Access menu » | `quick-access-dark-1080p`, `quick-access-light-720p` |
+| « Menu » | JeuMenu | « The « Menu » panel » | `menu-dark-1080p`, `menu-light-720p` |
+| « Manettes » | JeuManettes | « Controller », this section | `controllers-dark-1080p`, `controllers-light-720p`; pairing over Bluetooth comes with lot J-52 |
+| The first start | JeuPremierDemarrage, JeuPremierDemarrageManette | « The first start: the onboarding » | its three steps of lot J-50: `onboarding-buttons-dark-1080p`, `onboarding-buttons-light-720p`, `onboarding-buttons-keys-dark-720p`, `onboarding-buttons-keys-light-1080p`, `onboarding-accounts-dark-1080p`, `onboarding-accounts-light-1080p`, `onboarding-controller-dark-720p` |
+| The message screen | JeuSteamArrete | « The toast, the capture's toast, the message screen » | `steam-crashed-dark-1080p`, `steam-crashed-light-720p` |
+| Sherlock | JeuSherlock | « Sherlock and « Prêt à jouer » » | `sherlock-dark-1080p`, `sherlock-light-720p` (the sheet as it is, within the screen at 1280 by 720 since lot Q-262). The sheet's states of lot J-51b, `sherlock-<state>-…`, will replace them |
+| The banner, the toast, the hints | design section 5 | « Banners and one sentence per failure », « The toast… », « Input » | `banner-error-dark-1080p`, `banner-error-light-720p`, `toast-dark-1080p`, `toast-light-720p`, `hints-controller-…`, `hints-keyboard-…` (`dark-1080p`, `light-720p`) |
 
 **Its window on the desktop** (lot Q-210): it opens at `games::WINDOW` (1280 by 800, fitted to
 the work area by the compositor), then asks to be maximized, once the runtime knows the window
@@ -318,10 +347,12 @@ window made smaller by hand cuts. In the game mode's session the compositor show
 - **« Bibliothèque »**: every game in a grid of covers as wide as the screen allows, its filter
   and sort bar above, the search's results (« « Bibliothèque » and the search », lot J-39).
 - **A game's page**: see « A game's page » (lot J-41) below.
-- **Install**: « Installer » opens Steam's own install dialog in our frame, which chooses the
-  library (« How a game is installed » above); no sheet of ours before it.
-- **Pause**: stops Steam's client, which pauses every download (said under the progress);
-  « Reprendre » starts it again.
+- **Install**: « Installer » opens our sheet « Installer <jeu> ? » and answers Steam's dialog
+  (« How a game is installed » above).
+- **Pause and « Reprendre »**: only Steam's own (lot J-45, #864). The global « Mettre en pause »
+  stopped Steam's client, and a game running with it: it is gone. A download Steam paused offers
+  « Reprendre » (« How a game is installed » above, issue #913, and « Téléchargements » below);
+  Steam has no address that pauses one download, so « Mettre en pause » is not offered.
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
   `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
   client not running yet is started by the interface, with the dedicated card's variables,
@@ -362,9 +393,9 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   still there after 40 s. Ended means `SIGTERM`, then `SIGKILL` after 5 s, sent only to the
   process spawned and everything under it, and to the process of `steam.pid` and everything
   under it (read from the parents in `/proc`): never another process of the user. « Annuler »
-  and « Mettre en pause » no longer fail with « Steam's client did not stop within 40s ».
+  no longer fails with « Steam's client did not stop within 40s ».
 - **A download stuck**: a download (or one in Steam's queue) that received no byte for 3 min,
-  while nothing else downloads and the downloads are not paused, says on its card « Bloqué :
+  while nothing else downloads and Steam has not paused it, says on its card « Bloqué :
   Steam ne répond plus », « Bloqué : Steam est fermé », or « Bloqué : rien reçu depuis 4 min »
   instead of « En attente » forever.
 
@@ -410,6 +441,19 @@ them: the bottom one always chooses.
   détectée. » and how to make one appear. Captures `games-controllers-<theme>-<1080p|720p>`
   and `games-controllers-none-<theme>-<1080p|720p>`; the dark 1080p and light 720p ones are
   visual references.
+- **Pairing a controller** (lot J-52b): « Appairer une manette Bluetooth » under the cards opens
+  a second page, « Mets la manette en mode appairage. ». While it is open BlueZ looks for
+  devices around (`Adapter1.StartDiscovery` on the first adapter, switched on first when it is
+  off) and the page lists the controllers found and not paired yet
+  (`system_services::bluetooth::controllers_found`: BlueZ's icon `input-gaming`), read again at
+  each change BlueZ announces. A on one pairs it with the agent the bar and Control Room use
+  (`bluetooth::pair`: `Pair`, then `Trusted` and `Connect`); a « Just Works » pairing, the
+  controllers' usual one, asks nothing. A code the agent asks to confirm shows with
+  « Confirmer » (A); B refuses it. Paired: « Manette appairée. » and back on « Manettes »,
+  where its card comes with its input device. Failed: « L'appairage a échoué. … » under the
+  title. B, or a pairing done, stops the scan; leaving cancels a pairing under way. No adapter:
+  « Bluetooth absent. ». Captures `games-controllers-pair-` and `games-controllers-code-<theme>-<size>`;
+  `games-controllers-pair-dark-1080p` and `-light-720p` are references.
 - **Vibration**: a rumble effect uploaded (`EVIOCSFF`) and played (an `EV_FF` event) on the
   event device, opened writable when the session may; a short one when a held action is done.
 - **Held to confirm**: « Désinstaller » is confirmed by holding the bottom
@@ -621,7 +665,7 @@ its Documents' link come from `Source::details`, read with the library.
 installed, the window opened at the screen's size; two of them in `docs/games/`), since issue
 #862 `games-install-asked-<theme>-<1080p|720p>` (`captures_of_an_install_asked`: « Installer »
 handed to Steam, no sheet of ours; two of them in `docs/games/`), written to
-`target/tmp/`. The first six are visual references (`desktop/visual-check/references`).
+`target/tmp/`. The visual references are listed by screen in « The interface » (lot J-54).
 
 ## The Quick Access menu (lots J-29 and J-46)
 
@@ -629,7 +673,9 @@ The guide button of a controller (Xbox, PS, Home) or Super + G opens « Accès r
 game and in the interface alike: the compositor starts `sherlockos-games --quick-access`, which
 hands the toggle to the running interface through its single-instance service
 (`launcher::service`, socket `sherlockos-games` in `$XDG_RUNTIME_DIR`); the controllers are read
-by the interface itself, the game holding the keyboard or not. It is a surface of the overlay
+by the interface itself, the game holding the keyboard or not. The interface connects on the
+compositor's shell socket (`shell_protocol::connect`), the only one that offers anchored
+surfaces: on the ordinary socket the menu never opened (issue #973). It is a surface of the overlay
 layer covering the screen, in front of a game in full screen (the compositor composes the frame
 while it is open); it takes the keyboard while it is open only, and closing it gives the game its
 focus back. Since lot J-46 it draws the panel of lot J-36 (`view/quick.rs` on `view/panel.rs`),
@@ -646,7 +692,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Luminosité » | The screen's brightness, by 5 %, never below 5 % | logind |
 | « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
 | « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
-| « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; « Masquer Discord » while its window shows, « Afficher Discord » once hidden (lot Q-220); absent, installs its Flatpak from Flathub first | the compositor, `flatpak` |
+| « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; shows or hides its window once open (lot Q-220); absent, installs its Flatpak from Flathub first. Its states are those of « Discord's states » below (lot J-49) | the compositor, `flatpak` |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
 | « Revenir au bureau » | `sherlockos-mode desktop` | the session |
 
@@ -677,8 +723,9 @@ counter's switch shown at once by MangoHud under Proton.
   says in `$XDG_RUNTIME_DIR/sherlockos-discord-panel` whether it is shown or hidden; the
   interface reads that file each second (`quick::discord_panel`, shared with « Menu »)
   and asks `show` or `hide` in `sherlockos-discord-request` (`quick::ask_panel`). While it shows,
-  the band under it says that Discord runs on once hidden and that it is used with a mouse and
-  keyboard (a controller can only hide it), with « Masquer Discord »; B hides it too, and the
+  the band under it says that Discord runs on once hidden and, while a controller is used,
+  « Discord se pilote à la souris ou au clavier. » (lot J-49), with « Masquer Discord »; B hides
+  it too, and the
   controller's other presses do nothing unseen behind it. Hidden, Discord runs on, a call with
   it. For the games' « Rich
   Presence », the Flatpak's sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`)
@@ -689,10 +736,29 @@ counter's switch shown at once by MangoHud under Proton.
   nothing: it writes the game's Steam app id in `$XDG_RUNTIME_DIR/sherlockos-game-front`
   (`quick::ask_game_front`), and the compositor brings its window back in front within half a
   second (`docs/compositor.md`). Closing the Quick Access menu (guide button, Super + G, B) while
-  a game runs asks the same, since the game may have minimized itself when the menu took the
-  keyboard.
+  a game runs asks the same. Under the menu, a game that minimizes itself stays on the screen
+  (issue #976, `docs/compositor.md`): the menu shows over the game, and « Capture » captures it.
 - **Screenshot**: the menu writes `$XDG_RUNTIME_DIR/sherlockos-screenshot-request` 350 ms after
   closing; the compositor of the game mode takes it within half a second and removes the file.
+
+- **Discord's states** (lot J-49): the tile of « Accès rapide », the row of « Menu » and the
+  card of the first start say the same, from `App::discord_state` (one function: the first
+  start's card calls it too, with `discord_words` for its words). `quick::discord_now` reads it
+  once a second off what is there: its program, its sockets, the compositor's file of its
+  window, an install running, `flatpak`. Not installed: « Installer Discord » on the tile,
+  « Non installé » in the menu. No `flatpak` and no `discord`: greyed, « Flatpak n'est pas
+  installé sur l'ordinateur. », A does nothing. Installing: « Installation de Discord… 40 % »,
+  the percentage flatpak writes as it goes (`quick::install_progress`, its output read on one
+  pipe with its errors); before flatpak says one, the time it has been installing. Installed:
+  « Discord », « Installé ». Open (its socket or its window): « Discord », a green dot,
+  « Ouvert »; X on the tile, « Fermer Discord », ends its Flatpak (`flatpak kill
+  com.discordapp.Discord`; the distribution's `discord` is not ended from here). Its install
+  failed: the banner « Impossible d'installer Discord. Vérifie la connexion, puis réessaie. »
+  with « Réessayer », which installs it again. « Connecté » is never written for Discord.
+  Captures `games-quick-access-discord-<open|no-flatpak|installing>-<theme>-<size>` and
+  `games-menu-*`. **Not verified on a machine**: the percentage of a real `flatpak install`
+  written to a pipe (flatpak may write it only to a terminal: the time shows then), and X ending
+  a call in progress.
 
 **Not verified on a machine** (the reference laptop was not used): Steam's client also opens
 its own overlay on the guide button when Steam Input handles the controller; MangoHud reading
@@ -719,11 +785,15 @@ reference laptop).
   interface thread (lot J-30), then what he found (each cause with its first line of log as
   data), his verdict, and the fixes to choose. Nothing changes before the user chooses one;
   remaking the prefix is held. An anti-cheat that refuses Linux leaves no fix at all.
+  The sheet stays within the screen (issue #964, lot Q-262): on a screen too short for it whole
+  (1280 by 720), the steps, all done, give their room to what he found, and the sheet scrolls to
+  follow the focus down to « Annuler ».
 - **The checks before the launch**: « Jouer » first checks the game's disk (less than 2 GB free:
   its saves could fail), the dedicated card's driver, and missing files. They are a state of the
   launch screen since lot J-44 (below), no longer a sheet.
 
-Captures: `games-sherlock-looking`, `games-sherlock-fixes`.
+Captures: `games-sherlock-looking`, `games-sherlock-fixes`, `games-sherlock-dark-1080p` and
+`games-sherlock-light-720p` (references), `games-sherlock-dark-800p`.
 
 ## The launchers as they are, for Steam (lot J-33)
 
@@ -744,25 +814,56 @@ The first part of « Integrate, never restrict » (ADR 0062, amended by lot J-32
   library and views stay hidden (`docs/compositor.md`). The clients this interface starts carry
   `SHERLOCKOS_STEAM_BACKGROUND=1` (`games::client::BACKGROUND_VAR`), which tells the compositor
   that their library stays hidden on the desktop too, where a Steam the user started shows.
-- Left for beta 4: the other sources' entries, the desktop setting « Afficher les jeux et
-  lanceurs sur le Bureau », the virtual pointer on the stick, the launch screen.
+- **Steam's toasts for controllers** (issue #956): in the game mode the interface says itself
+  that a controller connected (« Manettes »), and Steam's « Controller Connected /
+  Disconnected » toast would show over the game, drawn by Steam's overlay. Before it starts a
+  stopped client, never stopping a running one, the interface writes Steam's own setting
+  « When I connect or disconnect a controller: Show Toast » off: `"system" {
+  "ControllerConnectNotificationToast" "0" }` in the account's `localconfig.vdf` (the client
+  writes that file when it stops), the rest of the file as the client wrote it and a file cut
+  short never written. The user's value is kept beside it (`sherlockos-controller-toasts`); the
+  interface on the desktop puts it back before it starts the client, so that the desktop's toasts
+  are left as the user set them. The compositor keeps Steam's other toasts out of the game mode
+  (`docs/compositor.md`).
+- **« Afficher les jeux et lanceurs sur le Bureau »** (issue #944): a switch in Control Room,
+  Default applications, « Jeux » card, off by default, written as `desktop = on` in
+  `~/.config/sherlockos/games.conf` (`desktop_config::games`). On, the launcher's search, the
+  Applications view and the dock list the games and the launchers too (pinned or open; Steam's
+  web helper never gets an icon). The dock follows the file at once; the launcher and the
+  Applications view read it at their next opening.
+- **Steam's guide button** (issue #975): in the game mode the guide button opens the Quick
+  Access menu, and Steam, at the same press, opened its Big Picture over the interface (which
+  covered everything) and its overlay over a game. Steam's own setting « Guide button focuses
+  Steam » is turned off the same way, at the same moment: `"Controller_CheckGuideButton" "0"` at
+  the top of the account's `localconfig.vdf` (where the client puts it when it is turned off in
+  its settings; read in its `steamui.so`), the user's value kept beside it
+  (`sherlockos-guide-button`) and put back on the desktop. Steam's « Guide Button Chords » stay
+  on. Both settings are `games::ops::QUIETED`. Limit: only a client the interface starts gets
+  them; a client already running keeps its settings until it is started again.
+- Left for beta 4: the other sources' entries, the virtual pointer on the stick, the launch
+  screen.
 
-## The first start: the onboarding (lot J-34)
+## The first start: the onboarding (lots J-34 and J-50)
 
 At the first start of the game mode's session (`--session`), the Games interface shows its
-onboarding before the library, driven by the controller like the rest. Every step has
-« Plus tard »; « Plus tard » on the welcome skips the whole of it. It shows by itself only once:
-leaving it, done or skipped, writes `done=1` to `$XDG_STATE_HOME/sherlockos/games-onboarding`
-(`~/.local/state` by default), with the library chosen (`library=<path>`) and the card chosen
-in « Menu » (`card=`, below).
+onboarding before the library, driven by the controller like the rest: three steps (lot J-50,
+`docs/design/game-mode-ux.md` 6.1), each with « Plus tard », which skips it; B goes back one
+step, and out from the first one. It shows by itself only once: leaving it, done or skipped,
+writes `done=1` to `$XDG_STATE_HOME/sherlockos/games-onboarding` (`~/.local/state` by default),
+with the card chosen in « Menu » (`card=`, below). « Premiers pas », in « Menu », opens it again
+at its first step.
 
 | Step | What it shows |
 | --- | --- |
-| Welcome | Sherlock's tile and his sentence, « Commencer », « Plus tard » |
 | « Tes comptes » | A card per service: its name (no maker's logo, our generic icons), its state, its action. Steam and Discord; the other services come with their sources, not before (a card without an action was a promise, issue #868) |
 | « Ta manette » | The controller seen last, its charge, « Tester la vibration », and its buttons in its own marks, lit once tried: a button's first press there only lights it (B tried does not leave the step) |
-| « Où installer tes jeux » | Steam's libraries with their free space; « Continuer » keeps the one chosen, which the install sheet then focuses first |
-| « Prêt » | Steam signed in, a controller, the card the games run on (or the dedicated card without its driver), the free space where they install; « Aller à la bibliothèque » |
+| « Trois boutons à connaître » | A « Choisir », B « Revenir en arrière », the guide button « Accès rapide : son, Discord, quitter le jeu », in the marks of the controller used last, or « Entrée », « Échap », « Super + G » after the keyboard; « Terminer » |
+
+Gone with lot J-50: the welcome (its sentence said nothing the first step does not), « Où
+installer tes jeux » (Steam's own install dialog chooses, #884; a `library=` line of an older
+state file is read past), « Prêt » (a list of claims). The accounts stay on one step, Steam and
+Discord side by side, rather than the design's two steps: the author asked for one page of
+every service.
 
 **Signing in never goes through us.** No field of ours asks for an identifier or a password:
 « Se connecter » opens the service's own window, and our interface draws only the frame around
@@ -772,7 +873,7 @@ that SherlockOS does not see the password, and B to cancel.
 
 | Service | State read | « Se connecter » |
 | --- | --- | --- |
-| Steam | `config/loginusers.vdf`: the last account (`MostRecent`, or, the client of 2026 no longer writing it, the latest `timestamp`) that signs in by itself (`AllowAutoLogin`, `AutoLogin` or `RememberPassword`) is « Connecté »; the folder or the program `steam` alone is « Non connecté »; neither is « Pas installé » | Creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the compositor then maps Steam's windows, lot J-23), and `Source::sign_in(true)`: Steam's client stopped if it runs without an account (its sign-in window was hidden when it mapped) and started again, silent, so that only its sign-in window shows. Never started before: `steam -silent`, its first start making its folder. The interface reads the services every second; once signed in, the mark goes, the frame fades out, the card glows and says « Connecté », and the library is read (the sources found again when Steam had no folder). The wait has an end (issue #876): while the updater's log, written in the last 2 minutes, ends in an update under way, the frame says « Steam se met à jour… » with its percentage once the log gives it, and the wait starts again once it ends; otherwise, after 60 seconds without Steam's web helper (`steamwebhelper` in `/proc`, which draws its windows) or 5 minutes with it (the user may be signing in), the frame says « Steam ne s'ouvre pas » with « Réessayer » (the client stopped and started again, as at first) and « Plus tard » (as B, cancelled). Cancelled: `Source::sign_in(false)` stops the client without an account, its window with it. « Installer »: Control Room's Modules page (the Gaming module brings Steam) |
+| Steam | `config/loginusers.vdf`: the last account (`MostRecent`, or, the client of 2026 no longer writing it, the latest `timestamp`) that signs in by itself (`AllowAutoLogin`, `AutoLogin` or `RememberPassword`) is « Connecté »; the folder or the program `steam` alone is « Non connecté »; neither is « Pas installé » | Creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin` (the compositor then maps Steam's windows, lot J-23), and `Source::sign_in(true)`: Steam's client stopped if it runs without an account (its sign-in window was hidden when it mapped) and started again, silent, so that only its sign-in window shows. Never started before: `steam -silent`, its first start making its folder. The interface reads the services every second; once signed in, the mark goes, the frame fades out, the card glows and says « Connecté », and the library is read (the sources found again when Steam had no folder). The wait has an end (issue #876): while the updater's log, written in the last 2 minutes, ends in an update under way, the frame says « Steam se met à jour… » with its percentage once the log gives it, and the wait starts again each time it moves and once it ends; an update whose progress stays the same for 5 minutes (`UPDATE_STALLED`) is late too (lot J-50); otherwise, after 60 seconds without Steam's web helper (`steamwebhelper` in `/proc`, which draws its windows) or 5 minutes with it (the user may be signing in), the frame says « Steam met du temps à s'ouvrir » with « Réessayer » (the client stopped and started again, as at first) and « Plus tard » (as B, cancelled). Cancelled: `Source::sign_in(false)` stops the client without an account, its window with it. « Installer »: Control Room's Modules page (the Gaming module brings Steam) |
 | Discord | Installed (`quick::discord`), « Ouvert » when one of its sockets (`discord-ipc-N`, native or the Flatpak's) is there. Whether an account is signed in is never read: Discord keeps it with a token | Opens Discord: its window shows over the screen (lot Q-220); the slot says « La fenêtre de Discord s'ouvre… », then to sign in in its window and choose « Terminé », or that it is hidden, or after 30 s that it did not open. « Terminé » (in the band under Discord's window), A or B end the frame and hide the window, Discord running on; hidden by us, « Afficher » shows it again. « Installer »: its Flatpak from Flathub (`--user`, Flathub added to the user installation first, as for the Quick Access menu), then opened; a failure shows flatpak's last error line |
 
 The window chosen for Steam is its desktop sign-in dialog, not Big Picture's (`-gamepadui`):
@@ -784,21 +885,23 @@ Without any source of games but with the program `steam`, the interface shows th
 (not « Steam n'est pas installé »), whose button opens the same frame.
 
 **Captures** (`captures_of_the_onboarding`): `games-onboarding-<screen>-<theme>-<size>`, the
-screens `welcome`, `accounts`, `accounts-installing`, `connect-steam`, `accounts-connected`,
-`connect-discord`, `connect-discord-shown` (under a stand-in for Discord's window),
-`controller`, `library`, `ready`, in `dark` and `light`, at `1080p` (laid out at 1600 by 900, the
-interface's scale of 1.2) and `720p`. The references are those of the welcome, « Tes comptes »,
-« Ta manette » and « Prêt ».
+screens `accounts`, `accounts-installing`, `connect-steam`, `connect-steam-updating`,
+`connect-steam-late`, `accounts-connected`, `connect-discord`, `connect-discord-shown` (under a
+stand-in for Discord's window), `controller`, `buttons` (a PlayStation controller's marks),
+`buttons-keys` (after a key), in `dark` and `light`, at `1080p` (laid out at 1600 by 900, the
+interface's scale of 1.2) and `720p`. The references are those of « Tes comptes », « Ta
+manette » and « Trois boutons à connaître ».
 
-**Tests**: the steps' state machine (`onboarding.rs`: forward, back, « Plus tard », the
-buttons tried), the state file, Steam read from a fake home (no folder, the program
+**Tests**: the steps' state machine (`onboarding.rs`: three steps, forward, back, « Plus
+tard », the buttons tried), the state file (an older one's `library=` read past), Steam read from a fake home (no folder, the program
 alone, an account that asks each time, one that signs in by itself), Discord from a fake home and
 runtime folder (absent, Flatpak alone, installed, its socket), its install against a fake
 `flatpak` whose user installation has no remote (`quick.rs`: installed once Flathub is added,
 flatpak's last line when Flathub cannot be reached); in the interface, a whole
-onboarding with Steam's frame cancelled, then signed in under it, and Discord's « Terminé »;
+onboarding with Steam's frame cancelled, then signed in under it, and Discord's « Terminé »,
+then opened again from « Menu »;
 Steam's wait late without a window, longer with its web helper, its update with
-its percentage (`games::steam::update`: the updater's lines of a first start, a start without
+its percentage, late once it no longer moves (`games::steam::update`: the updater's lines of a first start, a start without
 update, a log left halfway, the web helper by its name in a fake `/proc`).
 
 **Not verified on a machine** (the reference laptop was off): Steam's desktop sign-in window
@@ -823,8 +926,9 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | Signed out: « Compte Steam · non connecté » | | Steam's sign-in, the frame of the onboarding (its install when absent) |
 | « Manettes » | « Aucune », « 1 connectée » | Their page, one level down; B goes back to where the menu was opened (the page of 6.10 is J-52) |
 | « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) |
-| « Discord » | « Pas installé », « Installé », « Ouvert », « Installation… » | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs |
+| « Discord » | « Non installé », « Installé », « Ouvert » (green dot), « Installation de Discord… 40 % », greyed « Flatpak n'est pas installé sur l'ordinateur. » (lot J-49) | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs or without flatpak |
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
+| « Premiers pas » | | The first start's three steps again (lot J-50) |
 | « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |
 | « Mettre en veille » (lot J-53) | | At once: logind's `Suspend`, the menu closing (below) |
 | « Éteindre » (lot J-53) | | Held `HOLD` (1.2 s) like « Quitter le jeu », salmon filling the row; a press does nothing. With a game running, « Le jeu en cours sera fermé. » under it, and « Les téléchargements s'arrêtent. » with downloads under way |
@@ -896,7 +1000,7 @@ running ends while its page shows. The states:
 | Running | Green dot, « En cours » | « Options », the favourite (« Revenir au jeu » and « Quitter le jeu » held are J-44's) |
 | Not installed | « Non installé · environ 24 Go » | « Installer », « Options », the favourite |
 | Waiting (our queue or Steam's) | « En attente · 8,2 Go » | « Voir les téléchargements », « Annuler » |
-| Downloading, paused | « Téléchargement · 24 % », « En pause · 24 % », the bar, the bytes, speed and time left | « Mettre en pause » or « Reprendre », « Annuler » |
+| Downloading, paused | « Téléchargement · 24 % », « En pause · 24 % », the bar, the bytes, speed and time left | « Reprendre » for a download Steam paused (lot J-45), « Annuler » held while the download is under way |
 | Stuck (#886) | Amber, the download's own sentence | As downloading |
 | Verifying, uninstalling | « Vérification des fichiers… », « Désinstallation… » | None |
 | Files missing | Amber, « Fichiers manquants » | « Vérifier les fichiers », « Options » |
@@ -1004,3 +1108,45 @@ under the default tolerance).
 **Not verified on a machine**: Steam's own « Processing Vulkan shaders » window under the game
 mode's compositor; whether `PROTON_LOG=1` reaches a game through the Steam Linux Runtime (Proton's
 documented way); a client started by the user, not by the interface, does not give it.
+
+## « Téléchargements » (lot J-45, issue #864)
+
+The section (`app/downloads.rs`, `view/downloads.rs`) shows three groups, each only when it has a
+row:
+
+| Group | Row | Buttons on the row |
+| --- | --- | --- |
+| « En cours » | Cover, name, bar, « 24 % · 6,1 Go sur 24,4 Go · 31 Mo/s, encore 9 min »; « En pause · … » for a download Steam paused; the stuck sentence in amber | « Reprendre » (a download Steam paused), « Annuler » held |
+| « À suivre » | « En attente · 8,2 Go », « Mise à jour en attente · 1,4 Go » (an installed game) | « Annuler », at once |
+| « Terminés » | Green, « Installé à 21:12 »: the downloads that left Steam's list installed since the interface started, the last six, the last first. A cancelled one is not there | « Jouer » |
+
+A on a row opens the game's page; right reaches its buttons. « Annuler » on a download under way
+is held 1.2 s (`games::HOLD`, « Maintiens pour annuler »), on the page too: its files go. The
+list shows the rows that fit whole, from the focused one when they do not all fit. With nothing,
+« Aucun téléchargement. », « Les jeux que tu installes apparaissent ici. » and « Ouvrir la
+bibliothèque ». The section's count in the header is what downloads or waits.
+
+**The pause is Steam's own.** The global « Mettre en pause » stopped Steam's client: every
+download and a game running with it (#864). It is gone, with `Source::pause_downloads`. As
+measured on Steam (#913, #915): `steam://install/<appid>` does nothing on a paused game, and only
+the « Resume » button of Steam's page of the game takes it up again. « Reprendre » therefore
+writes `resume <appid>` in `$XDG_RUNTIME_DIR/sherlockos-steam-install` and opens
+`steam://nav/games/details/<appid>`, Steam staying hidden; the compositor presses the button
+(#915) and answers `accepted` (« Téléchargement repris. Il avance dans Téléchargements. ») or
+`shown`. Without an answer in 30 s: « Steam n'a pas répondu. Réessaie dans un instant. ». Steam
+has no address that pauses one download, so « Mettre en pause » is not offered.
+
+**Tests**: the groups, the rows' buttons, no pause row, the held « Annuler » on a download under
+way and not on a waiting game, « Terminés » with its time and without a cancelled game
+(`downloads_show_three_groups_and_buttons_on_their_rows`); « Reprendre » only with the request's
+file and a page to open, its line in the file, its sentences
+(`a_download_steam_paused_is_resumed_by_steams_own_button`). **Captures**
+(`captures_of_the_downloads`): `games-downloads-<theme>-<1080p|720p>` and
+`games-downloads-empty-<theme>-<1080p|720p>`, their words found in the rendering and none cut,
+the list following the focus down to « Terminés ». References: `games-downloads-dark-1080p`,
+`games-downloads-light-720p`, `games-downloads-empty-dark-1080p`,
+`games-downloads-empty-light-720p`.
+
+**Not verified on a machine**: « Reprendre » needs the compositor of #915 to press Steam's
+button; without it the request is not answered. The banners « Pas de connexion » and « Steam est
+arrêté » of the design, « Espace insuffisant » and « Relancer Steam » on a row are not built.
