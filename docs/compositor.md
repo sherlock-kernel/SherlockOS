@@ -3143,7 +3143,8 @@ none, so the X server records them and no X11 window receives them. Only:
   otherwise XWayland already gets it;
 - never while the session is locked, nor on the login screen.
 
-`x11-keys` of `keyboard.conf` says which, read again when the file changes:
+`x11-keys` of `keyboard.conf` says which, read again when the file changes (Control Room's
+Keyboard page writes it, « Touches en arrière-plan », lot J-16b):
 
 | Value | Keys | Mouse |
 | --- | --- | --- |
