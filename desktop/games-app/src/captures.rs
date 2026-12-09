@@ -1374,6 +1374,9 @@ fn captures_of_the_menu() {
                 t::BACK_TO_DESKTOP.get(),
             ];
             check(&mut app, "leave-", theme_name, size_name, laid, &shown);
+            // B stays: the sheet closes, the menu is there again.
+            let _ = app.update(Message::Press(Press::Back));
+            assert!(app.leave.is_none());
             crate::quick::show_progress(None);
             // Lot J-53: a game running, « Éteindre » focused and held halfway, what it would
             // lose said under it (the downloads' sentence is tested in `app/tests.rs`).
