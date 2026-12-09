@@ -1,13 +1,14 @@
 //! Sherlock's games server (lot A-18, ADR 0044), started by `sherlockd --games-server` as one
-//! of Sherlock's own MCP servers: the launchers found (Steam, Lutris, Heroic, native or
-//! Flatpak), their installed games with their play time, the graphics cards and the light mode,
-//! Proton's log of a Steam game; and a game launched by its launcher.
+//! of Sherlock's own MCP servers: the launchers found (Steam, Lutris, Heroic, the RSI
+//! Launcher, native or Flatpak), their installed games with their play time, the graphics
+//! cards and the light mode, Proton's log of a Steam game; and a game launched by its launcher.
 //!
 //! Reads are reads; launching a game is an action (the user's consent), by its identifier
-//! (`steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`) and its name, both from the
-//! list: the server launches only a game it found installed, under that name, so that the
-//! consent window shows which game starts. The launcher gets an emptied environment, the
-//! game's URL as its only argument, and an activation token from the compositor, so that the
+//! (`steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`, `rsi:star-citizen`) and its
+//! name, both from the list: the server launches only a game it found installed, under that
+//! name, so that the consent window shows which game starts. The launcher gets an emptied
+//! environment, the game's URL as its only argument (the RSI Launcher's helper: its command
+//! and its prefix), and an activation token from the compositor, so that the
 //! game's window comes forward. No game is installed nor removed here: Steam itself is a
 //! package (the packages server).
 //!
@@ -44,8 +45,8 @@ const TOOLS: [(&str, Declared, &str, &[&str]); 8] = [
     (
         "lister_lanceurs",
         READ,
-        "Liste les lanceurs de jeux trouvés (Steam, Lutris, Heroic), natifs ou Flatpak, et \
-         leurs bibliothèques.",
+        "Liste les lanceurs de jeux trouvés (Steam, Lutris, Heroic, RSI Launcher), natifs ou \
+         Flatpak, et leurs bibliothèques.",
         &[],
     ),
     (
@@ -115,12 +116,12 @@ pub(crate) fn tools() -> Vec<Value> {
                     None => argument,
                 };
                 let schema = match argument {
-                    "lanceur" => json!({ "type": "string", "enum": ["steam", "lutris", "heroic"] }),
+                    "lanceur" => json!({ "type": "string", "enum": ["steam", "lutris", "heroic", "rsi"] }),
                     "lignes" => json!({ "type": "integer", "minimum": 1, "maximum": MAX_LINES }),
                     "nom" => json!({ "type": "string", "maxLength": 200 }),
                     "correctif" => json!({ "type": "string", "maxLength": 100 }),
                     _ => json!({ "type": "string", "maxLength": 100,
-                                 "description": "steam:<appid>, lutris:<slug> ou heroic:<runner>:<appName>" }),
+                                 "description": "steam:<appid>, lutris:<slug>, heroic:<runner>:<appName> ou rsi:star-citizen" }),
                 };
                 properties.insert(argument.to_owned(), schema);
             }
@@ -362,8 +363,8 @@ fn call(
             let launcher = match map.get("lanceur") {
                 None => None,
                 Some(_) => match text("lanceur")? {
-                    l @ ("steam" | "lutris" | "heroic") => Some(l),
-                    _ => return Err(String::from("lanceur : steam, lutris ou heroic")),
+                    l @ ("steam" | "lutris" | "heroic" | "rsi") => Some(l),
+                    _ => return Err(String::from("lanceur : steam, lutris, heroic ou rsi")),
                 },
             };
             let listed: Vec<Value> = source::all_games(&sources)
