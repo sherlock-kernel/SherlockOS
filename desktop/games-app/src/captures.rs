@@ -290,6 +290,7 @@ fn quick_status() -> crate::quick::Status {
         limiter: true,
         fps: 60,
         discord: crate::quick::Discord::Absent,
+        windows: Vec::new(),
     }
 }
 
@@ -494,20 +495,6 @@ fn captures_of_the_screens() {
     let _ = app.update(Message::Press(Press::Select));
     let _ = app.update(Message::Typed("motdepasse".into()));
     capture_over_game(&app, "quick-access-password", BOARD);
-
-    // Sherlock asked on a game: his steps, what he found, the fixes.
-    let mut app = library();
-    sherlock_found(&mut app);
-    settle(&mut app);
-    capture(&app, "sherlock-fixes", BOARD);
-    // Halfway through his steps.
-    let mut app = library();
-    let _ = app.update(Message::Activate(Target::Open(id(2))));
-    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
-    if let Some((_, _, since)) = &app.diagnosis {
-        app.motion.now = *since + sherlock_ui::games::STEP_EVERY * 2;
-    }
-    capture(&app, "sherlock-looking", BOARD);
 
     // The launchers other than Steam as they are, the home's last shelf.
     let mut app = library();
@@ -905,6 +892,156 @@ fn captures_of_the_launch() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// Lot J-51: Sherlock's sheet after the board `JeuSherlock`, as he reads, with his answer and
+/// the fixes, a fix running, done, failed, the journal, and an anti-cheat that refuses Linux,
+/// in both themes, at 1920 by 1080 and on a small laptop, no text cut.
+#[test]
+fn captures_of_sherlock_s_sheet() {
+    use crate::app::page::Facts;
+    use crate::app::sherlock::Phase;
+    use games::compat::{AntiCheat, Cause, Confidence, Diagnosis, Fix, Kind as Why, Preset};
+    use games::compat::{Undo, Verdict};
+    use games::source::Launched;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let cause = |kind, line: &str| Cause {
+        kind,
+        evidence: vec![line.into()],
+        confidence: Confidence::High,
+    };
+    let fixable = Diagnosis {
+        causes: vec![
+            cause(
+                Why::VcRuntime,
+                "err:module:import_dll Library MSVCP140.dll (needed by Game.exe) not found",
+            ),
+            cause(Why::Dxvk, "err:   DXVK: No adapters found"),
+        ],
+        steps: vec![
+            Fix::Redistributable("vcrun2022"),
+            Fix::LaunchOptions(Preset::Wined3d),
+            Fix::SwitchTool("proton_experimental".into()),
+            Fix::RepairPrefix,
+        ],
+        verdict: Verdict::Fixable,
+    };
+    let blocked = Diagnosis {
+        causes: vec![Cause {
+            kind: Why::AntiCheatBlocked(AntiCheat::Vanguard),
+            evidence: Vec::new(),
+            confidence: Confidence::High,
+        }],
+        steps: Vec::new(),
+        verdict: Verdict::Blocked {
+            why: AntiCheat::Vanguard,
+        },
+    };
+    let journal: Vec<String> = (0..60)
+        .map(|i| {
+            format!(
+                "{:04}.{:03}:0124:0128:err:module:import_dll Library MSVCP140.dll not found",
+                12 + i / 10,
+                i * 17 % 1000
+            )
+        })
+        .collect();
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen) in [("1080p", (1920.0, 1080.0)), ("720p", (1280.0, 720.0))] {
+            for (shot, expected) in [
+                ("reading", "Je regarde la version de Proton"),
+                (
+                    "fixes",
+                    "Dernier lancement\u{a0}: hier à 21:40, arrêté après 8 secondes.",
+                ),
+                ("running", "En cours…"),
+                ("done", "Annuler le correctif"),
+                (
+                    "failed",
+                    "Le correctif a échoué. Une partie du dossier Windows du jeu a pu être modifiée.",
+                ),
+                ("journal", "Retour"),
+                (
+                    "blocked",
+                    "Ce jeu utilise un anti-triche qui refuse Linux. Aucun correctif ne peut le lancer.",
+                ),
+            ] {
+                let mut app = library();
+                app.screen_size = iced::Size::new(screen.0, screen.1);
+                plug(&mut app);
+                let _ = app.update(Message::Activate(Target::Open(id(2))));
+                // « Hier à 21:40 » whatever the time of the run, on the machine's clock: a day
+                // at 21:40 between one and two days ago. Stopped after 8 s.
+                let now = appearance_config::epoch_now();
+                let offset = appearance_config::local(now).map_or(0, |tm| tm.tm_gmtoff);
+                let local = now + offset;
+                let evening = 21 * 3600 + 40 * 60;
+                let back = if local % 86_400 >= evening { 1 } else { 2 };
+                let facts = Facts {
+                    library: None,
+                    launched: Some(Launched {
+                        at: ((local / 86_400 - back) * 86_400 + evening) as u64,
+                        ended: Some((8, 0)),
+                    }),
+                };
+                let _ = app.update(Message::Facts(id(2), Box::new(facts)));
+                let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
+                if shot == "reading" {
+                    if let Some(case) = &app.sherlock {
+                        app.motion.now = case.since + sherlock_ui::games::STEP_EVERY * 2;
+                    }
+                } else {
+                    let found = match shot {
+                        "blocked" => blocked.clone(),
+                        _ => fixable.clone(),
+                    };
+                    let lines = Some(journal.clone());
+                    let _ = app.update(Message::Diagnosed(id(2), Box::new(found), lines));
+                    settle(&mut app);
+                    let since = app.motion.now;
+                    if let Some(case) = &mut app.sherlock {
+                        match shot {
+                            "running" => {
+                                case.phase = Phase::Running {
+                                    fix: 1,
+                                    undo: None,
+                                    since,
+                                }
+                            }
+                            "done" => {
+                                case.phase = Phase::Done {
+                                    fix: 1,
+                                    undo: Some(Undo::Options(String::new())),
+                                }
+                            }
+                            "failed" => case.phase = Phase::Failed { fix: 0, undo: None },
+                            "journal" => case.reading = true,
+                            _ => {}
+                        }
+                    }
+                }
+                let scale = app.scale_factor();
+                let drawn = (screen.0 / scale, screen.1 / scale);
+                assert!(shows(&app, expected, drawn), "{shot}: {expected}");
+                let name = format!("sherlock-{shot}-{theme_name}-{size_name}");
+                capture(&app, &name, drawn);
+                // The journal's lines above its end are scrolled out of sight, not cut.
+                if shot == "journal" {
+                    continue;
+                }
+                cut.extend(
+                    cut_of(&app, drawn)
+                        .into_iter()
+                        .map(|t| format!("{name}: {t}")),
+                );
+            }
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
 /// Every text of `ui` that « … » shortened (`sherlock_ui::ellipsis`) although it is one of
 /// `known`, the wordings that must show whole: `cut_texts` cannot see these, the text drawn is
 /// the shortened one and it fits its box (issue #977).
@@ -1276,6 +1413,9 @@ fn captures_of_the_menu() {
         t::MENU_CARD_HELP,
         t::MENU_OPEN_STEAM,
         t::BACK_TO_DESKTOP,
+        t::MENU_SLEEP,
+        t::MENU_POWER_OFF,
+        t::MENU_POWER_OFF_GAME,
         t::MENU_STEAM_ACCOUNT,
         t::MENU_SWITCH_ACCOUNT,
         t::MENU_SWITCH_ACCOUNT_LINE,
@@ -1347,7 +1487,7 @@ fn captures_of_the_menu() {
             check(&mut app, "account-", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Back));
             let _ = app.update(Message::Activate(Target::Account(Action::Card)));
-            let shown = ["Puce graphique intégrée", "Réglage par défaut des jeux."];
+            let shown = ["Puce graphique intégrée", t::MENU_CARD_HELP.get()];
             check(&mut app, "card-", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Back));
             let _ = app.update(Message::Probed(vec![
@@ -1361,6 +1501,28 @@ fn captures_of_the_menu() {
             ];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
             crate::quick::show_progress(None);
+            // Lot J-53: a game running, « Éteindre » focused and held halfway, what it would
+            // lose said under it (the downloads' sentence is tested in `app/tests.rs`).
+            app.quick.running = Some(id(1));
+            app.quick.downloads.clear();
+            app.queue.clear();
+            app.accounts.retain(|(s, _)| *s != Service::Discord);
+            while app.focused() != Some(Target::Account(Action::PowerOff)) {
+                let before = app.focus;
+                let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+                assert_ne!(app.focus, before, "« Éteindre » is the last row");
+            }
+            let _ = app.update(Message::Press(Press::Select));
+            // Half held once `check` has settled the clock by five seconds.
+            app.hold = Some(app.motion.now + Duration::from_secs(5) - sherlock_ui::games::HOLD / 2);
+            let shown = [
+                "Mettre en veille",
+                "Éteindre",
+                "Le jeu en cours sera fermé.",
+            ];
+            check(&mut app, "power-", theme_name, size_name, laid, &shown);
+            app.hold = None;
+            app.quick.running = None;
         }
     }
     color::set_active(Theme::Dark);
@@ -1584,6 +1746,7 @@ fn captures_of_quick_access() {
                 discord: crate::quick::Discord::Flatpak,
                 ..quick_status()
             })));
+            let discord_before = app.discord;
             app.discord = crate::quick::DiscordState::Open;
             if let Some(menu) = &mut app.menu {
                 menu.focus_on(&crate::quick::Item::Discord);
@@ -1621,6 +1784,46 @@ fn captures_of_quick_access() {
             );
             crate::quick::show_progress(None);
             app.discord_install = None;
+            app.discord = discord_before;
+            // The panel opened again, its focus on its first row, as the interface's capture left it.
+            press(&mut app, Press::Back);
+            assert!(app.menu.is_none());
+            press(&mut app, Press::Home);
+            // Lot J-47, issue #878: two other windows open in the mode, the first focused. At
+            // 720 of height, a desktop's panel (no brightness, no power profiles), so that the
+            // list shows whole: the captures run no scroll task.
+            let short = size_name == "720p";
+            let _ = app.update(Message::QuickRead(Box::new(crate::quick::Status {
+                brightness: if short { None } else { Some(80) },
+                power: if short { None } else { quick_status().power },
+                windows: vec![
+                    crate::quick::OtherWindow {
+                        id: 4,
+                        title: "Aide de Nébuleuse".into(),
+                    },
+                    crate::quick::OtherWindow {
+                        id: 9,
+                        title: "Navigateur · Guide des succès".into(),
+                    },
+                ],
+                ..quick_status()
+            })));
+            for _ in 0..20 {
+                if app.menu.as_ref().and_then(|m| m.focused())
+                    == Some(crate::quick::Item::Window(0))
+                {
+                    break;
+                }
+                press(&mut app, Press::Move(Direction::Down));
+            }
+            let shown = [
+                t::HINT_CLOSE_WINDOW.get(),
+                "FENÊTRES",
+                "Aide de Nébuleuse",
+                "Navigateur · Guide des succès",
+            ];
+            check(&mut app, "windows-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -1705,6 +1908,30 @@ fn captures_of_the_options() {
                 t::HINT_BACK.get(),
             ];
             check(&mut app, "proton-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
+            // Lot J-43: two cards, the game on the integrated chip.
+            let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+            app.cards = (Some("AMD"), Some("NVIDIA"));
+            app.dedicated = true;
+            app.gpu = crate::offload::Cards {
+                dedicated: vec![pair("__NV_PRIME_RENDER_OFFLOAD", "1")],
+                integrated: vec![pair("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE", "1")],
+                ..Default::default()
+            };
+            app.gpu
+                .chosen
+                .insert(id(2), crate::offload::Card::Integrated);
+            let _ = app.update(Message::Activate(Target::Setting(Action::Card)));
+            let shown = [
+                t::MENU_CARD.get(),
+                t::MENU_CARD_AUTO.get(),
+                t::OPTIONS_CARD_AUTO_DEDICATED.get(),
+                t::MENU_CARD_DEDICATED.get(),
+                t::MENU_CARD_INTEGRATED.get(),
+                t::OPTIONS_CARD_INTEGRATED_LINE.get(),
+                t::OPTIONS_CARD_HELP.get(),
+            ];
+            check(&mut app, "card-", theme_name, size_name, laid, &shown);
             press(&mut app, Press::Back);
             let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
             let shown = ["Désinstaller Nébuleuse\u{a0}?", t::CANCEL.get()];
@@ -2235,7 +2462,7 @@ fn sherlock_found(app: &mut App) {
         ],
         verdict: Verdict::Fixable,
     };
-    let _ = app.update(Message::Diagnosed(id(2), Box::new(found)));
+    let _ = app.update(Message::Diagnosed(id(2), Box::new(found), None));
 }
 
 /// The bounds of the container or scrollable `id` in `app`'s window at `size`, with the bounds
@@ -2282,9 +2509,9 @@ fn bounds_of(
 }
 
 /// Issue #964: at 1280 by 720 and 1280 by 800, Sherlock's sheet with what he found and his
-/// fixes stays within the screen, every text whole, « Annuler » too once focused. It used to run
-/// below the screen at 1280 by 720, « Annuler » cut. Captures `sherlock-<theme>-<size>`; the dark
-/// 1080p and light 720p ones are the visual references of the board `JeuSherlock` (lot J-54).
+/// fixes stays within the screen, every text whole, its last fix too once focused. It used to
+/// run below the screen at 1280 by 720, its last button cut. Captures `sherlock-<theme>-<size>`; the
+/// dark 1080p and light 720p ones are the visual references of the board `JeuSherlock` (lot J-54).
 #[test]
 fn sherlocks_sheet_fits_a_small_screen() {
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
@@ -2302,40 +2529,37 @@ fn sherlocks_sheet_fits_a_small_screen() {
         let scale = app.scale_factor();
         let drawn = (screen.0 / scale, screen.1 / scale);
         let name = format!("sherlock-{theme_name}-{size_name}");
-        // Its frame keeps the screen's margin, and what it holds fits in it unscrolled.
+        // Its frame keeps the screen's margin; its answer scrolls in it when it must.
         let (frame, _) = bounds_of(&app, crate::app::SHERLOCK_FRAME, drawn).expect("the frame");
         let top = sherlock_ui::games::TOP - 0.5;
         assert!(
             frame.y >= top && frame.y + frame.height <= drawn.1 - top,
             "{name}: the sheet at {frame:?} on a screen {drawn:?} high"
         );
-        let (shown, held) = bounds_of(&app, crate::app::SHERLOCK_SHEET, drawn).expect("the sheet");
-        let held = held.expect("a scrollable");
-        assert!(
-            held.height <= shown.height + 0.5,
-            "{name}: {} of its {} shown",
-            shown.height,
-            held.height
-        );
+        let (_, held) = bounds_of(&app, crate::app::SHERLOCK_SHEET, drawn).expect("the answer");
+        assert!(held.is_some(), "{name}: a scrollable");
         capture(&app, &name, drawn);
         cut.extend(
             cut_of(&app, drawn)
                 .into_iter()
                 .map(|t| format!("{name}: {t}")),
         );
-        // Down to « Annuler »: the sheet follows the focus.
+        // Down to the last fix: the answer follows the focus.
         for _ in 0..8 {
-            if app.focused() == Some(Target::Back) {
+            if app.focused() == Some(Target::Fix(3)) {
                 break;
             }
             press(&mut app, Press::Move(Direction::Down));
         }
-        assert_eq!(app.focused(), Some(Target::Back), "{name}");
-        assert!(shows(&app, "Annuler", drawn), "{name}");
+        assert_eq!(app.focused(), Some(Target::Fix(3)), "{name}");
+        assert!(
+            shows(&app, "Maintiens pour recréer le dossier Windows", drawn),
+            "{name}"
+        );
         cut.extend(
             cut_of(&app, drawn)
                 .into_iter()
-                .map(|t| format!("{name}, « Annuler » focused: {t}")),
+                .map(|t| format!("{name}, its last fix focused: {t}")),
         );
     }
     color::set_active(Theme::Dark);

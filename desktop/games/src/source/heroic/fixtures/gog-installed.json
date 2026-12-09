@@ -1,0 +1,35 @@
+{
+  "installed": [
+    {
+      "platform": "windows",
+      "executable": "",
+      "install_path": "/home/joueur/Games/Heroic/Gwent",
+      "install_size": "12.3 GiB",
+      "is_dlc": false,
+      "version": "11.10.4",
+      "appName": "1207658924",
+      "installedDLCs": [],
+      "language": "fr-FR",
+      "versionEtag": "\"4a0b3f2\"",
+      "buildId": "55910543391573440"
+    },
+    {
+      "platform": "linux",
+      "executable": "",
+      "install_path": "/home/joueur/Games/Heroic/Stardew Valley",
+      "install_size": "640 MiB",
+      "is_dlc": false,
+      "version": "1.6.15",
+      "appName": "1453375253",
+      "installedDLCs": [],
+      "language": "en-US"
+    },
+    {
+      "platform": "windows",
+      "install_path": "/tmp/x",
+      "install_size": "1 B",
+      "is_dlc": false,
+      "appName": "--no-gui"
+    }
+  ]
+}

@@ -100,6 +100,7 @@ fn every_setting_is_written_and_read_back() {
         Change::Layout(LayoutChoice::Known(2)),
         Change::RepeatDelay(100),
         Change::RepeatRate(0),
+        Change::X11Keys(desktop_config::keyboard::X11Keys::Never),
         Change::ReduceMotion(true),
         Change::ReduceTransparency(true),
         Change::IncreaseContrast(true),
@@ -155,6 +156,7 @@ fn every_setting_is_written_and_read_back() {
     assert!(text(&app.paths.pointer).contains("show-clicks = true"));
     assert!(text(&app.paths.touchpad).contains("swipe-down = minimize"));
     assert!(text(&app.paths.keyboard).contains("variant = bepo"));
+    assert!(text(&app.paths.keyboard).contains("x11-keys = never"));
     assert!(text(&app.paths.wallpaper).contains("wallpaper = aurora"));
     assert_eq!(text(&app.paths.lock), "idle-minutes = 15\n");
     assert_eq!(read.lock.idle_minutes, 15);
@@ -358,6 +360,63 @@ fn the_keyboard_page_survives_a_restart_and_keeps_an_unknown_layout() {
     );
     let _ = app.update(Message::TryKeys("a".repeat(cr::TRIAL_MAX + 50)));
     assert_eq!(app.trial.chars().count(), cr::TRIAL_MAX);
+}
+
+/// Lot J-16b: the keys Discord under XWayland hears behind another window, three choices on
+/// the keyboard page, written as `x11-keys` in `keyboard.conf`, which the compositor reads again
+/// within 2 seconds; each says what it lets through, `all` that a password goes too.
+#[test]
+fn the_keys_heard_behind_another_window_are_chosen_on_the_keyboard_page() {
+    use desktop_config::keyboard::X11Keys;
+    let (_tmp, mut app) = bench_with(
+        "x11-keys",
+        &[("sherlockos/keyboard.conf", "# mine\nrepeat-rate = 30\n")],
+    );
+    assert_eq!(
+        app.settings.keyboard.x11_keys,
+        X11Keys::Safe,
+        "safe by default"
+    );
+    let _ = app.update(Message::Go(Page::Keyboard));
+    app.settle();
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::X11_KEYS.get()).is_ok());
+        assert!(ui.find(t::X11_KEYS_SAFE_HELP.get()).is_ok());
+        ui.click(t::X11_KEYS_ALL.get()).expect("all is offered");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Set(Change::X11Keys(X11Keys::All))]
+    ));
+    for message in messages {
+        let _ = app.update(message);
+    }
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.keyboard).expect("file");
+    assert!(text.starts_with("# mine\nrepeat-rate = 30\n"), "{text}");
+    assert!(text.contains("x11-keys = all\n"), "{text}");
+    assert_eq!(Settings::load(&app.paths).0.keyboard.x11_keys, X11Keys::All);
+    {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::X11_KEYS_ALL_HELP.get()).is_ok(), "all warns");
+    }
+    let _ = app.update(Message::Set(Change::X11Keys(X11Keys::Never)));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.keyboard).expect("file");
+    assert!(text.contains("x11-keys = never\n"), "{text}");
+    // The search finds it by what it is for.
+    for query in ["discord", "appuyer pour parler", "arriere-plan"] {
+        let hits = crate::search::search(query);
+        assert!(
+            hits.iter().any(|h| h.setting == Setting::X11Keys),
+            "{query}"
+        );
+    }
+    // A file that cannot be written leaves the choices disabled.
+    app.locked.push(File::Keyboard);
+    assert!(app.message(Change::X11Keys(X11Keys::Safe)).is_none());
 }
 
 #[test]

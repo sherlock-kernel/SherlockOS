@@ -130,8 +130,8 @@ the client found the compatibility tools missing while reconfiguring it.
 
 Always with the client stopped (`steam -shutdown`, then waiting for `~/.steam/steam.pid` to
 name no process; a client still there after 40 s, or hung, is ended, see below), and the client
-started again after (`steam -silent -cef-disable-gpu`, with the
-dedicated card's variables so that its games get them):
+started again after (`steam -silent -cef-disable-gpu`, never with a graphics card's variables:
+those go to each game in its launch options, « The graphics card of a game » below):
 
 - **remove** is no longer one of them (issue #864, lot J-42): the client is handed
   `steam://uninstall/<appid>`, asks in its own window (shown in our frame as Steam's questions
@@ -164,11 +164,14 @@ a launcher installed later shows at the next reading.
 | --- | --- | --- | --- |
 | Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
-| Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>` | Its installed games (Epic through Legendary, GOG), play time, launch |
+| Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>`, `heroic:nile:<appName>` | Its installed games (Epic through Legendary, GOG, Amazon through Nile), play time, covers from its cache, launch through Heroic, the game running; Heroic installed by `sherlockos-heroic` (lot G-11, below) |
+| RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
-starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`), so that no id reaches a
+starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
+(Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `rsi`: `star-citizen`
+only), so that no id reaches a
 launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
@@ -188,9 +191,160 @@ server empties it and adds the compositor's activation token).
    folders are concerned; what it prints or writes is data, never a command.
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
-Planned next, each as a module: Heroic's installs and removals (`legendary` and `gogdl`), Prism
-Launcher (Minecraft) from its instances, Battle.net and Star Citizen through Lutris, and a game
-added by hand (a program and a picture chosen by the user).
+Planned next, each as a module: installs and removals of Heroic's games from our interface, Prism
+Launcher (Minecraft) from its instances, Battle.net through Lutris, and a game added by hand (a
+program and a picture chosen by the user). Star Citizen has its own source since lot G-08: the
+Star Citizen Linux Users Group's way is not Lutris' (below).
+
+## Star Citizen and the RSI Launcher (lot G-08)
+
+Star Citizen is played through Cloud Imperium's RSI Launcher, a Windows program. Every game of
+SherlockOS runs on Proton, and so does this one: GE-Proton through umu (umu-launcher, Arch's
+[multilib]), with the settings the Star Citizen Linux Users Group (LUG,
+https://wiki.starcitizen-lug.org) gives for it, `GAMEID=umu-starcitizen` (umu's fixes for the
+game) and `PROTONPATH=GE-Proton` (the latest GE-Proton; 11-11 and later pass Easy Anti-Cheat,
+whose « Violation 8 » came with 11-7). The LUG's own way, its LUG Helper with its Wine runner
+`lug-wine`, is the one it supports; umu with GE-Proton is « third party » there. What the LUG
+Helper puts in the prefix is kept: winetricks' `arial tahoma powershell win11` (not DXVK:
+Proton has its own), then RSI's installer silently (`/S`); a launch script `sc-launch.sh` starts
+the launcher with NVIDIA's and Mesa's shader caches kept in the prefix. Steam is advised
+against (EAC errors).
+
+- **`sherlockos-star-citizen`** (`distro/packages/sherlockos/gaming`, in `/usr/bin` with the
+  module Gaming) installs without questions: `install`, `launch`, `open` (install when missing,
+  then launch), `status`, each with `--prefix`. The prefix is the one the LUG Helper wrote
+  (`~/.config/starcitizen-lug/winedir.conf`), else `~/Games/star-citizen`, marked
+  `.sherlockos-proton` from its start. A prefix of before, made with a Wine runner (the LUG
+  Helper's or the first version of this helper), is moved aside to `<prefix>.wine-<date>` (never
+  while its launcher runs) and made again with Proton; the game's files it holds are moved into
+  the new one (a rename, same file system), so 100 GB are not downloaded again. umu downloads
+  GE-Proton and Steam's runtime itself, about 1 GB the first time, GE-Proton's against the
+  checksum of its release; RSI's installer, 360 MB, is checked against the SHA-512 of RSI's own
+  `latest.yml`. It refuses with less than 100 GiB free where the prefix goes; the game itself,
+  about 100 GB, is downloaded by the RSI Launcher once the player signed in. No root: the system
+  settings come with the package. Started from the menu, the launcher's output goes to
+  `sc-launch.log`: Electron under Wine cannot write to the journal's socket (« open EISDIR »).
+  When the launcher runs already, the launch script starts the second one with Proton's verb
+  `run` (`PROTON_VERB`), which does not wait for the first to end: it hands it the focus.
+- **The system**: `vm.max_map_count = 16777216` (`/usr/lib/sysctl.d/60-sherlockos-games.conf`,
+  applied at once by systemd's pacman hook). The LUG asks for 1048576 today, Arch's default;
+  the higher value is what it asked before, and SteamOS goes beyond. The hard open files limit
+  the LUG asks for, 524288, is systemd's default.
+- **The source `rsi`** (`source/rsi.rs`) is found when the helper is installed or a prefix holds
+  the RSI Launcher, and stays out when Lutris installed Star Citizen (a `star-citizen*.yml` of
+  Lutris): it is Lutris' game then. « Star Citizen » is listed once the launcher is installed
+  (its size: `LIVE/Data.p4k`), and while the helper installs it, with the progress it writes
+  (`~/.local/share/sherlockos/games/star-citizen-install`: `running <pid> <done> <total>`, its
+  process alive). Before that, nothing is listed: the module never advertises a game.
+- **« Lanceurs »** shows « RSI Launcher »: it runs `sherlockos-star-citizen open`, which installs
+  the launcher the first time (the library shows the download) and opens it. **« Jouer »** on Star
+  Citizen opens the launcher too (`launch`; brought in front when it runs already, never killed):
+  the player signs in there and presses « Launch Game », as Easy Anti-Cheat and RSI's sign-in
+  want. While the launcher runs without the game, the launch screen says « RSI Launcher attend
+  une réponse » (`Starting::Question`), so it does not time out; the game runs while a process
+  of the user is `StarCitizen.exe` (`/proc/<pid>/comm`, or the command line of Wine's loader).
+  « Revenir au jeu » asks the compositor for `star-citizen` (`docs/compositor.md`).
+- **In the game mode** the launcher's windows are ordinary X11 windows over the Games
+  interface; Star Citizen's (`starcitizen.exe`, as Wine names it after its program) is a game for
+  the compositor: it stays on the screen when it minimizes itself, as a Proton game does
+  (`game_front.rs`). The dock never shows either window (`mime_apps::games`).
+
+Left for later: Star Citizen's art (SteamGridDB, with the other sources), a failed install said
+in the interface (the helper's log is `star-citizen-install.log` beside its state), the PTU, an
+uninstall, zram (the LUG recommends `zram-size = ram` and a swap file for 32 GB of RAM or less:
+a choice for the whole system, its own lot), the RSI Launcher's tray icon, and the screen the
+game goes full screen on (Wine's primary screen, as for every game through XWayland).
+
+## Heroic: Epic, GOG and Amazon (lot G-11)
+
+Heroic Games Launcher (open source, GPL-3.0) installs and starts the games of the Epic Games
+Store (through Legendary), GOG (gogdl) and Amazon Games (Nile). Every game of SherlockOS runs on
+Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
+
+- **How Heroic is installed**: Flathub's Flatpak `com.heroicgameslauncher.hgl`, made by Heroic's
+  team, for the user, as Discord is (« Discord » above). Arch has no Heroic package; the AUR has
+  three (`heroic-games-launcher`, `-bin`, `-git`), which SherlockOS does not build or ship: an
+  Electron application rebuilt by us at each release costs more than Flathub's, which follows
+  Heroic's releases. The Flatpak brings what Heroic needs (Legendary, gogdl, Nile, its own umu)
+  and sees `~/Games/Heroic`, `~/.steam`, `/run/media`, `/mnt`. A native Heroic (the AUR's,
+  `heroic` in the search path, its files in `~/.config/heroic`) is read and used the same way.
+- **`sherlockos-heroic`** (`distro/packages/sherlockos/gaming`, in `/usr/bin` with the module
+  Gaming): `install`, `open` (install when missing, then open Heroic), `status`. `install` adds
+  Flathub to the user's installation and installs the Flatpak (`flatpak install --user
+  --noninteractive`), then, only while Heroic never started (no `config.json`): downloads the
+  latest GE-Proton from GloriousEggroll's releases (its `.tar.gz`, checked against the release's
+  `.sha512sum`), unpacks it in Heroic's own `tools/proton/GE-Proton<N>-<M>`, and writes Heroic's
+  `config.json` with `defaultSettings.wineVersion` on it (`type: proton`), `disableUMU: false`
+  and Heroic's own prefix folders (`~/Games/Heroic/Prefixes`, its shared prefix). Heroic reads
+  that file over its defaults: every game installed afterwards runs on GE-Proton through umu.
+  Without it, Heroic 2.22 downloads Proton-CachyOS at its first start and makes it the default.
+  A `config.json` that exists is the user's and never changed, nor rewritten when the user
+  chooses another Proton or Wine later. While it installs, it writes
+  `~/.local/share/sherlockos/games/heroic-install` (`running <pid> <done> <total>`, GE-Proton's
+  bytes; `0 0` while flatpak runs) and its log beside it (`heroic-install.log`).
+- **umu and GAMEID**: Heroic runs a game through umu when its Wine is a Proton and `disableUMU`
+  is off (`isUmuSupported`), with `PROTONPATH` the Proton's folder; it asks umu's database for the
+  game's id (`umu.openwinecomponents.org`, by store: `egs`, `gog`, `amazon`) and sets `GAMEID`
+  itself, so umu's protonfixes apply. In the Flatpak, Heroic downloads its own umu.
+- **« Lanceurs »** shows « Heroic (Epic, GOG, Amazon) » as long as the helper is installed: « Installer,
+  puis ouvrir » while Heroic is missing, « Installation… 40 % » while the helper installs (its
+  state file, its process alive), « Ouvrir tel quel » once installed (`Source::launcher_state`).
+  The tile runs `sherlockos-heroic open`. The accounts (Epic, GOG, Amazon) are signed in inside
+  Heroic, never in our interface.
+- **The library** (`source/heroic.rs`, files as Heroic 2.22.4 writes them, checked against its
+  sources): `legendaryConfig/legendary/installed.json` (Legendary's: an object by app name, its
+  `title`, `install_size` in bytes, `platform`, `is_dlc`), `gog_store/installed.json`
+  (`{"installed": [...]}`: `appName`, `install_size` written as `12.3 GiB`, `platform`, `is_dlc`)
+  and `nile_config/nile/installed.json` (Nile's: an array of `id`, `path`, `size`), under
+  `~/.config/heroic` or the Flatpak's `~/.var/app/com.heroicgameslauncher.hgl/config/heroic`. DLCs
+  are left out. GOG's and Amazon's titles come from Heroic's library caches
+  (`store_cache/{legendary,gog,nile}_library.json`), else the game's folder. The last start and
+  the minutes played: `store/timestamp.json`. A game's own settings (`GamesConfig/<appName>.json`)
+  give the Proton it runs with (`Source::chosen_tool`, read only); a Windows build is
+  `Runtime::Compat`, a Linux one of GOG `Native`. A change of the three lists changes
+  `Source::stamp`: a game installed in Heroic shows at once.
+- **Covers**: Heroic keeps every picture it showed in `images-cache/`, named by the SHA-256 of
+  its address (`images_cache.ts`). The portrait is `art_square` (Epic's with
+  `?h=400&resize=1&w=300`, as Heroic's cards ask it), the wide one `art_cover`, the background
+  `art_background`, else `art_cover`, the logo `art_logo`. A picture Heroic never showed is not
+  there: the interface draws the name instead. The library cache is read again only when its
+  files change.
+- **Launch**: `heroic --no-gui heroic://launch?appName=<appName>&runner=<runner>` (`flatpak run
+  com.heroicgameslauncher.hgl …` for the Flatpak), the id checked first. Heroic, running or not,
+  starts the game as its own « Jouer » does: the account's tokens, the cloud saves, Epic's
+  overlay, the game's Proton.
+- **Running**: Heroic gives every game's command `HEROIC_APP_RUNNER` and `HEROIC_APP_NAME`
+  (`setupWrapperEnvVars`). A process of the user carrying them whose command line is a Windows
+  program (`….exe`, not one of `C:\windows\`) is the game running; one without (Legendary,
+  gogdl or Nile, umu, Proton's runtime) means Heroic prepares it: the launch screen says that the
+  launcher starts (`Starting::Launcher`).
+- **Tests**: `cargo test -p games` (`source/heroic/tests.rs`, on fixture files of Heroic 2.22 in
+  `source/heroic/fixtures`), the tile in `cargo test -p games-app`, and
+  `distro/packages/sherlockos/gaming/tests/test-heroic.sh` (`just test-update`): the helper with
+  flatpak and curl stood in for, its first `open`, the next one, a user's `config.json` kept, a
+  GE-Proton whose checksum does not match refused.
+- **Not done here**: installing, updating or removing a game from our interface (Heroic does it),
+  the games of the account not installed, Heroic's « sideloaded » applications and its other
+  stores (itch.io, Zoom), « Revenir au jeu » for Heroic's games (the compositor knows Steam's
+  and Star Citizen's windows only), quitting a game from the Quick Access menu. **Not verified on
+  a machine**: the Flatpak installed by the helper, its first start on GE-Proton, a game's
+  environment read under the Flatpak's sandbox, a real image cache.
+
+### EA app, Ubisoft Connect, Battle.net
+
+Not done in this lot; what exists today (Heroic 2.22.4, Lutris 0.5.23):
+
+- **Through Heroic**: an Epic game published by EA or Ubisoft starts through the EA app or
+  Ubisoft Connect, which Legendary installs in the game's prefix (`--origin`, `--ubisoft` of
+  `legendary launch`): it runs on the same GE-Proton. Heroic has no EA, Ubisoft or Battle.net
+  store; their launchers alone can be added as « sideloaded » Windows programs, which Heroic
+  does not support for them.
+- **Through Lutris**: Lutris has services for Battle.net, the EA app and Ubisoft Connect (their
+  libraries, their installers from lutris.net), and its Wine runner now runs GE-Proton through
+  umu. It is the recommended way for those three: Lutris is already a source here
+  (`lutris:<slug>`), and Battle.net through Lutris is planned (above).
+- **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
+  prefix; nothing to add.
 
 ## « Rendre compatible » (lot J-30)
 
@@ -211,9 +365,9 @@ launch options of the account's `localconfig.vdf`; two cards with one NVIDIA's i
 | Cause (`Kind::key`) | Seen as | Fixes offered |
 | --- | --- | --- |
 | `no-log` | no `~/steam-<appid>.log` | `options:log` (`PROTON_LOG=1`) |
-| `vc-runtime`, `dotnet`, `d3dcompiler` | `MSVCP140`, `VCRUNTIME140`, `mscoree`, `d3dcompiler_47` beside an error (not a `+loaddll` line) | `redist:vcrun2022`, `redist:dotnet48`, `redist:d3dcompiler_47` by protontricks, or how to get it |
+| `vc-runtime`, `dotnet`, `d3dcompiler` | `MSVCP140`, `VCRUNTIME140`, `mscoree`, `d3dcompiler_47` beside an error (not a `+loaddll` line) | `redist:vcrun2022`, `redist:dotnet48`, `redist:d3dcompiler_47` by protontricks, only when it is installed (issue #873); otherwise none, verdict `no-fix` |
 | `dxvk`, `vkd3d` | `DXVK: No adapters`, `vkd3d … failed`, `VK_ERROR_` | `options:wined3d`, another Proton (`tool:<name>`), `options:dx11` |
-| `vulkan-loader` | `libvulkan.so.1` not loaded | none: outside the game (verdict `outside`) |
+| `vulkan-loader` | `libvulkan.so.1` not loaded | none: outside the game (verdict `outside` when it is the only cause found) |
 | `wrong-gpu` | an AMD, Intel or llvmpipe device and no NVIDIA, with two cards | `options:offload` (the PRIME variables) |
 | `anticheat-runtime` | `EasyAntiCheat*` or BattlEye files, the runtime not installed | `runtime:eac`, `runtime:battleye` (`steam://install/<appid>`) |
 | `anticheat-blocked` | a kernel anti-cheat (`vgk.sys`, `mhyprot*`, XIGNCODE, nProtect GameGuard), or EAC/BattlEye saying « not supported » with its runtime installed | none, verdict `blocked` |
@@ -233,8 +387,16 @@ The rules:
   saves them to `~/.local/share/sherlockos/games/launch-options/<appid>`, and `options:restore`
   puts them back. A shader cache and a prefix are renamed `<name>.sherlockos-<seconds>`, never
   removed. Protontricks' components and the Documents' link are not undone.
-- **Levels**: `prefix` is destructive (the game loses its saves until it is put back); the
-  protontricks hint is a read; every other fix is an action.
+- **Levels**: `prefix` is destructive (the game loses its saves until it is put back); every
+  other fix is an action. A fix whose tool is missing is never offered (issue #873).
+- **Verdicts**: `fixable` (a step to try), `outside` (only causes outside the game), `no-fix`
+  (causes in the game, no step this machine can make), `blocked`, `no-journal` (no log, and no
+  launch options to have one written), `unknown` (a log, nothing found in it).
+- **`make` and `Undo`** (lot J-51a): Sherlock's sheet makes a fix with `make`, which reads
+  first what undoes it (`Undo::Tool`, the Proton chosen before; `Undo::Options`, the launch
+  options word for word), then applies it, waiting for protontricks to end so that its exit
+  status is said. `undo` puts it back. `Fix::after` says what the sheet shows: `Undoable` (a
+  Proton, a preset), `KeptAside` (the prefix, the shader cache), `Final` (the rest).
 - **Public reports** (ProtonDB-style) are not fetched: no network in this module. The hook is
   `Facts::reports`: a reader of reports adds its causes there before `judge`; they get the same
   fixes and can neither add nor lift a block.
@@ -269,7 +431,13 @@ The game mode leads to the games; it never stands in front of them.
 ## Tests
 
 `cargo test -p games`: the ids of every source and the hostile ones refused, Lutris' listing
-after its log, Heroic's Epic and GOG games, Steam as a source (its games, a download's progress,
+after its log, Heroic's Epic, GOG and Amazon games from fixture files of Heroic 2.22 (DLCs and
+hostile names left out, GOG's titles and sizes, the folder's name without the library cache, its
+covers by the SHA-256 of their address, its launch native and Flatpak, the helper alone and its
+install's progress, the game and its preparation by their environment in a fake `/proc`), the
+RSI Launcher's (nothing listed before an install,
+an install's progress and a dead helper's, the LUG Helper's prefix and launch script, Star
+Citizen of Lutris left to it, the game and the launcher by their processes), Steam as a source (its games, a download's progress,
 Proton's log, its launch); KeyValues read and written back, `appinfo.vdf` of versions 27, 28 and 29,
 a whole Steam folder made in a temporary home (two libraries, a game installed, one downloading,
 an owned game, tools, covers in both layouts, an account), an install handed to the client as
@@ -322,7 +490,11 @@ the work area by the compositor), then asks to be maximized, once the runtime kn
 without cutting a text: the sign-in screen and every step of the onboarding are checked there
 (`the_desktop_window_shows_the_onboarding_whole`). The runtime cannot send it to the compositor
 as the window's minimum (`xdg_toplevel.set_min_size`), as for Control Room and Evidence: a
-window made smaller by hand cuts. In the game mode's session the compositor shows it full screen.
+window made smaller by hand cuts. In the game mode's session the compositor shows it full screen,
+on the main screen, at that screen's saved mode and refresh, wherever the pointer was left; the
+games open there too (lot G-04). The game mode runs no gamescope (ADR 0007): the games are
+windows of our compositor, and Wine takes the first screen XWayland lists, the main one, for its
+primary monitor.
 
 - **Header**: the three sections and the status, below (« The shell », lot J-37).
 - **« Accueil »** (lot J-38): the hero across the page, 43 % of its height between 260 and 388
@@ -355,15 +527,16 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   Steam has no address that pauses one download, so « Mettre en pause » is not offered.
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
   `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
-  client not running yet is started by the interface, with the dedicated card's variables,
-  MangoHud's and `PROTON_LOG=1`. While a game's `reaper` process is there (`RunningAppID` may be
-  missing during the game, or left after it), the power profile is
-  performance (`powerprofilesctl`) and the running containers are paused (`docker pause`); both
-  go back as found when it ends (lot J-25, `surroundings.rs`). The session runs no notification
-  daemon: nothing pops up.
-- **Steam's client** starts with the interface in the session, silent, with the dedicated card's
-  variables (`offload.rs`, from `/sys/class/drm`) and the environment the interface was started
-  with (`gpu::for_child`, ADR 0018). Without an account signed in, a screen asks to sign in once:
+  client not running yet is started by the interface, with MangoHud's variables and
+  `PROTON_LOG=1`; the game's card is in its own launch options (lot J-43, below). While a game's
+  `reaper` process is there (`RunningAppID` may be missing during the game, or left after it,
+  issues #866 and #875), the power profile is performance (`powerprofilesctl`), the running
+  containers are paused (`docker pause`) and the game scheduler runs (`docs/game-scheduler.md`);
+  all go back as found when it ends (lot J-25, `surroundings.rs`). The session runs no
+  notification daemon: nothing pops up.
+- **Steam's client** starts with the interface in the session, silent, without a graphics
+  card's variables (issue #874: they kept the dedicated card awake for the client itself) and
+  with the environment the interface was started with (`gpu::for_child`, ADR 0018). Without an account signed in, a screen asks to sign in once:
   it creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin`, which lets the compositor show Steam's
   sign-in window (lot J-23), and removes it once `loginusers.vdf` names an account that signs in
   by itself. Without Steam installed, a screen says to add the Game module.
@@ -693,6 +866,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
 | « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
 | « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; shows or hides its window once open (lot Q-220); absent, installs its Flatpak from Flathub first. Its states are those of « Discord's states » below (lot J-49) | the compositor, `flatpak` |
+| « Fenêtres », only when another window is open in the mode (lot J-47, #878) | One row per window, its title: a browser opened from Steam, a program a game started. A shows it in front with the keyboard (the panel closes, out of its minimized state); X (F2 on a keyboard) asks its application to close it, its row gone at once, back at the next read if the application kept it (a question about unsaved work). Not listed: the interface, Discord (its row in « Outils »), a game Steam started, a dialog with a parent | the compositor (`game_windows.rs`): `$XDG_RUNTIME_DIR/sherlockos-game-windows` read, `sherlockos-game-window-request` written |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
 | « Revenir au bureau » | `sherlockos-mode desktop` | the session |
 
@@ -702,8 +876,8 @@ mode runs no notification daemon) and Sherlock's word (he cannot read the journa
 still runs; he is offered when it stops). Tests: the rows as the machine has them, the values and
 the second pages (`quick.rs`), the strip and the hold (`app/tests.rs`). Captures
 (`captures_of_quick_access`): `games-quick-access-<state><theme>-<1080p|720p>` over a game, its
-page « Limite d'images » (`fps-`) and over the interface (`interface-`); the two of the board are
-visual references. **Not verified on a machine**: the panel over a real game in full screen, the
+page « Limite d'images » (`fps-`), over the interface (`interface-`) and with two other windows
+(`windows-`, lot J-47); the two of the board and the two of « Fenêtres » are visual references. **Not verified on a machine**: the panel over a real game in full screen, the
 counter's switch shown at once by MangoHud under Proton.
 
 - **Frame limit**: the gaming module brings MangoHud (`mangohud`, `lib32-mangohud`). Steam's
@@ -730,7 +904,11 @@ counter's switch shown at once by MangoHud under Proton.
   it. For the games' « Rich
   Presence », the Flatpak's sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`)
   are linked at the top of the runtime folder, where the games look for them; Steam's container
-  for Linux games shares that folder.
+  for Linux games shares that folder. **Push to talk** (lot J-16): Discord hears its keybinds
+  over the game, hidden or shown, when they are keys that type nothing (F13, a function key),
+  keys held with Ctrl, Alt or Super, or a mouse side button; not a letter alone, which the
+  compositor never gives the X server while another window has the keyboard (`x11-keys` of
+  `keyboard.conf`, « Keys for X11 applications » in `docs/compositor.md`).
 - **Back to the game** (issue #916): a game that lost the keyboard often minimizes itself, and
   the game mode has no dock. « Jouer » on the game running reads « Revenir au jeu » and starts
   nothing: it writes the game's Steam app id in `$XDG_RUNTIME_DIR/sherlockos-game-front`
@@ -785,15 +963,53 @@ reference laptop).
   interface thread (lot J-30), then what he found (each cause with its first line of log as
   data), his verdict, and the fixes to choose. Nothing changes before the user chooses one;
   remaking the prefix is held. An anti-cheat that refuses Linux leaves no fix at all.
-  The sheet stays within the screen (issue #964, lot Q-262): on a screen too short for it whole
-  (1280 by 720), the steps, all done, give their room to what he found, and the sheet scrolls to
-  follow the focus down to « Annuler ».
 - **The checks before the launch**: « Jouer » first checks the game's disk (less than 2 GB free:
   its saves could fail), the dedicated card's driver, and missing files. They are a state of the
   launch screen since lot J-44 (below), no longer a sheet.
 
-Captures: `games-sherlock-looking`, `games-sherlock-fixes`, `games-sherlock-dark-1080p` and
-`games-sherlock-light-720p` (references), `games-sherlock-dark-800p`.
+Since lot J-51 the sheet is the one below.
+
+## Sherlock's sheet (lot J-51, issue #873)
+
+After the board `JeuSherlock`, in `view/sherlock.rs` and `app/sherlock.rs`. **Rule 9: this is how
+a fix is agreed to.** The same sheet from its three ways in: « Demander à Sherlock » on the
+launch screen after a failure, under « Sur cet ordinateur » after a failed start, and in
+« Options ».
+
+- **Short lines, one after the other.** His face and « Sherlock lit le journal de Nébuleuse… »
+  with his steps; then « Sherlock a lu le journal de Nébuleuse », « Dernier lancement : hier à
+  21:40, arrêté après 8 secondes. » when the last start failed, and his answer one line every
+  `STEP_EVERY`: each cause with its line of journal (hidden below 800 of height), his verdict in
+  the cream bubble (salmon for an anti-cheat), each fix with « Annulable », « L'ancien est
+  conservé » or « Non annulable ».
+- **Consent.** Nothing can be chosen before every line shows. A fix is made by A on its row (or a
+  click); « Recréer le dossier Windows du jeu » only once held 1.2 s, never by a press or a click.
+  The fix's row then turns into its line with a spinner, the other rows go, and B does nothing
+  until it ends.
+- **After.** Done: « Correctif terminé. Relance le jeu pour vérifier. », « Jouer », « Annuler le
+  correctif » when it can be undone, « Fermer ». Failed: « Le correctif a échoué. Rien n'a été
+  modifié. » (or « Une partie du dossier Windows du jeu a pu être modifiée. » for protontricks and
+  the Documents), « Réessayer » (the destructive one goes back to its row, held again), « Fermer ».
+  The library and the page's facts are read again.
+- **No fix.** No journal: « Aucun journal pour ce jeu. Lance-le une fois, puis redemande. »,
+  « Jouer », « Fermer ». Nothing found, or no fix possible here: « Voir le journal », « Fermer ».
+  Outside the game or an anti-cheat: « Fermer ».
+- **The journal.** X « Voir le journal » shows its last 200 lines (`JOURNAL_LINES`), read with the
+  diagnosis from `Source::log` (which reads the end of `~/steam-<appid>.log`, never through a
+  link, bounded by the source), in the code font, its end first. Up, down and the triggers scroll
+  it; B or X go back to the answer.
+- The sheet carries its own hints at its foot (B and X clickable); the bar under it is hidden.
+- **Within the screen** (issue #964, lot Q-262): the sheet keeps the screen's margin; on a screen
+  too short for its answer whole (1280 by 720), the answer scrolls to follow the focus, down to
+  the last fix and the buttons.
+
+Tests: `sherlock_s_fixes_are_agreed_to_one_by_one`, `sherlock_s_answers_without_a_fix`,
+`compat::tests` (protontricks missing: no fix; a preset made then undone word for word;
+protontricks' failure said). Captures (`captures_of_sherlock_s_sheet`):
+`games-sherlock-<reading|fixes|running|done|failed|journal|blocked>-<theme>-<1080p|720p>`,
+references `-dark-1080p` and `-light-720p`. `sherlocks_sheet_fits_a_small_screen`: at 1280 by 720
+and 1280 by 800 the sheet stays within the screen, its last fix reached and whole; captures
+`games-sherlock-<theme>-<size>`, the dark 1080p and light 720p ones references (lot J-54).
 
 ## The launchers as they are, for Steam (lot J-33)
 
@@ -915,7 +1131,11 @@ frame and its socket as the sign of it open.
 panel component of `view/panel.rs`: it slides in from the right (`PANEL_SLIDE` in
 `PANEL_ENTER`) over the dimmed screen, `QUICK_WIDTH` wide and `QUICK_MARGIN` from the edges, its
 rows 52 high (46 below 800 of height) with a label, a value, a chevron when the row opens a
-second page of the panel, a check on the choice made; its hints at its bottom. A chooses, B goes
+second page of the panel, a check on the choice made; its hints at its bottom. Below 800 of
+height « Menu » is also tighter (lot J-53, `PANEL_GAP_SHORT`, `PANEL_GROUP_GAP_SHORT`,
+`PANEL_PADDING_SHORT`): 4 between its rows instead of 8, 2 above a group's title, 16 of padding
+above and below instead of 24, its texts at their sizes, so that its rows and the sentence under
+« Éteindre » show whole at 1280 by 720; at 1080p it is unchanged. A chooses, B goes
 back one page then closes it, ≡ closes it, a click on the dimmed screen too; the focus goes back
 where it was. « Options », « Accès rapide » and « Trier et filtrer » come to the same panel
 (J-42, J-46, J-39). The services are read every second while it shows.
@@ -925,15 +1145,33 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | The account: the initial and the persona name (`PersonaName`, else `AccountName`, of `config/loginusers.vdf`, control characters taken out, 64 characters at most), « Compte Steam · connecté » | | The page « Compte Steam »: « Changer de compte » (« Steam se ferme et demande un autre compte. ») and « Se déconnecter » (« La bibliothèque n'est plus affichée. Les jeux restent installés. »); both show Steam's own window, the line under them saying where |
 | Signed out: « Compte Steam · non connecté » | | Steam's sign-in, the frame of the onboarding (its install when absent) |
 | « Manettes » | « Aucune », « 1 connectée » | Their page, one level down; B goes back to where the menu was opened (the page of 6.10 is J-52) |
-| « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) |
+| « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) and is the card of every game without its own (lot J-43) |
 | « Discord » | « Non installé », « Installé », « Ouvert » (green dot), « Installation de Discord… 40 % », greyed « Flatpak n'est pas installé sur l'ordinateur. » (lot J-49) | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs or without flatpak |
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
 | « Premiers pas » | | The first start's three steps again (lot J-50) |
 | « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |
+| « Mettre en veille » (lot J-53) | | At once: logind's `Suspend`, the menu closing (below) |
+| « Éteindre » (lot J-53) | | Held `HOLD` (1.2 s) like « Quitter le jeu », salmon filling the row; a press does nothing. With a game running, « Le jeu en cours sera fermé. » under it, and « Les téléchargements s'arrêtent. » with downloads under way |
 
-The card chosen is only kept: J-43 gives it to the games (stability rule 9, the driver); until
-then the games run as « Automatique » says, on the dedicated card. « Mettre en veille » and
-« Éteindre » wait for J-53. « Revoir la présentation » went: signing in later is the account row.
+The card chosen is given to the games by lot J-43 (« The graphics card of a game » below).
+« Revoir la présentation » went: signing in later is the account row.
+
+**« Mettre en veille » and « Éteindre » (lot J-53, decision 4, rule 9).** `system-services::machine`
+calls `org.freedesktop.login1.Manager.Suspend` or `PowerOff` with `interactive` false (the game
+mode has no polkit agent: what polkit would ask a password for, other people's sessions open, is
+refused and said: « Impossible de mettre l'ordinateur en veille… » or « …d'éteindre… », in the
+journal too). **Sleep goes through the lock:** the interface does not lock, it asks logind, whose
+`PrepareForSleep(true)` the compositor (the same one in both modes) answers by locking the session
+and darkening the screens before it releases its delay inhibitor (`compositor/src/triggers.rs`,
+`before_the_sleep_the_session_locks_then_lets_the_machine_sleep`): the lid, the lock screen's
+« Veille » and the media key take the same path. No other call puts the machine to sleep. The
+panel's list scrolls to follow the focus (`PANEL_LIST`), as the menu grew by two rows. A row
+whose logind answer (`CanSuspend`, `CanPowerOff`, read when the menu opens) is « na » or « no »
+is not shown; unread, it shows. Tests:
+`system-services/tests/machine.rs` (a fake logind on a private bus: the method, never
+interactive, a refusal kept) and `the_menu_sleeps_at_once_and_powers_off_held` (`app/tests.rs`:
+the rows, the sentences only when true, a press and an early release do nothing, the hold
+closes the menu). Capture `games-menu-power-<theme>-<size>`.
 
 **SherlockOS never changes a launcher's account.** Steam's client has no address or option that
 switches or signs out an account: its `steam://` addresses (`open/…`, `settings/…`, `nav/…`)
@@ -953,7 +1191,9 @@ texts cut. References: `games-menu-dark-1080p` and `games-menu-light-720p`.
 
 **Not verified on a machine**: the panel under the game mode's compositor, Steam's window shown
 from it, its account menu reached with Steam Input's pointer, the change of account through it
-(Steam restarts on the new account, which the library reads at its next full reading).
+(Steam restarts on the new account, which the library reads at its next full reading); a real
+suspend and power off from the game mode (the lock showing at wake-up, the games' processes
+ended by logind's power off), on a machine with one session and with two.
 
 ## A game's page (lot J-41)
 
@@ -966,7 +1206,7 @@ ordinateur »:
 | Row | Value | Read from |
 | --- | --- | --- |
 | « Système » | « Linux », « Windows, avec Proton 9.0 » (the version chosen for the game or Steam's default one, « Proton » when none is written) | The game's systems and `config.vdf` (issue #876) |
-| « Carte graphique » | « Dédiée NVIDIA » when the dedicated card's variables are given to the games, « Intégrée AMD » otherwise; not shown with one card | `/sys/class/drm`. The card chosen per game is J-43's |
+| « Carte graphique » | « Dédiée NVIDIA » or « Intégrée AMD »: the card the game was seen rendering on after its launch, otherwise the one it will start on (its choice, or « Menu »'s); « Intégrée » when the dedicated card has no driver; not shown with one card | `/sys/class/drm`, the game's processes (lot J-43) |
 | « Emplacement » | « Disque interne · 212 Go libres » (the library's name in Steam, the internal disk for a library in the home folder, its folder otherwise), « Non installé » | `Source::library_of`, read as the page opens |
 | « Dernier lancement » | « Jamais lancé », « Hier, sans erreur » (ran 15 s or more, exit code 0), « Hier, arrêté après 8 s » (amber, and « Demander à Sherlock » under the card), or only the day when the log no longer holds that start | `Source::last_launch`: Steam's game process log (« What is read » above) |
 
@@ -1011,6 +1251,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 | Row | Shown | A does |
 | --- | --- | --- |
 | « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
+| « Carte graphique » · the choice | Two cards, the dedicated one with its driver, a Steam game (lot J-43) | Its page: « Automatique » (« Suit le réglage du Menu : carte graphique dédiée. », or the integrated chip when « Menu » says so), « Carte graphique dédiée », « Puce graphique intégrée » (« Consomme moins d'énergie. Moins rapide. »), the one made checked; help « S'applique au prochain lancement. Steam redémarre alors une fois. » |
 | « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
 | « Compteur de performances », a switch | MangoHud installed, a Steam game | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
 | « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
@@ -1020,7 +1261,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 
 « Déplacer » and « Réparer » are gone from the interface: Steam's own page (« Ouvrir dans
 Steam ») moves a game, and putting a prefix aside is one of Sherlock's fixes, where its cost is
-said. « Carte graphique » per game comes with J-43 (stability rule 9, the driver).
+said.
 
 **Tests**: the rows by what the source can do, the uninstall sheet with « Annuler » first and
 the focus given back to « Options » (`an_installed_game_offers_what_its_source_can_do`); X over a
@@ -1087,6 +1328,63 @@ under the default tolerance).
 **Not verified on a machine**: Steam's own « Processing Vulkan shaders » window under the game
 mode's compositor; whether `PROTON_LOG=1` reaches a game through the Steam Linux Runtime (Proton's
 documented way); a client started by the user, not by the interface, does not give it.
+
+## The graphics card of a game (lot J-43, issue #874)
+
+Stability rule 9 (the driver). With two cards and the dedicated one's driver, each game gets the
+card chosen for it in « Options », or « Menu »'s (« Automatique » is the dedicated card), and
+Steam's client gets none: given to the client (lot J-44), the variables made its web helper
+open NVIDIA's card, which stayed awake with no game (seen on the reference laptop: the web helper
+in `nvidia-smi`, 19 W at P8).
+
+| Card | Variables (`offload.rs`) |
+| --- | --- |
+| Dedicated, bound to `nvidia` | `__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia` |
+| Dedicated, another driver | `DRI_PRIME=1` |
+| Integrated | `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1`: Mesa's device selection layer lists only the chip that drives the screen to Vulkan, whatever the other card's vendor (DXVK and VKD3D would pick the dedicated card first). OpenGL stays on that chip by itself |
+
+**Given to the game alone.** « Jouer » writes them first in the game's launch options
+(`Software/Valve/Steam/apps/<appid>/LaunchOptions` of the account's `localconfig.vdf`), closed by
+`SHERLOCKOS_CARD=<card>`, the user's own options after them (before `%command%`, or with
+`%command%` added before arguments): `__NV_PRIME_RENDER_OFFLOAD=1 … SHERLOCKOS_CARD=dedicated
+%command% -novid`. At the next change everything up to `SHERLOCKOS_CARD=` is replaced; nothing
+else of the user's is touched (`source::steam::with_card`). Steam's client keeps that file in
+memory and writes it again as it stops: when the options must change, the client is stopped
+first (« What is changed »), the file written, and the client started again with the game
+(`steam://rungameid/<appid>`); the launch screen says « Démarrage de Steam… » meanwhile. Options
+that hold the card already are not written: the client is stopped once per game, at its first
+launch from the interface and after a change of card. Not while another game runs, which the
+stop would end: the game keeps its options then. The choice per game is kept in
+`$XDG_CONFIG_HOME/sherlockos/games-cards` (`<id> <card>` a line, « Automatique » not written).
+A game started from Steam's own interface before its first launch from ours has no card of
+ours.
+
+**Read back after a launch.** 15, 45 and 105 s after the game's processes appear (the processes
+under Steam's `reaper` for it), until one read answers, the interface reads the memory they hold
+on each card: on an AMD or Intel card from the `fdinfo` of their files open under `/dev/dri`
+(`drm-pdev`, `drm-total-vram` and `drm-total-gtt`, a file shared counted once), on NVIDIA's from
+`nvidia-smi --query-compute-apps=pid,used_memory`, asked only when the card is awake
+(`power/runtime_status`): asleep, nothing runs on it and asking would wake it. The card holding
+the most, 64 MiB at least, is the one the game renders on (the other holds a few MiB: the frames
+shown, the devices listed). It is what « Carte graphique » of the game's page says until its
+choice changes.
+
+**Tests**: the card's words first and replaced, the user's own kept, `%command%` once
+(`the_card_goes_first_in_the_launch_options_and_is_replaced`); « Jouer » writes the options with
+the client stopped, never the client's environment, and leaves them when they hold it, the
+game's processes (`the_card_is_given_to_the_game_not_to_the_client`, `games`); the card read from
+a fake `/proc` and `/sys/class/drm` as on the laptop, NVIDIA asleep never asked
+(`the_card_a_game_renders_on_is_read_from_its_processes`); the choice kept per game and its
+variables (`the_card_of_each_game_is_kept_and_given`, `offload.rs`); the row and its page in
+« Options » (`the_card_is_chosen_per_game_and_given_at_its_next_launch`). **Captures**:
+`games-options-card-<theme>-<size>` (`captures_of_the_options`); references
+`games-options-card-dark-1080p` and `games-options-card-light-720p`.
+
+**Not verified on a machine**: a launch through the launch options written here (the laptop was
+only read: Detroit, under Proton Experimental, ran on the NVIDIA card with the variables given
+to the client, `nvidia-smi` listing it with 1465 MiB and the web helper with 5 MiB, AMD's
+`fdinfo` 12 KiB of VRAM and 2 MiB of GTT); the integrated chip's variable inside the Steam
+Linux Runtime (checked with `vulkaninfo` on the host only); an AMD dedicated card.
 
 ## « Téléchargements » (lot J-45, issue #864)
 

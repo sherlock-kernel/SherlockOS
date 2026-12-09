@@ -11,7 +11,7 @@ Control Room's and Sherlock's come with the next lots (below).
 | --- | --- | --- |
 | `sherlockos-base` | The system, the desktop, Evidence, Control Room, Sherlock, the graphics stack, the sound, the portals, the fonts, Firefox, Flatpak with Flathub (`docs/packages.md`) | Always |
 | `sherlockos-module-office` | GNOME Text Editor, Papers, Loupe, mpv, CUPS (its socket enabled by a link of the package), `libreoffice-fresh` and its French interface | Checked by default |
-| `sherlockos-module-gaming` | Steam (Proton comes through Steam), the 32-bit Mesa and Vulkan drivers (`lib32-mesa`, `lib32-vulkan-radeon`, `-intel`, `-swrast`), `lib32-pipewire`, `sherlockos-game-scheduler` | Checked on a machine with a dedicated card |
+| `sherlockos-module-gaming` | Steam (Proton comes through Steam), the 32-bit Mesa and Vulkan drivers (`lib32-mesa`, `lib32-vulkan-radeon`, `-intel`, `-swrast`), `lib32-pipewire`, `sherlockos-game-scheduler`, MangoHud; `sherlockos-star-citizen` (the RSI Launcher, lot G-08) with what winetricks needs (`cabextract`, `unzip`, `perl`), `sherlockos-heroic` (Heroic's Flatpak for the user and GE-Proton as its default, lot G-11, with `python` and `tar`), and `vm.max_map_count = 16777216` | Checked on a machine with a dedicated card |
 | `sherlockos-module-development` | `sherlockos-containers` (Docker, Compose, Buildx, the administrators in `docker`, `docs/containers.md`), `sherlockos-lab` (the Lab, `docs/lab.md`), `git`, `base-devel`, `rustup` and `mise` (the Lab's tools) | Unchecked |
 | `sherlockos-module-creation` | GIMP, Krita, Kdenlive, Audacity, Inkscape, Qt's multimedia through FFmpeg | Unchecked |
 

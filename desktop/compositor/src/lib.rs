@@ -29,6 +29,7 @@ pub mod focus;
 pub mod fullscreen;
 pub mod game_front;
 pub mod game_panel;
+pub mod game_windows;
 pub mod genie;
 pub mod gestures;
 mod greeter;
@@ -57,6 +58,7 @@ pub mod output_management;
 pub mod pacing;
 pub mod perf;
 pub mod picture;
+pub mod pointer_lock;
 pub mod popup_anim;
 pub mod power;
 pub mod projection;
@@ -84,6 +86,7 @@ pub mod wallpaper;
 pub mod window_anim;
 pub mod winit;
 mod x11_activation;
+pub mod x11_keys;
 mod x11_paste;
 mod xdnd;
 mod xwayland;
@@ -244,6 +247,8 @@ pub struct State {
     gesture: Option<input::Gesture>,
     /// Touchpad gestures in progress, and the protocol that hands them to clients (lot D-31).
     gestures: gestures::Gestures,
+    /// Pointer lock, confinement and relative motion (lot Q-279).
+    _pointer_lock: pointer_lock::PointerLock,
     /// Touchpad setting and the touchpads it applies to (lot D-31).
     touchpad: touchpad::Touchpad,
     /// Keyboard layout and repeat of `keyboard.conf` (lot D-26c).
@@ -292,6 +297,9 @@ pub struct State {
     /// First X11 display number tried, `None`: smithay's search from 0 (the tests start high,
     /// lot D-43).
     x_first_display: Option<u32>,
+    /// The NVIDIA card renders the session (lot D-40): XWayland keeps NVIDIA's GBM backend
+    /// (`mesa::xwayland_gbm`, lot G-03).
+    x_nvidia_renders: bool,
     /// The Wayland socket the programs the compositor starts connect to (`WAYLAND_DISPLAY`).
     socket_name: Option<OsString>,
     /// The program of Super + Space, if not the usual launcher (`launcher.rs`).
@@ -363,6 +371,10 @@ pub struct State {
     clipboard: clipboard_history::ClipboardHistory,
     /// Discord's window in the game mode, shown over the screen or hidden (lot Q-220).
     game_panel: game_panel::Panel,
+    /// The other windows of the game mode, as last written for the Games interface (lot J-47).
+    game_windows: Option<String>,
+    /// Keys and side buttons XWayland hears for Discord's push to talk (lot J-16).
+    x11_keys: x11_keys::Forwarding,
 }
 
 /// Delay before a held key repeats, in milliseconds, and repeats per second, until the keyboard
@@ -497,6 +509,7 @@ impl State {
             },
             gesture: None,
             gestures: gestures::Gestures::new(&dh),
+            _pointer_lock: pointer_lock::PointerLock::new(&dh),
             touchpad: touchpad::Touchpad::default(),
             keyboard_setting: keyboard::KeyboardSetting::default(),
             clicks: clicks::Clicks::default(),
@@ -522,6 +535,7 @@ impl State {
             steam_hidden: Vec::new(),
             steam_let_through: false,
             x_first_display: None,
+            x_nvidia_renders: false,
             socket_name: None,
             launcher_program: None,
             settings_program: None,
@@ -559,6 +573,8 @@ impl State {
             power: power::Power::new(),
             clipboard: clipboard_history::ClipboardHistory::default(),
             game_panel: game_panel::Panel::default(),
+            game_windows: None,
+            x11_keys: x11_keys::Forwarding::default(),
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             start_time: Instant::now(),
@@ -910,6 +926,8 @@ impl State {
         self.refresh_curtain();
         self.refresh_screencast();
         self.end_drag_return();
+        // Before the edges: a pointer held by a client brings nothing out (lot Q-279).
+        self.refresh_pointer_constraint();
         self.refresh_reveals();
         self.unmapped_layers.retain(|(layer, _)| layer.alive());
         if self.popup_grab.as_ref().is_some_and(|g| !g.popup.alive()) {
