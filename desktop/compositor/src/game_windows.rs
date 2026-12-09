@@ -54,13 +54,14 @@ impl Request {
 }
 
 /// Whether a main window known by `names` (an app id, or an X11 class and instance) is one of
-/// the game mode's other windows: not the Games interface, Discord or a game Steam started.
+/// the game mode's other windows: not the Games interface, a companion (Discord, the RSI
+/// Launcher: their own rows, ADR 0066) or a game Steam started.
 pub fn is_other<'a>(names: impl IntoIterator<Item = &'a str> + Clone) -> bool {
     !names
         .clone()
         .into_iter()
         .any(|name| name == crate::mode_switch::GAMES_APP_ID)
-        && !crate::game_panel::is_discord(names.clone())
+        && crate::game_panel::Companion::of(names.clone()).is_none()
         && !crate::game_front::names_a_game(names)
 }
 
@@ -207,6 +208,10 @@ mod tests {
         assert!(!is_other(["sherlockos-games", ""]));
         assert!(!is_other(["com.discordapp.Discord", ""]));
         assert!(!is_other(["discord", "discord"]));
+        assert!(
+            !is_other(["rsi launcher.exe", "RSI Launcher.exe"]),
+            "a companion"
+        );
         assert!(!is_other(["steam_app_70", "steam_app_70"]));
     }
 

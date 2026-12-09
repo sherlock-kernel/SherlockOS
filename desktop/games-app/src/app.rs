@@ -498,6 +498,12 @@ pub struct App {
     pub discord_install: Option<Instant>,
     /// Discord as read last, once a second (lot J-49): `discord_state` says it.
     pub discord: quick::DiscordState,
+    /// Discord's process ran at the last look, in the game mode's session (ADR 0066).
+    discord_ran: bool,
+    /// The player asked « Quitter Discord »: it is not started again.
+    discord_quit: bool,
+    /// When Discord was started again after it went away.
+    discord_restarts: Vec<Instant>,
     /// The variables Steam's client gets, for the sources found again: never the card's.
     offload: Vec<(String, String)>,
     /// The card of each game: chosen, given in its launch options, seen after a launch (lot
@@ -668,6 +674,9 @@ impl App {
             discord_panel: quick::Panel::Closed,
             discord_install: None,
             discord: quick::DiscordState::default(),
+            discord_ran: false,
+            discord_quit: false,
+            discord_restarts: Vec::new(),
             connected: None,
             offload: Vec::new(),
             gpu: crate::offload::Cards::default(),
@@ -1289,7 +1298,8 @@ impl App {
                 }
                 self.launch_tick(now);
                 let toast = self.toast_tick(now);
-                return Task::batch([self.refresh(), self.read_quick(), toast]);
+                let restart = self.discord_watch(now);
+                return Task::batch([self.refresh(), self.read_quick(), toast, restart]);
             }
             Message::Tick(now) => {
                 let toast = self.toast_tick(now);
@@ -1299,11 +1309,18 @@ impl App {
                     self.discord = quick::discord_now(places);
                 }
                 self.launch_tick(now);
+                let restart = self.discord_watch(now);
                 if now.duration_since(self.last_full) > FULL {
                     self.last_full = now;
-                    return Task::batch([self.load(), self.refresh(), self.probe(), toast]);
+                    return Task::batch([
+                        self.load(),
+                        self.refresh(),
+                        self.probe(),
+                        toast,
+                        restart,
+                    ]);
                 }
-                return Task::batch([self.refresh(), self.probe(), toast]);
+                return Task::batch([self.refresh(), self.probe(), toast, restart]);
             }
             Message::Frame(now) => {
                 self.motion.now = now;
@@ -2109,6 +2126,8 @@ impl App {
             return Task::none();
         }
         let places = self.quick_places.clone();
+        // Opened by the player: started again if it goes away (ADR 0066).
+        self.discord_quit = false;
         match quick::discord_press(how, self.discord_panel) {
             quick::DiscordPress::Show => {
                 let close = self.toggle_quick();
@@ -2136,9 +2155,95 @@ impl App {
                 } else {
                     Task::none()
                 };
+                // Running without a window, hidden in its tray: its tray item first, then its
+                // command again, which Discord's single instance turns into its window shown.
+                if self.discord_state() == quick::DiscordState::Open {
+                    let bring = Task::perform(
+                        async move {
+                            quick::bring_back("discord", Some((program, args))).map_err(|error| {
+                                notice::failed(Failure::Open("Discord".into()), &error)
+                            })
+                        },
+                        Message::QuickDone,
+                    );
+                    return Task::batch([close, bring]);
+                }
                 Task::batch([close, run(program, args, Failure::Open("Discord".into()))])
             }
         }
+    }
+
+    /// Discord started again when its process went away while the player had not asked
+    /// « Quitter Discord » (ADR 0066): in the game mode's session only, three times in ten
+    /// minutes at most.
+    fn discord_watch(&mut self, now: Instant) -> Task<Message> {
+        if !self.session || self.discord_install.is_some() {
+            return Task::none();
+        }
+        let runs = quick::discord_runs();
+        let ran = std::mem::replace(&mut self.discord_ran, runs);
+        if !quick::restart_due(
+            ran,
+            runs,
+            self.discord_quit,
+            &mut self.discord_restarts,
+            now,
+        ) {
+            return Task::none();
+        }
+        let how = self.menu.as_ref().map_or_else(
+            || {
+                self.quick_places
+                    .as_ref()
+                    .map_or(quick::Discord::Absent, quick::discord)
+            },
+            |menu| menu.status.discord,
+        );
+        let command = self
+            .quick_places
+            .as_ref()
+            .filter(|_| how != quick::Discord::Absent)
+            .and_then(|places| quick::discord_command(places, how));
+        let Some((program, args)) = command else {
+            return Task::none();
+        };
+        tracing::info!("Discord went away: it is started again");
+        run(program, args, Failure::Open("Discord".into()))
+    }
+
+    /// Brings the RSI Launcher back (ADR 0066): its windows hidden or behind, shown again by the
+    /// compositor; without a window (in its tray), its tray item, then the launcher started
+    /// again, which brings the one running in front.
+    fn quick_rsi_launcher(&mut self, panel: quick::Panel) -> Task<Message> {
+        let Some(places) = self.quick_places.clone() else {
+            return Task::none();
+        };
+        let close = self.toggle_quick();
+        let failure = || Failure::Open("RSI Launcher".into());
+        let bring = if panel == quick::Panel::Closed {
+            let launch = self
+                .sources
+                .iter()
+                .find(|s| s.key() == games::source::rsi::KEY)
+                .and_then(|s| s.launcher())
+                .map(|l| (l.program, l.args));
+            Task::perform(
+                async move {
+                    quick::bring_back("rsi launcher", launch)
+                        .map_err(|error| notice::failed(failure(), &error))
+                },
+                Message::QuickDone,
+            )
+        } else {
+            // A small file: written at once.
+            match quick::ask_companion(&places, quick::RSI_LAUNCHER_KEY, true) {
+                Ok(()) => Task::none(),
+                Err(error) => {
+                    Task::done(Message::QuickDone(Err(notice::failed(failure(), &error))))
+                }
+            }
+        };
+        Task::batch([close, bring])
     }
 
     /// Discord's state, the same in every place that shows it (lot J-49): the tile of « Accès
@@ -2156,11 +2261,19 @@ impl App {
         self.discord
     }
 
-    /// Whether X ends Discord in « Accès rapide »: its tile focused, its Flatpak running.
+    /// Whether X says « Quitter Discord » and ends it: its tile focused in « Accès rapide », or
+    /// its row in « Menu », its Flatpak running.
     pub fn closes_discord(&self) -> bool {
-        self.menu.as_ref().is_some_and(|menu| {
+        let on_its_tile = self.menu.as_ref().is_some_and(|menu| {
             menu.focused() == Some(Item::Discord) && menu.status.discord == quick::Discord::Flatpak
-        }) && self.discord_state() == quick::DiscordState::Open
+        });
+        let on_its_row = self.account_menu.is_some()
+            && self.focused() == Some(Target::Account(accounts::Action::Discord))
+            && self
+                .quick_places
+                .as_ref()
+                .is_some_and(|p| quick::discord(p) == quick::Discord::Flatpak);
+        (on_its_tile || on_its_row) && self.discord_state() == quick::DiscordState::Open
     }
 
     /// Ends Discord's Flatpak, its window and its calls with it: X on its tile while it runs.
@@ -2171,6 +2284,8 @@ impl App {
         };
         self.discord_panel = quick::Panel::Closed;
         self.discord = quick::DiscordState::Installed;
+        // Asked in words: never started again behind the player's back (ADR 0066).
+        self.discord_quit = true;
         run(program, args, Failure::Open("Discord".into()))
     }
 
@@ -2349,6 +2464,10 @@ impl App {
             }
             Ask::CloseWindow(id) => ask_window(places, id, false),
             Ask::CloseDiscord => self.close_discord(),
+            Ask::RsiLauncher => {
+                let panel = menu.status.rsi_launcher.unwrap_or_default();
+                self.quick_rsi_launcher(panel)
+            }
             // Shown or hidden at once over the game, kept for it as in its « Options ».
             Ask::Counter => {
                 if let Some(id) = self.quick.running.clone() {

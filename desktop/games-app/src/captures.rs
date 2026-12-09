@@ -290,6 +290,7 @@ fn quick_status() -> crate::quick::Status {
         limiter: true,
         fps: 60,
         discord: crate::quick::Discord::Absent,
+        rsi_launcher: None,
         windows: Vec::new(),
     }
 }

@@ -386,4 +386,7 @@ games-hold-cancel = Hold to cancel
 games-discord-absent = Not installed
 games-discord-no-flatpak = Flatpak is not installed on the computer.
 games-discord-progress = Installing Discord… { $percent }%
-games-discord-close = Close Discord
+games-discord-close = Quit Discord
+# The game mode's companions (ADR 0066): where a companion's window is.
+games-companion-hidden = Hidden
+games-companion-background = In the background

@@ -176,6 +176,13 @@ impl App {
             } else {
                 t::HINT_SELECT
             };
+            if self.closes_discord() {
+                return vec![
+                    hint(South, main),
+                    hint(West, t::DISCORD_CLOSE),
+                    hint(East, back),
+                ];
+            }
             return vec![hint(South, main), hint(East, back)];
         }
         if let Some(options) = &self.options {

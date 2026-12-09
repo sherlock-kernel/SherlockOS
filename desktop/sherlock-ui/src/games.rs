@@ -1415,6 +1415,9 @@ pub mod text {
     pub const DISCORD_ABSENT: Tr = Tr("games-discord-absent");
     pub const DISCORD_NO_FLATPAK: Tr = Tr("games-discord-no-flatpak");
     pub const DISCORD_CLOSE: Tr = Tr("games-discord-close");
+    // The game mode's companions (ADR 0066).
+    pub const COMPANION_HIDDEN: Tr = Tr("games-companion-hidden");
+    pub const COMPANION_BACKGROUND: Tr = Tr("games-companion-background");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at
