@@ -133,6 +133,7 @@ check "configure with the release server alone" "${recipe[@]}" --release-server 
 check "  in the folder 0, the release named" grep -qx "Server = $server" \
     "$work/fresh/etc/pacman.d/sherlockos-mirrors.d/0/sherlockos"
 check "  no serial recorded" test ! -e "$work/fresh/var/lib/sherlockos-update/serial"
+# shellcheck disable=SC2016 # '$repo' is refused as written, not expanded.
 for bad in http://example.org/repo-2026.11.30-2 file:///run/mirror/repo-2026.11.30-2 \
     'https://example.org/a b' 'https://example.org/$repo' https://example.org \
     "$(printf 'https://example.org/x\nServer = https://evil.example')"; do
