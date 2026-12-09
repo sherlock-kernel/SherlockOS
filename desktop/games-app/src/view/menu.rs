@@ -16,8 +16,8 @@ use crate::quick::DiscordState;
 
 type Part<'a> = iced::Element<'a, crate::app::Message>;
 
-/// The words of a card's choice.
-fn card_words(card: Card) -> Tr {
+/// The words of a card's choice, in « Menu » and in a game's « Options ».
+pub(super) fn card_words(card: Card) -> Tr {
     match card {
         Card::Automatic => t::MENU_CARD_AUTO,
         Card::Dedicated => t::MENU_CARD_DEDICATED,
