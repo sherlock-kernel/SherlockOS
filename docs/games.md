@@ -325,8 +325,8 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
   GE-Proton whose checksum does not match refused.
 - **Not done here**: installing, updating or removing a game from our interface (Heroic does it),
   the games of the account not installed, Heroic's « sideloaded » applications and its other
-  stores (itch.io, Zoom), « Revenir au jeu » for Heroic's games (the compositor knows Steam's
-  and Star Citizen's windows only), quitting a game from the Quick Access menu. **Not verified on
+  stores (itch.io, Zoom). « Revenir au jeu », the game's window kept in front and « Quitter le
+  jeu » came with lot G-14 (below). **Not verified on
   a machine**: the Flatpak installed by the helper, its first start on GE-Proton, a game's
   environment read under the Flatpak's sandbox, a real image cache.
 
@@ -345,6 +345,67 @@ Not done in this lot; what exists today (Heroic 2.22.4, Lutris 0.5.23):
   (`lutris:<slug>`), and Battle.net through Lutris is planned (above).
 - **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
   prefix; nothing to add.
+
+## Every source as well as Steam (lot G-14)
+
+Steam is the reference: what the Games interface does for its games, it should do for every
+source's. The table is read from the code (`desktop/games/src/source/*.rs`, the interface in
+`desktop/games-app`, the compositor's `game_front.rs` and `game_windows.rs`, Sherlock's
+`games_server.rs`, `desktop/mime-apps/src/games.rs`). « before » is `main` before the lot,
+« after » what it leaves; « — » where the row means nothing for that source.
+
+| | Steam | Heroic (Epic, GOG, Amazon) | RSI Launcher (Star Citizen) | Prism Launcher (Minecraft) | Added by hand | Lutris |
+| --- | --- | --- | --- | --- | --- | --- |
+| Library entry | yes, the account's games not installed too | installed games | yes | each instance | yes | installed games |
+| Covers | Steam's cache | Heroic's image cache (the pictures Heroic showed once) | none: a tile with its name (no art of ours may be shipped) | none: a tile with its name | the user's picture | none |
+| Play time, last played | Steam's | Heroic's `timestamp.json` | before: none; **after: counted by the interface** (`played.rs`) | Prism's `instance.cfg` | counted by its own start | Lutris' |
+| Download, install progress | yes, « Téléchargements », its toasts | in Heroic | the helper's progress, its failures (G-08b) | — (Prism downloads at the launch) | — | in Lutris |
+| Uninstall | yes | before: none; **after: « Ouvrir dans Heroic » in « Options »**, where Heroic removes it | G-08b (#1011), through the helper | in Prism | removed from the list (G-10) | in Lutris |
+| Launch screen | Steam's steps, shaders, questions | « le lanceur démarre » while Legendary, gogdl or Nile prepares it | the launcher's question | Prism's start | the start | no step read |
+| Running detection | the reaper, `RunningAppID` | Windows games; before: never a native (Linux) game; **after: a native game by its folder** | `StarCitizen.exe` | Java in the instance's folder | the `SHERLOCKOS_GAME` mark | not read |
+| « Revenir au jeu » | `steam_app_<id>` | before: no; **after: by its processes** | `star-citizen` | before: no; **after: by its processes** | before: no; **after: by its processes** | — (not seen running) |
+| Window kept in front in game mode, out of « Fenêtres » | yes | before: no; **after: `HEROIC_APP_NAME`** | yes (Wine's class) | before: no; **after: `INST_ID` and `INST_MC_DIR`** | before: no; **after: `SHERLOCKOS_GAME`** | no |
+| « Quitter le jeu » from the menu | yes | before: no; **after: its processes ended** | before: no; **after: `StarCitizen.exe` ended, the launcher kept** | yes (its Java) | yes | no |
+| Graphics card chosen per game (J-43) | yes, in its launch options | no: Heroic, already running, starts the game with its own environment | no: the RSI Launcher starts it | no: Prism starts it | before: no; **after: given to the program the interface starts** | no |
+| Card the game renders on, read back | yes | **after: yes** (its processes) | **after: yes** | **after: yes** | **after: yes** | no |
+| Proton shown | chosen per game | read only (Heroic's setting) | before: nothing; **after: « GE-Proton », read only** | — (Java) | its GE-Proton for a Windows program | no |
+| MangoHud counter | yes | no | no | no | no | no |
+| Controller, search, filters | the interface's, the same for every source | same | same | same | same | same |
+| Hidden from the desktop (ADR 0062) | launcher and `steam_app_` windows | launcher | windows by Wine's class | launcher | — | launcher |
+| Sherlock's games server | list, launch, diagnosis, logs | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis, logs | list, launch, diagnosis |
+| Notifications | download finished, failures | failures | install finished, failures | failures | failures | failures |
+
+The columns of Prism Launcher and of the games added by hand describe them once lots G-09 and
+G-10 are in `main` (#996, #999); their processes are handed to « Revenir au jeu » and to the
+card read back in a second part of this lot.
+
+How the gaps were closed:
+- **« Revenir au jeu » and the window in front.** The interface writes the game's processes
+  (`Source::processes`) and the Windows programs among them (`source::windows_programs`, read
+  from their command lines) to `sherlockos-game-front`; the compositor finds the window whose
+  process is one of them or one of their children, else one Wine named after one of the
+  programs (`docs/compositor.md`). The launchers' marks in a process's environment make every
+  game's window a game for the compositor: it comes back by itself while minimized in the game
+  mode, and stays out of « Fenêtres ».
+- **« Quitter le jeu ».** Heroic's and Star Citizen's processes get `SIGTERM`
+  (`source::terminate`), as the launchers' own « Stop » does; Wine ends a Windows program on it.
+  The RSI Launcher stays, as Steam's client does.
+- **Play time.** A source that keeps none says so (`Source::keeps_play_time`, false for the RSI
+  Launcher): the interface writes the game's start and how long it ran in
+  `$XDG_DATA_HOME/sherlockos/games/played.json` (versioned, a week at most for one run, written
+  whole), and the source fills what its listing lacks from it, never over a launcher's own
+  count. A game is counted only while the interface runs (the game mode).
+- **Uninstall.** Heroic removes its games itself (its runners keep their own state):
+  « Ouvrir dans Heroic » in a game's « Options » opens it there.
+
+Still not as Steam, and why: Heroic's downloads (Heroic has no file to follow them), the card for
+games another launcher starts (the launcher, already running, gives its own environment), the
+MangoHud counter outside Steam (its launch options carry it), Lutris' running game (Lutris
+writes nothing while a game runs), the covers of Star Citizen and Minecraft.
+
+**Not verified on a machine**: the processes and the marks under Heroic's Flatpak and Prism's,
+a native GOG game, `SIGTERM` ending a game under umu; the compositor's matching by processes is
+tested with a real Xwayland window (`tests/game_front.rs`).
 
 ## « Rendre compatible » (lot J-30)
 

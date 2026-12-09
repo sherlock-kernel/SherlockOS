@@ -692,11 +692,29 @@ pub const GAME_FRONT_FILE: &str = "sherlockos-game-front";
 /// The word that names Star Citizen's window to the compositor, in place of a Steam app id.
 pub const STAR_CITIZEN_FRONT: &str = "star-citizen";
 
+/// What names any other game's window to the compositor (lot G-14): its processes, `pid <pid>`
+/// a line, then its Windows programs, `exe <program>` a line, as Wine names their windows.
+/// Nothing when there is neither.
+pub fn processes_front(pids: &[u32], programs: &[String]) -> Option<String> {
+    let mut text = String::new();
+    for pid in pids.iter().filter(|p| **p > 1).take(200) {
+        text.push_str(&format!("pid {pid}\n"));
+    }
+    for program in programs.iter().take(50) {
+        text.push_str(&format!("exe {program}\n"));
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 /// Asks the compositor to bring the window of the game running back in front: out of its
-/// minimized state, raised, with the keyboard. `game` is a Steam app id, or
-/// `STAR_CITIZEN_FRONT` (lot G-08).
+/// minimized state, raised, with the keyboard. `game` is a Steam app id, `STAR_CITIZEN_FRONT`
+/// (lot G-08), or any other game's processes (`processes_front`, lot G-14).
 pub fn ask_game_front(places: &Places, game: &str) -> std::io::Result<()> {
-    std::fs::write(places.runtime.join(GAME_FRONT_FILE), format!("{game}\n"))
+    let mut text = game.to_owned();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    std::fs::write(places.runtime.join(GAME_FRONT_FILE), text)
 }
 
 /// The command that opens Discord, or installs its Flatpak from Flathub when it is absent.
@@ -1020,6 +1038,16 @@ const CAPTURE_POLL: Duration = Duration::from_millis(100);
 mod tests {
     use super::*;
     use system_services::network::Security;
+
+    /// Lot G-14: any game other than Steam's and Star Citizen is named by its processes.
+    #[test]
+    fn another_game_is_named_to_the_compositor_by_its_processes() {
+        assert_eq!(
+            processes_front(&[4242, 1, 4300], &["hades.exe".to_owned()]).as_deref(),
+            Some("pid 4242\npid 4300\nexe hades.exe\n")
+        );
+        assert_eq!(processes_front(&[1], &[]), None, "nothing to name it by");
+    }
 
     fn status() -> Status {
         Status {
