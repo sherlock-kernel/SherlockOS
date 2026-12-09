@@ -802,7 +802,11 @@ counter's switch shown at once by MangoHud under Proton.
   it. For the games' « Rich
   Presence », the Flatpak's sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`)
   are linked at the top of the runtime folder, where the games look for them; Steam's container
-  for Linux games shares that folder.
+  for Linux games shares that folder. **Push to talk** (lot J-16): Discord hears its keybinds
+  over the game, hidden or shown, when they are keys that type nothing (F13, a function key),
+  keys held with Ctrl, Alt or Super, or a mouse side button; not a letter alone, which the
+  compositor never gives the X server while another window has the keyboard (`x11-keys` of
+  `keyboard.conf`, « Keys for X11 applications » in `docs/compositor.md`).
 - **Back to the game** (issue #916): a game that lost the keyboard often minimizes itself, and
   the game mode has no dock. « Jouer » on the game running reads « Revenir au jeu » and starts
   nothing: it writes the game's Steam app id in `$XDG_RUNTIME_DIR/sherlockos-game-front`

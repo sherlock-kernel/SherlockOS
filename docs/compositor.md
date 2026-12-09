@@ -44,6 +44,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/keep_awake.rs` | logind's `idle` inhibitor during a fullscreen video or game, or a presentation (lot D-47) |
 | `src/xwayland.rs` | XWayland: startup and shutdown, X11 window manager (`X11Wm`), surface association, clipboard as seen from X11 |
 | `src/clipboard_history/` | Clipboard history of Super + V: what is read of each copy, off the loop, and the history (lot D-42) |
+| `src/x11_keys.rs` | Keys and side buttons given to XWayland for Discord's push to talk while another window has the keyboard (lot J-16) |
 | `src/x11_paste.rs` | Non-text X11 selections pasted in Wayland, read by the compositor as an X11 client (lot D-29) |
 | `src/dmabuf.rs` | GPU buffers (`zwp_linux_dmabuf_v1`): global with its default feedback, import through the renderer, refusal of a buffer it cannot draw, size check before smithay's (lot D-06) |
 | `src/focus.rs` | Keyboard target: Wayland surface or X11 window |
@@ -3130,6 +3131,7 @@ Lot D-26c: the layout and the repeat of held keys, set in Control Room's Keyboar
 | `variant` | empty | an xkb variant (`bepo`, `intl`…) | The variant of that layout |
 | `repeat-delay` | `200` | `150` to `1000` | Milliseconds before a held key repeats |
 | `repeat-rate` | `25` | `2` to `50` | Repeats per second |
+| `x11-keys` | `safe` | `never`, `safe`, `all` | The keys Discord under XWayland hears while another window has the keyboard (lot J-16, below) |
 
 A layout or variant name holds only letters, digits, `_`, `-` and the `,` of a list, 64
 characters at most: nothing xkbcommon could take as a path. The model and the options stay the
@@ -3150,6 +3152,43 @@ reads them at each refresh of the shell. `set_keyboard_layout` makes another one
 the one in use, for every client (`XkbContext::set_layout`); an index outside the list is
 ignored. The bar's keyboard menu uses them; the compositor binds no shortcut of its own to
 switching.
+
+### Keys for X11 applications (lot J-16, ADR 0064)
+
+Discord under XWayland reads its push to talk and its other keybinds from the X server (XInput2's
+raw events, XRecord), which hears only the keys the compositor gives it: before J-16, those of a
+window of XWayland with the keyboard. `src/x11_keys.rs` gives XWayland some keys and mouse buttons
+too, as KWin's « Legacy X11 App Support » does: sent to XWayland's `wl_keyboard` and `wl_pointer`
+(`client_keyboards`, `client_pointers` of smithay's seat) without `enter`, the X input focus left
+none, so the X server records them and no X11 window receives them. Only:
+
+- while Discord has an X11 window (class `discord`, as its game mode panel, `game_panel.rs`),
+  mapped or hidden in its tray, until it is destroyed;
+- a key while the keyboard is not on a window of XWayland, a button while the pointer is not:
+  otherwise XWayland already gets it;
+- never while the session is locked, nor on the login screen.
+
+`x11-keys` of `keyboard.conf` says which, read again when the file changes:
+
+| Value | Keys | Mouse |
+| --- | --- | --- |
+| `never` | none | none |
+| `safe` (default) | those that type no character with the modifiers held (F1 to F24, the modifiers alone, the arrows, Insert, Pause, the keypad without Num Lock…), and every key held with Ctrl, Alt or Super. Never one that types, Enter, Tab, Backspace, Delete and Escape included, a dead key or Compose; Shift and AltGr are not modifiers here, they type | the side buttons (`BTN_SIDE` to `BTN_TASK`) |
+| `all` | every key | the side buttons |
+
+The left, right and middle buttons never go. The release of a key or button goes where its press
+went, even if the setting, the focus or Discord changed in between: the X server never keeps a
+key down. A key pressed while XWayland had the keyboard is released by its usual way. The same
+compositor runs the desktop and the game mode, so both do it.
+
+Tests: the decision (`x11_keys.rs`: what types, `safe`, `never`, `all`, the buttons), the
+setting's file (`desktop_config::keyboard`), and with XWayland (`tests/x11_keys.rs`): with
+another X11 application only, F13 does not reach the X server; with Discord's window (an X11
+window of class `discord`) and the keyboard elsewhere, F13 and Ctrl + A do and are released, a
+letter typed does not, and nothing with `never`. The X server's record of the keys down
+(`QueryKeymap`) stands for Discord's raw events. **Not verified on a machine**: Discord's own
+push to talk over a game (Wayland or Proton), a side button bound in Discord, and Discord's
+« keybinds » page recording a key while it is not in front.
 
 ## Touchpad
 

@@ -110,6 +110,7 @@ impl State {
                             Ok(xwm) => {
                                 tracing::info!(display = display_number, "XWayland ready");
                                 state.xwm = Some(xwm);
+                                state.x11_keys.set_xwayland(Some(client.clone()));
                                 state.x_display = Some(display_number);
                                 state.connect_xdnd(display_number);
                                 state.listen_x11_activation(display_number);
@@ -168,6 +169,7 @@ impl State {
         if let Some(token) = self.xwayland.take() {
             self.loop_handle.remove(token);
         }
+        self.x11_keys.set_xwayland(None);
         self.disconnect_xdnd();
     }
 }
@@ -255,6 +257,8 @@ impl XwmHandler for State {
             tracing::warn!("mapping the X11 window: {err}");
             return;
         }
+        // Discord's push to talk hears some keys while it is not in front (lot J-16).
+        self.x11_keys.note_window(&surface);
         // Mapped asking to start iconic (Wine's minimized window): iconic for X until it shows,
         // normal then (`x11_window_shown`), so that the client sees the change (issue #916).
         if starts_iconic(&surface) {

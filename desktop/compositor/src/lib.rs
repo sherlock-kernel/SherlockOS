@@ -84,6 +84,7 @@ pub mod wallpaper;
 pub mod window_anim;
 pub mod winit;
 mod x11_activation;
+pub mod x11_keys;
 mod x11_paste;
 mod xdnd;
 mod xwayland;
@@ -366,6 +367,8 @@ pub struct State {
     clipboard: clipboard_history::ClipboardHistory,
     /// Discord's window in the game mode, shown over the screen or hidden (lot Q-220).
     game_panel: game_panel::Panel,
+    /// Keys and side buttons XWayland hears for Discord's push to talk (lot J-16).
+    x11_keys: x11_keys::Forwarding,
 }
 
 /// Delay before a held key repeats, in milliseconds, and repeats per second, until the keyboard
@@ -563,6 +566,7 @@ impl State {
             power: power::Power::new(),
             clipboard: clipboard_history::ClipboardHistory::default(),
             game_panel: game_panel::Panel::default(),
+            x11_keys: x11_keys::Forwarding::default(),
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             start_time: Instant::now(),
