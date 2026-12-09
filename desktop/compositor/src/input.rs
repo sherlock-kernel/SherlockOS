@@ -684,7 +684,9 @@ impl State {
 
     /// Cursor shape, `None` to hide it. During a gesture and over the grab band, the compositor
     /// chooses it. Over a client, the client does, if it names it (cursor shape protocol); if it
-    /// draws its cursor itself, the arrow.
+    /// draws its cursor itself, the arrow, unless its image shows nothing: hidden then, as with
+    /// a null cursor (a browser over a playing video, an X11 program's invisible cursor, lot
+    /// Q-276).
     pub fn cursor_icon(&self) -> Option<CursorIcon> {
         if self.picking_area() {
             return self.tool_cursor();
@@ -716,6 +718,11 @@ impl State {
             return match (self.lock_hit(location), &self.cursor_status) {
                 (Some(_), CursorImageStatus::Named(icon)) => Some(*icon),
                 (Some(_), CursorImageStatus::Hidden) => None,
+                (Some(_), CursorImageStatus::Surface(image))
+                    if crate::cursor::shows_nothing(image) =>
+                {
+                    None
+                }
                 _ => Some(CursorIcon::Default),
             };
         }
@@ -725,6 +732,11 @@ impl State {
                 Some(*icon)
             }
             (Some(Hit::Surface(..) | Hit::Layer(..)), CursorImageStatus::Hidden) => None,
+            (Some(Hit::Surface(..) | Hit::Layer(..)), CursorImageStatus::Surface(image))
+                if crate::cursor::shows_nothing(image) =>
+            {
+                None
+            }
             _ => Some(CursorIcon::Default),
         }
     }
@@ -916,8 +928,10 @@ impl State {
                 .and_then(|f| WaylandFocus::wl_surface(&f).map(|s| s.into_owned()));
             self.note_press(serial, focus.as_ref());
         }
+        let mut x11_key = None;
         let shortcut = keyboard.input(self, key, key_state, serial, time, |state, mods, sym| {
             let sym = sym.modified_sym();
+            x11_key = Some(crate::x11_keys::Key::of(sym, mods));
             // The gesture key pressed and released alone toggles the launcher (lot Q-269).
             let other = if state.nested { mods.logo } else { mods.alt };
             let alone = !mods.ctrl && !mods.shift && !other;
@@ -1045,6 +1059,10 @@ impl State {
                 _ => FilterResult::Forward,
             }
         });
+        // Discord's push to talk under XWayland hears it too, when it is not in front (lot J-16).
+        if let Some(x11_key) = x11_key {
+            self.forward_key_to_x11(key, key_state, time, x11_key);
+        }
         if let Some(Some(shortcut)) = shortcut {
             self.run_shortcut(shortcut);
         }
@@ -1431,6 +1449,8 @@ impl State {
         else {
             return;
         };
+        // A side button is push to talk's too, for Discord under XWayland (lot J-16).
+        self.forward_button_to_x11(button, state, time);
         let location = pointer.current_location();
         let serial = SERIAL_COUNTER.next_serial();
         let event = ButtonEvent {

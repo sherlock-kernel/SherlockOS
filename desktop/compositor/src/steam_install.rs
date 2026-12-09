@@ -221,7 +221,11 @@ impl State {
     }
 
     fn steam_tick(&mut self) {
-        self.steam_hidden.retain(|s| s.alive() && s.is_mapped());
+        // Unmapped and destroyed windows leave the list by their events (xwayland.rs). Not by
+        // `is_mapped()`: in smithay it says XWayland has associated the window's `wl_surface`,
+        // which comes a moment after the map request, and a tick in that moment lost the library
+        // Steam hid at its map: « Ouvrir dans Steam » then showed nothing (issue #971).
+        self.steam_hidden.retain(|s| s.alive());
         self.steam_shown_changed();
         if self.steam_accepting.is_some() {
             return;

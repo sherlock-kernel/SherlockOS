@@ -23,8 +23,8 @@ use std::{
 use sherlock_ui::{
     color::Theme,
     cursor::{
-        SHAKE_HOLD, SHAKE_SCALE, SHAKE_STEP, SHAKE_TRANSITION, SHAKE_TURNS, SHAKE_WINDOW,
-        SHAPE_CHANGE, SHAPE_FROM_OPACITY, SHAPE_FROM_SCALE, bounce,
+        SHAKE_AMPLITUDE, SHAKE_HOLD, SHAKE_SCALE, SHAKE_TRANSITION, SHAKE_TURNS, SHAKE_WANDER,
+        SHAKE_WINDOW, SHAPE_CHANGE, SHAPE_FROM_OPACITY, SHAPE_FROM_SCALE, bounce,
     },
 };
 use smithay::{
@@ -36,14 +36,22 @@ use smithay::{
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
             },
             gles::GlesRenderer,
+            utils::with_renderer_surface_state,
         },
     },
     input::pointer::CursorIcon,
-    reexports::calloop::{
-        LoopHandle,
-        timer::{TimeoutAction, Timer},
+    reexports::{
+        calloop::{
+            LoopHandle,
+            timer::{TimeoutAction, Timer},
+        },
+        wayland_server::{
+            Resource,
+            protocol::{wl_buffer::WlBuffer, wl_shm::Format, wl_surface::WlSurface},
+        },
     },
-    utils::{Physical, Point, Rectangle, Size, Transform},
+    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
+    wayland::shm::{BufferData, with_buffer_contents},
 };
 
 use crate::State;
@@ -128,6 +136,58 @@ impl Source {
             Self::System(theme) => names.find_map(|n| theme.load_icon(n)),
         }
     }
+}
+
+/// The largest cursor image whose pixels are read to tell whether it shows anything: past
+/// it, it is taken as shown.
+const MAX_BLANK_CHECK: i32 = 256;
+
+/// The image a client gives with `wl_pointer.set_cursor` shows nothing: no buffer, or one whose
+/// every pixel is transparent. That is how a client hides the pointer without a null surface:
+/// Firefox (GTK 3) over a playing video, attaching no buffer to its cursor surface, and
+/// XWayland for an X11 program's invisible cursor (a transparent image), where the compositor
+/// drew the arrow instead (lot Q-276). A buffer it cannot read (dmabuf) is taken as shown.
+pub fn shows_nothing(surface: &WlSurface) -> bool {
+    if !surface.is_alive() {
+        return false;
+    }
+    let buffer = with_renderer_surface_state(surface, |s| s.buffer().map(|b| WlBuffer::clone(b)));
+    let Some(Some(buffer)) = buffer else {
+        return true;
+    };
+    with_buffer_contents(&buffer, |ptr, len, data| {
+        // SAFETY: smithay maps the pool of `len` bytes at `ptr` for the duration of this
+        // closure, and catches a client that shrinks it under us (SIGBUS). The client may
+        // write into it meanwhile: the worst is a wrong answer for one frame.
+        let pool = unsafe { std::slice::from_raw_parts(ptr, len) };
+        transparent(pool, &data)
+    })
+    .unwrap_or(false)
+}
+
+/// Every pixel of the image `data` describes in `pool` is transparent. Only formats with an
+/// alpha byte last (in memory) can be; an image too large or out of its pool is not.
+fn transparent(pool: &[u8], data: &BufferData) -> bool {
+    if !matches!(data.format, Format::Argb8888 | Format::Abgr8888) {
+        return false;
+    }
+    let (width, height) = (data.width, data.height);
+    if !(0..=MAX_BLANK_CHECK).contains(&width) || !(0..=MAX_BLANK_CHECK).contains(&height) {
+        return false;
+    }
+    let (Ok(width), Ok(height), Ok(stride), Ok(offset)) = (
+        usize::try_from(width),
+        usize::try_from(height),
+        usize::try_from(data.stride),
+        usize::try_from(data.offset),
+    ) else {
+        return false;
+    };
+    (0..height).all(|row| {
+        let start = offset + row * stride;
+        pool.get(start..start + width * 4)
+            .is_some_and(|line| line.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0))
+    })
 }
 
 /// A shape the compositor shows: a CSS name of `wp_cursor_shape_v1`, or the Sherlock cursor,
@@ -246,46 +306,128 @@ fn read(path: &Path, target: u32) -> Option<Image> {
     })
 }
 
-/// Shake to find: changes of direction of the pointer, and the growth they started.
+/// The turns of the pointer along one axis. A turn counts once the pointer has come back
+/// `SHAKE_AMPLITUDE` from the farthest point of its run: a jitter, however fast, never turns, and
+/// each run between two turns is at least that long. The count does not depend on how often
+/// the pointer is sampled (a mouse at 1000 Hz, a frame at 60 Hz).
+#[derive(Default)]
+struct Axis {
+    /// The direction of the run, -1 or 1, once it is long enough; 0 before.
+    direction: f64,
+    /// Where the run started (before a direction), else its farthest point and when.
+    extreme: Option<(f64, Duration)>,
+    /// When the turns of the window were made: the time of their farthest point.
+    turns: VecDeque<Duration>,
+}
+
+impl Axis {
+    /// The pointer is at `v` at `now`: whether it just turned.
+    fn feed(&mut self, v: f64, now: Duration) -> bool {
+        let Some((far, at)) = self.extreme else {
+            self.extreme = Some((v, now));
+            return false;
+        };
+        let d = v - far;
+        if self.direction == 0.0 {
+            if d.abs() >= SHAKE_AMPLITUDE {
+                self.direction = d.signum();
+                self.extreme = Some((v, now));
+            }
+            return false;
+        }
+        if d * self.direction > 0.0 {
+            self.extreme = Some((v, now));
+            return false;
+        }
+        if -d * self.direction < SHAKE_AMPLITUDE {
+            return false;
+        }
+        self.turns.push_back(at);
+        self.direction = -self.direction;
+        self.extreme = Some((v, now));
+        true
+    }
+
+    /// The turns made within the window before `now`.
+    fn recent(&mut self, now: Duration) -> usize {
+        while self
+            .turns
+            .front()
+            .is_some_and(|&t| now.saturating_sub(t) > SHAKE_WINDOW)
+        {
+            self.turns.pop_front();
+        }
+        self.turns.len()
+    }
+}
+
+/// Shake to find: the turns of the pointer, its path, and the growth they started.
 #[derive(Default)]
 struct Shake {
-    trace: VecDeque<(Duration, f64)>,
+    x: Axis,
+    y: Axis,
+    /// The places of the pointer within the window, and when.
+    trace: VecDeque<(Duration, Point<f64, Logical>)>,
     /// When the growth started, while the cursor is larger.
     grown: Option<Duration>,
+    /// The last turn of a shake: the growth holds until `SHAKE_HOLD` after it.
     last: Duration,
 }
 
 impl Shake {
-    /// The pointer is at `x` (logical pixels) at `now`.
-    fn feed(&mut self, x: f64, now: Duration) {
+    /// The pointer is at `at` (logical pixels, the whole desktop's) at `now`; `held`: a button
+    /// is held (a drag, a slider), which is never a shake.
+    fn feed(&mut self, at: Point<f64, Logical>, held: bool, now: Duration) {
+        if held {
+            (self.x, self.y) = (Axis::default(), Axis::default());
+            self.trace.clear();
+            return;
+        }
+        if self.trace.back().is_some_and(|&(_, last)| last == at) {
+            return;
+        }
         while self
             .trace
             .front()
-            .is_some_and(|&(t, _)| now.saturating_sub(t) >= SHAKE_WINDOW)
+            .is_some_and(|&(t, _)| now.saturating_sub(t) > SHAKE_WINDOW)
         {
             self.trace.pop_front();
         }
-        if self.trace.back().is_some_and(|&(_, last)| last == x) {
+        self.trace.push_back((now, at));
+        let turned = self.x.feed(at.x, now) | self.y.feed(at.y, now);
+        if !turned {
             return;
         }
-        self.trace.push_back((now, x));
-        let mut turns = 0;
-        let mut direction = 0.0;
-        for (a, b) in self.trace.iter().zip(self.trace.iter().skip(1)) {
-            let d = b.1 - a.1;
-            if d.abs() < SHAKE_STEP {
-                continue;
+        // Grown already: each turn of the shake that goes on keeps it so, until it shrinks.
+        if self.grown.is_some() {
+            if now < self.last + SHAKE_HOLD {
+                self.last = now;
             }
-            if direction != 0.0 && d.signum() != direction {
-                turns += 1;
-            }
-            direction = d.signum();
+            return;
         }
-        if turns >= SHAKE_TURNS {
-            self.trace.clear();
-            self.grown.get_or_insert(now);
+        let turns = self.x.recent(now).max(self.y.recent(now));
+        if turns >= SHAKE_TURNS && self.wanders() {
+            self.x.turns.clear();
+            self.y.turns.clear();
+            self.grown = Some(now);
             self.last = now;
         }
+    }
+
+    /// The path of the window is `SHAKE_WANDER` times as long as the distance it covers: the
+    /// pointer went back and forth, not somewhere.
+    fn wanders(&self) -> bool {
+        let (Some(&(_, first)), Some(&(_, last))) = (self.trace.front(), self.trace.back()) else {
+            return false;
+        };
+        let length = |a: Point<f64, Logical>, b: Point<f64, Logical>| (b.x - a.x).hypot(b.y - a.y);
+        let path: f64 = self
+            .trace
+            .iter()
+            .zip(self.trace.iter().skip(1))
+            .map(|(a, b)| length(a.1, b.1))
+            .sum();
+        path >= SHAKE_WANDER * length(first, last)
     }
 
     /// How much larger the cursor is at `now`, and what it needs next.
@@ -362,12 +504,6 @@ impl Cursors {
         }
     }
 
-    /// Forgets the moves seen so far: a pointer a client locks moves only by its hints, which
-    /// are never a shake (lot Q-279).
-    pub fn calm(&mut self) {
-        self.shake = Shake::default();
-    }
-
     /// Follows the desktop's `theme`: on a change, the house cursors of the new one, read again
     /// from their files. The shape shown and a shake go on.
     pub fn follow(&mut self, theme: Theme) {
@@ -395,12 +531,18 @@ impl Cursors {
             .clone()
     }
 
-    /// The motion at `now` of `icon`, the pointer being at `x` (logical pixels).
-    fn look(&mut self, icon: Shape, x: f64, now: Duration) -> Look {
+    /// The pointer is at `at` on the desktop (logical pixels) at `now`, a button `held` or not:
+    /// for shake to find. Once per frame of a screen, before its `element`; a capture of the
+    /// screen or of a window, whose pixels are another frame, does not call it (lot Q-276).
+    pub fn track(&mut self, at: Point<f64, Logical>, held: bool, now: Duration) {
+        self.shake.feed(at, held, now);
+    }
+
+    /// The motion at `now` of `icon`.
+    fn look(&mut self, icon: Shape, now: Duration) -> Look {
         if self.shown.is_none_or(|(shown, _)| shown != icon) {
             self.shown = Some((icon, now));
         }
-        self.shake.feed(x, now);
         let (shake, next) = self.shake.factor(now);
         let since = self
             .shown
@@ -434,7 +576,7 @@ impl Cursors {
         (scale, press): (f64, f32),
         now: Duration,
     ) -> Option<(MemoryRenderBufferRenderElement<GlesRenderer>, Next)> {
-        let look = self.look(icon, at.x / scale, now);
+        let look = self.look(icon, now);
         let base = (f64::from(self.size) * scale).round().max(1.0) as u32;
         // While shaken, the image of the largest size, scaled down: sharp at its peak.
         let grown = self.shake.grown.is_some();
@@ -662,48 +804,247 @@ mod tests {
     #[test]
     fn a_new_shape_fades_in_then_rests() {
         let mut cursors = Cursors::new(Theme::Dark, Source::House(PathBuf::new()), 24);
-        let first = cursors.look(Shape::Icon(CursorIcon::Default), 0.0, Duration::ZERO);
+        let first = cursors.look(Shape::Icon(CursorIcon::Default), Duration::ZERO);
         assert!((first.change - SHAPE_FROM_SCALE).abs() < 1e-3);
         assert!((first.alpha - SHAPE_FROM_OPACITY).abs() < 1e-3);
         assert_eq!(first.next, Next::Frame);
-        let rest = cursors.look(Shape::Icon(CursorIcon::Default), 0.0, SHAPE_CHANGE);
+        let rest = cursors.look(Shape::Icon(CursorIcon::Default), SHAPE_CHANGE);
         assert_eq!((rest.change, rest.alpha, rest.next), (1.0, 1.0, Next::Rest));
         // Another shape: another fade.
-        let pointer = cursors.look(
-            Shape::Icon(CursorIcon::Pointer),
-            0.0,
-            SHAPE_CHANGE + 10 * MS,
-        );
+        let pointer = cursors.look(Shape::Icon(CursorIcon::Pointer), SHAPE_CHANGE + 10 * MS);
         assert_eq!(pointer.next, Next::Frame);
+    }
+
+    /// A jitter between -1 and 1, the same at each run.
+    fn noise(i: u32) -> f64 {
+        f64::from(i.wrapping_mul(2_654_435_761) % 2001) / 1000.0 - 1.0
+    }
+
+    /// Feeds `shake` the places of `path` (logical pixels, by the time in seconds since
+    /// `start`) every `period`, for `length`: when it grew, if it did.
+    fn trace(
+        shake: &mut Shake,
+        start: Duration,
+        (period, length): (Duration, Duration),
+        held: bool,
+        path: impl Fn(f64, u32) -> (f64, f64),
+    ) -> Option<Duration> {
+        let samples = (length.as_secs_f64() / period.as_secs_f64()).round() as u32;
+        for i in 0..=samples {
+            let t = period * i;
+            let (x, y) = path(t.as_secs_f64(), i);
+            shake.feed((x, y).into(), held, start + t);
+        }
+        shake.grown
+    }
+
+    const MOUSE_1000_HZ: Duration = Duration::from_millis(1);
+    const FRAME_60_HZ: Duration = Duration::from_micros(16_667);
+
+    /// A deliberate shake: 300 pixels wide, four times back and forth a second.
+    fn shake_path(t: f64, _: u32) -> (f64, f64) {
+        (
+            500.0 + 150.0 * (t * 4.0 * std::f64::consts::TAU).sin(),
+            300.0,
+        )
+    }
+
+    #[test]
+    fn a_deliberate_shake_grows_the_cursor() {
+        let half = Duration::from_millis(500);
+        // From a mouse at 1000 Hz, whose moves are a pixel or two each.
+        let mut shake = Shake::default();
+        let grown = trace(
+            &mut shake,
+            Duration::ZERO,
+            (MOUSE_1000_HZ, half),
+            false,
+            shake_path,
+        );
+        assert!(grown.is_some_and(|t| t < half), "{grown:?}");
+        // Sampled at each frame of a 60 Hz screen, with some jitter.
+        let mut shake = Shake::default();
+        let grown = trace(
+            &mut shake,
+            Duration::ZERO,
+            (FRAME_60_HZ, half),
+            false,
+            |t, i| {
+                let (x, y) = shake_path(t, i);
+                (x + 4.0 * noise(i), y + 4.0 * noise(i + 7))
+            },
+        );
+        assert!(grown.is_some_and(|t| t < half), "{grown:?}");
+        // On the diagonal, smaller, while drifting down the screen.
+        let mut shake = Shake::default();
+        let grown = trace(
+            &mut shake,
+            Duration::ZERO,
+            (MOUSE_1000_HZ, half),
+            false,
+            |t, i| {
+                let (x, _) = shake_path(t, i);
+                let swing = (x - 500.0) * 0.6;
+                (500.0 + swing, 300.0 + swing + 150.0 * t)
+            },
+        );
+        assert!(grown.is_some_and(|t| t < half), "{grown:?}");
+    }
+
+    #[test]
+    fn one_quick_back_and_forth_is_no_shake() {
+        // 200 pixels to the right in 150 ms and back, with a jitter and a small overshoot at
+        // the end: one turn, whatever the rate.
+        let path = |t: f64, i: u32| {
+            let x = match t {
+                t if t < 0.15 => 200.0 * t / 0.15,
+                t if t < 0.30 => 200.0 * (0.30 - t) / 0.15,
+                t if t < 0.34 => -25.0 * ((t - 0.30) / 0.04),
+                _ => -25.0,
+            };
+            (x + 5.0 * noise(i), 300.0 + 5.0 * noise(i + 3))
+        };
+        for period in [MOUSE_1000_HZ, FRAME_60_HZ] {
+            let mut shake = Shake::default();
+            let span = (period, Duration::from_millis(600));
+            assert_eq!(trace(&mut shake, Duration::ZERO, span, false, path), None);
+        }
+        // There and back again, 120 ms each way: two turns are no shake yet.
+        let mut shake = Shake::default();
+        let span = (MOUSE_1000_HZ, Duration::from_millis(400));
+        let grown = trace(&mut shake, Duration::ZERO, span, false, |t, _| {
+            let x = match t {
+                t if t < 0.12 => 200.0 * t / 0.12,
+                t if t < 0.24 => 200.0 * (0.24 - t) / 0.12,
+                t if t < 0.36 => 200.0 * (t - 0.24) / 0.12,
+                _ => 200.0,
+            };
+            (x, 300.0)
+        });
+        assert_eq!(grown, None);
+    }
+
+    #[test]
+    fn a_jittery_straight_move_is_no_shake() {
+        // 600 pixels in 600 ms, the hand shaking 15 pixels each way at each sample, at 1000 Hz
+        // and at each frame.
+        for period in [MOUSE_1000_HZ, FRAME_60_HZ] {
+            let mut shake = Shake::default();
+            let span = (period, Duration::from_millis(600));
+            let grown = trace(&mut shake, Duration::ZERO, span, false, |t, i| {
+                (1000.0 * t + 15.0 * noise(i), 300.0 + 15.0 * noise(i + 11))
+            });
+            assert_eq!(grown, None, "{period:?}");
+        }
+        // A fast jitter in place, 30 pixels wide: no run is long enough.
+        let mut shake = Shake::default();
+        let span = (MOUSE_1000_HZ, Duration::from_secs(1));
+        let grown = trace(&mut shake, Duration::ZERO, span, false, |_, i| {
+            let side = if (i / 20) % 2 == 0 { -15.0 } else { 15.0 };
+            (500.0 + side, 300.0)
+        });
+        assert_eq!(grown, None);
+    }
+
+    #[test]
+    fn a_slow_back_and_forth_is_no_shake() {
+        // 300 pixels each way, a run every half second, for two seconds.
+        let mut shake = Shake::default();
+        let span = (FRAME_60_HZ, Duration::from_secs(2));
+        let grown = trace(&mut shake, Duration::ZERO, span, false, |t, _| {
+            (500.0 + 150.0 * (t * std::f64::consts::TAU).sin(), 300.0)
+        });
+        assert_eq!(grown, None);
+    }
+
+    #[test]
+    fn a_slider_dragged_back_and_forth_is_no_shake() {
+        // The motion of a shake, a button held: nothing, at the release either.
+        let mut shake = Shake::default();
+        let half = Duration::from_millis(500);
+        assert_eq!(
+            trace(
+                &mut shake,
+                Duration::ZERO,
+                (MOUSE_1000_HZ, half),
+                true,
+                shake_path
+            ),
+            None
+        );
+        let after = half + MS;
+        assert_eq!(
+            trace(
+                &mut shake,
+                after,
+                (MOUSE_1000_HZ, 100 * MS),
+                false,
+                |_, _| (520.0, 300.0)
+            ),
+            None
+        );
     }
 
     #[test]
     fn shaking_the_pointer_makes_it_larger_for_a_while() {
         let mut shake = Shake::default();
         // A slow move one way: nothing.
-        for i in 0..10 {
-            shake.feed(f64::from(i) * 10.0, i * 30 * MS);
-        }
+        let span = (30 * MS, 300 * MS);
+        let grown = trace(&mut shake, Duration::ZERO, span, false, |t, _| {
+            (1000.0 * t, 0.0)
+        });
+        assert_eq!(grown, None);
         assert_eq!(shake.factor(300 * MS), (1.0, Next::Rest));
-        // Later, four changes of direction within the window.
+        // Later, a shake.
         let start = 2000 * MS;
-        for i in 0..6 {
-            let x = if i % 2 == 0 { 0.0 } else { 60.0 };
-            shake.feed(x, start + i * 40 * MS);
-        }
-        let shaken = start + 200 * MS;
-        assert_eq!(shake.grown, Some(shaken));
+        let span = (MOUSE_1000_HZ, 500 * MS);
+        let shaken = trace(&mut shake, start, span, false, shake_path).unwrap();
+        // The shake goes on after the growth: it holds a second after its last turn.
+        let last = shake.last;
+        assert!(last > shaken, "{last:?} {shaken:?}");
+        let now = start + 500 * MS;
         assert_eq!(shake.factor(shaken).1, Next::Frame);
-        // Grown, held until a second after the last shake: no frame meanwhile.
-        let shrink = shaken + SHAKE_HOLD;
+        let shrink = last + SHAKE_HOLD;
         assert_eq!(
-            shake.factor(shaken + SHAKE_TRANSITION),
+            shake.factor(now.max(shaken + SHAKE_TRANSITION)),
             (SHAKE_SCALE, Next::At(shrink))
         );
         // Then back, with a bounce, and at rest.
         assert_eq!(shake.factor(shrink + 100 * MS).1, Next::Frame);
         assert_eq!(shake.factor(shrink + SHAKE_TRANSITION), (1.0, Next::Rest));
         assert_eq!(shake.grown, None);
+    }
+
+    #[test]
+    fn only_a_fully_transparent_image_shows_nothing() {
+        let data = |format, width, height, stride, offset| BufferData {
+            offset,
+            width,
+            height,
+            stride,
+            format,
+        };
+        // Two rows of 2 pixels, 12 bytes apart, after 4 bytes of something else.
+        let mut pool = vec![0xFF_u8; 4 + 12 * 2];
+        for row in 0..2 {
+            pool[4 + row * 12..4 + row * 12 + 8].fill(0);
+        }
+        let blank = data(Format::Argb8888, 2, 2, 12, 4);
+        assert!(transparent(&pool, &blank));
+        assert!(transparent(&pool, &data(Format::Abgr8888, 2, 2, 12, 4)));
+        // One pixel a little opaque.
+        pool[4 + 12 + 7] = 1;
+        assert!(!transparent(&pool, &blank));
+        pool[4 + 12 + 7] = 0;
+        // Without alpha, out of its pool, or too large to read: taken as shown.
+        assert!(!transparent(&pool, &data(Format::Xrgb8888, 2, 2, 12, 4)));
+        assert!(!transparent(&pool, &data(Format::Argb8888, 2, 3, 12, 4)));
+        assert!(!transparent(&pool, &data(Format::Argb8888, 2, 2, 12, -4)));
+        let large = vec![0_u8; 300 * 300 * 4];
+        assert!(!transparent(
+            &large,
+            &data(Format::Argb8888, 300, 300, 1200, 0)
+        ));
     }
 
     #[test]

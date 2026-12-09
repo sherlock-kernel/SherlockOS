@@ -177,21 +177,15 @@ impl State {
         }
     }
 
-    /// Puts the pointer at the centre of the primary screen, the internal one or else the first,
-    /// as screens come up: it would otherwise start at the top left corner of the space (lot
-    /// Q-162). It moves again to the internal screen when that one comes up after another, but
-    /// only while nothing has moved the pointer since.
+    /// Puts the pointer at the centre of the main screen (`projection::main_index`: the internal
+    /// one, else the one at the origin, else the first) as screens come up: it would otherwise
+    /// start at the top left corner of the space (lot Q-162). It moves again when the main screen
+    /// comes up after another, but only while nothing has moved the pointer since.
     fn home_pointer(&mut self) {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
-        let primary = self
-            .screens
-            .iter()
-            .map(|s| &s.output)
-            .find(|o| crate::projection::internal(o))
-            .or(self.screens.first().map(|s| &s.output))
-            .cloned();
+        let primary = self.main_screen();
         let Some(primary) = primary else {
             return;
         };
