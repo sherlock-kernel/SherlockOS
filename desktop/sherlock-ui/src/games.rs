@@ -1370,6 +1370,22 @@ pub mod text {
     pub const OPTIONS_SHERLOCK_NEVER: Tr = Tr("games-options-sherlock-never");
     pub const UNINSTALL_FILES_UNSIZED: Tr = Tr("games-uninstall-files-unsized");
     pub const UNINSTALL_ASKED: Tr = Tr("games-uninstall-asked");
+    // An install that failed, and an uninstall that can keep the game's files (lot G-08b).
+    pub const UNINSTALL_ALL: Tr = Tr("games-uninstall-all");
+    pub const HOLD_UNINSTALL_ALL: Tr = Tr("games-hold-uninstall-all");
+    pub const UNINSTALL_ALL_OLD: Tr = Tr("games-uninstall-all-old");
+    pub const UNINSTALL_ALL_FILES: Tr = Tr("games-uninstall-all-files");
+    pub const UNINSTALL_KEPT_UNSIZED: Tr = Tr("games-uninstall-keep-unsized");
+    pub const INSTALL_FAILED: Tr = Tr("games-install-failed");
+    pub const FAILED_SPACE: Tr = Tr("games-failed-space");
+    pub const FAILED_DOWNLOAD: Tr = Tr("games-failed-download");
+    pub const FAILED_CHECKSUM: Tr = Tr("games-failed-checksum");
+    pub const FAILED_PREPARE: Tr = Tr("games-failed-prepare");
+    pub const FAILED_INSTALLER: Tr = Tr("games-failed-installer");
+    pub const FAILED_MISSING: Tr = Tr("games-failed-missing");
+    pub const FAILED_BUSY: Tr = Tr("games-failed-busy");
+    pub const FAILED_INTERRUPTED: Tr = Tr("games-failed-interrupted");
+    pub const FAILED_OTHER: Tr = Tr("games-failed-other");
     // « Accès rapide » on the panel (lot J-46).
     pub const QUICK_PERFORMANCE: Tr = Tr("games-quick-performance");
     pub const QUICK_TOOLS: Tr = Tr("games-quick-tools");

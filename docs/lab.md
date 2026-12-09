@@ -132,6 +132,8 @@ container, then « Nom et dossier… » and « Créer ».
 | « App Node.js en TypeScript » (`app-node`) | `package.json`, `tsconfig.json`, `src/index.ts`, `README.md`, `.gitignore`, `.tool-versions` (`node 22`) | `node:22-slim` |
 | « Page web statique » (`page-web`) | `index.html`, `style.css`, `script.js`, `README.md` | None |
 | « Application Java avec Maven » (`app-java`) | `pom.xml` (Java 21), `src/main/java/app/App.java`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
+| « API Spring Boot avec PostgreSQL » (`api-spring`, lot L-14b) | `pom.xml` (Spring Boot 4.2, Java 21: web MVC, JDBC, the PostgreSQL driver, the test starter), `src/main/java/app/App.java` (`GET /` answers with the database's `select version()`), `src/main/resources/application.properties`, `src/test/java/app/AppTest.java`, `compose.yaml`, `Makefile`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
+| « API Node.js avec PostgreSQL » (`api-node`, lot L-14b) | `package.json` (`pg`, `npm start`, `npm test` with `node --test`), `src/index.js` (`GET /` on port 3000, as above), `src/db.js`, `test/db.test.js`, `compose.yaml`, `Makefile`, `README.md`, `.gitignore`, `.tool-versions` (`node 22`) | `node:22-slim` |
 
 `{{name}}` in a file becomes the project's name. The dev container is a
 `.devcontainer/devcontainer.json` naming the image, for an editor that opens a project in its
@@ -159,12 +161,31 @@ whether git made its repository, and:
 | « Ouvrir le dossier » | `evidence <folder>`, the file manager |
 | « Fermer » | Nothing: the card goes |
 
+**The two templates with a database (lot L-14b)** keep the app on the machine and put
+PostgreSQL in Docker (`docs/containers.md`: `docker compose` is in the Development module), the
+same `compose.yaml` in both: one service `db`, `postgres:18`, its data in the named volume
+`db-data` (mounted on `/var/lib/postgresql`, the place of PostgreSQL 18's images), a healthcheck
+(`pg_isready -U app -d app` every 2 s), its port published on `127.0.0.1` only (`DB_PORT`, 5432
+by default, for two projects at once). The app reads `DATABASE_URL` (and, for Spring,
+`DATABASE_USER`, `DATABASE_PASSWORD`) and falls back on that dev database; its password,
+`dev-only-password`, is marked dev only in each file that holds it, and no other is written. The
+`Makefile` (make is in the Development module, just is not) gives Inquiry's recipes (L-15, read
+before `package.json`): `run` and `test` start the database first, `db-up` (`docker compose up -d
+--wait`, back once the healthcheck passes), `db-down`, `db-reset` (`down -v`, the data deleted).
+**« Créer » writes these projects as the others and starts nothing**: no container, no pull, no
+download (Maven and npm need the network at the first `make run`). The database is started by
+`make db-up` or `make run`, in Inquiry or any terminal; once started, its container is in
+« Conteneurs » under the project's compose name. Starting it from the Lab would run a compose
+file the user has not read yet, and the Lab speaks to Docker's API, not to compose. The dev
+container stays the app's image only: the database is the compose file's.
+
 Decided here: **no sandbox for a project.** A sandbox sees no folder of the machine (ADR 0010,
 L-12 above), and a project is a folder: a « Dans un bac à sable » choice would make a sandbox
 without the project in it, so there is none. A project is not one of Sherlock's projects either
 (ADR 0058): nothing is added to Sherlock's application. The plan's criterion names a Spring and
-Postgres template; the catalog holds a plain Maven one, which needs no download to be written
-(Spring needs its dependencies from the network at the first build).
+Postgres template: it is « API Spring Boot avec PostgreSQL » (L-14b), written without the network
+like the others (Spring's dependencies come at the first build); the plain Maven one stays for a
+project without Spring.
 
 ## The tools (lot L-13)
 
@@ -248,6 +269,7 @@ the machine's:
 | `a_running_sandbox_s_shell_opens_in_the_terminal` | A fake terminal given `--sandbox <name> -e docker exec -it <id> sh` for the running one only; a missing terminal said |
 | `the_sandboxes_speak_english_too` | The sandboxes' texts in English |
 | `a_template_makes_its_project_in_one_click` | « Créer » sends the template, one at a time, « Création… »; the files written with the name, `.gitignore` and the dev container; a fake git run in the folder; the next free name; without git, the project all the same |
+| `a_template_with_a_database_brings_its_compose_file_and_recipes` | Both templates with a database in the catalog, « Créer » as for the others; their `compose.yaml` (`postgres:18`, `127.0.0.1`, the named volume, the healthcheck, the dev password marked), the app's config read from the environment with the dev database by default, no other password in any file; the `Makefile`'s targets as Inquiry lists them, `run` and `test` after `db-up`, recipes under tabs; the `.tool-versions` read by « Outils »; the name in `pom.xml`, the Java classes, `package.json` |
 | `a_project_is_named_placed_and_never_written_over` | A wrong name not sent; the chooser's folder and its failure; a folder already there left as it was; a name that is a path, a parent that is a file refused |
 | `a_project_made_opens_in_the_terminal_and_in_evidence` | Fake programs given `--working-directory <folder>` and `<folder>`; each missing one said |
 | `the_templates_speak_english_too` | The templates' texts in English; every default folder name a valid name in both languages |
@@ -271,7 +293,10 @@ folder (ADR 0010's proof, plan's criterion of L-12), the network opened from `no
 again, a pull of each image, the shell in the terminal. For the templates: the portal's folder
 chooser in a session, the terminal and Evidence opened on a project, a build of each template
 (only the Rust and Python ones were run, by hand; the Node, Java and dev container ones were
-not, nor their images).
+not, nor their images). For the templates with a database: `docker compose config` accepts
+their `compose.yaml` and `make -n` their `Makefile`; Spring Boot 4.2.0's starters were looked up
+on Maven Central and `pg` 8 on npm, but no Maven or npm build ran, no `postgres:18` was pulled,
+and the healthcheck, `make run` and `make test` against a real database were not tried.
 
 For the tools: a real rustup or mise (no toolchain was installed on the machine of the
 lot: fakes only), a real install's output and its cancel midway (what mise leaves of a version

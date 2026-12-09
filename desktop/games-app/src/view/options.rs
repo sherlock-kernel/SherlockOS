@@ -143,6 +143,29 @@ impl App {
 
     /// Under « Désinstaller … ? »: the room freed, and that the game stays in its launcher.
     pub(super) fn uninstall_line(&self, id: &games::source::Id) -> String {
+        // What « Désinstaller » keeps, and what « Tout supprimer » removes too (lot G-08b).
+        if let Some(leftovers) = self.leftovers {
+            let launcher = self.source(id).map_or("", |s| s.name());
+            let (first, all) = match leftovers.kept {
+                Some(Some(size)) => (
+                    sherlock_ui::t!(
+                        "games-uninstall-keep",
+                        launcher = launcher,
+                        size = sherlock_ui::games::bytes(size)
+                    ),
+                    t::UNINSTALL_ALL_FILES,
+                ),
+                Some(None) => (
+                    t::UNINSTALL_KEPT_UNSIZED.get().to_owned(),
+                    t::UNINSTALL_ALL_FILES,
+                ),
+                None => (
+                    t::UNINSTALL_FILES_UNSIZED.get().to_owned(),
+                    t::UNINSTALL_ALL_OLD,
+                ),
+            };
+            return format!("{first} {}", all.get());
+        }
         let files = match self.game(id).and_then(|g| g.size) {
             Some(size) => {
                 sherlock_ui::t!(

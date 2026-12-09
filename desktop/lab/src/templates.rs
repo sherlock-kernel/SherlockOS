@@ -43,7 +43,7 @@ macro_rules! files {
 }
 
 /// The catalog, in the order of the section.
-pub const TEMPLATES: [Template; 5] = [
+pub const TEMPLATES: [Template; 7] = [
     Template {
         id: "rust",
         name: t::TEMPLATE_RUST,
@@ -88,6 +88,26 @@ pub const TEMPLATES: [Template; 5] = [
         icon: Icon::Chip,
         image: Some("maven:3-eclipse-temurin-21"),
         files: files!("java": "pom.xml", "src/main/java/app/App.java", "README.md", "gitignore", "tool-versions"),
+    },
+    // Two services: the app on the machine, PostgreSQL in Docker through `compose.yaml`; the
+    // `Makefile` gives Inquiry's recipes (`run`, `test`, `db-up`). Nothing is started here.
+    Template {
+        id: "spring",
+        name: t::TEMPLATE_SPRING,
+        line: t::TEMPLATE_SPRING_LINE,
+        folder: t::TEMPLATE_SPRING_FOLDER,
+        icon: Icon::Columns,
+        image: Some("maven:3-eclipse-temurin-21"),
+        files: files!("spring": "pom.xml", "src/main/java/app/App.java", "src/main/resources/application.properties", "src/test/java/app/AppTest.java", "compose.yaml", "Makefile", "README.md", "gitignore", "tool-versions"),
+    },
+    Template {
+        id: "node-postgres",
+        name: t::TEMPLATE_NODE_POSTGRES,
+        line: t::TEMPLATE_NODE_POSTGRES_LINE,
+        folder: t::TEMPLATE_NODE_POSTGRES_FOLDER,
+        icon: Icon::Rows,
+        image: Some("node:22-slim"),
+        files: files!("node-postgres": "package.json", "src/index.js", "src/db.js", "test/db.test.js", "compose.yaml", "Makefile", "README.md", "gitignore", "tool-versions"),
     },
 ];
 

@@ -7,7 +7,12 @@
 #   sherlockos-star-citizen install [--prefix DIR]   the Proton prefix and the RSI Launcher
 #   sherlockos-star-citizen launch  [--prefix DIR]   the RSI Launcher (Star Citizen starts there)
 #   sherlockos-star-citizen open    [--prefix DIR]   install when missing, then launch
-#   sherlockos-star-citizen status  [--prefix DIR]   installed, installing or absent
+#   sherlockos-star-citizen status  [--prefix DIR]   installed, installing, failed <reason>
+#                                                     or absent
+#   sherlockos-star-citizen uninstall [--prefix DIR] --keep-game|--all
+#       removes the prefix; --keep-game moves the game's files to <prefix>.keep-<date> first
+#       (the next install takes them back), --all removes them too, with the folders of older
+#       installs (<prefix>.wine-*, <prefix>.keep-*). It asks nothing: the Games interface does.
 #
 # The prefix is ~/Games/star-citizen by default (or the one the LUG Helper wrote in
 # ~/.config/starcitizen-lug/winedir.conf), its launch script sc-launch.sh. umu downloads the
@@ -20,6 +25,9 @@
 # with the package sherlockos-module-gaming. While it installs, the state is written whole in
 # $XDG_DATA_HOME/sherlockos/games/star-citizen-install (`running <pid> <done> <total>`), which
 # the Games interface reads for its progress; the log goes to star-citizen-install.log beside it.
+# An install that fails leaves `failed <reason>` there, the reason one word (space, download,
+# checksum, prepare, installer, missing, busy, other), which the interface says, offering to try
+# again (lot G-08b); the next install, or an uninstall, writes over it.
 set -euo pipefail
 shopt -s nullglob
 
@@ -39,7 +47,6 @@ readonly PROTON_MARK=.sherlockos-proton
 readonly MIN_FREE_GIB=100
 readonly LAUNCHER_DIR="drive_c/Program Files/Roberts Space Industries/RSI Launcher"
 readonly GAME_DIR="drive_c/Program Files/Roberts Space Industries/StarCitizen"
-readonly LAUNCHER_WINDOWS='C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe'
 
 say() { printf '%s: %s\n' "$NAME" "$*" >&2; }
 die() {
@@ -79,12 +86,36 @@ launcher_installed() { [[ -f "$prefix/$LAUNCHER_DIR/RSI Launcher.exe" ]]; }
 # The launcher installed with Proton (not by a Wine runner, before).
 proton_ready() { launcher_installed && [[ -f $prefix/$PROTON_MARK ]]; }
 launcher_running() { pgrep -u "$(id -u)" -f 'RSI Launcher\.exe' >/dev/null; }
+game_running() { pgrep -u "$(id -u)" -f 'StarCitizen\.exe' >/dev/null; }
+# Whether a folder holds the game's files, beyond the empty LIVE an install makes.
+has_game_files() { [[ -d $1 && -n $(find "$1" -mindepth 2 -print -quit) ]]; }
 
 # The state the Games interface reads, written whole.
 progress() {
     mkdir -p "$state_dir"
     printf 'running %s %s %s\n' "$$" "$1" "$2" >"$state_file.tmp"
     mv -f "$state_file.tmp" "$state_file"
+}
+# An install that failed, and why: the Games interface says it (lot G-08b).
+failed() {
+    mkdir -p "$state_dir"
+    printf 'failed %s\n' "$1" >"$state_file.tmp"
+    mv -f "$state_file.tmp" "$state_file"
+}
+# fail REASON MESSAGE: the install stops, its reason left for the interface.
+fail() {
+    failed "$1"
+    shift
+    die "$*"
+}
+# The end of an install: its state goes when it succeeded; a failure not said yet is `other`.
+install_ended() {
+    local status=$1
+    if ((status == 0)); then
+        rm -f -- "$state_file"
+    elif ! grep -qs '^failed ' "$state_file"; then
+        failed other
+    fi
 }
 done_bytes=0
 total_bytes=0
@@ -125,10 +156,10 @@ fetch() {
         sleep 1
     done
     ((!terminal || size == 0)) || printf '\n' >/dev/tty
-    wait "$pid" || die "the download of $url failed"
+    wait "$pid" || fail download "the download of $url failed"
     if [[ $(sum_of "$algo" "$part") != "$sum" ]]; then
         rm -f -- "$part"
-        die "$(basename -- "$file"): its $algo does not match: not used"
+        fail checksum "$(basename -- "$file"): its $algo does not match: not used"
     fi
     mv -f -- "$part" "$file"
     done_bytes=$((done_bytes + size))
@@ -139,12 +170,12 @@ fetch() {
 find_installer() {
     local yml
     yml=$(curl --fail --location --silent --max-time 20 -- "$RSI_BASE/latest.yml") ||
-        die "RSI's site does not answer ($RSI_BASE/latest.yml)"
+        fail download "RSI's site does not answer ($RSI_BASE/latest.yml)"
     rsi_file=$(sed -nE 's/^path: *(.+\.exe) *$/\1/p' <<<"$yml" | head -n1)
     rsi_sha512=$(sed -nE 's/^sha512: *([A-Za-z0-9+\/=]+) *$/\1/p' <<<"$yml" | head -n1)
     rsi_size=$(sed -nE 's/^ *size: *([0-9]+) *$/\1/p' <<<"$yml" | head -n1)
     [[ $rsi_file =~ ^RSI\ Launcher-Setup-[0-9.]+\.exe$ && -n $rsi_sha512 ]] ||
-        die "RSI's latest.yml is not understood"
+        fail download "RSI's latest.yml is not understood"
     rsi_size=${rsi_size:-0}
 }
 
@@ -206,7 +237,8 @@ move_wine_prefix() {
     [[ -f $prefix/$PROTON_MARK ]] && return 0
     # An empty folder, or one with nothing of Wine's: made in place.
     [[ -e $prefix/system.reg || -d $prefix/drive_c ]] || return 0
-    launcher_running && die "close the RSI Launcher first: its prefix is made again with Proton"
+    launcher_running &&
+        fail busy "close the RSI Launcher first: its prefix is made again with Proton"
     old_prefix="$prefix.wine-$(date +%Y%m%d-%H%M%S)"
     say "a Wine prefix, made before Proton: moved to $old_prefix"
     mv -- "$prefix" "$old_prefix"
@@ -223,6 +255,23 @@ bring_game_back() {
     mv -- "$from" "$to"
 }
 
+# The game's files an uninstall kept (the latest <prefix>.keep-<date>), into the new prefix,
+# unless it has some already.
+bring_kept_back() {
+    local kept="" folder to="$prefix/$GAME_DIR"
+    has_game_files "$to" && return 0
+    for folder in "$prefix".keep-*; do
+        [[ -d $folder && ! -L $folder ]] && has_game_files "$folder/$GAME_DIR" && kept=$folder
+    done
+    [[ -n $kept ]] || return 0
+    say "the game's files kept in $kept go into the new prefix"
+    rm -rf -- "$to"
+    mkdir -p "$(dirname -- "$to")"
+    mv -- "$kept/$GAME_DIR" "$to"
+    # Its folders left empty go.
+    find "$kept" -depth -type d -empty -delete 2>/dev/null || true
+}
+
 install() {
     local avail parent
     mkdir -p "$state_dir"
@@ -232,18 +281,21 @@ install() {
         say "the RSI Launcher is already installed with Proton in $prefix"
         return
     fi
-    trap 'rm -f -- "$state_file"' EXIT
+    trap 'install_ended $?' EXIT
+    # Under way from now: a failure said by an install of before is not this one's.
+    progress 0 0
     exec > >(tee -a "$state_dir/star-citizen-install.log") 2>&1
     say "install in $prefix, $(date -Is)"
     for program in umu-run curl sha256sum openssl base64 flock; do
         command -v "$program" >/dev/null ||
-            die "$program is missing (sherlockos-module-gaming; umu-run: umu-launcher)"
+            fail missing "$program is missing (sherlockos-module-gaming; umu-run: umu-launcher)"
     done
     parent=$prefix
     while [[ ! -d $parent ]]; do parent=$(dirname -- "$parent"); done
     avail=$(df -B1G --output=avail -- "$parent" | tail -n1 | tr -d ' ')
     ((avail >= MIN_FREE_GIB)) ||
-        die "only ${avail} GiB free where $prefix goes: Star Citizen needs about $MIN_FREE_GIB GiB"
+        fail space "only ${avail} GiB free where $prefix goes:" \
+            "Star Citizen needs about $MIN_FREE_GIB GiB"
     move_wine_prefix
     mkdir -p "$prefix" "$cache"
     # Marked from the start: an install stopped half way goes on in it, not moved aside.
@@ -258,14 +310,15 @@ install() {
     # umu's first run downloads GE-Proton and Steam's runtime (about 1 GB), then makes the prefix.
     say "preparing the prefix with $PROTONPATH (${WINETRICKS_VERBS[*]}): several minutes…"
     umu-run winetricks -q "${WINETRICKS_VERBS[@]}" ||
-        die "the prefix could not be prepared (umu-run winetricks)"
+        fail prepare "the prefix could not be prepared (umu-run winetricks)"
     # No file associations of Windows programs in the desktop's.
     umu-run reg add 'HKEY_CURRENT_USER\Software\Wine\FileOpenAssociations' \
         /v Enable /d N /f >/dev/null || true
     say "installing the RSI Launcher…"
     umu-run "$cache/$rsi_file" /S || true
-    launcher_installed || die "the RSI installer ended without the launcher"
+    launcher_installed || fail installer "the RSI installer ended without the launcher"
     bring_game_back
+    bring_kept_back
     # The launcher sometimes fails to create it.
     mkdir -p "$prefix/$GAME_DIR/LIVE"
     write_launch_script
@@ -290,20 +343,71 @@ status() {
     elif [[ -f $state_file ]] && grep -q '^running ' "$state_file" &&
         kill -0 "$(cut -d' ' -f2 "$state_file")" 2>/dev/null; then
         echo installing
+    elif grep -qs '^failed ' "$state_file"; then
+        head -n1 "$state_file"
     else
         echo absent
     fi
 }
 
+# Removes the prefix, after the Games interface asked (lot G-08b). `keep`: the game's files
+# (about 100 GB, hours to download) go to <prefix>.keep-<date> first; `all`: they go too, with
+# the folders of older installs beside the prefix and the installer downloaded.
+uninstall() {
+    local how=$1 kept folder
+    [[ $how == keep || $how == all ]] || die "uninstall takes --keep-game or --all"
+    mkdir -p "$state_dir"
+    exec 9>"$state_dir/star-citizen-install.lock"
+    flock -n 9 || die "an install is under way: uninstall once it ends"
+    if launcher_running || game_running; then
+        die "close Star Citizen and the RSI Launcher first"
+    fi
+    exec > >(tee -a "$state_dir/star-citizen-install.log") 2>&1
+    say "uninstall ($how) of $prefix, $(date -Is)"
+    if [[ -L $prefix ]]; then
+        die "$prefix is a link: not removed"
+    fi
+    if [[ -d $prefix ]]; then
+        # Only a Wine prefix: never a folder of the user's given by mistake.
+        [[ $prefix != "$HOME" && $prefix != / ]] &&
+            [[ -f $prefix/$PROTON_MARK || -f $prefix/system.reg || -d $prefix/drive_c ]] ||
+            die "$prefix is not a Wine prefix: not removed"
+        if [[ $how == keep ]] && has_game_files "$prefix/$GAME_DIR"; then
+            kept="$prefix.keep-$(date +%Y%m%d-%H%M%S)"
+            say "the game's files are kept in $kept"
+            mkdir -p "$kept/$(dirname -- "$GAME_DIR")"
+            mv -- "$prefix/$GAME_DIR" "$kept/$GAME_DIR"
+        fi
+        rm -rf -- "$prefix"
+    fi
+    if [[ $how == all ]]; then
+        for folder in "$prefix".wine-* "$prefix".keep-*; do
+            [[ -d $folder && ! -L $folder ]] || continue
+            say "removed: $folder"
+            rm -rf -- "$folder"
+        done
+        rm -rf -- "$cache"
+    fi
+    rm -f -- "$state_file"
+    say "uninstalled"
+}
+
 command=${1:-}
 shift || true
 given=""
+how=""
 while (($#)); do
     case $1 in
     --prefix)
         [[ $# -ge 2 && $2 == /* ]] || die "--prefix takes an absolute folder"
         given=$2
         shift 2
+        ;;
+    --keep-game | --all)
+        [[ $command == uninstall ]] || die "$1 is an option of uninstall"
+        how=${1#--}
+        how=${how%-game}
+        shift
         ;;
     *) die "unknown argument: $1" ;;
     esac
@@ -318,5 +422,9 @@ open)
     launch
     ;;
 status) status ;;
-*) die "usage: $NAME install|launch|open|status [--prefix DIR]" ;;
+uninstall) uninstall "$how" ;;
+*)
+    die "usage: $NAME install|launch|open|status [--prefix DIR]," \
+        "$NAME uninstall [--prefix DIR] --keep-game|--all"
+    ;;
 esac

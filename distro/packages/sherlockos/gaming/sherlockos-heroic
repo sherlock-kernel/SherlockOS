@@ -8,6 +8,9 @@
 #   sherlockos-heroic install     Heroic's Flatpak, GE-Proton and Heroic's defaults
 #   sherlockos-heroic open        install when missing, then open Heroic
 #   sherlockos-heroic status      installed, installing or absent
+#   sherlockos-heroic fix-games   HoYoverse's games get the settings their anti-cheat needs
+#                                 (UMU_USE_STEAM=1…), only while Heroic is not running; `open`
+#                                 does it before starting Heroic
 #
 # Heroic is the Flatpak com.heroicgameslauncher.hgl from Flathub, installed for the user (no
 # root), as Discord is; a native Heroic (`heroic` in the search path, the AUR's) is used as it is.
@@ -94,14 +97,18 @@ fetch_proton() {
     fields=$(python3 -I -c '
 import json, sys
 assets = json.load(sys.stdin).get("assets", [])
+# GE-Proton<N>-<M>.tar.gz until 11-16, GE-Proton<N>-<M>-x86_64.tar.gz beside an -aarch64 one since.
 tar = [a for a in assets if a["name"].endswith(".tar.gz") and "aarch64" not in a["name"]]
-sha = [a for a in assets if a["name"].endswith(".sha512sum") and "aarch64" not in a["name"]]
-if tar and sha:
-    print(tar[0]["name"], tar[0]["browser_download_url"], tar[0]["size"], sha[0]["browser_download_url"])
+tar.sort(key=lambda a: "x86_64" not in a["name"])
+if tar:
+    sha = [a for a in assets if a["name"] == tar[0]["name"][:-len(".tar.gz")] + ".sha512sum"]
+    if sha:
+        print(tar[0]["name"], tar[0]["browser_download_url"], tar[0]["size"], sha[0]["browser_download_url"])
 ' <<<"$release") || true
     read -r tarball url size sum_url <<<"$fields" || true
-    [[ ${tarball:-} =~ ^GE-Proton[0-9]+-[0-9]+\.tar\.gz$ && $size =~ ^[0-9]+$ ]] ||
+    [[ ${tarball:-} =~ ^GE-Proton[0-9]+-[0-9]+(-x86_64)?\.tar\.gz$ && $size =~ ^[0-9]+$ ]] ||
         die "GE-Proton's latest release is not understood"
+    # The archive's folder is its name: GE-Proton11-17-x86_64/proton in GE-Proton11-17-x86_64.tar.gz.
     name=${tarball%.tar.gz}
     sum=$(curl --fail --location --silent --max-time 30 -- "$sum_url" | cut -d' ' -f1) ||
         die "the checksum of $tarball could not be downloaded"
@@ -174,6 +181,121 @@ EOF
     say "Heroic's default: $name through umu"
 }
 
+# Heroic running, the Flatpak's or a native one: it keeps the games' settings in memory and
+# writes them back over any change made meanwhile.
+heroic_running() {
+    pgrep -u "$(id -u)" -x heroic >/dev/null 2>&1 && return 0
+    command -v flatpak >/dev/null || return 1
+    grep -qx "$APP" < <(flatpak ps --columns=application 2>/dev/null)
+}
+
+# HoYoverse's games from Epic (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Petit Planet,
+# Honkai Impact 3rd): their anti-cheat (HoYoKProtect, mhypbase.dll) loads its kernel driver unless
+# it runs in the environment of Steam, and the game exits (`initDriver Failed: Error [4,643,0]`).
+# Each one's own settings get, when they lack them, UMU_USE_STEAM=1 (umu starts the game through
+# its steam.exe), WINE_DISABLE_VULKAN_OPWR=1 and PROTON_USE_XALIA=0 (docs/games.md). Only while
+# Heroic is not running; nothing else of the game's settings changes.
+fix_games() {
+    local installed="$heroic_dir/legendaryConfig/legendary/installed.json"
+    if heroic_running; then
+        say "Heroic is running: the games' settings are left for its next start"
+        return 0
+    fi
+    [[ -f $installed ]] || return 0
+    python3 -I - "$installed" "$heroic_dir" <<'EOF'
+import json, os, re, sys
+
+installed_path, heroic = sys.argv[1:]
+NEEDED = [("UMU_USE_STEAM", "1"), ("WINE_DISABLE_VULKAN_OPWR", "1"), ("PROTON_USE_XALIA", "0")]
+TITLES = {"genshin impact", "honkai star rail", "zenless zone zero", "petit planet", "honkai impact 3rd"}
+
+
+def plain(title):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", title.lower()).split())
+
+
+def files(folder, depth=2):
+    """The names of the files in folder and its folders, depth levels down, in lower case."""
+    names = set()
+    try:
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                names.add(entry.name.lower())
+                if depth > 1 and entry.is_dir(follow_symlinks=False):
+                    names |= files(entry.path, depth - 1)
+    except OSError:
+        pass
+    return names
+
+
+def hoyoverse(game):
+    if plain(str(game.get("title", ""))) in TITLES:
+        return True
+    # A title not known yet: Epic's launcher of HoYoverse beside the anti-cheat or HoYoPlay.
+    folder = game.get("install_path")
+    if not isinstance(folder, str) or not os.path.isdir(folder):
+        return False
+    names = files(folder)
+    return "launcher_epic.exe" in names and bool({"hyp.exe", "mhypbase.dll"} & names)
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as file:
+            value = json.load(file)
+    except FileNotFoundError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+try:
+    games = load(installed_path) or {}
+except (OSError, ValueError) as error:
+    sys.exit(f"sherlockos-heroic: {installed_path}: {error}")
+try:
+    defaults = (load(os.path.join(heroic, "config.json")) or {}).get("defaultSettings") or {}
+except (OSError, ValueError):
+    defaults = {}
+
+for app, game in sorted(games.items()):
+    if not isinstance(game, dict) or game.get("is_dlc") or not hoyoverse(game):
+        continue
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", app) or app.startswith("."):
+        continue
+    path = os.path.join(heroic, "GamesConfig", app + ".json")
+    try:
+        config = load(path)
+    except (OSError, ValueError) as error:
+        print(f"sherlockos-heroic: {path} is not read ({error}): left as it is", file=sys.stderr)
+        continue
+    if config is None:
+        # Heroic never wrote the game's settings: they are its defaults, these three added.
+        config = {app: {}, "version": "v0", "explicit": True}
+    settings = config.setdefault(app, {})
+    if not isinstance(settings, dict):
+        continue
+    if "enviromentOptions" in settings:
+        options = settings["enviromentOptions"]
+    else:
+        # Missing, the game takes Heroic's defaults: they stay, written with ours.
+        options = [dict(o) for o in defaults.get("enviromentOptions") or [] if isinstance(o, dict)]
+    if not isinstance(options, list):
+        continue
+    # A key is there under its name, or written « NAME=value » in Heroic's field.
+    present = {str(o.get("key", "")).split("=", 1)[0].strip() for o in options if isinstance(o, dict)}
+    missing = [(key, value) for key, value in NEEDED if key not in present]
+    if not missing:
+        continue
+    settings["enviromentOptions"] = options + [{"key": k, "value": v} for k, v in missing]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as file:
+        json.dump(config, file, indent=2)
+    os.replace(path + ".tmp", path)
+    title = game.get("title", app)
+    print(f"sherlockos-heroic: {title}: {', '.join(k for k, _ in missing)} added", file=sys.stderr)
+EOF
+}
+
 install() {
     mkdir -p "$state_dir"
     exec 9>"$state_dir/heroic-install.lock"
@@ -217,15 +339,18 @@ status() {
 }
 
 command=${1:-}
-(($# <= 1)) || die "usage: $NAME install|open|status"
+(($# <= 1)) || die "usage: $NAME install|open|status|fix-games"
 case $command in
 install) install ;;
 open)
     if ! installed || ! started; then
         (install)
     fi
+    # Before Heroic starts: the only moment its games' settings can be written.
+    fix_games || say "the games' settings could not be checked"
     exec "${run[@]}"
     ;;
 status) status ;;
-*) die "usage: $NAME install|open|status" ;;
+fix-games) fix_games ;;
+*) die "usage: $NAME install|open|status|fix-games" ;;
 esac
