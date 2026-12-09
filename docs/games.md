@@ -165,16 +165,18 @@ a launcher installed later shows at the next reading.
 | Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>` | Its installed games (Epic through Legendary, GOG), play time, launch |
+| Prism Launcher | `source/prism.rs` | `prism:<instance>` | Its Minecraft instances, last launch and play time, launch, the game running, its end |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
-starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`), so that no id reaches a
-launcher as an option, a path or another kind of URL.
+starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`; `prism`: 1 to 100 bytes
+of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space), so that no id
+reaches a launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
 every other method answers `Error::Unsupported`. `Source::launch` returns the program and its
-arguments (`steam://rungameid/…`, `lutris:rungame/…`, `heroic://launch?…`, through
-`flatpak run` for a Flatpak): the caller spawns it with the environment it chooses (the games
+arguments (`steam://rungameid/…`, `lutris:rungame/…`, `heroic://launch?…`, `--launch <instance>`,
+through `flatpak run` for a Flatpak): the caller spawns it with the environment it chooses (the games
 server empties it and adds the compositor's activation token).
 
 ### Adding a source of games
@@ -188,9 +190,41 @@ server empties it and adds the compositor's activation token).
    folders are concerned; what it prints or writes is data, never a command.
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
-Planned next, each as a module: Heroic's installs and removals (`legendary` and `gogdl`), Prism
-Launcher (Minecraft) from its instances, Battle.net and Star Citizen through Lutris, and a game
-added by hand (a program and a picture chosen by the user).
+Planned next, each as a module: Heroic's installs and removals (`legendary` and `gogdl`),
+Battle.net and Star Citizen through Lutris, and a game added by hand (a program and a picture
+chosen by the user).
+
+### Prism Launcher (lot G-09)
+
+Each Minecraft instance of Prism Launcher is a game, named `prism:<instance>` after its folder.
+
+- **Where**: natively when `prismlauncher` is in the search path, its data in
+  `~/.local/share/PrismLauncher` (found without it too: Prism makes it at its first start, and
+  « Lanceurs » opens it); else the Flatpak `org.prismlauncher.PrismLauncher` once it ran, its
+  data in `~/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher`. When both are there,
+  the native one is chosen if its data folder exists.
+- **The instances**: `InstanceDir` of `prismlauncher.cfg` (relative to the data folder or
+  absolute, `instances` by default). Each folder with an `instance.cfg` of type `OneSix` is
+  listed (1000 at most, its `.cfg` read up to 64 KiB, never through a link): its `name` (its
+  folder's when empty), `lastLaunchTime` (milliseconds since 1970) as the last launch,
+  `totalTimePlayed` (seconds) as the time played. A folder without `instance.cfg` (Prism's
+  `_LAUNCHER_TEMP`) or whose name is not a valid id (starting with `.` or `-`, holding `/`, `&`
+  or `:`) is left out. A new instance changes `Source::stamp`, so it shows at once.
+- **Minecraft and its loader**: `mmc-pack.json` (up to 1 MiB) gives `net.minecraft`'s version and
+  the loader: Forge, NeoForge, Fabric, Quilt or LiteLoader. Sherlock's `lister_jeux` adds them as
+  `minecraft` and `chargeur`; the Games interface does not show them yet.
+- **Launch**: `prismlauncher --launch <instance>` (`flatpak run org.prismlauncher.PrismLauncher
+  --launch <instance>`), the id as one argument, never through a shell. Prism signs the account
+  in and downloads what is missing, then starts Minecraft Java natively: no Proton, and
+  `Details::runtime` is `Native`.
+- **The game running**: a Java process (`comm` starting with `java`) of the user whose working
+  folder is inside an instance's folder: Prism starts Minecraft in the instance's game folder.
+  While Prism (`prismlauncher`) runs without it, the launch screen says that the launcher starts
+  (`Starting::Launcher`). Quitting the game sends SIGTERM to that Java.
+- **Not done here**: covers (Prism's icons are small squares; SteamGridDB will give them), the
+  instance's size, its logs, and creating, changing or removing instances, mods or accounts,
+  which stay in Prism. Prism's own window is a launcher's for the dock; Minecraft's window
+  class was not checked, so it is not.
 
 ## « Rendre compatible » (lot J-30)
 
@@ -269,7 +303,9 @@ The game mode leads to the games; it never stands in front of them.
 ## Tests
 
 `cargo test -p games`: the ids of every source and the hostile ones refused, Lutris' listing
-after its log, Heroic's Epic and GOG games, Steam as a source (its games, a download's progress,
+after its log, Heroic's Epic and GOG games, Prism's instances (native and Flatpak, a relative and
+an absolute `InstanceDir`, a link not followed, each loader, its Java and itself in a fake
+`/proc`), Steam as a source (its games, a download's progress,
 Proton's log, its launch); KeyValues read and written back, `appinfo.vdf` of versions 27, 28 and 29,
 a whole Steam folder made in a temporary home (two libraries, a game installed, one downloading,
 an owned game, tools, covers in both layouts, an account), an install handed to the client as

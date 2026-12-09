@@ -14,6 +14,7 @@
 
 pub mod heroic;
 pub mod lutris;
+pub mod prism;
 pub mod steam;
 
 use std::ffi::OsString;
@@ -47,6 +48,7 @@ impl Id {
             steam::KEY => steam::valid(local),
             lutris::KEY => lutris::valid(local),
             heroic::KEY => heroic::valid(local),
+            prism::KEY => prism::valid(local),
             _ => false,
         };
         valid.then(|| Self(text.to_owned()))
@@ -537,6 +539,9 @@ pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     if let Some(heroic) = heroic::Heroic::find(places) {
         found.push(Box::new(heroic));
     }
+    if let Some(prism) = prism::Prism::find(places) {
+        found.push(Box::new(prism));
+    }
     found
 }
 
@@ -565,6 +570,8 @@ mod tests {
             "lutris:the-witcher-3",
             "heroic:legendary:Fortnite_x-1",
             "heroic:gog:1207658924",
+            "prism:1.20.1",
+            "prism:All the Mods 9 (1)",
         ] {
             let id = Id::parse(good).unwrap_or_else(|| panic!("{good}"));
             assert_eq!(id.as_str(), good);
@@ -588,7 +595,10 @@ mod tests {
             "heroic:legendary:--no-gui",
             "heroic:legendary:a/../b",
             "/usr/bin/steam",
-            "prism:x",
+            "prism:",
+            "prism:--launch",
+            "prism:../x",
+            "prism:a/b",
             "",
         ] {
             assert!(Id::parse(bad).is_none(), "{bad}");
