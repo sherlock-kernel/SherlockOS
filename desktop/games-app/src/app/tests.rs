@@ -2453,7 +2453,7 @@ fn a_failed_install_says_why_and_offers_to_try_again() {
     );
     assert_eq!(
         app.install_log_line(&star_citizen()).as_deref(),
-        Some("Journal : /var/empty/star-citizen-install.log")
+        Some("Journal\u{a0}: /var/empty/star-citizen-install.log")
     );
     assert_eq!(
         app.launcher_line("rsi"),
