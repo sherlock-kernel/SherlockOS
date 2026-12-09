@@ -59,8 +59,8 @@ where its press went, so the X server never keeps a key down.
 - With `safe`, any X11 client can learn shortcuts and function keys used in Wayland windows
   while Discord runs, as it could for X11 windows already. It learns no text, except what
   Ctrl, Alt or Super shortcuts tell (Ctrl + C was pressed).
-- `all` gives X11 clients every key while Discord runs: Control Room should say so if it shows
-  the setting one day.
+- `all` gives X11 clients every key while Discord runs: Control Room says so under the setting
+  (« Touches en arrière-plan » of the keyboard page, lot J-16b).
 - Discord is recognised by its X11 class (`discord`, as Q-220's panel). Another X11 voice
   application (TeamSpeak 3, Mumble under XWayland) needs its class added.
 - Xwayland's own key repeat may repeat a held key for the X server; Discord reads presses and
