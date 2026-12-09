@@ -1,8 +1,9 @@
 //! The controllers, read from their event devices (`/dev/input/event*` that udev marks
 //! `ID_INPUT_JOYSTICK`, which logind opens to the session's user): the cross, the left stick,
 //! the four face buttons by their place (south, east, west, north, as the Linux gamepad
-//! specification names them), Start, the shoulders and the guide button. Neither iced nor the
-//! compositor reads controllers; the game reads them itself.
+//! specification names them), Start and View, the shoulders, the triggers (as buttons or as
+//! axes) and the guide button. Neither iced nor the compositor reads controllers; the game reads
+//! them itself. What each button asks is the map of lot J-35 (`Press`).
 //!
 //! Each controller is told by its maker (lot J-28): Xbox and those that copy it, PlayStation,
 //! Nintendo and 8BitDo, so that the hints draw its own buttons (A, ✕, B…). A controller that
@@ -70,16 +71,36 @@ pub struct Controller {
     pub rumble: bool,
 }
 
+/// How a controller is joined to the computer, from its input device's bus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Usb,
+    Bluetooth,
+}
+
+/// What « Manettes » says of a controller besides its name (lot J-52): how it is joined, and
+/// whether it charges, when its driver says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Details {
+    pub link: Option<Link>,
+    pub charging: bool,
+}
+
 /// What the controllers tell the interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Press(Press, Kind),
     Release(Press),
     Connected(Controller),
+    /// Sent after `Connected`: what its card says besides its name.
+    Details(String, Details),
+    /// A press of this controller, the first since another one was pressed (« Utilisée »).
+    Used(String),
     Gone(String),
 }
 
-/// What a controller asks the interface.
+/// What a controller or a key asks the interface: the buttons of the game mode's map
+/// (`docs/design/game-mode-ux.md`, section 4), named as on an Xbox controller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Press {
     Move(Direction),
@@ -87,18 +108,26 @@ pub enum Press {
     Select,
     /// B: back, or close the sheet.
     Back,
-    /// The left face button (X, □): the options of the focused game; on the keyboard, erase.
+    /// The left face button (X, □): the options of the focused game; in the on-screen
+    /// keyboard, erase.
     Options,
-    /// The top face button (Y, △): Sherlock on the focused game (the board's « Appeler
-    /// Sherlock »); on the keyboard, erase too.
-    Sherlock,
-    /// Start: as X and Y; on the keyboard, done.
+    /// The top face button (Y, △): « Rechercher »; in the on-screen keyboard, a space.
+    Search,
+    /// ≡ (Start, Options, +): « Menu »; in the on-screen keyboard, « Voir les résultats ».
     Menu,
+    /// ⧉ (View, Create, −): « Trier et filtrer » in the library.
+    View,
     /// The keyboard's Backspace: erase a character, back otherwise.
     Erase,
     /// The shoulders: the previous or next section.
     Previous,
     Next,
+    /// The triggers (LT, RT): one screen up or down in a grid.
+    PageUp,
+    PageDown,
+    /// The keyboard's Home and End: the first and the last item of the list.
+    First,
+    Last,
     /// The guide button: the Quick Access menu.
     Home,
 }
@@ -109,6 +138,10 @@ const EV_FF: u16 = 0x15;
 const FF_RUMBLE: u16 = 0x50;
 const ABS_X: u16 = 0;
 const ABS_Y: u16 = 1;
+const ABS_Z: u16 = 2;
+const ABS_RZ: u16 = 5;
+const BTN_TL2: u16 = 0x138;
+const BTN_TR2: u16 = 0x139;
 const ABS_HAT0X: u16 = 0x10;
 const ABS_HAT0Y: u16 = 0x11;
 /// How often new controllers are looked for.
@@ -137,7 +170,7 @@ pub fn key_of(code: u16, kind: Kind) -> Option<Press> {
         Kind::PlayStation | Kind::Nintendo => 0x133,
     };
     match code {
-        0x133 | 0x134 if code == top => Some(Press::Sherlock),
+        0x133 | 0x134 if code == top => Some(Press::Search),
         0x133 | 0x134 => Some(Press::Options),
         _ => key(code),
     }
@@ -149,10 +182,13 @@ pub fn key(code: u16) -> Option<Press> {
         0x130 => Press::Select,          // BTN_SOUTH, A
         0x131 => Press::Back,            // BTN_EAST, B
         0x133 | 0x134 => Press::Options, // X, Y (as drivers name them)
-        0x13b => Press::Menu,            // START
+        0x13a => Press::View,            // BTN_SELECT
+        0x13b => Press::Menu,            // BTN_START
         0x136 => Press::Previous,        // BTN_TL
         0x137 => Press::Next,            // BTN_TR
-        0x13c => Press::Home,            // BTN_MODE
+        BTN_TL2 => Press::PageUp,
+        BTN_TR2 => Press::PageDown,
+        0x13c => Press::Home, // BTN_MODE
         0x220 => Press::Move(Direction::Up),
         0x221 => Press::Move(Direction::Down),
         0x222 => Press::Move(Direction::Left),
@@ -189,6 +225,35 @@ impl Axis {
         let changed = at != self.at;
         self.at = at;
         (changed && at != 0).then_some(at)
+    }
+}
+
+/// A trigger (LT, RT), reported as a button (`BTN_TL2`), as an axis (`ABS_Z`: Xbox's driver),
+/// or as both (PlayStation's): pressed once while either holds it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Trigger {
+    /// The axis' range, when the controller has one at rest at its low end.
+    range: Option<(i32, i32)>,
+    key: bool,
+    axis: bool,
+}
+
+impl Trigger {
+    /// The button (`from_axis` false) or the axis at `value`: whether the trigger was just
+    /// pressed (`Some(true)`) or let go. The axis presses past 60 % of its run, lets go
+    /// under 30 %, so that a finger resting on it does not flicker.
+    fn feed(&mut self, from_axis: bool, value: i32) -> Option<bool> {
+        let was = self.key || self.axis;
+        if from_axis {
+            let (min, max) = self.range?;
+            let share =
+                (i64::from(value) - i64::from(min)) * 100 / (i64::from(max) - i64::from(min));
+            self.axis = share >= 60 || (self.axis && share > 30);
+        } else {
+            self.key = value != 0;
+        }
+        let is = self.key || self.axis;
+        (was != is).then_some(is)
     }
 }
 
@@ -289,6 +354,8 @@ impl Repeat {
 pub struct Reader {
     kind: Kind,
     axes: [(u16, Option<Axis>); 4],
+    /// LT and RT.
+    triggers: [Trigger; 2],
     repeat: Repeat,
 }
 
@@ -309,13 +376,37 @@ impl Reader {
                 (ABS_HAT0X, hat),
                 (ABS_HAT0Y, hat),
             ],
+            triggers: [Trigger::default(); 2],
             repeat: Repeat::default(),
         }
+    }
+
+    /// The same, its triggers' axes ranging over `z` and `rz` (none: buttons only).
+    pub fn with_triggers(mut self, z: Option<(i32, i32)>, rz: Option<(i32, i32)>) -> Self {
+        self.triggers[0].range = z;
+        self.triggers[1].range = rz;
+        self
+    }
+
+    /// A trigger's button or axis moved: LT or RT pressed or let go.
+    fn trigger(&mut self, side: usize, from_axis: bool, value: i32) -> Option<Event> {
+        let press = [Press::PageUp, Press::PageDown][side];
+        Some(match self.triggers[side].feed(from_axis, value)? {
+            true => Event::Press(press, self.kind),
+            false => Event::Release(press),
+        })
     }
 
     /// What the event `type_`, `code`, `value` read at `now` asks.
     pub fn event(&mut self, type_: u16, code: u16, value: i32, now: Instant) -> Option<Event> {
         let from = (type_, code);
+        match (type_, code) {
+            (EV_KEY, BTN_TL2) => return self.trigger(0, false, value),
+            (EV_KEY, BTN_TR2) => return self.trigger(1, false, value),
+            (EV_ABS, ABS_Z) => return self.trigger(0, true, value),
+            (EV_ABS, ABS_RZ) => return self.trigger(1, true, value),
+            _ => {}
+        }
         match type_ {
             EV_KEY if value == 1 => {
                 let press = key_of(code, self.kind)?;
@@ -363,6 +454,19 @@ impl Reader {
 
 /// The range of an absolute axis, by `EVIOCGABS`.
 fn range(file: &std::fs::File, code: u16) -> Option<(i32, i32)> {
+    absinfo(file, code).map(|(_, min, max)| (min, max))
+}
+
+/// The range of a trigger's axis: only when it rests at its low end. Some controllers give
+/// `ABS_Z` and `ABS_RZ` to their right stick, which rests in the middle.
+fn trigger_range(file: &std::fs::File, code: u16) -> Option<(i32, i32)> {
+    let (value, min, max) = absinfo(file, code)?;
+    (i64::from(value) - i64::from(min) <= (i64::from(max) - i64::from(min)) / 4)
+        .then_some((min, max))
+}
+
+/// An absolute axis' value and range, by `EVIOCGABS`.
+fn absinfo(file: &std::fs::File, code: u16) -> Option<(i32, i32, i32)> {
     use std::os::fd::AsRawFd;
     // struct input_absinfo: value, minimum, maximum, fuzz, flat, resolution.
     let mut info = [0i32; 6];
@@ -373,7 +477,7 @@ fn range(file: &std::fs::File, code: u16) -> Option<(i32, i32)> {
     // SAFETY: `file` is an open event device for the call's length, and `info` is a buffer of
     // exactly the size the request names, which the kernel fills.
     let done = unsafe { libc::ioctl(file.as_raw_fd(), request as _, info.as_mut_ptr()) };
-    (done == 0 && info[2] > info[1]).then_some((info[1], info[2]))
+    (done == 0 && info[2] > info[1]).then_some((info[0], info[1], info[2]))
 }
 
 /// Reads one controller until it goes or the interface stops listening. A stand-in's presses
@@ -400,7 +504,8 @@ fn read(
     {
         devices.insert(name.to_string_lossy().into_owned(), (copy, None));
     }
-    let mut reader = Reader::new(kind, range(&file, ABS_X), range(&file, ABS_Y));
+    let mut reader = Reader::new(kind, range(&file, ABS_X), range(&file, ABS_Y))
+        .with_triggers(trigger_range(&file, ABS_Z), trigger_range(&file, ABS_RZ));
     // struct input_event on 64-bit Linux: a timeval (16 bytes), type, code, value.
     let mut event = [0u8; 24];
     loop {
@@ -430,9 +535,22 @@ fn read(
             }
         };
         let heard = !stand_in || live.lock().is_ok_and(|live| listened(true, &live));
-        if let Some(event) = event.filter(|_| heard)
-            && sender.unbounded_send(event).is_err()
+        let Some(event) = event.filter(|_| heard) else {
+            continue;
+        };
+        if matches!(event, Event::Press(..))
+            && let Some(name) = path.file_name()
         {
+            let name = name.to_string_lossy();
+            if newly_used(last_pressed(), &name)
+                && sender
+                    .unbounded_send(Event::Used(name.into_owned()))
+                    .is_err()
+            {
+                return;
+            }
+        }
+        if sender.unbounded_send(event).is_err() {
             return;
         }
     }
@@ -470,6 +588,47 @@ pub fn describe(sys_input: &Path, name: &str) -> Controller {
         battery,
         rumble,
     }
+}
+
+/// How the controller of `/sys/class/input/<name>` is joined (`id/bustype`: 3 USB, 5
+/// Bluetooth), and whether its battery charges or is full (`status` of its power supply): then
+/// it is on a cable.
+pub fn details(sys_input: &Path, name: &str) -> Details {
+    let device = sys_input.join(name).join("device");
+    let link = std::fs::read_to_string(device.join("id/bustype"))
+        .ok()
+        .and_then(|bus| u16::from_str_radix(bus.trim(), 16).ok())
+        .and_then(|bus| match bus {
+            0x03 => Some(Link::Usb),
+            0x05 => Some(Link::Bluetooth),
+            _ => None,
+        });
+    let charging = std::fs::read_dir(device.join("device/power_supply"))
+        .ok()
+        .and_then(|mut entries| entries.next())
+        .and_then(|e| e.ok())
+        .and_then(|e| std::fs::read_to_string(e.path().join("status")).ok())
+        .is_some_and(|s| matches!(s.trim(), "Charging" | "Full"));
+    Details { link, charging }
+}
+
+/// The controller pressed last, by its event device: a press of another one is told once
+/// (`Event::Used`), not at every press.
+fn last_pressed() -> &'static Mutex<Option<String>> {
+    static LAST: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    LAST.get_or_init(Mutex::default)
+}
+
+/// Whether a press of `name` is the first since another controller was pressed.
+fn newly_used(last: &Mutex<Option<String>>, name: &str) -> bool {
+    let Ok(mut last) = last.lock() else {
+        return false;
+    };
+    if last.as_deref() == Some(name) {
+        return false;
+    }
+    *last = Some(name.to_owned());
+    true
 }
 
 /// Each controller's event device opened, the rumble effect uploaded to it, by its name.
@@ -602,7 +761,12 @@ pub fn events() -> impl Stream<Item = Event> + use<> {
                         shown
                     });
                     // A stand-in beside a real controller is not one more for the interface.
-                    if shown && sender.unbounded_send(Event::Connected(controller)).is_err() {
+                    if shown
+                        && (sender.unbounded_send(Event::Connected(controller)).is_err()
+                            || sender
+                                .unbounded_send(Event::Details(name.clone(), details(&sys, &name)))
+                                .is_err())
+                    {
                         return;
                     }
                     reading.insert(name.clone());
@@ -618,6 +782,12 @@ pub fn events() -> impl Stream<Item = Event> + use<> {
                             }
                             if let Ok(mut devices) = rumblers().lock() {
                                 devices.remove(&name);
+                            }
+                            // Plugged again under the same name, it is told again once pressed.
+                            if let Ok(mut last) = last_pressed().lock()
+                                && last.as_deref() == Some(name.as_str())
+                            {
+                                *last = None;
                             }
                             let _ = sender.unbounded_send(Event::Gone(name));
                         });
@@ -640,11 +810,17 @@ mod tests {
         assert_eq!(key(0x130), Some(Press::Select));
         assert_eq!(key(0x131), Some(Press::Back));
         assert_eq!(key(0x13b), Some(Press::Menu));
+        assert_eq!(key(0x13a), Some(Press::View));
+        assert_eq!(key(0x136), Some(Press::Previous));
+        assert_eq!(key(0x137), Some(Press::Next));
+        assert_eq!(key(0x138), Some(Press::PageUp));
+        assert_eq!(key(0x139), Some(Press::PageDown));
+        assert_eq!(key(0x13c), Some(Press::Home));
         assert_eq!(key(0x134), Some(Press::Options));
-        // The top button is Sherlock, whatever the driver calls it.
-        assert_eq!(key_of(0x134, Kind::Xbox), Some(Press::Sherlock));
+        // The top button searches, whatever the driver calls it.
+        assert_eq!(key_of(0x134, Kind::Xbox), Some(Press::Search));
         assert_eq!(key_of(0x133, Kind::Xbox), Some(Press::Options));
-        assert_eq!(key_of(0x133, Kind::PlayStation), Some(Press::Sherlock));
+        assert_eq!(key_of(0x133, Kind::PlayStation), Some(Press::Search));
         assert_eq!(key_of(0x134, Kind::Nintendo), Some(Press::Options));
         assert_eq!(key_of(0x130, Kind::Nintendo), Some(Press::Select));
         assert_eq!(key(0x221), Some(Press::Move(Direction::Down)));
@@ -717,7 +893,35 @@ mod tests {
         assert_eq!(pad.battery, Some(75));
         assert!(pad.rumble, "EV_FF is bit 21");
         assert_eq!(describe(&root, "event9").name, "event9");
+        // Lot J-52: how it is joined, whether it charges.
+        assert_eq!(details(&root, "event7"), Details::default());
+        std::fs::write(device.join("id/bustype"), "0005\n").unwrap();
+        let battery = device.join("device/power_supply/ps-controller-battery/status");
+        std::fs::write(&battery, "Discharging\n").unwrap();
+        let wireless = Details {
+            link: Some(Link::Bluetooth),
+            charging: false,
+        };
+        assert_eq!(details(&root, "event7"), wireless);
+        std::fs::write(device.join("id/bustype"), "0003\n").unwrap();
+        std::fs::write(&battery, "Charging\n").unwrap();
+        let plugged = Details {
+            link: Some(Link::Usb),
+            charging: true,
+        };
+        assert_eq!(details(&root, "event7"), plugged);
+        std::fs::write(device.join("id/bustype"), "0006\n").unwrap();
+        assert_eq!(details(&root, "event7").link, None, "a virtual one");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_controller_is_told_used_once_until_another_is_pressed() {
+        let last = Mutex::default();
+        assert!(newly_used(&last, "event7"));
+        assert!(!newly_used(&last, "event7"), "not at every press");
+        assert!(newly_used(&last, "event9"));
+        assert!(newly_used(&last, "event7"));
     }
 
     #[test]
@@ -745,10 +949,13 @@ mod tests {
             Press::Select,
             Press::Back,
             Press::Options,
-            Press::Sherlock,
+            Press::Search,
             Press::Menu,
+            Press::View,
             Press::Previous,
             Press::Next,
+            Press::PageUp,
+            Press::PageDown,
         ];
         for press in all {
             assert!(heeded(press, true, false, false), "the interface in front");
@@ -874,5 +1081,49 @@ mod tests {
             Some(Event::Press(Press::Select, Kind::Xbox))
         );
         assert_eq!(pad.tick(t + ms(2000)), None);
+    }
+
+    #[test]
+    fn the_triggers_page_once_whether_buttons_or_axes() {
+        let t = Instant::now();
+        let lt = Some(Event::Press(Press::PageUp, Kind::Xbox));
+        // Xbox's driver: an axis from 0 to 1023, no button.
+        let mut xbox =
+            Reader::new(Kind::Xbox, None, None).with_triggers(Some((0, 1023)), Some((0, 1023)));
+        assert_eq!(xbox.event(EV_ABS, ABS_Z, 300, t), None, "a finger resting");
+        assert_eq!(xbox.event(EV_ABS, ABS_Z, 800, t), lt);
+        assert_eq!(xbox.event(EV_ABS, ABS_Z, 1023, t), None, "held: once");
+        assert_eq!(xbox.event(EV_ABS, ABS_Z, 400, t), None, "above the release");
+        assert_eq!(
+            xbox.event(EV_ABS, ABS_Z, 100, t),
+            Some(Event::Release(Press::PageUp))
+        );
+        assert_eq!(
+            xbox.event(EV_ABS, ABS_RZ, 1000, t),
+            Some(Event::Press(Press::PageDown, Kind::Xbox))
+        );
+        assert_eq!(
+            xbox.tick(t + Duration::from_secs(2)),
+            None,
+            "a trigger does not repeat"
+        );
+        // PlayStation's: the button and the axis of the same press, read once.
+        let l2 = Some(Event::Press(Press::PageUp, Kind::PlayStation));
+        let mut ps = Reader::new(Kind::PlayStation, None, None)
+            .with_triggers(Some((0, 255)), Some((0, 255)));
+        assert_eq!(ps.event(EV_ABS, ABS_Z, 200, t), l2);
+        assert_eq!(ps.event(EV_KEY, BTN_TL2, 1, t), None);
+        assert_eq!(ps.event(EV_ABS, ABS_Z, 0, t), None, "the button still down");
+        assert_eq!(
+            ps.event(EV_KEY, BTN_TL2, 0, t),
+            Some(Event::Release(Press::PageUp))
+        );
+        // Nintendo's: buttons only; a right stick on ABS_Z is not a trigger.
+        let mut nintendo = Reader::new(Kind::Nintendo, None, None);
+        assert_eq!(nintendo.event(EV_ABS, ABS_Z, 32767, t), None);
+        assert_eq!(
+            nintendo.event(EV_KEY, BTN_TR2, 1, t),
+            Some(Event::Press(Press::PageDown, Kind::Nintendo))
+        );
     }
 }

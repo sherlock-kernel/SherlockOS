@@ -201,6 +201,12 @@ mod tests {
 
         /// A Wayland client shows a window holding an idle inhibitor, as a video player does.
         fn show_video(&mut self) -> Window {
+            self.show_video_as("", true)
+        }
+
+        /// The same, with the app id of the window (`steam_app_<id>` for a game), holding an idle
+        /// inhibitor or not.
+        fn show_video_as(&mut self, app_id: &str, inhibitor: bool) -> Window {
             let (server_side, client_side) = UnixStream::pair().unwrap();
             self.state.insert_client(server_side);
             let conn = Connection::from_socket(client_side).unwrap();
@@ -215,6 +221,9 @@ mod tests {
                 .get_xdg_surface(&surface, &qh, ())
                 .get_toplevel(&qh, ());
             toplevel.set_title("video".into());
+            if !app_id.is_empty() {
+                toplevel.set_app_id(app_id.into());
+            }
             surface.commit();
             self.wait("the configure", |h| h.seen.configured);
             let (w, h) = (100, 80);
@@ -226,9 +235,11 @@ mod tests {
             surface.attach(Some(&buffer), 0, 0);
             surface.commit();
             self._file = Some(file);
-            self.bind::<ZwpIdleInhibitManagerV1>()
-                .create_inhibitor(&surface, &qh, ());
-            self.wait("the inhibitor", |h| h.state.idle_inhibited());
+            if inhibitor {
+                self.bind::<ZwpIdleInhibitManagerV1>()
+                    .create_inhibitor(&surface, &qh, ());
+                self.wait("the inhibitor", |h| h.state.idle_inhibited());
+            }
             self.toplevel = Some(toplevel);
             self.state.space.elements().next().cloned().unwrap()
         }
@@ -403,6 +414,53 @@ mod tests {
         drop(player);
         h.wait("the cookie gone", |h| !h.state.idle_inhibited());
         h.wait("the lock after inactivity", |h| h.state.is_locked());
+    }
+
+    /// Steam's client takes a cookie from its start, with no game (lot Q-224): it keeps the
+    /// session awake only while a game's window exists; another program's cookie always does.
+    #[test]
+    fn steam_s_cookie_counts_only_while_a_game_runs() {
+        let bus = bus("steam");
+        let mut h = Harness::start();
+        let handle = h.event_loop.handle();
+        h.state
+            .watch_inhibitors(
+                &handle,
+                Some(bus.address.clone()),
+                Some(bus.address.clone()),
+            )
+            .unwrap();
+        let client = connect(&bus);
+        let proxy = zbus::blocking::Proxy::new(
+            &client,
+            "org.freedesktop.ScreenSaver",
+            "/org/freedesktop/ScreenSaver",
+            "org.freedesktop.ScreenSaver",
+        )
+        .unwrap();
+        let call = |application: &str| -> u32 {
+            let deadline = Instant::now() + BUDGET;
+            loop {
+                match proxy.call("Inhibit", &(application, "Playing a game")) {
+                    Ok(cookie) => return cookie,
+                    Err(_) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(20))
+                    }
+                    Err(err) => panic!("Inhibit: {err}"),
+                }
+            }
+        };
+        let _steam = call("Steam");
+        // The events come in order: once the second cookie counts, Steam's was seen first.
+        let other = call("video");
+        h.wait("the other program's cookie", |h| h.state.idle_inhibited());
+        let () = proxy.call("UnInhibit", &(other,)).unwrap();
+        h.wait("the other program's cookie gone", |h| {
+            !h.state.idle_inhibited()
+        });
+        // A game's window: Steam's cookie counts.
+        h.show_video_as("steam_app_220", false);
+        h.wait("Steam's cookie with a game", |h| h.state.idle_inhibited());
     }
 
     #[test]

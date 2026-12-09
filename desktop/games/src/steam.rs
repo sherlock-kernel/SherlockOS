@@ -90,6 +90,15 @@ pub fn space(path: &Path) -> Option<Space> {
     })
 }
 
+/// The game of an entry of `steamapps/downloading`: `<appid>` or `state_<appid>_<depot>.patch`.
+fn interrupted_appid(name: &str) -> Option<u32> {
+    let appid = match name.strip_prefix("state_") {
+        Some(rest) => rest.strip_suffix(".patch")?.split_once('_')?.0,
+        None => name,
+    };
+    appid.parse().ok().filter(|appid| *appid > 0)
+}
+
 /// The bits of a manifest's `StateFlags` the interface reads (the client's `EAppState`).
 pub mod flags {
     pub const UPDATE_REQUIRED: u32 = 2;
@@ -335,6 +344,33 @@ impl Steam {
         libraries
     }
 
+    /// A cheap stamp of what lists the installed games: the names of the manifests of every
+    /// library and the age of `libraryfolders.vdf`. Nothing is parsed: it changes when Steam
+    /// installs or removes a game, or when the libraries change, not when a manifest is rewritten.
+    pub fn stamp(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let file = self.root.join("steamapps/libraryfolders.vdf");
+        std::fs::metadata(&file)
+            .and_then(|m| m.modified())
+            .ok()
+            .hash(&mut hasher);
+        for library in self.libraries() {
+            library.path.hash(&mut hasher);
+            let mut names: Vec<String> = std::fs::read_dir(library.steamapps())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .take(MAX_MANIFESTS)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with("appmanifest_") && n.ends_with(".acf"))
+                .collect();
+            names.sort();
+            names.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// The manifests of every library.
     pub fn manifests(&self) -> Vec<Manifest> {
         let mut manifests = Vec::new();
@@ -357,6 +393,29 @@ impl Steam {
             }
         }
         manifests
+    }
+
+    /// The games whose download Steam left in a library's `steamapps/downloading` (a folder
+    /// `<appid>` or a state file `state_<appid>_<depot>.patch`) without a manifest: Steam lost
+    /// it (seen on a real client between two of its restarts, issue #913) and shows the game as
+    /// not installed, its download to take up again.
+    pub fn interrupted(&self, manifests: &[Manifest]) -> Vec<u32> {
+        let mut found = Vec::new();
+        for library in self.libraries() {
+            let Ok(entries) = std::fs::read_dir(library.steamapps().join("downloading")) else {
+                continue;
+            };
+            for entry in entries.flatten().take(MAX_MANIFESTS) {
+                let name = entry.file_name();
+                let Some(appid) = interrupted_appid(&name.to_string_lossy()) else {
+                    continue;
+                };
+                if !manifests.iter().any(|m| m.appid == appid) && !found.contains(&appid) {
+                    found.push(appid);
+                }
+            }
+        }
+        found
     }
 
     /// The account the client signed in with last, from `config/loginusers.vdf`: the one marked
@@ -586,6 +645,7 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     }
 }
 
+pub mod live;
 pub mod update;
 
 #[cfg(test)]

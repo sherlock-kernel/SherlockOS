@@ -50,7 +50,7 @@ mime_apps::set_default(&catalog.dirs, &desktops, &mime, &app.id)?; // remember a
   codes (`%f %F %u %U %i %c %k %%`; deprecated codes are dropped).
 - `Catalog::command(app, files)`: the same, run inside a terminal when the entry says
   `Terminal=true`. The terminal is `$TERMINAL` when it names an installed program, else the
-  first installed of `x-terminal-emulator`, `konsole`, `gnome-terminal` (with `--`), `kitty`,
+  first installed of `x-terminal-emulator`, `konsole`, `gnome-terminal` (with `--`),
   `alacritty`, `foot`, `xterm` (with `-e`). Without any terminal, `Terminal=true` entries are
   left out of the catalog, so nothing that needs one can be picked. `Catalog::load_with_terminal`
   takes the terminal as an argument instead of looking it up (tests, a future setting).

@@ -1,9 +1,9 @@
 //! Mission Control (lot D-33): every window of the active workspace side by side, under the
 //! strip of the workspaces.
 //!
-//! - Opens with three fingers up (the view follows the fingers), the gesture key alone, or the
-//!   gesture key + Tab; closes with three fingers down, Escape, the same keys, or a click on
-//!   nothing.
+//! - Opens with three fingers up (the view follows the fingers), the gesture key + Tab, Ctrl + Up,
+//!   F3 or the Mission Control key (the gesture key alone opens the launcher); closes with three
+//!   fingers down, Escape, the same keys, or a click on nothing.
 //! - A click on a window gives it the keyboard and closes the view; on a thumbnail, goes to
 //!   that workspace. A window dragged onto a thumbnail moves to that workspace.
 //! - While it is open, no client gets a click nor a key: the keyboard is taken from them and
@@ -237,7 +237,7 @@ impl Overview {
     }
 
     /// A key went down or up: `gesture` is the gesture key, `alone` with no other modifier. The
-    /// gesture key released with nothing in between toggles the view (`take_toggle`).
+    /// gesture key released with nothing in between asks for the launcher (`take_toggle`, lot Q-269).
     pub(crate) fn key(&mut self, gesture: bool, pressed: bool, alone: bool) {
         match (gesture, pressed) {
             (true, true) => self.tap = alone,

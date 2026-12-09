@@ -2541,7 +2541,10 @@ The windows of the mode left are closed: the shell programs live in a process gr
 before. The script refuses, and the compositor ignores the file, while the session is locked
 (the lock mark exists): a compositor that stops while locked still ends the logind session, and
 is never restarted. `sherlockos-mode game` is also refused where `sherlockos-games` is missing,
-and outside a SherlockOS session.
+and outside a SherlockOS session. Once it accepts a switch, it stops
+`xdg-desktop-portal-gtk.service` first: that backend is a client of the display and exits with
+status 1 when the compositor goes under it, which left the unit failed and restarted at each
+switch (lot Q-224); D-Bus starts it again on demand in the new mode.
 
 **The Games interface covers the screen.** In the game mode, the toplevel whose app id is
 `sherlockos-games` is made fullscreen when it first maps (the shell toolkit cannot ask for it): no
@@ -2569,6 +2572,40 @@ maps them again at the panel's place, sized, with the keyboard. Where the panel 
 whole in `$XDG_RUNTIME_DIR/sherlockos-discord-panel`: `shown`, `hidden`, no file while Discord has
 no window. On the desktop, Discord's window is an ordinary one.
 
+**The game brought back in front** (issue #916, lot Q-229, `game_front.rs`): in the game mode a
+game whose window loses the keyboard often minimizes itself (Proton games do, `WM_CHANGE_STATE`
+to `IconicState`), and the mode has no dock to bring it back. The same watch reads
+`$XDG_RUNTIME_DIR/sherlockos-game-front`, a Steam app id (32 bytes at most), and removes it: the
+game's managed X11 window (class or instance `steam_app_<id>`, else a window whose process has
+`SteamAppId=<id>` in its environment; the one without a parent, the largest) leaves its minimized
+state, is raised and takes the keyboard, fullscreen as it was; a request naming no window does
+nothing. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
+`_NET_ACTIVE_WINDOW` from an application) is obeyed in the game mode while the Games interface
+or nothing has the keyboard (`game_may_come_back`); a layer surface with the keyboard (the Quick
+Access menu) keeps it, and on the desktop the rule of lot Q-52 stands.
+
+`WM_STATE` follows what is shown (ICCCM 4.1.3.1, 4.1.4; `x11_activation.rs`): smithay 0.7 writes
+it only at map and unmap, so a minimized X11 window stayed `NormalState`, and Wine, which learns
+from that property alone that its window is iconic or restored, kept the game minimized for
+itself: it refused `WM_TAKE_FOCUS` and drew nothing (black screen, measured on the reference
+laptop). A window minimized is now `IconicState`, `NormalState` again before it gets the
+keyboard back; a window mapped with the initial state iconic (`WM_HINTS`) is `IconicState` until
+it shows. Each time an X11 window gets the keyboard, `WM_TAKE_FOCUS` is handed again with the
+server's time (a `PropertyNotify` on a window of the compositor's own connection carries it), after
+smithay's own message with `CurrentTime`. In the game mode, a game (`steam_app_<id>`) that
+minimizes itself while it, the Games interface or nothing has the keyboard never leaves the
+screen: no minimize nor restore effect, drawn in place; only `WM_STATE` goes iconic, then normal
+400 ms later with the keyboard given again (Wine restores), three times within 20 s at most.
+Past that, or when another window came in front meanwhile, it is minimized as asked. Under an
+anchored surface of the shell with the keyboard (the Quick Access menu, Discord's panel; issue
+#976), it is kept on the screen instead, under the panel and without the keyboard
+(`hold_game`), so that the panel shows over the game, not over the Games interface, and
+« Capture » captures the game. `WM_STATE` goes iconic, as it asked, then `NormalState` again
+400 ms later, still without the keyboard: Wine restores the window and draws it (Proton draws a
+minimized window black, seen on the reference laptop). Once per opening of the panel: minimized
+again under it, it stays iconic, no loop. It is `NormalState` again, if it is not already, as
+soon as it gets the keyboard back, the panel closed (`release_held`, in `focus`).
+
 **Steam's windows** (`steam.rs`, lots J-23, J-32 and Q-214): a toplevel whose Wayland app id, or
 X11 class or instance, is exactly `steam` or `steamwebhelper` (case does not matter) is one of
 Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are not matched.
@@ -2586,20 +2623,63 @@ Steam's. The games Steam starts have their own class (`steam_app_<id>`) and are 
   key, going offline, its update. Steam's own views stay hidden: the library (titled `Steam`,
   640 × 480 or more), the friends list, the special offers (their English and French titles)
   and the notification toasts (`notificationtoasts_…`, or `_NET_WM_WINDOW_TYPE_NOTIFICATION`).
-  A dialog by its type (`_NET_WM_WINDOW_TYPE_DIALOG` or `_UTILITY`, `_NET_WM_STATE_MODAL`) or by
-  its parent (`WM_TRANSIENT_FOR`, an xdg parent) shows whatever its title.
+  Its launch card stays hidden too (issue #939). That card is titled with Steam's
+  `GameAction_LaunchingDialog_Title` (`Launching...`, `Lancement…`, the client's 27 languages
+  copied in `steam::LAUNCHING`: the window has no other sign); it says « Starting game », then the
+  shaders it prepares, until the game's window. The Games interface's launch screen says the
+  same. A toast or the card stays hidden whatever its type: a toast window can be typed
+  `_NET_WM_WINDOW_TYPE_UTILITY`, and the client maps its toasts override-redirect, above
+  everything: in the game mode, an override-redirect window of Steam that is a toast stays out of
+  the space too (issue #956), while its menus show; on the desktop its toasts show. Any other dialog by its type (`_NET_WM_WINDOW_TYPE_DIALOG` or
+  `_UTILITY`, `_NET_WM_STATE_MODAL`) or by its parent (`WM_TRANSIENT_FOR`, an xdg parent) shows
+  whatever its title. The test `tests/steam_launch.rs` maps the card and two toasts (one
+  override-redirect), then a question and an override-redirect menu, in a game-mode compositor.
 - A hidden X11 window is mapped for the X server only: it never draws nor takes the keyboard. A
   window still without a title is hidden and decided again when its title, its parent or its
   type changes; a window shown that becomes one of Steam's views goes. A Wayland one is decided
   once, at its first configure.
 - Steam's install dialog (titled `Install`, issue #862) is one of its questions: it shows by the
-  rule above, with no mark.
+  rule above, unless the Games interface asked for it (`steam_install.rs`, issues #897 and #913).
+  Before it hands Steam `steam://install/<appid>`, the Games interface writes `ask <appid>` in
+  `$XDG_RUNTIME_DIR/sherlockos-steam-install`; before `steam://nav/games/details/<appid>` for a
+  paused download, `resume <appid>`. A request less than 20 s old is taken once (`pressed
+  <appid>`), read every 250 ms, and a window of Steam titled `Install` that maps meanwhile never
+  enters the space. Measured on Steam's real client: its dialog takes no Return (no button has
+  the focus); while its library window exists, hidden or not, the dialog is drawn inside that
+  window and no window titled `Install` maps; a window kept out of the space is still drawn for
+  the X server. So a thread of the compositor, on a connection of its own to XWayland, reads the
+  image of Steam's mapped windows every 300 ms (`GetImage`) and looks for Steam's primary button
+  by its colours and shape (`steam_click.rs`: a blue gradient from left to right, solid edges,
+  18 to 90 px high; for the dialog, a grey secondary button right of it), whatever its text,
+  language or place. Once the button stands still, the X server's pointer moves onto it through
+  XTEST and clicks, if that window's frame is the one under the pointer; another frame there
+  (Steam maps or activates its hidden library after its dialog), the window is raised in the X
+  server's stack and clicked at the next round. A dialog is accepted
+  once it is gone (three clicks at most); a page's button is pressed once only (« Resume »
+  becomes « Pause »), then a dialog it opens is answered. The file then says `accepted <appid>`,
+  and the Games interface checks Steam's manifest. Not done within 40 s, the window that holds
+  the button shows in front with the keyboard (`shown <appid>`): the dialog as a question, the
+  library as if the player had opened Steam (the compositor creates `sherlockos-steam-shown`,
+  which B in the Games interface removes). With no window of Steam, the file says `missed
+  <appid>`. A dialog opened from Steam's own interface finds no request and shows.
+- `sherlockos-steam-shown` is looked for every 250 ms: when it comes, Steam's library and views
+  kept out of the space show in front with the keyboard (« Ouvrir dans Steam »); when it goes,
+  they leave the space again. In the game mode, Steam's windows shown in front of the Games
+  interface stay above it (z-index `Top`): a click beside them gives the interface the keyboard
+  but never hides them.
 
 Tests: `tests/session.rs` runs the script with fake programs (the game mode alone, the fallback,
 the loop and the invalid file, the mode script); `steam.rs` and `mode_switch.rs` hold the unit
 tests of the matching rule, of which window of Steam shows where, and of the lock guard;
 `tests/xwayland.rs` (`a_question_of_steam_shows_in_front_and_gives_the_keyboard_back`) maps a
-question of Steam over a window covering the screen with a real XWayland.
+question of Steam over a window covering the screen with a real XWayland;
+`tests/steam_install.rs` (its own process, in the game mode) draws a fake Steam with the
+measured colours, which takes no Return and answers only a click inside its button: the dialog of
+its own and the dialog inside the hidden library are clicked and never show, « Resume » is
+pressed once, a dialog that ignores the clicks shows after them, one not asked for shows and gets
+nothing, and the library shows while `sherlockos-steam-shown` is there. `steam_click.rs` tests
+the buttons found in images built from the measured colours and sizes; `steam_install.rs` the
+request's file and its age.
 
 ### D-Bus session bus (lot D-18d)
 
@@ -3254,7 +3334,7 @@ lot (`sherlock_ui::mission_control`), to review with the design.
 
 | Input (Alt in place of Super with `--nested`) | Effect |
 | --- | --- |
-| Super alone, pressed then released with nothing in between | Opens, or closes |
+| Super alone, pressed then released with nothing in between | Does not open Mission Control: it opens, or closes, the launcher, as Super + Space does (lot Q-269) |
 | Super + Tab | Opens, or closes |
 | Ctrl + Up, F3 alone, or the Mission Control key (`XF86LaunchA`) | Opens, or closes, as on macOS (lot D-33c) |
 | Ctrl + Down | App Expose of the application in front (its windows of every workspace, minimized ones included since lot D-48), or closes (lot D-33c) |
@@ -3356,7 +3436,7 @@ under its class, which only the dock groups (by its desktop entries, see `docs/d
 - **No strip**: the windows take its room, under a margin of 32 like the sides
   (`overview_strip` is empty, so no thumbnail is drawn nor hit).
 - Everything else is Mission Control: the same grid, animation, titles and highlight; a click
-  on a window chooses it, a click elsewhere, Escape or the gesture key close the view. Asked
+  on a window chooses it, a click elsewhere, Escape or Super + Tab close the view. Asked
   while the view is open, it shows the new windows at once. Opened by its keys or the fingers
   afterwards, the view shows every window again.
 ![App Expose: one window from the second workspace in the grid, two minimized ones below](../desktop/compositor/screenshots/mission-control-app-expose-dark.png)
@@ -3424,9 +3504,9 @@ scale; a window alone shrinks to 0.8 and is centered; the grid keeps the order o
 draws it. `tests/mission_control.rs`, like `tests/headless.rs`, with a client of decorated
 windows on a screen of 1440 × 900:
 
-- **Keys.** Super alone opens (animated, then fully open) and takes the keyboard; Escape closes
-  and gives it back; Super + Tab opens and closes; Super with A or with a click between is not
-  alone; Super alone twice opens and closes.
+- **Keys.** Super + Tab opens (animated, then fully open) and takes the keyboard; Escape closes
+  and gives it back; Super + Tab again closes; Super alone opens nothing here (it asks the
+  launcher, `tests/headless.rs`); Super with A or with a click between is not alone.
 - **Three fingers.** 150 units up: half open, held without an animation, following the fingers
   back down; lifted past the trigger, it opens the rest of the way from there; 30 down stays
   open; 150 down closes and gives the keyboard back; 40 up, or cancelled, stays closed.
@@ -3458,10 +3538,10 @@ decorated windows, the pointer on one, into `screenshots/mission-control-dark.pn
 
 1. Start the session (nested: `--nested`, the gesture key is then Alt), open four or five
    windows, Konsole (Qt), a GTK application and an X11 one (`xterm`).
-2. Super alone: the windows shrink into the grid on a spring, titles below, the strip comes
+2. Super + Tab: the windows shrink into the grid on a spring, titles below, the strip comes
    down, the wallpaper dims. Hover: the accent border follows the pointer. Click a window: it
    comes on top with the keyboard, the others go back to their place.
-3. Super + Tab, then Escape. Typing in the view reaches no application.
+3. Ctrl + Up, then Escape. Typing in the view reaches no application.
 4. Three fingers up slowly, stop halfway: the windows stay halfway. Lift: the view opens. Three
    fingers down: it closes.
 5. Drag a window onto the second thumbnail: it leaves the grid. Click the second thumbnail: the
@@ -3594,7 +3674,10 @@ own), applied strictly: the security model is ADR 0023. Code: `src/lock.rs`; col
     VLC, older players. `Inhibit(application, reason)` gives a cookie, `UnInhibit(cookie)` gives
     it back, only from the program that took it. A program that leaves the bus
     (`NameOwnerChanged`) gives back all of its own: a player that crashes keeps nothing awake.
-    The log says who took one, at the `info` level;
+    The log says who took one, at the `info` level. Steam's client (application `Steam`) takes
+    one from its start, \"Playing a game\", with no game: its cookies count only while a window
+    of class `steam_app_<id>` exists (lot Q-224); a native game with another class does not
+    make them count, and holds its own inhibitor as most engines do;
   - logind blocking `idle` (`systemd-inhibit --what=idle`, a presentation tool): its
     `BlockInhibited` property, read every 5 s, uncached since logind announces no change of it.
   None of them stops Super + L, the lid, logind's `Lock` (the Lock button) nor the sleep: those

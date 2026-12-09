@@ -162,7 +162,7 @@ const GROUPS: &[Group] = &[
             "terminal",
             "console",
             "konsole",
-            "kitty",
+            "inquiry",
             "alacritty",
             "foot",
             "wezterm",

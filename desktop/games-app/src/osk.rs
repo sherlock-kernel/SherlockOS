@@ -1,6 +1,7 @@
 //! The on-screen keyboard (lot J-28): text typed with a controller, AZERTY as the system's
 //! default keyboard, French accents on their own keys. The library's search uses it, the Quick
-//! Access menu's Wi-Fi password will. A physical keyboard types into it too.
+//! Access menu's Wi-Fi password will. A physical keyboard types into it too; for the search it
+//! then leaves the screen (lot J-39), the text kept.
 
 use crate::focus::{Focus, Rows};
 
@@ -82,6 +83,8 @@ pub struct Keyboard {
     pub focus: Focus,
     /// Shown as dots (a password).
     pub secret: bool,
+    /// Its keys drawn: a controller types; a physical keyboard types without them.
+    pub onscreen: bool,
 }
 
 /// What a key did.
@@ -98,6 +101,7 @@ impl Keyboard {
             focus: Focus::at(1, 0),
             secret,
             upper: false,
+            onscreen: true,
         }
     }
 

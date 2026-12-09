@@ -1015,6 +1015,7 @@ dependencies = [
  "mime-apps",
  "shell-protocol",
  "sherlock-ui",
+ "system-services",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
@@ -1022,6 +1023,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols-wlr",
  "wayland-server",
+ "zbus",
 ]
 
 [[package]]
@@ -1527,8 +1529,7 @@ dependencies = [
  "image",
  "launcher",
  "libc",
- "mime-apps",
- "notifications-config",
+ "shell-protocol",
  "sherlock-ui",
  "system-services",
  "tracing",
@@ -3302,6 +3303,7 @@ dependencies = [
  "appearance-config",
  "async-io",
  "blocking",
+ "compositor",
  "iced",
  "iced_exwlshell",
  "iced_test",
@@ -3310,6 +3312,7 @@ dependencies = [
  "rustix 1.1.6",
  "shell-protocol",
  "sherlock-ui",
+ "smithay",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

@@ -191,6 +191,25 @@ becomes the only way:
 - No manifest is written by us any more (`ops::queue_install` and `steam::install_manifest` are
   gone); removing, moving, pausing and Proton keep their way until issue #864.
 
+**Amended on 2026-12-06 (lot Q-225, issue #897): Steam's install dialog is answered unseen.** The
+player confirms in a sheet of ours (the size, the free space, the library); the Games interface
+then writes a request (`$XDG_RUNTIME_DIR/sherlockos-steam-install`, the game's appid) and hands
+Steam `steam://install/<appid>`. The compositor keeps the dialog titled `Install` that comes
+within 20 s out of the space and presses its default button with Return (XTEST, on its own
+connection to XWayland). One request accepts one dialog; a dialog opened from Steam's own
+interface shows as before. Steam's dialog still shows, with a sentence of ours, when it does not
+close within 6 s and when the choice is Steam's to make (several libraries, not enough space).
+
+**Amended on 2026-12-06 (lot Q-228, issue #913): a click, found in what Steam draws.** On Steam's
+real client, Return confirms nothing (no button of the dialog has the focus), and while Steam's
+library window exists the dialog is drawn inside it, hidden, with no window of its own. The
+compositor now reads the image of Steam's mapped windows, finds the dialog's primary button by
+its colours and shape (whatever its language or place), and clicks it with the X server's pointer
+(XTEST), then checks it is gone; the same answers « Resume » on a paused game's page
+(`resume <appid>`). Not done within 40 s, the window that holds it shows in front, the library as
+if the player had opened Steam; B in the Games interface hides it again. `sherlockos-steam-shown`
+is now followed while Steam runs, so « Ouvrir dans Steam » shows a library already open.
+
 ## Consequences
 
 - J-20 is this record. J-21: the `games` crate's reading of Steam (KeyValues, binary

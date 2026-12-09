@@ -452,8 +452,18 @@ author's choice, as on Windows and Plasma:
 A start waits for the `xdg-activation-v1` token of the click, given to the application in
 `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` (lot Q-52): an application with a single
 instance, already open, brings its window forward with it. Without a token it starts all the
-same. The icon bounces from the click; a start that fails is logged, and the bounce stops at
-its timeout.
+same. The icon bounces from the click.
+
+**A start that fails** (issue #948). An application that cannot start (no command, its program
+missing) or stops with a status other than 0 before its first window stops its icon's bounce
+at once, and a desktop notification says it: « Notes n’a pas démarré », then why (its program
+is missing; it stopped at once with its code, its journal says why; a signal ended it). The
+thread that reaps the program (`launch::launch_watched`) tells the dock how it ended; the dock
+reads it at the next frame (`Dock::say_failures`) and sends the notification from a thread of
+its own (`notice.rs`, `org.freedesktop.Notifications`, as the compositor's screenshots), so it
+is seen with the dock hidden and stays in the history. An application that leaves with 0 (one
+with a single instance hands the launch to the one open) is no failure, and an exit after the
+bounce ended (its window came, or its timeout) says nothing: the application ran.
 
 **Several windows.** As on macOS, an application has one icon however many windows it has, and
 whatever their kind: a Wayland window carries an `app_id`, an X11 one a class, and both go to
@@ -938,6 +948,10 @@ names (`Game` or a `*Game` category, `steam`, `com.valvesoftware.Steam`, `lutris
 no icon, pinned or open, and the windows of Steam, `steamwebhelper` and Proton's `steam_app_<id>`
 have none either. The pinned list keeps a game of the user's file, unseen (the dock writes its own
 list back, not the icons'), so that nothing is lost. The defaults no longer have a games slot.
+
+With « Afficher les jeux et lanceurs sur le Bureau » on (Control Room, Default applications;
+`desktop = on` in `games.conf`, issue #944), they have their icons again, pinned or open; only
+`steamwebhelper` never has one. The dock watches the file (`watch::games`) and changes at once.
 
 « Lancer avec la carte graphique dédiée » is in the menu of an application, after its own actions,
 only when the machine has a dedicated card. It starts the application through

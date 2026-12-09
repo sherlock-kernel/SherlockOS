@@ -1,26 +1,64 @@
-//! The account menu behind the header's person icon (issue #868): who is signed in to Steam,
-//! with its change of account and its sign-out in Steam's own window; Discord, installed or
-//! not, running or not, opened or installed from here; and « Revoir la présentation », the
-//! onboarding again from « Tes comptes ». SherlockOS never changes a launcher's account itself:
-//! Steam has no address that switches or signs out an account, so its own window is shown.
+//! The « Menu » panel (lot J-36), built on the account menu of issue #868: ≡, F10 or the
+//! header's round button. The Steam account, then the group « Mode jeu » (« Manettes »,
+//! « Carte graphique » with two cards, « Discord », « Ouvrir Steam », « Premiers pas »), then « Ordinateur »
+//! (« Revenir au bureau »). The account and the card open a second page inside the panel; B goes
+//! back one page, then closes it. SherlockOS never changes a launcher's account itself: Steam has
+//! no address that switches or signs out an account, so its own window is shown for both.
 
 use iced::Task;
+use sherlock_ui::games::text as t;
+use sherlock_ui::i18n::Tr;
 
 use super::{App, Message, Target};
 use crate::focus::Focus;
-use crate::onboarding::{Onboarding, Presence, Service};
+use crate::notice::Failure;
+use crate::offload::Card;
+use crate::onboarding::{Presence, Service};
 use crate::pad::Press;
+use crate::quick::DiscordState;
 
-/// What a line of the menu does when chosen.
+/// What a row of the menu does when chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Steam signed in: its window, where its account is changed or signed out; signed out:
-    /// its sign-in; absent: its module.
-    Steam,
-    /// Discord opened, shown, or installed.
+    /// Signed in: the page « Compte Steam »; otherwise Steam's sign-in, or its install.
+    Account,
+    /// « Manettes »: the controllers' page.
+    Controllers,
+    /// « Carte graphique »: its page, with two cards only.
+    Card,
+    /// Discord opened, shown, hidden or installed.
     Discord,
-    /// The onboarding again, from « Tes comptes ».
-    Presentation,
+    /// « Ouvrir Steam »: Steam's own interface in our frame (ADR 0062).
+    Steam,
+    /// « Premiers pas »: the first start's three steps again (lot J-50).
+    FirstSteps,
+    /// « Revenir au bureau ».
+    Desktop,
+    /// « Changer de compte » and « Se déconnecter »: both in Steam's own window.
+    SwitchAccount,
+    SignOut,
+    /// A card chosen on the page « Carte graphique ».
+    Choose(Card),
+}
+
+/// The page of the panel shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Main,
+    Account,
+    Card,
+}
+
+/// A row of the panel, from top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    /// A group's title.
+    Group(Tr),
+    /// A part to choose; `false` while it can do nothing (Discord installing).
+    Item(Action, bool),
+    /// A sentence under the rows.
+    Help(Tr),
 }
 
 /// The menu while it shows.
@@ -28,6 +66,9 @@ pub enum Action {
 pub struct Menu {
     /// The name the Steam account shows to its friends, as read last.
     pub persona: Option<String>,
+    /// Where the focus was when ≡ opened it: given back when it closes (lot J-35).
+    pub back_to: Option<Focus>,
+    pub page: Page,
 }
 
 /// The longest persona name kept: Steam allows 32 characters.
@@ -47,17 +88,21 @@ pub fn persona(home: &std::path::Path) -> Option<String> {
 }
 
 impl App {
-    /// The person icon chosen: the menu, its first line focused, the services read again.
+    /// The menu opened on its first page, its first row focused, the services read again.
     pub(super) fn open_accounts(&mut self) -> Task<Message> {
         self.account_menu = Some(Menu::default());
         self.focus = Focus::at(0, 0).clamp(&self.rows());
-        self.motion.focus_moved();
+        self.motion.panel_opened();
         self.probe()
     }
 
-    /// The menu closed, the focus back on the person icon.
+    /// The menu closed, the focus back where ≡ was pressed, or on the round button.
     pub(super) fn close_accounts(&mut self) -> Task<Message> {
-        self.account_menu = None;
+        if let Some(focus) = self.account_menu.take().and_then(|m| m.back_to) {
+            self.focus = focus.clamp(&self.rows());
+            self.motion.focus_moved();
+            return Task::none();
+        }
         let icon = self.targets().iter().enumerate().find_map(|(r, row)| {
             row.iter()
                 .position(|t| *t == Target::Accounts)
@@ -70,21 +115,72 @@ impl App {
         Task::none()
     }
 
-    /// The lines of the menu, one a row, then « Fermer ». Discord being installed has none.
-    pub(super) fn account_targets(&self) -> Vec<Vec<Target>> {
-        let mut rows = vec![vec![Target::Account(Action::Steam)]];
-        if self.presence(Service::Discord) != Some(Presence::Installing) {
-            rows.push(vec![Target::Account(Action::Discord)]);
+    /// The rows of the page shown.
+    pub fn menu_lines(&self) -> Vec<Line> {
+        let page = self
+            .account_menu
+            .as_ref()
+            .map(|m| m.page)
+            .unwrap_or_default();
+        match page {
+            Page::Account => vec![
+                Line::Item(Action::SwitchAccount, true),
+                Line::Item(Action::SignOut, true),
+                Line::Help(t::ACCOUNT_STEAM_WHERE),
+            ],
+            Page::Card => {
+                let mut lines: Vec<Line> = Card::ALL
+                    .into_iter()
+                    .map(|card| Line::Item(Action::Choose(card), true))
+                    .collect();
+                lines.push(Line::Help(t::MENU_CARD_HELP));
+                lines
+            }
+            Page::Main => {
+                let mut lines = vec![
+                    Line::Item(Action::Account, true),
+                    Line::Group(t::MENU_GAME_MODE),
+                    Line::Item(Action::Controllers, true),
+                ];
+                if self.cards.1.is_some() {
+                    lines.push(Line::Item(Action::Card, true));
+                }
+                let can = !matches!(
+                    self.discord_state(),
+                    DiscordState::Installing(_) | DiscordState::NoFlatpak
+                );
+                lines.push(Line::Item(Action::Discord, can));
+                if self.steam_launcher().is_some() {
+                    lines.push(Line::Item(Action::Steam, true));
+                }
+                lines.push(Line::Item(Action::FirstSteps, true));
+                lines.push(Line::Group(t::MENU_COMPUTER));
+                lines.push(Line::Item(Action::Desktop, true));
+                lines
+            }
         }
-        rows.push(vec![Target::Account(Action::Presentation)]);
-        rows.push(vec![Target::Back]);
-        rows
     }
 
-    /// The controller in the menu: B closes it, the cross and A as everywhere.
+    /// The rows that can be chosen, one a row.
+    pub(super) fn account_targets(&self) -> Vec<Vec<Target>> {
+        self.menu_lines()
+            .into_iter()
+            .filter_map(|line| match line {
+                Line::Item(action, true) => Some(vec![Target::Account(action)]),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The controller in the menu: B goes back one page, then closes it; ≡ closes it.
     pub(super) fn account_press(&mut self, press: Press) -> Task<Message> {
         match press {
-            Press::Back | Press::Erase => self.close_accounts(),
+            Press::Back | Press::Erase => match self.account_menu.as_ref().map(|m| m.page) {
+                Some(Page::Account) => self.menu_page(Page::Main, Some(Action::Account)),
+                Some(Page::Card) => self.menu_page(Page::Main, Some(Action::Card)),
+                _ => self.close_accounts(),
+            },
+            Press::Menu => self.close_accounts(),
             Press::Move(direction) => {
                 let moved = self.focus.moved(&self.rows(), direction);
                 if moved != self.focus {
@@ -101,35 +197,81 @@ impl App {
         }
     }
 
-    /// A line of the menu chosen.
+    /// Shows `page`, the focus on `on`'s row, or on its first.
+    fn menu_page(&mut self, page: Page, on: Option<Action>) -> Task<Message> {
+        if let Some(menu) = &mut self.account_menu {
+            menu.page = page;
+        }
+        let row = self
+            .account_targets()
+            .iter()
+            .position(|row| on.is_some_and(|a| row[0] == Target::Account(a)))
+            .unwrap_or(0);
+        self.focus = Focus::at(row, 0).clamp(&self.rows());
+        self.motion.focus_moved();
+        Task::none()
+    }
+
+    /// A row of the menu chosen.
     pub(super) fn account_action(&mut self, action: Action) -> Task<Message> {
         match action {
-            Action::Steam if self.presence(Service::Steam) == Some(Presence::SignedIn) => {
-                let _ = self.close_accounts();
-                let key = games::source::steam::KEY;
-                let launch = self
-                    .sources
-                    .iter()
-                    .find(|s| s.key() == key)
-                    .and_then(|s| s.launcher());
-                self.open_launcher(key, launch)
+            Action::Account if self.presence(Service::Steam) == Some(Presence::SignedIn) => {
+                self.menu_page(Page::Account, None)
             }
-            Action::Steam => {
+            Action::Account => {
                 let _ = self.close_accounts();
                 self.connect(Service::Steam)
             }
-            Action::Discord => self.discord_from_menu(),
-            Action::Presentation => {
+            Action::Controllers => {
                 let _ = self.close_accounts();
-                self.onboarding = Some(Onboarding::again(self.saved.library.clone()));
-                self.focus = Focus::at(0, 0).clamp(&self.rows());
+                self.open_controllers()
+            }
+            Action::Card => {
+                let chosen = Action::Choose(self.saved.card);
+                self.menu_page(Page::Card, Some(chosen))
+            }
+            Action::Choose(card) => {
+                self.saved.card = card;
+                self.store_saved();
+                self.menu_page(Page::Main, Some(Action::Card))
+            }
+            Action::Discord => self.discord_from_menu(),
+            Action::Steam | Action::SwitchAccount | Action::SignOut => {
+                let _ = self.close_accounts();
+                let launch = self.steam_launcher();
+                self.open_launcher(games::source::steam::KEY, launch)
+            }
+            Action::Desktop => {
+                let _ = self.close_accounts();
+                self.desktop()
+            }
+            Action::FirstSteps => {
+                let _ = self.close_accounts();
+                self.onboarding = Some(crate::onboarding::Onboarding::first());
                 self.motion.screen_changed();
+                self.focus = Focus::at(0, 0).clamp(&self.rows());
                 self.probe()
             }
         }
     }
 
-    /// Discord installed from Flathub (the menu stays, « Ouvrir » comes once it is there), or
+    /// How Steam's own interface opens, when Steam is a source of the session.
+    fn steam_launcher(&self) -> Option<games::source::Launch> {
+        self.sources
+            .iter()
+            .find(|s| s.key() == games::source::steam::KEY)
+            .and_then(|s| s.launcher())
+    }
+
+    /// The words of the row « Manettes »: « Aucune », « 1 connectée ».
+    pub fn controllers_value(&self) -> String {
+        match self.controllers.len() {
+            0 => t::MENU_NO_CONTROLLER.get().to_owned(),
+            count => sherlock_ui::t!("games-menu-controllers", count = count),
+        }
+    }
+
+    /// Discord installed from Flathub (the menu stays, its row says so until it is there), or
     /// opened as the Quick Access menu opens it; its window over the screen hidden, or shown
     /// again once hidden (lot Q-220).
     fn discord_from_menu(&mut self) -> Task<Message> {
@@ -149,6 +291,7 @@ impl App {
         if how == crate::quick::Discord::Absent {
             self.accounts.retain(|(s, _)| *s != Service::Discord);
             self.accounts.push((Service::Discord, Presence::Installing));
+            self.discord_install = Some(std::time::Instant::now());
             self.focus = self.focus.clamp(&self.rows());
             return Task::perform(
                 async move { crate::quick::install_discord(&program, &args) },
@@ -156,7 +299,7 @@ impl App {
             );
         }
         let _ = self.close_accounts();
-        super::run(program, args)
+        super::run(program, args, Failure::Open("Discord".into()))
     }
 
     /// The persona name read off the interface thread, while the menu shows.

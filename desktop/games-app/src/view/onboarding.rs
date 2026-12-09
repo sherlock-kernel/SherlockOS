@@ -1,7 +1,7 @@
-//! What the onboarding draws (lot J-34): over the desktop's discs, the steps' line, then the
-//! welcome with Sherlock, « Tes comptes » and its cards, « Ta manette » and its buttons to try,
-//! « Où installer tes jeux », « Prêt »; and the frame around a service's own sign-in window:
-//! our title, what to do, the place the compositor centers the window on, our hints.
+//! What the onboarding draws (lots J-34 and J-50): over the desktop's discs, the steps' line,
+//! then « Tes comptes » and its cards, « Ta manette » and its buttons to try, « Trois boutons à
+//! connaître »; and the frame around a service's own sign-in window: our title, what to do, the
+//! place the compositor centers the window on, our hints.
 
 use iced::widget::{Space, button, column, container, pin, row, stack, text};
 use iced::{Alignment, Element, Length, Padding};
@@ -13,7 +13,7 @@ use sherlock_ui::typography;
 use super::{label, muted, title};
 use crate::app::{App, Message, Target};
 use crate::onboarding::{Choice, Onboarding, Presence, Service, Step, Wait};
-use crate::quick::Panel;
+use crate::quick::{DiscordState, Panel};
 
 type Part<'a> = Element<'a, Message>;
 
@@ -111,16 +111,12 @@ impl App {
         container(layers).clip(true).into()
     }
 
-    /// « Comptes — Manette — Emplacement — Prêt », the current step in cream.
+    /// « Comptes — Manette — Boutons », the current step in cream.
     fn steps_line(&self, onboarding: &Onboarding) -> Part<'_> {
-        if onboarding.step == Step::Welcome {
-            return Space::new().into();
-        }
         let names = [
             (Step::Accounts, t::STEP_ACCOUNTS),
             (Step::Controller, t::STEP_CONTROLLER),
-            (Step::Library, t::STEP_LIBRARY),
-            (Step::Ready, t::STEP_READY),
+            (Step::Buttons, t::STEP_BUTTONS),
         ];
         let now = onboarding.step.index();
         let mut line = row![].spacing(look::TIGHT + 2.0).align_y(Alignment::Center);
@@ -170,11 +166,9 @@ impl App {
 
     fn step_page(&self, onboarding: &Onboarding) -> Part<'_> {
         let content: Part<'_> = match onboarding.step {
-            Step::Welcome => return self.welcome(),
-            Step::Accounts => self.accounts_page(onboarding),
+            Step::Accounts => self.accounts_page(),
             Step::Controller => self.controller_page(onboarding),
-            Step::Library => self.library_page(onboarding),
-            Step::Ready => self.ready_page(),
+            Step::Buttons => self.buttons_page(),
         };
         container(
             column![content, self.choices(onboarding)]
@@ -195,39 +189,6 @@ impl App {
         .into()
     }
 
-    /// Sherlock, his sentence, « Commencer » and « Plus tard ».
-    fn welcome(&self) -> Part<'_> {
-        let tile = sherlock_ui::app_icon::AppIcon::Sherlock.at(look::SHERLOCK_TILE, 2.0);
-        let sherlock = iced::widget::svg(iced::widget::svg::Handle::from_memory(tile.as_bytes()))
-            .width(look::SHERLOCK_TILE)
-            .height(look::SHERLOCK_TILE);
-        let bubble =
-            container(label(t::WELCOME_LINE.get(), look::PLAY_SIZE).align_x(Alignment::Center))
-                .padding([look::SMALL_GAP, look::PANEL_PADDING + 4.0])
-                .max_width(look::ONBOARD_WIDTH)
-                .style(look::sherlock);
-        let start = Target::Onboard(Choice::Next);
-        let later = Target::Onboard(Choice::Later);
-        let buttons = row![
-            self.big(start.clone(), t::WELCOME_START.get(), true),
-            self.big(later, t::LATER.get(), false),
-        ]
-        .spacing(look::SMALL_GAP);
-        container(
-            column![
-                sherlock,
-                title(t::WELCOME_TITLE.get(), look::WELCOME_TITLE_SIZE),
-                bubble,
-                Space::new().height(look::TIGHT),
-                buttons,
-            ]
-            .spacing(look::GAP - 4.0)
-            .align_x(Alignment::Center),
-        )
-        .center(Length::Fill)
-        .into()
-    }
-
     /// A big button: the green one, or the dark one.
     fn big<'a>(&self, target: Target, words: &'a str, main: bool) -> Part<'a> {
         let focused = self.is_focused(&target);
@@ -242,12 +203,12 @@ impl App {
         }
     }
 
-    /// « Continuer » and « Plus tard », or « Aller à la bibliothèque » on the last step.
+    /// « Continuer » and « Plus tard », or « Terminer » on the last step.
     fn choices(&self, onboarding: &Onboarding) -> Part<'_> {
         let next = Target::Onboard(Choice::Next);
         let mut line = row![].spacing(look::SMALL_GAP);
-        if onboarding.step == Step::Ready {
-            line = line.push(self.big(next, t::TO_LIBRARY.get(), true));
+        if onboarding.step == Step::Buttons {
+            line = line.push(self.big(next, t::ONBOARDING_DONE.get(), true));
         } else {
             line = line
                 .push(self.big(next, t::NEXT.get(), true))
@@ -257,16 +218,11 @@ impl App {
     }
 
     /// « Tes comptes »: Steam's and Discord's cards.
-    fn accounts_page(&self, onboarding: &Onboarding) -> Part<'_> {
-        let heading = if onboarding.again {
-            t::ACCOUNTS_AGAIN
-        } else {
-            t::ACCOUNTS
-        };
+    fn accounts_page(&self) -> Part<'_> {
         let cards =
             row(Service::NOW.into_iter().map(|s| self.service_card(s))).spacing(look::SMALL_GAP);
         column![
-            self.heading(heading.get().to_owned(), t::ACCOUNTS_LINE.get()),
+            self.heading(t::ACCOUNTS.get().to_owned(), t::ACCOUNTS_LINE.get()),
             cards,
         ]
         .spacing(look::GAP)
@@ -281,8 +237,13 @@ impl App {
             container(Space::new().width(look::DOT).height(look::DOT))
                 .style(look::presence(presence.fine())),
             muted(
-                match self.discord_installing() {
-                    Some(words) if service == Service::Discord => words,
+                match self.discord_state() {
+                    // Discord's states of lot J-49: why it cannot be installed, how far it is.
+                    DiscordState::NoFlatpak | DiscordState::Installing(_)
+                        if service == Service::Discord =>
+                    {
+                        self.discord_words()
+                    }
                     _ => presence_words(presence).to_owned(),
                 },
                 look::META_SIZE
@@ -453,123 +414,28 @@ impl App {
             .into()
     }
 
-    /// « Où installer tes jeux »: Steam's libraries, their free space, the one chosen.
-    fn library_page(&self, onboarding: &Onboarding) -> Part<'_> {
-        let heading = self.heading(
-            t::LIBRARY_TITLE.get().to_owned(),
-            if self.full.libraries.is_empty() {
-                t::LIBRARY_NONE.get()
-            } else {
-                t::LIBRARY_LINE_ONBOARD.get()
-            },
-        );
-        let chosen = onboarding
-            .library
-            .as_ref()
-            .or(self.full.libraries.first().map(|l| &l.path));
-        let places = self.full.libraries.iter().enumerate().map(|(i, library)| {
-            let target = Target::Place(i);
-            let focused = self.is_focused(&target);
-            let path = library.path.display().to_string();
-            let mut name = row![
-                icon(Icon::Drive, look::QUICK_ICON, palette_now().text_primary),
-                label(library.label.clone().unwrap_or(path), look::BODY_SIZE)
-                    .font(typography::UI_SEMIBOLD),
-                Space::new().width(Length::Fill),
-            ]
-            .spacing(look::TIGHT + 2.0)
-            .align_y(Alignment::Center);
-            let is_chosen = chosen == Some(&library.path);
-            if is_chosen {
-                name = name.push(
-                    container(
-                        label(t::DEFAULT.get(), look::CHIP_SIZE).font(typography::UI_SEMIBOLD),
-                    )
-                    .padding(look::CHIP_PADDING)
-                    .style(look::pill),
-                );
-            }
-            let mut words = column![name].spacing(6);
-            if let Some(space) = library.space {
-                words = words
-                    .push(muted(
-                        sherlock_ui::t!(
-                            "games-free",
-                            free = look::bytes(space.free),
-                            total = look::bytes(space.total)
-                        ),
-                        look::META_SIZE,
-                    ))
-                    .push(sherlock_ui::component::progress_bar(
-                        1.0 - space.free as f32 / space.total.max(1) as f32,
-                    ));
-            }
-            button(words)
-                .padding(look::PANEL_PADDING)
-                .width(Length::Fill)
-                .on_press(Message::Activate(target))
-                .style(look::place(is_chosen, focused))
-                .into()
-        });
-        column![heading, column(places).spacing(look::TIGHT)]
-            .spacing(look::GAP)
-            .into()
-    }
-
-    /// « Prêt à jouer »: what was checked, each with its mark.
-    fn ready_page(&self) -> Part<'_> {
-        let steam = self.presence(Service::Steam) == Some(Presence::SignedIn);
-        let mut checks: Vec<(bool, String)> = vec![
-            (
-                steam,
-                if steam {
-                    t::CHECK_STEAM
-                } else {
-                    t::CHECK_NO_STEAM
-                }
-                .get()
-                .to_owned(),
-            ),
-            (
-                !self.controllers.is_empty(),
-                if self.controllers.is_empty() {
-                    t::CHECK_NO_CONTROLLER
-                } else {
-                    t::CHECK_CONTROLLER
-                }
-                .get()
-                .to_owned(),
-            ),
-        ];
-        checks.push(match (self.cards.1, self.dedicated) {
-            (Some(card), true) => (true, sherlock_ui::t!("games-check-card", card = card)),
-            (Some(_), false) => (false, t::CHECK_DRIVER.get().to_owned()),
-            (None, _) => (true, t::CHECK_INTEGRATED.get().to_owned()),
-        });
-        let chosen = self
-            .saved
-            .library
-            .as_ref()
-            .and_then(|c| self.full.libraries.iter().find(|l| &l.path == c))
-            .or(self.full.libraries.first());
-        checks.push(match chosen.and_then(|l| l.space) {
-            Some(space) => (
-                space.free >= look::LOW_SPACE,
-                sherlock_ui::t!("games-check-space", free = look::bytes(space.free)),
-            ),
-            None => (false, t::CHECK_NO_LIBRARY.get().to_owned()),
-        });
-        let p = palette_now();
-        let lines = checks.into_iter().enumerate().map(|(i, (fine, words))| {
-            let mark = if fine {
-                icon(Icon::Check, look::QUICK_ICON, p.accent)
-            } else {
-                icon(Icon::Warning, look::QUICK_ICON, p.amber)
+    /// « Trois boutons à connaître »: A, B and the guide button, in the marks of the controller
+    /// used last, or as keys (« Entrée », « Échap », « Super + G ») after the keyboard.
+    fn buttons_page(&self) -> Part<'_> {
+        let lines = [
+            (Some(look::Button::South), t::FIRST_BUTTONS_CHOOSE),
+            (Some(look::Button::East), t::FIRST_BUTTONS_BACK),
+            (None, t::FIRST_BUTTONS_QUICK),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (button, words))| {
+            let mark = match button {
+                Some(button) => self.mark_of(button, false),
+                None => self.guide_mark(),
             };
             let line = container(
-                row![mark, label(words, look::BODY_SIZE)]
-                    .spacing(look::SMALL_GAP)
-                    .align_y(Alignment::Center),
+                row![
+                    container(mark).width(look::BUTTONS_MARK),
+                    label(words.get(), look::BODY_SIZE)
+                ]
+                .spacing(look::SMALL_GAP)
+                .align_y(Alignment::Center),
             )
             .height(look::ROW_HEIGHT)
             .align_y(Alignment::Center);
@@ -584,7 +450,10 @@ impl App {
             }
         });
         column![
-            self.heading(t::READY.get().to_owned(), t::READY_LINE.get()),
+            self.heading(
+                t::FIRST_BUTTONS.get().to_owned(),
+                t::FIRST_BUTTONS_LINE.get()
+            ),
             container(column(lines))
                 .padding([look::TIGHT, look::PANEL_PADDING])
                 .width(Length::Fill)
@@ -594,34 +463,52 @@ impl App {
         .into()
     }
 
-    /// The hints of the onboarding: A chooses, B goes back; « Ta manette » says its buttons light.
+    /// The guide button's mark, a disc in a disc, or « Super + G » after the keyboard.
+    fn guide_mark<'a>(&self) -> Part<'a> {
+        if !self.input.now.marks() {
+            return container(
+                label(t::CAP_GUIDE.get(), typography::SMALL_SIZE)
+                    .font(typography::UI_SEMIBOLD)
+                    .wrapping(text::Wrapping::None),
+            )
+            .center_y(look::BUTTON_GLYPH)
+            .padding([0.0, look::GLYPH_PADDING])
+            .style(look::mark(true, true, 1.0))
+            .into();
+        }
+        let ink = look::mark_ink(true, 1.0);
+        container(
+            iced::widget::svg(iced::widget::svg::Handle::from_memory(
+                look::GUIDE_SVG.as_bytes(),
+            ))
+            .width(look::GLYPH_SHAPE)
+            .height(look::GLYPH_SHAPE)
+            .style(move |_, _| iced::widget::svg::Style {
+                color: Some(ink.into()),
+            }),
+        )
+        .center(look::BUTTON_GLYPH)
+        .style(look::mark(true, false, 1.0))
+        .into()
+    }
+
+    /// The hints of the onboarding: A chooses, B goes back, or out from the first step.
     fn onboarding_hints(&self, onboarding: &Onboarding) -> Part<'_> {
-        let back = if onboarding.step == Step::Welcome
-            || (onboarding.again && onboarding.step == Step::Accounts)
-        {
-            t::HINT_LATER
+        let back = if onboarding.step == Step::Accounts {
+            t::HINT_CLOSE
         } else {
             t::HINT_BACK
         };
-        let mut hints = row![
-            self.hint(look::Button::South, t::HINT_SELECT.get()),
-            self.hint(look::Button::East, back.get()),
-        ]
-        .spacing(look::GAP);
-        hints = hints.align_y(Alignment::Center);
+        let mut hints = self.hint_bar([
+            (look::Button::South, t::HINT_SELECT.get()),
+            (look::Button::East, back.get()),
+        ]);
         if let Some(notice) = &self.notice {
             hints = hints
                 .push(Space::new().width(Length::Fill))
                 .push(muted(notice.as_str(), look::META_SIZE));
         }
         hints.into()
-    }
-
-    fn hint<'a>(&self, button: look::Button, words: &'a str) -> Part<'a> {
-        row![self.mark(button), muted(words, look::HINT_SIZE)]
-            .spacing(look::TIGHT)
-            .align_y(Alignment::Center)
-            .into()
     }
 
     /// Our title over a service's own window, and what to do in it.
@@ -733,7 +620,7 @@ impl App {
     /// B cancels Steam's sign-in, « Plus tard » once it is late, beside « Réessayer »;
     /// Discord's window stays the user's, A or B end the frame.
     fn connect_hints(&self, service: Service) -> Part<'_> {
-        let focused = self.focused();
+        let focused = self.focused().filter(|_| self.input.now.rings());
         let late = self.steam_wait() == Some(Wait::Late);
         let (target, words) = match service {
             Service::Steam if late => (Target::Back, t::LATER.get()),
@@ -747,7 +634,7 @@ impl App {
                 .style(look::action(focused.as_ref() == Some(&target)))
         };
         let mut hints = row![
-            self.hint(look::Button::East, words),
+            self.hint_bar([(look::Button::East, words)]),
             Space::new().width(Length::Fill),
         ]
         .spacing(look::GAP)

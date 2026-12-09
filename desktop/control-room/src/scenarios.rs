@@ -524,7 +524,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
             // « Éclairage du clavier » waits for a lit device (lot H-10): scenarios/keylight.rs.
             let shown: Vec<Page> = Page::ALL
                 .into_iter()
-                .filter(|page| *page != Page::KeyLight)
+                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
                 .collect();
             assert_eq!(entries.len(), shown.len(), "one entry per page shown");
             assert!(
@@ -595,7 +595,7 @@ fn in_theme(which: Theme) -> MutexGuard<'static, ()> {
 fn shown_pages() -> Vec<Page> {
     Page::ALL
         .into_iter()
-        .filter(|page| *page != Page::KeyLight)
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
         .collect()
 }
 
@@ -1011,6 +1011,35 @@ fn a_default_application_not_written_says_so() {
     let _ = app.update(Message::AppWritten(Kind::Browser, true));
     let mut ui = simulator(&app, cr::WINDOW);
     assert!(ui.find(t::LOCKED_FILE.get()).is_err());
+}
+
+/// Issue #944: « Afficher les jeux et lanceurs sur le Bureau » on the Default applications page,
+/// off by default, written in `games.conf` where the launcher and the dock read it.
+#[test]
+fn the_games_are_shown_on_the_desktop_from_the_default_applications_page() {
+    let (tmp, mut app) = bench("games-desktop", Vec::new());
+    install_apps(&tmp.0);
+    let _ = app.update(Message::Catalog(catalog(&app)));
+    let _ = app.update(Message::Go(Page::DefaultApps));
+    app.settle();
+    assert!(!app.settings.games.desktop, "off by default (ADR 0062)");
+    let mut ui = simulator(&app, cr::WINDOW);
+    assert!(
+        ui.find(t::GAMES_ON_DESKTOP.get()).is_ok(),
+        "the switch is on the page"
+    );
+    drop(ui);
+    assert_eq!(
+        crate::search::Setting::GamesOnDesktop.file(),
+        Some(crate::settings::File::Games)
+    );
+    let _ = app.update(Message::Set(Change::GamesOnDesktop(true)));
+    let _ = app.flush();
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.games).expect("written");
+    assert_eq!(text.trim(), "desktop = on");
+    let read = desktop_config::games::Config::read(&app.paths.games).expect("read");
+    assert!(read.desktop);
 }
 
 #[test]
@@ -2303,6 +2332,7 @@ fn the_updates_page_says_the_state_and_asks_the_service() {
 mod ask;
 mod bar;
 mod containers;
+mod fans;
 mod graphics;
 mod keylight;
 mod modules;

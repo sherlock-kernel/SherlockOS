@@ -1,3 +1,4 @@
+use super::options::Action;
 use super::*;
 use games::source::{Capabilities, Error, Health, Install, LastPlayed, Launch, Listed, Played};
 
@@ -7,6 +8,8 @@ pub struct Fake {
     pub games: Vec<Listed>,
     pub downloads: Vec<(Id, Progress)>,
     pub health: Health,
+    /// Opens a game's page in the launcher (« Ouvrir dans Steam », « Reprendre »).
+    pub page: bool,
 }
 
 impl Source for Fake {
@@ -36,7 +39,6 @@ impl Source for Fake {
             uninstall: true,
             relocate: true,
             verify: true,
-            pause: true,
             compat_tools: true,
             repair_prefix: true,
             launch: true,
@@ -54,6 +56,50 @@ impl Source for Fake {
 
     fn health(&self) -> Health {
         self.health
+    }
+
+    fn launch(&self, _id: &Id) -> Result<Launch, Error> {
+        Err(Error::Missing("launcher"))
+    }
+
+    fn open_in_launcher(&self, id: &Id) -> Option<Launch> {
+        self.page.then(|| Launch {
+            program: "/bin/true".into(),
+            args: vec![format!("steam://nav/games/details/{}", id.as_str())],
+        })
+    }
+}
+
+/// A second launcher, without games of its own here: « Lanceurs » shows it on the home.
+#[derive(Debug, Default)]
+pub struct Other;
+
+impl Source for Other {
+    fn key(&self) -> &'static str {
+        "lutris"
+    }
+
+    fn name(&self) -> &'static str {
+        "Lutris"
+    }
+
+    fn launcher(&self) -> Option<Launch> {
+        Some(Launch {
+            program: "/bin/true".into(),
+            args: Vec::new(),
+        })
+    }
+
+    fn install(&self) -> Install {
+        Install::Native
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    fn games(&self) -> Vec<Listed> {
+        Vec::new()
     }
 
     fn launch(&self, _id: &Id) -> Result<Launch, Error> {
@@ -121,59 +167,101 @@ pub fn app() -> App {
         running: None,
         signed_in: true,
         health: Vec::new(),
+        online: None,
+        starting: None,
+        stamp: None,
     };
-    app.focus = Focus::at(1, 0);
     app
 }
 
+/// Lot J-37: three sections; the header is not in the focus path, « Jouer » comes first.
 #[test]
 fn lays_the_home_out_as_the_board() {
-    let app = app();
+    let mut app = app();
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
     let targets = app.targets();
+    assert_eq!(targets[0], [Target::Play(id(1)), Target::Options(id(1))]);
+    assert_eq!(app.grid_start(), 1);
     assert_eq!(
-        targets[0].len(),
-        8,
-        "the way back, the five tabs, the search, the account menu"
+        targets[1],
+        [
+            Target::Open(id(2)),
+            Target::Open(id(3)),
+            Target::Open(id(4))
+        ],
+        "« Récents » without the hero's game"
     );
-    assert_eq!(targets[1], [Target::Play(id(1)), Target::Open(id(1))]);
-    assert_eq!(app.grid_start(), 2);
-    assert_eq!(targets[2].len(), look::COLUMNS);
-    assert_eq!(targets[3].len(), 12 - look::COLUMNS);
+    assert_eq!(
+        targets.len(),
+        2,
+        "no favorite yet, Steam alone: no « Lanceurs »"
+    );
     assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    app.favorites = vec![id(7), id(2)];
+    let shelves: Vec<Tr> = app.shelves().iter().map(|(name, _)| *name).collect();
+    assert_eq!(shelves, [t::RECENT, t::FAVORITES]);
+    assert_eq!(
+        app.targets()[2],
+        [Target::Open(id(2)), Target::Open(id(7))],
+        "in the library's order"
+    );
 }
 
 #[test]
 fn the_controller_walks_the_shelves_and_opens_a_game() {
     let mut app = app();
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert_eq!(app.focused(), Some(Target::Open(id(1))));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.focused(), Some(Target::Open(id(3))));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.screen, Screen::Game(id(3)));
+    assert_eq!(app.focused(), Some(Target::Play(id(3))), "its main action");
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    assert_eq!(
+        app.focused(),
+        Some(Target::Open(id(3))),
+        "the focus comes back where it was"
+    );
+    // The library's grid: a download, pause and cancel on its page.
+    let _ = app.update(Message::Press(Press::Next));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
     for _ in 0..4 {
         let _ = app.update(Message::Press(Press::Move(Direction::Right)));
     }
     assert_eq!(app.focused(), Some(Target::Open(id(5))));
     let _ = app.update(Message::Press(Press::Select));
-    assert_eq!(app.screen, Screen::Game(id(5)));
-    // A download: pause and cancel.
     assert_eq!(
-        app.targets()[1],
-        [Target::Pause, Target::CancelDownload(id(5))]
+        app.targets()[0],
+        [Target::CancelDownload(id(5))],
+        "no « Mettre en pause »: Steam's own pause has no address"
     );
+    // The library read again in another order meanwhile (the game played since, first in the
+    // order of the last played): the same cover found where it went.
+    app.full.games[4].last_played = Some(LastPlayed::Seconds(1_900_000_000));
     let _ = app.update(Message::Press(Press::Back));
     assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    assert_eq!(
-        app.focused(),
-        Some(Target::Open(id(5))),
-        "the focus comes back where it was"
-    );
+    assert_eq!(app.focused(), Some(Target::Open(id(5))));
+    assert_eq!(app.focus, Focus::at(1, 0));
 }
 
 #[test]
-fn a_game_not_installed_is_installed_by_its_launcher_without_a_sheet_of_ours() {
+fn installer_opens_our_sheet_before_steam() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(9))));
-    // Steam's own dialog chooses the library (#862): no sheet of ours before it.
-    assert_eq!(app.targets()[1], [Target::Install(id(9))]);
-    // Asked while a change is under way: kept until the launcher is free, cancellable.
+    assert_eq!(
+        app.targets()[0],
+        [
+            Target::Install(id(9)),
+            Target::Options(id(9)),
+            Target::Favorite(id(9))
+        ]
+    );
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.sheet, Some(Sheet::Install));
+    assert_eq!(app.targets(), [vec![Target::Confirm], vec![Target::Back]]);
+    assert_eq!(app.focused(), Some(Target::Confirm));
+    // Confirmed while a change is under way: kept until the launcher is free, cancellable.
     app.busy = Some(Busy {
         label: String::new(),
         bytes: None,
@@ -181,23 +269,214 @@ fn a_game_not_installed_is_installed_by_its_launcher_without_a_sheet_of_ours() {
     let _ = app.update(Message::Press(Press::Select));
     assert_eq!(app.sheet, None);
     assert!(app.queued(&id(9)));
-    assert_eq!(app.targets()[1], [Target::CancelDownload(id(9))]);
-    let _ = app.update(Message::Activate(Target::Install(id(9))));
-    assert_eq!(app.queue.len(), 1, "asked once");
+    assert_eq!(
+        app.targets()[0],
+        [Target::Tab(Tab::Downloads), Target::CancelDownload(id(9))]
+    );
+    // B closes the sheet and installs nothing.
+    let _ = app.update(Message::Activate(Target::Open(id(10))));
+    let _ = app.update(Message::Activate(Target::Install(id(10))));
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.sheet, None);
+    assert!(!app.queued(&id(10)));
+}
+
+fn library(free: u64) -> Library {
+    Library {
+        path: PathBuf::from("/games"),
+        label: None,
+        space: Some(games::source::Space {
+            free,
+            total: 1_000_000_000_000,
+        }),
+    }
+}
+
+/// Issue #897: with one library and room, confirming in our sheet asks the compositor to
+/// answer Steam's dialog unseen, and says how it went; otherwise Steam's dialog shows.
+#[test]
+fn an_install_confirmed_in_our_sheet_is_asked_for_unseen() {
+    use install::{Answer, Choice, read_answer};
+    let dir = std::env::temp_dir().join(format!("games-install-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join(install::INSTALL_MARK);
+    let confirm = |app: &mut App, game: u32| {
+        app.busy = None;
+        let _ = app.update(Message::Activate(Target::Install(id(game))));
+        let _ = app.update(Message::Activate(Target::Confirm));
+    };
+    let refreshed = |app: &mut App| {
+        let quick = app.quick.clone();
+        let _ = app.refreshed(quick);
+    };
+
+    let mut app = app();
+    app.install_mark = Some(mark.clone());
+    app.full.libraries = vec![library(400_000_000_000)];
+    assert_eq!(app.install_choice(&id(9)), Choice::Unseen);
+    confirm(&mut app, 9);
+    assert_eq!(std::fs::read_to_string(&mark).unwrap(), "ask 9\n");
+    assert_eq!(read_answer(&mark, 9), Some(Answer::Waiting));
+    refreshed(&mut app);
+    assert!(app.install_asked.is_some(), "waits for the compositor");
+    // The compositor pressed Steam's button: said once Steam's manifests show the download.
+    std::fs::write(&mark, "accepted 9\n").unwrap();
+    refreshed(&mut app);
+    assert!(app.install_asked.is_some(), "waits for Steam's manifest");
+    let queued = Progress {
+        status: Status::Queued,
+        done: 0,
+        total: 0,
+    };
+    app.quick.downloads.push((id(9), queued));
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_STARTED.get()));
+    assert_eq!(app.install_asked, None);
+    assert!(!mark.exists());
+
+    // The dialog did not close: it shows, and we say why.
+    confirm(&mut app, 10);
+    std::fs::write(&mark, "shown 10\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_SHOWN.get()));
+    // No answer at all, or another game's: said once late.
+    confirm(&mut app, 11);
+    std::fs::write(&mark, "accepted 10\n").unwrap();
+    refreshed(&mut app);
+    assert!(app.install_asked.is_some());
+    app.install_asked = Some((11, Instant::now() - install::ANSWER_WAIT));
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_NO_ANSWER.get()));
+
+    // Not enough room, or several libraries: Steam's dialog shows, no request.
+    for libraries in [
+        vec![library(3_000_000_000)],
+        vec![library(400_000_000_000), library(900_000_000_000)],
+    ] {
+        app.full.libraries = libraries;
+        assert_ne!(app.install_choice(&id(12)), Choice::Unseen);
+        confirm(&mut app, 12);
+        assert!(!mark.exists(), "a request for Steam's dialog to choose");
+        assert_eq!(app.install_asked, None);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Issue #913: a download Steam paused (or left without its manifest, read as paused) offers
+/// « Reprendre », which asks the compositor to press Steam's « Resume » unseen; what is said
+/// follows its answer and Steam's manifest.
+#[test]
+fn a_paused_download_is_taken_up_again_in_steam_unseen() {
+    let dir = std::env::temp_dir().join(format!("games-resume-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join(install::INSTALL_MARK);
+    let paused = |status| Progress {
+        status,
+        done: 59,
+        total: 63,
+    };
+    let games = vec![listed(6, "Jeu 6", false, 0), listed(7, "Jeu 7", false, 0)];
+    let fake = Fake {
+        games: games.clone(),
+        page: true,
+        ..Fake::default()
+    };
+    let mut app = App::with_sources(Arc::new(vec![Box::new(fake)]), false);
+    let mut full = Full {
+        games,
+        signed_in: true,
+        ..Full::default()
+    };
+    full.capabilities
+        .insert("steam".into(), Fake::default().capabilities());
+    let _ = app.loaded(full);
+    app.quick.signed_in = true;
+    app.quick.downloads = vec![(id(6), paused(Status::Paused))];
+    app.install_mark = Some(mark.clone());
+    let refreshed = |app: &mut App| {
+        let quick = app.quick.clone();
+        let _ = app.refreshed(quick);
+    };
+
+    let _ = app.update(Message::Activate(Target::Open(id(6))));
+    assert_eq!(
+        app.targets()[0],
+        [Target::ResumeIn(id(6)), Target::CancelDownload(id(6))]
+    );
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(6))));
+    assert_eq!(std::fs::read_to_string(&mark).unwrap(), "resume 6\n");
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTING.get()));
+    // Pressed, but Steam's manifest still says paused: nothing said yet.
+    std::fs::write(&mark, "accepted 6\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTING.get()));
+    app.quick.downloads = vec![(id(6), paused(Status::Downloading))];
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTED.get()));
+    assert!(!mark.exists());
+
+    // Pressed, and the manifest never moves: said so, not « repris ».
+    app.quick.downloads = vec![(id(6), paused(Status::Paused))];
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(6))));
+    std::fs::write(&mark, "accepted 6\n").unwrap();
+    refreshed(&mut app);
+    app.install_accepted = Some(Instant::now() - install::DOWNLOAD_WAIT);
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_NOT_STARTED.get()));
+
+    // Steam's page shown to the player; no window of Steam at all.
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(6))));
+    std::fs::write(&mark, "shown 6\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_SHOWN.get()));
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(6))));
+    std::fs::write(&mark, "missed 6\n").unwrap();
+    refreshed(&mut app);
+    assert_eq!(app.notice.as_deref(), Some(t::INSTALL_NO_ANSWER.get()));
+
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn an_installed_game_offers_what_its_source_can_do() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(1))));
-    let targets = app.targets();
-    assert_eq!(targets[1], [Target::Play(id(1))]);
-    // « Favoris », then what the source does (one library: nowhere to move it), Sherlock.
-    assert_eq!(targets[2].len(), 6);
-    assert_eq!(targets[2][5], Target::Sherlock(id(1)));
-    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+    let options = Target::Options(id(1));
+    assert_eq!(
+        app.targets(),
+        [vec![
+            Target::Play(id(1)),
+            options.clone(),
+            Target::Favorite(id(1))
+        ]]
+    );
+    // « Options » (lot J-42): the panel over the page.
+    let _ = app.update(Message::Activate(options.clone()));
+    let row = |a: Action| vec![Target::Setting(a)];
+    // Without MangoHud no counter; the fake source opens no launcher; one library: no move.
+    assert_eq!(
+        app.targets(),
+        [
+            row(Action::Favorite),
+            row(Action::Proton),
+            row(Action::Sherlock),
+            row(Action::Verify),
+            row(Action::Uninstall),
+        ]
+    );
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    assert!(app.options.is_none());
     assert_eq!(app.targets(), [vec![Target::Confirm], vec![Target::Back]]);
-    // A source that only launches offers only « Jouer ».
+    assert_eq!(app.focused(), Some(Target::Back), "« Annuler » first");
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.sheet, None);
+    assert_eq!(
+        app.focused(),
+        Some(options),
+        "closed, the sheet gives the focus back to « Options »"
+    );
+    // A source that only launches offers « Jouer », « Options » and the favourite; the panel
+    // holds only the favourite.
     app.full.capabilities.insert(
         "steam".into(),
         Capabilities {
@@ -205,48 +484,125 @@ fn an_installed_game_offers_what_its_source_can_do() {
             ..Capabilities::default()
         },
     );
-    let _ = app.update(Message::Press(Press::Back));
-    assert_eq!(app.targets()[1], [Target::Play(id(1))]);
-    assert_eq!(app.targets()[2], [Target::Favorite(id(1))]);
+    assert_eq!(app.targets()[0][0], Target::Play(id(1)));
+    let _ = app.update(Message::Press(Press::Options));
+    assert_eq!(app.targets(), [row(Action::Favorite)]);
 }
 
+/// Lot J-41: « Sur cet ordinateur » says how the last start went, read as the page opened; a
+/// start that ended within 15 s failed, and Sherlock is offered under the card.
 #[test]
-fn tabs_follow_the_shoulders() {
+fn a_page_says_how_the_last_start_went() {
+    use crate::app::page::Facts;
+    use games::source::Launched;
     let mut app = app();
+    let _ = app.update(Message::Activate(Target::Open(id(2))));
+    assert_eq!(app.facts(&id(2)), None, "read off the interface's thread");
+    let launched = |ran| Launched {
+        at: 1_795_000_000,
+        ended: Some((ran, 0)),
+    };
+    let read = |app: &mut App, launched| {
+        let facts = Facts {
+            library: None,
+            launched: Some(launched),
+        };
+        let _ = app.update(Message::Facts(id(2), Box::new(facts)));
+    };
+    read(&mut app, launched(3_600));
+    assert_eq!(app.failed_launch(&id(2)), None);
+    assert_eq!(app.targets().len(), 1);
+    read(&mut app, launched(8));
+    assert_eq!(app.failed_launch(&id(2)), Some(8));
+    assert_eq!(app.targets()[1], [Target::Sherlock(id(2))]);
+    // The facts of another game do not show here.
+    let _ = app.update(Message::Facts(id(3), Box::default()));
+    assert_eq!(app.failed_launch(&id(2)), Some(8));
+    // X opens « Options » from a cover too, over the section (lot J-42).
+    let _ = app.update(Message::Press(Press::Back));
+    let _ = app.update(Message::Press(Press::Options));
+    assert!(matches!(app.screen, Screen::Tab(_)));
+    assert!(app.options.is_some());
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.options.is_none());
+}
+
+/// Lot J-37: LB and RB go through « Accueil », « Bibliothèque », « Téléchargements », without
+/// wrapping, and only at the top level.
+#[test]
+fn sections_follow_the_shoulders_at_the_top_level_only() {
+    let mut app = app();
+    assert_eq!(Tab::ALL, [Tab::Home, Tab::Library, Tab::Downloads]);
     let _ = app.update(Message::Press(Press::Next));
-    assert_eq!(app.screen, Screen::Tab(Tab::Recent));
-    assert_eq!(app.targets()[1].len(), 4, "the four games played");
-    let _ = app.update(Message::Press(Press::Next));
-    assert_eq!(app.screen, Screen::Tab(Tab::Favorites));
-    assert_eq!(app.targets().len(), 1, "no favorite yet");
-    let _ = app.update(Message::Press(Press::Next));
-    assert_eq!(app.screen, Screen::Tab(Tab::Controllers));
-    assert_eq!(app.targets().len(), 1, "no controller yet");
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.targets()[1].len(), app.columns(), "every game");
+    assert_eq!(app.focused(), Some(Target::Open(id(1))));
     let _ = app.update(Message::Press(Press::Next));
     assert_eq!(app.screen, Screen::Tab(Tab::Downloads));
     assert_eq!(
-        app.targets()[1..],
-        [
-            vec![Target::Pause],
-            vec![Target::Open(id(5)), Target::CancelDownload(id(5))]
-        ]
+        app.targets(),
+        [vec![Target::Open(id(5)), Target::CancelDownload(id(5))]]
     );
     let _ = app.update(Message::Press(Press::Next));
     assert_eq!(app.screen, Screen::Tab(Tab::Downloads));
     let _ = app.update(Message::Press(Press::Previous));
-    assert_eq!(app.screen, Screen::Tab(Tab::Controllers));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    // One level down, they do nothing.
+    let _ = app.update(Message::Activate(Target::Open(id(3))));
+    let _ = app.update(Message::Press(Press::Next));
+    let _ = app.update(Message::Press(Press::Previous));
+    assert_eq!(app.screen, Screen::Game(id(3)));
+}
+
+/// Lot J-37: B goes back one level, then to the top of the section, then does nothing.
+#[test]
+fn b_goes_back_one_level_then_to_the_top() {
+    let mut app = app();
+    let _ = app.update(Message::Press(Press::Next));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.focused(), Some(Target::Open(id(9))));
+    let _ = app.update(Message::Press(Press::Select));
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.focused(), Some(Target::Open(id(9))));
+    assert!(!app.at_top());
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.focused(), Some(Target::Open(id(1))), "its top");
+    assert!(app.at_top());
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library), "nothing more");
+    assert_eq!(app.focused(), Some(Target::Open(id(1))));
+    // « Manettes », under the menu opened on a game's page: B leads back to that page.
+    let _ = app.update(Message::Activate(Target::Open(id(2))));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    let options = app.focus;
+    assert_eq!(app.focused(), Some(Target::Options(id(2))));
+    let _ = app.open_controllers();
+    assert_eq!(app.screen, Screen::Controllers);
+    assert_eq!(app.back_label(), t::BACK);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.screen, Screen::Game(id(2)));
+    assert_eq!(app.focus, options);
+    assert_eq!(app.back_label(), Tab::Library.label());
+    // Opened over a section, it names that section.
+    let _ = app.update(Message::Press(Press::Back));
+    let _ = app.open_controllers();
+    assert_eq!(app.back_label(), Tab::Library.label());
+    let _ = app.update(Message::Activate(Target::Back));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
 }
 
 #[test]
-fn a_favorite_is_kept_and_shown_in_its_tab() {
+fn a_favorite_is_kept_and_shown_on_the_home() {
     let mut app = app();
-    let _ = app.update(Message::Activate(Target::Open(id(2))));
-    assert_eq!(app.targets()[2][0], Target::Favorite(id(2)));
-    let _ = app.update(Message::Activate(Target::Favorite(id(2))));
-    assert_eq!(app.favorites, [id(2)]);
+    let _ = app.update(Message::Activate(Target::Open(id(9))));
+    assert_eq!(app.targets()[0][2], Target::Favorite(id(9)));
+    let _ = app.update(Message::Activate(Target::Favorite(id(9))));
+    assert_eq!(app.favorites, [id(9)]);
     let _ = app.update(Message::Activate(Target::Back));
-    let _ = app.update(Message::Activate(Target::Tab(Tab::Favorites)));
-    assert_eq!(app.targets()[1], [Target::Open(id(2))]);
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    assert_eq!(app.targets()[2], [Target::Open(id(9))]);
 }
 
 #[test]
@@ -262,21 +618,22 @@ fn a_shelf_keeps_the_focus_in_view() {
 fn the_background_follows_the_focused_game() {
     let mut app = app();
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert_eq!(app.motion.backdrop.as_deref(), Some("steam:1"));
-    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
     assert_eq!(app.motion.backdrop.as_deref(), Some("steam:2"));
-    assert_eq!(app.motion.previous.as_deref(), Some("steam:1"));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.motion.backdrop.as_deref(), Some("steam:3"));
+    assert_eq!(app.motion.previous.as_deref(), Some("steam:2"));
 }
 
 #[test]
 fn steam_s_copy_of_a_press_is_left_out() {
     let mut app = app();
+    app.favorites = vec![id(6)];
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     let _ = app.update(Message::Key(Press::Move(Direction::Down)));
-    assert_eq!(app.focus.row, 2, "one move, not two");
+    assert_eq!(app.focus.row, 1, "one move, not two");
     std::thread::sleep(ECHO);
     let _ = app.update(Message::Key(Press::Move(Direction::Down)));
-    assert_eq!(app.focus.row, 3);
+    assert_eq!(app.focus.row, 2);
 }
 
 #[test]
@@ -317,7 +674,10 @@ fn grows_with_the_screen_never_below_the_board() {
 fn a_destructive_confirmation_is_held_not_pressed() {
     let mut app = app();
     let _ = app.update(Message::Activate(Target::Open(id(1))));
-    let _ = app.update(Message::Activate(Target::Sheet(Sheet::Uninstall)));
+    let _ = app.update(Message::Activate(Target::Options(id(1))));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    assert!(!app.holding_needed(), "« Annuler » is pressed");
+    let _ = app.update(Message::Press(Press::Move(Direction::Up)));
     assert!(app.holding_needed());
     // Pressed and let go at once: nothing.
     let _ = app.update(Message::Press(Press::Select));
@@ -338,38 +698,6 @@ fn a_destructive_confirmation_is_held_not_pressed() {
 }
 
 #[test]
-fn the_keyboard_searches_the_library() {
-    let mut app = app();
-    let _ = app.update(Message::Activate(Target::Search));
-    assert!(app.keyboard.is_some());
-    assert_eq!(app.targets().len(), crate::osk::LAYOUT.len());
-    // « z », « e » on the second row, then a physical keyboard's « u ».
-    let _ = app.update(Message::Activate(Target::Key(1, 1)));
-    let _ = app.update(Message::Typed("u".into()));
-    assert_eq!(app.keyboard.as_ref().unwrap().text, "zu");
-    let _ = app.update(Message::Press(Press::Options));
-    assert_eq!(app.keyboard.as_ref().unwrap().text, "z", "X erases");
-    let _ = app.update(Message::Typed("Jeu 1".into()));
-    let _ = app.update(Message::Press(Press::Menu));
-    assert!(app.keyboard.is_none());
-    assert_eq!(app.search, "zJeu 1");
-    assert!(app.grid(Tab::Library).is_empty());
-    let _ = app.update(Message::Activate(Target::Search));
-    for _ in 0..6 {
-        let _ = app.update(Message::Press(Press::Erase));
-    }
-    let _ = app.update(Message::Typed("jeu 1".into()));
-    let _ = app.update(Message::Press(Press::Back));
-    let names: Vec<&str> = app
-        .grid(Tab::Library)
-        .iter()
-        .map(|g| g.name.as_str())
-        .collect();
-    assert_eq!(names, ["Jeu 1", "Jeu 10", "Jeu 11", "Jeu 12"]);
-    assert_eq!(app.focused(), Some(Target::Open(id(1))));
-}
-
-#[test]
 fn the_controller_used_last_names_the_buttons() {
     let mut app = app();
     let pad = crate::pad::Controller {
@@ -381,18 +709,125 @@ fn the_controller_used_last_names_the_buttons() {
     };
     let _ = app.update(Message::Pad(crate::pad::Event::Connected(pad)));
     assert_eq!(app.kind, crate::pad::Kind::PlayStation);
-    assert!(app.controller);
+    assert_eq!(app.input.now, crate::input::Input::Controller);
     let _ = app.update(Message::Pad(crate::pad::Event::Press(
         Press::Next,
         crate::pad::Kind::Xbox,
     )));
     assert_eq!(app.kind, crate::pad::Kind::Xbox);
-    assert_eq!(app.screen, Screen::Tab(Tab::Recent));
-    let _ = app.update(Message::Activate(Target::Tab(Tab::Controllers)));
-    assert_eq!(app.targets()[1], [Target::Rumble("event7".into())]);
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    let _ = app.open_controllers();
+    assert_eq!(
+        app.targets(),
+        [
+            [Target::Rumble("event7".into())],
+            [Target::Pair(super::controllers::Pick::Open)]
+        ]
+    );
+    // Lot J-52: the card says how it is joined, its charge, and that it was pressed last.
+    assert_eq!(
+        app.controller_line(&app.controllers[0]),
+        Some("Batterie 80\u{a0}%".into())
+    );
+    let details = crate::pad::Details {
+        link: Some(crate::pad::Link::Bluetooth),
+        charging: false,
+    };
+    let _ = app.update(Message::Pad(crate::pad::Event::Details(
+        "event7".into(),
+        details,
+    )));
+    let _ = app.update(Message::Pad(crate::pad::Event::Used("event7".into())));
+    let pad = &app.controllers[0];
+    assert!(app.pads.is_used(pad));
+    assert_eq!(app.shown_controller(), Some(pad));
+    assert_eq!(
+        app.controller_line(pad),
+        Some("Bluetooth · Batterie 80\u{a0}%".into())
+    );
+    assert_eq!(app.hints()[0].words, t::RUMBLE_TEST);
     let _ = app.update(Message::Pad(crate::pad::Event::Gone("event7".into())));
-    assert!(!app.controller && app.controllers.is_empty());
-    assert_eq!(app.targets().len(), 1);
+    assert!(app.controllers.is_empty());
+    assert!(app.pads.used.is_none() && app.pads.details.is_empty());
+    assert_eq!(app.input.now, crate::input::Input::Keyboard, "no mark left");
+    assert_eq!(
+        app.targets(),
+        [[Target::Pair(super::controllers::Pick::Open)]]
+    );
+}
+
+/// Lot J-52b: « Appairer une manette Bluetooth » opens its page, which lists the controllers
+/// BlueZ found, pairs one with A, confirms the agent's code with A or refuses it with B, says a
+/// failure, and closes on « Manettes » once paired or with B.
+#[test]
+fn a_controller_is_paired_from_its_page() {
+    use super::controllers::{Bt, Pick};
+    use system_services::bluetooth::{Asked, Bluetooth, Device, Kind, Pairing, Reply};
+    let mut app = app();
+    let _ = app.open_controllers();
+    let open = Target::Pair(Pick::Open);
+    assert_eq!(app.targets(), [[open.clone()]], "no controller yet");
+    let _ = app.update(Message::Activate(open.clone()));
+    assert!(app.pads.search.is_some());
+    assert_eq!(app.back_label(), t::CONTROLLERS);
+    let path = "/org/bluez/hci0/dev_1";
+    let found = Bluetooth {
+        adapter: "/org/bluez/hci0".into(),
+        powered: true,
+        connected: 0,
+        devices: vec![Device {
+            path: path.into(),
+            name: "Manette sans fil".into(),
+            kind: Kind::Gamepad,
+            paired: false,
+            connected: false,
+            battery: None,
+        }],
+    };
+    let bt = |m| Message::Bluetooth(m);
+    let _ = app.update(bt(Bt::Read(Ok(found))));
+    let search = app.pads.search.as_ref().unwrap();
+    assert!(search.scanning.is_some(), "the scan starts");
+    let device = Target::Pair(Pick::Device(path.into()));
+    assert_eq!(app.targets(), [[device.clone()]]);
+    assert_eq!(app.hints()[0].words, t::PAIR_HINT);
+    let _ = app.update(Message::Activate(device));
+    assert_eq!(
+        app.pads.search.as_ref().unwrap().busy.as_deref(),
+        Some(path)
+    );
+    // The agent asks: A confirms, B refuses.
+    let (sender, mut answer) = iced::futures::channel::oneshot::channel();
+    let asked = Pairing::Ask(Asked::Confirm("042042".into()), Reply::new(sender));
+    let _ = app.update(bt(Bt::Pairing(asked)));
+    assert_eq!(app.targets(), [[Target::Pair(Pick::Confirm)]]);
+    assert_eq!(app.hints()[0].words, t::PAIR_CONFIRM);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(answer.try_recv(), Ok(Some(false)));
+    assert!(app.pads.search.is_some(), "still on the page");
+    let (sender, mut answer) = iced::futures::channel::oneshot::channel();
+    let asked = Pairing::Ask(Asked::Confirm("042042".into()), Reply::new(sender));
+    let _ = app.update(bt(Bt::Pairing(asked)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(answer.try_recv(), Ok(Some(true)));
+    // A failure is said; the controller can be paired again.
+    let failed = Pairing::Done(Err(system_services::Problem::Failed("no".into())));
+    let _ = app.update(bt(Bt::Pairing(failed)));
+    let search = app.pads.search.as_ref().unwrap();
+    assert_eq!(search.failure, Some(t::PAIR_FAILED));
+    assert!(search.busy.is_none());
+    // Paired: back on « Manettes », on its button, with a word.
+    let _ = app.update(bt(Bt::Pairing(Pairing::Done(Ok(())))));
+    assert!(app.pads.search.is_none());
+    assert_eq!(app.notice.as_deref(), Some("Manette appairée."));
+    assert_eq!(app.screen, Screen::Controllers);
+    // B on the page closes it on « Manettes », then B leaves « Manettes ».
+    let _ = app.update(Message::Activate(open.clone()));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.pads.search.is_none());
+    assert_eq!(app.focused(), Some(open));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(matches!(app.screen, Screen::Tab(_)));
 }
 
 #[test]
@@ -410,14 +845,16 @@ fn the_guide_button_opens_the_quick_access_menu_over_everything() {
     let _ = app.update(Message::QuickRead(Box::new(status)));
     // The menu takes the presses: down to the tools, not the library's grid.
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert_eq!(app.focus, Focus::at(1, 0), "the page's focus does not move");
-    let menu = app.menu.as_ref().unwrap();
-    assert_eq!(menu.focused(false), Some(crate::quick::Item::Fps));
-    // No game runs: no « Quitter le jeu ».
     assert_eq!(
-        menu.rows(app.quick_running()).last().unwrap(),
-        &[crate::quick::Item::Desktop]
+        app.focus,
+        Focus::default(),
+        "the page's focus does not move"
     );
+    let menu = app.menu.as_ref().unwrap();
+    assert_eq!(menu.focused(), Some(crate::quick::Item::Screenshot));
+    // No game runs: no strip, no « Quitter le jeu ».
+    assert_eq!(menu.rows()[0], [crate::quick::Item::Volume]);
+    assert_eq!(menu.rows().last().unwrap(), &[crate::quick::Item::Desktop]);
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.menu.is_none(), "B closes it");
     let _ = app.update(Message::Service(launcher::service::Request::Toggle));
@@ -432,10 +869,12 @@ fn quitting_the_game_is_held() {
     app.quick.running = Some(id(1));
     let _ = app.update(Message::Press(Press::Home));
     let _ = app.update(Message::QuickRead(Box::default()));
-    let rows = app.menu.as_ref().unwrap().rows(true).len();
-    for _ in 0..rows {
-        let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    }
+    // The game's strip first, « Revenir au jeu » focused, « Quitter le jeu » beside it.
+    assert_eq!(
+        app.menu.as_ref().unwrap().focused(),
+        Some(crate::quick::Item::Resume)
+    );
+    assert!(!app.holding_needed());
     let _ = app.update(Message::Press(Press::Move(Direction::Right)));
     assert!(app.holding_needed());
     let _ = app.update(Message::Press(Press::Select));
@@ -450,12 +889,12 @@ fn quitting_the_game_is_held() {
 }
 
 #[test]
-fn y_asks_sherlock_and_his_fixes_are_chosen() {
+fn sherlock_s_fixes_are_chosen() {
     use games::compat::{AntiCheat, Cause, Confidence, Diagnosis, Fix, Kind as Why, Verdict};
     let mut app = app();
-    app.focus = Focus::at(2, 1);
+    app.focus = Focus::at(1, 0);
     assert_eq!(app.focused(), Some(Target::Open(id(2))));
-    let _ = app.update(Message::Press(Press::Sherlock));
+    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
     assert_eq!(app.screen, Screen::Game(id(2)));
     assert_eq!(app.sheet, Some(Sheet::Sherlock));
     assert_eq!(
@@ -485,7 +924,7 @@ fn y_asks_sherlock_and_his_fixes_are_chosen() {
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     assert!(app.holding_needed(), "the prefix made again is held");
     // An anti-cheat that refuses Linux: nothing to choose.
-    let _ = app.update(Message::Press(Press::Sherlock));
+    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
     let blocked = Diagnosis {
         causes: vec![Cause {
             kind: Why::AntiCheatBlocked(AntiCheat::Vanguard),
@@ -501,37 +940,205 @@ fn y_asks_sherlock_and_his_fixes_are_chosen() {
     assert_eq!(app.targets(), [vec![Target::Back]]);
 }
 
+/// Lot J-44: the checks before the launch are a state of the launch screen, not a sheet:
+/// « Jouer quand même » asks for the game; nothing found, the game is asked for at once.
 #[test]
-fn ready_to_play_warns_before_the_launch() {
+fn the_checks_before_the_launch_show_on_the_launch_screen() {
+    use super::launch::Phase;
     let mut app = app();
     app.cards = (Some("AMD"), Some("NVIDIA"));
     app.dedicated = false;
     let _ = app.update(Message::Activate(Target::Play(id(1))));
-    assert_eq!(app.warnings, [Warning::Driver]);
-    assert_eq!(app.sheet, Some(Sheet::Ready));
-    assert_eq!(app.targets()[0], [Target::PlayAnyway(id(1))]);
-    let _ = app.update(Message::Activate(Target::PlayAnyway(id(1))));
+    let launch = app.launch.as_ref().expect("the launch screen");
+    assert_eq!(launch.phase, Phase::Checks(vec![Warning::Driver]));
     assert_eq!(app.sheet, None);
-    assert!(app.starting.is_some(), "started anyway");
-    // Nothing found: the game starts at once.
+    assert_eq!(
+        app.targets(),
+        [vec![Target::PlayAnyway(id(1)), Target::Back]]
+    );
+    let _ = app.update(Message::Activate(Target::PlayAnyway(id(1))));
+    assert_eq!(
+        app.launch.as_ref().map(|l| &l.phase),
+        Some(&Phase::Starting)
+    );
+    // Nothing found: the game is asked for at once.
     app.dedicated = true;
-    app.starting = None;
+    app.launch = None;
     let _ = app.update(Message::Activate(Target::Play(id(1))));
-    assert!(app.warnings.is_empty() && app.sheet.is_none() && app.starting.is_some());
+    assert_eq!(
+        app.launch.as_ref().map(|l| &l.phase),
+        Some(&Phase::Starting)
+    );
 }
 
+/// Issue #866: a launch that fails says so, with « Réessayer » and « Demander à Sherlock »,
+/// instead of a line that disappears; Steam's shaders and questions hold the wait; B cancels,
+/// and a game cancelled that starts all the same is ended.
 #[test]
-fn the_launchers_stay_reachable_after_the_library() {
+fn the_launch_screen_follows_the_game_to_its_two_failures() {
+    use super::launch::{EARLY_END, Phase};
+    use games::source::Starting;
     let mut app = app();
+    let read = |app: &mut App, running: Option<Id>, starting: Option<Starting>| {
+        let quick = Quick {
+            running,
+            starting,
+            ..app.quick.clone()
+        };
+        let _ = app.refreshed(quick);
+    };
+    let phase = |app: &App| app.launch.as_ref().map(|l| l.phase.clone());
+    let press = |app: &mut App, press: Press| {
+        let _ = app.update(Message::Press(press));
+    };
+    app.focus = Focus::at(0, 0);
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    assert_eq!(phase(&app), Some(Phase::Starting));
+    assert!(app.targets().is_empty(), "B alone cancels");
+    let hints: Vec<_> = app.hints().iter().map(|h| h.words).collect();
+    assert_eq!(hints, [t::LAUNCH_CANCEL]);
+    // Steam prepares the shaders for minutes: the wait is counted from its last word.
+    let asked = app.launch.as_ref().unwrap().since;
+    read(&mut app, None, Some(Starting::Shaders(Some(40))));
+    let heard = app.launch.as_ref().unwrap().heard;
+    assert!(heard >= asked);
+    assert_eq!(
+        app.launch.as_ref().unwrap().step,
+        Some(Starting::Shaders(Some(40)))
+    );
+    let _ = app.update(Message::Tick(
+        heard + START_TIMEOUT - Duration::from_secs(1),
+    ));
+    assert_eq!(phase(&app), Some(Phase::Starting));
+    // Nothing after 90 s: the first failure, « Réessayer » first.
+    read(&mut app, None, None);
+    let heard = app.launch.as_ref().unwrap().heard;
+    let _ = app.update(Message::Tick(
+        heard + START_TIMEOUT + Duration::from_secs(1),
+    ));
+    assert_eq!(phase(&app), Some(Phase::NotStarted));
+    assert_eq!(
+        app.targets(),
+        [vec![
+            Target::Play(id(1)),
+            Target::Sherlock(id(1)),
+            Target::Back
+        ]]
+    );
+    // « Réessayer »: its processes come, then go at once: the second failure.
+    press(&mut app, Press::Select);
+    assert_eq!(phase(&app), Some(Phase::Starting));
+    // Steam's log caught between « waiting for user response » and its answer, as on the
+    // laptop: a question read once is not said, and none stays once the game starts.
+    read(&mut app, None, Some(Starting::Question));
+    assert_eq!(
+        app.launch.as_ref().unwrap().step,
+        None,
+        "a question read once"
+    );
+    read(&mut app, None, Some(Starting::Question));
+    assert_eq!(
+        app.launch.as_ref().unwrap().step,
+        Some(Starting::Question),
+        "a question read twice"
+    );
+    read(&mut app, Some(id(1)), None);
+    assert!(matches!(phase(&app), Some(Phase::Running(_))));
+    assert_eq!(app.launch.as_ref().unwrap().step, None, "a question left");
+    read(&mut app, None, None);
+    assert!(matches!(phase(&app), Some(Phase::Ended(s)) if s >= 1));
+    assert_eq!(app.focused(), Some(Target::Sherlock(id(1))));
+    // « Retour »: where « Jouer » was pressed.
+    press(&mut app, Press::Back);
+    assert!(app.launch.is_none());
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    // A game that runs on: the screen leaves after EARLY_END.
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    read(&mut app, Some(id(1)), None);
+    let Some(Phase::Running(at)) = phase(&app) else {
+        panic!("running");
+    };
+    let _ = app.update(Message::Tick(at + EARLY_END + Duration::from_secs(1)));
+    assert!(app.launch.is_none());
+    // Cancelled while Steam works, the game ended if it starts all the same.
+    read(&mut app, None, None);
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    press(&mut app, Press::Back);
+    assert!(app.launch.is_none() && app.cancelled.is_some());
+    assert!(app.busy.is_none());
+    read(&mut app, Some(id(1)), None);
+    assert!(app.cancelled.is_none());
+    assert_eq!(
+        app.busy.as_ref().map(|b| b.label.as_str()),
+        Some(t::QUITTING.get())
+    );
+}
+
+/// Issue #916: « Jouer » on the game running, labelled « Revenir au jeu », asks the compositor
+/// to bring its window back and starts nothing; so does the Quick Access menu closed while it
+/// runs, as the game may have minimized itself when the menu took the keyboard.
+#[test]
+fn the_game_running_is_brought_back_not_started_again() {
+    use crate::quick::{GAME_FRONT_FILE, Places};
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-front-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        state: dir.join(".local/state"),
+        home: dir.clone(),
+        path: Vec::new(),
+    });
+    let request = dir.join(GAME_FRONT_FILE);
+    let asked = |request: &std::path::Path| {
+        let said = std::fs::read_to_string(request).ok();
+        let _ = std::fs::remove_file(request);
+        said
+    };
+    assert_eq!(app.play_label(&id(1)), t::PLAY);
+    app.quick.running = Some(id(1));
+    assert_eq!(app.play_label(&id(1)), t::BACK_TO_GAME);
+    assert_eq!(app.play_label(&id(2)), t::PLAY, "another game");
+    let _ = app.update(Message::Activate(Target::Play(id(1))));
+    assert!(app.launch.is_none(), "not started a second time");
+    assert_eq!(asked(&request).as_deref(), Some("1\n"));
+
+    // The Quick Access menu: opened, nothing asked; closed, the game comes back.
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.menu.is_some());
+    assert_eq!(asked(&request), None);
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.menu.is_none());
+    assert_eq!(asked(&request).as_deref(), Some("1\n"));
+    // No game running: closing it asks nothing.
+    app.quick.running = None;
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::Press(Press::Home));
+    assert_eq!(asked(&request), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Lot J-38: « Lanceurs » shows only with a launcher other than Steam, whose own interface is
+/// « Ouvrir Steam » in « Menu ».
+#[test]
+fn the_launchers_stay_reachable_on_the_home() {
+    let mut app = app();
+    assert!(app.launchers().is_empty(), "Steam alone");
+    let fake = Fake {
+        games: app.full.games.clone(),
+        ..Fake::default()
+    };
+    app.sources = Arc::new(vec![Box::new(fake), Box::new(Other)]);
     let rows = app.targets();
-    assert_eq!(rows.last().unwrap(), &[Target::Launcher("steam")]);
-    assert_eq!(app.launchers(), [("steam", "Steam")]);
+    assert_eq!(rows.last().unwrap(), &[Target::Launcher("lutris")]);
+    assert_eq!(app.launchers(), [("lutris", "Lutris")]);
     // The fake source opens no game page of its own: no « Ouvrir dans ».
-    let _ = app.update(Message::Activate(Target::Open(id(1))));
+    let _ = app.update(Message::Activate(Target::Options(id(1))));
     assert!(
-        !app.targets()[2]
+        !app.targets()
             .iter()
-            .any(|t| matches!(t, Target::OpenIn(_)))
+            .flatten()
+            .any(|t| *t == Target::Setting(super::options::Action::OpenIn))
     );
 }
 
@@ -558,6 +1165,24 @@ fn the_wait_for_steam_s_sign_in_ends() {
     }));
     assert_eq!(app.steam_wait(), Some(Wait::Updating(Some(25))));
     assert_eq!(app.targets(), [vec![Target::Back]]);
+    // Lot J-50: an update that no longer moves ends the wait too; one that moves waits anew.
+    let stuck = onboard::Opening {
+        update: Some(Update {
+            progress: Some((100, 400)),
+        }),
+        helper: false,
+    };
+    app.connecting = Some((Service::Steam, ago(onboard::UPDATE_STALLED)));
+    let _ = app.update(Message::Opened(stuck));
+    assert_eq!(app.steam_wait(), Some(Wait::Late), "stuck at 25 %");
+    assert_eq!(app.targets(), [vec![Target::ConnectRetry, Target::Back]]);
+    let _ = app.update(Message::Opened(onboard::Opening {
+        update: Some(Update {
+            progress: Some((200, 400)),
+        }),
+        helper: false,
+    }));
+    assert_eq!(app.steam_wait(), Some(Wait::Updating(Some(50))));
     let _ = app.update(Message::Opened(onboard::Opening::default()));
     assert_eq!(
         app.steam_wait(),
@@ -579,20 +1204,21 @@ fn the_wait_for_steam_s_sign_in_ends() {
     assert_eq!(app.steam_wait(), None);
 }
 
+/// Lot J-50: three steps, the accounts first, each skipped with « Plus tard », the last one
+/// ending on « Terminer »; « Premiers pas » in « Menu » opens them again.
 #[test]
 fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     use crate::onboarding::{Choice, Onboarding, Presence, Service, Step};
     let mut app = app();
-    app.onboarding = Some(Onboarding::first(None));
+    app.onboarding = Some(Onboarding::first());
     app.focus = Focus::at(0, 0);
     let _ = app.update(Message::Probed(vec![
         (Service::Steam, Presence::SignedOut),
         (Service::Discord, Presence::Installed),
     ]));
     let step = |app: &App| app.onboarding.as_ref().map(|o| o.step);
-    assert_eq!(app.focused(), Some(Target::Onboard(Choice::Next)));
-    let _ = app.update(Message::Press(Press::Select));
-    assert_eq!(step(&app), Some(Step::Accounts));
+    assert_eq!(step(&app), Some(Step::Accounts), "no welcome before");
+    assert_eq!(app.focused(), Some(Target::Connect(Service::Steam)));
     assert_eq!(
         app.targets(),
         [
@@ -625,19 +1251,20 @@ fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     assert_eq!(app.targets(), [vec![Target::ConnectDone]]);
     let _ = app.update(Message::Activate(Target::ConnectDone));
     assert!(app.connecting.is_none());
-    // « Plus tard » on each step, then « Aller à la bibliothèque ».
-    for next in [Step::Controller, Step::Library, Step::Ready] {
+    // « Plus tard » on each step, then « Terminer » alone on the last one.
+    for next in [Step::Controller, Step::Buttons] {
         let _ = app.update(Message::Activate(Target::Onboard(Choice::Later)));
         assert_eq!(step(&app), Some(next));
     }
+    assert_eq!(app.targets(), [vec![Target::Onboard(Choice::Next)]]);
     let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
     assert!(app.onboarding.is_none());
     assert!(app.saved.done);
-    assert_eq!(app.screen, Screen::Tab(Tab::Library));
-    // Again from the header's account menu, from « Tes comptes »; B leaves it there.
-    let _ = app.update(Message::Activate(Target::Accounts));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    // Opened again from « Menu »: the accounts first; B there leaves it.
+    let _ = app.update(Message::Press(Press::Menu));
     let _ = app.update(Message::Activate(Target::Account(
-        super::accounts::Action::Presentation,
+        super::accounts::Action::FirstSteps,
     )));
     assert!(app.account_menu.is_none());
     assert_eq!(step(&app), Some(Step::Accounts));
@@ -645,19 +1272,20 @@ fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     assert!(app.onboarding.is_none());
 }
 
-/// Issue #868: the person icon opened the onboarding again. It opens the account menu: Steam's
-/// account by its name, Discord, « Revoir la présentation », « Fermer »; B closes it.
+/// Issue #868 and lot J-36: the person icon opened the onboarding again, ≡ an account sheet.
+/// Both open the « Menu » panel: the Steam account and its page, « Manettes », « Carte
+/// graphique » with two cards and its page, Discord, « Ouvrir Steam », « Revenir au bureau ». B
+/// goes back one page, then closes it.
 #[test]
-fn the_person_icon_opens_the_account_menu() {
-    use super::accounts::Action;
+fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
+    use super::accounts::{Action, Page};
+    use crate::offload::Card;
     use crate::onboarding::{Presence, Service};
     let mut app = app();
-    let header = app.targets()[0].clone();
-    let icon = header.iter().position(|t| *t == Target::Accounts).unwrap();
-    app.focus = Focus::at(0, icon);
-    let _ = app.update(Message::Press(Press::Select));
+    let row = |a: Action| vec![Target::Account(a)];
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    let _ = app.update(Message::Press(Press::Menu));
     assert!(app.onboarding.is_none(), "not the onboarding");
-    assert!(app.account_menu.is_some(), "the account menu");
     let _ = app.update(Message::Probed(vec![
         (Service::Steam, Presence::SignedIn),
         (Service::Discord, Presence::Installed),
@@ -667,36 +1295,81 @@ fn the_person_icon_opens_the_account_menu() {
         app.account_menu.as_ref().and_then(|m| m.persona.as_deref()),
         Some("Watson")
     );
+    // One card: no « Carte graphique ».
     assert_eq!(
         app.targets(),
         [
-            vec![Target::Account(Action::Steam)],
-            vec![Target::Account(Action::Discord)],
-            vec![Target::Account(Action::Presentation)],
-            vec![Target::Back],
+            row(Action::Account),
+            row(Action::Controllers),
+            row(Action::Discord),
+            row(Action::Steam),
+            row(Action::FirstSteps),
+            row(Action::Desktop),
         ]
     );
-    assert_eq!(app.focused(), Some(Target::Account(Action::Steam)));
+    assert_eq!(app.controllers_value(), "Aucune");
+    // The account's page, then back on its row.
+    assert_eq!(app.focused(), Some(Target::Account(Action::Account)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(
+        app.account_menu.as_ref().map(|m| m.page),
+        Some(Page::Account)
+    );
+    assert_eq!(
+        app.targets(),
+        [row(Action::SwitchAccount), row(Action::SignOut)]
+    );
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.account_menu.as_ref().map(|m| m.page), Some(Page::Main));
+    assert_eq!(app.focused(), Some(Target::Account(Action::Account)));
+    // Two cards: the card's page, focused on the one chosen; a choice kept, back on its row.
+    app.cards = (Some("AMD"), Some("NVIDIA"));
+    assert!(app.targets().contains(&row(Action::Card)));
+    let _ = app.update(Message::Activate(Target::Account(Action::Card)));
+    assert_eq!(
+        app.focused(),
+        Some(Target::Account(Action::Choose(Card::Automatic)))
+    );
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert_eq!(app.focused(), Some(Target::Account(Action::Discord)));
-    // B closes it, the focus back on the icon; the library's keys act again.
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.saved.card, Card::Integrated);
+    assert_eq!(app.account_menu.as_ref().map(|m| m.page), Some(Page::Main));
+    assert_eq!(app.focused(), Some(Target::Account(Action::Card)));
+    // B closes it, the focus back where it was; the library's keys act again.
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.account_menu.is_none());
-    assert_eq!(app.focused(), Some(Target::Accounts));
-    // « Fermer » too.
+    assert_eq!(app.focused(), Some(Target::Options(id(1))));
+    // ≡ closes it from a second page too.
+    let _ = app.update(Message::Press(Press::Menu));
+    let _ = app.update(Message::Activate(Target::Account(Action::Account)));
+    let _ = app.update(Message::Press(Press::Menu));
+    assert!(app.account_menu.is_none());
+    // A click on the dimmed screen closes it.
     let _ = app.update(Message::Activate(Target::Accounts));
     let _ = app.update(Message::Activate(Target::Back));
     assert!(app.account_menu.is_none());
-    // Discord being installed from the menu: no line to choose until it is there.
+    // « Manettes »: their page, the menu closed.
+    let _ = app.update(Message::Activate(Target::Accounts));
+    let _ = app.update(Message::Activate(Target::Account(Action::Controllers)));
+    assert!(app.account_menu.is_none());
+    assert_eq!(app.screen, Screen::Controllers);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(
+        app.screen,
+        Screen::Tab(Tab::Home),
+        "where the menu was opened"
+    );
+    // Signed out: the row signs in, no page. Discord being installed: shown, not focused.
     let _ = app.update(Message::Activate(Target::Accounts));
     let _ = app.update(Message::Probed(vec![
         (Service::Steam, Presence::SignedOut),
         (Service::Discord, Presence::Installing),
     ]));
-    assert!(
-        !app.targets()
-            .contains(&vec![Target::Account(Action::Discord)])
-    );
+    assert!(!app.targets().contains(&row(Action::Discord)));
+    let _ = app.update(Message::Activate(Target::Account(Action::Account)));
+    assert!(app.account_menu.is_none());
+    assert!(matches!(app.connecting, Some((Service::Steam, _))));
 }
 
 /// A library of twelve games owned, none installed, two of them played once (issue #854).
@@ -728,21 +1401,64 @@ pub fn to_install() -> App {
     app
 }
 
+/// Lot J-38: with nothing installed the hero has no game; it says how to get one and its button
+/// is in the focus path: « Ouvrir la bibliothèque », or « Ouvrir Steam » with no game at all.
 #[test]
-fn a_library_with_nothing_installed_still_has_its_hero() {
-    let app = to_install();
-    let hero = app.hero().map(|g| g.id.clone());
-    assert_eq!(
-        hero,
-        Some(id(1)),
-        "the last game played, even not installed"
-    );
-    assert_eq!(app.targets()[1], [Target::Open(id(1))]);
-    // None at all: the empty hero, nothing to reach in its row.
+fn a_library_with_nothing_installed_says_how_to_get_a_game() {
+    let mut app = to_install();
+    assert!(app.hero().is_none(), "never a game that cannot start");
+    assert_eq!(app.targets()[0], [Target::Tab(Tab::Library)]);
+    assert_eq!(app.focused(), Some(Target::Tab(Tab::Library)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
     let mut empty = to_install();
     empty.full.games.clear();
     assert!(empty.hero().is_none());
-    assert!(empty.targets()[1].is_empty());
+    assert_eq!(empty.targets(), [[Target::Launcher("steam")]]);
+}
+
+/// Lot J-38: a game installed never played comes when none played is ready; the game running
+/// comes first, with « Revenir au jeu » (issue #916) and « Quitter le jeu » held.
+#[test]
+fn the_hero_shows_the_game_running_then_the_last_played() {
+    let mut ready = to_install();
+    ready.full.games[5].installed = true;
+    assert_eq!(
+        ready.hero().map(|g| g.id.clone()),
+        Some(id(6)),
+        "never played"
+    );
+    let mut app = app();
+    assert_eq!(app.hero().map(|g| g.id.clone()), Some(id(1)));
+    app.quick.running = Some(id(3));
+    assert_eq!(app.hero().map(|g| g.id.clone()), Some(id(3)));
+    assert_eq!(app.targets()[0], [Target::Play(id(3)), Target::Quit]);
+    assert!(
+        app.targets()[1].contains(&Target::Open(id(1))),
+        "the last played back on « Récents »"
+    );
+    app.focus = Focus::default();
+    assert!(!app.holding_needed(), "« Revenir au jeu » first");
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert!(app.holding_needed(), "held, never pressed");
+    assert!(
+        !app.hints()
+            .iter()
+            .any(|h| h.button == sherlock_ui::games::Button::East),
+        "B does nothing at the top of « Accueil »"
+    );
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Frame(since + look::HOLD / 2));
+    assert!(app.busy.is_none(), "not before the end of the hold");
+    let _ = app.update(Message::Frame(since + look::HOLD));
+    assert!(app.hold.is_none());
+    assert!(
+        app.busy
+            .as_ref()
+            .is_some_and(|b| b.label == t::QUITTING.get()),
+        "the launcher is asked to end it"
+    );
 }
 
 #[test]
@@ -784,18 +1500,43 @@ fn the_window_opened_full_screen_lays_out_at_its_size() {
     assert!((laid.height - 900.0).abs() < 1.0, "{laid:?}");
 }
 
+/// Lot J-38: the hero takes 43 % of the height, between 260 and 388. The first shelf shows whole
+/// under it at 1280 by 720 and at 1920 by 1080 (J-37 cut it at 1280 by 720); the second one
+/// takes the hero's room once focused.
 #[test]
-fn the_first_line_of_the_grid_is_never_cut_under_the_hero() {
-    let mut app = to_install();
+fn the_first_shelf_is_never_cut_under_the_hero() {
+    let mut app = app();
+    app.favorites = vec![id(2)];
     app.focus = Focus::at(app.grid_start(), 0);
-    // 1920 by 1080: the first line fits whole under the hero.
-    app.screen_size = Size::new(1920.0, 1080.0);
-    assert!(app.hero_shown());
-    // A small laptop: it would be cut, the hero leaves it the room.
-    app.screen_size = Size::new(1280.0, 720.0);
+    for (size, hero) in [((1920.0, 1080.0), 387.0), ((1280.0, 720.0), 310.0)] {
+        app.screen_size = Size::new(size.0, size.1);
+        assert_eq!(app.hero_height(), hero, "{size:?}");
+        assert!(app.hero_shown(), "{size:?}");
+    }
+    assert_eq!(look::hero_height(500.0), look::HERO_MIN);
+    app.focus = Focus::at(app.grid_start() + 1, 0);
     assert!(!app.hero_shown());
-    app.focus = Focus::at(1, 0);
-    assert!(app.hero_shown(), "the focus on the hero: it shows");
+}
+
+/// Lot J-38: « Récents » holds twelve games at most; the focused shelf slides to keep its tile
+/// whole on screen: four show at 1280 by 720, five at 1920 by 1080.
+#[test]
+fn a_shelf_holds_twelve_tiles() {
+    let mut app = app();
+    for n in 13..=30 {
+        app.full.games.push(listed(
+            n,
+            &format!("Jeu {n}"),
+            true,
+            1_700_000_000 - u64::from(n),
+        ));
+    }
+    let shelves = app.shelves();
+    assert_eq!(shelves[0].1.len(), look::RECENT_MAX);
+    app.screen_size = Size::new(1280.0, 720.0);
+    assert_eq!(app.tiles_shown(), 4);
+    app.screen_size = Size::new(1920.0, 1080.0);
+    assert_eq!(app.tiles_shown(), 5);
 }
 
 /// Lot Q-210: the window is asked for before it is maximized. The runtime drops a maximize for
@@ -835,8 +1576,8 @@ fn the_controller_leaves_the_interface_alone_over_a_game_or_another_window() {
     press(&mut playing, Press::Next);
     press(&mut playing, Press::Select);
     assert_eq!(playing.focus, before);
-    assert_eq!(playing.screen, Screen::Tab(Tab::Library));
-    assert!(playing.busy.is_none() && playing.starting.is_none());
+    assert_eq!(playing.screen, Screen::Tab(Tab::Home));
+    assert!(playing.busy.is_none() && playing.launch.is_none());
     // The guide button still opens the Quick Access menu, which the controller then drives.
     press(&mut playing, Press::Home);
     assert!(playing.menu.is_some());
@@ -896,12 +1637,21 @@ fn a_download_without_a_byte_says_it_is_stuck() {
     );
     let _ = app.refreshed(quick(Health::Stalled));
     assert_eq!(app.state_line(&id(5)), "Bloqué\u{a0}: Steam ne répond plus");
-    // Paused by the user: nothing expected.
-    app.paused = true;
-    let _ = app.refreshed(quick(Health::Stopped));
+    // Paused by Steam: nothing expected.
+    let paused = Quick {
+        downloads: vec![(
+            id(5),
+            Progress {
+                status: Status::Paused,
+                ..waiting
+            },
+        )],
+        signed_in: true,
+        ..Quick::default()
+    };
+    let _ = app.refreshed(paused);
     assert_eq!(app.state_line(&id(5)), t::PAUSED.get());
-    app.paused = false;
-    let _ = app.refreshed(quick(Health::Stopped));
+    let _ = app.refreshed(quick(Health::Fine));
     assert_eq!(
         app.state_line(&id(5)),
         t::QUEUED.get(),
@@ -915,7 +1665,6 @@ fn a_download_without_a_byte_says_it_is_stuck() {
 #[test]
 fn a_launcher_down_shows_its_screen_until_it_is_back() {
     let mut app = app();
-    app.screen = Screen::Tab(Tab::Library);
     let health = |health| Quick {
         signed_in: true,
         health: vec![("steam", health)],
@@ -925,17 +1674,26 @@ fn a_launcher_down_shows_its_screen_until_it_is_back() {
     assert_eq!(app.screen, Screen::LauncherDown);
     assert_eq!(app.trouble(), Some(("Steam", Health::Crashing)));
     assert_eq!(app.focused(), Some(Target::Retry));
-    assert_eq!(app.targets()[1], [Target::Retry, Target::Later]);
+    assert_eq!(
+        app.targets(),
+        [[Target::Retry, Target::Later, Target::Desktop]]
+    );
     // « Plus tard »: the library, not that screen again while Steam is down.
     let _ = app.update(Message::Activate(Target::Later));
     let _ = app.refreshed(health(Health::Stalled));
-    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    // Its banner says so while it lasts, with « Relancer Steam » (lot J-40).
+    let banner = app.banner().expect("the banner of Steam stopped");
+    assert_eq!(banner.action, Target::Retry);
+    assert_eq!(banner.tone, crate::notice::Tone::Warning);
     // Back, then down again: shown again.
     let _ = app.refreshed(health(Health::Fine));
     let _ = app.refreshed(health(Health::Stalled));
     assert_eq!(app.screen, Screen::LauncherDown);
+    // Hung: nothing to read in its journal yet, no « Revenir au bureau ».
+    assert_eq!(app.targets(), [[Target::Retry, Target::Later]]);
     let _ = app.refreshed(health(Health::Fine));
-    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
 }
 
 /// Discord's window over the screen (lot Q-220): B hides it, nothing moving unseen behind it;
@@ -947,6 +1705,7 @@ fn the_discord_tile_toggles_its_window_and_b_hides_it() {
     let dir = std::env::temp_dir().join(format!("games-discord-panel-{}", std::process::id()));
     app.quick_places = Some(Places {
         runtime: dir.clone(),
+        state: dir.join(".local/state"),
         home: dir,
         path: Vec::new(),
     });
@@ -992,4 +1751,569 @@ fn the_discord_tile_toggles_its_window_and_b_hides_it() {
     )));
     assert_eq!(app.discord_panel, Panel::Shown);
     assert!(app.account_menu.is_none());
+}
+
+/// Lot J-49: Discord says one state in the tile and in the menu's row. Without flatpak it is
+/// greyed and A does nothing; open as a Flatpak, X on its tile ends it; its install failed,
+/// the banner says « Réessayer », which installs it again.
+#[test]
+fn discord_has_one_state_and_its_tile_closes_it() {
+    use crate::quick::{Discord, DiscordState, Item, Places, Status};
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-discord-state-{}", std::process::id()));
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        state: dir.join(".local/state"),
+        home: dir.clone(),
+        path: vec![bin.clone()],
+    });
+
+    app.discord = DiscordState::NoFlatpak;
+    let _ = app.update(Message::Activate(Target::Accounts));
+    assert!(
+        !app.targets()
+            .contains(&vec![Target::Account(super::accounts::Action::Discord)])
+    );
+    let _ = app.update(Message::Press(Press::Back));
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::QuickItem(Item::Discord));
+    assert_eq!(app.discord_install, None, "nothing to install it with");
+    assert_eq!(app.notice, None, "A does nothing");
+
+    // Open as a Flatpak: X on its tile ends it.
+    let flatpak = bin.join("flatpak");
+    std::fs::write(
+        &flatpak,
+        "#!/bin/sh\necho \"$*\" > \"$(dirname \"$0\")/calls\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+    app.discord = DiscordState::Open;
+    let status = Status {
+        discord: Discord::Flatpak,
+        ..Status::default()
+    };
+    let _ = app.update(Message::QuickRead(Box::new(status)));
+    app.menu.as_mut().unwrap().focus_on(&Item::Discord);
+    assert!(
+        app.quick_hints()
+            .contains(&(look::Button::West, t::DISCORD_CLOSE))
+    );
+    let _ = app.update(Message::Press(Press::Options));
+    assert_eq!(app.discord_state(), DiscordState::Installed);
+    let calls = bin.join("calls");
+    for _ in 0..100 {
+        if calls.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap(),
+        format!("kill {}\n", crate::quick::DISCORD_FLATPAK)
+    );
+    assert!(
+        !app.quick_hints()
+            .contains(&(look::Button::West, t::DISCORD_CLOSE))
+    );
+
+    // Its install failed: « Réessayer ».
+    let _ = app.update(Message::DiscordInstalled(Err("offline".into())));
+    let _ = app.update(Message::Press(Press::Back));
+    let failed = app.banner().expect("the failure");
+    assert_eq!(failed.action, Target::InstallDiscord);
+    assert_eq!(failed.label, t::RETRY.get());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The hints shown, as buttons and words.
+fn hinted(app: &App) -> Vec<(look::Button, Tr)> {
+    app.hints().iter().map(|h| (h.button, h.words)).collect()
+}
+
+#[test]
+fn the_hints_follow_the_focused_part() {
+    use look::Button::*;
+    let mut app = app();
+    let top = |main: Tr| {
+        vec![
+            (South, main),
+            (West, t::HINT_OPTIONS),
+            (North, t::SEARCH),
+            (Start, t::HINT_MENU),
+        ]
+    };
+    // The hero's « Jouer », at the top: B would do nothing, it is not hinted.
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    assert_eq!(hinted(&app), top(t::PLAY));
+    // A cover: A opens its page, B goes back to the top.
+    app.focus = Focus::at(1, 2);
+    assert_eq!(app.focused(), Some(Target::Open(id(4))));
+    let mut below = top(t::HINT_OPEN);
+    below.push((East, t::HINT_TOP));
+    assert_eq!(hinted(&app), below);
+    // A grid taller than the screen: LT and RT page through it.
+    for n in 13..=60 {
+        app.full
+            .games
+            .push(listed(n, &format!("Jeu {n}"), false, 0));
+    }
+    let _ = app.update(Message::Press(Press::Next));
+    app.focus = Focus::at(2, 0);
+    assert!(hinted(&app).contains(&(Triggers, t::HINT_PAGE)));
+    let _ = app.update(Message::Press(Press::Previous));
+    assert!(
+        !hinted(&app).contains(&(Triggers, t::HINT_PAGE)),
+        "not on the home"
+    );
+    // A game's page: its main button, its options, B names the section it goes back to.
+    let _ = app.update(Message::Activate(Target::Open(id(1))));
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    assert_eq!(
+        hinted(&app),
+        [
+            (South, t::PLAY),
+            (West, t::HINT_OPTIONS),
+            (East, Tab::Home.label())
+        ]
+    );
+    let _ = app.update(Message::Press(Press::Options));
+    assert!(app.options.is_some(), "X: its « Options » panel");
+    assert_eq!(
+        hinted(&app),
+        [(South, t::HINT_SELECT), (East, t::HINT_CLOSE)]
+    );
+    let _ = app.update(Message::Activate(Target::Setting(Action::Proton)));
+    assert_eq!(
+        hinted(&app),
+        [(South, t::HINT_SELECT), (East, t::HINT_BACK)]
+    );
+    // A sheet held, then the account menu.
+    let _ = app.update(Message::Press(Press::Back));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    assert_eq!(
+        hinted(&app),
+        [(South, t::HINT_SELECT), (East, t::HINT_BACK)]
+    );
+    let _ = app.update(Message::Press(Press::Move(Direction::Up)));
+    assert_eq!(hinted(&app), [(South, t::HINT_HOLD), (East, t::HINT_BACK)]);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    let _ = app.update(Message::Press(Press::Menu));
+    assert!(app.account_menu.is_some(), "≡: the « Menu » panel");
+    assert_eq!(
+        hinted(&app),
+        [(South, t::HINT_SELECT), (East, t::HINT_CLOSE)]
+    );
+    let _ = app.update(Message::Press(Press::Menu));
+    assert!(app.account_menu.is_none());
+    assert_eq!(
+        app.focused(),
+        Some(Target::Options(id(1))),
+        "the focus given back where ≡ was pressed"
+    );
+    // The on-screen keyboard: the controller's map; a physical keyboard types itself.
+    let _ = app.update(Message::Press(Press::Search));
+    assert_eq!(
+        hinted(&app),
+        [
+            (South, t::HINT_TYPE),
+            (West, t::HINT_ERASE),
+            (North, t::KEY_SPACE),
+            (Start, t::HINT_RESULTS),
+            (East, t::CANCEL)
+        ]
+    );
+    let _ = app.update(Message::Typed("j".into()));
+    assert_eq!(hinted(&app), [(South, t::HINT_RESULTS), (East, t::CANCEL)]);
+}
+
+#[test]
+fn the_last_input_used_chooses_the_marks_and_the_ring() {
+    let mut app = app();
+    assert_eq!(
+        app.input.now,
+        Input::Keyboard,
+        "nothing plugged in, nothing used"
+    );
+    assert!(app.is_focused(&Target::Play(id(1))));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.input.now, Input::Controller);
+    let _ = app.update(Message::Pointer);
+    assert_eq!(
+        app.input.now,
+        Input::Controller,
+        "Steam's click from the controller"
+    );
+    app.last_pad = None;
+    let _ = app.update(Message::Pointer);
+    assert_eq!(app.input.now, Input::Pointer);
+    assert!(
+        !app.is_focused(&Target::Options(id(1))),
+        "no ring under the pointer"
+    );
+    assert_eq!(app.focused(), Some(Target::Options(id(1))));
+    let _ = app.update(Message::Key(Press::Move(Direction::Left)));
+    assert_eq!(app.input.now, Input::Keyboard);
+    assert!(
+        app.is_focused(&Target::Play(id(1))),
+        "a key shows the ring again"
+    );
+    // Held: the marks do not change under the finger.
+    let _ = app.update(Message::Activate(Target::Open(id(3))));
+    let _ = app.update(Message::Activate(Target::Options(id(3))));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    let _ = app.update(Message::Key(Press::Move(Direction::Up)));
+    let _ = app.update(Message::Key(Press::Select));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.input.now, Input::Keyboard);
+}
+
+#[test]
+fn the_new_buttons_do_what_their_hints_say() {
+    let mut app = app();
+    for n in 13..=60 {
+        app.full
+            .games
+            .push(listed(n, &format!("Jeu {n}"), false, 0));
+    }
+    // LT, RT: a screen of the library's grid; Home, End: its ends.
+    let _ = app.update(Message::Press(Press::Next));
+    app.focus = Focus::at(1, 1);
+    let shown = app.grid_shown(false);
+    let _ = app.update(Message::Press(Press::PageDown));
+    assert_eq!(app.focus, Focus::at(1 + shown, 1));
+    let _ = app.update(Message::Press(Press::PageUp));
+    let _ = app.update(Message::Press(Press::PageUp));
+    assert_eq!(app.focus, Focus::at(1, 1));
+    let _ = app.update(Message::Key(Press::Last));
+    assert_eq!(app.focused(), Some(Target::Open(id(60))));
+    let _ = app.update(Message::Key(Press::First));
+    assert_eq!(app.focus, Focus::at(1, 0));
+    // ⧉: the filter and sort bar, and back.
+    let _ = app.update(Message::Press(Press::View));
+    assert_eq!(app.focus, Focus::at(0, 0));
+    let _ = app.update(Message::Press(Press::View));
+    assert_eq!(app.focus, Focus::at(1, 0));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    // X on a cover: the game's « Options » over the library, B closes it on the cover; Y: the
+    // search.
+    let _ = app.update(Message::Press(Press::Options));
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert_eq!(
+        app.options.as_ref().map(|o| o.id.clone()),
+        Some(app.full.games[0].id.clone())
+    );
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.options.is_none());
+    assert_eq!(app.focus, Focus::at(1, 0));
+    let _ = app.update(Message::Press(Press::Search));
+    assert!(app.keyboard.is_some());
+}
+
+/// Lot J-42: X opens the « Options » panel of the focused game, wherever it is; its rows do what
+/// they say, the Proton version on a second page, the counter kept and given to MangoHud.
+#[test]
+fn the_options_panel_sets_the_game() {
+    use super::options::{Line, Page};
+    let dir = std::env::temp_dir().join(format!("games-options-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mangohud = dir.join("mangohud.conf");
+    crate::quick::write_fps(&mangohud, 0).unwrap();
+    let mut app = app();
+    app.counter.mangohud = Some(mangohud.clone());
+    app.full.tools = vec![games::source::Tool {
+        name: "proton_9".into(),
+        display: "Proton 9.0".into(),
+    }];
+    let row = |a: Action| vec![Target::Setting(a)];
+    // From « Jouer » on the home: the panel over it, its first row focused.
+    let _ = app.update(Message::Press(Press::Options));
+    assert_eq!(app.screen, Screen::Tab(Tab::Home));
+    assert_eq!(app.focused(), Some(Target::Setting(Action::Favorite)));
+    assert_eq!(app.targets()[2], row(Action::Counter));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.favorites, [id(1)], "at once, the panel open");
+    assert!(app.options.is_some());
+    // The Proton version: its page, Steam's own choice checked, then a version chosen.
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(app.options.as_ref().map(|o| o.page), Some(Page::Proton));
+    assert_eq!(
+        app.targets(),
+        [
+            row(Action::Tool(None)),
+            row(Action::Tool(Some("proton_9".into())))
+        ]
+    );
+    assert_eq!(app.focused(), Some(Target::Setting(Action::Tool(None))));
+    // Over a game running, Steam is not stopped for it.
+    app.quick.running = Some(id(2));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Tool(Some(
+        "proton_9".into(),
+    )))));
+    assert!(app.busy.is_none());
+    assert_eq!(app.notice.as_deref(), Some(t::OPTIONS_PROTON_RUNNING.get()));
+    assert_eq!(app.focused(), Some(Target::Setting(Action::Proton)));
+    app.quick.running = None;
+    let _ = app.update(Message::Activate(Target::Setting(Action::Proton)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(
+        app.busy.as_ref().map(|b| b.label.as_str()),
+        Some(t::STEAM_RESTART.get()),
+        "written with Steam's client stopped"
+    );
+    app.busy = None;
+    // The counter: kept for this game, MangoHud's overlay shown at once over it running.
+    app.quick.running = Some(id(1));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.counter.on(&id(1)));
+    assert!(crate::quick::read_shown(&mangohud));
+    // B closes it, the focus back where it was: « Jouer », now « Revenir au jeu » over it
+    // running.
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.options.is_none());
+    assert_eq!(app.focused(), Some(Target::Play(id(1))));
+    assert_eq!(app.play_label(&id(1)), t::BACK_TO_GAME);
+    // Another game starts: the overlay hidden for it.
+    app.counter.apply(Some(&id(2)));
+    assert!(!crate::quick::read_shown(&mangohud));
+    // Never launched: « Demander à Sherlock » shown, not chosen.
+    app.full.games[2].last_played = None;
+    let _ = app.update(Message::Activate(Target::Options(id(3))));
+    assert!(
+        app.option_lines()
+            .contains(&Line::Item(Action::Sherlock, false))
+    );
+    assert!(!app.targets().contains(&row(Action::Sherlock)));
+    let _ = app.update(Message::Activate(Target::Back));
+    // A download: no files to verify nor to remove yet.
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+    let _ = app.update(Message::Activate(Target::Open(id(5))));
+    let _ = app.update(Message::Press(Press::Options));
+    assert_eq!(
+        app.targets(),
+        [
+            row(Action::Favorite),
+            row(Action::Proton),
+            row(Action::Counter)
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Lot J-40: no network is a banner on « Accueil » and « Téléchargements », not on
+/// « Bibliothèque », with « Wi-Fi » that opens « Accès rapide »; a failure comes first, and
+/// another action puts it away.
+#[test]
+fn the_banner_says_the_failure_first_then_what_lasts() {
+    let mut app = app();
+    app.quick.online = Some(false);
+    let offline = app.banner().expect("no network");
+    assert_eq!(offline.action, Target::QuickAccess);
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Library)));
+    assert_eq!(app.banner(), None, "installed games still start");
+    let _ = app.update(Message::Done(Err(crate::notice::Failure::Proton)));
+    let failed = app.banner().expect("the failure");
+    assert_eq!(
+        (failed.tone, failed.action),
+        (crate::notice::Tone::Error, Target::Dismiss)
+    );
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Home)));
+    assert_eq!(app.banner(), Some(offline));
+}
+
+/// Issue #930: a game uninstalled in Steam itself. The library is read again when the sources'
+/// stamp changes (not before one was seen), and the page of the game stays open, « Non installé ».
+#[test]
+fn a_game_uninstalled_in_steam_reads_the_library_again() {
+    let mut app = app();
+    let quick = |stamp| Quick {
+        signed_in: true,
+        stamp,
+        ..Quick::default()
+    };
+    let _ = app.refreshed(quick(Some(1)));
+    let same = app.refreshed(quick(Some(1)));
+    let base = same.units();
+    let changed = app.refreshed(quick(Some(2)));
+    assert_eq!(changed.units(), base + 1, "the manifests changed: read");
+
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    let _ = app.update(Message::Press(Press::Select));
+    let open = match &app.screen {
+        Screen::Game(id) => id.clone(),
+        other => panic!("a game page expected, not {other:?}"),
+    };
+    assert!(app.game(&open).is_some_and(|g| g.installed));
+    let mut full = app.full.clone();
+    full.games.iter_mut().for_each(|g| {
+        if g.id == open {
+            g.installed = false;
+        }
+    });
+    let _ = app.loaded(full);
+    assert_eq!(app.screen, Screen::Game(open.clone()), "the page stays");
+    assert!(app.game(&open).is_some_and(|g| !g.installed));
+    let mut full = app.full.clone();
+    full.games.retain(|g| g.id != open);
+    let _ = app.loaded(full);
+    assert_eq!(
+        app.screen,
+        Screen::Tab(Tab::Library),
+        "gone: back to the library"
+    );
+    assert!(app.focused().is_some());
+}
+
+/// Lot J-45 (#864): « Téléchargements » in three groups, the buttons on the rows, no global
+/// pause (it stopped Steam's client, and a game running with it). A download under way is
+/// cancelled held; a game waiting, at once. A download that ends installed shows in
+/// « Terminés » with « Jouer »; one cancelled does not.
+#[test]
+fn downloads_show_three_groups_and_buttons_on_their_rows() {
+    use super::downloads::Group;
+    let mut app = app();
+    app.clock = Some("21:12".into());
+    let progress = |status, done| Progress {
+        status,
+        done,
+        total: 100,
+    };
+    let quick = |downloads: Vec<(Id, Progress)>| Quick {
+        downloads,
+        signed_in: true,
+        ..Quick::default()
+    };
+    let _ = app.refreshed(quick(vec![
+        (id(5), progress(Status::Downloading, 25)),
+        (id(6), progress(Status::Queued, 0)),
+        (id(7), progress(Status::Queued, 0)),
+    ]));
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+    let groups: Vec<(Group, usize)> = app
+        .download_groups()
+        .iter()
+        .map(|(g, games)| (*g, games.len()))
+        .collect();
+    assert_eq!(groups, [(Group::Running, 1), (Group::Next, 2)]);
+    assert_eq!(
+        app.targets(),
+        [
+            vec![Target::Open(id(5)), Target::CancelDownload(id(5))],
+            vec![Target::Open(id(6)), Target::CancelDownload(id(6))],
+            vec![Target::Open(id(7)), Target::CancelDownload(id(7))],
+        ],
+        "no « Mettre en pause » row"
+    );
+    // « Annuler » on the download under way is held: a press only starts the hold.
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(app.focused(), Some(Target::CancelDownload(id(5))));
+    assert!(app.holding_needed());
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.hold.is_some());
+    assert!(app.busy.is_none(), "nothing cancelled yet");
+    let _ = app.update(Message::HoldEnd);
+    // A waiting game's is not.
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert_eq!(app.focused(), Some(Target::CancelDownload(id(6))));
+    assert!(!app.holding_needed());
+
+    // 5 ends installed, 6 is cancelled (its manifest goes, the game is not installed).
+    let _ = app.refreshed(quick(vec![(id(7), progress(Status::Downloading, 10))]));
+    app.full.games[4].installed = true;
+    let groups: Vec<(Group, Vec<Id>)> = app
+        .download_groups()
+        .iter()
+        .map(|(g, games)| (*g, games.iter().map(|g| g.id.clone()).collect()))
+        .collect();
+    assert_eq!(
+        groups,
+        [(Group::Running, vec![id(7)]), (Group::Done, vec![id(5)])]
+    );
+    assert_eq!(app.finished_at(&id(5)), Some("21:12"));
+    assert_eq!(
+        app.targets()[1],
+        [Target::Open(id(5)), Target::Play(id(5))],
+        "« Jouer » on a finished one"
+    );
+    // The section's count is what still downloads.
+    assert_eq!(app.downloads().len(), 1);
+}
+
+/// Lot J-45, after #913: `steam://install` does nothing on a game Steam paused, only Steam's
+/// « Resume » takes it up again. « Reprendre » on its row and on its page asks the compositor
+/// to press it (`resume <appid>`, the request of #915 and #917) and opens Steam's page of the
+/// game, unseen.
+#[test]
+fn a_download_steam_paused_is_resumed_by_steams_own_button() {
+    use install::{Answer, read_answer};
+    let dir = std::env::temp_dir().join(format!("games-resume-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join(install::INSTALL_MARK);
+    let mut app = app();
+    let fake = Fake {
+        games: app.full.games.clone(),
+        page: true,
+        ..Fake::default()
+    };
+    app.sources = Arc::new(vec![Box::new(fake)]);
+    let paused = Progress {
+        status: Status::Paused,
+        done: 25,
+        total: 100,
+    };
+    let quick = Quick {
+        downloads: vec![(id(5), paused)],
+        signed_in: true,
+        ..Quick::default()
+    };
+    let _ = app.refreshed(quick.clone());
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+    assert_eq!(
+        app.targets(),
+        [vec![Target::Open(id(5)), Target::CancelDownload(id(5))]],
+        "no way to press Steam's button: no « Reprendre »"
+    );
+    app.install_mark = Some(mark.clone());
+    assert_eq!(
+        app.targets(),
+        [vec![
+            Target::Open(id(5)),
+            Target::ResumeIn(id(5)),
+            Target::CancelDownload(id(5))
+        ]]
+    );
+    let _ = app.update(Message::Activate(Target::Open(id(5))));
+    assert_eq!(
+        app.targets()[0],
+        [Target::ResumeIn(id(5)), Target::CancelDownload(id(5))]
+    );
+    let _ = app.update(Message::Activate(Target::ResumeIn(id(5))));
+    assert_eq!(std::fs::read_to_string(&mark).unwrap(), "resume 5\n");
+    assert_eq!(read_answer(&mark, 5), Some(Answer::Waiting));
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTING.get()));
+    std::fs::write(&mark, "accepted 5\n").unwrap();
+    let running = Quick {
+        downloads: vec![(
+            id(5),
+            Progress {
+                status: Status::Downloading,
+                ..paused
+            },
+        )],
+        ..quick
+    };
+    let _ = app.refreshed(running);
+    assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTED.get()));
+    assert!(!mark.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

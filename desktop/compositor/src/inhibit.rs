@@ -37,7 +37,7 @@ const LOGIND_EVERY: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub enum Event {
     /// Cookies of the session bus services now held.
-    Cookies(usize),
+    Cookies(screensaver::Counts),
     /// logind blocks `idle`, or no longer.
     Logind(bool),
 }
@@ -47,7 +47,7 @@ pub struct Inhibitors {
     _manager: IdleInhibitManagerState,
     /// Surfaces with an idle inhibitor.
     surfaces: Vec<WlSurface>,
-    cookies: usize,
+    cookies: screensaver::Counts,
     logind: bool,
 }
 
@@ -56,7 +56,7 @@ impl Inhibitors {
         Self {
             _manager: IdleInhibitManagerState::new::<State>(dh),
             surfaces: Vec::new(),
-            cookies: 0,
+            cookies: screensaver::Counts::default(),
             logind: false,
         }
     }
@@ -67,11 +67,21 @@ impl State {
     pub fn idle_inhibited(&self) -> bool {
         let inhibitors = &self.inhibitors;
         inhibitors.logind
-            || inhibitors.cookies > 0
+            || inhibitors.cookies.others > 0
+            || (inhibitors.cookies.steam > 0 && self.game_runs())
             || inhibitors
                 .surfaces
                 .iter()
                 .any(|s| s.alive() && self.surface_shown(s))
+    }
+
+    /// A game Steam started has a window: its class is `steam_app_<id>`. Steam's client holds an
+    /// idle cookie from its start (\"Playing a game\", with no game): it counts only then
+    /// (lot Q-224).
+    fn game_runs(&self) -> bool {
+        self.space
+            .elements()
+            .any(|w| is_game_class(&crate::shell::app_id(w)))
     }
 
     /// The surfaces holding an idle inhibitor, shown or not (lot D-47).
@@ -145,6 +155,11 @@ impl State {
     }
 }
 
+/// The class Proton gives the window of a game Steam runs.
+fn is_game_class(class: &str) -> bool {
+    class.starts_with("steam_app_")
+}
+
 impl IdleInhibitHandler for State {
     fn inhibit(&mut self, surface: WlSurface) {
         tracing::debug!("idle inhibitor on a surface");
@@ -213,5 +228,12 @@ mod tests {
         assert!(!blocks_idle("shutdown:sleep"));
         assert!(!blocks_idle("handle-lid-switch:idle-x"));
         assert!(!blocks_idle(""));
+    }
+
+    #[test]
+    fn only_a_proton_game_class_is_a_game() {
+        assert!(is_game_class("steam_app_220"));
+        assert!(!is_game_class("steam"));
+        assert!(!is_game_class("steamwebhelper"));
     }
 }

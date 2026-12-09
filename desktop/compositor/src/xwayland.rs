@@ -106,6 +106,7 @@ impl State {
                                 state.x_display = Some(display_number);
                                 state.connect_xdnd(display_number);
                                 state.listen_x11_activation(display_number);
+                                state.watch_steam_requests();
                                 Some(display_number)
                             }
                             Err(err) => {
@@ -240,6 +241,16 @@ impl XwmHandler for State {
             tracing::warn!("mapping the X11 window: {err}");
             return;
         }
+        // Mapped asking to start iconic (Wine's minimized window): iconic for X until it shows,
+        // normal then (`x11_window_shown`), so that the client sees the change (issue #916).
+        if starts_iconic(&surface) {
+            self.x11_wm_state(&surface, true);
+        }
+        // Steam's install dialog the Games interface asked for is answered unseen
+        // (`steam_install.rs`).
+        if self.accept_steam_install(&surface) {
+            return;
+        }
         // Steam's library and views are mapped for the X server only (ADR 0062, `steam.rs`):
         // not in the space, they never draw nor take the keyboard. Its questions show.
         if steam_hides(&surface) {
@@ -248,6 +259,7 @@ impl XwmHandler for State {
                 title = surface.title(),
                 "a window of Steam is not shown"
             );
+            self.steam_hide(&surface);
             return;
         }
         self.show_x11(surface);
@@ -267,18 +279,28 @@ impl XwmHandler for State {
         {
             return;
         }
-        match (self.x11_window(&surface), steam_hides(&surface)) {
-            (None, false) => {
-                tracing::info!(title = surface.title(), "a question of Steam is shown");
-                self.show_x11(surface.clone());
-                if let Some(window) = self.x11_window(&surface) {
-                    self.x11_window_shown(window, &surface);
+        // The install dialog being answered stays out of the space whatever it changes.
+        if self.steam_answering(&surface) {
+            return;
+        }
+        // Its title may come after its map.
+        if property == Title && self.accept_steam_install(&surface) {
+            if let Some(window) = self.x11_window(&surface) {
+                let focused = self.focused_window().as_ref() == Some(&window);
+                self.space.unmap_elem(&window);
+                if focused {
+                    self.focus(self.top_window());
                 }
             }
+            return;
+        }
+        match (self.x11_window(&surface), steam_hides(&surface)) {
+            (None, false) => self.show_steam_question(surface),
             (Some(window), true) => {
                 tracing::info!(title = surface.title(), "a window of Steam is hidden again");
                 let focused = self.focused_window().as_ref() == Some(&window);
                 self.space.unmap_elem(&window);
+                self.steam_hide(&surface);
                 if focused {
                     self.focus(self.top_window());
                 }
@@ -287,8 +309,14 @@ impl XwmHandler for State {
         }
     }
 
-    /// A menu or a tooltip shows up at the place it chose, above the windows.
+    /// A menu or a tooltip shows up at the place it chose, above the windows. Steam's toasts are
+    /// override-redirect too: in the game mode they stay out, like Steam's views (issue #956);
+    /// its menus show.
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, surface: X11Surface) {
+        if steam_hides_toast(&surface) {
+            tracing::info!(title = surface.title(), "a toast of Steam is not shown");
+            return;
+        }
         let loc = surface.geometry().loc;
         let window = Window::new_x11_window(surface);
         window.override_z_index(RenderZindex::Overlay as u8);
@@ -413,7 +441,16 @@ impl XwmHandler for State {
         if let Some(window) = self.x11_window(&surface)
             && window_data(&window).shown.get()
         {
-            self.minimize(&window);
+            // A game in the game mode, nothing else of the player's in front: it stays on the
+            // screen and comes back for X (issue #916, `game_front`).
+            if self.game_comes_back_after_minimize(&window) {
+                self.bounce_game(window);
+            } else if self.game_held_under_panel(&window) {
+                // Under the Quick Access menu or Discord's panel: it stays under it (#976).
+                self.hold_game(&window);
+            } else {
+                self.minimize(&window);
+            }
         }
     }
 
@@ -567,6 +604,21 @@ impl State {
         }
     }
 
+    /// A window of Steam kept out of the space shows, as a question, with the keyboard. In the
+    /// game mode it stays above the Games interface, which covers the screen: a click beside it
+    /// gives that interface the keyboard but never hides Steam's window (issue #913).
+    pub(crate) fn show_steam_question(&mut self, surface: X11Surface) {
+        tracing::info!(title = surface.title(), "a question of Steam is shown");
+        self.steam_hidden.retain(|s| *s != surface);
+        self.show_x11(surface.clone());
+        if let Some(window) = self.x11_window(&surface) {
+            if crate::mode_switch::in_game_mode() {
+                window.override_z_index(RenderZindex::Top as u8);
+            }
+            self.x11_window_shown(window, &surface);
+        }
+    }
+
     /// The X11 window has its surface and is in the space: it joins the workspace and takes the
     /// keyboard, at once if it has its first buffer, with it otherwise (lot C-01).
     fn x11_window_shown(&mut self, window: Window, surface: &X11Surface) {
@@ -575,6 +627,9 @@ impl State {
             return;
         }
         data.shown.set(true);
+        if starts_iconic(surface) {
+            self.x11_wm_state(surface, false);
+        }
         self.join_active_workspace(&window);
         if crate::has_buffer(&window) {
             self.focus(Some(window));
@@ -584,8 +639,27 @@ impl State {
     }
 }
 
+/// Whether the window asked to start iconic (`WM_HINTS`).
+fn starts_iconic(surface: &X11Surface) -> bool {
+    surface
+        .hints()
+        .and_then(|hints| hints.initial_state)
+        .is_some_and(|state| matches!(state, x11rb::properties::WmHintsState::Iconic))
+}
+
 /// Whether Steam's rule keeps this X11 window out of the space now (`steam.rs`).
-fn steam_hides(surface: &X11Surface) -> bool {
+pub(crate) fn steam_hides(surface: &X11Surface) -> bool {
+    steam_rule(surface, false)
+}
+
+/// Whether this window is one of Steam's toasts kept out now: in the game mode only, the
+/// desktop's toasts left alone.
+fn steam_hides_toast(surface: &X11Surface) -> bool {
+    crate::mode_switch::in_game_mode() && steam_rule(surface, true)
+}
+
+/// Steam's rule on this window; `toasts_only`: only on a toast.
+fn steam_rule(surface: &X11Surface, toasts_only: bool) -> bool {
     let (class, instance, title) = (surface.class(), surface.instance(), surface.title());
     let size = surface.geometry().size;
     let kind = surface.window_type();
@@ -597,6 +671,9 @@ fn steam_hides(surface: &X11Surface) -> bool {
         notification: kind == Some(WmWindowType::Notification),
         size: (size.w, size.h),
     };
+    if toasts_only && !crate::steam::toast(&seen) {
+        return false;
+    }
     // The X server's own view of the client (X-Resource) first: `_NET_WM_PID` is the pid in the
     // client's namespace, another one in a Flatpak sandbox.
     let pid = || {

@@ -421,6 +421,14 @@ mod tests {
         const MODE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/session/sherlockos-mode");
         let s = Session::new("mode-script");
         write(&s.dir.join("bin/sherlockos-games"), "#!/bin/sh\n");
+        // The GTK portal backend is stopped by the switch, before the compositor goes (Q-224).
+        s.fake(
+            "systemctl",
+            &format!(
+                "#!/bin/sh\necho \"$@\" >> '{}/out/systemctl'\n",
+                s.dir.display()
+            ),
+        );
         let next = s.dir.join("run/sherlockos-next-mode");
         let mark = s.dir.join("run/sherlockos-locked");
         let run = |args: &[&str], extra: &[String]| {
@@ -448,13 +456,27 @@ mod tests {
         // Already in that mode: nothing to restart.
         assert!(run(&["desktop"], &session).status.success());
         assert!(!next.exists());
+        assert_eq!(
+            s.out("systemctl"),
+            "",
+            "nothing stopped for a refused switch"
+        );
         assert!(run(&["game"], &session).status.success());
         assert_eq!(std::fs::read_to_string(&next).unwrap(), "game\n");
+        assert_eq!(
+            s.out("systemctl"),
+            "--user stop xdg-desktop-portal-gtk.service\n"
+        );
         // Locked: refused, the file stays as it was.
         std::fs::remove_file(&next).unwrap();
         std::fs::write(&mark, "").unwrap();
         assert!(!run(&["game"], &session).status.success());
         assert!(!next.exists());
+        assert_eq!(
+            s.out("systemctl").lines().count(),
+            1,
+            "nothing stopped while locked"
+        );
         std::fs::remove_file(&mark).unwrap();
         // The game mode not installed: refused.
         std::fs::remove_file(s.dir.join("bin/sherlockos-games")).unwrap();

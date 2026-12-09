@@ -317,6 +317,9 @@ pub struct Quick {
     page_from: Page,
     /// The Bluetooth device a connection, a disconnection or a pairing is under way for.
     pub device_busy: Option<String>,
+    /// The device whose last connection or pairing ended badly, and what its line says
+    /// instead of its state (issue #948): the device list hides the tile that says it.
+    pub device_failed: Option<(String, &'static str)>,
     /// The question of the BlueZ agent while a device pairs.
     pub asked: Option<(bluetooth::Asked, bluetooth::Reply)>,
     /// A paired device whose « Oublier » waits for its confirmation.
@@ -1444,6 +1447,7 @@ impl Quick {
             network.active,
             network.ssid.as_str(),
             line,
+            connecting,
             Some(Message::Join(network.clone())),
             forget,
         );
@@ -2012,6 +2016,67 @@ mod tests {
         assert!(quick.close().units() > 0);
         assert_eq!(quick.scanning, None);
         assert_eq!(quick.close().units(), 0, "stopped once");
+    }
+
+    /// Issue #948: a connection or a pairing shows a spinner on its device's line while it
+    /// runs, and its failure is said on that line, which the device list shows: before, the
+    /// list went back to « Non connecté » and only the tile behind it said « Opération
+    /// échouée ».
+    #[test]
+    fn a_device_s_line_spins_while_it_connects_and_says_how_it_failed() {
+        let mut quick = with_devices();
+        let _ = quick.update(Message::ShowDevices(true));
+        let line = |quick: &Quick, path: &str| {
+            let read = quick.bluetooth.ready().expect("read");
+            let device = read
+                .devices
+                .iter()
+                .find(|d| d.path == path)
+                .expect("listed");
+            quick.device_state(device)
+        };
+        let mouse = "/org/bluez/hci0/dev_2";
+        let before = line(&quick, mouse);
+        let _ = quick.update(Message::Device(mouse.to_owned()));
+        assert_eq!(
+            line(&quick, mouse),
+            (words::CONNECTING.get().to_owned(), true)
+        );
+        let failed = Err(Problem::Failed(String::from("br-connection-page-timeout")));
+        let _ = quick.update(Message::DeviceDone(failed));
+        assert_eq!(
+            line(&quick, mouse),
+            (words::JOIN_FAILED.get().to_owned(), false)
+        );
+        // A pairing the system refuses says so on the device found.
+        let keyboard = "/org/bluez/hci0/dev_3";
+        let _ = quick.update(Message::Device(keyboard.to_owned()));
+        assert_eq!(
+            line(&quick, keyboard),
+            (words::PAIRING.get().to_owned(), true)
+        );
+        assert_eq!(
+            line(&quick, mouse),
+            before,
+            "a new action clears the old failure"
+        );
+        let refused = Err(Problem::Refused(String::from("Rejected")));
+        let _ = quick.update(Message::DeviceDone(refused));
+        assert_eq!(
+            line(&quick, keyboard),
+            (words::REFUSED.get().to_owned(), false)
+        );
+        // One that times out without a refusal is a pairing that did not happen.
+        let _ = quick.update(Message::Device(keyboard.to_owned()));
+        let _ = quick.update(Message::DeviceDone(Err(Problem::Failed(String::new()))));
+        assert_eq!(
+            line(&quick, keyboard),
+            (words::PAIR_FAILED.get().to_owned(), false)
+        );
+        // A success says the device's state again.
+        let _ = quick.update(Message::Device(mouse.to_owned()));
+        let _ = quick.update(Message::DeviceDone(Ok(())));
+        assert_eq!(line(&quick, mouse), before);
     }
 
     #[test]

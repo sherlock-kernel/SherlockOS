@@ -15,10 +15,12 @@
 //! - In the game mode, and for that background client, the windows that ask something: Steam's
 //!   questions (licence, launch choice, cloud conflict, product key, its update…) would otherwise
 //!   wait for a click nobody can give. Its own views stay hidden: the library (titled `Steam`),
-//!   the friends list, the special offers and the notification toasts.
+//!   the friends list, the special offers, the notification toasts and the launch card
+//!   (« Launching... », « Starting game »), whatever their window type (issue #939).
 //!
 //! A window hidden because its title is not known yet is decided again when its title, its
-//! parent or its type changes (`xwayland.rs`).
+//! parent or its type changes (`xwayland.rs`). The install dialog the Games interface asked for
+//! never shows: `steam_install.rs` answers it first.
 
 use std::path::PathBuf;
 
@@ -38,7 +40,45 @@ const VIEWS: &[&str] = &[
     "Friends List",
     "Liste d'amis",
     "Special Offers",
+    // Steam's French title, matched as is (check-language: allow-next-line)
     "Offres spéciales",
+];
+
+/// Titles of Steam's launch card, which says « Starting game », then the shaders it prepares,
+/// until the game's window: the launch screen of the Games interface says the same (issue #939).
+/// They are `GameAction_LaunchingDialog_Title` in every language of the client, copied from its
+/// `steamui/localization/steamui_<language>-json.js` (December 2026), read with `...` for `…`
+/// and a space for a no-break space. The window itself has no sign of its own: an ordinary
+/// window of fixed size, as some of Steam's questions are.
+const LAUNCHING: &[&str] = &[
+    "Launching...",       // English
+    "Lancement...",       // French
+    "Wird gestartet ...", // German
+    "Iniciando...",       // Spanish, Latin American, Brazilian
+    "A iniciar...",       // Portuguese
+    "Avvio in corso...",  // Italian
+    "Wordt gestart ...",  // Dutch
+    "Starter...",         // Danish
+    "Starter ...",        // Norwegian
+    "Startar ...",        // Swedish
+    // check-language: allow-next-line: Steam's own title in Finnish, matched, never shown.
+    "Käynnistetään...",    // Finnish
+    "Uruchamianie...",     // Polish
+    "Spouštění...",        // Czech
+    "Indítás...",          // Hungarian
+    "Se lansează...",      // Romanian
+    "Başlatılıyor...",     // Turkish
+    "Γίνεται εκκίνηση...", // Greek
+    "Пускане...",          // Bulgarian
+    "Запуск...",           // Russian, Ukrainian
+    "جارٍ التشغيل...",      // Arabic
+    "Meluncurkan...",      // Indonesian
+    "Đang khởi động...",   // Vietnamese
+    "กำลังเปิด...",          // Thai
+    "起動中...",           // Japanese
+    "실행 중...",          // Korean
+    "启动中...",           // Simplified Chinese
+    "正在啟動...",         // Traditional Chinese
 ];
 
 /// The start of the title of Steam's notification toasts (`notificationtoasts_<n>_desktop`).
@@ -84,14 +124,17 @@ pub struct Context {
 
 /// Whether a window of Steam asks the user something: a dialog by its type or its parent, or
 /// any window that is not one of Steam's own views. Without a title yet, it is not known.
+///
+/// Neither a toast nor the launch card asks, whatever their window type (issue #939): a toast
+/// window can be typed `_NET_WM_WINDOW_TYPE_UTILITY`.
 pub fn asks(seen: &Seen) -> bool {
-    if seen.notification {
+    let title = seen.title.trim();
+    if toast(seen) || launching(title) {
         return false;
     }
     if seen.dialog || seen.child {
         return true;
     }
-    let title = seen.title.trim();
     if title.is_empty() {
         return false;
     }
@@ -99,10 +142,26 @@ pub fn asks(seen: &Seen) -> bool {
         let (w, h) = seen.size;
         return w > 0 && h > 0 && w < LIBRARY_MIN.0 && h < LIBRARY_MIN.1;
     }
-    let toast = title
-        .get(..TOASTS.len())
-        .is_some_and(|start| start.eq_ignore_ascii_case(TOASTS));
-    !toast && !VIEWS.iter().any(|view| title.eq_ignore_ascii_case(view))
+    !VIEWS.iter().any(|view| title.eq_ignore_ascii_case(view))
+}
+
+/// Whether the window is one of Steam's toasts: typed as a notification, or by its title. Steam
+/// maps its toasts override-redirect, above everything (issue #956).
+pub fn toast(seen: &Seen) -> bool {
+    seen.notification
+        || seen
+            .title
+            .trim()
+            .get(..TOASTS.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(TOASTS))
+}
+
+/// Whether `title` is Steam's launch card's, `…` read as `...`, a no-break space as a space.
+fn launching(title: &str) -> bool {
+    let title = title.replace('…', "...").replace('\u{a0}', " ");
+    LAUNCHING
+        .iter()
+        .any(|card| title.trim().eq_ignore_ascii_case(card))
 }
 
 /// Whether a window of Steam stays out of the space in `context`.
@@ -125,9 +184,26 @@ pub fn hides<'a>(
         game_mode,
         // Read only where it matters: on the desktop.
         background: !game_mode && pid().is_some_and(started_in_background),
-        let_through: shows(runtime_file(SIGNIN_FILE), runtime_file(SHOWN_FILE)),
+        let_through: lets_through(),
     };
     hidden(seen, context)
+}
+
+/// Whether every window of Steam shows now: the sign-in, or Steam opened by the user.
+pub fn lets_through() -> bool {
+    shows(runtime_file(SIGNIN_FILE), runtime_file(SHOWN_FILE))
+}
+
+/// Shows every window of Steam, as if the user had opened it from the Games interface, which
+/// removes the file when he comes back (B): what the compositor does when Steam's library holds
+/// a question it could not answer (`steam_install.rs`).
+pub fn show_everything() {
+    let Some(file) = runtime_file(SHOWN_FILE) else {
+        return;
+    };
+    if let Err(err) = std::fs::write(&file, b"") {
+        tracing::warn!("Steam's library is not let through: {err}");
+    }
 }
 
 /// Where a file of the session's runtime folder is, if the session has one.
@@ -279,6 +355,33 @@ mod tests {
             ..titled("A friend is now online", (300, 100))
         };
         assert!(hidden(&toast, GAME_MODE));
+        // Issue #939: a toast typed as a utility window, and the launch card, as Steam maps it
+        // (an ordinary window of 600 × 286) or typed as a dialog, in English and in French.
+        let utility = Seen {
+            dialog: true,
+            ..titled("notificationtoasts_10003_desktop", (283, 70))
+        };
+        assert!(hidden(&utility, GAME_MODE));
+        for title in [
+            "Launching...",
+            "Lancement…",
+            "Lancement...",
+            "launching...",
+            "Wird gestartet\u{a0}…",
+            "起動中...",
+        ] {
+            assert!(hidden(&titled(title, (600, 286)), GAME_MODE), "{title}");
+            let typed = Seen {
+                dialog: true,
+                ..titled(title, (600, 286))
+            };
+            assert!(hidden(&typed, GAME_MODE), "{title}");
+        }
+        // A game named so is not the card: only the whole title counts.
+        assert!(!hidden(
+            &titled("Launching... the game", (600, 286)),
+            GAME_MODE
+        ));
         // No title yet: decided again once it has one.
         assert!(hidden(&titled("", (600, 300)), GAME_MODE));
         assert!(hidden(&titled("  ", (600, 300)), GAME_MODE));

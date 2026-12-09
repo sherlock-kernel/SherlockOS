@@ -52,6 +52,8 @@ pub enum Address {
     Validate(u32),
     /// Steam's own install dialog: how a game is installed (#862).
     Install(u32),
+    /// Steam's own uninstall question: how a game is removed with the client running (#864).
+    Uninstall(u32),
 }
 
 impl Address {
@@ -60,6 +62,7 @@ impl Address {
             Self::Run(id) => format!("steam://rungameid/{id}"),
             Self::Validate(id) => format!("steam://validate/{id}"),
             Self::Install(id) => format!("steam://install/{id}"),
+            Self::Uninstall(id) => format!("steam://uninstall/{id}"),
         }
     }
 }
@@ -101,6 +104,8 @@ pub struct Client {
     pub prepare: fn(&mut Command) -> &mut Command,
     /// Where the processes are read: `/proc`, a fake in the tests.
     pub proc: PathBuf,
+    /// The session runs in the game mode (`SHERLOCKOS_MODE=game`).
+    pub game_mode: bool,
     watch: Arc<Mutex<Watch>>,
 }
 
@@ -115,6 +120,7 @@ impl Client {
             path,
             prepare: |command| command,
             proc: PathBuf::from("/proc"),
+            game_mode: std::env::var_os("SHERLOCKOS_MODE").is_some_and(|mode| mode == "game"),
             watch: Arc::default(),
         }
     }
@@ -224,6 +230,9 @@ impl Client {
             program: program.into(),
             source: std::io::ErrorKind::NotFound.into(),
         })?;
+        if keep {
+            self.quiet_settings();
+        }
         (self.prepare)(&mut command);
         command.env(BACKGROUND_VAR, "1");
         if offload {
@@ -245,6 +254,29 @@ impl Client {
             reap(Some((child, Instant::now())));
         }
         Ok(())
+    }
+
+    /// Before the client starts, stopped: in the game mode its toasts for controllers and its
+    /// guide button turned off, the user's values put back outside it (issues #956 and #975,
+    /// `ops::QUIETED`). A failure only leaves a setting as it is.
+    fn quiet_settings(&self) {
+        let Some(config) = crate::compat::localconfig(&self.steam) else {
+            return;
+        };
+        for setting in crate::ops::QUIETED {
+            let written = if self.game_mode {
+                crate::ops::quiet(&config, setting)
+            } else {
+                crate::ops::restore(&config, setting)
+            };
+            let name = setting.name;
+            match written {
+                Ok(true) if self.game_mode => tracing::info!("{name} off"),
+                Ok(true) => tracing::info!("{name} as the user left it"),
+                Ok(false) => {}
+                Err(error) => tracing::warn!("{name} unchanged: {error}"),
+            }
+        }
     }
 
     /// Starts the client without a window, its games on the dedicated card. Nothing when it runs,
@@ -443,6 +475,7 @@ mod tests {
         assert_eq!(Address::Run(620).url(), "steam://rungameid/620");
         assert_eq!(Address::Validate(7).url(), "steam://validate/7");
         assert_eq!(Address::Install(1).url(), "steam://install/1");
+        assert_eq!(Address::Uninstall(1).url(), "steam://uninstall/1");
     }
 
     #[test]
@@ -518,6 +551,40 @@ mod tests {
         client.retry().unwrap();
         assert_eq!(settled(&client), State::Stopped);
         assert_eq!(starts(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Issues #956 and #975: in the game mode, the client reads its settings with its toasts for
+    /// controllers and its guide button already off; on the desktop, as the user left them.
+    #[test]
+    fn the_client_starts_with_its_controller_toasts_and_guide_button_off_in_the_game_mode() {
+        let (mut client, dir) = fake(
+            "toasts",
+            "cp \"$(dirname \"$0\")/../Steam/userdata/7/config/localconfig.vdf\" \
+             \"$(dirname \"$0\")/seen\"",
+        );
+        let config = dir.join("Steam/userdata/7/config/localconfig.vdf");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "\"UserLocalConfigStore\"\n{\n}\n").unwrap();
+        let seen = |client: &Client| {
+            // `retry`: a second end soon after its start is no crash to stop for here.
+            client.retry().unwrap();
+            assert_ne!(settled(client), State::Starting);
+            crate::steam::document(&dir.join("bin/seen"))
+                .expect("the client started")
+                .value
+        };
+        let at = |doc: &crate::vdf::Vdf, path: &[&str]| doc.text_at(path).map(str::to_owned);
+        let toasts = ["system", "ControllerConnectNotificationToast"];
+        let guide = ["Controller_CheckGuideButton"];
+        client.game_mode = true;
+        let doc = seen(&client);
+        assert_eq!(at(&doc, &toasts).as_deref(), Some("0"));
+        assert_eq!(at(&doc, &guide).as_deref(), Some("0"), "issue #975");
+        client.game_mode = false;
+        let doc = seen(&client);
+        assert_eq!(at(&doc, &toasts), None);
+        assert_eq!(at(&doc, &guide), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -78,6 +78,46 @@ impl Focus {
             }
         }
     }
+
+    /// One screen of `count` rows down (`down`) or up inside the rows `within` (a grid, a
+    /// list), stopping at its first and last rows (LT and RT, the page keys). Outside them,
+    /// nothing moves.
+    pub fn paged(
+        self,
+        rows: &Rows,
+        within: std::ops::Range<usize>,
+        down: bool,
+        count: usize,
+    ) -> Self {
+        let here = self.clamp(rows);
+        if !within.contains(&here.row) {
+            return here;
+        }
+        let row = if down {
+            (here.row + count.max(1)).min(within.end - 1)
+        } else {
+            here.row.saturating_sub(count.max(1)).max(within.start)
+        };
+        Self {
+            row,
+            column: here.column,
+        }
+        .clamp(rows)
+    }
+
+    /// The first or the last part of the rows `within` (Home and End), from inside them.
+    pub fn edge(self, rows: &Rows, within: std::ops::Range<usize>, last: bool) -> Self {
+        let here = self.clamp(rows);
+        if !within.contains(&here.row) {
+            return here;
+        }
+        if last {
+            let row = within.end - 1;
+            Self::at(row, rows.0.get(row).copied().unwrap_or(1).saturating_sub(1)).clamp(rows)
+        } else {
+            Self::at(within.start, 0).clamp(rows)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -118,5 +158,44 @@ mod tests {
         assert_eq!(Focus::at(1, 0).clamp(&rows), Focus::at(0, 0));
         assert_eq!(Focus::at(1, 0).clamp(&Rows::default()), Focus::default());
         assert_eq!(Focus::at(0, 0).clamp(&Rows(vec![0, 1])), Focus::at(1, 0));
+    }
+
+    #[test]
+    fn pages_through_a_grid_and_reaches_its_ends() {
+        // The header, the hero, a grid of 6 lines (the last one short), the launchers.
+        let rows = Rows(vec![4, 2, 6, 6, 6, 6, 6, 3, 2]);
+        let grid = 2..8;
+        let down = |f: Focus, n| f.paged(&rows, grid.clone(), true, n);
+        let up = |f: Focus, n| f.paged(&rows, grid.clone(), false, n);
+        assert_eq!(down(Focus::at(2, 4), 3), Focus::at(5, 4));
+        assert_eq!(
+            down(Focus::at(5, 4), 3),
+            Focus::at(7, 2),
+            "the last line, kept inside"
+        );
+        assert_eq!(
+            down(Focus::at(7, 2), 3),
+            Focus::at(7, 2),
+            "nothing past the end"
+        );
+        assert_eq!(
+            up(Focus::at(4, 1), 3),
+            Focus::at(2, 1),
+            "never above the grid"
+        );
+        assert_eq!(
+            down(Focus::at(1, 0), 3),
+            Focus::at(1, 0),
+            "the hero: not a grid"
+        );
+        assert_eq!(
+            Focus::at(4, 3).edge(&rows, grid.clone(), true),
+            Focus::at(7, 2)
+        );
+        assert_eq!(
+            Focus::at(4, 3).edge(&rows, grid.clone(), false),
+            Focus::at(2, 0)
+        );
+        assert_eq!(Focus::at(8, 1).edge(&rows, grid, false), Focus::at(8, 1));
     }
 }

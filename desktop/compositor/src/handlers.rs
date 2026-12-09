@@ -708,6 +708,10 @@ impl SeatHandler for State {
         tracing::debug!(?focused, "keyboard");
         set_data_device_focus(dh, seat, client.clone());
         set_primary_focus(dh, seat, client);
+        // `WM_TAKE_FOCUS` with the server's time, not smithay's `CurrentTime` (issue #916).
+        if matches!(focused, Some(KeyboardFocus::X11(_))) {
+            self.x11_focused();
+        }
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
