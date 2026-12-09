@@ -157,7 +157,8 @@ impl App {
                     | Target::Play(id)
                     | Target::Options(id)
                     | Target::CancelDownload(id)
-                    | Target::ResumeIn(id),
+                    | Target::ResumeIn(id)
+                    | Target::Reinstall(id),
                 ),
             ) => id,
             _ => return None,
@@ -211,7 +212,8 @@ impl App {
             return lines;
         }
         let status = self.progress(id).map(|p| p.status);
-        let settled = matches!(status, None | Some(Status::Damaged));
+        let failed = matches!(status, Some(Status::Failed(_)));
+        let settled = failed || matches!(status, None | Some(Status::Damaged));
         let mut lines = vec![Line::Item(Action::Favorite, true)];
         let mut launch = Vec::new();
         // A Linux game runs natively: no Proton to choose (the runtime is `Compat` once one is).
@@ -243,7 +245,8 @@ impl App {
         {
             files.push(Line::Item(Action::OpenIn, true));
         }
-        if game.installed && settled && can.uninstall {
+        // An install that failed is removed too, its files kept or not (lot G-08b).
+        if (game.installed || failed) && settled && can.uninstall {
             files.push(Line::Item(Action::Uninstall, true));
         }
         if !files.is_empty() {
@@ -376,6 +379,7 @@ impl App {
 
     /// The sheet « Désinstaller … ? » over the game's page, « Annuler » focused.
     pub(super) fn open_uninstall(&mut self, id: Id) -> Task<Message> {
+        self.leftovers = self.source(&id).and_then(|s| s.leftovers(&id));
         let shown = if self.screen == Screen::Game(id.clone()) {
             Task::none()
         } else {

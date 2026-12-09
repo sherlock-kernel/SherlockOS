@@ -212,7 +212,7 @@ against (EAC errors).
 
 - **`sherlockos-star-citizen`** (`distro/packages/sherlockos/gaming`, in `/usr/bin` with the
   module Gaming) installs without questions: `install`, `launch`, `open` (install when missing,
-  then launch), `status`, each with `--prefix`. The prefix is the one the LUG Helper wrote
+  then launch), `status`, `uninstall` (below), each with `--prefix`. The prefix is the one the LUG Helper wrote
   (`~/.config/starcitizen-lug/winedir.conf`), else `~/Games/star-citizen`, marked
   `.sherlockos-proton` from its start. A prefix of before, made with a Wine runner (the LUG
   Helper's or the first version of this helper), is moved aside to `<prefix>.wine-<date>` (never
@@ -235,7 +235,8 @@ against (EAC errors).
   Lutris): it is Lutris' game then. « Star Citizen » is listed once the launcher is installed
   (its size: `LIVE/Data.p4k`), and while the helper installs it, with the progress it writes
   (`~/.local/share/sherlockos/games/star-citizen-install`: `running <pid> <done> <total>`, its
-  process alive). Before that, nothing is listed: the module never advertises a game.
+  process alive), and once an install failed (below). Before that, nothing is listed: the module
+  never advertises a game.
 - **« Lanceurs »** shows « RSI Launcher »: it runs `sherlockos-star-citizen open`, which installs
   the launcher the first time (the library shows the download) and opens it. **« Jouer »** on Star
   Citizen opens the launcher too (`launch`; brought in front when it runs already, never killed):
@@ -249,9 +250,51 @@ against (EAC errors).
   the compositor: it stays on the screen when it minimizes itself, as a Proton game does
   (`game_front.rs`). The dock never shows either window (`mime_apps::games`).
 
-Left for later: Star Citizen's art (SteamGridDB, with the other sources), a failed install said
-in the interface (the helper's log is `star-citizen-install.log` beside its state), the PTU, an
-uninstall, zram (the LUG recommends `zram-size = ram` and a swap file for 32 GB of RAM or less:
+### A failed install, and the uninstall (lot G-08b)
+
+- **A failed install** leaves `failed <reason>` in the same state file, in place of `running …`:
+  the reason is one word, `space`, `download` (RSI's site, its `latest.yml`, the installer's
+  download), `checksum`, `prepare` (`umu-run winetricks`: GE-Proton, Steam's runtime, the
+  prefix), `installer` (RSI's installer ended without the launcher), `missing` (a program),
+  `busy` (the launcher open while a Wine prefix had to be made again), and `other` for any other
+  stop (`set -e`, the `EXIT` trap). A `running` state whose process is gone reads as
+  `interrupted` (the machine turned off, the helper killed). The format grows by a line kind, not
+  by fields: the interface of G-08 reads a `failed` line as no install, and an unknown
+  reason reads as `other`. The next install writes over it, a success removes it.
+  `status` prints the line.
+- **The interface** lists Star Citizen with `Status::Failed(Fault)` (`games::source::Fault`):
+  the cover says « L'installation a échoué » in amber; « Téléchargements » keeps its row under
+  « En cours » with the reason in plain words, where the log is
+  (`~/.local/share/sherlockos/games/star-citizen-install.log`), and « Réessayer »; its page says
+  the same with « Réessayer » and « Options »; the tile « RSI Launcher » in « Lanceurs » says
+  « L'installation a échoué » and installs again when chosen. « Réessayer » runs the launcher's
+  helper again (`open`): the installer already downloaded and checked is kept, the prefix marked
+  `.sherlockos-proton` goes on. No « Annuler » on a failed row: it would have to remove the
+  prefix, which « Désinstaller » does with its question.
+- **`sherlockos-star-citizen uninstall --keep-game|--all`** asks nothing: the interface asks
+  first. It refuses while the RSI Launcher or Star Citizen runs, or an install is under way (its
+  lock), and removes only a Wine prefix (`.sherlockos-proton`, `system.reg` or `drive_c` in it),
+  never a link nor the home. `--keep-game` moves the game's folder
+  (`drive_c/Program Files/Roberts Space Industries/StarCitizen`, when it holds more than the
+  empty `LIVE` an install makes) to `<prefix>.keep-<date>` first, same path inside, then removes
+  the prefix; the next install takes the latest kept folder back (a rename), so 100 GB are not
+  downloaded again. `--all` removes the prefix with the game, then the folders of older installs
+  beside it (`<prefix>.wine-*` left by the move to Proton, `<prefix>.keep-*`) and the installer
+  in the cache. Both remove the state file, a failed install's too. Their lines go to the
+  install's log.
+- **In the interface**, « Options » › « Désinstaller » of Star Citizen (installed, or its install
+  failed) opens the uninstall sheet. With game files or older folders it has two choices, both
+  held: « Désinstaller » keeps the game's files and says their size, « Tout supprimer » removes
+  them too, with the older installs; « Annuler » is focused. Without anything to keep, it is the
+  sheet of any game. Keeping is the first choice because the game's files are what costs: hours
+  of download, while the prefix and launcher come back in minutes; the usual reason to
+  uninstall the launcher is a broken prefix, which keeping the game's files fixes without that
+  cost. Deleting them is the explicit second choice, held like the first, never a checkbox: the
+  older folders go only with it, so nothing the user did not choose is removed. The trait gives
+  this to any source (`Source::leftovers`, `Source::uninstall_all`), the RSI Launcher being the
+  only one to use it.
+
+Left for later: Star Citizen's art (SteamGridDB, with the other sources), the PTU, zram (the LUG recommends `zram-size = ram` and a swap file for 32 GB of RAM or less:
 a choice for the whole system, its own lot), the RSI Launcher's tray icon, and the screen the
 game goes full screen on (Wine's primary screen, as for every game through XWayland).
 
@@ -321,9 +364,10 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
     keeps the games' settings in memory and writes them back over a change made meanwhile.
     While it runs, `fix-games` says so and writes nothing; the next `open` does it. A Heroic
     started in the same instant can still win; the next `open` writes again what is missing.
-  - **Not done here**: calling `fix-games` from the Games interface before it starts a Heroic
-    game (`heroic --no-gui`, Heroic not running), or at the session's start; the command is
-    there for it (lot G-14 works in that code). Not verified on a machine: the other four games
+  - The Games interface calls `fix-games` before it starts a Heroic game (`Source::before_launch`,
+    lot G-14): best effort, 10 s at most, a failure logged and the game started all the same;
+    it writes nothing while Heroic runs. **Not done here**: calling it at the session's start.
+    Not verified on a machine: the other four games
     (same launcher and anti-cheat as Petit Planet).
 - **« Lanceurs »** shows « Heroic (Epic, GOG, Amazon) » as long as the helper is installed: « Installer,
   puis ouvrir » while Heroic is missing, « Installation… 40 % » while the helper installs (its
@@ -538,7 +582,9 @@ hostile names left out, GOG's titles and sizes, the folder's name without the li
 covers by the SHA-256 of their address, its launch native and Flatpak, the helper alone and its
 install's progress, the game and its preparation by their environment in a fake `/proc`), the
 RSI Launcher's (nothing listed before an install,
-an install's progress and a dead helper's, the LUG Helper's prefix and launch script, Star
+an install's progress, a failed install's reason and log, a dead helper's install read as
+interrupted, what an uninstall leaves and the helper's `uninstall` called with its choice, the LUG
+Helper's prefix and launch script, Star
 Citizen of Lutris left to it, the game and the launcher by their processes), Steam as a source (its games, a download's progress,
 Proton's log, its launch); KeyValues read and written back, `appinfo.vdf` of versions 27, 28 and 29,
 a whole Steam folder made in a temporary home (two libraries, a game installed, one downloading,

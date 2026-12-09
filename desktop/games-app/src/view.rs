@@ -546,6 +546,7 @@ impl App {
                 Status::Validating => t::VALIDATING.get().to_owned(),
                 Status::Uninstalling => t::UNINSTALLING.get().to_owned(),
                 Status::Damaged => t::DAMAGED.get().to_owned(),
+                Status::Failed(fault) => fault_words(fault).get().to_owned(),
             };
         }
         match self.game(id) {
@@ -624,6 +625,17 @@ impl App {
             ));
         }
         line.into()
+    }
+
+    /// Where the log of `id`'s failed install is, the home written `~` (lot G-08b).
+    pub(crate) fn install_log_line(&self, id: &Id) -> Option<String> {
+        let path = self.source(id)?.install_log(id)?;
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let shown = match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+            Some(rest) => format!("~/{}", rest.display()),
+            None => path.display().to_string(),
+        };
+        Some(sherlock_ui::t!("games-failed-log", path = shown))
     }
 
     /// The tool chosen for the game, the source's default otherwise.
@@ -757,7 +769,10 @@ impl App {
         let focused = self.is_focused(&target);
         let content: Part<'a> = match &target {
             Target::Confirm if self.sheet == Some(Sheet::Uninstall) => {
-                return self.held_confirm(focused, t::HOLD_UNINSTALL);
+                return self.held_confirm(Some(target.clone()), focused, t::HOLD_UNINSTALL);
+            }
+            Target::ConfirmAll => {
+                return self.held_confirm(Some(target.clone()), focused, t::HOLD_UNINSTALL_ALL);
             }
             Target::Confirm if self.sheet == Some(Sheet::Install) => {
                 let unseen = matches!(&self.screen, Screen::Game(id)
@@ -980,8 +995,18 @@ impl App {
 
     /// A destructive confirmation: held with the controller, the keyboard or the pointer, its
     /// frame filling as it is held.
-    fn held_confirm<'a>(&self, focused: bool, words: sherlock_ui::i18n::Tr) -> Part<'a> {
-        let held = self.held();
+    /// `target`, when given, is the choice of a sheet that may hold two: only the one held fills
+    /// (lot G-08b).
+    fn held_confirm<'a>(
+        &self,
+        target: Option<Target>,
+        focused: bool,
+        words: sherlock_ui::i18n::Tr,
+    ) -> Part<'a> {
+        let held = match &target {
+            Some(target) if self.focused().as_ref() != Some(target) => 0.0,
+            _ => self.held(),
+        };
         let fill: Part<'a> = if held > 0.0 {
             let share = (held * 1000.0) as u16;
             row![
@@ -1017,7 +1042,11 @@ impl App {
                 .clip(true)
                 .style(look::held(focused)),
         )
-        .on_press(Message::HoldStart)
+        .on_press(if target == Some(Target::ConfirmAll) {
+            Message::Activate(Target::ConfirmAll)
+        } else {
+            Message::HoldStart
+        })
         .on_release(Message::HoldEnd)
         .into()
     }
@@ -1149,6 +1178,22 @@ fn back_icon<'a>() -> Part<'a> {
 }
 
 /// The share of a download done.
+/// Why an install failed, in plain words (lot G-08b).
+pub(crate) fn fault_words(fault: games::source::Fault) -> sherlock_ui::i18n::Tr {
+    use games::source::Fault;
+    match fault {
+        Fault::Space => t::FAILED_SPACE,
+        Fault::Download => t::FAILED_DOWNLOAD,
+        Fault::Checksum => t::FAILED_CHECKSUM,
+        Fault::Prepare => t::FAILED_PREPARE,
+        Fault::Installer => t::FAILED_INSTALLER,
+        Fault::Missing => t::FAILED_MISSING,
+        Fault::Busy => t::FAILED_BUSY,
+        Fault::Interrupted => t::FAILED_INTERRUPTED,
+        Fault::Other => t::FAILED_OTHER,
+    }
+}
+
 fn fraction(progress: games::source::Progress) -> Option<f32> {
     (progress.total > 0).then(|| progress.done as f32 / progress.total as f32)
 }

@@ -37,7 +37,7 @@ impl App {
         };
         parts = parts.push(choice(t::LEAVE_STAY.get(), Answer::Stay));
         parts = parts.push(if leave.held() {
-            self.held_confirm(rings && leave.focus == Answer::Go, t::HOLD_DESKTOP)
+            self.held_confirm(None, rings && leave.focus == Answer::Go, t::HOLD_DESKTOP)
         } else {
             choice(t::BACK_TO_DESKTOP.get(), Answer::Go).into()
         });

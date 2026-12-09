@@ -74,6 +74,11 @@ impl App {
                 state.line = say(t::COVER_MISSING.get());
                 state.tone = Tone::Warning;
             }
+            (Some(Status::Failed(_)), _) => {
+                state.line = say(t::INSTALL_FAILED.get());
+                state.tone = Tone::Warning;
+                state.dimmed = !game.installed;
+            }
             // Waiting for its launcher: an update of a game installed, or its first download.
             _ if progress.is_some() || self.queued(id) => {
                 state.line = say(if game.installed {
