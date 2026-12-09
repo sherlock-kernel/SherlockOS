@@ -409,7 +409,11 @@ pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message>
         let shown: Element<'_, Message> = match part {
             Part::Request(asked) => {
                 marked = false;
-                let bubble = container(words(asked))
+                let inside = match thread.rendered.get(&place) {
+                    Some(rendered) => crate::markdown::view(rendered.items()),
+                    None => words(asked).into(),
+                };
+                let bubble = container(inside)
                     .padding(look::REQUEST_PADDING)
                     .style(look::request);
                 container(bubble).align_right(Length::Fill).into()

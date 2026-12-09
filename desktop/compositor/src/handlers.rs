@@ -173,11 +173,24 @@ impl State {
                 toplevel.with_pending_state(|s| s.bounds = Some(room));
             }
             self.greeter_window(&window);
+            // Discord's window in the game mode: the panel, above the others (lot Q-220).
+            self.adopt_panel(&window);
             toplevel.send_configure();
-            // Steam's own windows are never shown (ADR 0062): left out of the space, they
-            // never draw nor take the keyboard.
+            // Steam's library and views are not shown (ADR 0062, `steam.rs`): left out of the
+            // space, they never draw nor take the keyboard. Its questions show.
             let id = crate::shell::app_id(&window);
-            if crate::steam::hides([id.as_str()]) {
+            let title = State::title(&window).unwrap_or_default();
+            let seen = crate::steam::Seen {
+                title: &title,
+                child: toplevel.parent().is_some(),
+                ..crate::steam::Seen::default()
+            };
+            let pid = || {
+                let client = toplevel.wl_surface().client()?;
+                let credentials = client.get_credentials(&self.display_handle).ok()?;
+                u32::try_from(credentials.pid).ok()
+            };
+            if crate::steam::hides([id.as_str()], &seen, pid) {
                 tracing::info!(app = %id, "a window of Steam is not shown");
                 self.space.unmap_elem(&window);
             } else if crate::mode_switch::covers_screen(crate::mode_switch::in_game_mode(), &id) {
@@ -695,6 +708,10 @@ impl SeatHandler for State {
         tracing::debug!(?focused, "keyboard");
         set_data_device_focus(dh, seat, client.clone());
         set_primary_focus(dh, seat, client);
+        // `WM_TAKE_FOCUS` with the server's time, not smithay's `CurrentTime` (issue #916).
+        if matches!(focused, Some(KeyboardFocus::X11(_))) {
+            self.x11_focused();
+        }
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {

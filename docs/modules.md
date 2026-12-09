@@ -9,7 +9,7 @@ Control Room's and Sherlock's come with the next lots (below).
 
 | Package | Holds | Installed |
 | --- | --- | --- |
-| `sherlockos-base` | The system, the desktop, Evidence, Control Room, Sherlock, the graphics stack, the sound, the portals, the fonts, Firefox, Kitty, Flatpak with Flathub (`docs/packages.md`) | Always |
+| `sherlockos-base` | The system, the desktop, Evidence, Control Room, Sherlock, the graphics stack, the sound, the portals, the fonts, Firefox, Flatpak with Flathub (`docs/packages.md`) | Always |
 | `sherlockos-module-office` | GNOME Text Editor, Papers, Loupe, mpv, CUPS (its socket enabled by a link of the package), `libreoffice-fresh` and its French interface | Checked by default |
 | `sherlockos-module-gaming` | Steam (Proton comes through Steam), the 32-bit Mesa and Vulkan drivers (`lib32-mesa`, `lib32-vulkan-radeon`, `-intel`, `-swrast`), `lib32-pipewire`, `sherlockos-game-scheduler` | Checked on a machine with a dedicated card |
 | `sherlockos-module-development` | `sherlockos-containers` (Docker, Compose, Buildx, the administrators in `docker`, `docs/containers.md`), `git`, `base-devel` | Unchecked |
@@ -107,6 +107,8 @@ the systems installed before, so that the upgrade test compares like with like
 | Check | What it does |
 | --- | --- |
 | `distro/packages/check-modules.sh` | Run by `just packages` after the repository: `pacman -Sp` on an empty system of the base alone, the base with each module, every module, with `[multilib]`; of `sherlockos-desktop` and of the base without it. A dependency that does not resolve fails the build |
+| `distro/update/tests/test-migration-timesyncd.sh` | The migration `0013-timesyncd`, systemctl stood in for: the unit enabled in the root, twice, nothing where it is not installed, a failing systemctl said and never an error (`just test-update`) |
+| `distro/update/tests/test-migration-kitty.sh` | The migration `0014-kitty`, pacman stood in for: kitty removed when listed as an unrequired dependency, kept when installed on purpose, nothing where it is not installed, a failing removal said and never an error (`just test-update`) |
 | `distro/update/tests/test-migration-multilib-database.sh` | The migration `0012-multilib-database`, pacman stood in for: `pacman -Sy` when `[multilib]` is on and its database is not there, nothing otherwise, a failing pacman said and never an error (`just test-update`) |
 | `distro/update/tests/test-migration-modules.sh` | The migration, pacman stood in for: the four packages kept and explicit, `sherlockos-desktop` removed alone, twice; a package missing; the old `sherlockos-desktop` and a new system left (`just test-update`) |
 | `distro/update/tests/test-modules.sh` | The modules' functions, the rest of `sherlockos-update`, pacman, snapper, systemctl and flatpak stood in for: the list, the plans, an addition in the upgrade's transaction between two snapshots, refused while held or before an index, a plan that makes the databases a turned-on repository lacks, NVIDIA's libraries with Gaming, a removal with its units and options, WPS Office with its module, a failure in the state |

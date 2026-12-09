@@ -153,6 +153,18 @@ mod tests {
         assert!(!sherlock_app::outside::openable("file:///etc/passwd"));
     }
 
+    /// Issue #834: a request with code fences (Inquiry's « Expliquer ») shows them as code
+    /// blocks with « Copier », not as raw backticks.
+    #[test]
+    fn a_request_with_fences_shows_code_blocks() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let asked = "Explique cette erreur.\n\n```sh\nmake test\n```\n\n```\nerror: boom\n```";
+        let _ = app.update(Message::Event(json!({"event": "request", "text": asked})));
+        assert!(found(&app, "Copier"), "the request's code blocks");
+        capture(&app, "sherlock-app-request-fences");
+    }
+
     /// Lot A-28d3: the list searched, its excerpt; the conversation open renamed and deleted,
     /// the deletion confirmed first.
     #[test]

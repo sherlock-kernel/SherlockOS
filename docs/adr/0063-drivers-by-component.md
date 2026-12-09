@@ -1,7 +1,9 @@
 # ADR 0063: Drivers by component, not by maker
 
-- Status: proposed (the author validated the principle on 2026-12-03: drivers are detected per
-  component, as Windows Update does; this record fixes the shape of the data)
+- Status: accepted (the author validated the principle on 2026-12-03: drivers are detected per
+  component, as Windows Update does; the data's shape is fixed by this record, and the
+  Control Room pages it asks for are merged: keyboard lighting #797, charge limit #807, fans
+  Q-242)
 - Date: 2026-12-04
 - Lot: H-10 (beta 3)
 

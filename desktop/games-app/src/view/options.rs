@@ -1,0 +1,135 @@
+//! What the « Options » panel of a game draws (lot J-42), after the board `JeuOptions`: the
+//! title and the game's name under it, the favourite, the groups « Lancement » and « Fichiers »;
+//! the page « Version de Proton ».
+
+use sherlock_ui::games::text as t;
+use sherlock_ui::icon::Icon;
+
+use super::panel::{Choice, End, Lead, Row};
+use crate::app::options::{Action, Line, Options, Page};
+use crate::app::{App, Target};
+
+type Part<'a> = iced::Element<'a, crate::app::Message>;
+
+impl App {
+    /// The panel of `options`' game, on the page it shows.
+    pub(super) fn options_layer<'a>(&'a self, options: &'a Options) -> Part<'a> {
+        let rows = self
+            .option_lines()
+            .into_iter()
+            .map(|line| match line {
+                Line::Group(words) => Row::Group(words.get().to_owned()),
+                Line::Help(words) => Row::Help(words.get().to_owned()),
+                Line::Item(action, enabled) => {
+                    Row::Choice(self.option_choice(options, action, enabled))
+                }
+            })
+            .collect();
+        let heading = match options.page {
+            Page::Main => t::OPTIONS,
+            Page::Proton => t::PROTON_CHOICE,
+        };
+        let name = self.game(&options.id).map(|g| g.name.clone());
+        self.panel_of(heading.get(), name, rows)
+    }
+
+    fn option_choice(&self, options: &Options, action: Action, enabled: bool) -> Choice {
+        let id = &options.id;
+        let plain = |lead: Lead, label: String| Choice {
+            target: enabled.then(|| Target::Setting(action.clone())),
+            lead,
+            label,
+            line: None,
+            value: None,
+            end: End::Nothing,
+        };
+        match &action {
+            Action::Favorite => {
+                let words = if self.favorites.contains(id) {
+                    t::FAVORITE_REMOVE
+                } else {
+                    t::FAVORITE_ADD
+                };
+                plain(Lead::Icon(Icon::Star), words.get().to_owned())
+            }
+            Action::Proton => Choice {
+                value: Some(self.tool_value(id)),
+                end: End::Chevron,
+                ..plain(
+                    Lead::Icon(Icon::Maximize),
+                    t::PROTON_CHOICE.get().to_owned(),
+                )
+            },
+            Action::Tool(tool) => {
+                let chosen = self.source(id).and_then(|s| s.chosen_tool(id));
+                let words = match tool {
+                    None => t::OPTIONS_PROTON_STEAM.get().to_owned(),
+                    Some(name) => self.tool_display(name),
+                };
+                Choice {
+                    end: End::Chosen(*tool == chosen),
+                    ..plain(Lead::Nothing, words)
+                }
+            }
+            Action::Counter => Choice {
+                line: Some((t::OPTIONS_COUNTER_LINE.get().to_owned(), false)),
+                end: End::Switch(self.counter.on(id)),
+                ..plain(Lead::Icon(Icon::Gauge), t::OPTIONS_COUNTER.get().to_owned())
+            },
+            Action::Sherlock => {
+                let line = if enabled {
+                    t::OPTIONS_SHERLOCK_LINE
+                } else {
+                    t::OPTIONS_SHERLOCK_NEVER
+                };
+                Choice {
+                    line: Some((line.get().to_owned(), false)),
+                    end: End::Chevron,
+                    ..plain(Lead::Icon(Icon::Search), t::ASK_SHERLOCK.get().to_owned())
+                }
+            }
+            Action::Verify => plain(Lead::Icon(Icon::Check), t::VERIFY.get().to_owned()),
+            Action::OpenIn => plain(
+                Lead::Icon(Icon::Maximize),
+                sherlock_ui::t!(
+                    "games-open-in",
+                    launcher = self.source(id).map_or("", |s| s.name())
+                ),
+            ),
+            Action::Uninstall => plain(Lead::Danger(Icon::Close), t::UNINSTALL.get().to_owned()),
+        }
+    }
+
+    /// The row's value: the version chosen for the game, « Celle de Steam » otherwise.
+    fn tool_value(&self, id: &games::source::Id) -> String {
+        match self.source(id).and_then(|s| s.chosen_tool(id)) {
+            Some(name) => self.tool_display(&name),
+            None => t::OPTIONS_PROTON_STEAM.get().to_owned(),
+        }
+    }
+
+    /// The name a tool shows, its own when the source does not list it.
+    fn tool_display(&self, name: &str) -> String {
+        self.full
+            .tools
+            .iter()
+            .find(|t| t.name == name)
+            .map_or_else(|| name.to_owned(), |t| t.display.clone())
+    }
+
+    /// Under « Désinstaller … ? »: the room freed, and that the game stays in its launcher.
+    pub(super) fn uninstall_line(&self, id: &games::source::Id) -> String {
+        let files = match self.game(id).and_then(|g| g.size) {
+            Some(size) => {
+                sherlock_ui::t!(
+                    "games-uninstall-files",
+                    size = sherlock_ui::games::bytes(size)
+                )
+            }
+            None => t::UNINSTALL_FILES_UNSIZED.get().to_owned(),
+        };
+        let launcher = self.source(id).map_or("", |s| s.name());
+        let kept = sherlock_ui::t!("games-uninstall-kept", launcher = launcher);
+        format!("{files} {kept}")
+    }
+}

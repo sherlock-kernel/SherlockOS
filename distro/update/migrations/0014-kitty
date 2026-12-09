@@ -1,0 +1,19 @@
+#!/bin/sh
+# Lot Q-230 (issue #919), on systems installed before it: kitty is removed when it is only there
+# because `sherlockos-base` pulled it in (Inquiry, sherlockos-terminal, is the terminal now). It is
+# removed only if pacman lists it among the packages installed as a dependency that nothing
+# requires any more (`pacman -Qdtq`, once the update dropped the dependency): a kitty the user
+# installed explicitly, or one another package still needs, stays. Idempotent. Best effort: a
+# pacman busy or a failing removal is said, never an error.
+set -eu
+
+pacman -Q kitty >/dev/null 2>&1 || exit 0
+if ! pacman -Qdtq 2>/dev/null | grep -qx kitty; then
+	echo "kitty stays: installed on purpose, or another package needs it"
+	exit 0
+fi
+if SNAP_PAC_SKIP=y pacman -Rs --noconfirm kitty >/dev/null 2>&1; then
+	echo "kitty removed: Inquiry is the terminal"
+else
+	echo "kitty could not be removed: it stays"
+fi

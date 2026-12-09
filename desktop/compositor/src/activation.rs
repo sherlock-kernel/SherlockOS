@@ -55,6 +55,8 @@ pub(crate) struct Activation {
     /// Windows that asked to come forward without the right: shown to the shell, until they
     /// get the keyboard.
     attention: Vec<Window>,
+    /// The connection to XWayland that hears `_NET_ACTIVE_WINDOW` and writes `WM_STATE`.
+    pub(crate) x11: Option<std::rc::Rc<crate::x11_activation::Listener>>,
 }
 
 impl Activation {
@@ -64,6 +66,7 @@ impl Activation {
             presses: VecDeque::new(),
             grants: Grants::default(),
             attention: Vec::new(),
+            x11: None,
         }
     }
 }
@@ -168,8 +171,13 @@ impl State {
             .and_then(Window::x11_surface)
             .and_then(X11Surface::pid)
             .is_some_and(|pid| surface.pid() == Some(pid));
+        // In the game mode, a game that minimized itself comes back when it asks, over the
+        // Games interface (issue #916, `game_front`).
+        let game_back =
+            crate::game_front::game_may_come_back(crate::mode_switch::in_game_mode(), self.front());
         let allowed = source == SOURCE_PAGER
             || same_application
+            || game_back
             || self.activation.grants.take(Instant::now());
         self.request_activation(&window, allowed);
     }

@@ -99,8 +99,6 @@ pub struct Capabilities {
     /// Moves an installed game to another library.
     pub relocate: bool,
     pub verify: bool,
-    /// Pauses and resumes its downloads (all of them at once for Steam).
-    pub pause: bool,
     /// Chooses the compatibility tool (Proton) of a game.
     pub compat_tools: bool,
     /// Puts a broken Windows prefix aside for a new one.
@@ -181,6 +179,45 @@ pub struct Details {
     pub documents_linked: Option<bool>,
 }
 
+/// The last start of a game, as its launcher logged it (lot J-41).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Launched {
+    /// When it started, on the machine's clock: the seconds since 1970 of its local date and
+    /// time, read as if they were UTC.
+    pub at: u64,
+    /// Once it ended: how many seconds it ran, and the first exit code that was not 0 (0 if
+    /// none).
+    pub ended: Option<(u64, i64)>,
+}
+
+/// What a launcher does between « Jouer » and the game's start, as it logs it (lot J-44).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Starting {
+    /// The launcher itself starts first.
+    Launcher,
+    /// It synchronizes the game's saves with its cloud.
+    Cloud,
+    /// It prepares the game's shaders before its start (Steam's « Processing Vulkan shaders »),
+    /// so many percent done when it says so.
+    Shaders(Option<u8>),
+    /// It waits for an answer in one of its own windows.
+    Question,
+}
+
+/// How a launcher running in the background is doing (Steam's client, issue #863).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Health {
+    /// Answering, starting, or no launcher in the background.
+    #[default]
+    Fine,
+    /// Not running: stopped by the interface, or not started yet.
+    Stopped,
+    /// Running without answering: hung.
+    Stalled,
+    /// It ended twice in a row soon after its start: not started again by itself.
+    Crashing,
+}
+
 /// A compatibility tool a game can run with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tool {
@@ -214,6 +251,12 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn libraries(&self) -> Vec<Library> {
         Vec::new()
     }
+    /// A cheap stamp of what lists its games (their manifests' names, its library folders): it
+    /// changes when a game appears or disappears outside the interface, so the library is read
+    /// again at once. `None` when the source cannot tell.
+    fn stamp(&self) -> Option<u64> {
+        None
+    }
     /// The library `id` is installed in.
     fn library_of(&self, _id: &Id) -> Option<PathBuf> {
         None
@@ -238,6 +281,15 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn start_background(&self) -> Result<(), Error> {
         Ok(())
     }
+    /// How the launcher started in the background is doing.
+    fn health(&self) -> Health {
+        Health::Fine
+    }
+    /// The user's « Réessayer » after the background launcher crashed or hung: it is ended if
+    /// hung and started again.
+    fn retry_background(&self) -> Result<(), Error> {
+        self.start_background()
+    }
     /// Shows the launcher's own sign-in, never ours (lot J-34): `true` starts it so that its
     /// sign-in window opens, `false` closes it again while no account is signed in.
     fn sign_in(&self, show: bool) -> Result<(), Error> {
@@ -249,6 +301,15 @@ pub trait Source: Send + Sync + fmt::Debug {
     }
     /// How to start `id`; the caller spawns it with the environment it chooses.
     fn launch(&self, id: &Id) -> Result<Launch, Error>;
+    /// Starts `id` through the launcher's own client, with the variables its games get (lot
+    /// J-44, issue #866); `None` when the source has none: the caller spawns `launch` then.
+    fn start_game(&self, _id: &Id) -> Option<Result<(), Error>> {
+        None
+    }
+    /// What the launcher does for `id`, asked to start and not running yet.
+    fn starting(&self, _id: &Id) -> Option<Starting> {
+        None
+    }
     /// Opens the launcher itself, its own interface (ADR 0062, amended by lot J-32).
     fn launcher(&self) -> Option<Launch> {
         None
@@ -274,11 +335,19 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn details(&self, _id: &Id) -> Details {
         Details::default()
     }
+    /// The last start of `id`, as the launcher logged it.
+    fn last_launch(&self, _id: &Id) -> Option<Launched> {
+        None
+    }
     /// The last `lines` of the log of `id`'s last run.
     fn log(&self, _id: &Id, _lines: usize) -> Option<Vec<String>> {
         None
     }
-    fn install_game(&self, _id: &Id, _library: &Path) -> Result<(), Error> {
+    /// Keeps the log of `id`, running, under its cap: only its end is kept past it.
+    fn bound_log(&self, _id: &Id) {}
+    /// Asks the launcher to install `id`: its own dialog chooses the library and confirms
+    /// (Steam's « Installer », #862), and the download then shows in `downloads`.
+    fn install_game(&self, _id: &Id) -> Result<(), Error> {
         Err(Error::Unsupported(self.key()))
     }
     fn uninstall(&self, _id: &Id) -> Result<(), Error> {
@@ -298,12 +367,6 @@ pub trait Source: Send + Sync + fmt::Debug {
         Err(Error::Unsupported(self.key()))
     }
     fn verify(&self, _id: &Id) -> Result<(), Error> {
-        Err(Error::Unsupported(self.key()))
-    }
-    fn pause_downloads(&self) -> Result<(), Error> {
-        Err(Error::Unsupported(self.key()))
-    }
-    fn resume_downloads(&self) -> Result<(), Error> {
         Err(Error::Unsupported(self.key()))
     }
     fn tools(&self) -> Vec<Tool> {

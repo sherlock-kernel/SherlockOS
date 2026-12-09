@@ -285,13 +285,19 @@ fn stream_properties(source: &Source, (w, h): (u32, u32)) -> HashMap<&'static st
     ])
 }
 
+/// Why a share could not start.
+#[derive(Debug, thiserror::Error)]
+enum StartError {
+    #[error(transparent)]
+    Capture(#[from] capture::Error),
+    #[error(transparent)]
+    Picker(#[from] picker::Error),
+}
+
 /// Asks the user, then starts a share of each source chosen. `None`: cancelled.
-fn start(
-    app_id: &str,
-    selection: &Selection,
-) -> Result<Option<Vec<(Source, Share)>>, capture::Error> {
+fn start(app_id: &str, selection: &Selection) -> Result<Option<Vec<(Source, Share)>>, StartError> {
     let sources = capture::sources()?;
-    let Some(chosen) = picker::pick(app_id, selection, &sources) else {
+    let Some(chosen) = picker::pick(app_id, selection, &sources)? else {
         return Ok(None);
     };
     let mut shares = Vec::new();
