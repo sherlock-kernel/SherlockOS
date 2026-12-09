@@ -26,12 +26,14 @@ games-compat-fix-options-restore = Restore the previous launch options
 games-compat-fix-redist-vcrun2022 = Install Visual C++ in the game's Windows folder
 games-compat-fix-redist-dotnet48 = Install .NET Framework 4.8 in the game's Windows folder
 games-compat-fix-redist-d3dcompiler-47 = Install d3dcompiler_47 in the game's Windows folder
-games-compat-fix-protontricks = Install protontricks
 games-compat-fix-shader-cache = Put the graphics cache aside
 games-compat-fix-prefix = Make the game's Windows folder again
 games-compat-fix-documents = Link the game's Documents to your Documents folder
 
-games-compat-verdict-fixable = Some fixes may help. Nothing changes without your consent.
+games-compat-verdict-fixable = A fix may be enough. Nothing changes before you agree.
 games-compat-verdict-outside = The problem comes from the system, not the game.
-games-compat-verdict-blocked = This game cannot run on Linux because of its anti-cheat.
-games-compat-verdict-unknown = I find no known cause.
+games-compat-verdict-blocked = This game uses an anti-cheat that refuses Linux. No fix can start it.
+games-compat-verdict-unknown = Sherlock found nothing unusual in the log.
+games-compat-verdict-no-fix = No fix can be made on this computer.
+games-compat-verdict-no-journal = No log for this game. Start it once, then ask again.
+

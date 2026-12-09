@@ -393,9 +393,9 @@ fn open_main(
 }
 
 /// Opens the session and the card `plan` chose, or its fallback if it cannot render: the
-/// integrated chip if the NVIDIA card cannot (lot D-40), the firmware's framebuffer (lot G-06), creates one screen per connector with a screen, and plugs input,
-/// screen changes, frames and console switches into the loop. Fails if no screen can be
-/// driven.
+/// integrated chip if the NVIDIA card cannot (lot D-40), the firmware's framebuffer (lot G-06);
+/// creates one screen per connector with a screen, and plugs input, screen changes, frames and
+/// console switches into the loop. Fails if no screen can be driven.
 pub fn init(
     event_loop: &EventLoop<'static, State>,
     state: &mut State,
@@ -414,18 +414,22 @@ pub fn init(
         waited_ms = plan.waited.as_millis() as u64,
         "the card that renders"
     );
-    let opened = match (open_main(&mut session, &udev, &plan.main), &plan.fallback) {
-        (Ok(opened), _) => opened,
-        (Err(err), Some(fallback)) => {
-            tracing::warn!(
-                card = plan.main.name,
-                fallback = fallback.name,
-                "the card cannot render, its fallback does: {err}"
-            );
-            open_main(&mut session, &udev, fallback)?
-        }
-        (Err(err), None) => return Err(err),
-    };
+    let (opened, nvidia_renders) =
+        match (open_main(&mut session, &udev, &plan.main), &plan.fallback) {
+            (Ok(opened), _) => (opened, plan.nvidia),
+            (Err(err), Some(fallback)) => {
+                tracing::warn!(
+                    card = plan.main.name,
+                    fallback = fallback.name,
+                    "the card cannot render, its fallback does: {err}"
+                );
+                (open_main(&mut session, &udev, fallback)?, false)
+            }
+            (Err(err), None) => return Err(err),
+        };
+    // XWayland draws on the card that renders: with NVIDIA's GBM backend when it is that card
+    // (lot G-03).
+    state.set_xwayland_on_nvidia(nvidia_renders);
     let Opened {
         path,
         device_id,
@@ -1605,8 +1609,17 @@ impl Backend {
         animating |= sinking;
         // A mirror shows the pointer where it is on the screen it mirrors (lot Q-82).
         let (pointed, pointer_view) = state.shown_as(&output, view);
-        if let (Some(icon), Some(at)) = (state.cursor_shape(), pointer)
-            && state.space.output_under(at).any(|o| *o == pointed)
+        let shown = match (state.cursor_shape(), pointer) {
+            (Some(icon), Some(at)) if state.space.output_under(at).any(|o| *o == pointed) => {
+                // Shake to find follows the pointer on the desktop, in its coordinates, not
+                // the screen's (lot Q-276).
+                let held = state.seat.get_pointer().is_some_and(|p| p.is_grabbed());
+                self.cursors.track(at, held, now);
+                Some((icon, at))
+            }
+            _ => None,
+        };
+        if let Some((icon, at)) = shown
             && let Some((cursor, next)) = self.cursors.element(
                 &mut self.renderer,
                 icon,

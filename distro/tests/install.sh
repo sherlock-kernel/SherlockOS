@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installation test (lot S-21, docs/installer.md): boots the install key in QEMU beside a target
 # disk, with a plan given through fw_cfg, and waits for INSTALL-OK; then boots the installed disk
-# and waits for its BOOT-OK. Runs in the build container, as boot.sh.
+# and waits for its BOOT-OK, the Wi-Fi network saved on the key in it (wifi-check.sh). Runs in the
+# build container, as boot.sh.
 #
 #   install.sh <iso> [plan]     the plan is distro/tests/install/erase.json by default
 #
@@ -27,6 +28,8 @@
 #                      alone (lot S-36): virtio (/dev/vdb, the default), nvme (/dev/nvme0n1), ahci
 #                      or usb (/dev/sda); the plan's target is changed to match
 #   INSTALL_VGA        the graphics card of both boots: std (the default) or virtio
+#   INSTALL_WIFI_CHECK 0: the installed disk's boot does not look for the key's Wi-Fi network
+#                      (wifi-check.sh), for a key whose installer came before the copy
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -95,6 +98,12 @@ if [[ -n "${INSTALL_MIRROR:-}" ]] &&
     exit 1
 fi
 
+# The installed system's boot runs this check (issue #832): the Wi-Fi network the key saved,
+# made up by sherlockos-install-auto, is in the installed system, root's only. Not for a key made
+# before the copy (INSTALL_WIFI_CHECK=0: upgrade.sh's last preview), whose installer drops it.
+wifi_check="$here/install/wifi-check.sh"
+[[ "${INSTALL_WIFI_CHECK:-1}" == 0 ]] && wifi_check=
+
 if [[ -z "${INSTALL_DISK:-}" ]]; then
     printf 'install: the installed disk boots alone\n'
     keys=()
@@ -104,7 +113,8 @@ if [[ -z "${INSTALL_DISK:-}" ]]; then
         keys=(BOOT_KEYS="$(azerty_keys "$INSTALL_PASSPHRASE")" BOOT_KEYS_AFTER="GNU GRUB"
             BOOT_KEYS_DELAY=25 BOOT_KEYS_EVERY=20)
     fi
-    env "${keys[@]}" BOOT_IMAGE_BUS="$bus" BOOT_OUTPUT="$output/installed" "$here/boot.sh" "$disk"
+    env "${keys[@]}" BOOT_IMAGE_BUS="$bus" BOOT_OUTPUT="$output/installed" \
+        BOOT_FW_CFG_SCRIPT="$wifi_check" "$here/boot.sh" "$disk"
     exit 0
 fi
 
@@ -113,7 +123,7 @@ fi
 qemu-img create -q -f qcow2 "$output/nothing.qcow2" 1G
 printf 'install: SherlockOS starts from the firmware entry\n'
 BOOT_DRIVE="$disk" BOOT_VARS="$output/vars.fd" BOOT_OUTPUT="$output/installed" \
-    "$here/boot.sh" "$output/nothing.qcow2"
+    BOOT_FW_CFG_SCRIPT="$wifi_check" "$here/boot.sh" "$output/nothing.qcow2"
 # The menu shows, there being another system (lot S-19): Windows is the entry before the last,
 # the firmware's settings, which OVMF supports.
 printf "install: Windows' entry of GRUB's menu starts it\n"

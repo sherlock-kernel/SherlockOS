@@ -10,6 +10,15 @@
 //! Measured with `tests/xwayland.rs` on the reference laptop: with both, Xwayland 24.1.6 no
 //! longer loads NVIDIA's GBM backend, but it still opens the NVIDIA card's node at startup, with
 //! glamor or without. So the real session starts XWayland only on request (`--xwayland`).
+//!
+//! **When the NVIDIA card renders the session** (lot D-40: a desktop without an integrated chip,
+//! or a laptop with its lid closed), none of this applies: the card is awake anyway, and it is
+//! the one Xwayland's glamor draws on (linux-dmabuf names its render node). EGL is left alone
+//! (`main.rs`) and Xwayland keeps every GBM backend (`xwayland_gbm`). Without NVIDIA's backend,
+//! libgbm falls back to Mesa's, which has no driver for the card: glamor finds llvmpipe only
+//! ("Refusing to try glamor on llvmpipe", "GLX: Initialized DRISWRAST GL provider"), and every
+//! X11 window, Steam and the games run through Proton included, is drawn by the processor
+//! (lot G-03, seen on a desktop with an RTX 3060 Ti and no integrated chip).
 
 use std::{
     ffi::OsString,
@@ -109,6 +118,19 @@ pub fn backends_without_nvidia(var: impl Fn(&str) -> Option<OsString>) -> Option
     }
 }
 
+/// The GBM backends folder Xwayland is given: `None` (every backend, NVIDIA's included) when
+/// the NVIDIA card renders the session, the folder without NVIDIA's otherwise
+/// (`backends_without_nvidia`).
+pub fn xwayland_gbm(
+    nvidia_renders: bool,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    match nvidia_renders {
+        true => None,
+        false => backends_without_nvidia(var),
+    }
+}
+
 /// Environment of Xwayland, which smithay starts with an empty one (`PATH` and
 /// `XDG_RUNTIME_DIR` aside): the EGL vendors of the compositor, and the GBM backends without
 /// NVIDIA's.
@@ -202,6 +224,49 @@ mod tests {
         // Xwayland gets nothing more than before.
         assert_eq!(backends_without_nvidia(|_| None), None);
         assert!(xwayland_env(|_| None, None).is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Lot G-03: on a desktop whose only card is NVIDIA's, Xwayland was given the GBM folder
+    /// without NVIDIA's backend, and its glamor fell back to llvmpipe (software rendering for
+    /// every X11 window and game). When the NVIDIA card renders, Xwayland gets no GBM folder
+    /// and nothing that keeps it off that card.
+    #[test]
+    fn xwayland_keeps_nvidia_s_gbm_backend_when_the_nvidia_card_renders() {
+        let root = folder("nvidia-renders");
+        let system = root.join("lib/gbm");
+        std::fs::create_dir_all(&system).unwrap();
+        for file in ["dri_gbm.so", "nvidia-drm_gbm.so"] {
+            std::fs::write(system.join(file), "").unwrap();
+        }
+        let runtime = root.join("run");
+        // The session's own environment, as on that desktop: no EGL restriction (`main.rs`
+        // sets none when the NVIDIA card renders).
+        let var = |key: &str| match key {
+            "XDG_RUNTIME_DIR" => Some(runtime.clone().into_os_string()),
+            GBM_BACKENDS => Some(system.clone().into_os_string()),
+            _ => None,
+        };
+        let gbm = xwayland_gbm(true, var);
+        assert_eq!(gbm, None);
+        // Nothing is linked either: the folder is not even made.
+        assert!(!runtime.join("sherlockos/gbm-backends").exists());
+        let env = xwayland_env(var, gbm);
+        assert!(
+            env.iter()
+                .all(|(key, _)| *key != GBM_BACKENDS && *key != EGL_VENDORS),
+            "{env:?}"
+        );
+
+        // The integrated chip renders (a hybrid laptop): the folder without NVIDIA's, as before.
+        let gbm = xwayland_gbm(false, var);
+        let backends = runtime.join("sherlockos/gbm-backends");
+        assert_eq!(gbm.as_deref(), Some(backends.as_path()));
+        assert!(!backends.join("nvidia-drm_gbm.so").exists());
+        assert_eq!(
+            xwayland_env(var, gbm),
+            [(GBM_BACKENDS, backends.into_os_string())]
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

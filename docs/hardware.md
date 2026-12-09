@@ -238,7 +238,10 @@ class (`ff`), which programs often drive themselves (fingerprint readers through
 says « Certains appareils n'ont pas de pilote », naming each by its kind and its PCI or USB ID (« ta
 carte Wi-Fi (14e4:43a0) »), once for the same list (`~/.local/state/sherlockos/hardware-unbound`).
 « Enregistrer le rapport » writes `sherlockos-hardware report` into `~/Documents/rapport-materiel.txt`,
-to join to an issue.
+to join to an issue. Both notifications speak the language of the user's interface (lot Q-275),
+read as the updates' notifier reads it (`docs/updates.md`): in English « Some devices have no
+driver », « your Wi-Fi card (14e4:43a0) », a report saved as `~/Documents/hardware-report.txt`;
+« Drivers are available for your computer », « Install », « Later », « Restart ».
 
 `sherlockos-hardware report` prints, in one go: the system's version, the kernel, UEFI or BIOS;
 the machine, its board and its firmware as DMI names them; the processor and the memory; `lspci
