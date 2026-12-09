@@ -1,17 +1,18 @@
 //! The launchers and the games, which the desktop does not show (ADR 0062): Steam, Heroic,
-//! Lutris and every entry that is a game belong to the game mode. The Applications view, the
+//! Lutris, Prism Launcher and every entry that is a game belong to the game mode. The Applications view, the
 //! launcher's search and the dock all ask this one question.
 
 use std::path::{Path, PathBuf};
 
 /// Desktop file ids of the game launchers, without `.desktop`.
-const LAUNCHERS: [&str; 6] = [
+const LAUNCHERS: [&str; 7] = [
     "steam",
     "com.valvesoftware.Steam",
     "lutris",
     "net.lutris.Lutris",
     "heroic",
     "com.heroicgameslauncher.hgl",
+    "org.prismlauncher.PrismLauncher",
 ];
 
 /// The start of the URLs that start a game in a launcher.
@@ -74,6 +75,7 @@ mod tests {
             "steam_app_220",
             "lutris",
             "heroic",
+            "org.prismlauncher.PrismLauncher",
             "rsi launcher.exe",
             "StarCitizen.exe",
         ] {
@@ -115,6 +117,7 @@ mod tests {
             "net.lutris.Lutris",
             "heroic",
             "com.heroicgameslauncher.hgl.desktop",
+            "org.prismlauncher.PrismLauncher.desktop",
         ] {
             assert!(related(id, &["Network"], "launcher"), "{id}");
         }
