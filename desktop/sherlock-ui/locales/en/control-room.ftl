@@ -849,7 +849,7 @@ cr-module-failed = The operation failed. Details are in the journal: journalctl 
 cr-module-office-words = office libreoffice text word processor spreadsheet presentation pdf printing printer images video module software add remove install uninstall
 cr-module-wps-words = wps office flathub proprietary word excel module software add remove install uninstall
 cr-module-gaming-words = games game steam proton 32-bit gamepad module software add remove install uninstall
-cr-module-development-words = development docker compose git compile gcc make containers programming code module software add remove install uninstall
+cr-module-development-words = development docker compose git compile gcc make rust rustup node python java mise containers programming code module software add remove install uninstall
 cr-module-creation-words = creation gimp krita kdenlive audacity inkscape drawing photo video sound editing graphics module software add remove install uninstall
 
 # "Security" (ADR 0059).

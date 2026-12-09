@@ -523,12 +523,15 @@ package_sherlockos-module-development() {
   pkgdesc='The module Development of SherlockOS: Docker, git and the tools to build programs'
   arch=('any')
   # ADR 0060: Docker with the administrators in the group docker without a password (the author's
-  # choice), git, and Arch's base-devel (gcc, make, the tools makepkg needs).
-  depends=(sherlockos-base sherlockos-containers sherlockos-lab git base-devel)
+  # choice), git, and Arch's base-devel (gcc, make, the tools makepkg needs). The Lab's tools (lot
+  # L-13, docs/lab.md): rustup for Rust, its toolchain pinned by a project's rust-toolchain.toml,
+  # and mise for Node.js, Python and Java, pinned by .tool-versions; both install the versions in
+  # the user's home folder, as the user, never as root.
+  depends=(sherlockos-base sherlockos-containers sherlockos-lab git base-devel rustup mise)
 }
 
 package_sherlockos-lab() {
-  pkgdesc='The Lab of SherlockOS: Docker and its containers (docs/lab.md)'
+  pkgdesc='The Lab of SherlockOS: containers, sandboxes, project templates and tools (docs/lab.md)'
   depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa)
   cd "sherlockos-$pkgver"
   _install_programs sherlockos-lab
