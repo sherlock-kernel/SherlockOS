@@ -393,6 +393,8 @@ pub struct App {
     pub cancelled: Option<(Id, Instant)>,
     /// What was changed for the game running, to be put back when it ends.
     pub kept: Option<crate::surroundings::Kept>,
+    /// A first look at the running game was taken since the interface started.
+    pub looked: bool,
     /// When the game running was seen starting; `None` when it ran before the library was read.
     pub game_since: Option<Instant>,
     /// The machine has a dedicated card.
@@ -588,6 +590,7 @@ impl App {
             launch: None,
             cancelled: None,
             kept: None,
+            looked: false,
             game_since: None,
             dedicated: false,
             input: crate::input::Used::default(),
@@ -1649,8 +1652,17 @@ impl App {
                     ));
                 }
             }
+            // The first look, no game: a scheduler left running by an interface that ended
+            // during a game is stopped (issue #875).
+            (None, None) if !self.looked => {
+                tasks.push(Task::perform(
+                    async { crate::scheduler::stop(&crate::scheduler::Machine::here()) },
+                    |()| Message::Left,
+                ));
+            }
             _ => {}
         }
+        self.looked = true;
         let before = self.quick.running.clone();
         tasks.push(self.launch_read(before.as_ref(), quick.running.as_ref(), quick.starting, now));
         self.note_finished(&quick);
