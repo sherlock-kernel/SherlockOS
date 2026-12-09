@@ -200,7 +200,7 @@ te les propose, Bureautique cochée :
 | Socle | Le système, le bureau, Evidence, Control Room, Sherlock, Inquiry, Firefox, Flatpak avec Flathub |
 | Bureautique | LibreOffice, l'éditeur de texte, le lecteur de PDF, la visionneuse d'images, mpv, l'impression ; WPS Office en option, depuis Flathub |
 | Jeux | Le mode jeu, Steam et les bibliothèques 32 bits, l'ordonnanceur de jeux, MangoHud |
-| Développement | Docker Engine, Compose et Buildx, Git, les outils de compilation ; plus tard les bacs à sable et le Labo |
+| Développement | Docker Engine, Compose et Buildx, Git, les outils de compilation, le Labo (ses conteneurs d'abord) ; plus tard les bacs à sable |
 | Création | GIMP, Krita, Inkscape, Kdenlive, Audacity |
 
 Un système installé avant garde tout ce qu'il a : rien n'est retiré sans toi.

@@ -20,6 +20,10 @@
 serial=/dev/ttyS0
 ok=1
 
+# The console level the system started with, read before it is lowered below: on the key, it must
+# keep the kernel's errors off the screen (lot Q-205).
+console_level=$(cut -f 1 /proc/sys/kernel/printk 2>/dev/null)
+
 # The kernel prints nothing but emergencies from now on, so that its messages stay out of the line.
 dmesg -n 1 || true
 
@@ -41,6 +45,16 @@ packages=$(pacman -Qqg sherlockos 2>/dev/null | xargs -r pacman -Q 2>/dev/null)
 # installed system only.
 key=0
 [ ! -f /etc/sysusers.d/sherlockos-live.conf ] || key=1
+
+# The key's quiet start (lot Q-205): the kernel printed on the consoles its critical messages only,
+# never an error (3) such as `virt/tdx: TDX not supported by the host platform`, which every machine
+# without TDX gets, and systemd showed no unit's progress.
+if [ "$key" = 1 ]; then
+	printf 'sherlockos: console log level at boot %s; quiet %s\n' "${console_level:-unknown}" \
+		"$(grep -qw quiet /proc/cmdline && echo yes || echo no)" >"$serial"
+	case "$console_level" in [0-3]) ;; *) ok=0 ;; esac
+	grep -qw quiet /proc/cmdline || ok=0
+fi
 
 # The hardware (lot S-23a): microcode of both makers, the firmware of the chips of the author's
 # laptops (Radeon 780M and Renoir, MediaTek MT7922 and MT7921 Wi-Fi and Bluetooth, Cirrus CS35L41
@@ -637,6 +651,22 @@ if [ "$greeter" = 1 ]; then
 	shown_by || greeter=0
 fi
 printf 'sherlockos: %s %s\n' "$what" "$([ "$greeter" = 1 ] && echo shown || echo missing)" >"$serial"
+# The pointer (lot Q-205): the compositor draws it from the house cursor theme, the only one on the
+# key; without its arrow, nothing is drawn. On the key, the kiosk's compositor says which theme it
+# read.
+arrow=missing
+[ ! -f /usr/share/icons/sherlockos/cursors/default ] || arrow=present
+printf 'sherlockos: arrow of the house cursor theme %s\n' "$arrow" >"$serial"
+[ "$arrow" = present ] || ok=0
+if [ "$key" = 1 ]; then
+	journalctl -b -u sherlockos-installer-kiosk.service -o cat --no-pager 2>/dev/null |
+		grep -a 'cursor theme' | head -n 2 | sed 's/^/sherlockos: kiosk: /' >"$serial"
+	if journalctl -b -u sherlockos-installer-kiosk.service -o cat --no-pager 2>/dev/null |
+		grep -aq 'house cursor theme missing'; then
+		ok=0
+	fi
+fi
+
 if [ -f /etc/sysusers.d/sherlockos-live.conf ]; then
 	# No password to log in with: locked, as sysusers made it.
 	password=$(passwd --status live 2>/dev/null | cut -d ' ' -f 2)

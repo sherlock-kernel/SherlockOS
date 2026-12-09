@@ -164,12 +164,13 @@ a launcher installed later shows at the next reading.
 | --- | --- | --- | --- |
 | Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
-| Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>` | Its installed games (Epic through Legendary, GOG), play time, launch |
+| Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>`, `heroic:nile:<appName>` | Its installed games (Epic through Legendary, GOG, Amazon through Nile), play time, covers from its cache, launch through Heroic, the game running; Heroic installed by `sherlockos-heroic` (lot G-11, below) |
 | RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
-starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`; `rsi`: `star-citizen`
+starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
+(Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `rsi`: `star-citizen`
 only), so that no id reaches a
 launcher as an option, a path or another kind of URL.
 
@@ -190,7 +191,7 @@ server empties it and adds the compositor's activation token).
    folders are concerned; what it prints or writes is data, never a command.
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
-Planned next, each as a module: Heroic's installs and removals (`legendary` and `gogdl`), Prism
+Planned next, each as a module: installs and removals of Heroic's games from our interface, Prism
 Launcher (Minecraft) from its instances, Battle.net through Lutris, and a game added by hand (a
 program and a picture chosen by the user). Star Citizen has its own source since lot G-08: the
 Star Citizen Linux Users Group's way is not Lutris' (below).
@@ -297,6 +298,97 @@ Left for later: Star Citizen's art (SteamGridDB, with the other sources), the PT
 a choice for the whole system, its own lot), the RSI Launcher's tray icon, and the screen the
 game goes full screen on (Wine's primary screen, as for every game through XWayland).
 
+## Heroic: Epic, GOG and Amazon (lot G-11)
+
+Heroic Games Launcher (open source, GPL-3.0) installs and starts the games of the Epic Games
+Store (through Legendary), GOG (gogdl) and Amazon Games (Nile). Every game of SherlockOS runs on
+Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
+
+- **How Heroic is installed**: Flathub's Flatpak `com.heroicgameslauncher.hgl`, made by Heroic's
+  team, for the user, as Discord is (« Discord » above). Arch has no Heroic package; the AUR has
+  three (`heroic-games-launcher`, `-bin`, `-git`), which SherlockOS does not build or ship: an
+  Electron application rebuilt by us at each release costs more than Flathub's, which follows
+  Heroic's releases. The Flatpak brings what Heroic needs (Legendary, gogdl, Nile, its own umu)
+  and sees `~/Games/Heroic`, `~/.steam`, `/run/media`, `/mnt`. A native Heroic (the AUR's,
+  `heroic` in the search path, its files in `~/.config/heroic`) is read and used the same way.
+- **`sherlockos-heroic`** (`distro/packages/sherlockos/gaming`, in `/usr/bin` with the module
+  Gaming): `install`, `open` (install when missing, then open Heroic), `status`. `install` adds
+  Flathub to the user's installation and installs the Flatpak (`flatpak install --user
+  --noninteractive`), then, only while Heroic never started (no `config.json`): downloads the
+  latest GE-Proton from GloriousEggroll's releases (its `.tar.gz`, checked against the release's
+  `.sha512sum`), unpacks it in Heroic's own `tools/proton/GE-Proton<N>-<M>`, and writes Heroic's
+  `config.json` with `defaultSettings.wineVersion` on it (`type: proton`), `disableUMU: false`
+  and Heroic's own prefix folders (`~/Games/Heroic/Prefixes`, its shared prefix). Heroic reads
+  that file over its defaults: every game installed afterwards runs on GE-Proton through umu.
+  Without it, Heroic 2.22 downloads Proton-CachyOS at its first start and makes it the default.
+  A `config.json` that exists is the user's and never changed, nor rewritten when the user
+  chooses another Proton or Wine later. While it installs, it writes
+  `~/.local/share/sherlockos/games/heroic-install` (`running <pid> <done> <total>`, GE-Proton's
+  bytes; `0 0` while flatpak runs) and its log beside it (`heroic-install.log`).
+- **umu and GAMEID**: Heroic runs a game through umu when its Wine is a Proton and `disableUMU`
+  is off (`isUmuSupported`), with `PROTONPATH` the Proton's folder; it asks umu's database for the
+  game's id (`umu.openwinecomponents.org`, by store: `egs`, `gog`, `amazon`) and sets `GAMEID`
+  itself, so umu's protonfixes apply. In the Flatpak, Heroic downloads its own umu.
+- **« Lanceurs »** shows « Heroic (Epic, GOG, Amazon) » as long as the helper is installed: « Installer,
+  puis ouvrir » while Heroic is missing, « Installation… 40 % » while the helper installs (its
+  state file, its process alive), « Ouvrir tel quel » once installed (`Source::launcher_state`).
+  The tile runs `sherlockos-heroic open`. The accounts (Epic, GOG, Amazon) are signed in inside
+  Heroic, never in our interface.
+- **The library** (`source/heroic.rs`, files as Heroic 2.22.4 writes them, checked against its
+  sources): `legendaryConfig/legendary/installed.json` (Legendary's: an object by app name, its
+  `title`, `install_size` in bytes, `platform`, `is_dlc`), `gog_store/installed.json`
+  (`{"installed": [...]}`: `appName`, `install_size` written as `12.3 GiB`, `platform`, `is_dlc`)
+  and `nile_config/nile/installed.json` (Nile's: an array of `id`, `path`, `size`), under
+  `~/.config/heroic` or the Flatpak's `~/.var/app/com.heroicgameslauncher.hgl/config/heroic`. DLCs
+  are left out. GOG's and Amazon's titles come from Heroic's library caches
+  (`store_cache/{legendary,gog,nile}_library.json`), else the game's folder. The last start and
+  the minutes played: `store/timestamp.json`. A game's own settings (`GamesConfig/<appName>.json`)
+  give the Proton it runs with (`Source::chosen_tool`, read only); a Windows build is
+  `Runtime::Compat`, a Linux one of GOG `Native`. A change of the three lists changes
+  `Source::stamp`: a game installed in Heroic shows at once.
+- **Covers**: Heroic keeps every picture it showed in `images-cache/`, named by the SHA-256 of
+  its address (`images_cache.ts`). The portrait is `art_square` (Epic's with
+  `?h=400&resize=1&w=300`, as Heroic's cards ask it), the wide one `art_cover`, the background
+  `art_background`, else `art_cover`, the logo `art_logo`. A picture Heroic never showed is not
+  there: the interface draws the name instead. The library cache is read again only when its
+  files change.
+- **Launch**: `heroic --no-gui heroic://launch?appName=<appName>&runner=<runner>` (`flatpak run
+  com.heroicgameslauncher.hgl …` for the Flatpak), the id checked first. Heroic, running or not,
+  starts the game as its own « Jouer » does: the account's tokens, the cloud saves, Epic's
+  overlay, the game's Proton.
+- **Running**: Heroic gives every game's command `HEROIC_APP_RUNNER` and `HEROIC_APP_NAME`
+  (`setupWrapperEnvVars`). A process of the user carrying them whose command line is a Windows
+  program (`….exe`, not one of `C:\windows\`) is the game running; one without (Legendary,
+  gogdl or Nile, umu, Proton's runtime) means Heroic prepares it: the launch screen says that the
+  launcher starts (`Starting::Launcher`).
+- **Tests**: `cargo test -p games` (`source/heroic/tests.rs`, on fixture files of Heroic 2.22 in
+  `source/heroic/fixtures`), the tile in `cargo test -p games-app`, and
+  `distro/packages/sherlockos/gaming/tests/test-heroic.sh` (`just test-update`): the helper with
+  flatpak and curl stood in for, its first `open`, the next one, a user's `config.json` kept, a
+  GE-Proton whose checksum does not match refused.
+- **Not done here**: installing, updating or removing a game from our interface (Heroic does it),
+  the games of the account not installed, Heroic's « sideloaded » applications and its other
+  stores (itch.io, Zoom), « Revenir au jeu » for Heroic's games (the compositor knows Steam's
+  and Star Citizen's windows only), quitting a game from the Quick Access menu. **Not verified on
+  a machine**: the Flatpak installed by the helper, its first start on GE-Proton, a game's
+  environment read under the Flatpak's sandbox, a real image cache.
+
+### EA app, Ubisoft Connect, Battle.net
+
+Not done in this lot; what exists today (Heroic 2.22.4, Lutris 0.5.23):
+
+- **Through Heroic**: an Epic game published by EA or Ubisoft starts through the EA app or
+  Ubisoft Connect, which Legendary installs in the game's prefix (`--origin`, `--ubisoft` of
+  `legendary launch`): it runs on the same GE-Proton. Heroic has no EA, Ubisoft or Battle.net
+  store; their launchers alone can be added as « sideloaded » Windows programs, which Heroic
+  does not support for them.
+- **Through Lutris**: Lutris has services for Battle.net, the EA app and Ubisoft Connect (their
+  libraries, their installers from lutris.net), and its Wine runner now runs GE-Proton through
+  umu. It is the recommended way for those three: Lutris is already a source here
+  (`lutris:<slug>`), and Battle.net through Lutris is planned (above).
+- **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
+  prefix; nothing to add.
+
 ## « Rendre compatible » (lot J-30)
 
 When a game fails, `games::compat` says why and what to try; the Games interface and Sherlock's
@@ -382,7 +474,11 @@ The game mode leads to the games; it never stands in front of them.
 ## Tests
 
 `cargo test -p games`: the ids of every source and the hostile ones refused, Lutris' listing
-after its log, Heroic's Epic and GOG games, the RSI Launcher's (nothing listed before an install,
+after its log, Heroic's Epic, GOG and Amazon games from fixture files of Heroic 2.22 (DLCs and
+hostile names left out, GOG's titles and sizes, the folder's name without the library cache, its
+covers by the SHA-256 of their address, its launch native and Flatpak, the helper alone and its
+install's progress, the game and its preparation by their environment in a fake `/proc`), the
+RSI Launcher's (nothing listed before an install,
 an install's progress, a failed install's reason and log, a dead helper's install read as
 interrupted, what an uninstall leaves and the helper's `uninstall` called with its choice, the LUG
 Helper's prefix and launch script, Star
@@ -815,6 +911,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
 | « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
 | « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; shows or hides its window once open (lot Q-220); absent, installs its Flatpak from Flathub first. Its states are those of « Discord's states » below (lot J-49) | the compositor, `flatpak` |
+| « Fenêtres », only when another window is open in the mode (lot J-47, #878) | One row per window, its title: a browser opened from Steam, a program a game started. A shows it in front with the keyboard (the panel closes, out of its minimized state); X (F2 on a keyboard) asks its application to close it, its row gone at once, back at the next read if the application kept it (a question about unsaved work). Not listed: the interface, Discord (its row in « Outils »), a game Steam started, a dialog with a parent | the compositor (`game_windows.rs`): `$XDG_RUNTIME_DIR/sherlockos-game-windows` read, `sherlockos-game-window-request` written |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
 | « Revenir au bureau » | `sherlockos-mode desktop` | the session |
 
@@ -824,8 +921,8 @@ mode runs no notification daemon) and Sherlock's word (he cannot read the journa
 still runs; he is offered when it stops). Tests: the rows as the machine has them, the values and
 the second pages (`quick.rs`), the strip and the hold (`app/tests.rs`). Captures
 (`captures_of_quick_access`): `games-quick-access-<state><theme>-<1080p|720p>` over a game, its
-page « Limite d'images » (`fps-`) and over the interface (`interface-`); the two of the board are
-visual references. **Not verified on a machine**: the panel over a real game in full screen, the
+page « Limite d'images » (`fps-`), over the interface (`interface-`) and with two other windows
+(`windows-`, lot J-47); the two of the board and the two of « Fenêtres » are visual references. **Not verified on a machine**: the panel over a real game in full screen, the
 counter's switch shown at once by MangoHud under Proton.
 
 - **Frame limit**: the gaming module brings MangoHud (`mangohud`, `lib32-mangohud`). Steam's

@@ -253,6 +253,7 @@ impl App {
                     .map(|(column, (key, name))| {
                         let target = Target::Launcher(key);
                         let focused = self.focus.row == line && self.focus.column == column;
+                        let (name, note) = self.launcher_words(key, name);
                         button(
                             row![
                                 sherlock_ui::component::icon(
@@ -262,7 +263,7 @@ impl App {
                                 ),
                                 column![
                                     label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                                    muted(self.launcher_line(key).get(), look::META_SIZE),
+                                    muted(note, look::META_SIZE),
                                 ]
                                 .spacing(2),
                             ]
@@ -292,17 +293,11 @@ impl App {
             .into()
     }
 
-    /// What a launcher's tile says under its name: that its install failed, when it did (its
-    /// tile installs it again, lot G-08b), else that it opens as it is.
-    pub(crate) fn launcher_line(&self, key: &str) -> sherlock_ui::i18n::Tr {
-        let failed = self.quick.downloads.iter().any(|(id, p)| {
+    /// Whether the install of `key`'s game through its launcher failed (lot G-08b).
+    pub(crate) fn launcher_failed(&self, key: &str) -> bool {
+        self.quick.downloads.iter().any(|(id, p)| {
             id.source() == key && matches!(p.status, games::source::Status::Failed(_))
-        });
-        if failed {
-            t::INSTALL_FAILED
-        } else {
-            t::OPEN_LAUNCHER
-        }
+        })
     }
 
     /// A wide tile: the game's header picture, its name, when it was played.

@@ -1,0 +1,40 @@
+{
+  "Fortnite": {
+    "app_name": "Fortnite",
+    "base_urls": ["https://epicgames-download1.akamaized.net/Builds/Fortnite/CloudDir"],
+    "can_run_offline": false,
+    "egl_guid": "",
+    "executable": "FortniteGame/Binaries/Win64/FortniteLauncher.exe",
+    "install_path": "/home/joueur/Games/Heroic/Fortnite",
+    "install_size": 30000000000,
+    "install_tags": [],
+    "is_dlc": false,
+    "launch_parameters": "",
+    "manifest_path": null,
+    "needs_verification": false,
+    "platform": "Windows",
+    "prereq_info": null,
+    "requires_ot": false,
+    "save_path": null,
+    "title": "Fortnite",
+    "version": "++Fortnite+Release-33.00-CL-38000000-Windows"
+  },
+  "b9c8f1e2a3d4": {
+    "app_name": "b9c8f1e2a3d4",
+    "executable": "Game.exe",
+    "install_path": "/home/joueur/Games/Heroic/Fortnite",
+    "install_size": 1200,
+    "is_dlc": true,
+    "platform": "Windows",
+    "title": "Fortnite - Pack de skins",
+    "version": "1"
+  },
+  "a&runner=x": {
+    "app_name": "a&runner=x",
+    "install_path": "/tmp/x",
+    "install_size": 1,
+    "is_dlc": false,
+    "platform": "Windows",
+    "title": "Hostile"
+  }
+}

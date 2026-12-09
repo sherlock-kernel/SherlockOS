@@ -1250,7 +1250,7 @@ impl Runner<'_> {
         self.note(&format!("$ {shown}"));
         let mut child = Command::new("pacstrap")
             .args(args)
-            .env("LC_ALL", "C")
+            .envs(source::PACSTRAP_ENV)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

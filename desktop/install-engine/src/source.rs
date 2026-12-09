@@ -194,6 +194,11 @@ fn is_date(date: &str) -> bool {
         && date.starts_with("20")
 }
 
+/// The environment `pacstrap` runs in, and with it pacman's hooks in the new root. No snapshot of
+/// snap-pac: a system not yet started has nothing to go back to, and snapper, in pacstrap's
+/// chroot, fails with `fatal library error, lookup self` (issue #837).
+pub const PACSTRAP_ENV: [(&str, &str); 2] = [("LC_ALL", "C"), ("SNAP_PAC_SKIP", "y")];
+
 /// The configuration `pacstrap` reads: our release first, then Arch's archive at the index's
 /// date, every package signed and checked against the engine's own keyring (`gpgdir`); our
 /// database signed too, Arch's not being signed in the archive.
@@ -407,6 +412,12 @@ mod tests {
         assert!(conf.contains("GPGDir = /run/sherlockos-install/gnupg\n"));
         assert!(conf.contains("SigLevel = Required DatabaseRequired\n"));
         assert!(!conf.contains("Optional TrustAll"));
+    }
+
+    #[test]
+    fn pacstrap_takes_no_snapshot_of_snap_pac() {
+        assert!(PACSTRAP_ENV.contains(&("SNAP_PAC_SKIP", "y")));
+        assert!(PACSTRAP_ENV.contains(&("LC_ALL", "C")));
     }
 
     #[test]
