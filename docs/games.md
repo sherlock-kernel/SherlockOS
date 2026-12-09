@@ -165,10 +165,12 @@ a launcher installed later shows at the next reading.
 | Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>` | Its installed games (Epic through Legendary, GOG), play time, launch |
+| RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
-starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`), so that no id reaches a
+starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`; `rsi`: `star-citizen`
+only), so that no id reaches a
 launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
@@ -189,8 +191,68 @@ server empties it and adds the compositor's activation token).
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
 Planned next, each as a module: Heroic's installs and removals (`legendary` and `gogdl`), Prism
-Launcher (Minecraft) from its instances, Battle.net and Star Citizen through Lutris, and a game
-added by hand (a program and a picture chosen by the user).
+Launcher (Minecraft) from its instances, Battle.net through Lutris, and a game added by hand (a
+program and a picture chosen by the user). Star Citizen has its own source since lot G-08: the
+Star Citizen Linux Users Group's way is not Lutris' (below).
+
+## Star Citizen and the RSI Launcher (lot G-08)
+
+Star Citizen is played through Cloud Imperium's RSI Launcher, a Windows program. Every game of
+SherlockOS runs on Proton, and so does this one: GE-Proton through umu (umu-launcher, Arch's
+[multilib]), with the settings the Star Citizen Linux Users Group (LUG,
+https://wiki.starcitizen-lug.org) gives for it, `GAMEID=umu-starcitizen` (umu's fixes for the
+game) and `PROTONPATH=GE-Proton` (the latest GE-Proton; 11-11 and later pass Easy Anti-Cheat,
+whose « Violation 8 » came with 11-7). The LUG's own way, its LUG Helper with its Wine runner
+`lug-wine`, is the one it supports; umu with GE-Proton is « third party » there. What the LUG
+Helper puts in the prefix is kept: winetricks' `arial tahoma powershell win11` (not DXVK:
+Proton has its own), then RSI's installer silently (`/S`); a launch script `sc-launch.sh` starts
+the launcher with NVIDIA's and Mesa's shader caches kept in the prefix. Steam is advised
+against (EAC errors).
+
+- **`sherlockos-star-citizen`** (`distro/packages/sherlockos/gaming`, in `/usr/bin` with the
+  module Gaming) installs without questions: `install`, `launch`, `open` (install when missing,
+  then launch), `status`, each with `--prefix`. The prefix is the one the LUG Helper wrote
+  (`~/.config/starcitizen-lug/winedir.conf`), else `~/Games/star-citizen`, marked
+  `.sherlockos-proton` from its start. A prefix of before, made with a Wine runner (the LUG
+  Helper's or the first version of this helper), is moved aside to `<prefix>.wine-<date>` (never
+  while its launcher runs) and made again with Proton; the game's files it holds are moved into
+  the new one (a rename, same file system), so 100 GB are not downloaded again. umu downloads
+  GE-Proton and Steam's runtime itself, about 1 GB the first time, GE-Proton's against the
+  checksum of its release; RSI's installer, 360 MB, is checked against the SHA-512 of RSI's own
+  `latest.yml`. It refuses with less than 100 GiB free where the prefix goes; the game itself,
+  about 100 GB, is downloaded by the RSI Launcher once the player signed in. No root: the system
+  settings come with the package. Started from the menu, the launcher's output goes to
+  `sc-launch.log`: Electron under Wine cannot write to the journal's socket (« open EISDIR »).
+  When the launcher runs already, the launch script starts the second one with Proton's verb
+  `run` (`PROTON_VERB`), which does not wait for the first to end: it hands it the focus.
+- **The system**: `vm.max_map_count = 16777216` (`/usr/lib/sysctl.d/60-sherlockos-games.conf`,
+  applied at once by systemd's pacman hook). The LUG asks for 1048576 today, Arch's default;
+  the higher value is what it asked before, and SteamOS goes beyond. The hard open files limit
+  the LUG asks for, 524288, is systemd's default.
+- **The source `rsi`** (`source/rsi.rs`) is found when the helper is installed or a prefix holds
+  the RSI Launcher, and stays out when Lutris installed Star Citizen (a `star-citizen*.yml` of
+  Lutris): it is Lutris' game then. « Star Citizen » is listed once the launcher is installed
+  (its size: `LIVE/Data.p4k`), and while the helper installs it, with the progress it writes
+  (`~/.local/share/sherlockos/games/star-citizen-install`: `running <pid> <done> <total>`, its
+  process alive). Before that, nothing is listed: the module never advertises a game.
+- **« Lanceurs »** shows « RSI Launcher »: it runs `sherlockos-star-citizen open`, which installs
+  the launcher the first time (the library shows the download) and opens it. **« Jouer »** on Star
+  Citizen opens the launcher too (`launch`; brought in front when it runs already, never killed):
+  the player signs in there and presses « Launch Game », as Easy Anti-Cheat and RSI's sign-in
+  want. While the launcher runs without the game, the launch screen says « RSI Launcher attend
+  une réponse » (`Starting::Question`), so it does not time out; the game runs while a process
+  of the user is `StarCitizen.exe` (`/proc/<pid>/comm`, or the command line of Wine's loader).
+  « Revenir au jeu » asks the compositor for `star-citizen` (`docs/compositor.md`).
+- **In the game mode** the launcher's windows are ordinary X11 windows over the Games
+  interface; Star Citizen's (`starcitizen.exe`, as Wine names it after its program) is a game for
+  the compositor: it stays on the screen when it minimizes itself, as a Proton game does
+  (`game_front.rs`). The dock never shows either window (`mime_apps::games`).
+
+Left for later: Star Citizen's art (SteamGridDB, with the other sources), a failed install said
+in the interface (the helper's log is `star-citizen-install.log` beside its state), the PTU, an
+uninstall, zram (the LUG recommends `zram-size = ram` and a swap file for 32 GB of RAM or less:
+a choice for the whole system, its own lot), the RSI Launcher's tray icon, and the screen the
+game goes full screen on (Wine's primary screen, as for every game through XWayland).
 
 ## « Rendre compatible » (lot J-30)
 
@@ -277,7 +339,9 @@ The game mode leads to the games; it never stands in front of them.
 ## Tests
 
 `cargo test -p games`: the ids of every source and the hostile ones refused, Lutris' listing
-after its log, Heroic's Epic and GOG games, Steam as a source (its games, a download's progress,
+after its log, Heroic's Epic and GOG games, the RSI Launcher's (nothing listed before an install,
+an install's progress and a dead helper's, the LUG Helper's prefix and launch script, Star
+Citizen of Lutris left to it, the game and the launcher by their processes), Steam as a source (its games, a download's progress,
 Proton's log, its launch); KeyValues read and written back, `appinfo.vdf` of versions 27, 28 and 29,
 a whole Steam folder made in a temporary home (two libraries, a game installed, one downloading,
 an owned game, tools, covers in both layouts, an account), an install handed to the client as

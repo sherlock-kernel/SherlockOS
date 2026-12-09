@@ -1201,6 +1201,15 @@ fn the_game_running_is_brought_back_not_started_again() {
     let _ = app.update(Message::Press(Press::Home));
     assert!(app.menu.is_none());
     assert_eq!(asked(&request).as_deref(), Some("1\n"));
+    // Star Citizen, named by a word (lot G-08); another source's game, by nothing.
+    app.quick.running = Some(Id::new("rsi", "star-citizen"));
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::Press(Press::Home));
+    assert_eq!(asked(&request).as_deref(), Some("star-citizen\n"));
+    app.quick.running = Some(Id::new("lutris", "celeste"));
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::Press(Press::Home));
+    assert_eq!(asked(&request), None);
     // No game running: closing it asks nothing.
     app.quick.running = None;
     let _ = app.update(Message::Press(Press::Home));

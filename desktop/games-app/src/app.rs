@@ -2444,10 +2444,12 @@ impl App {
         let (Some(id), Some(places)) = (&self.quick.running, &self.quick_places) else {
             return;
         };
-        let Some(appid) = games::source::steam::appid(id) else {
-            return;
+        let game = match games::source::steam::appid(id) {
+            Some(appid) => appid.to_string(),
+            None if id.source() == games::source::rsi::KEY => quick::STAR_CITIZEN_FRONT.to_owned(),
+            None => return,
         };
-        if let Err(error) = quick::ask_game_front(places, appid) {
+        if let Err(error) = quick::ask_game_front(places, &game) {
             tracing::warn!(%error, "the game is not brought back");
         }
     }
