@@ -245,6 +245,8 @@ impl App {
                 Some(target) => self.activate(target),
                 None => Task::none(),
             },
+            // « Quitter Discord » on its row while its Flatpak runs (ADR 0066).
+            Press::Options if self.closes_discord() => self.close_discord(),
             _ => Task::none(),
         }
     }
@@ -304,10 +306,8 @@ impl App {
                 let launch = self.steam_launcher();
                 self.open_launcher(games::source::steam::KEY, launch)
             }
-            Action::Desktop => {
-                let _ = self.close_accounts();
-                self.desktop()
-            }
+            // Asked first when something would be lost (lot J-48), the menu closed on leaving.
+            Action::Desktop => self.ask_desktop(),
             Action::Sleep => {
                 let _ = self.close_accounts();
                 self.machine(Machine::Sleep, Failure::Sleep)

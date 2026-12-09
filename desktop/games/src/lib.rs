@@ -11,6 +11,8 @@
 //! - `source`: the sources of games (Steam, Heroic, Lutris, the RSI Launcher) behind one trait, which the Games
 //!   interface and Sherlock's games server talk to (lot J-26);
 //! - `compat`: why a game fails under Proton, and the fixes to try with consent (lot J-30);
+//! - `played`: the play time SherlockOS counts for the games whose launcher keeps none (lot
+//!   G-14);
 //! - `ops`: what changes Steam's files: an install queued, a game removed or moved, the Proton
 //!   version of a game, a prefix put aside.
 
@@ -19,6 +21,7 @@ pub mod client;
 pub mod compat;
 pub mod documents;
 pub mod ops;
+pub mod played;
 pub mod proton;
 pub mod source;
 pub mod steam;

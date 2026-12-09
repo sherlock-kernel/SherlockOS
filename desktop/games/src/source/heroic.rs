@@ -19,6 +19,7 @@
 //! - `GamesConfig/<appName>.json`: a game's own settings (its Wine or Proton).
 
 use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -392,6 +393,9 @@ fn listed(games: &[Installed], library: &Library, config: &Path, install: Instal
 pub struct Running {
     pub game: Option<String>,
     pub preparing: Option<String>,
+    /// Every process Heroic started for a game, with the game (lot G-14): what is ended by
+    /// « Quitter le jeu », what the card it renders on is read from.
+    pub pids: Vec<(String, u32)>,
 }
 
 /// The game a process's environment says Heroic started it for: Heroic gives every game's
@@ -416,8 +420,17 @@ fn windows_program(cmdline: &[u8]) -> bool {
     first.ends_with(".exe") && !first.starts_with("c:\\windows\\")
 }
 
-/// Reads `proc` (`/proc`) for the user `uid`'s processes started by Heroic for a game.
-pub fn processes(proc: &Path, uid: u32) -> Running {
+/// Whether a command line is a native game's program: its first word under the game's folder
+/// `folder` (lot G-14), a Linux build that has no `.exe` to tell it from gogdl or umu.
+fn native_program(cmdline: &[u8], folder: &Path) -> bool {
+    let first = cmdline.split(|b| *b == 0).next().unwrap_or_default();
+    let first = Path::new(std::ffi::OsStr::from_bytes(first));
+    folder.is_absolute() && folder.components().count() > 2 && first.starts_with(folder)
+}
+
+/// Reads `proc` (`/proc`) for the user `uid`'s processes started by Heroic for a game;
+/// `natives`, the folders of its native games by their id, tell a Linux game's program.
+pub fn processes(proc: &Path, uid: u32, natives: &[(String, PathBuf)]) -> Running {
     use std::os::unix::fs::MetadataExt as _;
     let mut found = Running::default();
     let Ok(entries) = std::fs::read_dir(proc) else {
@@ -436,13 +449,25 @@ pub fn processes(proc: &Path, uid: u32) -> Running {
         else {
             continue;
         };
-        let cmdline = bytes(&dir.join("cmdline"), MAX_PROC_FILE).unwrap_or_default();
-        if windows_program(&cmdline) {
-            found.game = Some(game);
-            break;
+        if let Ok(pid) = name.to_string_lossy().parse() {
+            found.pids.push((game.clone(), pid));
         }
-        found.preparing.get_or_insert(game);
+        let cmdline = bytes(&dir.join("cmdline"), MAX_PROC_FILE).unwrap_or_default();
+        let native = || {
+            natives
+                .iter()
+                .any(|(local, folder)| *local == game && native_program(&cmdline, folder))
+        };
+        if windows_program(&cmdline) || native() {
+            found.game.get_or_insert(game);
+        } else {
+            found.preparing.get_or_insert(game);
+        }
     }
+    if found.game.is_some() {
+        found.preparing = None;
+    }
+    found.pids.sort_unstable();
     found
 }
 
@@ -555,6 +580,15 @@ impl Heroic {
             .flatten()
     }
 
+    /// The folders of the native games installed, by their id after `heroic:`.
+    fn natives(&self) -> Vec<(String, PathBuf)> {
+        installed(&self.config)
+            .into_iter()
+            .filter(|g| !g.windows)
+            .filter_map(|g| Some((format!("{}:{}", g.runner, g.app), g.folder?)))
+            .collect()
+    }
+
     /// A game's own settings: `GamesConfig/<appName>.json`, `{"<appName>": {…}}`.
     fn game_settings(&self, app: &str) -> Option<Value> {
         let file = json(&self.config.join("GamesConfig").join(format!("{app}.json")))?;
@@ -618,15 +652,40 @@ impl Source for Heroic {
 
     /// The game whose Windows program runs, started by Heroic.
     fn running(&self) -> Option<Id> {
-        let game = processes(Path::new("/proc"), own_uid()).game?;
+        let game = processes(Path::new("/proc"), own_uid(), &self.natives()).game?;
         Some(Id::new(KEY, &game))
+    }
+
+    /// Every process Heroic started for `id`: its Windows program, Wine's, umu's.
+    fn processes(&self, id: &Id) -> Vec<u32> {
+        if Self::split(id).is_none() {
+            return Vec::new();
+        }
+        processes(Path::new("/proc"), own_uid(), &self.natives())
+            .pids
+            .into_iter()
+            .filter(|(game, _)| game == id.local())
+            .map(|(_, pid)| pid)
+            .collect()
+    }
+
+    /// Ends every process Heroic started for `id`, as Heroic's « Stop » does (lot G-14).
+    fn stop(&self, id: &Id) -> Result<(), Error> {
+        super::terminate(id, &self.processes(id))
+    }
+
+    /// Heroic itself, where a game is uninstalled, its Wine set and its store opened (lot
+    /// G-14): Heroic has no address for one game's page.
+    fn open_in_launcher(&self, id: &Id) -> Option<Launch> {
+        Self::split(id)?;
+        self.launcher()
     }
 
     /// Heroic prepares `id` (Legendary, gogdl or Nile checks it and syncs its saves, umu sets
     /// Proton up) and its Windows program has not started yet.
     fn starting(&self, id: &Id) -> Option<Starting> {
         Self::split(id)?;
-        let running = processes(Path::new("/proc"), own_uid());
+        let running = processes(Path::new("/proc"), own_uid(), &self.natives());
         (running.game.is_none() && running.preparing.as_deref() == Some(id.local()))
             .then_some(Starting::Launcher)
     }

@@ -6,6 +6,12 @@
 #   sherlockos-mode desktop   the desktop: bar, dock, launcher
 #   sherlockos-mode --current prints the mode of the session, `desktop` or `game`
 #
+# The mode of the session is read in $XDG_RUNTIME_DIR/sherlockos-current-mode, which
+# sherlockos-session writes each time it starts the compositor, then in SHERLOCKOS_MODE: a program
+# started outside the session's environment (a terminal over SSH, a service, a game) does not have
+# that variable, and a request for the mode the session already runs restarted everything, a game
+# running included (issue #877). Asking for the current mode does nothing and says so.
+#
 # The mode asked for is written, whole or not at all, in $XDG_RUNTIME_DIR/sherlockos-next-mode
 # (SHERLOCKOS_NEXT_MODE, exported by sherlockos-session). The compositor sees the file and stops;
 # sherlockos-session starts it again in that mode, in the same logind session, without a password.
@@ -16,19 +22,32 @@ state="${XDG_STATE_HOME:-${HOME:-/}/.local/state}/sherlockos"
 runtime="${XDG_RUNTIME_DIR:-$state}"
 next="${SHERLOCKOS_NEXT_MODE:-$runtime/sherlockos-next-mode}"
 mark="${SHERLOCKOS_LOCK_MARK:-$runtime/sherlockos-locked}"
+current="${SHERLOCKOS_CURRENT_MODE:-$runtime/sherlockos-current-mode}"
 
 usage() {
 	echo "usage: sherlockos-mode game|desktop|--current" >&2
 	exit 2
 }
 
+# The mode the session runs: its file first, the environment otherwise.
+now=""
+if [ -r "$current" ]; then
+	read -r now <"$current" || true
+fi
+case "$now" in
+game | desktop) ;;
+*)
+	case "${SHERLOCKOS_MODE:-desktop}" in
+	game) now=game ;;
+	*) now=desktop ;;
+	esac
+	;;
+esac
+
 [ $# -eq 1 ] || usage
 case "$1" in
 --current)
-	case "${SHERLOCKOS_MODE:-desktop}" in
-	game) echo game ;;
-	*) echo desktop ;;
-	esac
+	echo "$now"
 	exit 0
 	;;
 game | desktop) ;;
@@ -43,14 +62,14 @@ if [ -z "${SHERLOCKOS_NEXT_MODE:-}" ]; then
 	echo "sherlockos-mode: not in a SherlockOS session" >&2
 	exit 1
 fi
+if [ "$1" = "$now" ]; then
+	echo "sherlockos-mode: already in the $1 mode: nothing is restarted" >&2
+	exit 0
+fi
 bin="${SHERLOCKOS_BIN:-$(dirname "$(readlink -f "$0")")}"
 if [ "$1" = game ] && [ ! -x "$bin/sherlockos-games" ]; then
 	echo "sherlockos-mode: the game mode is not installed" >&2
 	exit 1
-fi
-if [ "$1" = "${SHERLOCKOS_MODE:-desktop}" ]; then
-	# Already there: nothing to restart.
-	exit 0
 fi
 
 # The GTK portal backend is a client of the display: it exits with status 1 when the compositor
