@@ -25,3 +25,5 @@ games-notice-offline-downloads = No connection. Downloads resume when the networ
 games-notice-relaunch = Restart { $launcher }
 games-notice-close = Close
 games-notice-wifi = Wi-Fi
+games-notice-sleep = Cannot put the computer to sleep. Try again from the Menu.
+games-notice-power-off = Cannot power off the computer. Try again from the Menu.
