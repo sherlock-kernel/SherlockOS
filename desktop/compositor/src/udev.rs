@@ -589,8 +589,18 @@ pub fn init(
         let cursors = cursor.then_some(cursors);
         crate::capture::image(scene, renderer, textures, state, target, cursors)
     }));
-    // The screens' saved settings, and the hardware's part of a configuration (ADR 0025).
-    state.remember_screens(desktop_config::displays::config_file(var));
+    // The screens' saved settings, and the hardware's part of a configuration (ADR 0025). The
+    // login screen runs as greetd's user, who cannot read the homes: it reads the copy the last
+    // session handed it, and writes nothing (lot G-04).
+    if state.is_greeter() {
+        let copy = std::path::Path::new(desktop_config::displays::LOGIN_SCREEN_COPY);
+        state.read_screens(copy);
+    } else {
+        state.remember_screens(desktop_config::displays::config_file(var));
+        if let Some(login) = crate::displays::LoginCopy::installed() {
+            state.hand_screens_to_login_screen(login);
+        }
+    }
     // The light mode chosen by itself, judged on the first frames (lot D-26q).
     let renderer_name = backend_renderer_name(&mut backend.borrow_mut().renderer);
     let software = ["llvmpipe", "softpipe", "swrast", "lavapipe"]
@@ -985,7 +995,24 @@ impl Backend {
                 state.remove_screen(&head.output);
             }
         }
-        for info in connected {
+        // The main screen first, as saved (`projection::main_first`, lot G-04).
+        let places: Vec<(bool, Option<(i32, i32)>)> = connected
+            .iter()
+            .map(|info| {
+                let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
+                let saved = self
+                    .edid(card, info.handle())
+                    .and_then(|edid| crate::edid::identity(&edid))
+                    .and_then(|identity| state.saved_screen(&identity))
+                    .filter(|s| s.enabled);
+                (
+                    crate::projection::internal_connector(&name),
+                    saved.map(|s| s.position),
+                )
+            })
+            .collect();
+        for i in crate::projection::main_first(&places) {
+            let info = &connected[i];
             if self
                 .heads
                 .values()
@@ -1007,7 +1034,7 @@ impl Backend {
                 tracing::warn!(connector = ?info.handle(), "no CRTC left for this screen");
                 continue;
             };
-            if let Err(err) = self.add_head(state, card, &info, crtc) {
+            if let Err(err) = self.add_head(state, card, info, crtc) {
                 tracing::warn!(connector = ?info.handle(), "screen not driven: {err}");
             }
         }

@@ -346,6 +346,7 @@ test-update:
     distro/packages/sherlockos/hardware/tests/test-hardware-offer.sh
     distro/packages/sherlockos/hardware/tests/test-hardware-report.sh
     distro/packages/sherlockos/hardware/tests/test-charge-limit.sh
+    distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     distro/packages/tests/test-installed-set.sh
     distro/packages/sherlockos/containers/tests/test-docker-group.sh
     distro/update/tests/test-pacnew.sh
@@ -382,6 +383,8 @@ check-scripts:
     shellcheck -s bash distro/packages/sherlockos/plymouth/zz-sherlockos-systemd.conf distro/packages/sherlockos/plymouth/zz-sherlockos-kms.conf
     shellcheck -x distro/kernels/build.sh distro/kernels/merge.sh distro/kernels/tests/test-versions.sh distro/packages/sherlockos/hardware/tests/*.sh distro/disk/drivers.sh
     shellcheck -s sh distro/packages/sherlockos/hardware/sherlockos-hardware-packages distro/packages/sherlockos/hardware/sherlockos-hardware-offer distro/packages/sherlockos/hardware/sherlockos-hardware-install distro/packages/sherlockos/hardware/sherlockos-hardware distro/packages/sherlockos/hardware/sherlockos-hardware-notify distro/packages/sherlockos/hardware/sherlockos-charge-limit
+    shellcheck -s sh distro/packages/sherlockos/greeter/sherlockos-login-screens
+    shellcheck -x distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     shellcheck -x distro/packages/sherlockos/containers/sherlockos-docker-group distro/packages/sherlockos/containers/tests/test-docker-group.sh
     shellcheck -x distro/update/sherlockos-pacnew distro/update/tests/test-pacnew.sh
     shellcheck -s sh distro/packages/sherlockos-keyring/sherlockos-keyring.install distro/packages/sherlockos/sherlockos-plymouth.install

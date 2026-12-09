@@ -815,6 +815,38 @@ start, the projection's « laptop » screen, its panel and its bubble all take i
 the internal screen else the first connector the card names: on a desktop with an HDMI and a
 DisplayPort screen, the HDMI one, whichever the user had made the main screen in Control Room.
 
+Lot G-04 gives it to everything else that has to pick a screen:
+
+- **Plugged in first.** At start, and when several screens come at once, the real session plugs
+  the main screen as saved (`projection::main_first`: the internal one, else the one saved at the
+  origin) before the others. Clients see the `wl_output` globals in that order and many take the
+  first for the main one: the lock and login screens show their form on their first surface until
+  the keyboard comes, XWayland lists its outputs in that order, and Wine makes the first one the
+  games' primary monitor.
+- **The bar, the dock and the notifications** (`projection::MAIN_SCREEN_LAYERS`), anchored
+  without a screen of their own, go to the main screen, not to the pointer's (ADR 0025: « the bar
+  and the notifications follow it »; during a presentation, the laptop's: lot D-39b). They follow
+  it: when another screen becomes the main one (« En faire l'écran principal », the main screen
+  unplugged or plugged in again, a projection), `State::follow_main_screen` moves them there,
+  with `wl_surface.leave` and `enter` and a configure at the new size, without closing them
+  (`an anchored surface follows the main screen` in the log). A surface that named its screen
+  stays on it. The launcher, the panels, the volume's pill, snapping and new windows stay on the
+  pointer's screen.
+- **When the pointer is on no screen**, `pointer_output` gives the main screen, not the first in
+  the space; a screen unplugged under the pointer sends it to the centre of the new main screen.
+- **The game mode** places new windows on the main screen whatever the pointer
+  (`State::placement_output`, `mode_switch::placement`): the Games interface, Discord's panel and
+  the games, X11 ones included (their « whole screen » judged against that screen).
+- **The login screen** has no home to read: it reads the copy the last session handed it (see
+  "Saved per screen").
+
+Tests: `tests/main_screen.rs` (the author's desktop, the Apple on HDMI listed first and the Acer
+on DisplayPort saved at the origin: places, pointer, the surfaces' screens, unplugged and plugged
+in again, a bar of the shell that follows the main screen without being closed, the login
+screen's copy read and never written, the handing through a fake `pkexec`),
+`tests/game_mode_screen.rs`, `projection::tests::the_main_screen_is_plugged_in_first`,
+`mode_switch::tests::the_game_mode_places_windows_on_the_main_screen`.
+
 | Backend | Modes | Rotation | Off |
 | --- | --- | --- | --- |
 | Real session | Every mode of the connector | Yes | Yes |
@@ -831,6 +863,23 @@ confirmation keeps the setting that worked. When a screen is plugged in, or at s
 mode, rotation, scale and place are taken again; a screen saved off is lit anyway, so that a
 machine never starts black. The file keeps the 32 screens met last; it is bounded (64 KiB, names
 of 64 characters, sizes, refresh, scale and places checked) and a wrong line is left aside.
+
+**The login screen's copy** (lot G-04). The login screen's compositor runs as greetd's user, who
+cannot read the homes: it laid the screens out in the order the card lists its connectors (the
+Apple screen on HDMI at the origin and main on the author's desktop, the Acer on DisplayPort on its
+right, at its preferred mode). The session now hands its `displays.conf` to the login screen, as
+GDM copies `monitors.xml` for its own: when it starts (if the copy differs) and each time it saves
+the file, it runs `pkexec --disable-internal-agent /usr/lib/sherlockos/sherlockos-login-screens`
+with the text on the helper's standard input, off the event loop (`screens handed to the login
+screen` in the log). The polkit action `org.sherlockos.login-screens` allows the active local
+session without a password and refuses anyone else (never a prompt). The helper, as root, reads
+at most 64 KiB, refuses a NUL byte and any line the compositor does not write, and keeps the text
+in `/var/lib/sherlockos/displays.conf` (root's folder, the file `0644`, replaced atomically).
+Nothing of the home is read as root. The login screen's compositor (`--greeter`, also `--switch`
+and the install key) reads that copy (`State::read_screens`) and never writes it: the screens take
+their places, mode and refresh, the main one is plugged in first and takes the pointer and the
+form. With several users, the copy is the last session's. Without the helper (the
+`sherlockos-greeter` package missing), nothing is handed.
 
 ### Projecting: Super + P (lot D-39)
 
