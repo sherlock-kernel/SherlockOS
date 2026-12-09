@@ -37,3 +37,24 @@ games-compat-verdict-unknown = Sherlock found nothing unusual in the log.
 games-compat-verdict-no-fix = No fix can be made on this computer.
 games-compat-verdict-no-journal = No log for this game. Start it once, then ask again.
 
+# Sherlock's sheet in the Games interface (lot J-51).
+games-compat-reading = Sherlock reads the log of { $game }…
+games-compat-read = Sherlock read the log of { $game }
+games-compat-last-launch = { $seconds ->
+    [one] Last launch: { $when } at { $time }, stopped after { $seconds } second.
+   *[other] Last launch: { $when } at { $time }, stopped after { $seconds } seconds.
+}
+games-compat-undoable = Can be undone
+games-compat-kept-aside = The old one is kept
+games-compat-final = Cannot be undone
+games-compat-running = Under way…
+games-compat-undoing = Undoing…
+games-compat-done = Fix finished. Start the game again to check.
+games-compat-failed = The fix failed. Nothing was changed.
+games-compat-failed-partly = The fix failed. Part of the game's Windows folder may have been changed.
+games-compat-undo = Undo the fix
+games-compat-undone = Fix undone. The game is back to its setting from before.
+games-compat-undo-failed = The fix cannot be undone. The game keeps the fix's setting.
+games-compat-apply = Apply
+games-compat-journal = See the log
+games-compat-journal-empty = The log is empty.

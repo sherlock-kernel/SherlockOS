@@ -963,15 +963,53 @@ reference laptop).
   interface thread (lot J-30), then what he found (each cause with its first line of log as
   data), his verdict, and the fixes to choose. Nothing changes before the user chooses one;
   remaking the prefix is held. An anti-cheat that refuses Linux leaves no fix at all.
-  The sheet stays within the screen (issue #964, lot Q-262): on a screen too short for it whole
-  (1280 by 720), the steps, all done, give their room to what he found, and the sheet scrolls to
-  follow the focus down to « Annuler ».
 - **The checks before the launch**: « Jouer » first checks the game's disk (less than 2 GB free:
   its saves could fail), the dedicated card's driver, and missing files. They are a state of the
   launch screen since lot J-44 (below), no longer a sheet.
 
-Captures: `games-sherlock-looking`, `games-sherlock-fixes`, `games-sherlock-dark-1080p` and
-`games-sherlock-light-720p` (references), `games-sherlock-dark-800p`.
+Since lot J-51 the sheet is the one below.
+
+## Sherlock's sheet (lot J-51, issue #873)
+
+After the board `JeuSherlock`, in `view/sherlock.rs` and `app/sherlock.rs`. **Rule 9: this is how
+a fix is agreed to.** The same sheet from its three ways in: « Demander à Sherlock » on the
+launch screen after a failure, under « Sur cet ordinateur » after a failed start, and in
+« Options ».
+
+- **Short lines, one after the other.** His face and « Sherlock lit le journal de Nébuleuse… »
+  with his steps; then « Sherlock a lu le journal de Nébuleuse », « Dernier lancement : hier à
+  21:40, arrêté après 8 secondes. » when the last start failed, and his answer one line every
+  `STEP_EVERY`: each cause with its line of journal (hidden below 800 of height), his verdict in
+  the cream bubble (salmon for an anti-cheat), each fix with « Annulable », « L'ancien est
+  conservé » or « Non annulable ».
+- **Consent.** Nothing can be chosen before every line shows. A fix is made by A on its row (or a
+  click); « Recréer le dossier Windows du jeu » only once held 1.2 s, never by a press or a click.
+  The fix's row then turns into its line with a spinner, the other rows go, and B does nothing
+  until it ends.
+- **After.** Done: « Correctif terminé. Relance le jeu pour vérifier. », « Jouer », « Annuler le
+  correctif » when it can be undone, « Fermer ». Failed: « Le correctif a échoué. Rien n'a été
+  modifié. » (or « Une partie du dossier Windows du jeu a pu être modifiée. » for protontricks and
+  the Documents), « Réessayer » (the destructive one goes back to its row, held again), « Fermer ».
+  The library and the page's facts are read again.
+- **No fix.** No journal: « Aucun journal pour ce jeu. Lance-le une fois, puis redemande. »,
+  « Jouer », « Fermer ». Nothing found, or no fix possible here: « Voir le journal », « Fermer ».
+  Outside the game or an anti-cheat: « Fermer ».
+- **The journal.** X « Voir le journal » shows its last 200 lines (`JOURNAL_LINES`), read with the
+  diagnosis from `Source::log` (which reads the end of `~/steam-<appid>.log`, never through a
+  link, bounded by the source), in the code font, its end first. Up, down and the triggers scroll
+  it; B or X go back to the answer.
+- The sheet carries its own hints at its foot (B and X clickable); the bar under it is hidden.
+- **Within the screen** (issue #964, lot Q-262): the sheet keeps the screen's margin; on a screen
+  too short for its answer whole (1280 by 720), the answer scrolls to follow the focus, down to
+  the last fix and the buttons.
+
+Tests: `sherlock_s_fixes_are_agreed_to_one_by_one`, `sherlock_s_answers_without_a_fix`,
+`compat::tests` (protontricks missing: no fix; a preset made then undone word for word;
+protontricks' failure said). Captures (`captures_of_sherlock_s_sheet`):
+`games-sherlock-<reading|fixes|running|done|failed|journal|blocked>-<theme>-<1080p|720p>`,
+references `-dark-1080p` and `-light-720p`. `sherlocks_sheet_fits_a_small_screen`: at 1280 by 720
+and 1280 by 800 the sheet stays within the screen, its last fix reached and whole; captures
+`games-sherlock-<theme>-<size>`, the dark 1080p and light 720p ones references (lot J-54).
 
 ## The launchers as they are, for Steam (lot J-33)
 
