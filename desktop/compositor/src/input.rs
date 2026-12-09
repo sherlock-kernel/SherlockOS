@@ -684,7 +684,9 @@ impl State {
 
     /// Cursor shape, `None` to hide it. During a gesture and over the grab band, the compositor
     /// chooses it. Over a client, the client does, if it names it (cursor shape protocol); if it
-    /// draws its cursor itself, the arrow.
+    /// draws its cursor itself, the arrow, unless its image shows nothing: hidden then, as with
+    /// a null cursor (a browser over a playing video, an X11 program's invisible cursor, lot
+    /// Q-276).
     pub fn cursor_icon(&self) -> Option<CursorIcon> {
         if self.picking_area() {
             return self.tool_cursor();
@@ -716,6 +718,11 @@ impl State {
             return match (self.lock_hit(location), &self.cursor_status) {
                 (Some(_), CursorImageStatus::Named(icon)) => Some(*icon),
                 (Some(_), CursorImageStatus::Hidden) => None,
+                (Some(_), CursorImageStatus::Surface(image))
+                    if crate::cursor::shows_nothing(image) =>
+                {
+                    None
+                }
                 _ => Some(CursorIcon::Default),
             };
         }
@@ -725,6 +732,11 @@ impl State {
                 Some(*icon)
             }
             (Some(Hit::Surface(..) | Hit::Layer(..)), CursorImageStatus::Hidden) => None,
+            (Some(Hit::Surface(..) | Hit::Layer(..)), CursorImageStatus::Surface(image))
+                if crate::cursor::shows_nothing(image) =>
+            {
+                None
+            }
             _ => Some(CursorIcon::Default),
         }
     }

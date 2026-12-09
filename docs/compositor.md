@@ -218,8 +218,9 @@ Cursors:
   cursor while the gesture key and the button are held without moving (see `docs/cursor.md`).
 - Over a client, the cursor is the one it names through the cursor shape protocol
   (`wp_cursor_shape_v1`, which Qt 6 uses). A client that draws its cursor image itself
-  (`wl_pointer.set_cursor` with a surface) gets the arrow: the image is not shown. Elsewhere,
-  it is the arrow.
+  (`wl_pointer.set_cursor` with a surface) gets the arrow: the image is not shown, unless it
+  shows nothing (no buffer, every pixel transparent): then no cursor, as with a null one (lot
+  Q-276, see "Hidden" in `docs/cursor.md`). Elsewhere, it is the arrow.
 - In nested mode, the cursor of the host window changes shape, with the host session's theme.
   The real session draws the cursor itself, from the house cursor theme, with its motion (see
   "Real session" and `docs/cursor.md`).
@@ -2424,7 +2425,7 @@ How it works (`src/udev.rs`):
   desktop; the user's `XCURSOR_THEME` or the system's `default` when it is not installed;
   `XCURSOR_SIZE`, 24 by default, times the screen's scale, the nearest size above), in the
   shape `cursor_icon` asks for; a client that draws its own cursor image gets the arrow, as in
-  nested mode. A transition of the cursor (a new shape, a shake) draws at each blank while it
+  nested mode, or nothing when that image shows nothing. A transition of the cursor (a new shape, a shake) draws at each blank while it
   runs; the waiting cursors draw only when their next image is due, woken by a timer. See
   `docs/cursor.md`. linux-dmabuf
   (lot D-06) is offered on the render node of the driven card, with its renderer's formats, as
