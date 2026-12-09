@@ -841,7 +841,7 @@ cr-module-failed = L'opération a échoué. Détails dans le journal : journalct
 cr-module-office-words = bureautique libreoffice texte traitement tableur présentation pdf impression imprimante images vidéo module logiciel ajouter retirer installer désinstaller
 cr-module-wps-words = wps office bureautique flathub propriétaire word excel module logiciel ajouter retirer installer désinstaller
 cr-module-gaming-words = jeux jeu steam proton 32 bits manette module logiciel ajouter retirer installer désinstaller
-cr-module-development-words = développement docker compose git compiler gcc make conteneurs programmation code module logiciel ajouter retirer installer désinstaller
+cr-module-development-words = développement docker compose git compiler gcc make rust rustup node python java mise conteneurs programmation code module logiciel ajouter retirer installer désinstaller
 cr-module-creation-words = création gimp krita kdenlive audacity inkscape dessin photo vidéo son montage graphisme module logiciel ajouter retirer installer désinstaller
 
 # "Security" (ADR 0059).
