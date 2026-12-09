@@ -38,10 +38,7 @@ use smithay::{
             exporter::gbm::GbmFramebufferExporter,
         },
         egl::{EGLContext, EGLDisplay},
-        input::{
-            ButtonState, Event, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent,
-            PointerMotionEvent,
-        },
+        input::{ButtonState, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
             ImportDma,
@@ -892,19 +889,6 @@ fn input_event(event: InputEvent<LibinputInputBackend>, state: &mut State) {
         // Touchpads take the touchpad setting (lot D-31).
         InputEvent::DeviceAdded { device } => state.input_device_added(device),
         InputEvent::DeviceRemoved { device } => state.input_device_removed(&device),
-        // The mouse and the touchpad move the pointer by steps, kept on the screens.
-        InputEvent::PointerMotion { event } => {
-            let Some(pointer) = state.seat.get_pointer() else {
-                return;
-            };
-            let areas: Vec<_> = state
-                .space
-                .outputs()
-                .filter_map(|o| state.space.output_geometry(o))
-                .collect();
-            let to = clamp_pointer(pointer.current_location(), event.delta(), &areas);
-            state.pointer_motion(to, event.time_msec());
-        }
         event => state.process_input_event(event),
     }
 }
@@ -1602,6 +1586,10 @@ impl Backend {
         animating |= sinking;
         // A mirror shows the pointer where it is on the screen it mirrors (lot Q-82).
         let (pointed, pointer_view) = state.shown_as(&output, view);
+        // Locked, the pointer only moves by the client's hints: never a shake (lot Q-279).
+        if state.pointer_locked() {
+            self.cursors.calm();
+        }
         if let (Some(icon), Some(at)) = (state.cursor_shape(), pointer)
             && state.space.output_under(at).any(|o| *o == pointed)
             && let Some((cursor, next)) = self.cursors.element(

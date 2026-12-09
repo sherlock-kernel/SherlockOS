@@ -362,6 +362,12 @@ impl Cursors {
         }
     }
 
+    /// Forgets the moves seen so far: a pointer a client locks moves only by its hints, which
+    /// are never a shake (lot Q-279).
+    pub fn calm(&mut self) {
+        self.shake = Shake::default();
+    }
+
     /// Follows the desktop's `theme`: on a change, the house cursors of the new one, read again
     /// from their files. The shape shown and a shake go on.
     pub fn follow(&mut self, theme: Theme) {

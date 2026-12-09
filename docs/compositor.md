@@ -48,6 +48,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/dmabuf.rs` | GPU buffers (`zwp_linux_dmabuf_v1`): global with its default feedback, import through the renderer, refusal of a buffer it cannot draw, size check before smithay's (lot D-06) |
 | `src/focus.rs` | Keyboard target: Wayland surface or X11 window |
 | `src/input.rs` | Keyboard and mouse: click to focus, gestures, snapping, shortcuts, cursor shape |
+| `src/pointer_lock.rs` | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`), lot Q-279: when a constraint holds, the mouse's relative motion |
 | `src/gestures.rs` | Touchpad gestures (lot D-31): three finger swipes for the compositor, the others to the clients (`zwp_pointer_gestures_v1`) |
 | `src/touchpad.rs` | Touchpad setting applied to libinput, read again when it changes (lot D-31) |
 | `src/media_keys.rs` | Media keys of the real session (lot D-35): sound, brightness, players, on a worker thread (see `docs/media-keys.md`) |
@@ -100,6 +101,28 @@ Behavior:
   where something changed). It is not an input: neither the screens nor the inactivity timer
   see it, and it waits during a gesture, a drag, a held button and the views that keep the
   pointer (lock, Mission Control, consent, screenshot).
+- **Pointer lock and confinement (lot Q-279).** A client locks the pointer to its surface or
+  confines it to a region (`zwp_pointer_constraints_v1`), and gets every motion of the mouse
+  as relative motion (`zwp_relative_pointer_manager_v1`), with libinput's accelerated and
+  unaccelerated deltas: what games that look around with the mouse need. Wine's Wayland driver
+  asks for them itself; XWayland asks for them for X11 programs that grab, confine or warp the
+  pointer (a warp is a lock with a cursor position hint). Both globals are offered to every
+  client, XWayland included. Locked, the pointer does not move and the client gets no absolute
+  motion; confined, it is clamped to the nearest point of the region on the surface. A cursor
+  position hint moves the pointer there, kept on the surface: once the lock ends, the pointer
+  is where the client drew its cursor. A constraint is activated only with the pointer inside
+  its region (as smithay's anvil does), and holds only while its window has the pointer and
+  the keyboard (or nothing has the keyboard; an X11 menu holds it for its program's window),
+  without a move, a drag, the lock screen, Mission Control, Sherlock's consent, the projection
+  chooser or a screenshot area. It is deactivated (`unlocked`, `unconfined`) as soon as one of
+  those comes or another window, a panel or the launcher takes the keyboard, and activated
+  again once its window has the pointer and the keyboard back: a persistent one comes back, a
+  oneshot one ends, as the protocol says (`State::refresh_pointer_constraint`, at each turn of
+  the loop, each motion and each new constraint). While a constraint holds, the edges of a
+  covered screen bring nothing out; while a lock holds, a still pointer does not follow what
+  comes under it, shake to find ignores the hints, and a cursor the client hid stays hidden.
+  The windowed backend (`--nested`) only has absolute motion: the pointer moves there, locked
+  or not.
 - The gesture key is Super in a real session (lot D-14), and Alt in nested mode (`--nested`): the
   host session keeps Super for itself (under Plasma, the KWin window actions and the launcher).
   That is niri's convention. The rule lives in `gesture_modifier_held` (`src/input.rs`).
