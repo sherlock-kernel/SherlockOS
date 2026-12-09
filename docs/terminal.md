@@ -1,6 +1,6 @@
 # Inquiry, the terminal
 
-Lots T-01 and T-02. `desktop/terminal`, binary `sherlockos-terminal`, package `sherlockos-terminal`. The
+Lots T-01, T-02 and L-15a. `desktop/terminal`, binary `sherlockos-terminal`, package `sherlockos-terminal`. The
 interface is ours, in iced with `sherlock-ui` like the other applications; the terminal engine is
 [alacritty_terminal](https://crates.io/crates/alacritty_terminal) (pinned `=0.26.0`): the
 escape-sequence parser, the grid with its scrollback, the selection, the regex search, the
@@ -44,10 +44,43 @@ it (« Flèche droite pour accepter »; fish suggests by itself, so not there).
   as a new block. A command that may erase data or change the system (`sudo`, `rm`, `reset
   --hard`, `docker … down`…) shows a warning first. Ctrl+C (code 130) asks nothing.
 - **Recipes and containers.** The sidebar (Ctrl+Shift+B, or the title bar's button) lists the
-  recipes of the folder's `justfile`, else its `Makefile`, else its `package.json` scripts, read up
-  to the project's root; a click runs one in a new block (in a new tab when a command runs). Then
-  the services of its compose file and their state; « Ouvrir un terminal dedans » opens a tab in a
-  running container. The sidebar shows when the folder has recipes or containers.
+  recipes of the folder's `justfile`, else its `Makefile`, else its `package.json` scripts, else
+  its `deno.json` tasks, read up to the project's root; without any of them, Cargo's commands
+  for the nearest `Cargo.toml` (below). A click runs one in a new block (in a new tab when a
+  command runs). Then the services of its compose file and their state; « Ouvrir un terminal
+  dedans » opens a tab in a running container. The sidebar shows when the folder has recipes or
+  containers.
+
+## Project recipes (lot L-15a)
+
+![A Cargo project's commands in the sidebar, 1920 × 1080, dark](terminal/terminal-cargo-dark.png)
+
+![The same at 980 × 620, light](terminal/terminal-cargo-light.png)
+
+- **The project's package manager.** A `package.json`'s scripts run with the manager the project
+  uses: its `packageManager` field (`pnpm@9.1.0`), else the lockfile beside it or above it up to
+  the root (`pnpm-lock.yaml`, `yarn.lock`, `bun.lock` or `bun.lockb`, `package-lock.json`), else
+  npm: « pnpm run dev », « yarn run build », « bun run test ». Before L-15a every script ran with
+  npm, which in a pnpm or Yarn project installs nothing the project expects.
+- **Deno.** The `tasks` of a `deno.json`, run with `deno task`; a task written as an object
+  (Deno 2) is described by its `description`, else its `command`. A `deno.jsonc` is not read
+  (comments are not JSON).
+- **Cargo.** A Rust project without its own recipes gets « cargo build », « cargo run »,
+  « cargo test », « cargo clippy », each with a short line (« Compile le projet »…). `run` is
+  offered for each binary when there are several (`[[bin]]`, `src/main.rs` named after the
+  package, the files and folders of `src/bin`; eight at most), never for a library or a
+  workspace without a package of its own. The aliases of the nearest `.cargo/config.toml` follow
+  (« cargo xtask », described by what it runs); an alias named as one of the four commands keeps
+  one entry. The sidebar's note names the `Cargo.toml`.
+- Scripts and tasks are listed by name (`serde_json` sorts an object's keys), justfile and
+  Makefile recipes in file order.
+
+Decided here: **the project's recipes before Cargo's.** A justfile or a Makefile usually wraps
+Cargo (this repository's `just verify`), so in a crate of a workspace the workspace's justfile
+wins over the crate's `Cargo.toml`, and Cargo's commands show only when nothing else does. One
+source at a time, as on the board (« Les recettes sont lues dans le justfile »): the sidebar never
+mixes two files. `Cargo.toml` and `.cargo/config.toml` are read line by line (sections and
+`key = value`), as the toolchain's files already are: no TOML dependency for four keys.
 - **Tabs** are named by their project (the root of the git repository, else the folder), a
   container's or sandbox's by it (« bac à sable : essai-smithay », with the flask), else by the
   title the shell gives, its folder, or its number (« Onglet 3 »). A folder goes by its name, the
@@ -214,7 +247,8 @@ on the background, in both themes (a test checks it). The 256 colors are xterm's
 `cargo test -p terminal`: the keys and shortcuts, the paste, the mouse reports, the colors, the
 links, the command line, the last command and its masking, the marks (split across reads,
 other sequences left alone), the blocks a session makes, the folding, Sherlock's first words and
-the command of his answer, the recipes (justfile, Makefile, package.json), the history (bash, zsh,
+the command of his answer, the recipes (justfile, Makefile, package.json and its package
+manager, deno.json, Cargo's commands, binaries and aliases, the order of the sources), the history (bash, zsh,
 fish), git's status, the toolchain, compose; the snippets in a real bash (and a prompt left with
 Ctrl+C in a real terminal); the menus; and captures drawn without a screen (`tests/render.rs`:
 the board's blocks in both themes, an unfolded output,
@@ -222,10 +256,19 @@ a fix waiting for « Lancer », the palette, the history, a running command with
 colors and styles, wide characters, a selection, the search, tabs, split panes, the menu, the
 tabs' names read back from the pixels at 1920 × 1080 and 980 × 620 in both themes (a tab in the
 home folder by its name, not `~`), the cross of the tab under the pointer and of the active one
-(drawn, clicked, gone when the pointer leaves), Sherlock's panel, a real bash making its blocks).
+(drawn, clicked, gone when the pointer leaves), a Cargo project's commands read from a real
+folder (1920 × 1080 and 980 × 620), Sherlock's panel, a real bash making its blocks).
 Four captures are visual references (`desktop/visual-check/references/terminal-*.png`).
 
 ## Not yet
+
+- What remains of lot L-15: the plan's second criterion, « une suite de tests d'affichage
+  standard passe » (vttest or esctest run against the engine and the drawing, unattended), is not
+  done. The rest of the lot (segmented prompt, command blocks, Sherlock's help on errors) came
+  with T-02; recipes are wider with L-15a.
+- Recipes: `cargo run -p <member>` for the binaries of a workspace's members (their globs are not
+  expanded), the scripts of `composer.json` and `pyproject.toml`, a `deno.jsonc`, and the file
+  order of scripts and tasks.
 
 - A block's output keeps the width it was written at: after a narrower resize its rows are cut,
   not rewrapped. A running command shows its screen; its whole output is in its block once done.

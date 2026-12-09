@@ -165,10 +165,12 @@ a launcher installed later shows at the next reading.
 | Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>` | Its installed games (Epic through Legendary, GOG), play time, launch |
+| RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
-starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`), so that no id reaches a
+starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`; `rsi`: `star-citizen`
+only), so that no id reaches a
 launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
@@ -189,8 +191,68 @@ server empties it and adds the compositor's activation token).
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
 Planned next, each as a module: Heroic's installs and removals (`legendary` and `gogdl`), Prism
-Launcher (Minecraft) from its instances, Battle.net and Star Citizen through Lutris, and a game
-added by hand (a program and a picture chosen by the user).
+Launcher (Minecraft) from its instances, Battle.net through Lutris, and a game added by hand (a
+program and a picture chosen by the user). Star Citizen has its own source since lot G-08: the
+Star Citizen Linux Users Group's way is not Lutris' (below).
+
+## Star Citizen and the RSI Launcher (lot G-08)
+
+Star Citizen is played through Cloud Imperium's RSI Launcher, a Windows program. Every game of
+SherlockOS runs on Proton, and so does this one: GE-Proton through umu (umu-launcher, Arch's
+[multilib]), with the settings the Star Citizen Linux Users Group (LUG,
+https://wiki.starcitizen-lug.org) gives for it, `GAMEID=umu-starcitizen` (umu's fixes for the
+game) and `PROTONPATH=GE-Proton` (the latest GE-Proton; 11-11 and later pass Easy Anti-Cheat,
+whose « Violation 8 » came with 11-7). The LUG's own way, its LUG Helper with its Wine runner
+`lug-wine`, is the one it supports; umu with GE-Proton is « third party » there. What the LUG
+Helper puts in the prefix is kept: winetricks' `arial tahoma powershell win11` (not DXVK:
+Proton has its own), then RSI's installer silently (`/S`); a launch script `sc-launch.sh` starts
+the launcher with NVIDIA's and Mesa's shader caches kept in the prefix. Steam is advised
+against (EAC errors).
+
+- **`sherlockos-star-citizen`** (`distro/packages/sherlockos/gaming`, in `/usr/bin` with the
+  module Gaming) installs without questions: `install`, `launch`, `open` (install when missing,
+  then launch), `status`, each with `--prefix`. The prefix is the one the LUG Helper wrote
+  (`~/.config/starcitizen-lug/winedir.conf`), else `~/Games/star-citizen`, marked
+  `.sherlockos-proton` from its start. A prefix of before, made with a Wine runner (the LUG
+  Helper's or the first version of this helper), is moved aside to `<prefix>.wine-<date>` (never
+  while its launcher runs) and made again with Proton; the game's files it holds are moved into
+  the new one (a rename, same file system), so 100 GB are not downloaded again. umu downloads
+  GE-Proton and Steam's runtime itself, about 1 GB the first time, GE-Proton's against the
+  checksum of its release; RSI's installer, 360 MB, is checked against the SHA-512 of RSI's own
+  `latest.yml`. It refuses with less than 100 GiB free where the prefix goes; the game itself,
+  about 100 GB, is downloaded by the RSI Launcher once the player signed in. No root: the system
+  settings come with the package. Started from the menu, the launcher's output goes to
+  `sc-launch.log`: Electron under Wine cannot write to the journal's socket (« open EISDIR »).
+  When the launcher runs already, the launch script starts the second one with Proton's verb
+  `run` (`PROTON_VERB`), which does not wait for the first to end: it hands it the focus.
+- **The system**: `vm.max_map_count = 16777216` (`/usr/lib/sysctl.d/60-sherlockos-games.conf`,
+  applied at once by systemd's pacman hook). The LUG asks for 1048576 today, Arch's default;
+  the higher value is what it asked before, and SteamOS goes beyond. The hard open files limit
+  the LUG asks for, 524288, is systemd's default.
+- **The source `rsi`** (`source/rsi.rs`) is found when the helper is installed or a prefix holds
+  the RSI Launcher, and stays out when Lutris installed Star Citizen (a `star-citizen*.yml` of
+  Lutris): it is Lutris' game then. « Star Citizen » is listed once the launcher is installed
+  (its size: `LIVE/Data.p4k`), and while the helper installs it, with the progress it writes
+  (`~/.local/share/sherlockos/games/star-citizen-install`: `running <pid> <done> <total>`, its
+  process alive). Before that, nothing is listed: the module never advertises a game.
+- **« Lanceurs »** shows « RSI Launcher »: it runs `sherlockos-star-citizen open`, which installs
+  the launcher the first time (the library shows the download) and opens it. **« Jouer »** on Star
+  Citizen opens the launcher too (`launch`; brought in front when it runs already, never killed):
+  the player signs in there and presses « Launch Game », as Easy Anti-Cheat and RSI's sign-in
+  want. While the launcher runs without the game, the launch screen says « RSI Launcher attend
+  une réponse » (`Starting::Question`), so it does not time out; the game runs while a process
+  of the user is `StarCitizen.exe` (`/proc/<pid>/comm`, or the command line of Wine's loader).
+  « Revenir au jeu » asks the compositor for `star-citizen` (`docs/compositor.md`).
+- **In the game mode** the launcher's windows are ordinary X11 windows over the Games
+  interface; Star Citizen's (`starcitizen.exe`, as Wine names it after its program) is a game for
+  the compositor: it stays on the screen when it minimizes itself, as a Proton game does
+  (`game_front.rs`). The dock never shows either window (`mime_apps::games`).
+
+Left for later: Star Citizen's art (SteamGridDB, with the other sources), a failed install said
+in the interface (the helper's log is `star-citizen-install.log` beside its state), the PTU, an
+uninstall, zram (the LUG recommends `zram-size = ram` and a swap file for 32 GB of RAM or less:
+a choice for the whole system, its own lot), the RSI Launcher's tray icon, and the screen the
+game goes full screen on (Wine's primary screen, as for every game through XWayland).
 
 ## « Rendre compatible » (lot J-30)
 
@@ -211,9 +273,9 @@ launch options of the account's `localconfig.vdf`; two cards with one NVIDIA's i
 | Cause (`Kind::key`) | Seen as | Fixes offered |
 | --- | --- | --- |
 | `no-log` | no `~/steam-<appid>.log` | `options:log` (`PROTON_LOG=1`) |
-| `vc-runtime`, `dotnet`, `d3dcompiler` | `MSVCP140`, `VCRUNTIME140`, `mscoree`, `d3dcompiler_47` beside an error (not a `+loaddll` line) | `redist:vcrun2022`, `redist:dotnet48`, `redist:d3dcompiler_47` by protontricks, or how to get it |
+| `vc-runtime`, `dotnet`, `d3dcompiler` | `MSVCP140`, `VCRUNTIME140`, `mscoree`, `d3dcompiler_47` beside an error (not a `+loaddll` line) | `redist:vcrun2022`, `redist:dotnet48`, `redist:d3dcompiler_47` by protontricks, only when it is installed (issue #873); otherwise none, verdict `no-fix` |
 | `dxvk`, `vkd3d` | `DXVK: No adapters`, `vkd3d … failed`, `VK_ERROR_` | `options:wined3d`, another Proton (`tool:<name>`), `options:dx11` |
-| `vulkan-loader` | `libvulkan.so.1` not loaded | none: outside the game (verdict `outside`) |
+| `vulkan-loader` | `libvulkan.so.1` not loaded | none: outside the game (verdict `outside` when it is the only cause found) |
 | `wrong-gpu` | an AMD, Intel or llvmpipe device and no NVIDIA, with two cards | `options:offload` (the PRIME variables) |
 | `anticheat-runtime` | `EasyAntiCheat*` or BattlEye files, the runtime not installed | `runtime:eac`, `runtime:battleye` (`steam://install/<appid>`) |
 | `anticheat-blocked` | a kernel anti-cheat (`vgk.sys`, `mhyprot*`, XIGNCODE, nProtect GameGuard), or EAC/BattlEye saying « not supported » with its runtime installed | none, verdict `blocked` |
@@ -233,8 +295,16 @@ The rules:
   saves them to `~/.local/share/sherlockos/games/launch-options/<appid>`, and `options:restore`
   puts them back. A shader cache and a prefix are renamed `<name>.sherlockos-<seconds>`, never
   removed. Protontricks' components and the Documents' link are not undone.
-- **Levels**: `prefix` is destructive (the game loses its saves until it is put back); the
-  protontricks hint is a read; every other fix is an action.
+- **Levels**: `prefix` is destructive (the game loses its saves until it is put back); every
+  other fix is an action. A fix whose tool is missing is never offered (issue #873).
+- **Verdicts**: `fixable` (a step to try), `outside` (only causes outside the game), `no-fix`
+  (causes in the game, no step this machine can make), `blocked`, `no-journal` (no log, and no
+  launch options to have one written), `unknown` (a log, nothing found in it).
+- **`make` and `Undo`** (lot J-51a): Sherlock's sheet makes a fix with `make`, which reads
+  first what undoes it (`Undo::Tool`, the Proton chosen before; `Undo::Options`, the launch
+  options word for word), then applies it, waiting for protontricks to end so that its exit
+  status is said. `undo` puts it back. `Fix::after` says what the sheet shows: `Undoable` (a
+  Proton, a preset), `KeptAside` (the prefix, the shader cache), `Final` (the rest).
 - **Public reports** (ProtonDB-style) are not fetched: no network in this module. The hook is
   `Facts::reports`: a reader of reports adds its causes there before `judge`; they get the same
   fixes and can neither add nor lift a block.
@@ -269,7 +339,9 @@ The game mode leads to the games; it never stands in front of them.
 ## Tests
 
 `cargo test -p games`: the ids of every source and the hostile ones refused, Lutris' listing
-after its log, Heroic's Epic and GOG games, Steam as a source (its games, a download's progress,
+after its log, Heroic's Epic and GOG games, the RSI Launcher's (nothing listed before an install,
+an install's progress and a dead helper's, the LUG Helper's prefix and launch script, Star
+Citizen of Lutris left to it, the game and the launcher by their processes), Steam as a source (its games, a download's progress,
 Proton's log, its launch); KeyValues read and written back, `appinfo.vdf` of versions 27, 28 and 29,
 a whole Steam folder made in a temporary home (two libraries, a game installed, one downloading,
 an owned game, tools, covers in both layouts, an account), an install handed to the client as
@@ -357,10 +429,10 @@ window made smaller by hand cuts. In the game mode's session the compositor show
   `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
   client not running yet is started by the interface, with the dedicated card's variables,
   MangoHud's and `PROTON_LOG=1`. While a game's `reaper` process is there (`RunningAppID` may be
-  missing during the game, or left after it), the power profile is
-  performance (`powerprofilesctl`) and the running containers are paused (`docker pause`); both
-  go back as found when it ends (lot J-25, `surroundings.rs`). The session runs no notification
-  daemon: nothing pops up.
+  missing during the game, or left after it, issues #866 and #875), the power profile is
+  performance (`powerprofilesctl`), the running containers are paused (`docker pause`) and the
+  game scheduler runs (`docs/game-scheduler.md`); all go back as found when it ends (lot J-25,
+  `surroundings.rs`). The session runs no notification daemon: nothing pops up.
 - **Steam's client** starts with the interface in the session, silent, with the dedicated card's
   variables (`offload.rs`, from `/sys/class/drm`) and the environment the interface was started
   with (`gpu::for_child`, ADR 0018). Without an account signed in, a screen asks to sign in once:
@@ -730,7 +802,11 @@ counter's switch shown at once by MangoHud under Proton.
   it. For the games' « Rich
   Presence », the Flatpak's sockets (`$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-N`)
   are linked at the top of the runtime folder, where the games look for them; Steam's container
-  for Linux games shares that folder.
+  for Linux games shares that folder. **Push to talk** (lot J-16): Discord hears its keybinds
+  over the game, hidden or shown, when they are keys that type nothing (F13, a function key),
+  keys held with Ctrl, Alt or Super, or a mouse side button; not a letter alone, which the
+  compositor never gives the X server while another window has the keyboard (`x11-keys` of
+  `keyboard.conf`, « Keys for X11 applications » in `docs/compositor.md`).
 - **Back to the game** (issue #916): a game that lost the keyboard often minimizes itself, and
   the game mode has no dock. « Jouer » on the game running reads « Revenir au jeu » and starts
   nothing: it writes the game's Steam app id in `$XDG_RUNTIME_DIR/sherlockos-game-front`
@@ -915,7 +991,11 @@ frame and its socket as the sign of it open.
 panel component of `view/panel.rs`: it slides in from the right (`PANEL_SLIDE` in
 `PANEL_ENTER`) over the dimmed screen, `QUICK_WIDTH` wide and `QUICK_MARGIN` from the edges, its
 rows 52 high (46 below 800 of height) with a label, a value, a chevron when the row opens a
-second page of the panel, a check on the choice made; its hints at its bottom. A chooses, B goes
+second page of the panel, a check on the choice made; its hints at its bottom. Below 800 of
+height « Menu » is also tighter (lot J-53, `PANEL_GAP_SHORT`, `PANEL_GROUP_GAP_SHORT`,
+`PANEL_PADDING_SHORT`): 4 between its rows instead of 8, 2 above a group's title, 16 of padding
+above and below instead of 24, its texts at their sizes, so that its rows and the sentence under
+« Éteindre » show whole at 1280 by 720; at 1080p it is unchanged. A chooses, B goes
 back one page then closes it, ≡ closes it, a click on the dimmed screen too; the focus goes back
 where it was. « Options », « Accès rapide » and « Trier et filtrer » come to the same panel
 (J-42, J-46, J-39). The services are read every second while it shows.
@@ -930,10 +1010,29 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
 | « Premiers pas » | | The first start's three steps again (lot J-50) |
 | « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |
+| « Mettre en veille » (lot J-53) | | At once: logind's `Suspend`, the menu closing (below) |
+| « Éteindre » (lot J-53) | | Held `HOLD` (1.2 s) like « Quitter le jeu », salmon filling the row; a press does nothing. With a game running, « Le jeu en cours sera fermé. » under it, and « Les téléchargements s'arrêtent. » with downloads under way |
 
 The card chosen is only kept: J-43 gives it to the games (stability rule 9, the driver); until
 then the games run as « Automatique » says, on the dedicated card. « Mettre en veille » and
 « Éteindre » wait for J-53. « Revoir la présentation » went: signing in later is the account row.
+
+**« Mettre en veille » and « Éteindre » (lot J-53, decision 4, rule 9).** `system-services::machine`
+calls `org.freedesktop.login1.Manager.Suspend` or `PowerOff` with `interactive` false (the game
+mode has no polkit agent: what polkit would ask a password for, other people's sessions open, is
+refused and said: « Impossible de mettre l'ordinateur en veille… » or « …d'éteindre… », in the
+journal too). **Sleep goes through the lock:** the interface does not lock, it asks logind, whose
+`PrepareForSleep(true)` the compositor (the same one in both modes) answers by locking the session
+and darkening the screens before it releases its delay inhibitor (`compositor/src/triggers.rs`,
+`before_the_sleep_the_session_locks_then_lets_the_machine_sleep`): the lid, the lock screen's
+« Veille » and the media key take the same path. No other call puts the machine to sleep. The
+panel's list scrolls to follow the focus (`PANEL_LIST`), as the menu grew by two rows. A row
+whose logind answer (`CanSuspend`, `CanPowerOff`, read when the menu opens) is « na » or « no »
+is not shown; unread, it shows. Tests:
+`system-services/tests/machine.rs` (a fake logind on a private bus: the method, never
+interactive, a refusal kept) and `the_menu_sleeps_at_once_and_powers_off_held` (`app/tests.rs`:
+the rows, the sentences only when true, a press and an early release do nothing, the hold
+closes the menu). Capture `games-menu-power-<theme>-<size>`.
 
 **SherlockOS never changes a launcher's account.** Steam's client has no address or option that
 switches or signs out an account: its `steam://` addresses (`open/…`, `settings/…`, `nav/…`)
@@ -953,7 +1052,9 @@ texts cut. References: `games-menu-dark-1080p` and `games-menu-light-720p`.
 
 **Not verified on a machine**: the panel under the game mode's compositor, Steam's window shown
 from it, its account menu reached with Steam Input's pointer, the change of account through it
-(Steam restarts on the new account, which the library reads at its next full reading).
+(Steam restarts on the new account, which the library reads at its next full reading); a real
+suspend and power off from the game mode (the lock showing at wake-up, the games' processes
+ended by logind's power off), on a machine with one session and with two.
 
 ## A game's page (lot J-41)
 
