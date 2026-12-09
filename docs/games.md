@@ -560,7 +560,7 @@ source's. The table is read from the code (`desktop/games/src/source/*.rs`, the 
 | « Revenir au jeu » | `steam_app_<id>` | before: no; **after: by its processes** | `star-citizen` | before: no; **after: by its processes** | before: no; **after: by its processes** | — (not seen running) |
 | Window kept in front in game mode, out of « Fenêtres » | yes | before: no; **after: `HEROIC_APP_NAME`** | yes (Wine's class) | before: no; **after: `INST_ID` and `INST_MC_DIR`** | before: no; **after: `SHERLOCKOS_GAME`** | no |
 | « Quitter le jeu » from the menu | yes | before: no; **after: its processes ended** | before: no; **after: `StarCitizen.exe` ended, the launcher kept** | yes (its Java) | yes | no |
-| Graphics card chosen per game (J-43) | yes, in its launch options | no: Heroic, already running, starts the game with its own environment | no: the RSI Launcher starts it | no: Prism starts it | before: no; **after: given to the program the interface starts** | no |
+| Graphics card chosen per game (J-43) | yes, in its launch options | no: Heroic, already running, starts the game with its own environment | no: the RSI Launcher starts it | no: Prism starts it | before: given to the program the interface starts, but not offered in « Options »; **after: offered there** | no |
 | Card the game renders on, read back | yes | **after: yes** (its processes) | **after: yes** | **after: yes** | **after: yes** | no |
 | Proton shown | chosen per game | read only (Heroic's setting) | before: nothing; **after: « GE-Proton », read only** | — (Java) | its GE-Proton for a Windows program | no |
 | MangoHud counter | yes | no | no | no | no | no |
@@ -569,9 +569,9 @@ source's. The table is read from the code (`desktop/games/src/source/*.rs`, the 
 | Sherlock's games server | list, launch, diagnosis, logs | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis, logs | list, launch, diagnosis |
 | Notifications | download finished, failures | failures | install finished, failures | failures | failures | failures |
 
-Prism Launcher's Minecraft hands its Java to « Revenir au jeu » and to the card read back
-(`Source::processes`). The column of the games added by hand describes them once lot G-10 is in
-`main` (#999).
+Prism Launcher's Minecraft and the games added by hand hand their processes to « Revenir au
+jeu » and to the card read back (`Source::processes`); a game added by hand offers its card in
+« Options », as the interface starts it with the card's variables (no launcher restarts).
 
 How the gaps were closed:
 - **« Revenir au jeu » and the window in front.** The interface writes the game's processes

@@ -1004,6 +1004,19 @@ impl Source for Manual {
         }
     }
 
+    /// Every process of the game, umu's and Proton's too (lot G-14): what « Revenir au jeu »
+    /// finds its window by, what the card it renders on is read from.
+    fn processes(&self, id: &Id) -> Vec<u32> {
+        if id.source() != KEY {
+            return Vec::new();
+        }
+        processes(&self.proc, own_uid(), &self.list())
+            .into_iter()
+            .filter(|s| s.slug == id.local())
+            .filter_map(|s| u32::try_from(s.pid).ok())
+            .collect()
+    }
+
     /// Every process of the game, umu's and Proton's too, asked to end.
     fn stop(&self, id: &Id) -> Result<(), Error> {
         let seen = processes(&self.proc, own_uid(), &self.list());
@@ -1357,7 +1370,13 @@ mod tests {
             "/jeux/celeste/Celeste\0",
             "SHERLOCKOS_GAME=manual:celeste\0",
         );
-        assert_eq!(manual.running(), Some(celeste));
+        assert_eq!(manual.running(), Some(celeste.clone()));
+        // Lot G-14: its processes, for « Revenir au jeu » and the card read back.
+        assert_eq!(Source::processes(&manual, &celeste), [43]);
+        assert!(
+            Source::processes(&manual, &hk).is_empty(),
+            "42 is not marked"
+        );
         let seen = processes(
             &home.0.join("proc"),
             own_uid().wrapping_add(1),

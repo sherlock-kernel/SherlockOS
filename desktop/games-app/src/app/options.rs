@@ -178,12 +178,13 @@ impl App {
     }
 
     /// Whether a card can be chosen for `id`: two cards, the dedicated one with its driver, and
-    /// a game Steam starts, whose launch options carry it.
+    /// a game Steam starts, whose launch options carry it, or a game added by hand, which the
+    /// interface starts itself with the card's variables (lot G-14).
     pub fn card_offered(&self, id: &Id) -> bool {
         self.gpu.choice()
-            && self
-                .source(id)
-                .is_some_and(|s| s.key() == games::source::steam::KEY)
+            && self.source(id).is_some_and(|s| {
+                [games::source::steam::KEY, games::source::manual::KEY].contains(&s.key())
+            })
     }
 
     /// The rows of the page shown.
@@ -210,7 +211,14 @@ impl App {
                 .into_iter()
                 .map(|card| Line::Item(Action::ChooseCard(card), true))
                 .collect();
-            lines.push(Line::Help(t::OPTIONS_CARD_HELP));
+            let steam = self
+                .source(id)
+                .is_some_and(|s| s.key() == games::source::steam::KEY);
+            lines.push(Line::Help(if steam {
+                t::OPTIONS_CARD_HELP
+            } else {
+                t::OPTIONS_CARD_HELP_OWN
+            }));
             return lines;
         }
         let status = self.progress(id).map(|p| p.status);
