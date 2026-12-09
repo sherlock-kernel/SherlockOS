@@ -863,6 +863,97 @@ fn the_guide_button_opens_the_quick_access_menu_over_everything() {
     assert!(app.menu.is_none());
 }
 
+/// Lot J-53: « Mettre en veille » acts at once and closes the menu; « Éteindre » is held, never
+/// pressed, and says what it would lose only when it is true. Rule 9: sleep is logind's
+/// `Suspend`, which the compositor answers by locking the session first (see
+/// `system-services/tests/machine.rs`).
+#[test]
+fn the_menu_sleeps_at_once_and_powers_off_held() {
+    use super::accounts::{Action, Line};
+    let mut app = app();
+    let _ = app.update(Message::Press(Press::Menu));
+    app.quick.downloads.clear();
+    app.queue.clear();
+    let lines = app.menu_lines();
+    assert!(
+        lines.ends_with(&[
+            Line::Item(Action::Desktop, true),
+            Line::Item(Action::Sleep, true),
+            Line::Item(Action::PowerOff, true),
+        ]),
+        "no game, no download: no sentence under « Éteindre »: {lines:?}"
+    );
+    // A game running, a download under way: each says what stops.
+    app.quick.running = Some(id(1));
+    let words = |app: &App| -> Vec<&'static str> {
+        app.menu_lines()
+            .into_iter()
+            .filter_map(|l| match l {
+                Line::Help(t) => Some(t.0),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(words(&app), ["games-menu-power-off-game"]);
+    app.quick.downloads = vec![(
+        id(2),
+        Progress {
+            status: Status::Downloading,
+            done: 25,
+            total: 100,
+        },
+    )];
+    assert_eq!(
+        words(&app),
+        [
+            "games-menu-power-off-game",
+            "games-menu-power-off-downloads"
+        ]
+    );
+    // « Éteindre »: A held, not pressed. Let go too early, the menu stays.
+    app.focus = app.place_of(&Target::Account(Action::PowerOff)).unwrap();
+    assert!(app.holding_needed());
+    let _ = app.update(Message::Activate(Target::Account(Action::PowerOff)));
+    assert!(app.account_menu.is_some(), "a plain press does nothing");
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Frame(since + look::HOLD / 2));
+    let _ = app.update(Message::Released(Press::Select));
+    assert!(app.hold.is_none() && app.account_menu.is_some());
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held again");
+    let _ = app.update(Message::Frame(since + look::HOLD));
+    assert!(
+        app.account_menu.is_none(),
+        "held long enough: closed, asked"
+    );
+    // logind says « na » to sleep: the row is not shown, the other stays.
+    let _ = app.update(Message::Press(Press::Menu));
+    let _ = app.update(Message::Offered(Some(false), Some(true)));
+    let rows = app.account_targets();
+    assert!(!rows.contains(&vec![Target::Account(Action::Sleep)]));
+    assert!(rows.contains(&vec![Target::Account(Action::PowerOff)]));
+    let _ = app.update(Message::Offered(Some(true), Some(false)));
+    let rows = app.account_targets();
+    assert!(rows.contains(&vec![Target::Account(Action::Sleep)]));
+    assert!(!rows.contains(&vec![Target::Account(Action::PowerOff)]));
+    assert!(!app.holding_needed());
+    let _ = app.update(Message::Offered(None, None));
+    let _ = app.update(Message::Press(Press::Menu));
+    // « Mettre en veille »: at once, the menu closed.
+    let _ = app.update(Message::Press(Press::Menu));
+    app.focus = app.place_of(&Target::Account(Action::Sleep)).unwrap();
+    assert!(!app.holding_needed());
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.account_menu.is_none());
+    // What logind refuses is said.
+    let _ = app.update(Message::Done(Err(crate::notice::Failure::Sleep)));
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Impossible de mettre l'ordinateur en veille. Réessaie depuis le Menu.")
+    );
+}
+
 #[test]
 fn quitting_the_game_is_held() {
     let mut app = app();
@@ -1314,6 +1405,8 @@ fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
             row(Action::Steam),
             row(Action::FirstSteps),
             row(Action::Desktop),
+            row(Action::Sleep),
+            row(Action::PowerOff),
         ]
     );
     assert_eq!(app.controllers_value(), "Aucune");

@@ -56,7 +56,10 @@ chip then renders in the same session.
   screen is plugged into it, and its screens are drawn on the NVIDIA card into linear buffers it
   imports;
 - the EGL libraries are not restricted to Mesa's (`mesa.rs`), since NVIDIA's are needed and the
-  card is awake anyway. Xwayland keeps its GBM backends without NVIDIA's.
+  card is awake anyway. Xwayland keeps NVIDIA's GBM backend too (amended by lot G-03: first
+  written as "Xwayland keeps its GBM backends without NVIDIA's", which left its glamor on
+  llvmpipe, and every X11 window and game drawn by the processor, on a desktop whose only card
+  is NVIDIA's).
 
 ## Consequences
 
