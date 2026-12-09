@@ -349,6 +349,8 @@ pub enum Message {
     DiscordPanel(bool),
     /// The facts of a game's « Sur cet ordinateur », read as its page opens.
     Facts(Id, Box<page::Facts>),
+    /// The card a game was seen rendering on after its launch, if it was (lot J-43).
+    CardSeen(Id, Option<crate::offload::Card>),
 }
 
 pub struct App {
@@ -481,8 +483,11 @@ pub struct App {
     pub discord_install: Option<Instant>,
     /// Discord as read last, once a second (lot J-49): `discord_state` says it.
     pub discord: quick::DiscordState,
-    /// The variables Steam's client gets, for the sources found again.
+    /// The variables Steam's client gets, for the sources found again: never the card's.
     offload: Vec<(String, String)>,
+    /// The card of each game: chosen, given in its launch options, seen after a launch (lot
+    /// J-43).
+    pub gpu: crate::offload::Cards,
     /// The « Menu » panel of ≡, F10 or the header's round button, while it shows.
     pub account_menu: Option<accounts::Menu>,
     /// The « Options » panel of a game, while it shows (lot J-42).
@@ -507,14 +512,17 @@ impl App {
             .as_ref()
             .map(|p| p.config_home.clone())
             .unwrap_or_default();
-        let offload = crate::offload::variables(std::path::Path::new("/sys/class/drm"));
+        let drm = std::path::Path::new("/sys/class/drm");
+        let offload = crate::offload::variables(drm);
         let quick_places = quick::Places::of_session();
         // MangoHud under the games, hidden, for the Quick Access menu's frame limit.
         let limiter = quick_places
             .as_ref()
             .map(quick::limiter_variables)
             .unwrap_or_default();
-        let variables: Vec<(String, String)> = offload.iter().cloned().chain(limiter).collect();
+        // The card's variables go to each game in its launch options, not to Steam's client,
+        // which would keep the dedicated card awake (issue #874).
+        let variables: Vec<(String, String)> = limiter;
         let mut app = Self::with_sources(discover(places.as_ref(), &variables), session);
         app.offload = variables;
         app.quick_places = quick_places;
@@ -544,7 +552,8 @@ impl App {
             .filter(|p| quick::limiter_installed(p))
             .map(quick::Places::mangohud);
         app.counter = options::Counter::read(config.join("sherlockos/games-counter"), mangohud);
-        app.cards = crate::offload::vendors(std::path::Path::new("/sys/class/drm"));
+        app.cards = crate::offload::vendors(drm);
+        app.gpu = crate::offload::Cards::read(drm, config.join("sherlockos/games-cards"));
         // Steam installed, never started: its folder comes with its first sign-in.
         if app.sources.is_empty()
             && app
@@ -648,6 +657,7 @@ impl App {
             discord: quick::DiscordState::default(),
             connected: None,
             offload: Vec::new(),
+            gpu: crate::offload::Cards::default(),
             account_menu: None,
             options: None,
             counter: options::Counter::default(),
@@ -1468,6 +1478,10 @@ impl App {
                 return self.toggle_quick_to_game();
             }
             Message::Service(_) => {}
+            Message::CardSeen(id, Some(card)) => {
+                self.gpu.seen.insert(id, card);
+            }
+            Message::CardSeen(_, None) => {}
             Message::Facts(id, facts) => {
                 if self.screen == Screen::Game(id.clone()) {
                     let focused = self.focused();

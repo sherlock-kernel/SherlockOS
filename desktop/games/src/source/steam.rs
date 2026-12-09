@@ -15,6 +15,7 @@ use super::{
 };
 use crate::client::{self, Address, Client};
 use crate::steam::{FLATPAK, Manifest, Steam, live};
+use crate::vdf::Vdf;
 use crate::{documents, ops, proton};
 
 pub const KEY: &str = "steam";
@@ -37,6 +38,87 @@ pub const JOURNAL_CHANNELS: (&str, &str) = ("WINEDEBUG", "+timestamp,+pid,+tid,f
 /// Past this size, the journal of the game running keeps only its last `JOURNAL_KEPT` bytes.
 pub const JOURNAL_CAP: u64 = 20 * 1024 * 1024;
 pub const JOURNAL_KEPT: u64 = 4 * 1024 * 1024;
+
+/// The variable that closes the card's words in a game's launch options (lot J-43): they are
+/// put first, the user's own after, and replaced up to this one at the next change.
+pub const CARD_MARK: &str = "SHERLOCKOS_CARD";
+
+/// The launch options `current` with `card`'s variables first, `CARD_MARK` last among them
+/// (`card` holds it), then the user's own: before `%command%`, or with `%command%` added
+/// before arguments. An empty `card` takes ours away. The words written before are replaced.
+pub fn with_card(current: &str, card: &[(String, String)]) -> String {
+    let own = without_card(current);
+    if card.is_empty() {
+        return own;
+    }
+    let mut words: Vec<String> = card.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    if !own.contains("%command%") {
+        words.push("%command%".to_owned());
+    }
+    if !own.is_empty() {
+        words.push(own);
+    }
+    words.join(" ")
+}
+
+/// The user's own launch options: `current` without our variables, up to `CARD_MARK`, nor the
+/// `%command%` we added after them when nothing else needs it.
+fn without_card(current: &str) -> String {
+    let current = current.trim();
+    let mark = format!("{CARD_MARK}=");
+    let mut rest = current;
+    let mut ours = false;
+    while let Some(word) = rest.split_whitespace().next() {
+        let assignment = word.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        });
+        if !assignment {
+            break;
+        }
+        rest = rest.trim_start()[word.len()..].trim_start();
+        if word.starts_with(&mark) {
+            ours = true;
+            break;
+        }
+    }
+    if !ours {
+        return current.to_owned();
+    }
+    match rest.strip_prefix("%command%") {
+        Some(after)
+            if !after.contains("%command%")
+                && after.chars().next().is_none_or(char::is_whitespace) =>
+        {
+            after.trim().to_owned()
+        }
+        _ => rest.to_owned(),
+    }
+}
+
+/// The launch options of `appid` in `config`, empty when none or when the file is not there
+/// yet; `None` when the file is there but is not one the interface can change: it is never
+/// written then.
+fn options_of(config: &Path, appid: u32) -> Option<String> {
+    if !config.exists() {
+        return Some(String::new());
+    }
+    let doc = whole(config)?;
+    let id = appid.to_string();
+    let path = [
+        crate::compat::APPS.as_slice(),
+        &[id.as_str(), "LaunchOptions"],
+    ]
+    .concat();
+    Some(doc.value.text_at(&path).unwrap_or_default().to_owned())
+}
+
+/// A KeyValues file of the client read whole, every map closed: one the interface may write.
+fn whole(path: &Path) -> Option<crate::vdf::Document> {
+    let text = crate::steam::read(path)?;
+    crate::vdf::complete(&text)
+        .then(|| crate::vdf::parse(&text))
+        .flatten()
+}
 
 /// A Steam application id: 1 to 10 digits.
 pub fn valid(local: &str) -> bool {
@@ -67,6 +149,49 @@ pub struct SteamSource {
 }
 
 impl SteamSource {
+    /// Writes `card` into the launch options of `appid` in the account's `localconfig.vdf`
+    /// when they do not hold it yet. The client keeps that file in memory and writes it again
+    /// as it stops: it is stopped first, and `open` starts it again with the game. Not while
+    /// another game runs, which would end with the client: that game keeps its options.
+    fn give_card(&self, appid: u32, card: &[(String, String)]) -> Result<(), Error> {
+        let Some(config) = crate::compat::localconfig(&self.steam) else {
+            return Ok(());
+        };
+        let current = match options_of(&config, appid) {
+            Some(current) => current,
+            None => return Ok(()),
+        };
+        let wanted = with_card(&current, card);
+        if wanted == current {
+            return Ok(());
+        }
+        if !launched(&self.client.proc).is_empty() {
+            tracing::warn!(appid, "a game runs: the card is not written");
+            return Ok(());
+        }
+        self.client.stop().map_err(failed)?;
+        // Read again: the client wrote the file as it stopped.
+        let mut doc = match whole(&config) {
+            Some(doc) => doc,
+            None if !config.exists() => {
+                crate::vdf::Document::new("UserLocalConfigStore", Vdf::map())
+            }
+            None => return Err(Error::Failed(format!("{} unreadable", config.display()))),
+        };
+        let app = crate::compat::APPS
+            .iter()
+            .fold(&mut doc.value, |v, key| v.map_mut(key))
+            .map_mut(&appid.to_string());
+        let wanted = with_card(app.text_at(&["LaunchOptions"]).unwrap_or_default(), card);
+        if wanted.is_empty() {
+            app.remove("LaunchOptions");
+        } else {
+            app.set("LaunchOptions", Vdf::Text(wanted));
+        }
+        tracing::info!(appid, "the card written in the game's launch options");
+        ops::write_whole(&config, &crate::vdf::write(&doc)).map_err(failed)
+    }
+
     pub fn find(places: &Places) -> Option<Self> {
         let steam = Steam::find(&places.home)?;
         let mut client = Client::new(steam.clone(), Vec::new());
@@ -267,11 +392,15 @@ impl Source for SteamSource {
     }
 
     /// Hands the client `steam://rungameid/<appid>`: a client not running yet is started here,
-    /// with the dedicated card's variables and the game's journal (issue #866).
-    fn start_game(&self, id: &Id) -> Option<Result<(), Error>> {
+    /// with the game's journal (issue #866). The card's variables go into the game's own launch
+    /// options first (issue #874).
+    fn start_game(&self, id: &Id, card: &[(String, String)]) -> Option<Result<(), Error>> {
         let Some(appid) = appid(id) else {
             return Some(Err(Error::NotFound(id.to_string())));
         };
+        if let Err(error) = self.give_card(appid, card) {
+            return Some(Err(error));
+        }
         let logs = self.steam.root.join("logs");
         let end = |name: &str| std::fs::metadata(logs.join(name)).map_or(0, |m| m.len());
         *self.launched.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -335,6 +464,18 @@ impl Source for SteamSource {
             })
             .chain(interrupted)
             .collect()
+    }
+
+    /// The processes under the client's `reaper` of the game.
+    fn processes(&self, id: &Id) -> Vec<u32> {
+        let Some(appid) = appid(id) else {
+            return Vec::new();
+        };
+        let reapers: Vec<u32> = reapers(&self.client.proc, appid)
+            .into_iter()
+            .filter_map(|pid| u32::try_from(pid).ok())
+            .collect();
+        client::tree(&self.client.proc, &reapers)
     }
 
     fn configure(&mut self, settings: &Settings) {
@@ -1281,6 +1422,178 @@ mod tests {
         assert!(!words.contains("-shutdown"), "the client is not stopped");
         assert!(root.join("steamapps/common/Portal 2/game.bin").exists());
         assert!(root.join("steamapps/appmanifest_620.acf").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn nvidia() -> Vec<(String, String)> {
+        [
+            ("__NV_PRIME_RENDER_OFFLOAD", "1"),
+            ("__VK_LAYER_NV_optimus", "NVIDIA_only"),
+            ("__GLX_VENDOR_LIBRARY_NAME", "nvidia"),
+            (CARD_MARK, "dedicated"),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .to_vec()
+    }
+
+    /// Issue #874: the card's variables go first in a game's launch options, the user's own
+    /// kept after them, and are replaced, not added again, at the next change.
+    #[test]
+    fn the_card_goes_first_in_the_launch_options_and_is_replaced() {
+        let ours = "__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only \
+                    __GLX_VENDOR_LIBRARY_NAME=nvidia SHERLOCKOS_CARD=dedicated";
+        let integrated = vec![
+            (
+                "MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE".to_owned(),
+                "1".to_owned(),
+            ),
+            (CARD_MARK.to_owned(), "integrated".to_owned()),
+        ];
+        for own in [
+            "",
+            "-novid",
+            "%command%",
+            "%command% -novid",
+            "DXVK_HUD=fps gamemoderun %command% -skipintro",
+            "PROTON_LOG=1 %command%",
+        ] {
+            let written = with_card(own, &nvidia());
+            assert!(written.starts_with(ours), "{own:?}: {written:?}");
+            assert_eq!(written.matches("%command%").count(), 1, "{written:?}");
+            assert_eq!(
+                with_card(&written, &nvidia()),
+                written,
+                "{own:?}: unchanged"
+            );
+            let other = with_card(&written, &integrated);
+            assert!(
+                other.starts_with(
+                    "MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1 SHERLOCKOS_CARD=integrated"
+                ),
+                "{other:?}"
+            );
+            assert!(!other.contains("NVIDIA"), "replaced: {other:?}");
+            let back = with_card(&other, &[]);
+            assert!(!back.contains(CARD_MARK), "{back:?}");
+            assert_eq!(
+                with_card(&back, &nvidia()),
+                written,
+                "{own:?}: the same again"
+            );
+        }
+        assert_eq!(with_card("", &nvidia()), format!("{ours} %command%"));
+        assert_eq!(
+            with_card("-novid", &nvidia()),
+            format!("{ours} %command% -novid")
+        );
+        assert_eq!(
+            with_card("gamemoderun %command%", &nvidia()),
+            format!("{ours} gamemoderun %command%")
+        );
+        assert_eq!(with_card(&with_card("-novid", &nvidia()), &[]), "-novid");
+        assert_eq!(with_card(&with_card("", &nvidia()), &[]), "");
+        assert_eq!(
+            with_card("DXVK_HUD=1 %command%", &[]),
+            "DXVK_HUD=1 %command%",
+            "the user's own, without ours, untouched"
+        );
+    }
+
+    /// Issue #874: « Jouer » writes the card into the game's launch options, never into the
+    /// client's environment, then hands the client the game; options that hold it already are
+    /// not written again.
+    #[test]
+    fn the_card_is_given_to_the_game_not_to_the_client() {
+        let dir = std::env::temp_dir().join(format!("games-card-steam-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bin = dir.join("bin");
+        let root = home.join(".local/share/Steam");
+        std::fs::create_dir_all(root.join("steamapps")).unwrap();
+        write(
+            &root.join("config/loginusers.vdf"),
+            "\"users\" { \"76561197960265738\" { \"AccountName\" \"someone\" \
+             \"RememberPassword\" \"1\" \"MostRecent\" \"1\" } }",
+        );
+        let config = root.join("userdata/10/config/localconfig.vdf");
+        write(
+            &config,
+            "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \
+             \"620\" { \"LaunchOptions\" \"-novid\" \"Playtime\" \"12\" } } } } } \
+             \"friends\" { \"name\" \"x\" } }",
+        );
+        // A client that writes down what it is asked, and the variables it gets.
+        let asked = dir.join("asked");
+        write(
+            &bin.join("steam"),
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" \"NV=$__NV_PRIME_RENDER_OFFLOAD\" >> '{}'\n",
+                asked.display()
+            ),
+        );
+        std::fs::set_permissions(
+            bin.join("steam"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let mut source = SteamSource::find(&Places::at(&home, &dir, &bin)).unwrap();
+        source.client.proc = dir.join("proc");
+        source.configure(&Settings {
+            offload: Vec::new(),
+            prepare: |command| command,
+        });
+        let portal = id(620);
+        source.start_game(&portal, &nvidia()).unwrap().unwrap();
+        let start = std::time::Instant::now();
+        let words = loop {
+            let words = std::fs::read_to_string(&asked).unwrap_or_default();
+            if words.contains("NV=") || start.elapsed().as_secs() > 10 {
+                break words;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert!(
+            words.lines().any(|w| w == "steam://rungameid/620"),
+            "{words:?}"
+        );
+        assert!(
+            words.lines().any(|w| w == "NV="),
+            "not the client's: {words:?}"
+        );
+        let written = crate::compat::launch_options(&config, 620).unwrap();
+        assert_eq!(written, with_card("-novid", &nvidia()));
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(
+            text.contains("\"Playtime\"\t\t\"12\"") && text.contains("friends"),
+            "{text}"
+        );
+
+        // Written already: the file is left as it is.
+        let before = std::fs::metadata(&config).unwrap().modified().unwrap();
+        std::fs::remove_file(&asked).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        source.start_game(&portal, &nvidia()).unwrap().unwrap();
+        assert_eq!(
+            std::fs::metadata(&config).unwrap().modified().unwrap(),
+            before
+        );
+        assert_eq!(source.processes(&portal), Vec::<u32>::new(), "not running");
+        // A file the interface cannot read is never written over.
+        std::fs::write(&config, "\"UserLocalConfigStore\" { \"Software\" {").unwrap();
+        source.start_game(&id(70), &nvidia()).unwrap().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&config).unwrap(),
+            "\"UserLocalConfigStore\" { \"Software\" {"
+        );
+        // Its processes: the reaper and what it started.
+        write(
+            &dir.join("proc/4100/cmdline"),
+            "/steam/reaper\0SteamLaunch\0AppId=620\0--\0game.exe\0",
+        );
+        write(&dir.join("proc/4100/stat"), "4100 (reaper) S 1 0");
+        write(&dir.join("proc/4101/stat"), "4101 (game.exe) S 4100 0");
+        write(&dir.join("proc/4200/stat"), "4200 (other) S 1 0");
+        assert_eq!(source.processes(&portal), [4100, 4101]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

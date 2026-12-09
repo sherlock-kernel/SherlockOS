@@ -57,6 +57,7 @@ pub mod output_management;
 pub mod pacing;
 pub mod perf;
 pub mod picture;
+pub mod pointer_lock;
 pub mod popup_anim;
 pub mod power;
 pub mod projection;
@@ -245,6 +246,8 @@ pub struct State {
     gesture: Option<input::Gesture>,
     /// Touchpad gestures in progress, and the protocol that hands them to clients (lot D-31).
     gestures: gestures::Gestures,
+    /// Pointer lock, confinement and relative motion (lot Q-279).
+    _pointer_lock: pointer_lock::PointerLock,
     /// Touchpad setting and the touchpads it applies to (lot D-31).
     touchpad: touchpad::Touchpad,
     /// Keyboard layout and repeat of `keyboard.conf` (lot D-26c).
@@ -505,6 +508,7 @@ impl State {
             },
             gesture: None,
             gestures: gestures::Gestures::new(&dh),
+            _pointer_lock: pointer_lock::PointerLock::new(&dh),
             touchpad: touchpad::Touchpad::default(),
             keyboard_setting: keyboard::KeyboardSetting::default(),
             clicks: clicks::Clicks::default(),
@@ -921,6 +925,8 @@ impl State {
         self.refresh_curtain();
         self.refresh_screencast();
         self.end_drag_return();
+        // Before the edges: a pointer held by a client brings nothing out (lot Q-279).
+        self.refresh_pointer_constraint();
         self.refresh_reveals();
         self.unmapped_layers.retain(|(layer, _)| layer.alive());
         if self.popup_grab.as_ref().is_some_and(|g| !g.popup.alive()) {

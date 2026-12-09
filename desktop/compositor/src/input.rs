@@ -9,8 +9,8 @@ use sherlock_ui::window as ui;
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, Switch, SwitchState,
-        SwitchToggleEvent,
+        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        Switch, SwitchState, SwitchToggleEvent,
     },
     desktop::{Window, WindowSurfaceType},
     input::{
@@ -746,6 +746,11 @@ impl State {
     /// there, it is a Super + click, which asks Sherlock about what is under the pointer
     /// (cursor boards); dragged, it becomes the move of the window.
     pub fn cursor_shape(&self) -> Option<crate::cursor::Shape> {
+        // Locked, the client's choice holds wherever the pointer is: hidden stays hidden
+        // (lot Q-279).
+        if self.pointer_locked() && matches!(self.cursor_status, CursorImageStatus::Hidden) {
+            return None;
+        }
         let sherlock = self.gesture.as_ref().is_some_and(|g| {
             matches!(g.source, GestureSource::Modifier)
                 && g.edges.is_none()
@@ -1227,6 +1232,16 @@ impl State {
                 };
                 self.pointer_motion(pos, event.time_msec());
             }
+            // The mouse and the touchpad: relative motion, then the pointer by that step,
+            // unless a client holds it (lot Q-279).
+            InputEvent::PointerMotion { event } => {
+                self.pointer_relative_motion(
+                    event.delta(),
+                    event.delta_unaccel(),
+                    event.time(),
+                    event.time_msec(),
+                );
+            }
             InputEvent::PointerButton { event } => {
                 self.pointer_button(event.button_code(), event.state(), event.time_msec());
             }
@@ -1371,6 +1386,8 @@ impl State {
         {
             self.set_keyboard_focus(None);
         }
+        // Inside the region of a constraint that may hold: it starts (lot Q-279).
+        self.refresh_pointer_constraint();
     }
 
     /// A still pointer follows what is under it (lot Q-35): a window that opens, closes,
@@ -1393,7 +1410,10 @@ impl State {
             || self.projection_open()
             || self.picking_area()
             || self.overview_open()
-            || self.over_thumbnail(location);
+            || self.over_thumbnail(location)
+            // Locked, the pointer is the client's: what comes under its place does not take it
+            // (lot Q-279).
+            || self.pointer_locked();
         if keeps {
             return;
         }

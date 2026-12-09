@@ -1380,6 +1380,11 @@ pub mod text {
     pub const LEAVE_STAY: Tr = Tr("games-leave-stay");
     pub const LEAVE_DISCORD: Tr = Tr("games-leave-discord");
     pub const HOLD_DESKTOP: Tr = Tr("games-hold-desktop");
+    // The card of a game, in its « Options » (lot J-43).
+    pub const OPTIONS_CARD_AUTO_DEDICATED: Tr = Tr("games-options-card-auto-dedicated");
+    pub const OPTIONS_CARD_AUTO_INTEGRATED: Tr = Tr("games-options-card-auto-integrated");
+    pub const OPTIONS_CARD_INTEGRATED_LINE: Tr = Tr("games-options-card-integrated-line");
+    pub const OPTIONS_CARD_HELP: Tr = Tr("games-options-card-help");
     // Its Bluetooth pairing, lot J-52b.
     pub const PAIR_OPEN: Tr = Tr("games-pair-open");
     pub const PAIR_LINE: Tr = Tr("games-pair-line");
