@@ -1,16 +1,17 @@
 //! Sherlock's games server (lot A-18, ADR 0044), started by `sherlockd --games-server` as one
-//! of Sherlock's own MCP servers: the launchers found (Steam, Lutris, Heroic, Prism Launcher,
-//! native or Flatpak), their installed games with their play time (a Prism instance with its
-//! Minecraft and its mod loader), the graphics cards and the light mode, Proton's log of a Steam
-//! game; and a game launched by its launcher.
+//! of Sherlock's own MCP servers: the launchers found (Steam, Lutris, Heroic, Prism Launcher, the
+//! RSI Launcher, native or Flatpak), their installed games with their play time (a Prism instance
+//! with its Minecraft and its mod loader), the graphics cards and the light mode, Proton's log of
+//! a Steam game; and a game launched by its launcher.
 //!
 //! Reads are reads; launching a game is an action (the user's consent), by its identifier
-//! (`steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`, `prism:<instance>`) and its
-//! name, both from the list: the server launches only a game it found installed, under that
-//! name, so that the consent window shows which game starts. The launcher gets an emptied
-//! environment, the game's URL as its only argument (Prism: `--launch` and the instance), and
-//! an activation token from the compositor, so that the game's window comes forward. No game is
-//! installed nor removed here: Steam itself is a package (the packages server).
+//! (`steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`, `prism:<instance>`,
+//! `rsi:star-citizen`) and its name, both from the list: the server launches only a game it found
+//! installed, under that name, so that the consent window shows which game starts. The launcher
+//! gets an emptied environment, the game's URL as its only argument (Prism: `--launch` and the
+//! instance; the RSI Launcher's helper: its command and its prefix), and an activation token from
+//! the compositor, so that the game's window comes forward. No game is installed nor removed
+//! here: Steam itself is a package (the packages server).
 //!
 //! « Rendre compatible » (lot J-30): `diagnostiquer_jeu` reads why a game fails and the fixes to
 //! try (`games::compat`), as data; `corriger_jeu` applies one of them after a consent, and
@@ -45,8 +46,8 @@ const TOOLS: [(&str, Declared, &str, &[&str]); 8] = [
     (
         "lister_lanceurs",
         READ,
-        "Liste les lanceurs de jeux trouvés (Steam, Lutris, Heroic, Prism Launcher), natifs ou \
-         Flatpak, et leurs bibliothèques.",
+        "Liste les lanceurs de jeux trouvés (Steam, Lutris, Heroic, Prism Launcher, RSI \
+         Launcher), natifs ou Flatpak, et leurs bibliothèques.",
         &[],
     ),
     (
@@ -116,12 +117,12 @@ pub(crate) fn tools() -> Vec<Value> {
                     None => argument,
                 };
                 let schema = match argument {
-                    "lanceur" => json!({ "type": "string", "enum": ["steam", "lutris", "heroic", "prism"] }),
+                    "lanceur" => json!({ "type": "string", "enum": ["steam", "lutris", "heroic", "prism", "rsi"] }),
                     "lignes" => json!({ "type": "integer", "minimum": 1, "maximum": MAX_LINES }),
                     "nom" => json!({ "type": "string", "maxLength": 200 }),
                     "correctif" => json!({ "type": "string", "maxLength": 100 }),
                     _ => json!({ "type": "string", "maxLength": 100,
-                                 "description": "steam:<appid>, lutris:<slug>, heroic:<runner>:<appName> ou prism:<instance>" }),
+                                 "description": "steam:<appid>, lutris:<slug>, heroic:<runner>:<appName>, prism:<instance> ou rsi:star-citizen" }),
                 };
                 properties.insert(argument.to_owned(), schema);
             }
@@ -256,9 +257,8 @@ fn diagnosis(game: &Listed, found: &compat::Diagnosis) -> Value {
         .iter()
         .map(|f| {
             let (level, tool) = match f.level() {
-                compat::Level::Read => ("lecture", None),
-                compat::Level::Action => ("action", Some("corriger_jeu")),
-                compat::Level::Destructive => ("destructif", Some("refaire_prefixe_jeu")),
+                compat::Level::Action => ("action", "corriger_jeu"),
+                compat::Level::Destructive => ("destructif", "refaire_prefixe_jeu"),
             };
             json!({
                 "correctif": f.id(),
@@ -364,8 +364,12 @@ fn call(
             let launcher = match map.get("lanceur") {
                 None => None,
                 Some(_) => match text("lanceur")? {
-                    l @ ("steam" | "lutris" | "heroic" | "prism") => Some(l),
-                    _ => return Err(String::from("lanceur : steam, lutris, heroic ou prism")),
+                    l @ ("steam" | "lutris" | "heroic" | "prism" | "rsi") => Some(l),
+                    _ => {
+                        return Err(String::from(
+                            "lanceur : steam, lutris, heroic, prism ou rsi",
+                        ));
+                    }
                 },
             };
             let prism = source::prism::Prism::find(places);
@@ -474,17 +478,8 @@ fn call(
                     plain(&wanted, 64)
                 ));
             };
-            match (fix.level(), name) {
-                (compat::Level::Destructive, "corriger_jeu") => {
-                    return Err(String::from("ce correctif passe par refaire_prefixe_jeu"));
-                }
-                (compat::Level::Read, _) => {
-                    return Ok(String::from(
-                        "protontricks n'est pas installé : il s'installe depuis Flathub \
-                         (com.github.Matoking.protontricks). Rien n'a changé.",
-                    ));
-                }
-                _ => {}
+            if (fix.level(), name) == (compat::Level::Destructive, "corriger_jeu") {
+                return Err(String::from("ce correctif passe par refaire_prefixe_jeu"));
             }
             compat::apply(source, &game.id, fix, places)
                 .map_err(|e| format!("le correctif a échoué : {}", plain(&e.to_string(), 200)))?;
@@ -539,7 +534,6 @@ mod tests {
             Fix::SwitchTool("proton_9".into()),
             Fix::InstallRuntime(eac),
             Fix::RestoreLaunchOptions,
-            Fix::GetProtontricks,
             Fix::ClearShaderCache,
             Fix::RepairPrefix,
             Fix::LinkDocuments,
@@ -561,7 +555,9 @@ mod tests {
         for verdict in [
             Verdict::Fixable,
             Verdict::Outside,
+            Verdict::NoFix,
             Verdict::Blocked { why: eac },
+            Verdict::NoJournal,
             Verdict::Unknown,
         ] {
             assert!(

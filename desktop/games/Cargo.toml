@@ -1,6 +1,6 @@
 [package]
 name = "games"
-description = "The sources of games (Steam, Lutris, Heroic) behind one trait, and Steam's files read and changed (ADR 0062)"
+description = "The sources of games (Steam, Lutris, Heroic, the RSI Launcher) behind one trait, and Steam's files read and changed (ADR 0062)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
