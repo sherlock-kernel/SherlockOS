@@ -573,7 +573,7 @@ impl State {
         // A window asking for its whole screen, or already fullscreen through its
         // `_NET_WM_STATE` (a game's borderless window): fullscreen, not clamped to the work area.
         let screen = self
-            .pointer_output()
+            .placement_output()
             .and_then(|o| self.space.output_geometry(&o));
         let asks_screen = screen.is_some_and(|screen| covers(size, screen));
         let mut fullscreen = surface.is_fullscreen() || asks_screen;

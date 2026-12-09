@@ -176,7 +176,10 @@ comes back after `CONFIRM_DELAY` (15 seconds), as on macOS and Windows. Moving a
 confirmation. In the arrangement, the screens are drawn to scale; a screen dropped goes to the
 nearest place along the edge of another, where it covers none (`arrangement::snap`), and the
 main screen (the one at the origin, with the bar drawn on top) stays at the origin: dragging it
-moves the others. « En faire l'écran principal » moves the origin to the chosen screen. The last
+moves the others. « En faire l'écran principal » moves the origin to the chosen screen: the bar,
+the dock and the notifications go there, the pointer starts there, the game mode opens there,
+and the login screen shows its form there (lot G-04, "Saved per screen" in
+`docs/compositor.md`; on a laptop, its own screen stays the main one). The last
 screen on cannot be switched off. The compositor keeps the setting of each screen under its
 EDID names and gives it back when the screen comes back; it writes it only once a change has
 held for 20 seconds, so that a change never confirmed is not kept. Under `--nested`, a screen

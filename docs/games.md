@@ -322,7 +322,11 @@ the work area by the compositor), then asks to be maximized, once the runtime kn
 without cutting a text: the sign-in screen and every step of the onboarding are checked there
 (`the_desktop_window_shows_the_onboarding_whole`). The runtime cannot send it to the compositor
 as the window's minimum (`xdg_toplevel.set_min_size`), as for Control Room and Evidence: a
-window made smaller by hand cuts. In the game mode's session the compositor shows it full screen.
+window made smaller by hand cuts. In the game mode's session the compositor shows it full screen,
+on the main screen, at that screen's saved mode and refresh, wherever the pointer was left; the
+games open there too (lot G-04). The game mode runs no gamescope (ADR 0007): the games are
+windows of our compositor, and Wine takes the first screen XWayland lists, the main one, for its
+primary monitor.
 
 - **Header**: the three sections and the status, below (« The shell », lot J-37).
 - **« Accueil »** (lot J-38): the hero across the page, 43 % of its height between 260 and 388
