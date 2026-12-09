@@ -670,6 +670,11 @@ impl App {
             .clamp(1.0, look::MAX_SCALE)
     }
 
+    /// The margin around the interface: wider on a television than on a Steam Deck (lot G-13).
+    pub fn margin(&self) -> f32 {
+        look::margin(self.logical().width)
+    }
+
     /// The window's size as the view lays it out.
     pub fn logical(&self) -> Size {
         let scale = self.scale_factor();

@@ -174,8 +174,8 @@ impl App {
         .padding(Padding {
             top: look::TOP,
             bottom: look::TOP,
-            left: look::MARGIN,
-            right: look::MARGIN,
+            left: self.margin(),
+            right: self.margin(),
         });
         stack![
             container(Space::new().width(Length::Fill).height(Length::Fill)).style(look::screen),
