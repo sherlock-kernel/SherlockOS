@@ -54,8 +54,7 @@ impl App {
         let progress = self.progress(id);
         let status = progress.map(|p| p.status);
         let done = progress.and_then(fraction);
-        let paused =
-            status == Some(Status::Paused) || (status == Some(Status::Downloading) && self.paused);
+        let paused = status == Some(Status::Paused);
         match (status, done) {
             _ if paused => {
                 state.line = say(t::PAUSED.get());

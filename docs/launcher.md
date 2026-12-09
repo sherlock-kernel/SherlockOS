@@ -248,7 +248,9 @@ the files' walk cancels it. Without a session given (tests, or
 `$SHERLOCKOS_BIN` (`system::game_mode_program`); when that script is not installed, the command is
 not offered. It asks for the second Enter like the others, and its line says why: « Tes fenêtres
 ouvertes vont se fermer. » The games and their launchers are not among the applications found
-(`Apps::new` drops what `mime_apps::games::is_game_related` names, `docs/apps.md`), and an entry
+(`Apps::new` drops what `mime_apps::games::is_game_related` names, `docs/apps.md`) unless
+« Afficher les jeux et lanceurs sur le Bureau » is on (`games.conf`, read at each opening, issue
+#944), and an entry
 with `PrefersNonDefaultGPU=true` starts through `sherlockos-gpu-run` (`docs/hardware.md`) on a
 machine with a dedicated card.
 
@@ -457,8 +459,8 @@ them (`sherlockos-session`). The service:
   click on Sherlock's head in the bar, or on Sherlock in the dock (lot D-21o). Asked again while
   the panel shows Sherlock, it closes, as the shortcut does.
 
-The compositor's shortcut, **Super + Space** (Alt + Space in nested mode, where the host keeps
-Super), still starts `launcher`. Right after choosing its renderer (ADR 0018: a few files of
+The compositor's shortcuts, **Super alone** (pressed then released with nothing in between) and **Super + Space** (Alt alone and Alt + Space in nested mode, where the host keeps
+Super), start `launcher`. Right after choosing its renderer (ADR 0018: a few files of
 `/sys`, under a millisecond) and before anything that costs, that program connects to the socket, sends `toggle`, waits for `ok` (1 s at most) and stops. Without a service
 listening, it runs on its own, as below.
 
@@ -472,8 +474,8 @@ launcher as it opens.
 Without a service (another compositor, a session started by hand), the launcher is started on
 demand. Started again while open, it closes the open one: pressing the shortcut twice toggles it. The compositor starts
 `$SHERLOCKOS_BIN/launcher` when that file exists, `launcher` in the session's `PATH` otherwise,
-with its Wayland socket and X11 display (`compositor/src/launcher.rs`, lot C-01). The shortcut
-does not open Mission Control: the gesture key is no longer alone when it is released.
+with its Wayland socket and X11 display (`compositor/src/launcher.rs`, lot C-01). Super + Space
+does not open Mission Control, nor does the gesture key alone (it starts the launcher, lot Q-269); Mission Control keeps Super + Tab, Ctrl + Up, F3, its key and the three-finger swipe.
 
 - The first launcher opens `$XDG_RUNTIME_DIR/launcher.lock` (without following a symbolic
   link), takes an exclusive `flock` on it without waiting, and writes its process id in it. It

@@ -853,6 +853,10 @@ pub mod texts {
     pub const APPS_FOR_LINKS: Tr = Tr("cr-apps-for-links");
     pub const APPS_FOR_WORK: Tr = Tr("cr-apps-for-work");
     pub const APPS_FOR_MEDIA: Tr = Tr("cr-apps-for-media");
+    /// The games' card (issue #944).
+    pub const APPS_GAMES: Tr = Tr("cr-apps-games");
+    pub const GAMES_ON_DESKTOP: Tr = Tr("cr-games-on-desktop");
+    pub const GAMES_ON_DESKTOP_HELP: Tr = Tr("cr-games-on-desktop-help");
     pub const BROWSER: Tr = Tr("cr-browser");
     pub const BROWSER_HELP: Tr = Tr("cr-browser-help");
     pub const MAIL: Tr = Tr("cr-mail");
@@ -975,6 +979,7 @@ pub mod texts {
     pub const CONTRAST_WORDS: Tr = Tr("cr-contrast-words");
     pub const EFFECTS_WORDS: Tr = Tr("cr-effects-words");
     pub const APPS_WORDS: Tr = Tr("cr-apps-words");
+    pub const GAMES_ON_DESKTOP_WORDS: Tr = Tr("cr-games-on-desktop-words");
 
     // « Sécurité » (ADR 0059).
     pub const SECURITY: Tr = Tr("cr-security");

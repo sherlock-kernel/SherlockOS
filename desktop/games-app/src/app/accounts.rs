@@ -15,6 +15,7 @@ use crate::notice::Failure;
 use crate::offload::Card;
 use crate::onboarding::{Presence, Service};
 use crate::pad::Press;
+use crate::quick::DiscordState;
 
 /// What a row of the menu does when chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,8 +145,11 @@ impl App {
                 if self.cards.1.is_some() {
                     lines.push(Line::Item(Action::Card, true));
                 }
-                let installing = self.presence(Service::Discord) == Some(Presence::Installing);
-                lines.push(Line::Item(Action::Discord, !installing));
+                let can = !matches!(
+                    self.discord_state(),
+                    DiscordState::Installing(_) | DiscordState::NoFlatpak
+                );
+                lines.push(Line::Item(Action::Discord, can));
                 if self.steam_launcher().is_some() {
                     lines.push(Line::Item(Action::Steam, true));
                 }
@@ -287,6 +291,7 @@ impl App {
         if how == crate::quick::Discord::Absent {
             self.accounts.retain(|(s, _)| *s != Service::Discord);
             self.accounts.push((Service::Discord, Presence::Installing));
+            self.discord_install = Some(std::time::Instant::now());
             self.focus = self.focus.clamp(&self.rows());
             return Task::perform(
                 async move { crate::quick::install_discord(&program, &args) },
