@@ -418,7 +418,7 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | L-12 | Sandboxes: create, freeze, throw away, network cut | Planned |
 | L-13 | Tools: Rust, Java, Node and Python, a version per project | Planned |
 | L-14 | Project templates | Planned |
-| L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors | Planned |
+| L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors | Partly done: the prompt, the blocks and Sherlock's help with T-02 (#820); L-15a, the recipes of pnpm, Yarn, Bun, Deno and Cargo, in review (#1005); a standard display test suite (vttest or esctest) remains |
 
 ## J10 and J11: the first public beta (`2027.0.x`), boot and installer
 

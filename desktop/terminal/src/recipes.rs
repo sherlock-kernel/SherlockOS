@@ -1,7 +1,11 @@
-//! The project's recipes (justfile, Makefile, `package.json` scripts): what the sidebar lists and
-//! what a click runs.
+//! The project's recipes (justfile, Makefile, `package.json` scripts run by the project's own
+//! package manager, `deno.json` tasks, else Cargo's commands): what the sidebar lists and what a
+//! click runs.
 
 use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+use sherlock_ui::terminal::{self as look, text as t};
 
 use crate::project::{read_text, search_dirs};
 
@@ -12,8 +16,18 @@ pub enum Source {
     Just,
     /// A `Makefile`.
     Make,
-    /// The `scripts` of a `package.json`.
+    /// The `scripts` of a `package.json`, run with npm.
     Npm,
+    /// The same, in a project of pnpm (its `packageManager` field or its lockfile).
+    Pnpm,
+    /// The same, in a project of Yarn.
+    Yarn,
+    /// The same, in a project of Bun.
+    Bun,
+    /// The `tasks` of a `deno.json`.
+    Deno,
+    /// Cargo's own commands for a `Cargo.toml`, and the aliases of `.cargo/config.toml`.
+    Cargo,
 }
 
 /// One runnable recipe.
@@ -34,6 +48,11 @@ impl Recipe {
             Source::Just => format!("just {}", self.name),
             Source::Make => format!("make {}", self.name),
             Source::Npm => format!("npm run {}", self.name),
+            Source::Pnpm => format!("pnpm run {}", self.name),
+            Source::Yarn => format!("yarn run {}", self.name),
+            Source::Bun => format!("bun run {}", self.name),
+            Source::Deno => format!("deno task {}", self.name),
+            Source::Cargo => format!("cargo {}", self.name),
         }
     }
 }
@@ -232,31 +251,236 @@ fn make_targets(line: &str) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// The scripts of a `package.json`, described by their command. Invalid JSON gives none.
-pub fn parse_package_json(text: &str) -> Vec<Recipe> {
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(text) else {
+/// The scripts of a `package.json`, by name, described by their command, run with `runner`. Invalid JSON
+/// gives none.
+pub fn parse_package_json(text: &str, runner: Source) -> Vec<Recipe> {
+    let Ok(json) = serde_json::from_str::<Value>(text) else {
         return Vec::new();
     };
-    let Some(scripts) = json.get("scripts").and_then(|s| s.as_object()) else {
+    let Some(scripts) = json.get("scripts").and_then(Value::as_object) else {
         return Vec::new();
     };
     scripts
         .iter()
         .map(|(name, command)| Recipe {
-            source: Source::Npm,
+            source: runner,
             name: name.clone(),
-            description: command
-                .as_str()
-                .map(str::trim)
-                .filter(|c| !c.is_empty())
-                .map(str::to_owned),
+            description: non_empty(command.as_str()),
         })
         .collect()
 }
 
-/// The first file with recipes, looking in `dir` then in its ancestors up to the project root.
+fn non_empty(text: Option<&str>) -> Option<String> {
+    text.map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
+/// The package manager of the `package.json` in `dir`: its `packageManager` field
+/// (`pnpm@9.1.0`), else the lockfile beside it or above it up to the project's root, else npm.
+pub fn package_manager(text: &str, dir: &Path) -> Source {
+    let field = serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|json| json.get("packageManager")?.as_str().map(str::to_owned));
+    if let Some(field) = field {
+        match field.split('@').next().map(str::trim) {
+            Some("pnpm") => return Source::Pnpm,
+            Some("yarn") => return Source::Yarn,
+            Some("bun") => return Source::Bun,
+            Some("npm") => return Source::Npm,
+            _ => {}
+        }
+    }
+    const LOCKS: [(&str, Source); 5] = [
+        ("pnpm-lock.yaml", Source::Pnpm),
+        ("yarn.lock", Source::Yarn),
+        ("bun.lock", Source::Bun),
+        ("bun.lockb", Source::Bun),
+        ("package-lock.json", Source::Npm),
+    ];
+    search_dirs(dir)
+        .iter()
+        .find_map(|folder| {
+            LOCKS
+                .iter()
+                .find(|(name, _)| folder.join(name).is_file())
+                .map(|(_, source)| *source)
+        })
+        .unwrap_or(Source::Npm)
+}
+
+/// The tasks of a `deno.json`, by name: a command, or (Deno 2) an object with its command and its
+/// description. Invalid JSON gives none.
+pub fn parse_deno_json(text: &str) -> Vec<Recipe> {
+    let Ok(json) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    let Some(tasks) = json.get("tasks").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    tasks
+        .iter()
+        .map(|(name, task)| {
+            let description = match task {
+                Value::Object(task) => non_empty(task.get("description").and_then(Value::as_str))
+                    .or_else(|| non_empty(task.get("command").and_then(Value::as_str))),
+                _ => non_empty(task.as_str()),
+            };
+            Recipe {
+                source: Source::Deno,
+                name: name.clone(),
+                description,
+            }
+        })
+        .collect()
+}
+
+/// The most binaries offered one by one (`cargo run --bin …`).
+const MAX_BINS: usize = 8;
+
+/// The sections of a TOML text, and the `key = value` lines of each, comments left out. Enough
+/// for the few keys read here; a value spread over several lines keeps its first one.
+fn toml_lines(text: &str) -> Vec<(String, String, String)> {
+    let mut section = String::new();
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            section = line
+                .split('#')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .trim_matches(['[', ']'])
+                .trim()
+                .to_owned();
+        } else if let Some((key, value)) = line.split_once('=')
+            && !line.starts_with('#')
+        {
+            let key = key.trim().trim_matches(['"', '\'']).to_owned();
+            lines.push((section.clone(), key, value.trim().to_owned()));
+        }
+    }
+    lines
+}
+
+/// A TOML string value: `"x"` or `'x'`, a comment after it left out.
+fn toml_string(value: &str) -> Option<String> {
+    let quote = value.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+    let rest = &value[1..];
+    let end = rest.find(quote)?;
+    Some(rest[..end].to_owned())
+}
+
+/// The binaries of the package of `dir`'s `Cargo.toml`: its `[[bin]]`, its `src/main.rs` (named
+/// after the package) and the files of `src/bin`, at most eight.
+fn cargo_bins(dir: &Path, lines: &[(String, String, String)]) -> Vec<String> {
+    let mut bins: Vec<String> = Vec::new();
+    let mut add = |name: String| {
+        if !name.is_empty() && !bins.contains(&name) {
+            bins.push(name);
+        }
+    };
+    for (section, key, value) in lines {
+        if section == "bin" && key == "name" {
+            add(toml_string(value).unwrap_or_default());
+        }
+    }
+    let package = lines
+        .iter()
+        .find(|(section, key, _)| section == "package" && key == "name")
+        .and_then(|(_, _, value)| toml_string(value));
+    if let Some(package) = package
+        && dir.join("src/main.rs").is_file()
+    {
+        add(package);
+    }
+    let mut in_bin: Vec<String> = std::fs::read_dir(dir.join("src/bin"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "rs") && path.is_file() {
+                path.file_stem().map(|s| s.to_string_lossy().into_owned())
+            } else if path.join("main.rs").is_file() {
+                path.file_name().map(|s| s.to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        })
+        .collect();
+    in_bin.sort();
+    in_bin.into_iter().for_each(add);
+    bins.truncate(MAX_BINS);
+    bins
+}
+
+/// The aliases of the `.cargo/config.toml` nearest to `dir`, described by what they run.
+fn cargo_aliases(dir: &Path) -> Vec<Recipe> {
+    let Some(text) = search_dirs(dir).iter().find_map(|folder| {
+        read_text(&folder.join(".cargo/config.toml"))
+            .or_else(|| read_text(&folder.join(".cargo/config")))
+    }) else {
+        return Vec::new();
+    };
+    toml_lines(&text)
+        .into_iter()
+        .filter(|(section, _, _)| section == "alias")
+        .map(|(_, name, value)| {
+            let expansion = match toml_string(&value) {
+                Some(text) => text,
+                // `["run", "--package", "xtask", "--"]`, written on one line.
+                None => value
+                    .trim_matches(['[', ']'])
+                    .split(',')
+                    .filter_map(|word| toml_string(word.trim()))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            };
+            Recipe {
+                source: Source::Cargo,
+                name,
+                description: non_empty(Some(&expansion)),
+            }
+        })
+        .collect()
+}
+
+/// Cargo's commands for the `Cargo.toml` of `dir`: build, run (each binary when there are
+/// several, none in a workspace without a package of its own), test, clippy; then the aliases.
+pub fn cargo_recipes(dir: &Path, text: &str) -> Vec<Recipe> {
+    let lines = toml_lines(text);
+    let recipe = |name: String, description: String| Recipe {
+        source: Source::Cargo,
+        name,
+        description: Some(description),
+    };
+    let mut recipes = vec![recipe("build".into(), t::CARGO_BUILD.get().into())];
+    match cargo_bins(dir, &lines).as_slice() {
+        [] => {}
+        [_] => recipes.push(recipe("run".into(), t::CARGO_RUN.get().into())),
+        bins => recipes.extend(
+            bins.iter()
+                .map(|bin| recipe(format!("run --bin {bin}"), look::cargo_run_bin(bin))),
+        ),
+    }
+    recipes.push(recipe("test".into(), t::CARGO_TEST.get().into()));
+    recipes.push(recipe("clippy".into(), t::CARGO_CLIPPY.get().into()));
+    for alias in cargo_aliases(dir) {
+        if recipes.iter().all(|r| r.name != alias.name) {
+            recipes.push(alias);
+        }
+    }
+    recipes
+}
+
+/// The first file with recipes, looking in `dir` then in its ancestors up to the project root;
+/// a project's own recipes (justfile, Makefile, scripts, tasks) before Cargo's commands, which
+/// they often wrap: in a crate of a workspace, the workspace's justfile wins over the crate's
+/// `Cargo.toml`.
 pub fn find(dir: &Path) -> Option<Found> {
-    const FILES: [(&str, Source); 7] = [
+    const FILES: [(&str, Source); 8] = [
         ("justfile", Source::Just),
         ("Justfile", Source::Just),
         (".justfile", Source::Just),
@@ -264,17 +488,23 @@ pub fn find(dir: &Path) -> Option<Found> {
         ("makefile", Source::Make),
         ("GNUmakefile", Source::Make),
         ("package.json", Source::Npm),
+        ("deno.json", Source::Deno),
     ];
-    for folder in search_dirs(dir) {
+    let folders = search_dirs(dir);
+    for folder in &folders {
         for (name, source) in FILES {
             let file = folder.join(name);
             let Some(text) = read_text(&file) else {
                 continue;
             };
-            let recipes = match source {
-                Source::Just => parse_justfile(&text),
-                Source::Make => parse_makefile(&text),
-                Source::Npm => parse_package_json(&text),
+            let (source, recipes) = match source {
+                Source::Just => (source, parse_justfile(&text)),
+                Source::Make => (source, parse_makefile(&text)),
+                Source::Deno => (source, parse_deno_json(&text)),
+                _ => {
+                    let runner = package_manager(&text, folder);
+                    (runner, parse_package_json(&text, runner))
+                }
             };
             if !recipes.is_empty() {
                 return Some(Found {
@@ -285,7 +515,15 @@ pub fn find(dir: &Path) -> Option<Found> {
             }
         }
     }
-    None
+    folders.iter().find_map(|folder| {
+        let file = folder.join("Cargo.toml");
+        let text = read_text(&file)?;
+        Some(Found {
+            recipes: cargo_recipes(folder, &text),
+            file,
+            source: Source::Cargo,
+        })
+    })
 }
 
 #[cfg(test)]
@@ -384,12 +622,16 @@ sub/dir-1.x: dep
     #[test]
     fn package_json_scripts() {
         let text = r#"{"name":"lea-app","scripts":{"build":"vite build","dev":"vite"}}"#;
-        let recipes = parse_package_json(text);
+        let recipes = parse_package_json(text, Source::Npm);
         assert_eq!(names(&recipes), ["build", "dev"]);
         assert_eq!(recipes[0].description.as_deref(), Some("vite build"));
         assert_eq!(recipes[0].command(), "npm run build");
-        assert!(parse_package_json("{not json").is_empty());
-        assert!(parse_package_json(r#"{"name":"x"}"#).is_empty());
+        assert_eq!(
+            parse_package_json(text, Source::Pnpm)[1].command(),
+            "pnpm run dev"
+        );
+        assert!(parse_package_json("{not json", Source::Npm).is_empty());
+        assert!(parse_package_json(r#"{"name":"x"}"#, Source::Npm).is_empty());
     }
 
     #[test]
@@ -418,6 +660,135 @@ sub/dir-1.x: dep
         std::fs::write(root.join("justfile"), "set shell := [\"sh\"]\n").unwrap();
         assert_eq!(find(&deep).unwrap().source, Source::Make);
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A folder of its own under the system's temporary one, with a `.git`: a project's root.
+    fn scratch(name: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("inquiry-recipes-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        root
+    }
+
+    fn write(path: PathBuf, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn the_package_manager_comes_from_the_field_then_the_lockfile() {
+        let root = scratch("pm");
+        let app = root.join("apps/web");
+        std::fs::create_dir_all(&app).unwrap();
+        let plain = r#"{"scripts":{"dev":"vite"}}"#;
+        assert_eq!(package_manager(plain, &app), Source::Npm);
+        write(root.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+        assert_eq!(package_manager(plain, &app), Source::Pnpm);
+        write(app.join("bun.lock"), "{}");
+        assert_eq!(package_manager(plain, &app), Source::Bun);
+        let field = r#"{"packageManager":"yarn@4.5.0","scripts":{"dev":"vite"}}"#;
+        assert_eq!(package_manager(field, &app), Source::Yarn);
+        // An unknown manager falls back to the lockfiles.
+        let other = r#"{"packageManager":"other@1"}"#;
+        assert_eq!(package_manager(other, &app), Source::Bun);
+
+        write(app.join("package.json"), field);
+        let found = find(&app).unwrap();
+        assert_eq!(found.source, Source::Yarn);
+        assert_eq!(found.recipes[0].command(), "yarn run dev");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deno_tasks_as_commands_or_objects() {
+        let text = r#"{"tasks":{"dev":"deno run -A main.ts","check":{"command":"deno check .","description":"Type-check"},"bare":{"command":"x"}}}"#;
+        let recipes = parse_deno_json(text);
+        // In the order of their names, as for the scripts (`serde_json` sorts the keys).
+        assert_eq!(names(&recipes), ["bare", "check", "dev"]);
+        assert_eq!(recipes[2].command(), "deno task dev");
+        assert_eq!(
+            recipes[2].description.as_deref(),
+            Some("deno run -A main.ts")
+        );
+        assert_eq!(recipes[1].description.as_deref(), Some("Type-check"));
+        assert_eq!(recipes[0].description.as_deref(), Some("x"));
+        assert!(parse_deno_json("{ // comment").is_empty());
+    }
+
+    #[test]
+    fn cargo_commands_follow_the_binaries_and_the_aliases() {
+        let root = scratch("cargo");
+        let manifest = "[package] # the crate\nname = \"lea-tool\"\nversion = \"0.1.0\"\n\n[dependencies]\nname = \"not-a-bin\"\n";
+        // A library: no `run`.
+        let recipes = cargo_recipes(&root, manifest);
+        assert_eq!(names(&recipes), ["build", "test", "clippy"]);
+        assert!(recipes.iter().all(|r| r.description.is_some()));
+        assert_eq!(recipes[0].command(), "cargo build");
+
+        write(root.join("src/main.rs"), "fn main() {}");
+        assert_eq!(
+            names(&cargo_recipes(&root, manifest)),
+            ["build", "run", "test", "clippy"]
+        );
+
+        write(root.join("src/bin/convert.rs"), "fn main() {}");
+        write(root.join("src/bin/serve/main.rs"), "fn main() {}");
+        write(root.join("src/bin/notes.txt"), "");
+        let with_bin = format!("{manifest}\n[[bin]]\nname = 'probe'\npath = \"tools/probe.rs\"\n");
+        assert_eq!(
+            names(&cargo_recipes(&root, &with_bin)),
+            [
+                "build",
+                "run --bin probe",
+                "run --bin lea-tool",
+                "run --bin convert",
+                "run --bin serve",
+                "test",
+                "clippy"
+            ]
+        );
+
+        write(
+            root.join(".cargo/config.toml"),
+            "[build]\njobs = 4\n\n[alias]\nxtask = \"run --package xtask --\"\nci = [\"clippy\", \"--all-targets\"] # the CI\ntest = \"nextest run\"\n",
+        );
+        let recipes = cargo_recipes(&root, manifest);
+        let alias = recipes.iter().find(|r| r.name == "xtask").unwrap();
+        assert_eq!(alias.command(), "cargo xtask");
+        assert_eq!(alias.description.as_deref(), Some("run --package xtask --"));
+        let ci = recipes.iter().find(|r| r.name == "ci").unwrap();
+        assert_eq!(ci.description.as_deref(), Some("clippy --all-targets"));
+        // An alias over a command keeps one entry.
+        assert_eq!(recipes.iter().filter(|r| r.name == "test").count(), 1);
+        assert!(recipes.iter().all(|r| r.name != "jobs"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_virtual_workspace_has_no_run_and_its_justfile_wins_over_a_crate() {
+        let root = scratch("workspace");
+        write(
+            root.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+        );
+        let member = root.join("crates/app");
+        write(member.join("Cargo.toml"), "[package]\nname = \"app\"\n");
+        write(member.join("src/main.rs"), "fn main() {}");
+
+        // From the crate, its own manifest; from the root, the workspace's.
+        let found = find(&member.join("src")).unwrap();
+        assert_eq!(found.source, Source::Cargo);
+        assert_eq!(found.file, member.join("Cargo.toml"));
+        assert!(found.recipes.iter().any(|r| r.name == "run"));
+        let found = find(&root).unwrap();
+        assert_eq!(names(&found.recipes), ["build", "test", "clippy"]);
+
+        write(root.join("justfile"), "verify:\n    cargo test\n");
+        let found = find(&member).unwrap();
+        assert_eq!(found.source, Source::Just);
+        assert_eq!(found.file, root.join("justfile"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
