@@ -2700,9 +2700,9 @@ test `tests/game_mode_keys.rs` runs the compositor in the game mode.
 
 **The other windows of the game mode** (lot J-47, `game_windows.rs`): the watch of the mode's
 file also writes `$XDG_RUNTIME_DIR/sherlockos-game-windows` when the list changes, one line per
-main window (no parent, no X11 menu) that is not the Games interface, Discord or a game Steam
-started (`steam_app_<id>`, or `SteamAppId` in its X11 process's environment, read once per
-window): its id (`shell::window_id`), a tab, its title on one line (80 characters at most, its
+main window (no parent, no X11 menu) that is not the Games interface, Discord or a game's
+(`steam_app_<id>`, Star Citizen's, or a launcher's mark in its X11 process's environment, read
+once per window: `game_front::is_game`, below): its id (`shell::window_id`), a tab, its title on one line (80 characters at most, its
 app id when it has none), 12 windows at most, minimized ones included; no file while there are
 none. It reads `sherlockos-game-window-request` (32 bytes at most), `show <id>` (the window out of
 its minimized state, raised, with the keyboard, as the dock does) or `close <id>` (its
@@ -2749,8 +2749,16 @@ game's managed X11 window (class or instance `steam_app_<id>`, else a window who
 `SteamAppId=<id>` in its environment; the one without a parent, the largest) leaves its minimized
 state, is raised and takes the keyboard, fullscreen as it was; a request naming no window does
 nothing. The request `star-citizen` (lot G-08) names Star Citizen's window, whose X11 class Wine
-makes of its program (`starcitizen.exe`), else the RSI Launcher's (`rsi launcher.exe`). Star
-Citizen's window is a game for the rules below, as `steam_app_<id>` is. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
+makes of its program (`starcitizen.exe`), else the RSI Launcher's (`rsi launcher.exe`). Any
+other game (lot G-14: Heroic's, Prism Launcher's Minecraft, a game added by hand) is named by
+its processes, 8 KiB at most, one per line: `pid <pid>` (never 0 nor 1) and `exe <program>` (a
+Windows program's name, `game.exe`, as the Games interface read it from the game's command
+lines); its window is the one whose process is one of them or was started by one of them (32
+parents up, from `/proc/<pid>/stat`), else one Wine names after one of the programs. A window
+is a game's for the rules below (`is_game`) by its name (`steam_app_<id>`, Star Citizen's) or by
+its process's environment, read once per window: `SteamAppId` (Steam), `HEROIC_APP_NAME`
+(Heroic), `SHERLOCKOS_GAME` (a game added by hand), `INST_ID` with `INST_MC_DIR` (Prism
+Launcher's Minecraft), which the launchers hand down to every process of a game. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
 `_NET_ACTIVE_WINDOW` from an application) is obeyed in the game mode while the Games interface
 or nothing has the keyboard (`game_may_come_back`); a layer surface with the keyboard (the Quick
 Access menu) keeps it, and on the desktop the rule of lot Q-52 stands.

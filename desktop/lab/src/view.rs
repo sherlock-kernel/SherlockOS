@@ -15,6 +15,7 @@ use crate::app::{App, Message, Section, WindowAction};
 mod containers;
 mod sandboxes;
 mod templates;
+mod tools;
 
 impl Section {
     pub fn label(self) -> &'static str {
@@ -22,6 +23,7 @@ impl Section {
             Self::Sandboxes => t::SANDBOXES.get(),
             Self::Containers => t::CONTAINERS.get(),
             Self::Templates => t::TEMPLATES.get(),
+            Self::Tools => t::TOOLS.get(),
         }
     }
 
@@ -31,6 +33,7 @@ impl Section {
             Self::Sandboxes => t::SANDBOXES_LINE.get(),
             Self::Containers => t::CONTAINERS_LINE.get(),
             Self::Templates => t::TEMPLATES_LINE.get(),
+            Self::Tools => t::TOOLS_LINE.get(),
         }
     }
 
@@ -39,6 +42,7 @@ impl Section {
             Self::Sandboxes => Icon::Cube,
             Self::Containers => Icon::Package,
             Self::Templates => Icon::Folder,
+            Self::Tools => Icon::Chip,
         }
     }
 }
@@ -106,7 +110,7 @@ impl App {
         let mut sections = Column::new().spacing(metrics::GAP_TIGHT);
         for section in Section::ALL {
             let count = match section {
-                Section::Templates => None,
+                Section::Templates | Section::Tools => None,
                 _ => self
                     .listed(section == Section::Sandboxes)
                     .map(|c| c.len().to_string()),
@@ -181,6 +185,14 @@ impl App {
             (Section::Templates, _) => (
                 heading(self.section.label(), self.section.line(), None),
                 self.templates_section(),
+            ),
+            (Section::Tools, _) => (
+                heading(
+                    self.section.label(),
+                    self.section.line(),
+                    Some(self.choose_project()),
+                ),
+                self.tools_section(),
             ),
         };
         let (vertical, horizontal) = look::PAGE_PADDING;

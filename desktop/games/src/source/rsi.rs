@@ -14,6 +14,9 @@
 //! writes `failed <reason>` in its state file, and the interface offers to try again. Its
 //! uninstall is the helper's too: the game's files (about 100 GB) are kept aside for a later
 //! install, or removed with everything else (docs/games.md).
+//! « Quitter le jeu » ends `StarCitizen.exe`, the launcher kept, as Steam's client is (lot
+//! G-14). The play time is the one SherlockOS counts (`played.rs`): the RSI Launcher keeps none
+//! on the machine.
 //!
 //! A Star Citizen that Lutris installed is Lutris' game: this source then stays out.
 
@@ -21,8 +24,8 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use super::{
-    Capabilities, Error, Fault, Id, Install, Launch, Leftovers, Listed, Places, Progress, Source,
-    Starting, Status,
+    Capabilities, Details, Error, Fault, Id, Install, Launch, Leftovers, Listed, Places, Progress,
+    Runtime, Source, Starting, Status,
 };
 
 pub const KEY: &str = "rsi";
@@ -142,10 +145,12 @@ fn in_lutris(places: &Places) -> bool {
 }
 
 /// What runs of Star Citizen among the processes of `proc` that belong to the user `uid`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Running {
     pub game: bool,
     pub launcher: bool,
+    /// The game's processes (lot G-14).
+    pub pids: Vec<u32>,
 }
 
 /// Whether a process named `comm`, started as `first` (the first word of its command line), is
@@ -183,12 +188,15 @@ pub fn processes(proc: &Path, uid: u32) -> Running {
             String::new()
         };
         let first = cmdline.split('\0').next().unwrap_or_default();
-        found.game |= names(&comm, first, GAME_PROCESS);
-        found.launcher |= names(&comm, first, LAUNCHER_PROCESS);
-        if found.game {
-            break;
+        if names(&comm, first, GAME_PROCESS) {
+            found.game = true;
+            if let Ok(pid) = name.to_string_lossy().parse() {
+                found.pids.push(pid);
+            }
         }
+        found.launcher |= names(&comm, first, LAUNCHER_PROCESS);
     }
+    found.pids.sort_unstable();
     found
 }
 
@@ -368,7 +376,7 @@ impl Source for Rsi {
         } else {
             installing.map(|i| i.total).filter(|t| *t > 0)
         };
-        vec![Listed {
+        let mut listed = vec![Listed {
             id: Self::id(),
             name: "Star Citizen".to_owned(),
             installed,
@@ -376,7 +384,10 @@ impl Source for Rsi {
             last_played: None,
             playtime: None,
             install: Install::Native,
-        }]
+        }];
+        let (_, counted) = crate::played::read(&crate::played::file(&self.places.data_home));
+        crate::played::fill(&mut listed, &counted);
+        listed
     }
 
     fn progress(&self, id: &Id) -> Option<Progress> {
@@ -440,6 +451,41 @@ impl Source for Rsi {
     /// Star Citizen, while its process runs.
     fn running(&self) -> Option<Id> {
         processes(Path::new("/proc"), own_uid()).game.then(Self::id)
+    }
+
+    /// The RSI Launcher keeps no play time on the machine: the Games interface counts it.
+    fn keeps_play_time(&self) -> bool {
+        false
+    }
+
+    /// `StarCitizen.exe`'s processes.
+    fn processes(&self, id: &Id) -> Vec<u32> {
+        if id.source() != KEY || !valid(id.local()) {
+            return Vec::new();
+        }
+        processes(Path::new("/proc"), own_uid()).pids
+    }
+
+    /// Ends `StarCitizen.exe`; the RSI Launcher stays open, as Steam's client does.
+    fn stop(&self, id: &Id) -> Result<(), Error> {
+        super::terminate(id, &self.processes(id))
+    }
+
+    /// A Windows game, on the GE-Proton of the helper's prefix.
+    fn details(&self, id: &Id) -> Details {
+        Details {
+            runtime: if id.source() == KEY {
+                Runtime::Compat
+            } else {
+                Runtime::Unknown
+            },
+            documents_linked: None,
+        }
+    }
+
+    /// GE-Proton, through umu (read only: the helper chooses it).
+    fn chosen_tool(&self, id: &Id) -> Option<String> {
+        (id.source() == KEY).then(|| "GE-Proton".to_owned())
     }
 
     /// The launcher open without the game: it waits for the player to sign in and press
@@ -746,7 +792,8 @@ mod tests {
             processes(&proc, uid),
             Running {
                 game: false,
-                launcher: true
+                launcher: true,
+                pids: Vec::new(),
             }
         );
         process(
@@ -755,6 +802,11 @@ mod tests {
             "C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE\\Bin64\\StarCitizen.exe\0-no_login_dialog\0",
         );
         assert!(processes(&proc, uid).game, "by its command line");
+        assert_eq!(
+            processes(&proc, uid).pids,
+            [41],
+            "the game's, not the launcher's"
+        );
         assert_eq!(
             processes(&proc, uid.wrapping_add(1)),
             Running::default(),
