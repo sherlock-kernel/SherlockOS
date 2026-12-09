@@ -412,14 +412,15 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | J-18 | Power: the NVIDIA card sleeps outside games | Planned |
 | J-19 | sched_ext: game mode switches `scx_lavd` on and off when it ends; Arch's `scx-scheds` in the image (ADR 0042) | Done (#522) |
 | Q-279 | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`) for games that look around with the mouse, native Wayland and through XWayland; a held pointer brings neither the dock nor the bar out | In review |
+| G-11 | Heroic Games Launcher (Epic, GOG, Amazon) as a launcher and a source of games: its Flatpak installed by « Lanceurs », GE-Proton through umu as its default, its library, covers, launch and the game running | In review |
 
 ## J9: Lab
 
 | ID | Item | State |
 | --- | --- | --- |
-| L-10 | Lab app: shell and navigation | In review |
-| L-11 | Containers: list, start, stop, logs | Planned |
-| L-12 | Sandboxes: create, freeze, throw away, network cut | Planned |
+| L-10 | Lab app: shell and navigation | Done (#997) |
+| L-11 | Containers: list, start, stop, logs | Done (#998) |
+| L-12 | Sandboxes: create, freeze, throw away, network cut | In review (#1001) |
 | L-13 | Tools: Rust, Java, Node and Python, a version per project | Planned |
 | L-14 | Project templates | Planned |
 | L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors; a standard display test suite passes (esctest2, run by the CI: L-15b) | Partly done: the prompt, the blocks and Sherlock's help with T-02 (#820); L-15a, the recipes of pnpm, Yarn, Bun, Deno and Cargo (#1005); L-15b, esctest2 run by the CI against the emulation (#1007); L-15c, Cargo workspace members, `pyproject.toml` (uv, Poetry, PDM, Hatch, Poe), Composer, `deno.jsonc` and scripts in file order, in review (#1006) |

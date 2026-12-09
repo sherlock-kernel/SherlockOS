@@ -140,6 +140,14 @@ pub fn environ_names_game(appid: u32, environ: &[u8]) -> bool {
     environ.split(|b| *b == 0).any(|var| var == own.as_bytes())
 }
 
+/// Whether a process environment was given by Steam to a game: `SteamAppId` set, not 0.
+pub fn environ_names_a_game(environ: &[u8]) -> bool {
+    environ.split(|b| *b == 0).any(|var| {
+        var.strip_prefix(b"SteamAppId=")
+            .is_some_and(|id| !id.is_empty() && id != b"0")
+    })
+}
+
 /// Whether a game that minimizes itself stays on the screen, iconic for X only: in the game
 /// mode, under an anchored surface of the shell with the keyboard (issue #976).
 pub fn held_under_panel(game_mode: bool, game: bool, keyboard: Front) -> bool {
@@ -171,6 +179,17 @@ fn process_of_game(pid: u32, appid: u32) -> bool {
     };
     let mut environ = Vec::new();
     file.take(MAX_ENVIRON).read_to_end(&mut environ).is_ok() && environ_names_game(appid, &environ)
+}
+
+/// Whether the process of the X11 window `surface` was started by Steam for a game.
+pub(crate) fn started_for_a_game(surface: &X11Surface) -> bool {
+    let Some(file) =
+        pid(surface).and_then(|pid| std::fs::File::open(format!("/proc/{pid}/environ")).ok())
+    else {
+        return false;
+    };
+    let mut environ = Vec::new();
+    file.take(MAX_ENVIRON).read_to_end(&mut environ).is_ok() && environ_names_a_game(&environ)
 }
 
 /// The process of an X11 window, as the X server knows it first (`steam.rs` says why).
@@ -472,6 +491,9 @@ mod tests {
         assert!(!environ_names_game(70, b"SteamAppId=700\0"));
         assert!(!environ_names_game(70, b"XSteamAppId=70\0"));
         assert!(!environ_names_game(70, b""));
+        assert!(environ_names_a_game(b"HOME=/home/a\0SteamAppId=70\0"));
+        assert!(!environ_names_a_game(b"SteamAppId=0\0SteamAppId=\0"));
+        assert!(!environ_names_a_game(b"XSteamAppId=70\0"));
     }
 
     #[test]

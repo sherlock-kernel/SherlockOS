@@ -84,7 +84,7 @@ impl Containers {
                 let socket = self.paths.socket.clone();
                 return Task::perform(
                     async move {
-                        let done = docker_engine::act(&socket, &id, action);
+                        let done = docker_engine::act(&socket, &id, action).is_ok();
                         (id, done)
                     },
                     |(id, done)| Msg::Toggled(id, done),

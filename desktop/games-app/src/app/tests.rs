@@ -2419,3 +2419,87 @@ fn a_download_steam_paused_is_resumed_by_steams_own_button() {
     assert!(!mark.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Heroic, still to install by its helper (lot G-11).
+#[derive(Debug, Default)]
+pub struct HeroicToInstall(games::source::LauncherState);
+
+impl Source for HeroicToInstall {
+    fn key(&self) -> &'static str {
+        games::source::heroic::KEY
+    }
+
+    fn name(&self) -> &'static str {
+        "Heroic"
+    }
+
+    fn launcher(&self) -> Option<Launch> {
+        Some(Launch {
+            program: "/usr/bin/sherlockos-heroic".into(),
+            args: vec!["open".into()],
+        })
+    }
+
+    fn launcher_state(&self) -> games::source::LauncherState {
+        self.0
+    }
+
+    fn install(&self) -> Install {
+        Install::Flatpak
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    fn games(&self) -> Vec<Listed> {
+        Vec::new()
+    }
+
+    fn launch(&self, _id: &Id) -> Result<Launch, Error> {
+        Err(Error::Missing("launcher"))
+    }
+}
+
+/// Lot G-11: « Lanceurs » offers Heroic with its stores, to install first, then to open; while
+/// its helper installs it, the tile says how far.
+#[test]
+fn heroic_s_tile_installs_it_then_opens_it() {
+    use games::source::LauncherState;
+    let mut app = app();
+    let fake = Fake {
+        games: app.full.games.clone(),
+        ..Fake::default()
+    };
+    app.sources = Arc::new(vec![
+        Box::new(fake),
+        Box::new(HeroicToInstall(LauncherState::Missing)),
+    ]);
+    assert_eq!(app.launchers(), [("heroic", "Heroic")]);
+    let rows = app.targets();
+    assert_eq!(rows.last().unwrap(), &[Target::Launcher("heroic")]);
+    let words = |app: &App| app.launcher_words("heroic", "Heroic");
+    assert_eq!(
+        words(&app),
+        (
+            t::HEROIC_LAUNCHER.get().to_owned(),
+            t::INSTALL_LAUNCHER.get().to_owned()
+        )
+    );
+    assert!(words(&app).0.contains("Epic, GOG, Amazon"));
+    app.sources = Arc::new(vec![Box::new(HeroicToInstall(LauncherState::Installing(
+        Some(40),
+    )))]);
+    assert_eq!(words(&app).1, look::installing_launcher(40));
+    app.sources = Arc::new(vec![Box::new(HeroicToInstall(LauncherState::Installing(
+        None,
+    )))]);
+    assert_eq!(words(&app).1, t::INSTALLING_LAUNCHER.get());
+    app.sources = Arc::new(vec![Box::new(HeroicToInstall(LauncherState::Ready))]);
+    assert_eq!(words(&app).1, t::OPEN_LAUNCHER.get());
+    assert_eq!(
+        app.launcher_words("lutris", "Lutris").0,
+        "Lutris",
+        "the others by their name"
+    );
+}

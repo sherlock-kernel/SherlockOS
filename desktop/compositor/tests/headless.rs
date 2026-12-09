@@ -721,6 +721,43 @@ mod tests {
         assert_eq!(h.state.focused_window(), window, "with the keyboard");
     }
 
+    /// The other windows of the game mode (lot J-47, issue #878): listed with their titles,
+    /// Discord's not, minimized one shown again with the keyboard, then closed by its
+    /// application at the Games interface's request.
+    #[test]
+    fn the_game_mode_s_other_windows_are_listed_shown_and_closed() {
+        use compositor::game_windows::Request;
+        let mut h = Harness::start();
+        let shown = h.show_window();
+        shown.toplevel.set_title("Aide de Nébuleuse".into());
+        shown.surface.commit();
+        h.run_until("its title", |_, s| !s.other_windows_text().is_empty());
+        let text = h.state.other_windows_text();
+        let (id, title) = text.trim_end().split_once('\t').unwrap();
+        assert_eq!(title, "Aide de Nébuleuse");
+        let id: u32 = id.parse().unwrap();
+
+        let window = h.state.space.elements().next().cloned().unwrap();
+        h.state.minimize(&window);
+        h.state.focus(None);
+        assert!(h.state.is_minimized(&window));
+        assert_eq!(h.state.other_windows().len(), 1, "minimized, still listed");
+        assert!(h.state.other_window_request(Request::Show(id)));
+        assert!(!h.state.is_minimized(&window));
+        assert_eq!(h.state.focused_window(), Some(window), "with the keyboard");
+
+        assert!(
+            !h.state.other_window_request(Request::Close(id + 1)),
+            "no such window"
+        );
+        assert!(h.state.other_window_request(Request::Close(id)));
+        h.run_until("asked to close", |c, _| c.closed);
+
+        shown.toplevel.set_app_id("com.discordapp.Discord".into());
+        shown.surface.commit();
+        h.run_until("Discord's", |_, s| s.other_windows().is_empty());
+    }
+
     #[test]
     fn a_client_creates_a_window_and_receives_its_configure() {
         let mut h = Harness::start();

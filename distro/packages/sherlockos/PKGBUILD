@@ -491,7 +491,7 @@ package_sherlockos-module-office() {
 }
 
 package_sherlockos-module-gaming() {
-  pkgdesc='The module Gaming of SherlockOS: Steam, the 32-bit graphics drivers, the game scheduler, Star Citizen'
+  pkgdesc='The module Gaming of SherlockOS: Steam, the 32-bit graphics drivers, the game scheduler, Star Citizen, Heroic'
   arch=('any')
   # ADR 0060. Steam and the 32-bit libraries come from Arch's [multilib], on in every system (lot
   # S-16): this module is only installed by the installation or by the addition of the module,
@@ -501,13 +501,18 @@ package_sherlockos-module-gaming() {
   # game mode's Quick Access menu (lot J-29). Star Citizen (lot G-08): the helper that installs
   # the RSI Launcher on Proton, GE-Proton through umu (umu-launcher, [multilib]: every game runs
   # on Proton), what winetricks needs (cabextract, unzip, perl); curl and openssl check the
-  # RSI installer. Arch's winetricks package is not used: it pulls Arch's own Wine.
+  # RSI installer. Arch's winetricks package is not used: it pulls Arch's own Wine. Heroic (lot
+  # G-11): the helper that installs its Flatpak for the user (flatpak comes with the base) and
+  # gives it GE-Proton before its first start; python3 reads GitHub's release and writes Heroic's
+  # settings, tar unpacks GE-Proton.
   depends=(sherlockos-base sherlockos-game-scheduler steam lib32-mesa lib32-vulkan-radeon
     lib32-vulkan-intel lib32-vulkan-swrast lib32-pipewire mangohud lib32-mangohud
-    umu-launcher bash curl openssl cabextract unzip perl util-linux procps-ng)
+    umu-launcher bash curl openssl cabextract unzip perl util-linux procps-ng python tar coreutils)
   cd "sherlockos-$pkgver"
   install -Dm755 distro/packages/sherlockos/gaming/sherlockos-star-citizen \
     "$pkgdir/usr/bin/sherlockos-star-citizen"
+  install -Dm755 distro/packages/sherlockos/gaming/sherlockos-heroic \
+    "$pkgdir/usr/bin/sherlockos-heroic"
   # The memory maps of the games (Star Citizen's); applied at once by systemd's pacman hook.
   install -Dm644 distro/sysctl.d/60-sherlockos-games.conf \
     "$pkgdir/usr/lib/sysctl.d/60-sherlockos-games.conf"
