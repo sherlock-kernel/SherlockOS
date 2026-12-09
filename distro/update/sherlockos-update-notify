@@ -48,7 +48,7 @@ en_plural=s
 # check-language: allow-next-line
 updates="$(say "$count update$en_plural" "$count mise$plural à jour")"
 # check-language: allow-next-line
-back="$(say "To go back, choose “Before the update” in the boot menu." "Pour revenir en arrière, choisis « Avant la mise à jour » dans le menu de démarrage.")"
+back="$(say 'To go back, choose “Before the update” in the boot menu.' "Pour revenir en arrière, choisis « Avant la mise à jour » dans le menu de démarrage.")"
 # check-language: allow-next-line
 [[ -z "$snapshot" ]] || back="${back%.} ($(say snapshot instantané) $snapshot)."
 # check-language: allow-next-line
@@ -124,7 +124,7 @@ case "$kind" in
         can=peut
         [[ -z "$plural" ]] || can=peuvent
         # check-language: allow-next-line
-        body="$(say "$count device$en_plural of your computer can get new firmware. It is not installed automatically. Install it with fwupd, from “Firmware” in Control Room." "$count appareil$plural de ton ordinateur $can recevoir un nouveau firmware. Il n'est pas installé automatiquement. Installe-le avec fwupd, dans Control Room, page Firmwares.")"
+        body="$(say "$count device$en_plural of your computer can get new firmware. It is not installed automatically. Install it with fwupd, from "'“Firmware”'" in Control Room." "$count appareil$plural de ton ordinateur $can recevoir un nouveau firmware. Il n'est pas installé automatiquement. Installe-le avec fwupd, dans Control Room, page Firmwares.")"
         urgency=low
         ;;
     held)
