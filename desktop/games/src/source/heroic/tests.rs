@@ -464,3 +464,33 @@ fn a_native_game_by_its_folder() {
         "never the root"
     );
 }
+
+/// Lot G-15, called by G-14: `fix-games` runs before a Heroic game starts; its failure does not
+/// stop the game.
+#[test]
+fn fix_games_runs_before_a_launch() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (home, places) = Home::new("fix-games");
+    let mark = home.0.join("fixed");
+    let helper = home.file(
+        "bin/sherlockos-heroic",
+        &format!("#!/bin/sh\necho \"$1\" > '{}'\nexit 3\n", mark.display()),
+    );
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let heroic = Heroic::find(&places).unwrap();
+    let documents = home.0.join("Documents");
+    assert!(
+        heroic
+            .before_launch(&Id::new(KEY, "legendary:Fortnite"), &documents)
+            .is_ok(),
+        "best effort"
+    );
+    assert_eq!(std::fs::read_to_string(&mark).unwrap(), "fix-games\n");
+    std::fs::remove_file(&mark).unwrap();
+    assert!(
+        heroic
+            .before_launch(&Id::new("steam", "70"), &documents)
+            .is_ok()
+    );
+    assert!(!mark.exists(), "only for Heroic's games");
+}

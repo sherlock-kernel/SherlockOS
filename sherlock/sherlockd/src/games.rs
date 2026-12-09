@@ -1,7 +1,7 @@
 //! The games of the session, for the games server (lot A-18, ADR 0044): the sources of games
-//! of the `games` crate (Steam, Lutris, Heroic, natively or as Flatpak, lot J-26), which read
-//! the launchers' files within bounds, and the cards of `/sys/class/drm`. Nothing here starts a
-//! game.
+//! of the `games` crate (Steam, Lutris, Heroic, Prism Launcher, natively or as Flatpak, lots J-26
+//! and G-09), which read the launchers' files within bounds, and the cards of `/sys/class/drm`.
+//! Nothing here starts a game.
 
 use serde_json::Value;
 

@@ -45,6 +45,8 @@ const MAX_FILE: u64 = 16 * 1024 * 1024;
 const MAX_PROC_FILE: u64 = 256 * 1024;
 /// Processes looked at, at most, in one reading of `/proc`.
 const MAX_PROCESSES: usize = 100_000;
+/// How long the helper's `fix-games` may take before a launch, at most.
+const FIX_GAMES_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Games read from one of Heroic's lists, at most.
 const MAX_GAMES: usize = 10_000;
 /// What Heroic adds to an Epic picture's address for its cards (`getImageFormatting`).
@@ -744,6 +746,50 @@ impl Source for Heroic {
         self.places
             .launcher(self.install, PROGRAM, FLATPAK, Vec::new())
             .ok()
+    }
+
+    /// The helper's `fix-games` first (lot G-15): the settings HoYoverse's games need for their
+    /// anti-cheat, written only while Heroic is not running. Best effort: a failure is logged,
+    /// the game starts all the same.
+    fn before_launch(&self, id: &Id, _documents: &Path) -> Result<(), Error> {
+        let (Some(helper), Some(_)) = (&self.helper, Self::split(id)) else {
+            return Ok(());
+        };
+        let child = std::process::Command::new(helper)
+            .arg("fix-games")
+            .env_clear()
+            .envs(super::environment(&self.places))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let mut child = match child {
+            Ok(child) => child,
+            Err(error) => {
+                tracing::warn!(%error, "sherlockos-heroic fix-games does not start");
+                return Ok(());
+            }
+        };
+        let deadline = std::time::Instant::now() + FIX_GAMES_WAIT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if !status.success() {
+                        tracing::warn!(%status, "sherlockos-heroic fix-games failed");
+                    }
+                    return Ok(());
+                }
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                _ => {
+                    tracing::warn!("sherlockos-heroic fix-games is too long: the game starts");
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Ok(());
+                }
+            }
+        }
     }
 
     fn launch(&self, id: &Id) -> Result<Launch, Error> {

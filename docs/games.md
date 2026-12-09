@@ -165,20 +165,22 @@ a launcher installed later shows at the next reading.
 | Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>`, `heroic:nile:<appName>` | Its installed games (Epic through Legendary, GOG, Amazon through Nile), play time, covers from its cache, launch through Heroic, the game running; Heroic installed by `sherlockos-heroic` (lot G-11, below) |
+| Prism Launcher | `source/prism.rs` | `prism:<instance>` | Its Minecraft instances, last launch and play time, launch, the game running, its end |
 | RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
 | Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
 starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
-(Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `rsi`: `star-citizen`
-only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last), so that no id reaches a
-launcher as an option, a path or another kind of URL.
+(Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
+to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
+`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last), so that
+no id reaches a launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
 every other method answers `Error::Unsupported`. `Source::launch` returns the program and its
-arguments (`steam://rungameid/…`, `lutris:rungame/…`, `heroic://launch?…`, through
-`flatpak run` for a Flatpak): the caller spawns it with the environment it chooses (the games
+arguments (`steam://rungameid/…`, `lutris:rungame/…`, `heroic://launch?…`, `--launch <instance>`,
+through `flatpak run` for a Flatpak): the caller spawns it with the environment it chooses (the games
 server empties it and adds the compositor's activation token).
 
 ### Adding a source of games
@@ -192,10 +194,41 @@ server empties it and adds the compositor's activation token).
    folders are concerned; what it prints or writes is data, never a command.
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
-Planned next, each as a module: installs and removals of Heroic's games from our interface, Prism
-Launcher (Minecraft) from its instances, Battle.net through Lutris. A game added by hand has its
-source since lot G-10, Star Citizen its own since lot G-08: the Star Citizen Linux Users Group's
-way is not Lutris' (below).
+Planned next, each as a module: installs and removals of Heroic's games from our interface,
+Battle.net through Lutris. A game added by hand has its source since lot G-10, Star Citizen its own
+since lot G-08: the Star Citizen Linux Users Group's way is not Lutris' (below).
+
+### Prism Launcher (lot G-09)
+
+Each Minecraft instance of Prism Launcher is a game, named `prism:<instance>` after its folder.
+
+- **Where**: natively when `prismlauncher` is in the search path, its data in
+  `~/.local/share/PrismLauncher` (found without it too: Prism makes it at its first start, and
+  « Lanceurs » opens it); else the Flatpak `org.prismlauncher.PrismLauncher` once it ran, its
+  data in `~/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher`. When both are there,
+  the native one is chosen if its data folder exists.
+- **The instances**: `InstanceDir` of `prismlauncher.cfg` (relative to the data folder or
+  absolute, `instances` by default). Each folder with an `instance.cfg` of type `OneSix` is
+  listed (1000 at most, its `.cfg` read up to 64 KiB, never through a link): its `name` (its
+  folder's when empty), `lastLaunchTime` (milliseconds since 1970) as the last launch,
+  `totalTimePlayed` (seconds) as the time played. A folder without `instance.cfg` (Prism's
+  `_LAUNCHER_TEMP`) or whose name is not a valid id (starting with `.` or `-`, holding `/`, `&`
+  or `:`) is left out. A new instance changes `Source::stamp`, so it shows at once.
+- **Minecraft and its loader**: `mmc-pack.json` (up to 1 MiB) gives `net.minecraft`'s version and
+  the loader: Forge, NeoForge, Fabric, Quilt or LiteLoader. Sherlock's `lister_jeux` adds them as
+  `minecraft` and `chargeur`; the Games interface does not show them yet.
+- **Launch**: `prismlauncher --launch <instance>` (`flatpak run org.prismlauncher.PrismLauncher
+  --launch <instance>`), the id as one argument, never through a shell. Prism signs the account
+  in and downloads what is missing, then starts Minecraft Java natively: no Proton, and
+  `Details::runtime` is `Native`.
+- **The game running**: a Java process (`comm` starting with `java`) of the user whose working
+  folder is inside an instance's folder: Prism starts Minecraft in the instance's game folder.
+  While Prism (`prismlauncher`) runs without it, the launch screen says that the launcher starts
+  (`Starting::Launcher`). Quitting the game sends SIGTERM to that Java.
+- **Not done here**: covers (Prism's icons are small squares; SteamGridDB will give them), the
+  instance's size, its logs, and creating, changing or removing instances, mods or accounts,
+  which stay in Prism. Prism's own window is a launcher's for the dock; Minecraft's window
+  class was not checked, so it is not.
 
 ## Star Citizen and the RSI Launcher (lot G-08)
 
@@ -365,9 +398,10 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
     keeps the games' settings in memory and writes them back over a change made meanwhile.
     While it runs, `fix-games` says so and writes nothing; the next `open` does it. A Heroic
     started in the same instant can still win; the next `open` writes again what is missing.
-  - **Not done here**: calling `fix-games` from the Games interface before it starts a Heroic
-    game (`heroic --no-gui`, Heroic not running), or at the session's start; the command is
-    there for it (lot G-14 works in that code). Not verified on a machine: the other four games
+  - The Games interface calls `fix-games` before it starts a Heroic game (`Source::before_launch`,
+    lot G-14): best effort, 10 s at most, a failure logged and the game started all the same;
+    it writes nothing while Heroic runs. **Not done here**: calling it at the session's start.
+    Not verified on a machine: the other four games
     (same launcher and anti-cheat as Petit Planet).
 - **« Lanceurs »** shows « Heroic (Epic, GOG, Amazon) » as long as the helper is installed: « Installer,
   puis ouvrir » while Heroic is missing, « Installation… 40 % » while the helper installs (its
@@ -655,8 +689,9 @@ The game mode leads to the games; it never stands in front of them.
 after its log, Heroic's Epic, GOG and Amazon games from fixture files of Heroic 2.22 (DLCs and
 hostile names left out, GOG's titles and sizes, the folder's name without the library cache, its
 covers by the SHA-256 of their address, its launch native and Flatpak, the helper alone and its
-install's progress, the game and its preparation by their environment in a fake `/proc`), the
-RSI Launcher's (nothing listed before an install,
+install's progress, the game and its preparation by their environment in a fake `/proc`), Prism's
+instances (native and Flatpak, a relative and an absolute `InstanceDir`, a link not followed, each
+loader, its Java and itself in a fake `/proc`), the RSI Launcher's (nothing listed before an install,
 an install's progress, a failed install's reason and log, a dead helper's install read as
 interrupted, what an uninstall leaves and the helper's `uninstall` called with its choice, the LUG
 Helper's prefix and launch script, Star

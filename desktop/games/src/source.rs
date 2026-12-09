@@ -16,6 +16,7 @@
 pub mod heroic;
 pub mod lutris;
 pub mod manual;
+pub mod prism;
 pub mod rsi;
 pub mod steam;
 
@@ -50,6 +51,7 @@ impl Id {
             steam::KEY => steam::valid(local),
             lutris::KEY => lutris::valid(local),
             heroic::KEY => heroic::valid(local),
+            prism::KEY => prism::valid(local),
             rsi::KEY => rsi::valid(local),
             manual::KEY => manual::valid(local),
             _ => false,
@@ -681,6 +683,9 @@ pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     if let Some(heroic) = heroic::Heroic::find(places) {
         found.push(Box::new(heroic));
     }
+    if let Some(prism) = prism::Prism::find(places) {
+        found.push(Box::new(prism));
+    }
     if let Some(rsi) = rsi::Rsi::find(places) {
         found.push(Box::new(rsi));
     }
@@ -716,6 +721,8 @@ mod tests {
             "heroic:legendary:Fortnite_x-1",
             "heroic:gog:1207658924",
             "heroic:nile:amzn1.adg.product.5c6b1bc4-3d5e-4c43-9b8e-0e0d5b84c9e1",
+            "prism:1.20.1",
+            "prism:All the Mods 9 (1)",
             "rsi:star-citizen",
             "manual:hollow-knight",
         ] {
@@ -746,7 +753,10 @@ mod tests {
             "heroic:nile:a/b",
             "heroic:sideload:x",
             "/usr/bin/steam",
-            "prism:x",
+            "prism:",
+            "prism:--launch",
+            "prism:../x",
+            "prism:a/b",
             "rsi:",
             "rsi:star-citizen/../x",
             "rsi:--prefix",
