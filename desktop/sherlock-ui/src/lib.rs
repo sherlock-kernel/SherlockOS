@@ -34,6 +34,7 @@ pub mod greeter;
 pub mod i18n;
 pub mod icon;
 pub mod installer;
+pub mod lab;
 pub mod launcher;
 pub mod light;
 pub mod lock;

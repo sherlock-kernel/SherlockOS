@@ -100,6 +100,8 @@ pub fn watch(handle: &LoopHandle<'static, State>) {
         if let Some(dir) = &runtime {
             state.game_front_tick(dir);
             state.game_panel_tick(dir);
+            // The other windows, for « Fenêtres » in « Accès rapide » (lot J-47).
+            state.game_windows_tick(dir);
         }
         if let Some(file) = &screenshot
             && screenshot_asked(file)
