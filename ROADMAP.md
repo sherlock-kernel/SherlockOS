@@ -417,6 +417,7 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | L-12 | Sandboxes: create, freeze, throw away, network cut | In review |
 | L-13 | Tools: Rust, Java, Node and Python, a version per project | In review |
 | L-14 | Project templates | In review |
+| L-14b | Project templates with a database: Spring Boot and PostgreSQL, Node.js and PostgreSQL (`compose.yaml`, `Makefile`) | In review |
 | L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors | Planned |
 
 ## J10 and J11: the first public beta (`2027.0.x`), boot and installer
