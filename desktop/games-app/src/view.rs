@@ -143,8 +143,8 @@ impl App {
             .padding(Padding {
                 top: look::TOP + rise,
                 bottom: look::TOP,
-                left: look::MARGIN,
-                right: look::MARGIN,
+                left: self.margin(),
+                right: self.margin(),
             });
         let mut layers = stack![
             container(Space::new().width(Length::Fill).height(Length::Fill)).style(look::screen),
@@ -158,8 +158,8 @@ impl App {
             layers = layers.push(container(banner).padding(Padding {
                 top: look::TOP + look::TAB_HEIGHT + look::SMALL_GAP + rise,
                 bottom: 0.0,
-                left: look::MARGIN,
-                right: look::MARGIN,
+                left: self.margin(),
+                right: self.margin(),
             }));
         }
         if entered < 1.0 {
@@ -252,7 +252,7 @@ impl App {
             column![
                 Space::new().height(Length::Fill),
                 container(line)
-                    .padding([0.0, look::MARGIN])
+                    .padding([0.0, self.margin()])
                     .width(Length::Fill)
                     .height(height)
                     .align_y(Alignment::Center)
@@ -918,7 +918,7 @@ impl App {
     ) -> Part<'a> {
         if !input.marks() {
             return container(
-                label(look::key_cap(button).get(), typography::SMALL_SIZE)
+                label(look::key_cap(button).get(), look::GLYPH_SIZE)
                     .font(typography::UI_SEMIBOLD)
                     .wrapping(text::Wrapping::None),
             )
@@ -939,7 +939,7 @@ impl App {
                     })
                     .into()
             }
-            (look::Face::Letters(letters), None) => label(letters, typography::SMALL_SIZE)
+            (look::Face::Letters(letters), None) => label(letters, look::GLYPH_SIZE)
                 .font(typography::UI_SEMIBOLD)
                 .wrapping(text::Wrapping::None)
                 .into(),
@@ -1129,6 +1129,37 @@ impl App {
 }
 
 /// The family of marks of a controller.
+/// The focused cover or tile grown by `scale` over its neighbours, with its glow (lot G-13).
+/// Grown about its centre, it would be cut by the edges of the line or the grid it sits in: it
+/// is moved in just enough to show whole.
+fn grown<'a>(tile: impl Into<Part<'a>>, scale: f32) -> Part<'a> {
+    iced::widget::float(tile)
+        .scale(scale)
+        .translate(move |bounds, viewport| {
+            let (dx, dy) = (
+                bounds.width * (scale - 1.0) / 2.0,
+                bounds.height * (scale - 1.0) / 2.0,
+            );
+            let inside = |start: f32, length: f32, from: f32, size: f32, d: f32| {
+                let over_start = from - (start - d);
+                let over_end = (start + length + d) - (from + size);
+                if over_start > 0.0 {
+                    over_start
+                } else if over_end > 0.0 {
+                    -over_end
+                } else {
+                    0.0
+                }
+            };
+            iced::Vector::new(
+                inside(bounds.x, bounds.width, viewport.x, viewport.width, dx),
+                inside(bounds.y, bounds.height, viewport.y, viewport.height, dy),
+            )
+        })
+        .style(look::glow)
+        .into()
+}
+
 fn family(kind: crate::pad::Kind) -> look::Family {
     match kind {
         crate::pad::Kind::Xbox => look::Family::Xbox,
