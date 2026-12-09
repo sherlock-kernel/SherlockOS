@@ -314,6 +314,8 @@ pub enum Message {
     HoldEnd,
     /// An answer of « Revenir au bureau ? » clicked (lot J-48).
     Leave(leave::Answer),
+    /// A press on « Éteindre » of the menu: the row is focused, then held (lot J-53).
+    HoldPowerOff,
     /// Another `sherlockos-games` asked something: the guide button's or Super + G's
     /// Quick Access menu.
     Service(launcher::service::Request),
@@ -339,6 +341,8 @@ pub enum Message {
     Installed(Service, Result<(), String>),
     /// The persona name of Steam's account, read for the account menu.
     Persona(Option<String>),
+    /// What logind lets the menu offer: sleep, power off (lot J-53).
+    Offered(Option<bool>, Option<bool>),
     /// Discord installed from the Quick Access menu: opened then.
     DiscordInstalled(Result<(), String>),
     /// Discord's window shown again (`true`) or hidden, from the band under it.
@@ -395,6 +399,8 @@ pub struct App {
     pub cancelled: Option<(Id, Instant)>,
     /// What was changed for the game running, to be put back when it ends.
     pub kept: Option<crate::surroundings::Kept>,
+    /// A first look at the running game was taken since the interface started.
+    pub looked: bool,
     /// When the game running was seen starting; `None` when it ran before the library was read.
     pub game_since: Option<Instant>,
     /// The machine has a dedicated card.
@@ -594,6 +600,7 @@ impl App {
             launch: None,
             cancelled: None,
             kept: None,
+            looked: false,
             game_since: None,
             dedicated: false,
             input: crate::input::Used::default(),
@@ -1290,6 +1297,9 @@ impl App {
                     if self.leave.is_some() {
                         return self.leave_now();
                     }
+                    if self.focused() == Some(Target::Account(accounts::Action::PowerOff)) {
+                        return self.power_off();
+                    }
                     if self.menu.is_some() {
                         return self.quit_game();
                     }
@@ -1448,6 +1458,12 @@ impl App {
                 }
             }
             Message::HoldEnd => self.hold = None,
+            Message::HoldPowerOff => {
+                if let Some(place) = self.place_of(&Target::Account(accounts::Action::PowerOff)) {
+                    self.focus = place;
+                }
+                return self.update(Message::HoldStart);
+            }
             Message::Service(launcher::service::Request::Toggle) | Message::QuickToggle => {
                 return self.toggle_quick_to_game();
             }
@@ -1489,6 +1505,13 @@ impl App {
                 if let Some(menu) = &mut self.account_menu {
                     menu.persona = persona;
                 }
+            }
+            Message::Offered(sleep, power_off) => {
+                if let Some(menu) = &mut self.account_menu {
+                    menu.sleep = sleep;
+                    menu.power_off = power_off;
+                }
+                self.focus = self.focus.clamp(&self.rows());
             }
             Message::Installed(service, Err(_)) => {
                 // Flatpak's words are in the journal (`quick::install_discord`).
@@ -1665,8 +1688,17 @@ impl App {
                     ));
                 }
             }
+            // The first look, no game: a scheduler left running by an interface that ended
+            // during a game is stopped (issue #875).
+            (None, None) if !self.looked => {
+                tasks.push(Task::perform(
+                    async { crate::scheduler::stop(&crate::scheduler::Machine::here()) },
+                    |()| Message::Left,
+                ));
+            }
             _ => {}
         }
+        self.looked = true;
         let before = self.quick.running.clone();
         tasks.push(self.launch_read(before.as_ref(), quick.running.as_ref(), quick.starting, now));
         self.note_finished(&quick);
@@ -1998,6 +2030,9 @@ impl App {
         }
         if let Some(menu) = &self.menu {
             return self.quick_keyboard.is_none() && menu.focused() == Some(Item::Quit);
+        }
+        if self.account_menu.is_some() {
+            return self.focused() == Some(Target::Account(accounts::Action::PowerOff));
         }
         if self.sheet.is_none()
             && self.keyboard.is_none()
@@ -2430,10 +2465,12 @@ impl App {
         let (Some(id), Some(places)) = (&self.quick.running, &self.quick_places) else {
             return;
         };
-        let Some(appid) = games::source::steam::appid(id) else {
-            return;
+        let game = match games::source::steam::appid(id) {
+            Some(appid) => appid.to_string(),
+            None if id.source() == games::source::rsi::KEY => quick::STAR_CITIZEN_FRONT.to_owned(),
+            None => return,
         };
-        if let Err(error) = quick::ask_game_front(places, appid) {
+        if let Err(error) = quick::ask_game_front(places, &game) {
             tracing::warn!(%error, "the game is not brought back");
         }
     }

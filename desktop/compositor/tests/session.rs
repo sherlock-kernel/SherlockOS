@@ -380,6 +380,41 @@ mod tests {
         assert!(!bad.dir.join("run/sherlockos-next-mode").exists());
     }
 
+    /// Issue #875: the game scheduler the Games interface started for a game stops with the
+    /// game mode, even when the interface ended without stopping it.
+    #[test]
+    fn the_game_scheduler_left_running_stops_with_the_mode() {
+        let s = Session::new("scheduler");
+        let o = s.dir.join("out");
+        write(&s.dir.join("bin/sherlockos-games"), "#!/bin/sh\nsleep 3\n");
+        // The game mode's run leaves the mark, as an interface killed during a game, and asks
+        // for the desktop; the desktop's run ends the session.
+        write(
+            &s.dir.join("bin/compositor"),
+            &format!(
+                "#!/bin/sh\necho \"$SHERLOCKOS_MODE\" >> '{o}/modes'\n\
+                 if [ \"$SHERLOCKOS_MODE\" = game ]; then\n\
+                 : > \"$XDG_RUNTIME_DIR/sherlockos-game-scheduler\"\n\
+                 echo desktop > \"$SHERLOCKOS_NEXT_MODE\"\nfi\nexit 0\n",
+                o = o.display()
+            ),
+        );
+        s.fake(
+            "systemctl",
+            &format!("#!/bin/sh\necho \"$@\" >> '{}/systemctl'\n", o.display()),
+        );
+        let (status, log) =
+            s.run_status_with(&["--game"], &[("SHERLOCKOS_XWAYLAND", String::from("0"))]);
+        assert!(status.success(), "{log}");
+        assert_eq!(s.out("modes"), "game\ndesktop\n", "{log}");
+        assert_eq!(
+            s.out("systemctl"),
+            "--no-ask-password stop sherlockos-game-scheduler.service\n",
+            "{log}"
+        );
+        assert!(!s.dir.join("run/sherlockos-game-scheduler").exists());
+    }
+
     /// The mode script: validates its argument, refuses while locked, writes the file whole.
     #[test]
     fn the_mode_script_writes_the_request_and_refuses_while_locked() {

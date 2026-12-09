@@ -385,6 +385,10 @@ rm -f "$next"
 # compositor read it, so that asking for the mode already running restarts nothing (issue #877).
 current="${XDG_RUNTIME_DIR:-$state}/sherlockos-current-mode"
 export SHERLOCKOS_CURRENT_MODE="$current"
+# The mark of the game scheduler the Games interface started for a game (issue #875,
+# docs/game-scheduler.md): the scheduler stops with the mode that started it, however the
+# interface ended. polkit lets the user of the active session stop that unit.
+scheduler="${XDG_RUNTIME_DIR:-$state}/sherlockos-game-scheduler"
 # The shell programs form a process group of their own (setsid): the shell ends them all when the
 # compositor stops, so that a mode switch leaves nothing of the mode left behind.
 isolate=""
@@ -402,6 +406,11 @@ while :; do
 	printf '%s\n' "$mode" 2>/dev/null >"$current" || note "the mode is not written in $current"
 	# shellcheck disable=SC2086 # $xwayland and $isolate are empty or one word.
 	"$bin/compositor" $xwayland $isolate sh -c "$shell" "$bin" 2>&1 | keep_log
+	if [ -e "$scheduler" ]; then
+		systemctl --no-ask-password stop sherlockos-game-scheduler.service 2>>"$log" ||
+			note "the game scheduler is not stopped"
+		rm -f "$scheduler"
+	fi
 	if [ -e "$mark" ]; then
 		break
 	fi

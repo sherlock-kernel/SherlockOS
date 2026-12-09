@@ -3,6 +3,7 @@ Type=Application
 Name=Sherlock
 GenericName=Assistant
 Comment=Demande à Sherlock, reprends tes conversations
+Comment[en]=Ask Sherlock, pick up your conversations
 Exec=sherlock-app --attach %f
 Icon=sherlock-app
 Terminal=false

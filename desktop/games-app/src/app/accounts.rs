@@ -8,6 +8,7 @@
 use iced::Task;
 use sherlock_ui::games::text as t;
 use sherlock_ui::i18n::Tr;
+use system_services::machine::Machine;
 
 use super::{App, Message, Target};
 use crate::focus::Focus;
@@ -34,6 +35,10 @@ pub enum Action {
     FirstSteps,
     /// « Revenir au bureau ».
     Desktop,
+    /// « Mettre en veille »: at once, through the lock (lot J-53).
+    Sleep,
+    /// « Éteindre »: held, never pressed (lot J-53).
+    PowerOff,
     /// « Changer de compte » and « Se déconnecter »: both in Steam's own window.
     SwitchAccount,
     SignOut,
@@ -69,6 +74,10 @@ pub struct Menu {
     /// Where the focus was when ≡ opened it: given back when it closes (lot J-35).
     pub back_to: Option<Focus>,
     pub page: Page,
+    /// What logind said of sleep and power off: `None` while unread (shown), `Some(false)` for
+    /// « na » or « no » (hidden: a row that would do nothing is not shown, lot J-53).
+    pub sleep: Option<bool>,
+    pub power_off: Option<bool>,
 }
 
 /// The longest persona name kept: Steam allows 32 characters.
@@ -93,7 +102,24 @@ impl App {
         self.account_menu = Some(Menu::default());
         self.focus = Focus::at(0, 0).clamp(&self.rows());
         self.motion.panel_opened();
-        self.probe()
+        Task::batch([self.probe(), self.read_offered()])
+    }
+
+    /// Whether logind lets the machine sleep and power off, read off the interface thread.
+    fn read_offered(&self) -> Task<Message> {
+        Task::perform(
+            async {
+                let Ok(bus) = system_services::bus::system().await else {
+                    return (None, None);
+                };
+                let ask = |machine| {
+                    let bus = bus.clone();
+                    async move { system_services::machine::offered(&bus, machine).await.ok() }
+                };
+                (ask(Machine::Sleep).await, ask(Machine::PowerOff).await)
+            },
+            |(sleep, power_off)| Message::Offered(sleep, power_off),
+        )
     }
 
     /// The menu closed, the focus back where ≡ was pressed, or on the round button.
@@ -156,6 +182,23 @@ impl App {
                 lines.push(Line::Item(Action::FirstSteps, true));
                 lines.push(Line::Group(t::MENU_COMPUTER));
                 lines.push(Line::Item(Action::Desktop, true));
+                let (sleep, power_off) = self
+                    .account_menu
+                    .as_ref()
+                    .map_or((None, None), |m| (m.sleep, m.power_off));
+                if sleep != Some(false) {
+                    lines.push(Line::Item(Action::Sleep, true));
+                }
+                if power_off != Some(false) {
+                    lines.push(Line::Item(Action::PowerOff, true));
+                }
+                // What powering off would lose, said under the row, only when it is true.
+                if power_off != Some(false) && self.quick_running() {
+                    lines.push(Line::Help(t::MENU_POWER_OFF_GAME));
+                }
+                if power_off != Some(false) && !self.downloads().is_empty() {
+                    lines.push(Line::Help(t::MENU_POWER_OFF_DOWNLOADS));
+                }
                 lines
             }
         }
@@ -181,11 +224,20 @@ impl App {
                 _ => self.close_accounts(),
             },
             Press::Menu => self.close_accounts(),
+            // « Éteindre » is held: `Message::Frame` powers off once the hold is over.
+            Press::Select if self.holding_needed() => {
+                if self.hold.is_none() {
+                    self.hold = Some(std::time::Instant::now());
+                    self.motion.now = std::time::Instant::now();
+                }
+                Task::none()
+            }
             Press::Move(direction) => {
                 let moved = self.focus.moved(&self.rows(), direction);
                 if moved != self.focus {
                     self.focus = moved;
                     self.motion.focus_moved();
+                    return self.menu_scroll();
                 }
                 Task::none()
             }
@@ -195,6 +247,17 @@ impl App {
             },
             _ => Task::none(),
         }
+    }
+
+    /// The panel's list scrolled so that the focused row shows, as far down as the row is in it:
+    /// the menu grew with the two power rows (lot J-53) and scrolls on a short screen.
+    fn menu_scroll(&self) -> Task<Message> {
+        let rows = self.account_targets().len().saturating_sub(1).max(1);
+        let y = self.focus.row.min(rows) as f32 / rows as f32;
+        iced::widget::operation::snap_to(
+            crate::view::PANEL_LIST,
+            iced::widget::scrollable::RelativeOffset { x: 0.0, y },
+        )
     }
 
     /// Shows `page`, the focus on `on`'s row, or on its first.
@@ -243,6 +306,12 @@ impl App {
             }
             // Asked first when something would be lost (lot J-48), the menu closed on leaving.
             Action::Desktop => self.ask_desktop(),
+            Action::Sleep => {
+                let _ = self.close_accounts();
+                self.machine(Machine::Sleep, Failure::Sleep)
+            }
+            // Held, never pressed: `Message::Frame` powers off once the hold is over.
+            Action::PowerOff => Task::none(),
             Action::FirstSteps => {
                 let _ = self.close_accounts();
                 self.onboarding = Some(crate::onboarding::Onboarding::first());
@@ -251,6 +320,27 @@ impl App {
                 self.probe()
             }
         }
+    }
+
+    /// Powers off, after the hold of « Éteindre »: the menu closes, logind is asked.
+    pub(super) fn power_off(&mut self) -> Task<Message> {
+        let _ = self.close_accounts();
+        self.machine(Machine::PowerOff, Failure::PowerOff)
+    }
+
+    /// Asks logind for `machine` off the interface thread. Sleep goes through the lock: the
+    /// compositor locks the session on logind's `PrepareForSleep` (rule 9). A refusal is said.
+    fn machine(&self, machine: Machine, failure: Failure) -> Task<Message> {
+        Task::perform(
+            async move {
+                let bus = system_services::bus::system_for_actions().await?;
+                system_services::machine::run(&bus, machine).await
+            },
+            move |result| match result {
+                Ok(()) => Message::Left,
+                Err(error) => Message::Done(Err(crate::notice::failed(failure.clone(), &error))),
+            },
+        )
     }
 
     /// How Steam's own interface opens, when Steam is a source of the session.

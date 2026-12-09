@@ -21,7 +21,8 @@ depends_of() {
     ' "$pkgbuild" | tr -s ' ()=' '\n' | grep -vx 'depends' | grep -v '^$' || true
 }
 
-REQUIRED=(wireless-regdb)
+# wireless-regdb: the Wi-Fi of the country; nano: a text editor in a console (lot G-05).
+REQUIRED=(wireless-regdb nano)
 status=0
 for package in "${REQUIRED[@]}"; do
     found=no

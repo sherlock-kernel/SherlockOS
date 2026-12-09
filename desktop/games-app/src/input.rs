@@ -175,7 +175,13 @@ impl App {
             } else {
                 t::HINT_BACK
             };
-            return vec![hint(South, t::HINT_SELECT), hint(East, back)];
+            // « Éteindre » is held: the hint says so (lot J-53).
+            let main = if self.holding_needed() {
+                t::HINT_HOLD
+            } else {
+                t::HINT_SELECT
+            };
+            return vec![hint(South, main), hint(East, back)];
         }
         if let Some(options) = &self.options {
             let back = if options.page == crate::app::options::Page::Main {

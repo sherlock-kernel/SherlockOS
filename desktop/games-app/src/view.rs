@@ -28,6 +28,7 @@ mod options;
 mod page;
 mod panel;
 mod quick;
+pub use panel::PANEL_LIST;
 pub use quick::QUICK_LIST;
 mod toast;
 
