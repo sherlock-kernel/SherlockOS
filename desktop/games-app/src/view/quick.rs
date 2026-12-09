@@ -148,7 +148,7 @@ impl App {
             pinned = Some(bottom.into());
         }
         let hints = self.hint_bar(self.quick_hints().into_iter().map(|(b, w)| (b, w.get())));
-        let body = self.panel_body(top.into(), list, QUICK_LIST, pinned, hints.into());
+        let body = self.panel_body(top.into(), list, QUICK_LIST, pinned, hints.into(), false);
         let left = self.quick_keyboard.as_ref().map(|(keyboard, network)| {
             column![
                 title(

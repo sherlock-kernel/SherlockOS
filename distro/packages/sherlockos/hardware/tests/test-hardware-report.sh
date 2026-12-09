@@ -87,6 +87,10 @@ stub xdg-user-dir "echo $root/home/Documents"
 printf '#!/bin/sh\nexec sh %s "$@"\n' "$here/../sherlockos-hardware" >"$bin/sherlockos-hardware"
 chmod +x "$bin/sherlockos-hardware"
 export PATH="$bin:$PATH" HOME="$root/home" XDG_STATE_HOME="$root/state" SHERLOCKOS_KEY="$root/no-key"
+# The user's language as Control Room writes it (lot Q-275): French, then English.
+install -d "$root/home/.config"
+echo LANG=fr_FR.UTF-8 >"$root/home/.config/locale.conf"
+unset XDG_CONFIG_HOME
 
 report="$(sherlockos-hardware report)"
 for heading in "PCI devices" "USB devices" "Devices without a driver" \
@@ -118,6 +122,14 @@ rm "$root/state/sherlockos/hardware-unbound"
 notify save
 check "the report saved when asked" grep -qxF '## PCI devices' "$root/home/Documents/rapport-materiel.txt"
 check "and said where" grep -q 'Documents/rapport-materiel.txt' "$log"
+# Lot Q-275: in English when the interface is, the report's file too.
+echo LANG=en_US.UTF-8 >"$root/home/.config/locale.conf"
+rm "$root/state/sherlockos/hardware-unbound"
+notify save
+check "in English: the Wi-Fi card named" grep -q 'your Wi-Fi card (14e4:43a0)' "$log"
+check "the title" grep -q 'Some devices have no driver' "$log"
+check "the report saved under an English name" grep -qxF '## PCI devices' "$root/home/Documents/hardware-report.txt"
+check "and said where" grep -q 'It is in .*Documents/hardware-report.txt' "$log"
 rm -rf "$sys/bus/usb/devices/1-3" "$sys/bus/usb/devices/1-3:1.0" \
     "$sys/bus/pci/devices/0000:03:00.0" "$sys/bus/pci/devices/0000:05:00.0"
 check "nothing without a driver: nothing said" test -z "$(sherlockos-hardware unbound)"

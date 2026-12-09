@@ -207,10 +207,11 @@ pub fn kde_colors(theme: Theme) -> String {
         out.push('\n');
     }
     let name = crate::shown_name(theme);
+    let name_en = crate::shown_name_en(theme);
     let scheme = kde_file_name(theme).trim_end_matches(".colors");
     let _ = writeln!(
         out,
-        "[General]\nColorScheme={scheme}\nName={name}\nshadeSortColumn=true\n"
+        "[General]\nColorScheme={scheme}\nName={name}\nName[en]={name_en}\nshadeSortColumn=true\n"
     );
     out.push_str("[KDE]\ncontrast=4\n\n[WM]\n");
     let wm = [
