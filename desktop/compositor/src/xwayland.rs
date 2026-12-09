@@ -261,9 +261,10 @@ impl XwmHandler for State {
         self.x11_keys.note_window(&surface);
         // Mapped asking to start iconic (Wine's minimized window): iconic for X until it shows,
         // normal then (`x11_window_shown`), so that the client sees the change (issue #916).
-        if starts_iconic(&surface) {
-            self.x11_wm_state(&surface, true);
-        }
+        // Otherwise normal, written again on the compositor's own connection: smithay wrote it
+        // on its own, and the `WithdrawnState` of the last unmap went on ours (lot Q-277). Two
+        // connections are not ordered between them; on one, the last state written wins.
+        self.x11_wm_state(&surface, starts_iconic(&surface));
         // Steam's install dialog the Games interface asked for is answered unseen
         // (`steam_install.rs`).
         if self.accept_steam_install(&surface) {
@@ -342,6 +343,13 @@ impl XwmHandler for State {
         self.join_active_workspace(&window);
     }
 
+    /// The application unmapped its window (`XUnmapWindow`, or the synthetic `UnmapNotify` of
+    /// `XWithdrawWindow`): it leaves the space with its closing animation, and a managed window
+    /// is `WithdrawnState` for X (ICCCM 4.1.4, lot Q-277). Wine unmaps its window to change its
+    /// style or size, or to hide it in the tray, and maps it again only once it reads that
+    /// state: without it the window never came back. `X11Surface::set_mapped(false)` is not the
+    /// way: smithay has already destroyed the frame, so it does nothing, and it would write
+    /// `IconicState`, which is the compositor's minimize, not the application's withdrawal.
     fn unmapped_window(&mut self, _xwm: XwmId, surface: X11Surface) {
         // A window of Steam kept out of the space leaves that list when it unmaps (issue #971).
         self.steam_hidden.retain(|s| *s != surface);
@@ -353,11 +361,7 @@ impl XwmHandler for State {
                 self.focus(self.top_window());
             }
         }
-        if !surface.is_override_redirect()
-            && let Err(err) = surface.set_mapped(false)
-        {
-            tracing::warn!("unmapping the X11 window: {err}");
-        }
+        self.x11_withdrawn(&surface);
     }
 
     fn destroyed_window(&mut self, _xwm: XwmId, surface: X11Surface) {

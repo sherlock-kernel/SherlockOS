@@ -39,7 +39,7 @@ mod tests {
             xproto::{
                 Atom, AtomEnum, ClientMessageEvent, ConnectionExt, CreateWindowAux, EventMask,
                 PropMode, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, SelectionRequestEvent,
-                Window as XWindow, WindowClass,
+                UNMAP_NOTIFY_EVENT, UnmapNotifyEvent, Window as XWindow, WindowClass,
             },
         },
         rust_connection::RustConnection,
@@ -117,6 +117,14 @@ mod tests {
         Withdraw,
         /// Map the managed window again.
         Map,
+        /// Wait, up to `STEP_BUDGET`, for `WM_STATE` of the managed window to be this state
+        /// (ICCCM 4.1.3.1: 0 withdrawn, 1 normal, 3 iconic), and say whether it came.
+        AwaitWmState(u32, mpsc::Sender<bool>),
+        /// What Wine does to change its window's style or size, or to hide it in the tray, then
+        /// bring it back: `XWithdrawWindow` (unmap, and the synthetic `UnmapNotify` to the root
+        /// window of ICCCM 4.1.4), wait for `WithdrawnState`, map again. Says whether the
+        /// withdrawn state came.
+        WineHide(mpsc::Sender<bool>),
         /// Iconify the managed window, as `XIconifyWindow` does (`WM_CHANGE_STATE`).
         Iconify,
         /// Ask for no decoration on the managed window (`_MOTIF_WM_HINTS`).
@@ -130,6 +138,28 @@ mod tests {
         /// Open a second managed window, as a dialog that shows up under the pointer.
         Open,
         Quit,
+    }
+
+    /// The state in `WM_STATE` of `window`, `None` without the property.
+    fn wm_state(conn: &RustConnection, window: XWindow, wm_state: Atom) -> Option<u32> {
+        conn.get_property(false, window, wm_state, wm_state, 0, 2)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .value32()
+            .and_then(|mut values| values.next())
+    }
+
+    /// Waits, up to `STEP_BUDGET`, for `WM_STATE` of `window` to be `state`.
+    fn await_wm_state(conn: &RustConnection, window: XWindow, wm_state: Atom, state: u32) -> bool {
+        let deadline = Instant::now() + STEP_BUDGET;
+        while Instant::now() < deadline {
+            if self::wm_state(conn, window, wm_state) == Some(state) {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        false
     }
 
     fn atom(conn: &RustConnection, name: &str) -> Atom {
@@ -192,6 +222,7 @@ mod tests {
         let change_state = atom(&conn, "WM_CHANGE_STATE");
         let motif = atom(&conn, "_MOTIF_WM_HINTS");
         let active_window = atom(&conn, "_NET_ACTIVE_WINDOW");
+        let wm_state = atom(&conn, "WM_STATE");
         loop {
             while let Some(event) = conn.poll_for_event().unwrap() {
                 if let Event::SelectionRequest(req) = event {
@@ -244,6 +275,29 @@ mod tests {
                 Ok(Command::Map) => {
                     conn.map_window(window).unwrap();
                     conn.flush().unwrap();
+                }
+                Ok(Command::AwaitWmState(state, came)) => {
+                    came.send(await_wm_state(&conn, window, wm_state, state))
+                        .unwrap();
+                }
+                Ok(Command::WineHide(came)) => {
+                    conn.unmap_window(window).unwrap();
+                    let event = UnmapNotifyEvent {
+                        response_type: UNMAP_NOTIFY_EVENT,
+                        sequence: 0,
+                        event: root,
+                        window,
+                        from_configure: false,
+                    };
+                    let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+                    conn.send_event(false, root, mask, event).unwrap();
+                    conn.flush().unwrap();
+                    let withdrawn = await_wm_state(&conn, window, wm_state, 0);
+                    if withdrawn {
+                        conn.map_window(window).unwrap();
+                        conn.flush().unwrap();
+                    }
+                    came.send(withdrawn).unwrap();
                 }
                 Ok(Command::Iconify) => {
                     // 3 is IconicState (ICCCM 4.1.4).
@@ -326,6 +380,18 @@ mod tests {
         fn button(&mut self, state: ButtonState) {
             let time = self.tick();
             self.state.pointer_button(BTN_LEFT, state, time);
+        }
+
+        /// Asks the client to wait for `WM_STATE` to be `state`, and runs the compositor meanwhile.
+        fn expect_wm_state(&mut self, client: &mpsc::Sender<Command>, state: u32, what: &str) {
+            let (came, answer) = mpsc::channel();
+            client.send(Command::AwaitWmState(state, came)).unwrap();
+            self.run_within(STEP_BUDGET * 2, what, |_| {
+                answer
+                    .try_recv()
+                    .map(|came| assert!(came, "{what}: WM_STATE never came"))
+                    .is_ok()
+            });
         }
 
         /// Waits until the window manager has handled everything the client sent so far.
@@ -536,6 +602,8 @@ mod tests {
         h.run_until("the minimized window withdrawn", |s| {
             !s.is_minimized(&window) && !surface.is_mapped()
         });
+        // Iconic while minimized, withdrawn now: the application unmapped it (ICCCM 4.1.4).
+        h.expect_wm_state(&commands, 0, "the minimized window withdrawn for X");
         assert!(
             !surface.is_minimized(),
             "the withdrawn window is still hidden"
@@ -601,10 +669,28 @@ mod tests {
             1,
             "an X11 window closes animated"
         );
+        // `WithdrawnState` for X (lot Q-277), `NormalState` once mapped again.
+        h.expect_wm_state(&commands, 0, "the shown window withdrawn for X");
         commands.send(Command::Map).unwrap();
         h.run_until("the window mapped again", |s| {
             x11_window(s, false).is_some_and(|w| w.wl_surface().is_some())
         });
+        h.expect_wm_state(&commands, 1, "the window mapped again normal for X");
+
+        // Wine's withdrawal (lot Q-277): it maps its window again only once `WM_STATE` says
+        // withdrawn. Before, the RSI Launcher under Proton hid and never came back.
+        let (came, answer) = mpsc::channel();
+        commands.send(Command::WineHide(came)).unwrap();
+        h.run_within(STEP_BUDGET * 2, "Wine's window withdrawn", |_| {
+            answer
+                .try_recv()
+                .map(|came| assert!(came, "Wine's window never saw WithdrawnState"))
+                .is_ok()
+        });
+        h.run_until("Wine's window mapped again", |s| {
+            x11_window(s, false).is_some_and(|w| w.wl_surface().is_some())
+        });
+        h.expect_wm_state(&commands, 1, "Wine's window normal again for X");
         let window = x11_window(&h.state, false).unwrap();
 
         // A window that asks for no decoration (`_MOTIF_WM_HINTS`) loses its title bar.

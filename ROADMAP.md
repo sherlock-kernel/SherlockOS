@@ -220,6 +220,7 @@ on the desktop, is still to be checked on the reference laptop.
 | Q-57, Q-58, Q-63, Q-65 | Popups: the room around a menu kept clear, menus closing on a click elsewhere, one Wayland connection per application, a popup going away keeps the bar | Done |
 | UI-14a, UI-14b | Continuous corners, in the compositor and in every component | Done |
 | Q-35 | Check and fix: invisible but clickable X11 windows (a still pointer follows the windows), Super+click through the top layer (bar and dock only) | Done (#666) |
+| Q-277 | Wine and Proton windows come back after hiding: `WM_STATE` withdrawn when an X11 application unmaps its window (ICCCM 4.1.4) | In review |
 | D-24k, D-24l, Q-143 | Windows' menus over the bar and the dock and on their own screen; minimize, maximize and close on windows that draw their own title bar | Done (#722, #730, #734) |
 | - | Text input method and accent input beyond dead keys | Open question |
 | J-16 | Key forwarding to XWayland applications: Discord's push to talk over a game, `x11-keys` never/safe/all (ADR 0064, proposed) | In review |
