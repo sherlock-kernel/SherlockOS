@@ -115,7 +115,10 @@ the author's pictures, `Icon::Dock` and `Icon::Information` (lot E-20c, see `doc
 (`Icon::Cube`, `Icon::Gamepad`, the gamepad of the Panels board). « Barre » and « Mises à jour »
 take the author's sixth lot (lot E-20d): `Icon::Bar`, a screen with its bar, and `Icon::Update`,
 a circular arrow, also at the head of « Mises à jour »; « Modules » (S-30e) its parcel,
-`Icon::Package`. The rows that list what an update brings
+`Icon::Package`. « Ventilateurs » has a fan of three blades, `Icon::Fan`, drawn on the line icons'
+grid and stroke (lot Q-275: it had borrowed the restart arrow, as round as that of « Mises à
+jour »). No two pages share an icon, and none takes an action's
+(`search::tests::every_page_has_an_icon_of_its_own`). The rows that list what an update brings
 have the lot's pictures before their name (`view::row_icon`): the shield for « Sécurité », the
 parcel for « SherlockOS », « Arch Linux » and « Applications », the chip for « Pilotes »,
 « Firmwares » and « Pilote NVIDIA » (« Jeu et carte graphique »); « Historique » has the clock.
@@ -176,7 +179,10 @@ comes back after `CONFIRM_DELAY` (15 seconds), as on macOS and Windows. Moving a
 confirmation. In the arrangement, the screens are drawn to scale; a screen dropped goes to the
 nearest place along the edge of another, where it covers none (`arrangement::snap`), and the
 main screen (the one at the origin, with the bar drawn on top) stays at the origin: dragging it
-moves the others. « En faire l'écran principal » moves the origin to the chosen screen. The last
+moves the others. « En faire l'écran principal » moves the origin to the chosen screen: the bar,
+the dock and the notifications go there, the pointer starts there, the game mode opens there,
+and the login screen shows its form there (lot G-04, "Saved per screen" in
+`docs/compositor.md`; on a laptop, its own screen stays the main one). The last
 screen on cannot be switched off. The compositor keeps the setting of each screen under its
 EDID names and gives it back when the screen comes back; it writes it only once a change has
 held for 20 seconds, so that a change never confirmed is not kept. Under `--nested`, a screen
@@ -667,9 +673,8 @@ The test answers as `sherlockos-update`, pacman and systemctl (`scenarios/module
 
 « Sécurité », in the section « Sécurité et comptes », shows how the machine starts and how its disk
 opens, from `sherlockos-secure-boot
-status` (`security.rs`, read as the page opens, after each action; `docs/secure-boot.md`). It
-uses the sidebar's lock icon, as « Verrouillage » does: a shield is missing from the author's
-icons.
+status` (`security.rs`, read as the page opens, after each action; `docs/secure-boot.md`). Its
+icon is the author's shield, `Icon::Shield`; « Verrouillage » keeps the lock.
 
 | Row | What it says | What it offers |
 | --- | --- | --- |

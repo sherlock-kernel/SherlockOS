@@ -1,6 +1,6 @@
 # Inquiry, the terminal
 
-Lots T-01 and T-02. `desktop/terminal`, binary `sherlockos-terminal`, package `sherlockos-terminal`. The
+Lots T-01, T-02 and L-15a. `desktop/terminal`, binary `sherlockos-terminal`, package `sherlockos-terminal`. The
 interface is ours, in iced with `sherlock-ui` like the other applications; the terminal engine is
 [alacritty_terminal](https://crates.io/crates/alacritty_terminal) (pinned `=0.26.0`): the
 escape-sequence parser, the grid with its scrollback, the selection, the regex search, the
@@ -44,10 +44,43 @@ it (« Flèche droite pour accepter »; fish suggests by itself, so not there).
   as a new block. A command that may erase data or change the system (`sudo`, `rm`, `reset
   --hard`, `docker … down`…) shows a warning first. Ctrl+C (code 130) asks nothing.
 - **Recipes and containers.** The sidebar (Ctrl+Shift+B, or the title bar's button) lists the
-  recipes of the folder's `justfile`, else its `Makefile`, else its `package.json` scripts, read up
-  to the project's root; a click runs one in a new block (in a new tab when a command runs). Then
-  the services of its compose file and their state; « Ouvrir un terminal dedans » opens a tab in a
-  running container. The sidebar shows when the folder has recipes or containers.
+  recipes of the folder's `justfile`, else its `Makefile`, else its `package.json` scripts, else
+  its `deno.json` tasks, read up to the project's root; without any of them, Cargo's commands
+  for the nearest `Cargo.toml` (below). A click runs one in a new block (in a new tab when a
+  command runs). Then the services of its compose file and their state; « Ouvrir un terminal
+  dedans » opens a tab in a running container. The sidebar shows when the folder has recipes or
+  containers.
+
+## Project recipes (lot L-15a)
+
+![A Cargo project's commands in the sidebar, 1920 × 1080, dark](terminal/terminal-cargo-dark.png)
+
+![The same at 980 × 620, light](terminal/terminal-cargo-light.png)
+
+- **The project's package manager.** A `package.json`'s scripts run with the manager the project
+  uses: its `packageManager` field (`pnpm@9.1.0`), else the lockfile beside it or above it up to
+  the root (`pnpm-lock.yaml`, `yarn.lock`, `bun.lock` or `bun.lockb`, `package-lock.json`), else
+  npm: « pnpm run dev », « yarn run build », « bun run test ». Before L-15a every script ran with
+  npm, which in a pnpm or Yarn project installs nothing the project expects.
+- **Deno.** The `tasks` of a `deno.json`, run with `deno task`; a task written as an object
+  (Deno 2) is described by its `description`, else its `command`. A `deno.jsonc` is not read
+  (comments are not JSON).
+- **Cargo.** A Rust project without its own recipes gets « cargo build », « cargo run »,
+  « cargo test », « cargo clippy », each with a short line (« Compile le projet »…). `run` is
+  offered for each binary when there are several (`[[bin]]`, `src/main.rs` named after the
+  package, the files and folders of `src/bin`; eight at most), never for a library or a
+  workspace without a package of its own. The aliases of the nearest `.cargo/config.toml` follow
+  (« cargo xtask », described by what it runs); an alias named as one of the four commands keeps
+  one entry. The sidebar's note names the `Cargo.toml`.
+- Scripts and tasks are listed by name (`serde_json` sorts an object's keys), justfile and
+  Makefile recipes in file order.
+
+Decided here: **the project's recipes before Cargo's.** A justfile or a Makefile usually wraps
+Cargo (this repository's `just verify`), so in a crate of a workspace the workspace's justfile
+wins over the crate's `Cargo.toml`, and Cargo's commands show only when nothing else does. One
+source at a time, as on the board (« Les recettes sont lues dans le justfile »): the sidebar never
+mixes two files. `Cargo.toml` and `.cargo/config.toml` are read line by line (sections and
+`key = value`), as the toolchain's files already are: no TOML dependency for four keys.
 - **Tabs** are named by their project (the root of the git repository, else the folder), a
   container's or sandbox's by it (« bac à sable : essai-smithay », with the flask), else by the
   title the shell gives, its folder, or its number (« Onglet 3 »). A folder goes by its name, the
@@ -209,12 +242,84 @@ on the background, in both themes (a test checks it). The 256 colors are xterm's
 
 ![Inquiry, light](terminal/terminal-light.png)
 
+## Conformance (lot L-15b)
+
+The display is checked against esctest2, a standard terminal conformance suite (George Nachman's
+esctest, kept up by Thomas E. Dickey, xterm's maintainer): 640 tests of the control sequences,
+each checking what the screen holds and where the cursor is, without anyone looking.
+`tests/conformance.rs` runs it whole in a real pane of 80 × 25 cells, as a shell would run:
+Inquiry's reading thread, alacritty's engine, the answers the pane writes back. It takes about a
+minute.
+
+| Result | Tests |
+| --- | --- |
+| Pass | 298 |
+| Fail, listed with their reason | 298 |
+| Set aside by the suite (xterm's own known bugs, an option xterm needs) | 44 |
+
+The test passes when the failures are exactly those of `tests/conformance/expected-failures.txt`,
+each under its reason: a new failure fails it, and so does a listed test that passes, so that the
+list stays true. The listed failures are xterm features alacritty's engine does not have:
+rectangular operations (67 tests), left and right margins (65), protected cells and selective
+erase (30), window operations and title reports (29), DECRQM's answers for modes it does not know
+(24), the X11 color spaces other than `rgb:` and `#` (21); then reverse wraparound, DECRQSS, the
+DEC status reports, DECIC/DECDC, xterm's special colors by their own numbers, the device
+attributes (the engine says it is a VT102), DECBI/DECFI, 132 columns, line feed mode, the save of
+DEC modes, DECSCL, blink, SGR 21 (« bold off » for the engine, as the Linux console), and the
+other screen of modes 47 and 1047, cleared on the way in.
+
+The first run passed 197 tests. What the suite found and is fixed (`src/sequences.rs`,
+`src/pane.rs`) brought it to 281; answering XTREPORTSGR made 17 more testable, the attributes
+and colors of a cell:
+
+- **The colors a program set were not read back.** OSC 4, 10, 11 and 12 asked after a program
+  changed the color answered the theme's color, the one drawn before the change. The answer now
+  waits for the end of the bytes being parsed, then reads the grid's colors (lot T-01 answered
+  on the spot, without the grid).
+- **DECSTR** (`CSI ! p`, the soft reset of xterm's `rs2`, which `reset` and `tput init` write) did
+  nothing: a scrolling region, origin mode or insert mode left by a program stayed.
+- **CUU, CUD, CNL, CPL** went past the scrolling region's margins, and counted twice in origin
+  mode.
+- **CPR** (`CSI 6 n`) gave the row from the top of the screen in origin mode, not from the
+  region's; its DEC form (`CSI ? 6 n`) had no answer.
+- **DECALN** (`ESC # 8`) left the margins and the cursor where they were.
+- **xterm's modes 47, 1047** (the other screen) **and 1048** (the saved cursor) were ignored.
+
+The engine ignores DECSTR, DECALN's end and the modes, and gets the moves and CPR wrong: the
+reading thread finds these sequences in the bytes, as it finds the shell's marks. One the engine
+ignores is parsed, then applied to the grid; one it gets wrong is cancelled in the engine's parser
+just before its last byte (CAN), then done by Inquiry.
+
+### Decided here
+
+- **esctest2, not vttest.** vttest is the older reference, but it draws screens for a person to
+  judge and waits for keys between them: it cannot pass or fail on its own. esctest2 was written
+  to run unattended: it writes the sequences, reads the cursor and each cell back, and reports
+  every test. It runs headless in the CI, in Python's standard library, against the same reading
+  thread and engine as a window.
+- **Fetched, not vendored.** esctest2 is GPL-2.0 (without « or later » in its files), and the
+  repository is GPL-3.0-or-later. It is not copied: `just esctest` downloads it at the commit and
+  SHA-256 of `tests/conformance/esctest.pin`, the CI does before the tests
+  (`INQUIRY_ESCTEST_REQUIRE=1` fails the test without it), and it only runs as a separate
+  program in a pane. Without it, a local run says so and passes.
+- **xterm is the expected terminal.** Inquiry says it is `xterm-256color`, so the suite runs with
+  `--expected-terminal=xterm`, its checksums as xterm's since patch 334 (an empty cell counts as
+  a space), and every VT level (5).
+- **The suite reads the screen back with DECRQCRA** (a checksum of a rectangle, here one cell)
+  **and XTREPORTSGR** (the attributes of a cell). Inquiry answers them only in a pane launched
+  for the suite (`Launch::read_back`): a read-back lets text a program prints read the screen,
+  and a user's pane has no need for it.
+- **Fixed in Inquiry, not in the engine.** alacritty_terminal stays a published crate, pinned:
+  the fixes are sequences Inquiry handles before it, not a patched copy. Left and right margins,
+  rectangles and protected cells would need the engine's grid itself: they stay listed.
+
 ## Tests
 
 `cargo test -p terminal`: the keys and shortcuts, the paste, the mouse reports, the colors, the
 links, the command line, the last command and its masking, the marks (split across reads,
 other sequences left alone), the blocks a session makes, the folding, Sherlock's first words and
-the command of his answer, the recipes (justfile, Makefile, package.json), the history (bash, zsh,
+the command of his answer, the recipes (justfile, Makefile, package.json and its package
+manager, deno.json, Cargo's commands, binaries and aliases, the order of the sources), the history (bash, zsh,
 fish), git's status, the toolchain, compose; the snippets in a real bash (and a prompt left with
 Ctrl+C in a real terminal); the menus; and captures drawn without a screen (`tests/render.rs`:
 the board's blocks in both themes, an unfolded output,
@@ -222,10 +327,17 @@ a fix waiting for « Lancer », the palette, the history, a running command with
 colors and styles, wide characters, a selection, the search, tabs, split panes, the menu, the
 tabs' names read back from the pixels at 1920 × 1080 and 980 × 620 in both themes (a tab in the
 home folder by its name, not `~`), the cross of the tab under the pointer and of the active one
-(drawn, clicked, gone when the pointer leaves), Sherlock's panel, a real bash making its blocks).
+(drawn, clicked, gone when the pointer leaves), a Cargo project's commands read from a real
+folder (1920 × 1080 and 980 × 620), Sherlock's panel, a real bash making its blocks).
+The sequences Inquiry handles itself (`sequences.rs`), and esctest2 against the reading thread
+and the engine (`tests/conformance.rs`, above).
 Four captures are visual references (`desktop/visual-check/references/terminal-*.png`).
 
 ## Not yet
+
+- Recipes: `cargo run -p <member>` for the binaries of a workspace's members (their globs are not
+  expanded), the scripts of `composer.json` and `pyproject.toml`, a `deno.jsonc`, and the file
+  order of scripts and tasks.
 
 - A block's output keeps the width it was written at: after a narrower resize its rows are cut,
   not rewrapped. A running command shows its screen; its whole output is in its block once done.
@@ -237,3 +349,8 @@ Four captures are visual references (`desktop/visual-check/references/terminal-*
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).
+- The engine's gaps esctest2 lists (`tests/conformance/expected-failures.txt`): left and right
+  margins, rectangular operations, protected cells, DECRQSS, reverse wraparound, line feed mode,
+  blink. Modes 47 and 1047 clear the other screen on the way in, as 1049 does. A color asked for
+  and changed in the same read is answered with the change. Inside a synchronized update (mode
+  2026), the sequences Inquiry handles itself apply before the bytes the engine holds back.

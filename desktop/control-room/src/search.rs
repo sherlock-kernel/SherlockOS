@@ -262,7 +262,7 @@ impl Page {
             Self::Bluetooth => Icon::Bluetooth,
             Self::Network => Icon::Network,
             Self::Energy => Icon::Battery,
-            Self::Fans => Icon::Restart,
+            Self::Fans => Icon::Fan,
             Self::Appearance => Icon::Image,
             Self::Dock => Icon::Dock,
             // The author's sixth lot (lot E-20d): a screen with its bar, the circular arrow.
@@ -1005,6 +1005,19 @@ mod tests {
             let title = section.title();
             assert_eq!(title.is_none(), section == Section::Last, "{section:?}");
             assert!(title.is_none_or(|t| !t.is_empty()));
+        }
+    }
+
+    /// Lot Q-275: each page has its own icon, and none borrows an action's (the fans had the
+    /// restart arrow, as round as the updates' one).
+    #[test]
+    fn every_page_has_an_icon_of_its_own() {
+        for (i, page) in Page::ALL.iter().enumerate() {
+            let icon = page.icon();
+            assert_ne!(icon, Icon::Restart, "{page:?}");
+            for other in &Page::ALL[..i] {
+                assert_ne!(other.icon(), icon, "{page:?} and {other:?}");
+            }
         }
     }
 
