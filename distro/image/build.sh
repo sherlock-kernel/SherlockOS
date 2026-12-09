@@ -154,12 +154,14 @@ fi
 rm -rf "$output"
 mkarchiso -v -w "$work/build" -o "$output" "$work/profile"
 
-# Our packages must be in the image, at the version of the repository, and never NVIDIA's
-# driver, which the key does not load (ADR 0055).
+# Our packages must be in the image, at the version of the repository, with NVIDIA's open modules
+# of its one kernel (issue #985), and never what ADR 0055 leaves out: the second kernel, its
+# NVIDIA modules, the desktop.
 pkglist="$(find "$work/build" -name 'pkglist.x86_64.txt' -print -quit)"
 [[ -n "$pkglist" ]] || fail "mkarchiso wrote no package list"
 grep -E '^sherlockos-(compositor|installer) ' "$pkglist" || fail "the installer is not in the image"
-! grep -E '^(nvidia-open|nvidia-open-lts|nvidia-utils|linux-lts|sherlockos-desktop) ' "$pkglist" ||
+grep -E '^(nvidia-open|nvidia-utils) ' "$pkglist" || fail "NVIDIA's driver is not in the image"
+! grep -E '^(nvidia-open-lts|linux-lts|sherlockos-desktop) ' "$pkglist" ||
     fail "the key holds packages ADR 0055 leaves out"
 
 # One file under 2 GiB, which a release publishes whole (docs/releases.md).

@@ -8,7 +8,7 @@
 //! - `proton`: the Proton versions and the one chosen for a game;
 //! - `documents`: the Windows « Documents » of a prefix linked to the user's own;
 //! - `client`: Steam's client started without a window, stopped, handed `steam://` addresses;
-//! - `source`: the sources of games (Steam, Heroic, Lutris) behind one trait, which the Games
+//! - `source`: the sources of games (Steam, Heroic, Lutris, the RSI Launcher) behind one trait, which the Games
 //!   interface and Sherlock's games server talk to (lot J-26);
 //! - `compat`: why a game fails under Proton, and the fixes to try with consent (lot J-30);
 //! - `ops`: what changes Steam's files: an install queued, a game removed or moved, the Proton

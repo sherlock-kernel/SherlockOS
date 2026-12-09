@@ -22,6 +22,7 @@
 #   SHERLOCKOS_UPDATE_PACNEW    the .pacnew handler, /usr/lib/sherlockos/sherlockos-pacnew
 #   SHERLOCKOS_UPDATE_SECURITY  Arch's security advisories, https://security.archlinux.org/all.json
 #   SHERLOCKOS_UPDATE_MODULES   the modules' functions, /usr/lib/sherlockos/sherlockos-update-modules
+#   SHERLOCKOS_LOCALE_CONF      the system's language, /etc/locale.conf by default
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -55,6 +56,14 @@ tag_pattern='^repo-[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+$'
 
 log() {
     printf '%s\n' "$*"
+}
+# system_says ENGLISH FRENCH: a text in the system's language (lot Q-275), that of the boot menu
+# which lists the snapshots by their description, and of a shutdown's dialog: French when
+# /etc/locale.conf says so, English otherwise, as the splash's question (crypt-prompt.install).
+system_says() {
+    local lang
+    lang="$(sed -n 's/^LANG=//p' "${SHERLOCKOS_LOCALE_CONF:-/etc/locale.conf}" 2>/dev/null | tr -d '"')"
+    if [[ "$lang" == fr* ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi
 }
 fail() {
     printf 'error: %s\n' "$*" >&2
@@ -493,11 +502,12 @@ apply_migrations() {
 # which holds the one of before the update, so that the user still sees what happened, and the
 # timer does not try this release again.
 roll_back() {
-    local pre="$1" reason="$2" number copy
+    local pre="$1" reason="$2" number copy description
     log "$reason: going back to snapshot $pre"
-    # The description shows in the boot menu: interface text, in French.
+    # The description shows in the boot menu: interface text, in the system's language.
     # check-language: allow-next-line
-    if ! number="$(snapper --no-dbus -c root rollback --print-number --description "Retour avant la mise à jour" "$pre")" ||
+    description="$(system_says "Back to before the update" "Retour avant la mise à jour")"
+    if ! number="$(snapper --no-dbus -c root rollback --print-number --description "$description" "$pre")" ||
         [[ ! "$number" =~ ^[0-9]+$ ]]; then
         install_failed "$reason, and going back to snapshot $pre failed"
     fi
@@ -530,11 +540,11 @@ migrate_alone() {
     snapper --no-dbus -c root list >/dev/null 2>&1 ||
         install_failed "no snapshot can be taken (snapper, configuration root): no migration applied"
     # check-language: allow-next-line
-    pre="$(snapshot --type pre --description "Avant la mise à jour du $(date +%d/%m/%Y)")" ||
+    pre="$(snapshot --type pre --description "$(system_says "Before the update of $(date +%Y-%m-%d)" "Avant la mise à jour du $(date +%d/%m/%Y)")")" ||
         install_failed "the snapshot before the migrations failed: no migration applied"
     apply_migrations "$pre"
     # check-language: allow-next-line
-    snapshot --type post --pre-number "$pre" --description "Après la mise à jour" >/dev/null ||
+    snapshot --type post --pre-number "$pre" --description "$(system_says "After the update" "Après la mise à jour")" >/dev/null ||
         log "warning: the snapshot after the migrations failed"
     record result=installed installed=0 restart=yes "snapshot=$pre" available=0
 }
@@ -578,9 +588,9 @@ install_plan() {
         install_failed "no snapshot can be taken (snapper, configuration root): nothing installed"
     fi
     step snapshot
-    # The description shows in the boot menu: interface text, in French.
+    # The description shows in the boot menu: interface text, in the system's language.
     # check-language: allow-next-line
-    pre="$(snapshot --type pre --description "Avant la mise à jour du $(date +%d/%m/%Y)")" ||
+    pre="$(snapshot --type pre --description "$(system_says "Before the update of $(date +%Y-%m-%d)" "Avant la mise à jour du $(date +%d/%m/%Y)")")" ||
         install_failed "the snapshot before the update failed: nothing installed"
     log "snapshot $pre taken"
     active_before="$(units_active)"
@@ -603,9 +613,9 @@ install_plan() {
     # Neither shut down nor put to sleep in the middle of the transaction, when logind runs.
     local inhibit=()
     if systemd-inhibit --list >/dev/null 2>&1; then
-        # The reason shows in the dialog of a shutdown: interface text, in French.
+        # The reason shows in the dialog of a shutdown: interface text, in the system's language.
         # check-language: allow-next-line
-        inhibit=(systemd-inhibit --what=shutdown:sleep --mode=block --who=SherlockOS --why="Mise à jour en cours")
+        inhibit=(systemd-inhibit --what=shutdown:sleep --mode=block --who=SherlockOS --why="$(system_says "Update in progress" "Mise à jour en cours")")
     fi
     SNAP_PAC_SKIP=y "${inhibit[@]}" pacman -Su --noconfirm ||
         install_failed "pacman failed: the system can go back to snapshot $pre"
@@ -625,7 +635,7 @@ install_plan() {
         restart=yes
     fi
     # check-language: allow-next-line
-    snapshot --type post --pre-number "$pre" --description "Après la mise à jour" >/dev/null ||
+    snapshot --type post --pre-number "$pre" --description "$(system_says "After the update" "Après la mise à jour")" >/dev/null ||
         log "warning: the snapshot after the update failed"
     if [[ -n "$problems" ]]; then
         log "installed, with problems: $problems"

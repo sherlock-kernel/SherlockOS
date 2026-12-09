@@ -369,6 +369,11 @@ pub fn recipes_note(file: &str) -> String {
     crate::t!("terminal-recipes-note", file = file)
 }
 
+/// « Compile et lance mon-outil »: `cargo run --bin mon-outil` in the sidebar.
+pub fn cargo_run_bin(name: &str) -> String {
+    crate::t!("terminal-cargo-run-bin", name = name)
+}
+
 /// « Recette : just verify » in the palette.
 pub fn palette_recipe(command: &str) -> String {
     crate::t!("terminal-palette-recipe", command = command)
@@ -471,6 +476,10 @@ pub mod text {
     pub const HINT_ASK: Tr = Tr("terminal-hint-ask");
     pub const RECIPES: Tr = Tr("terminal-recipes");
     pub const NO_RECIPES: Tr = Tr("terminal-no-recipes");
+    pub const CARGO_BUILD: Tr = Tr("terminal-cargo-build");
+    pub const CARGO_RUN: Tr = Tr("terminal-cargo-run");
+    pub const CARGO_TEST: Tr = Tr("terminal-cargo-test");
+    pub const CARGO_CLIPPY: Tr = Tr("terminal-cargo-clippy");
     pub const PROJECT_CONTAINERS: Tr = Tr("terminal-project-containers");
     pub const CONTAINER_RUNNING: Tr = Tr("terminal-container-running");
     pub const CONTAINER_PAUSED: Tr = Tr("terminal-container-paused");

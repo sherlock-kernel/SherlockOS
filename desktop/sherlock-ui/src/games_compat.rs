@@ -40,7 +40,6 @@ pub fn fix(key: &str) -> Option<Tr> {
         "redist-vcrun2022" => Tr("games-compat-fix-redist-vcrun2022"),
         "redist-dotnet48" => Tr("games-compat-fix-redist-dotnet48"),
         "redist-d3dcompiler-47" => Tr("games-compat-fix-redist-d3dcompiler-47"),
-        "protontricks" => Tr("games-compat-fix-protontricks"),
         "shader-cache" => Tr("games-compat-fix-shader-cache"),
         "prefix" => Tr("games-compat-fix-prefix"),
         "documents" => Tr("games-compat-fix-documents"),
@@ -53,7 +52,9 @@ pub fn verdict(key: &str) -> Option<Tr> {
     Some(match key {
         "fixable" => Tr("games-compat-verdict-fixable"),
         "outside" => Tr("games-compat-verdict-outside"),
+        "no-fix" => Tr("games-compat-verdict-no-fix"),
         "blocked" => Tr("games-compat-verdict-blocked"),
+        "no-journal" => Tr("games-compat-verdict-no-journal"),
         "unknown" => Tr("games-compat-verdict-unknown"),
         _ => return None,
     })
