@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Labo
+GenericName=Développement
+Comment=Ton environnement de développement : Docker et tes conteneurs
+Exec=sherlockos-lab
+Icon=lab
+Terminal=false
+Categories=Development;
+Keywords=labo;développement;docker;conteneurs;compose;lab;development;containers;
+StartupWMClass=lab
