@@ -129,10 +129,7 @@ pub struct Context {
 /// window can be typed `_NET_WM_WINDOW_TYPE_UTILITY`.
 pub fn asks(seen: &Seen) -> bool {
     let title = seen.title.trim();
-    let toast = title
-        .get(..TOASTS.len())
-        .is_some_and(|start| start.eq_ignore_ascii_case(TOASTS));
-    if seen.notification || toast || launching(title) {
+    if toast(seen) || launching(title) {
         return false;
     }
     if seen.dialog || seen.child {
@@ -146,6 +143,17 @@ pub fn asks(seen: &Seen) -> bool {
         return w > 0 && h > 0 && w < LIBRARY_MIN.0 && h < LIBRARY_MIN.1;
     }
     !VIEWS.iter().any(|view| title.eq_ignore_ascii_case(view))
+}
+
+/// Whether the window is one of Steam's toasts: typed as a notification, or by its title. Steam
+/// maps its toasts override-redirect, above everything (issue #956).
+pub fn toast(seen: &Seen) -> bool {
+    seen.notification
+        || seen
+            .title
+            .trim()
+            .get(..TOASTS.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(TOASTS))
 }
 
 /// Whether `title` is Steam's launch card's, `…` read as `...`, a no-break space as a space.

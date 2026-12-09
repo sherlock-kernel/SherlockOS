@@ -1015,6 +1015,7 @@ dependencies = [
  "mime-apps",
  "shell-protocol",
  "sherlock-ui",
+ "system-services",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
@@ -1022,6 +1023,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols-wlr",
  "wayland-server",
+ "zbus",
 ]
 
 [[package]]
@@ -1527,6 +1529,7 @@ dependencies = [
  "image",
  "launcher",
  "libc",
+ "shell-protocol",
  "sherlock-ui",
  "system-services",
  "tracing",

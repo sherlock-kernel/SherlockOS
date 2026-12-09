@@ -33,18 +33,31 @@ pub struct Apps {
 impl Apps {
     /// Reads the applications under `dirs`, names in `locales` when they have one.
     /// `Terminal=true` entries run in `terminal`, and are left out without one.
+    /// The games and their launchers are left out unless `games.conf` shows them on the desktop
+    /// (issue #944), read again at each load: the launcher loads its sources at each opening.
     pub fn load(dirs: &Dirs, locales: &[String], terminal: Option<Vec<OsString>>) -> Self {
-        Self::new(mime_apps::read_applications(dirs, locales), terminal)
+        let games = desktop_config::games::on_desktop(|key| std::env::var_os(key));
+        Self::showing(mime_apps::read_applications(dirs, locales), terminal, games)
     }
 
     pub fn new(entries: Vec<DesktopEntry>, terminal: Option<Vec<OsString>>) -> Self {
+        Self::showing(entries, terminal, false)
+    }
+
+    /// `new`, the games and the launchers kept when `games` (the setting of issue #944).
+    pub fn showing(
+        entries: Vec<DesktopEntry>,
+        terminal: Option<Vec<OsString>>,
+        games: bool,
+    ) -> Self {
         let applications: Vec<DesktopEntry> = entries
             .into_iter()
             .filter(|app| {
                 !app.no_display
                     && (!app.terminal || terminal.is_some())
-                    // The launchers and the games belong to the game mode (ADR 0062).
-                    && !app.is_game_related()
+                    // The launchers and the games belong to the game mode (ADR 0062), unless
+                    // the user shows them on the desktop too.
+                    && (games || !app.is_game_related())
             })
             .collect();
         let names = applications
@@ -202,7 +215,7 @@ mod tests {
 
     #[test]
     fn games_and_launchers_are_not_listed_nor_found() {
-        let apps = Apps::new(
+        let entries = || {
             vec![
                 entry(
                     "steam.desktop",
@@ -224,13 +237,18 @@ mod tests {
                     "",
                 ),
                 entry("c.desktop", "Alpha Notes", "notes", "Categories=Utility;\n"),
-            ],
-            None,
-        );
+            ]
+        };
+        let apps = Apps::new(entries(), None);
         assert_eq!(apps.len(), 1);
         assert_eq!(titles(&apps, "alpha"), ["Alpha Notes"]);
         assert!(titles(&apps, "steam").is_empty());
         assert_eq!(apps.entries().count(), 1);
+        // Issue #944: « Afficher les jeux et lanceurs sur le Bureau » lists and finds them all.
+        let shown = Apps::showing(entries(), None, true);
+        assert_eq!(shown.len(), 5);
+        assert_eq!(titles(&shown, "steam"), ["Steam"]);
+        assert!(titles(&shown, "alpha").contains(&String::from("Alpha Game")));
     }
 
     #[test]

@@ -8,7 +8,6 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
     Art, Capabilities, Details, Error, Health, Id, Install, LastPlayed, Launch, Launched, Library,
@@ -142,8 +141,6 @@ pub struct SteamSource {
     pub steam: Steam,
     client: Client,
     places: Places,
-    /// Its downloads paused by the interface: the client stays stopped after a change.
-    paused: AtomicBool,
     /// What the client writes as a download runs, followed between two looks (issue #913).
     live: live::Watch,
     /// The game asked to start last, and where the client's console and shader logs ended
@@ -203,7 +200,6 @@ impl SteamSource {
             steam,
             client,
             places: places.clone(),
-            paused: AtomicBool::new(false),
             live: live::Watch::default(),
             launched: Mutex::new(None),
         })
@@ -224,13 +220,11 @@ impl SteamSource {
             .ok_or_else(|| Error::NotFound(id.to_string()))
     }
 
-    /// Stops the client, makes `change`, starts it again unless its downloads are paused.
+    /// Stops the client, makes `change`, starts it again.
     fn stopped<T>(&self, change: impl FnOnce() -> Result<T, ops::Error>) -> Result<T, Error> {
         self.client.stop().map_err(failed)?;
         let done = change().map_err(failed);
-        if !self.paused.load(Ordering::Relaxed) {
-            self.client.start().map_err(failed)?;
-        }
+        self.client.start().map_err(failed)?;
         done
     }
 }
@@ -259,7 +253,6 @@ impl Source for SteamSource {
             uninstall: true,
             relocate: true,
             verify: true,
-            pause: true,
             compat_tools: true,
             repair_prefix: true,
             launch: true,
@@ -345,7 +338,6 @@ impl Source for SteamSource {
         }
         self.client.stop().map_err(failed)?;
         if show {
-            self.paused.store(false, Ordering::Relaxed);
             self.client.start().map_err(failed)?;
         }
         Ok(())
@@ -353,9 +345,6 @@ impl Source for SteamSource {
 
     /// Never again by itself once the client crashed twice in a row (issue #863).
     fn start_background(&self) -> Result<(), Error> {
-        if self.paused.load(Ordering::Relaxed) {
-            return Ok(());
-        }
         self.client.start_by_itself().map_err(failed)
     }
 
@@ -369,7 +358,6 @@ impl Source for SteamSource {
     }
 
     fn retry_background(&self) -> Result<(), Error> {
-        self.paused.store(false, Ordering::Relaxed);
         self.client.retry().map_err(failed)
     }
 
@@ -619,17 +607,6 @@ impl Source for SteamSource {
     fn verify(&self, id: &Id) -> Result<(), Error> {
         let appid = appid(id).ok_or_else(|| Error::NotFound(id.to_string()))?;
         self.client.open(Address::Validate(appid)).map_err(failed)
-    }
-
-    /// Stops the client, which keeps its downloads' state in their manifests: all of them pause.
-    fn pause_downloads(&self) -> Result<(), Error> {
-        self.paused.store(true, Ordering::Relaxed);
-        self.client.stop().map_err(failed)
-    }
-
-    fn resume_downloads(&self) -> Result<(), Error> {
-        self.paused.store(false, Ordering::Relaxed);
-        self.client.start().map_err(failed)
     }
 
     fn tools(&self) -> Vec<Tool> {

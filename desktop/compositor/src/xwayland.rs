@@ -309,8 +309,14 @@ impl XwmHandler for State {
         }
     }
 
-    /// A menu or a tooltip shows up at the place it chose, above the windows.
+    /// A menu or a tooltip shows up at the place it chose, above the windows. Steam's toasts are
+    /// override-redirect too: in the game mode they stay out, like Steam's views (issue #956);
+    /// its menus show.
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, surface: X11Surface) {
+        if steam_hides_toast(&surface) {
+            tracing::info!(title = surface.title(), "a toast of Steam is not shown");
+            return;
+        }
         let loc = surface.geometry().loc;
         let window = Window::new_x11_window(surface);
         window.override_z_index(RenderZindex::Overlay as u8);
@@ -439,6 +445,9 @@ impl XwmHandler for State {
             // screen and comes back for X (issue #916, `game_front`).
             if self.game_comes_back_after_minimize(&window) {
                 self.bounce_game(window);
+            } else if self.game_held_under_panel(&window) {
+                // Under the Quick Access menu or Discord's panel: it stays under it (#976).
+                self.hold_game(&window);
             } else {
                 self.minimize(&window);
             }
@@ -640,6 +649,17 @@ fn starts_iconic(surface: &X11Surface) -> bool {
 
 /// Whether Steam's rule keeps this X11 window out of the space now (`steam.rs`).
 pub(crate) fn steam_hides(surface: &X11Surface) -> bool {
+    steam_rule(surface, false)
+}
+
+/// Whether this window is one of Steam's toasts kept out now: in the game mode only, the
+/// desktop's toasts left alone.
+fn steam_hides_toast(surface: &X11Surface) -> bool {
+    crate::mode_switch::in_game_mode() && steam_rule(surface, true)
+}
+
+/// Steam's rule on this window; `toasts_only`: only on a toast.
+fn steam_rule(surface: &X11Surface, toasts_only: bool) -> bool {
     let (class, instance, title) = (surface.class(), surface.instance(), surface.title());
     let size = surface.geometry().size;
     let kind = surface.window_type();
@@ -651,6 +671,9 @@ pub(crate) fn steam_hides(surface: &X11Surface) -> bool {
         notification: kind == Some(WmWindowType::Notification),
         size: (size.w, size.h),
     };
+    if toasts_only && !crate::steam::toast(&seen) {
+        return false;
+    }
     // The X server's own view of the client (X-Resource) first: `_NET_WM_PID` is the pid in the
     // client's namespace, another one in a Flatpak sandbox.
     let pid = || {

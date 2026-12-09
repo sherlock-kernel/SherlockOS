@@ -138,7 +138,6 @@ impl App {
         }
         match progress.map(|p| p.status) {
             Some(Status::Paused) => (with(t::PAUSED, percent), Tone::Plain),
-            Some(Status::Downloading) if self.paused => (with(t::PAUSED, percent), Tone::Plain),
             Some(Status::Downloading) => (with(t::PAGE_DOWNLOADING, percent), Tone::Plain),
             Some(Status::Queued | Status::Installed) => (with(t::QUEUED, size), Tone::Plain),
             Some(Status::Validating) => (t::PAGE_VERIFYING.get().to_owned(), Tone::Plain),
@@ -322,8 +321,7 @@ impl App {
         Some(match target {
             Target::Play(id) => self.play_label(id),
             Target::Install(_) => t::INSTALL,
-            Target::Pause => t::PAUSE,
-            Target::Continue | Target::ResumeIn(_) => t::CONTINUE,
+            Target::ResumeIn(_) => t::CONTINUE,
             Target::CancelDownload(_) => t::CANCEL,
             Target::Verify(_) => t::VERIFY,
             Target::Sherlock(_) => t::ASK_SHERLOCK,
@@ -353,9 +351,14 @@ impl App {
     /// the mark of X.
     fn action<'a>(&self, target: Target) -> Part<'a> {
         let focused = self.is_focused(&target);
+        if let Target::CancelDownload(id) = &target
+            && self.under_way(id)
+        {
+            return self.held_cancel(target.clone(), focused);
+        }
         let words = self.words(&target).unwrap_or_default();
         let (style, big): (Style, bool) = match &target {
-            Target::Play(_) | Target::Install(_) | Target::Continue | Target::ResumeIn(_) => {
+            Target::Play(_) | Target::Install(_) | Target::ResumeIn(_) => {
                 (Box::new(look::play(focused)), true)
             }
             Target::CancelDownload(_) => (Box::new(look::danger(focused)), false),

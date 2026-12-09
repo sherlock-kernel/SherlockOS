@@ -666,10 +666,16 @@ mod tests {
     }
 
     #[test]
-    fn the_gesture_key_alone_tab_and_escape_open_and_close_the_view() {
+    fn the_gesture_key_tab_and_escape_open_and_close_the_view() {
         let (mut h, _shown) = two_windows();
-        // Alone: pressed then released, the view opens and the windows lose the keyboard.
+        // Alone, pressed then released, the gesture key leaves Mission Control closed: it asks
+        // for the launcher (lot Q-269).
         h.tap(KEY_SUPER);
+        assert!(!h.state.overview_open());
+        // Super + Tab opens: the windows lose the keyboard.
+        h.key(KEY_SUPER, true);
+        h.tap(KEY_TAB);
+        h.key(KEY_SUPER, false);
         assert!(h.state.overview_open());
         assert!(h.state.overview_animating(h.state.now()));
         assert_eq!(h.state.overview_progress(h.later()), 1.0);
@@ -699,7 +705,7 @@ mod tests {
         h.button(false);
         h.key(KEY_SUPER, false);
         assert!(!h.state.overview_open());
-        // Alone again, it opens; alone once more, it closes.
+        // Alone, once or twice, it never opens the view.
         h.tap(KEY_SUPER);
         h.tap(KEY_SUPER);
         assert!(!h.state.overview_open());

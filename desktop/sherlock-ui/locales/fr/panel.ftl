@@ -71,6 +71,7 @@ panel-no-device = Aucun appareil à proximité.
 panel-bluetooth-off-line = Le Bluetooth est coupé.
 panel-connected = Connecté
 panel-pairing = Appairage…
+panel-pair-failed = Appairage impossible
 panel-confirm-button = Confirmer
 panel-cancel = Annuler
 panel-forget = Oublier
