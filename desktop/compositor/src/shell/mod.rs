@@ -446,6 +446,10 @@ impl State {
     /// Nothing happens during a gesture, which would put the window back.
     pub fn minimize(&mut self, window: &Window) {
         self.queue_redraw();
+        // A companion in the game mode, which has no dock: hidden, never lost (ADR 0066).
+        if !is_override_redirect(window) && self.hid_instead(window) {
+            return;
+        }
         if self.space.element_geometry(window).is_none()
             || self.is_minimized(window)
             || is_override_redirect(window)
@@ -498,6 +502,14 @@ impl State {
         self.switch_workspace(&workspace);
         self.focus(Some(window.clone()));
         self.refresh_pointer_focus();
+    }
+
+    /// The player closes `window`: a companion's in the game mode is hidden, its application
+    /// running on (ADR 0066); any other is asked to close.
+    pub(crate) fn close_or_hide(&mut self, window: &Window) {
+        if !self.hid_instead(window) {
+            Self::close(window);
+        }
     }
 
     /// Asks the application of `window` to close it.

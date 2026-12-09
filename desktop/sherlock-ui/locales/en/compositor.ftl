@@ -56,3 +56,12 @@ compositor-light-app = Settings
 compositor-light-title = Visual effects reduced
 compositor-light-body = Animations and transparency are reduced to keep the computer responsive. You can restore them in Settings › Accessibility.
 compositor-light-open = Open Accessibility
+
+## Super + G with windows open on the desktop (lot J-48)
+compositor-game-mode-app = Game Mode
+compositor-game-mode-title = Switch to Game Mode?
+compositor-game-mode-body = { $count ->
+    [one] Your open window will close.
+   *[other] Your { $count } open windows will close.
+} Anything not saved will be lost. Press Super + G again to confirm.
+compositor-game-mode-go = Switch to Game Mode

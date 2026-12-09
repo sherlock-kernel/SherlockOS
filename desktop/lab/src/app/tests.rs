@@ -307,6 +307,19 @@ fn captures_of_the_lab() {
         for (name, size) in [("1080p", (1920.0, 1080.0)), ("small", (760.0, 520.0))] {
             capture(&sandboxes, &format!("sandboxes-{theme}-{name}"), size);
         }
+        // The project made and a form on a large screen; the catalog alone in a small window.
+        capture(
+            &with_made_and_form(),
+            &format!("templates-{theme}-1080p"),
+            (1920.0, 1080.0),
+        );
+        let mut catalog = lab(Paths::default());
+        catalog.section = Section::Templates;
+        capture(
+            &catalog,
+            &format!("templates-{theme}-small"),
+            (760.0, 520.0),
+        );
         let _ = list.update(Message::Logs(id("f00d")));
         let _ = list.update(Message::LogsRead(id("f00d"), Ok(log_lines())));
         capture(&list, &format!("logs-{theme}-1080p"), (1920.0, 1080.0));
@@ -865,4 +878,286 @@ fn the_sandboxes_speak_english_too() {
         assert!(shows(&app, line), "{line} missing");
     }
     sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// A program of the test, `dir/name`, that writes the folder it ran in and its arguments in
+/// `dir/name.out`.
+fn fake_program(dir: &Path, name: &str) -> std::ffi::OsString {
+    use std::os::unix::fs::PermissionsExt as _;
+    let program = dir.join(name);
+    let out = dir.join(format!("{name}.out"));
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\n{{ pwd; printf '%s\\n' \"$@\"; }} > {0}.part\nmv {0}.part {0}\n",
+            out.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program.into_os_string()
+}
+
+/// What the fake program `name` of `dir` wrote, once it did.
+fn ran(dir: &Path, name: &str) -> Vec<String> {
+    let out = dir.join(format!("{name}.out"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !out.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let lines = std::fs::read_to_string(&out).unwrap();
+    std::fs::remove_file(&out).unwrap();
+    lines.lines().map(str::to_owned).collect()
+}
+
+/// The Lab on « Modèles de projet », its projects' folder in `dir`, git a fake.
+fn with_templates(dir: &Path) -> App {
+    let mut app = lab(Paths::default());
+    app.section = Section::Templates;
+    app.projects.home = dir.join("Projets");
+    app.projects.git = fake_program(dir, "git");
+    app
+}
+
+/// A project made and the form of another, as the captures show them: made-up paths.
+fn with_made_and_form() -> App {
+    let mut app = lab(Paths::default());
+    app.section = Section::Templates;
+    app.projects.home = "/home/alex/Projets".into();
+    app.projects.made = Some(crate::templates::Made {
+        template: "rust",
+        name: "outil-rust".into(),
+        folder: "/home/alex/Projets/outil-rust".into(),
+        git: crate::templates::Git::Done,
+    });
+    let _ = app.update(Message::Customize("python"));
+    app
+}
+
+#[test]
+fn a_template_makes_its_project_in_one_click() {
+    use crate::templates::{Git, create, find};
+    let dir = folder("one-click");
+    let mut app = with_templates(&dir);
+    for line in [
+        "Modèles de projet",
+        "Outil Rust en ligne de commande",
+        "Conteneur de dev : rust:1",
+        "Page web statique",
+        "Application Java avec Maven",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let mut ui = simulator(&app);
+    ui.click("Créer").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(messages[..], [Message::Template("rust")]));
+    let _ = app.update(Message::Template("rust"));
+    assert_eq!(app.projects.making, Some("rust"));
+    assert!(shows(&app, "Création…"));
+    let _ = app.update(Message::Template("web"));
+    assert_eq!(app.projects.making, Some("rust"), "one at a time");
+
+    // The task: the projects' folder made, the template written with its name, git run there.
+    let home = app.projects.home.clone();
+    let rust = find("rust").unwrap();
+    let made = create(rust, &home, None, &app.projects.git).unwrap();
+    let folder = home.join("outil-rust");
+    assert_eq!((made.name.as_str(), &made.folder), ("outil-rust", &folder));
+    let read = |path: &str| std::fs::read_to_string(folder.join(path)).unwrap();
+    assert!(read("Cargo.toml").contains("name = \"outil-rust\""));
+    assert!(read("src/main.rs").contains("Hello from outil-rust!"));
+    assert_eq!(read(".gitignore"), "/target\n");
+    assert!(read(".devcontainer/devcontainer.json").contains("\"image\": \"rust:1\""));
+    assert_eq!(made.git, Git::Done);
+    assert_eq!(
+        ran(&dir, "git"),
+        [folder.display().to_string().as_str(), "init", "-q"]
+    );
+    let again = create(rust, &home, None, &app.projects.git).unwrap();
+    assert_eq!(again.name, "outil-rust-2", "the next free name");
+    let _ = ran(&dir, "git");
+
+    let _ = app.update(Message::ProjectMade("rust", Ok(made)));
+    assert_eq!(app.projects.making, None);
+    assert!(shows(&app, "outil-rust est prêt"));
+    assert!(shows(&app, "Dépôt git créé."));
+
+    // Without git: the project all the same, without a repository; no dev container for a page.
+    let web = create(
+        find("web").unwrap(),
+        &home,
+        None,
+        dir.join("no-git").as_os_str(),
+    )
+    .unwrap();
+    assert_eq!(web.git, Git::Missing);
+    assert!(web.folder.join("index.html").is_file());
+    assert!(!web.folder.join(".devcontainer").exists());
+    let _ = app.update(Message::ProjectMade("web", Ok(web)));
+    assert!(shows(&app, "Sans dépôt git : git n'est pas installé."));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_is_named_placed_and_never_written_over() {
+    use crate::templates::{Failure, create, find};
+    let dir = folder("named");
+    let mut app = with_templates(&dir);
+    let mut ui = simulator(&app);
+    ui.click("Nom et dossier…").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(messages[..], [Message::Customize("rust")]));
+    let _ = app.update(Message::Customize("python"));
+    let home = app.projects.home.clone();
+    assert!(shows(
+        &app,
+        &format!(
+            "Il sera créé dans {}, avec un dépôt git si git est installé.",
+            home.join("script-python").display()
+        )
+    ));
+    let _ = app.update(Message::ProjectName("Mon Script".into()));
+    assert!(shows(
+        &app,
+        "Des minuscules, des chiffres, des tirets et des soulignés, 64 au plus, une lettre au début."
+    ));
+    let _ = app.update(Message::CreateProject);
+    assert_eq!(app.projects.making, None, "a wrong name is not sent");
+
+    // The parent from the portal's chooser, or what it said.
+    let _ = app.update(Message::ChooseParent);
+    assert!(app.projects.form.as_ref().unwrap().choosing);
+    let _ = app.update(Message::ParentChosen(Err("no portal".into())));
+    assert!(shows(&app, "Le sélecteur de dossiers n'a pas pu s'ouvrir."));
+    let _ = app.update(Message::ChooseParent);
+    let _ = app.update(Message::ParentChosen(Ok(Some(dir.join("ailleurs")))));
+    assert_eq!(
+        app.projects.form.as_ref().unwrap().parent,
+        dir.join("ailleurs")
+    );
+
+    let _ = app.update(Message::ProjectName("api".into()));
+    let _ = app.update(Message::CreateProject);
+    assert_eq!(app.projects.making, Some("python"));
+    let _ = app.update(Message::CancelProject);
+    assert!(app.projects.form.is_some(), "kept while it is written");
+
+    // A folder already there is never written into; a name is never a path.
+    let python = find("python").unwrap();
+    let taken = dir.join("ailleurs/api");
+    std::fs::create_dir_all(&taken).unwrap();
+    std::fs::write(taken.join("main.py"), "mine").unwrap();
+    let git = app.projects.git.clone();
+    assert_eq!(
+        create(python, &dir.join("ailleurs"), Some("api"), &git),
+        Err(Failure::Exists)
+    );
+    assert_eq!(
+        std::fs::read_to_string(taken.join("main.py")).unwrap(),
+        "mine"
+    );
+    assert_eq!(std::fs::read_dir(&taken).unwrap().count(), 1);
+    assert_eq!(
+        create(python, &dir, Some("../evil"), &git),
+        Err(Failure::Name)
+    );
+    std::fs::write(dir.join("a-file"), "").unwrap();
+    assert_eq!(
+        create(python, &dir.join("a-file"), Some("api"), &git),
+        Err(Failure::Failed),
+        "a parent that is not a folder"
+    );
+    assert!(!dir.join("evil").exists() && !dir.join("../evil").exists());
+    assert!(
+        !dir.join("git.out").exists(),
+        "git never run for a project not made"
+    );
+
+    let _ = app.update(Message::ProjectMade("python", Err(Failure::Exists)));
+    assert!(shows(
+        &app,
+        "Un dossier de ce nom existe déjà ici : rien n'a été remplacé."
+    ));
+    assert!(app.projects.form.is_some(), "the form stays, to rename");
+    let _ = app.update(Message::CancelProject);
+    assert!(app.projects.form.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_made_opens_in_the_terminal_and_in_evidence() {
+    let dir = folder("open");
+    let mut app = with_templates(&dir);
+    app.terminal = fake_program(&dir, "terminal");
+    app.projects.files = fake_program(&dir, "evidence");
+    let project = dir.join("outil-rust");
+    std::fs::create_dir_all(&project).unwrap();
+    let _ = app.update(Message::OpenProject(Opener::Terminal));
+    assert!(
+        !dir.join("terminal.out").exists(),
+        "nothing made, nothing opened"
+    );
+    app.projects.made = Some(crate::templates::Made {
+        template: "rust",
+        name: "outil-rust".into(),
+        folder: project.clone(),
+        git: crate::templates::Git::Done,
+    });
+    let mut ui = simulator(&app);
+    ui.click("Ouvrir dans le terminal").unwrap();
+    ui.click("Ouvrir le dossier").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(
+        messages[..],
+        [
+            Message::OpenProject(Opener::Terminal),
+            Message::OpenProject(Opener::Folder)
+        ]
+    ));
+    let folder = project.display().to_string();
+    let _ = app.update(Message::OpenProject(Opener::Terminal));
+    assert_eq!(
+        ran(&dir, "terminal")[1..],
+        ["--working-directory", folder.as_str()]
+    );
+    let _ = app.update(Message::OpenProject(Opener::Folder));
+    assert_eq!(ran(&dir, "evidence")[1..], [folder.as_str()]);
+
+    app.terminal = dir.join("none").into_os_string();
+    let _ = app.update(Message::OpenProject(Opener::Terminal));
+    assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
+    app.projects.files = dir.join("none").into_os_string();
+    let _ = app.update(Message::OpenProject(Opener::Folder));
+    assert!(shows(&app, "Evidence n'a pas pu s'ouvrir."));
+    let _ = app.update(Message::CloseMade);
+    assert!(app.projects.made.is_none() && app.projects.open_failed.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_templates_speak_english_too() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::English));
+    let dir = folder("english");
+    let app = with_templates(&dir);
+    for line in [
+        "Project templates",
+        "Rust command-line tool",
+        "Dev container: rust:1",
+        "Name and folder…",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    for template in &crate::templates::TEMPLATES {
+        assert!(
+            crate::templates::valid_name(template.folder.get()),
+            "{}",
+            template.id
+        );
+    }
+    sherlock_ui::i18n::set_thread_language(None);
+    for template in &crate::templates::TEMPLATES {
+        assert!(crate::templates::valid_name(template.folder.get()));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -2049,6 +2049,73 @@ fn discord_has_one_state_and_its_tile_closes_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// ADR 0066: « Quitter Discord » from its row of « Menu » too (X), after which it is never
+/// started again; the RSI Launcher's row of « Accès rapide » brings its hidden window back
+/// through the compositor.
+#[test]
+fn companions_are_quit_in_words_and_brought_back() {
+    use crate::quick::{DiscordState, Item, Panel, Places, Status};
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-companions-{}", std::process::id()));
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(dir.join(".var/app").join(crate::quick::DISCORD_FLATPAK)).unwrap();
+    let flatpak = bin.join("flatpak");
+    std::fs::write(
+        &flatpak,
+        "#!/bin/sh\necho \"$*\" > \"$(dirname \"$0\")/calls\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        state: dir.join(".local/state"),
+        home: dir.clone(),
+        path: vec![bin.clone()],
+    });
+
+    app.discord = DiscordState::Open;
+    let _ = app.update(Message::Activate(Target::Accounts));
+    let discord = vec![Target::Account(super::accounts::Action::Discord)];
+    let row = app.targets().iter().position(|r| *r == discord).unwrap();
+    app.focus = Focus::at(row, 0);
+    assert!(hinted(&app).contains(&(look::Button::West, t::DISCORD_CLOSE)));
+    let _ = app.update(Message::Press(Press::Options));
+    let calls = bin.join("calls");
+    for _ in 0..100 {
+        if calls.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap(),
+        format!("kill {}\n", crate::quick::DISCORD_FLATPAK)
+    );
+    assert_eq!(app.discord_state(), DiscordState::Installed);
+    assert!(app.discord_quit, "quit in words: not started again");
+    assert!(!hinted(&app).contains(&(look::Button::West, t::DISCORD_CLOSE)));
+    let _ = app.update(Message::Press(Press::Back));
+
+    let _ = app.update(Message::Press(Press::Home));
+    let status = Status {
+        rsi_launcher: Some(Panel::Hidden),
+        ..Status::default()
+    };
+    let _ = app.update(Message::QuickRead(Box::new(status)));
+    app.menu.as_mut().unwrap().focus_on(&Item::RsiLauncher);
+    assert!(
+        app.quick_hints()
+            .contains(&(look::Button::South, t::HINT_OPEN))
+    );
+    let _ = app.update(Message::QuickItem(Item::RsiLauncher));
+    assert!(app.menu.is_none(), "the menu closes");
+    let asked = std::fs::read_to_string(dir.join(crate::quick::COMPANION_REQUEST_FILE));
+    assert_eq!(asked.unwrap(), "show rsi-launcher\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The hints shown, as buttons and words.
 fn hinted(app: &App) -> Vec<(look::Button, Tr)> {
     app.hints().iter().map(|h| (h.button, h.words)).collect()
@@ -2392,6 +2459,89 @@ fn a_game_uninstalled_in_steam_reads_the_library_again() {
         "gone: back to the library"
     );
     assert!(app.focused().is_some());
+}
+
+/// Lot J-48, issue #877: « Revenir au bureau » ended the game running, the downloads and
+/// Discord without a question. It asks when one of them would be lost, « Rester » focused; B
+/// stays; a game running is closed only by holding A. Nothing at stake: the mode is left at once.
+#[test]
+fn leaving_the_mode_asks_when_something_would_be_lost() {
+    use super::accounts::Action as Row;
+    use super::leave::Answer;
+    // From « Menu », a download under way: a plain question.
+    let mut app = super::tests::app();
+    let _ = app.update(Message::Press(Press::Menu));
+    let _ = app.update(Message::Activate(Target::Account(Row::Desktop)));
+    let leave = app.leave.clone().expect("asked");
+    assert_eq!(
+        (leave.game, leave.downloads, leave.discord),
+        (None, 1, false)
+    );
+    assert_eq!(leave.focus, Answer::Stay);
+    assert_eq!(
+        app.at_stake().lines(),
+        ["1 téléchargement s'arrête. Il reprend au prochain démarrage de Steam."]
+    );
+    assert!(app.switching.is_none(), "not left yet");
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.leave.is_none() && app.switching.is_none(), "« Rester »");
+    assert!(app.account_menu.is_some(), "back to the menu");
+    let _ = app.update(Message::Activate(Target::Account(Row::Desktop)));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.leave.is_none() && app.switching.is_none(), "B stays");
+    let _ = app.update(Message::Activate(Target::Account(Row::Desktop)));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert!(!app.holding_needed(), "no game: pressed");
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.leave.is_none() && app.account_menu.is_none());
+    assert!(app.switching.is_some(), "left");
+
+    // Nothing at stake: no question.
+    let mut app = super::tests::app();
+    app.quick.downloads.clear();
+    let _ = app.update(Message::Activate(Target::Desktop));
+    assert!(app.leave.is_none());
+    assert!(app.switching.is_some());
+
+    // From « Accès rapide » over a game: held, and the guide button takes the question away.
+    let mut app = super::tests::app();
+    app.quick.running = Some(id(1));
+    app.discord_panel = crate::quick::Panel::Hidden;
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::QuickRead(Box::default()));
+    if let Some(menu) = &mut app.menu {
+        menu.focus_on(&crate::quick::Item::Desktop);
+    }
+    let _ = app.update(Message::Press(Press::Select));
+    let leave = app.leave.clone().expect("asked");
+    assert_eq!(leave.game.as_deref(), Some("Jeu 1"));
+    assert!(leave.discord && leave.held());
+    assert_eq!(app.at_stake().lines().len(), 3);
+    assert!(app.menu.is_some(), "over the panel");
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.leave.is_none() && app.menu.is_none());
+    let _ = app.update(Message::Press(Press::Home));
+    if let Some(menu) = &mut app.menu {
+        menu.focus_on(&crate::quick::Item::Desktop);
+    }
+    let _ = app.update(Message::Press(Press::Select));
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert!(app.holding_needed());
+    assert_eq!(app.hints()[0].words, look::text::HINT_HOLD);
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Released(Press::Select));
+    assert!(app.leave.is_some(), "let go too early");
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.unwrap_or(since);
+    let _ = app.update(Message::Frame(since + look::HOLD));
+    assert!(app.leave.is_none() && app.menu.is_none());
+    assert!(app.switching.is_some(), "left once held");
+    // A second request while the switch is under way does nothing.
+    app.quick.running = None;
+    app.discord_panel = crate::quick::Panel::Closed;
+    let _ = app.update(Message::Activate(Target::Desktop));
+    assert!(app.leave.is_none());
 }
 
 /// Lot J-45 (#864): « Téléchargements » in three groups, the buttons on the rows, no global

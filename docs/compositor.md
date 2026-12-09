@@ -2661,13 +2661,30 @@ and outside a SherlockOS session. Once it accepts a switch, it stops
 status 1 when the compositor goes under it, which left the unit failed and restarted at each
 switch (lot Q-224); D-Bus starts it again on demand in the new mode.
 
+**The mode running is never restarted** (lot J-48, issue #877). The script writes the mode it
+starts the compositor in to `$XDG_RUNTIME_DIR/sherlockos-current-mode`
+(`SHERLOCKOS_CURRENT_MODE`), and removes it when the session ends. `sherlockos-mode` reads the
+mode there first, `SHERLOCKOS_MODE` only without it: a program started outside the session's
+environment (a terminal over SSH, a service, a game) has no `SHERLOCKOS_MODE`, and its
+`sherlockos-mode game` in the game mode restarted everything, a game running included. Asking
+for the mode running writes nothing and says `already in the game mode: nothing is restarted`.
+The compositor also reads the request's first line (16 bytes at most): a request for the mode
+it runs is removed and ignored.
+
 **The Games interface covers the screen.** In the game mode, the toplevel whose app id is
 `sherlockos-games` is made fullscreen when it first maps (the shell toolkit cannot ask for it): no
 bar, no rounded corners, no shadow; it has the keyboard, and gets it back when a game window
 closes. The games stay above it when they map.
 
-**Super + G** (Alt + G nested) runs `$SHERLOCKOS_BIN/sherlockos-mode game` from the desktop; in
-the game mode it runs `$SHERLOCKOS_BIN/sherlockos-games --quick-access`, which opens or closes the
+**Super + G** (Alt + G nested) runs `$SHERLOCKOS_BIN/sherlockos-mode game` from the desktop
+when no window is open (the windows the shell sees, minimized ones included). With windows open
+it asks first (lot J-48, issue #877): a notification « Passer en mode jeu ? », then the windows
+that would close and how to confirm
+(« Tes 3 fenêtres ouvertes vont se fermer. Ce qui n'est pas enregistré sera perdu. »),
+with a button « Passer en mode jeu » that switches; a second Super + G within 8 s
+(`sherlock_ui::mode_switch::CONFIRM`) does too, a later one asks again. Outside a session
+(`SHERLOCKOS_NEXT_MODE` unset) nothing is asked: the script refuses anyway. In the game mode it
+runs `$SHERLOCKOS_BIN/sherlockos-games --quick-access`, which opens or closes the
 Games interface's Quick Access menu (lot J-29, `docs/games.md`); while locked, it does nothing.
 
 **The desktop's shortcuts in the game mode** (lot J-47, issue #878): they go to the game instead,
@@ -2702,12 +2719,27 @@ instance is `discord` is the mode's panel. It stays above every window, the Game
 game in full screen included (z-index `Top`, so the game is composed, not scanned out, while it
 shows); its main window (no parent) is asked for `DISCORD_PANEL` of the screen (72 % by 80 %,
 `sherlock_ui::games`), centred, and takes the keyboard. The band left under it holds the Games
-interface's hint. The same watch reads `$XDG_RUNTIME_DIR/sherlockos-discord-request`, `show` or
-`hide` (16 bytes at most), and removes it: `hide` takes Discord's windows out of the space,
+interface's hint. The same watch reads `$XDG_RUNTIME_DIR/sherlockos-companion-request`,
+`show discord` or `hide discord` (64 bytes at most), and removes it: `hide` takes Discord's windows out of the space,
 Discord running on (a call goes on), the keyboard back to the window that had it before; `show`
 maps them again at the panel's place, sized, with the keyboard. Where the panel stands is written
-whole in `$XDG_RUNTIME_DIR/sherlockos-discord-panel`: `shown`, `hidden`, no file while Discord has
-no window. On the desktop, Discord's window is an ordinary one.
+whole in `$XDG_RUNTIME_DIR/sherlockos-companions`: `discord shown`, `discord hidden`, no line while
+Discord has no window. On the desktop, Discord's window is an ordinary one.
+
+**Companions** (ADR 0066, lot G-12, `game_panel.rs`): Discord and the RSI Launcher (X11 class
+`rsi launcher.exe`) are the game mode's companions. In the game mode, a close request the
+compositor would send to a companion's window (its decorations' cross, the foreign toplevel's
+close, Sherlock's `close`: `close_or_hide`) and a minimize (asked by the application, the
+decorations or the shell: `minimize`) hide the companion's windows instead, out of the space,
+the application running on (`hid_instead`); the mode has no dock nor tray to bring them back.
+`show rsi-launcher` and `hide rsi-launcher` do for the RSI Launcher what the requests above do
+for Discord, the launcher shown again where it was; `show` also brings a minimized window back
+and raises a window already shown, with the keyboard. The state file has a line per companion
+with a window (`rsi-launcher hidden`), a minimized one counting as hidden. A window the
+application itself hid (its own cross, its tray) is not the compositor's to map: the Games
+interface brings it back (`docs/games.md`). On the desktop nothing changes. Tests:
+`closing_a_companion_in_the_game_mode_hides_it`, `the_stand_follows_the_windows_and_its_file`
+and, headless, `a_companion_minimized_comes_back_and_its_stand_is_written`.
 
 **The game brought back in front** (issue #916, lot Q-229, `game_front.rs`): in the game mode a
 game whose window loses the keyboard often minimizes itself (Proton games do, `WM_CHANGE_STATE`

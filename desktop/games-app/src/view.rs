@@ -19,6 +19,7 @@ mod controllers;
 mod downloads;
 mod home;
 mod launch;
+mod leave;
 pub(crate) mod library;
 mod menu;
 mod notice;
@@ -186,6 +187,10 @@ impl App {
         // The toast, above the hints (lot J-40).
         if let Some(toast) = self.toast_part(look::TOP + look::FOOTER_HEIGHT + look::TOAST_LIFT) {
             layers = layers.push(toast);
+        }
+        // Over « Accès rapide » when it is open, in its own surface.
+        if let Some(leave) = self.leave.as_ref().filter(|_| self.menu.is_none()) {
+            layers = layers.push(self.leave_layer(leave));
         }
         layers.into()
     }
@@ -764,9 +769,11 @@ impl App {
         let focused = self.is_focused(&target);
         let content: Part<'a> = match &target {
             Target::Confirm if self.sheet == Some(Sheet::Uninstall) => {
-                return self.held_confirm(target.clone(), focused);
+                return self.held_confirm(Some(target.clone()), focused, t::HOLD_UNINSTALL);
             }
-            Target::ConfirmAll => return self.held_confirm(target.clone(), focused),
+            Target::ConfirmAll => {
+                return self.held_confirm(Some(target.clone()), focused, t::HOLD_UNINSTALL_ALL);
+            }
             Target::Confirm if self.sheet == Some(Sheet::Install) => {
                 let unseen = matches!(&self.screen, Screen::Game(id)
                     if self.install_choice(id) == crate::app::install::Choice::Unseen);
@@ -988,17 +995,17 @@ impl App {
 
     /// A destructive confirmation: held with the controller, the keyboard or the pointer, its
     /// frame filling as it is held.
-    fn held_confirm<'a>(&self, target: Target, focused: bool) -> Part<'a> {
-        let words = if target == Target::ConfirmAll {
-            t::HOLD_UNINSTALL_ALL
-        } else {
-            t::HOLD_UNINSTALL
-        };
-        // Only the choice held fills, with two on the sheet (lot G-08b).
-        let held = if self.focused().as_ref() == Some(&target) {
-            self.held()
-        } else {
-            0.0
+    /// `target`, when given, is the choice of a sheet that may hold two: only the one held fills
+    /// (lot G-08b).
+    fn held_confirm<'a>(
+        &self,
+        target: Option<Target>,
+        focused: bool,
+        words: sherlock_ui::i18n::Tr,
+    ) -> Part<'a> {
+        let held = match &target {
+            Some(target) if self.focused().as_ref() != Some(target) => 0.0,
+            _ => self.held(),
         };
         let fill: Part<'a> = if held > 0.0 {
             let share = (held * 1000.0) as u16;
@@ -1035,8 +1042,8 @@ impl App {
                 .clip(true)
                 .style(look::held(focused)),
         )
-        .on_press(if target == Target::ConfirmAll {
-            Message::Activate(target)
+        .on_press(if target == Some(Target::ConfirmAll) {
+            Message::Activate(Target::ConfirmAll)
         } else {
             Message::HoldStart
         })

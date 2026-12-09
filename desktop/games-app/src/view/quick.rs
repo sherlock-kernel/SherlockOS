@@ -16,7 +16,7 @@ use sherlock_ui::typography;
 use super::panel::{Choice, End, Lead};
 use super::{label, muted, overline, title};
 use crate::app::{App, Message, Picture};
-use crate::quick::{DiscordState, Item, Page};
+use crate::quick::{DiscordState, Item, Page, Panel};
 
 type Part<'a> = Element<'a, Message>;
 
@@ -161,7 +161,11 @@ impl App {
             .spacing(look::SMALL_GAP)
             .into()
         });
-        self.panel_over(body, left, look::quick_scrim, Message::QuickToggle)
+        let panel = self.panel_over(body, left, look::quick_scrim, Message::QuickToggle);
+        match &self.leave {
+            Some(leave) => stack![panel, self.leave_layer(leave)].into(),
+            None => panel,
+        }
     }
 
     /// The game running: its cover, its name and since when, then « Revenir au jeu » and
@@ -393,6 +397,20 @@ impl App {
                     }
                 }
             }
+            // A companion that runs (ADR 0066): where its window is, A brings it back.
+            Item::RsiLauncher => {
+                let value = match s.rsi_launcher.unwrap_or_default() {
+                    Panel::Shown => t::OPEN,
+                    Panel::Hidden => t::COMPANION_HIDDEN,
+                    Panel::Closed => t::COMPANION_BACKGROUND,
+                };
+                choice(
+                    Lead::Icon(Icon::Maximize),
+                    "RSI Launcher",
+                    Some(value.get().to_owned()),
+                    End::Open,
+                )
+            }
             Item::Window(i) => {
                 let Some(window) = s.windows.get(*i) else {
                     return Space::new().into();
@@ -474,6 +492,7 @@ impl App {
     pub(crate) fn quick_hints(&self) -> Vec<(look::Button, Tr)> {
         use look::Button::*;
         let back = match &self.menu {
+            _ if self.leave.is_some() => t::LEAVE_STAY,
             Some(menu) if menu.page != Page::Main => t::HINT_BACK,
             _ => t::HINT_CLOSE,
         };
@@ -488,6 +507,8 @@ impl App {
             vec![(South, t::HINT_DONE), (East, t::HINT_CLOSE)]
         } else if self.holding_needed() {
             vec![(South, t::HINT_HOLD), (East, back)]
+        } else if self.menu.as_ref().and_then(|m| m.focused()) == Some(Item::RsiLauncher) {
+            vec![(South, t::HINT_OPEN), (East, back)]
         } else if self.closes_discord() {
             vec![
                 (South, t::HINT_SELECT),

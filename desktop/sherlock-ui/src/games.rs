@@ -1402,6 +1402,11 @@ pub mod text {
     pub const CAPTURE_SAVED: Tr = Tr("games-capture-saved");
     pub const CAPTURE_FAILED: Tr = Tr("games-capture-failed");
     pub const SIGN_IN_STEAM: Tr = Tr("games-sign-in-steam");
+    // « Revenir au bureau ? » (lot J-48).
+    pub const LEAVE_TITLE: Tr = Tr("games-leave-title");
+    pub const LEAVE_STAY: Tr = Tr("games-leave-stay");
+    pub const LEAVE_DISCORD: Tr = Tr("games-leave-discord");
+    pub const HOLD_DESKTOP: Tr = Tr("games-hold-desktop");
     /// The group of the other windows of the game mode, in « Accès rapide » (lot J-47).
     pub const QUICK_WINDOWS: Tr = Tr("games-quick-windows");
     pub const HINT_CLOSE_WINDOW: Tr = Tr("games-hint-close-window");
@@ -1431,6 +1436,9 @@ pub mod text {
     pub const DISCORD_ABSENT: Tr = Tr("games-discord-absent");
     pub const DISCORD_NO_FLATPAK: Tr = Tr("games-discord-no-flatpak");
     pub const DISCORD_CLOSE: Tr = Tr("games-discord-close");
+    // The game mode's companions (ADR 0066).
+    pub const COMPANION_HIDDEN: Tr = Tr("games-companion-hidden");
+    pub const COMPANION_BACKGROUND: Tr = Tr("games-companion-background");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at
