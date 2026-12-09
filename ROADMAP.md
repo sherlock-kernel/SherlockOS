@@ -414,7 +414,7 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | --- | --- | --- |
 | L-10 | Lab app: shell and navigation | In review |
 | L-11 | Containers: list, start, stop, logs | In review |
-| L-12 | Sandboxes: create, freeze, throw away, network cut | Planned |
+| L-12 | Sandboxes: create, freeze, throw away, network cut | In review |
 | L-13 | Tools: Rust, Java, Node and Python, a version per project | Planned |
 | L-14 | Project templates | Planned |
 | L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors | Planned |

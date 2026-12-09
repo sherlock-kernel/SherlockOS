@@ -10,6 +10,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use docker_engine::sandbox::{self, Change};
 use docker_engine::{Action, Engine, Failure, Paths, State};
 use iced::{Pixels, Settings};
 use iced_test::simulator::Simulator;
@@ -75,11 +76,20 @@ pub fn fake_docker(
             let mut reader = BufReader::new(&stream);
             let mut request = String::new();
             let _ = reader.read_line(&mut request);
-            let mut header = String::new();
+            let (mut header, mut length) = (String::new(), 0);
             while reader.read_line(&mut header).is_ok_and(|n| n > 2) {
+                if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap_or(0);
+                }
                 header.clear();
             }
-            let line = request.trim().to_owned();
+            // A body, when sent, is logged after the request's line.
+            let mut body = vec![0; length];
+            let _ = std::io::Read::read_exact(&mut reader, &mut body);
+            let mut line = request.trim().to_owned();
+            if length > 0 {
+                line = format!("{line} {}", String::from_utf8_lossy(&body));
+            }
             log.lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(line.clone());
@@ -289,6 +299,13 @@ fn captures_of_the_lab() {
         let (mut list, _) = shown();
         for (name, size) in [("1080p", (1920.0, 1080.0)), ("small", (760.0, 520.0))] {
             capture(&list, &format!("containers-{theme}-{name}"), size);
+        }
+        let mut sandboxes = with_sandboxes();
+        let _ = sandboxes.update(Message::NewSandbox);
+        let _ = sandboxes.update(Message::SandboxName("essai-script".into()));
+        let _ = sandboxes.update(Message::AskThrowAway(id("ba03")));
+        for (name, size) in [("1080p", (1920.0, 1080.0)), ("small", (760.0, 520.0))] {
+            capture(&sandboxes, &format!("sandboxes-{theme}-{name}"), size);
         }
         let _ = list.update(Message::Logs(id("f00d")));
         let _ = list.update(Message::LogsRead(id("f00d"), Ok(log_lines())));
@@ -524,4 +541,328 @@ fn an_uptime_is_said_in_its_largest_unit() {
         "En marche depuis 0 s",
         "a clock behind Docker's"
     );
+}
+
+/// The Lab on a Docker with the two containers of `listed` and three sandboxes: the first
+/// running with the network cut, the second frozen with the network, the third stopped.
+fn with_sandboxes() -> App {
+    let sandboxes = format!(
+        r#"[{{"Id":"{}","Names":["/essai-smithay"],"Image":"debian:stable-slim","State":"running",
+             "Labels":{{"org.sherlockos.lab.sandbox":"1"}},"NetworkSettings":{{"Networks":{{"none":{{}}}}}}}},
+           {{"Id":"{}","Names":["/revue-api"],"Image":"node:22-slim","State":"paused",
+             "Labels":{{"org.sherlockos.lab.sandbox":"1"}},"NetworkSettings":{{"Networks":{{"bridge":{{}}}}}}}},
+           {{"Id":"{}","Names":["/script-inconnu"],"Image":"alpine:3","State":"exited",
+             "Labels":{{"org.sherlockos.lab.sandbox":"1"}},"NetworkSettings":{{"Networks":{{}}}}}}]"#,
+        id("ba01"),
+        id("ba02"),
+        id("ba03")
+    );
+    let mut all = docker_engine::containers(listed().as_bytes());
+    all.extend(docker_engine::containers(sandboxes.as_bytes()));
+    let mut app = lab(Paths::default());
+    app.section = Section::Sandboxes;
+    let _ = app.update(Message::Read(Box::new(Engine::Running {
+        version: "29.1.0".into(),
+        containers: all,
+    })));
+    app
+}
+
+#[test]
+fn the_sandboxes_are_listed_apart_with_their_state_and_network() {
+    let mut app = with_sandboxes();
+    assert_eq!(app.listed(true).unwrap().len(), 3);
+    assert_eq!(
+        app.listed(false).unwrap().len(),
+        2,
+        "not among the containers"
+    );
+    for line in [
+        "Bacs à sable",
+        "Nouveau bac à sable",
+        "essai-smithay",
+        "debian:stable-slim",
+        "Réseau coupé",
+        "Figé",
+        "Réseau ouvert",
+        "script-inconnu",
+        "Arrêté",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let mut ui = simulator(&app);
+    for button in [
+        "Terminal",
+        "Figer",
+        "Ouvrir le réseau",
+        "Reprendre",
+        "Couper le réseau",
+        "Lancer",
+    ] {
+        ui.click(button).unwrap();
+    }
+    let messages: Vec<_> = ui.into_messages().collect();
+    let (running, frozen, stopped) = (id("ba01"), id("ba02"), id("ba03"));
+    assert!(matches!(
+        &messages[..],
+        [
+            Message::Shell(a),
+            Message::Change(b, Change::Freeze),
+            Message::Change(c, Change::OpenNetwork),
+            Message::Change(d, Change::Thaw),
+            Message::Change(e, Change::CutNetwork),
+            Message::Act(f, Action::Start),
+        ] if *a == running && *b == running && *c == running && *d == frozen && *e == frozen
+            && *f == stopped
+    ));
+    let _ = app.update(Message::Open(Section::Containers));
+    assert!(
+        !shows(&app, "essai-smithay"),
+        "the containers leave them out"
+    );
+}
+
+#[test]
+fn a_sandbox_is_named_checked_and_made_sealed() {
+    let mut app = with_sandboxes();
+    let _ = app.update(Message::NewSandbox);
+    assert!(!shows(&app, "Nouveau bac à sable"), "the form is open");
+    assert!(shows(
+        &app,
+        "Il naît sans réseau et sans accès à tes fichiers. L'image est téléchargée si elle manque."
+    ));
+    let _ = app.update(Message::SandboxName("Essai".into()));
+    assert!(shows(
+        &app,
+        "Des minuscules, des chiffres et des tirets, 32 au plus, sans tiret au début."
+    ));
+    let _ = app.update(Message::CreateSandbox);
+    assert!(
+        !app.form.as_ref().unwrap().creating,
+        "a wrong name is not sent"
+    );
+    let _ = app.update(Message::SandboxName("front-next".into()));
+    assert!(shows(&app, "Ce nom est déjà pris."));
+    let _ = app.update(Message::CreateSandbox);
+    assert!(!app.form.as_ref().unwrap().creating, "nor a taken one");
+    let _ = app.update(Message::SandboxName("essai".into()));
+    let _ = app.update(Message::SandboxBase("alpine:3"));
+    let _ = app.update(Message::CreateSandbox);
+    assert!(app.form.as_ref().unwrap().creating);
+    assert!(shows(&app, "Création…"));
+    let _ = app.update(Message::CancelSandbox);
+    assert!(app.form.is_some(), "kept while Docker makes it");
+    let _ = app.update(Message::Created(Err(Failure::Refused(
+        "pull access denied".into(),
+    ))));
+    assert!(shows(&app, "Docker a refusé : pull access denied"));
+    let _ = app.update(Message::Created(Ok(id("ba04"))));
+    assert!(app.form.is_none());
+
+    // What Docker is asked: the container made sealed, then started.
+    let dir = folder("create");
+    let socket = dir.join("docker.sock");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    fake_docker(
+        &socket,
+        vec![
+            (
+                "/containers/create?name=essai".into(),
+                201,
+                format!(r#"{{"Id":"{}","Warnings":[]}}"#, id("ba04")),
+            ),
+            (
+                format!("/containers/{}/start", id("ba04")),
+                204,
+                String::new(),
+            ),
+        ],
+        log.clone(),
+    );
+    assert_eq!(
+        sandbox::create(&socket, "essai", "alpine:3"),
+        Ok(id("ba04"))
+    );
+    assert_eq!(sandbox::create(&socket, "a/../b", "alpine:3").ok(), None);
+    assert_eq!(sandbox::create(&socket, "essai", "evil:latest").ok(), None);
+    let log = log.lock().unwrap().clone();
+    let made = sandbox::config("alpine:3", "essai").to_string();
+    assert_eq!(
+        log,
+        [
+            format!("POST /v1.41/containers/create?name=essai HTTP/1.1 {made}"),
+            format!("POST /v1.41/containers/{}/start HTTP/1.1", id("ba04")),
+        ],
+        "a wrong name or image never sent"
+    );
+
+    // An image missing is pulled; Docker says its failure in the pull's lines.
+    let socket = dir.join("pull.sock");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    fake_docker(
+        &socket,
+        vec![(
+            "/images/create?fromImage=alpine&tag=3".into(),
+            200,
+            "{\"status\":\"Pulling\"}\n{\"error\":\"pull access denied\"}\n".into(),
+        )],
+        log.clone(),
+    );
+    assert_eq!(
+        sandbox::create(&socket, "essai", "alpine:3"),
+        Err(Failure::Refused("pull access denied".into()))
+    );
+    assert_eq!(log.lock().unwrap().len(), 2, "made, pulled, not made again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_sandbox_is_frozen_cut_and_thrown_away_once_confirmed() {
+    let mut app = with_sandboxes();
+    let (running, frozen) = (id("ba01"), id("ba02"));
+    for (which, change) in [
+        (&running, Change::Thaw),
+        (&running, Change::CutNetwork),
+        (&frozen, Change::Freeze),
+        (&frozen, Change::OpenNetwork),
+        (&running, Change::ThrowAway),
+    ] {
+        let _ = app.update(Message::Change(which.clone(), change));
+        assert_eq!(
+            app.busy, None,
+            "{change:?} does not fit, or is not confirmed"
+        );
+    }
+    let _ = app.update(Message::AskThrowAway(running.clone()));
+    assert!(shows(
+        &app,
+        "Jeter essai-smithay et tout ce qu'il contient ?"
+    ));
+    let mut ui = simulator(&app);
+    ui.click("Annuler").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(messages[..], [Message::CancelThrowAway]));
+    let _ = app.update(Message::Change(running.clone(), Change::ThrowAway));
+    assert_eq!(app.busy.as_deref(), Some(running.as_str()), "confirmed");
+    let _ = app.update(Message::Change(frozen.clone(), Change::Thaw));
+    assert_eq!(app.busy.as_deref(), Some(running.as_str()), "one at a time");
+    let _ = app.update(Message::Changed(running.clone(), Err(Failure::Silent)));
+    assert!((app.busy.is_none() && app.confirm.is_none()));
+    assert!(shows(
+        &app,
+        "Docker n'a pas répondu à temps. Réessaie dans un instant."
+    ));
+
+    // What Docker is asked for each.
+    let dir = folder("change");
+    let socket = dir.join("docker.sock");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let ok = |path: String, status| (path, status, String::new());
+    fake_docker(
+        &socket,
+        vec![
+            ok(format!("/containers/{running}/pause"), 204),
+            ok(format!("/containers/{running}/unpause"), 204),
+            ok("/networks/bridge/connect".into(), 200),
+            ok("/networks/bridge/disconnect".into(), 200),
+            ok(format!("/containers/{running}?v=1&force=1"), 204),
+        ],
+        log.clone(),
+    );
+    for change in [
+        Change::Freeze,
+        Change::Thaw,
+        Change::OpenNetwork,
+        Change::CutNetwork,
+        Change::ThrowAway,
+    ] {
+        assert_eq!(
+            sandbox::change(&socket, &running, change),
+            Ok(()),
+            "{change:?}"
+        );
+    }
+    assert_eq!(
+        sandbox::change(&socket, "../x", Change::ThrowAway),
+        Err(Failure::Gone),
+        "never sent"
+    );
+    let (attach, detach) = (
+        format!(r#"{{"Container":"{running}"}}"#),
+        format!(r#"{{"Container":"{running}","Force":true}}"#),
+    );
+    assert_eq!(
+        *log.lock().unwrap(),
+        [
+            format!("POST /v1.41/containers/{running}/pause HTTP/1.1"),
+            format!("POST /v1.41/containers/{running}/unpause HTTP/1.1"),
+            format!("POST /v1.41/networks/none/disconnect HTTP/1.1 {detach}"),
+            format!("POST /v1.41/networks/bridge/connect HTTP/1.1 {attach}"),
+            format!("POST /v1.41/networks/bridge/disconnect HTTP/1.1 {detach}"),
+            format!("DELETE /v1.41/containers/{running}?v=1&force=1 HTTP/1.1"),
+        ],
+        "made in none: left first, then the bridge joined; thrown away with its volumes"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_running_sandbox_s_shell_opens_in_the_terminal() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = folder("shell");
+    let out = dir.join("args");
+    let terminal = dir.join("terminal");
+    std::fs::write(
+        &terminal,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}.part\nmv {0}.part {0}\n",
+            out.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut app = with_sandboxes();
+    app.terminal = terminal.into_os_string();
+    let _ = app.update(Message::Shell(id("ba02")));
+    let _ = app.update(Message::Shell(id("ba01")));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !out.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let args = std::fs::read_to_string(&out).unwrap();
+    let running = id("ba01");
+    assert_eq!(
+        args.lines().collect::<Vec<_>>(),
+        [
+            "--sandbox",
+            "essai-smithay",
+            "-e",
+            "docker",
+            "exec",
+            "-it",
+            running.as_str(),
+            "sh"
+        ],
+        "the running one only, by Docker's id"
+    );
+    app.terminal = dir.join("none").into_os_string();
+    let _ = app.update(Message::Shell(running));
+    assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_sandboxes_speak_english_too() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::English));
+    let app = with_sandboxes();
+    for line in [
+        "Sandboxes",
+        "New sandbox",
+        "Network cut",
+        "Frozen",
+        "Throw away",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    sherlock_ui::i18n::set_thread_language(None);
 }
