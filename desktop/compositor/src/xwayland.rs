@@ -325,6 +325,8 @@ impl XwmHandler for State {
     }
 
     fn unmapped_window(&mut self, _xwm: XwmId, surface: X11Surface) {
+        // A window of Steam kept out of the space leaves that list when it unmaps (issue #971).
+        self.steam_hidden.retain(|s| *s != surface);
         if let Some(window) = self.x11_window(&surface) {
             let focused = self.focused_window().as_ref() == Some(&window);
             self.start_closing(&window);
@@ -340,7 +342,9 @@ impl XwmHandler for State {
         }
     }
 
-    fn destroyed_window(&mut self, _xwm: XwmId, _surface: X11Surface) {}
+    fn destroyed_window(&mut self, _xwm: XwmId, surface: X11Surface) {
+        self.steam_hidden.retain(|s| *s != surface);
+    }
 
     /// A floating window takes the size it asks for, but not the place: the compositor places
     /// it. Maximized, snapped or fullscreen, it keeps its own size.
