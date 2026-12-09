@@ -22,6 +22,7 @@ mod quick;
 mod scheduler;
 mod shell;
 mod surroundings;
+mod tray;
 mod view;
 
 fn main() -> ExitCode {

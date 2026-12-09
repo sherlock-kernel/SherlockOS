@@ -721,6 +721,58 @@ mod tests {
         assert_eq!(h.state.focused_window(), window, "with the keyboard");
     }
 
+    /// A companion (ADR 0066): hiding Discord leaves the other windows alone, and showing it
+    /// brings back a window minimized too, raised, with the keyboard; the state file says it.
+    #[test]
+    fn a_companion_minimized_comes_back_and_its_stand_is_written() {
+        use compositor::game_panel::{Companion, Request, STATE_FILE, Stand};
+        let mut h = Harness::start();
+        let _other = h.show_window();
+        let shown = h.show_window();
+        shown.toplevel.set_app_id("com.discordapp.Discord".into());
+        shown.surface.commit();
+        h.run_until("its app id", |_, s| s.panel_stand() == Stand::Shown);
+        assert_eq!(
+            h.state.companion_stand(Companion::RsiLauncher),
+            Stand::Closed
+        );
+
+        h.state.companion_request(Companion::Discord, Request::Hide);
+        assert_eq!(
+            h.state.space.elements().count(),
+            1,
+            "the other window stays"
+        );
+        assert_eq!(h.state.panel_stand(), Stand::Hidden);
+        h.state.companion_request(Companion::Discord, Request::Show);
+        assert_eq!(h.state.space.elements().count(), 2);
+
+        // Outside the game mode a minimize is a minimize: it counts as hidden all the same.
+        let discord = h.state.focused_window().expect("Discord has the keyboard");
+        h.state.minimize(&discord);
+        assert_eq!(h.state.panel_stand(), Stand::Hidden);
+        let dir = std::env::temp_dir().join(format!("headless-companions-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        h.state.game_panel_tick(&dir);
+        let text = std::fs::read_to_string(dir.join(STATE_FILE)).unwrap();
+        assert_eq!(text, "discord hidden\n");
+
+        std::fs::write(
+            dir.join(compositor::game_panel::REQUEST_FILE),
+            "show discord",
+        )
+        .unwrap();
+        h.state.game_panel_tick(&dir);
+        assert!(
+            !h.state.is_minimized(&discord),
+            "back from its minimized state"
+        );
+        assert_eq!(h.state.focused_window(), Some(discord), "with the keyboard");
+        let text = std::fs::read_to_string(dir.join(STATE_FILE)).unwrap();
+        assert_eq!(text, "discord shown\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_client_creates_a_window_and_receives_its_configure() {
         let mut h = Harness::start();

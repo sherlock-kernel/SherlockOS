@@ -792,9 +792,10 @@ counter's switch shown at once by MangoHud under Proton.
   réessaie. » and the journal keeps flatpak's own last error line (200 characters at most), or
   its exit code when it wrote nothing (lot J-40). Its window is the game mode's
   panel (lot Q-220, `docs/compositor.md`): the compositor puts it over everything, centred, and
-  says in `$XDG_RUNTIME_DIR/sherlockos-discord-panel` whether it is shown or hidden; the
-  interface reads that file each second (`quick::discord_panel`, shared with « Menu »)
-  and asks `show` or `hide` in `sherlockos-discord-request` (`quick::ask_panel`). While it shows,
+  says in `$XDG_RUNTIME_DIR/sherlockos-companions` whether it is shown or hidden (`discord
+  shown`); the interface reads that file each second (`quick::discord_panel`, shared with
+  « Menu ») and asks `show discord` or `hide discord` in `sherlockos-companion-request`
+  (`quick::ask_panel`). While it shows,
   the band under it says that Discord runs on once hidden and, while a controller is used,
   « Discord se pilote à la souris ou au clavier. » (lot J-49), with « Masquer Discord »; B hides
   it too, and the
@@ -827,7 +828,7 @@ counter's switch shown at once by MangoHud under Proton.
   the percentage flatpak writes as it goes (`quick::install_progress`, its output read on one
   pipe with its errors); before flatpak says one, the time it has been installing. Installed:
   « Discord », « Installé ». Open (its socket or its window): « Discord », a green dot,
-  « Ouvert »; X on the tile, « Fermer Discord », ends its Flatpak (`flatpak kill
+  « Ouvert »; X on the tile or on its row of « Menu », « Quitter Discord » (lot G-12), ends its Flatpak (`flatpak kill
   com.discordapp.Discord`; the distribution's `discord` is not ended from here). Its install
   failed: the banner « Impossible d'installer Discord. Vérifie la connexion, puis réessaie. »
   with « Réessayer », which installs it again. « Connecté » is never written for Discord.
@@ -835,6 +836,28 @@ counter's switch shown at once by MangoHud under Proton.
   `games-menu-*`. **Not verified on a machine**: the percentage of a real `flatpak install`
   written to a pipe (flatpak may write it only to a terminal: the time shows then), and X ending
   a call in progress.
+
+- **Companions** (ADR 0066, lot G-12): Discord and the RSI Launcher are never lost in the game
+  mode. The compositor's cross (and any close request it would send, a minimize too) hides a
+  companion's windows instead of closing them (`docs/compositor.md`); « Quitter Discord » is the
+  only way to end Discord from the mode. While the RSI Launcher runs (its process `RSI
+  Launcher.exe`, or a window the compositor lists), a row « RSI Launcher » sits under « Outils »
+  with where its window is: « Ouvert » (a green dot), « Masqué », « En arrière-plan » (running
+  without a window, in its tray). A, « Ouvrir », brings it back: a hidden or minimized window
+  through the compositor (`show rsi-launcher`); without a window, its tray item's `Activate`
+  when a `StatusNotifierWatcher` answers (`tray.rs`; none does in the game mode until lot
+  G-12b), else the launcher started again (`Source::launcher`), which brings the one running in
+  front. Discord's tile does the same when Discord runs without a window: its tray item, else
+  `flatpak run` (or `discord`) again, which Discord's single instance turns into its window.
+  **Discord started again**: in the game mode's session, when Discord's process (`Discord`,
+  the user's, read in `/proc` each second) went away while the player had not asked « Quitter
+  Discord », the interface starts it again, three times in ten minutes at most
+  (`quick::restart_due`); Discord's own « Quit » (Ctrl + Q) counts as gone. Tests:
+  `discord_gone_is_started_again_a_few_times`, `a_companion_runs_when_its_process_is_there`,
+  `the_rsi_launcher_has_a_row_while_it_runs` (`quick.rs`), `companions_are_quit_in_words_and_brought_back`
+  (`app/tests.rs`), the tray's addresses (`tray.rs`). **Not verified on a machine**: Discord and
+  the RSI Launcher hidden by the cross then shown again, Discord's single instance showing its
+  window on a second `flatpak run`, the RSI Launcher's under Wine, a tray item's names.
 
 **Not verified on a machine** (the reference laptop was not used): Steam's client also opens
 its own overlay on the guide button when Steam Input handles the controller; MangoHud reading

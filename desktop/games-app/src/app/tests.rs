@@ -1931,6 +1931,73 @@ fn discord_has_one_state_and_its_tile_closes_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// ADR 0066: « Quitter Discord » from its row of « Menu » too (X), after which it is never
+/// started again; the RSI Launcher's row of « Accès rapide » brings its hidden window back
+/// through the compositor.
+#[test]
+fn companions_are_quit_in_words_and_brought_back() {
+    use crate::quick::{DiscordState, Item, Panel, Places, Status};
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-companions-{}", std::process::id()));
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(dir.join(".var/app").join(crate::quick::DISCORD_FLATPAK)).unwrap();
+    let flatpak = bin.join("flatpak");
+    std::fs::write(
+        &flatpak,
+        "#!/bin/sh\necho \"$*\" > \"$(dirname \"$0\")/calls\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        state: dir.join(".local/state"),
+        home: dir.clone(),
+        path: vec![bin.clone()],
+    });
+
+    app.discord = DiscordState::Open;
+    let _ = app.update(Message::Activate(Target::Accounts));
+    let discord = vec![Target::Account(super::accounts::Action::Discord)];
+    let row = app.targets().iter().position(|r| *r == discord).unwrap();
+    app.focus = Focus::at(row, 0);
+    assert!(hinted(&app).contains(&(look::Button::West, t::DISCORD_CLOSE)));
+    let _ = app.update(Message::Press(Press::Options));
+    let calls = bin.join("calls");
+    for _ in 0..100 {
+        if calls.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap(),
+        format!("kill {}\n", crate::quick::DISCORD_FLATPAK)
+    );
+    assert_eq!(app.discord_state(), DiscordState::Installed);
+    assert!(app.discord_quit, "quit in words: not started again");
+    assert!(!hinted(&app).contains(&(look::Button::West, t::DISCORD_CLOSE)));
+    let _ = app.update(Message::Press(Press::Back));
+
+    let _ = app.update(Message::Press(Press::Home));
+    let status = Status {
+        rsi_launcher: Some(Panel::Hidden),
+        ..Status::default()
+    };
+    let _ = app.update(Message::QuickRead(Box::new(status)));
+    app.menu.as_mut().unwrap().focus_on(&Item::RsiLauncher);
+    assert!(
+        app.quick_hints()
+            .contains(&(look::Button::South, t::HINT_OPEN))
+    );
+    let _ = app.update(Message::QuickItem(Item::RsiLauncher));
+    assert!(app.menu.is_none(), "the menu closes");
+    let asked = std::fs::read_to_string(dir.join(crate::quick::COMPANION_REQUEST_FILE));
+    assert_eq!(asked.unwrap(), "show rsi-launcher\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The hints shown, as buttons and words.
 fn hinted(app: &App) -> Vec<(look::Button, Tr)> {
     app.hints().iter().map(|h| (h.button, h.words)).collect()
