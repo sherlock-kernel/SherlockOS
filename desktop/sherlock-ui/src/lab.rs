@@ -1,8 +1,8 @@
 //! The Lab (lot L-10): its sizes, styles and texts. The Labo board
 //! (`docs/design/planches/Labo.dc.html`, `LaboClair.dc.html`) draws it: the sections on the
 //! left over the card of Docker's engine, the section open on the right under its title. Only
-//! the sections that do something are shown: « Conteneurs » first (lot L-11). See
-//! `docs/lab.md`.
+//! the sections that do something are shown: « Bacs à sable » (lot L-12), « Conteneurs » (lot
+//! L-11). See `docs/lab.md`.
 
 use crate::i18n::Tr;
 
@@ -27,6 +27,11 @@ pub const ROW_GAP: f32 = 2.0;
 pub const STATE_WIDTH: f32 = 220.0;
 /// Narrower than this, the list puts a container's actions under its name and state.
 pub const NARROW_LIST: f32 = 820.0;
+/// A sandbox's row is wider: its actions take more room.
+pub const NARROW_SANDBOXES: f32 = 960.0;
+/// The form of a new sandbox: the name's field, the image's menu.
+pub const NAME_FIELD_WIDTH: f32 = 280.0;
+pub const BASE_MENU_WIDTH: f32 = 220.0;
 /// The lines of a log kept on screen, read again with each tick while followed.
 pub const LOG_TAIL: usize = 500;
 
@@ -76,6 +81,29 @@ pub mod text {
     pub const LOGS_EMPTY: Tr = Tr("lab-logs-empty");
     pub const BACK: Tr = Tr("lab-back");
     pub const FOLLOW: Tr = Tr("lab-follow");
+    /// The sandboxes (lot L-12): the list, the form that makes one, their actions.
+    pub const SANDBOXES: Tr = Tr("lab-sandboxes");
+    pub const SANDBOXES_LINE: Tr = Tr("lab-sandboxes-line");
+    pub const NEW_SANDBOX: Tr = Tr("lab-new-sandbox");
+    pub const NO_SANDBOX: Tr = Tr("lab-no-sandbox");
+    pub const SANDBOX_NAME: Tr = Tr("lab-sandbox-name");
+    pub const SANDBOX_NAME_RULE: Tr = Tr("lab-sandbox-name-rule");
+    pub const SANDBOX_NAME_TAKEN: Tr = Tr("lab-sandbox-name-taken");
+    pub const SANDBOX_SEALED: Tr = Tr("lab-sandbox-sealed");
+    pub const CREATE: Tr = Tr("lab-create");
+    pub const CREATING: Tr = Tr("lab-creating");
+    pub const CANCEL: Tr = Tr("lab-cancel");
+    pub const SANDBOX_FROZEN: Tr = Tr("lab-sandbox-frozen");
+    pub const NETWORK_CUT: Tr = Tr("lab-network-cut");
+    pub const NETWORK_OPEN: Tr = Tr("lab-network-open");
+    pub const TERMINAL: Tr = Tr("lab-terminal");
+    pub const FREEZE: Tr = Tr("lab-freeze");
+    pub const THAW: Tr = Tr("lab-thaw");
+    pub const LAUNCH: Tr = Tr("lab-launch");
+    pub const CUT_NETWORK: Tr = Tr("lab-cut-network");
+    pub const OPEN_NETWORK: Tr = Tr("lab-open-network");
+    pub const THROW_AWAY: Tr = Tr("lab-throw-away");
+    pub const SHELL_FAILED: Tr = Tr("lab-shell-failed");
 
     /// « En marche depuis 3 h »: `seconds` said in its largest whole unit.
     pub fn running_since(seconds: i64) -> String {
@@ -100,6 +128,11 @@ pub mod text {
 
     pub fn logs_line(count: usize) -> String {
         crate::t!("lab-logs-line", count = count)
+    }
+
+    /// The confirmation before a sandbox is thrown away.
+    pub fn throw_away_ask(name: &str) -> String {
+        crate::t!("lab-throw-away-ask", name = name)
     }
 
     /// What to do when the socket is closed to `user`: the group, and the login after.

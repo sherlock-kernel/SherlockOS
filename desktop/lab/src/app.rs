@@ -4,26 +4,30 @@
 
 use std::time::Instant;
 
-use docker_engine::{Action, Engine, Failure, Paths};
+use docker_engine::sandbox::Change;
+use docker_engine::{Action, Container, Engine, Failure, Paths};
 use iced::{Event, Subscription, Task, event, window};
 use sherlock_ui::color::{Theme, ThemeFade};
 use sherlock_ui::lab::text as t;
 
 mod containers;
+mod sandboxes;
 #[cfg(test)]
 mod tests;
 
 pub use containers::{LOGS, Logs};
+pub use sandboxes::Form;
 
 /// A section of the Lab, in the order of its column. Only those that do something are there:
-/// the sandboxes, the tools and the templates come with their lots (L-12 to L-14).
+/// the tools and the templates come with their lots (L-13, L-14).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    Sandboxes,
     Containers,
 }
 
 impl Section {
-    pub const ALL: [Self; 1] = [Self::Containers];
+    pub const ALL: [Self; 2] = [Self::Sandboxes, Self::Containers];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +55,21 @@ pub enum Message {
     LogsRead(String, Result<Vec<String>, Failure>),
     Follow(bool),
     CloseLogs,
+    /// « Nouveau bac à sable »: the form, its name and image, « Créer » and Docker's answer.
+    NewSandbox,
+    SandboxName(String),
+    SandboxBase(&'static str),
+    CreateSandbox,
+    CancelSandbox,
+    Created(Result<String, Failure>),
+    /// A sandbox frozen, thawed, given or cut from the network, thrown away once confirmed
+    /// (« Jeter », then its confirmation), and Docker's answer.
+    Change(String, Change),
+    AskThrowAway(String),
+    CancelThrowAway,
+    Changed(String, Result<(), Failure>),
+    /// « Terminal »: a shell in the sandbox, in the terminal's window.
+    Shell(String),
     /// « Démarrer Docker »: systemd took the start, or polkit refused it.
     StartDocker,
     DockerStarted(bool),
@@ -79,6 +98,14 @@ pub struct App {
     pub failed: Option<(String, Failure)>,
     /// The logs open in place of the list.
     pub logs: Option<Logs>,
+    /// The form of a new sandbox, while open.
+    pub form: Option<Form>,
+    /// The sandbox whose « Jeter » waits for its confirmation; the one whose terminal did not
+    /// open.
+    pub confirm: Option<String>,
+    pub shell_failed: Option<String>,
+    /// The terminal that opens a sandbox's shell.
+    pub terminal: std::ffi::OsString,
     /// A read under way: the tick waits for it.
     reading: bool,
     theme: ThemeFade,
@@ -103,6 +130,10 @@ impl App {
             busy: None,
             failed: None,
             logs: None,
+            form: None,
+            confirm: None,
+            shell_failed: None,
+            terminal: "sherlockos-terminal".into(),
             reading: false,
             theme: ThemeFade::default(),
             main: None,
@@ -125,10 +156,15 @@ impl App {
         t::APP_NAME.get().to_owned()
     }
 
-    /// The containers Docker listed, when it runs.
-    pub fn containers(&self) -> Option<&[docker_engine::Container]> {
+    /// The containers Docker listed, when it runs: the sandboxes, or the others.
+    pub fn listed(&self, sandboxes: bool) -> Option<Vec<&Container>> {
         match &self.engine {
-            Some(Engine::Running { containers, .. }) => Some(containers),
+            Some(Engine::Running { containers, .. }) => Some(
+                containers
+                    .iter()
+                    .filter(|c| c.sandbox == sandboxes)
+                    .collect(),
+            ),
             _ => None,
         }
     }
@@ -156,6 +192,17 @@ impl App {
             | Message::LogsRead(..)
             | Message::Follow(_)
             | Message::CloseLogs => return self.update_containers(message),
+            Message::NewSandbox
+            | Message::SandboxName(_)
+            | Message::SandboxBase(_)
+            | Message::CreateSandbox
+            | Message::CancelSandbox
+            | Message::Created(_)
+            | Message::Change(..)
+            | Message::AskThrowAway(_)
+            | Message::CancelThrowAway
+            | Message::Changed(..)
+            | Message::Shell(_) => return self.update_sandboxes(message),
             Message::StartDocker => {
                 if self.starting {
                     return Task::none();
