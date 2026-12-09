@@ -15,22 +15,29 @@ mod sandboxes;
 mod templates;
 #[cfg(test)]
 mod tests;
+mod tools;
 
 pub use containers::{LOGS, Logs};
 pub use sandboxes::Form;
 pub use templates::{Opener, ProjectForm, Projects};
+pub use tools::{Run, Tools};
 
-/// A section of the Lab, in the order of its column. Only those that do something are there:
-/// the tools come with their lot (L-13).
+/// A section of the Lab, in the order of its column. Only those that do something are there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Sandboxes,
     Containers,
     Templates,
+    Tools,
 }
 
 impl Section {
-    pub const ALL: [Self; 3] = [Self::Sandboxes, Self::Containers, Self::Templates];
+    pub const ALL: [Self; 4] = [
+        Self::Sandboxes,
+        Self::Containers,
+        Self::Templates,
+        Self::Tools,
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +95,19 @@ pub enum Message {
     ),
     OpenProject(Opener),
     CloseMade,
+    /// « Outils »: the project chosen and read; a version pinned (its form, « Fixer »); the
+    /// missing one installed, its output, « Annuler », « Fermer ».
+    ChooseProject,
+    ProjectChosen(Result<Option<std::path::PathBuf>, String>),
+    ToolsRead(Box<crate::tools::Report>),
+    EditPin(crate::tools::Tool),
+    PinVersion(String),
+    SetPin,
+    CancelPin,
+    Install(crate::tools::Tool),
+    Installing(crate::tools::install::Event),
+    CancelInstall,
+    CloseInstall,
     /// « Démarrer Docker »: systemd took the start, or polkit refused it.
     StartDocker,
     DockerStarted(bool),
@@ -126,6 +146,8 @@ pub struct App {
     pub terminal: std::ffi::OsString,
     /// The templates' section: its form, the project made.
     pub projects: Projects,
+    /// The tools' section: the project shown, its pins, the install.
+    pub tools: Tools,
     /// A read under way: the tick waits for it.
     reading: bool,
     theme: ThemeFade,
@@ -155,6 +177,7 @@ impl App {
             shell_failed: None,
             terminal: "sherlockos-terminal".into(),
             projects: Projects::new(),
+            tools: Tools::new(),
             reading: false,
             theme: ThemeFade::default(),
             main: None,
@@ -192,7 +215,12 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Open(section) => self.section = section,
+            Message::Open(section) => {
+                self.section = section;
+                if section == Section::Tools {
+                    return self.open_tools();
+                }
+            }
             Message::Read(engine) => {
                 self.reading = false;
                 self.now = appearance_config::epoch_now();
@@ -234,6 +262,17 @@ impl App {
             | Message::ProjectMade(..)
             | Message::OpenProject(_)
             | Message::CloseMade => return self.update_templates(message),
+            Message::ChooseProject
+            | Message::ProjectChosen(_)
+            | Message::ToolsRead(_)
+            | Message::EditPin(_)
+            | Message::PinVersion(_)
+            | Message::SetPin
+            | Message::CancelPin
+            | Message::Install(_)
+            | Message::Installing(_)
+            | Message::CancelInstall
+            | Message::CloseInstall => return self.update_tools(message),
             Message::StartDocker => {
                 if self.starting {
                     return Task::none();
@@ -312,6 +351,7 @@ impl App {
             close,
             Subscription::run_with((), crate::shell::ticks).map(|()| Message::Tick),
             window::close_events().map(Message::WindowClosed),
+            self.tools.subscription(),
         ])
     }
 }

@@ -31,7 +31,8 @@ pub struct Template {
     /// open a project in its container; nothing is pulled.
     pub image: Option<&'static str>,
     /// Each file's path in the project and its content. `gitignore` is written `.gitignore`:
-    /// kept without its dot here, it would ignore files of this repository.
+    /// kept without its dot here, it would ignore files of this repository; `tool-versions` is
+    /// written `.tool-versions` (the versions mise installs, lot L-13), for the same reason.
     pub files: &'static [(&'static str, &'static str)],
 }
 
@@ -50,7 +51,7 @@ pub const TEMPLATES: [Template; 5] = [
         folder: t::TEMPLATE_RUST_FOLDER,
         icon: Icon::Keyboard,
         image: Some("rust:1"),
-        files: files!("rust": "Cargo.toml", "src/main.rs", "README.md", "gitignore"),
+        files: files!("rust": "Cargo.toml", "src/main.rs", "README.md", "gitignore", "rust-toolchain.toml"),
     },
     Template {
         id: "python",
@@ -59,7 +60,7 @@ pub const TEMPLATES: [Template; 5] = [
         folder: t::TEMPLATE_PYTHON_FOLDER,
         icon: Icon::Document,
         image: Some("python:3-slim"),
-        files: files!("python": "main.py", "requirements.txt", "README.md", "gitignore"),
+        files: files!("python": "main.py", "requirements.txt", "README.md", "gitignore", "tool-versions"),
     },
     Template {
         id: "node",
@@ -68,7 +69,7 @@ pub const TEMPLATES: [Template; 5] = [
         folder: t::TEMPLATE_NODE_FOLDER,
         icon: Icon::Package,
         image: Some("node:22-slim"),
-        files: files!("node": "package.json", "tsconfig.json", "src/index.ts", "README.md", "gitignore"),
+        files: files!("node": "package.json", "tsconfig.json", "src/index.ts", "README.md", "gitignore", "tool-versions"),
     },
     Template {
         id: "web",
@@ -86,7 +87,7 @@ pub const TEMPLATES: [Template; 5] = [
         folder: t::TEMPLATE_JAVA_FOLDER,
         icon: Icon::Chip,
         image: Some("maven:3-eclipse-temurin-21"),
-        files: files!("java": "pom.xml", "src/main/java/app/App.java", "README.md", "gitignore"),
+        files: files!("java": "pom.xml", "src/main/java/app/App.java", "README.md", "gitignore", "tool-versions"),
     },
 ];
 
@@ -212,6 +213,7 @@ fn write(template: &Template, folder: &Path, name: &str) -> std::io::Result<()> 
     for (path, content) in files {
         let path = match path {
             "gitignore" => ".gitignore",
+            "tool-versions" => ".tool-versions",
             _ => path,
         };
         let file = folder.join(path);

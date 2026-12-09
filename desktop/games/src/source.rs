@@ -288,6 +288,11 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn running(&self) -> Option<Id> {
         None
     }
+    /// Whether the launcher counts its games' play time itself; else the Games interface counts
+    /// it (`played.rs`, lot G-14).
+    fn keeps_play_time(&self) -> bool {
+        true
+    }
     /// Whether an account is signed in, when the source needs one (Steam's sign-in window is
     /// then shown, ADR 0062).
     fn signed_in(&self) -> bool {
@@ -551,6 +556,52 @@ pub(crate) fn output(places: &Places, program: &Path, args: &[&str]) -> Option<S
     Some(String::from_utf8_lossy(&reader.join().ok()?).into_owned())
 }
 
+/// Ends the processes `pids` (`SIGTERM`), as a launcher's « Stop » does: Wine ends a Windows
+/// program on it. `Error::NotFound` when there are none.
+pub(crate) fn terminate(id: &Id, pids: &[u32]) -> Result<(), Error> {
+    if pids.is_empty() {
+        return Err(Error::NotFound(id.to_string()));
+    }
+    for pid in pids {
+        let Ok(pid) = i32::try_from(*pid) else {
+            continue;
+        };
+        if pid > 1 {
+            // SAFETY: `kill` takes a pid and a signal number, no memory; a pid gone since is
+            // only an error.
+            let _ = unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+    }
+    Ok(())
+}
+
+/// The Windows programs among the processes `pids` under `proc` (`/proc`), as Wine names their
+/// windows: the last part of their command line's first word, `game.exe`, in lower case. The
+/// compositor finds a game's window by them when its process is not known (lot G-14).
+pub fn windows_programs(proc: &Path, pids: &[u32]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for pid in pids.iter().take(256) {
+        let Ok(file) = std::fs::File::open(proc.join(pid.to_string()).join("cmdline")) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if file.take(4096).read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        let first = bytes.split(|b| *b == 0).next().unwrap_or_default();
+        let first = String::from_utf8_lossy(first).to_ascii_lowercase();
+        let base = first.rsplit(['\\', '/']).next().unwrap_or_default();
+        if base.len() > 4
+            && base.ends_with(".exe")
+            && !first.starts_with("c:\\windows\\")
+            && !found.iter().any(|f| f == base)
+        {
+            found.push(base.to_owned());
+        }
+    }
+    found
+}
+
 /// The sources installed for the session, Steam first.
 pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     let mut found: Vec<Box<dyn Source>> = Vec::new();
@@ -632,6 +683,22 @@ mod tests {
         ] {
             assert!(Id::parse(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_windows_programs_of_a_game() {
+        let dir = std::env::temp_dir().join(format!("games-programs-{}", std::process::id()));
+        let file = |pid: u32, cmdline: &str| {
+            std::fs::create_dir_all(dir.join(pid.to_string())).unwrap();
+            std::fs::write(dir.join(format!("{pid}/cmdline")), cmdline).unwrap();
+        };
+        file(10, "Z:\\home\\j\\Games\\Hades\\Hades.exe\0-x\0");
+        file(11, "C:\\windows\\system32\\services.exe\0");
+        file(12, "/usr/bin/wineserver\0");
+        file(13, "z:\\a\\hades.exe\0");
+        assert_eq!(windows_programs(&dir, &[10, 11, 12, 13, 14]), ["hades.exe"]);
+        assert!(windows_programs(&dir, &[]).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
