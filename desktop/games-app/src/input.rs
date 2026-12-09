@@ -160,6 +160,10 @@ impl App {
                 vec![hint(East, t::LAUNCH_CANCEL)]
             };
         }
+        // Sherlock's sheet (lot J-51): its hints follow his answer and the fix running.
+        if self.sheet == Some(crate::app::Sheet::Sherlock) {
+            return self.sherlock_hints();
+        }
         if let Some(menu) = &self.account_menu {
             let back = if menu.page == crate::app::accounts::Page::Main {
                 t::HINT_CLOSE
