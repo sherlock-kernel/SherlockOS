@@ -979,56 +979,174 @@ fn quitting_the_game_is_held() {
     assert!(app.busy.is_some());
 }
 
+/// Lot J-51 (rule 9, Sherlock's consents): nothing can be chosen before every line of his
+/// answer shows; a fix is made by A on its row, the destructive one only once held; while it
+/// runs B does nothing; done, it can be undone when it says so; failed, it is tried again.
 #[test]
-fn sherlock_s_fixes_are_chosen() {
-    use games::compat::{AntiCheat, Cause, Confidence, Diagnosis, Fix, Kind as Why, Verdict};
+fn sherlock_s_fixes_are_agreed_to_one_by_one() {
+    use super::sherlock::Phase;
+    use games::compat::{Cause, Confidence, Diagnosis, Fix, Kind as Why, Undo, Verdict};
     let mut app = app();
+    let home = std::path::PathBuf::from("/home/joueur");
+    app.places = Some(games::source::Places::at(&home, &home, &home));
     app.focus = Focus::at(1, 0);
     assert_eq!(app.focused(), Some(Target::Open(id(2))));
     let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
     assert_eq!(app.screen, Screen::Game(id(2)));
     assert_eq!(app.sheet, Some(Sheet::Sherlock));
-    assert_eq!(
-        app.targets(),
-        [vec![Target::Back]],
-        "nothing to choose while he looks"
-    );
+    assert!(app.targets().is_empty(), "nothing to choose while he reads");
     let found = Diagnosis {
         causes: vec![Cause {
             kind: Why::VcRuntime,
             evidence: vec!["err:module:import_dll Library MSVCP140.dll not found".into()],
             confidence: Confidence::High,
         }],
-        steps: vec![Fix::Redistributable("vcrun2022"), Fix::RepairPrefix],
+        steps: vec![
+            Fix::Redistributable("vcrun2022"),
+            Fix::SwitchTool("proton_experimental".into()),
+            Fix::RepairPrefix,
+        ],
         verdict: Verdict::Fixable,
     };
-    let _ = app.update(Message::Diagnosed(id(2), Box::new(found)));
+    let journal = Some(vec!["one".to_owned(), "two".to_owned()]);
+    let _ = app.update(Message::Diagnosed(id(2), Box::new(found), journal));
+    // His answer still coming: A on an unseen row changes nothing.
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.targets().is_empty());
+    let case = |app: &App| app.sherlock.clone().expect("asked");
+    assert_eq!(case(&app).phase, Phase::Answer);
+    app.motion.now += Duration::from_secs(5);
     assert_eq!(
         app.targets(),
         [
             vec![Target::Fix(0)],
             vec![Target::Fix(1)],
-            vec![Target::Back]
+            vec![Target::Fix(2)]
         ]
     );
-    assert!(!app.holding_needed());
+    // X shows the journal's end; B comes back to the fixes.
+    let _ = app.update(Message::Press(Press::Options));
+    assert!(case(&app).reading && app.targets().is_empty());
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(!case(&app).reading);
+    assert_eq!(app.sheet, Some(Sheet::Sherlock), "B left the journal only");
+    // The destructive one: a press or a click does nothing, it is held.
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert!(app.holding_needed(), "the prefix made again is held");
-    // An anti-cheat that refuses Linux: nothing to choose.
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert!(app.holding_needed());
+    let _ = app.update(Message::Activate(Target::Fix(2)));
+    assert_eq!(case(&app).phase, Phase::Answer, "clicked, not held");
+    // A on the Proton: it runs, B does nothing, nothing else can be chosen.
+    let _ = app.update(Message::Press(Press::Move(Direction::Up)));
+    assert!(!app.holding_needed());
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(matches!(case(&app).phase, Phase::Running { fix: 1, .. }));
+    assert!(app.targets().is_empty() && app.hints().is_empty());
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.sheet, Some(Sheet::Sherlock), "B is off while it runs");
+    // Done: « Jouer », « Annuler le correctif », « Fermer ».
+    let undo = Undo::Tool(None);
+    let _ = app.update(Message::Fixed(id(2), Ok(Some(undo.clone()))));
+    assert_eq!(
+        case(&app).phase,
+        Phase::Done {
+            fix: 1,
+            undo: Some(undo.clone())
+        }
+    );
+    assert_eq!(
+        app.targets(),
+        [vec![Target::Play(id(2)), Target::Undo, Target::Back]]
+    );
+    assert_eq!(app.focused(), Some(Target::Play(id(2))));
+    let _ = app.update(Message::Activate(Target::Undo));
+    assert!(matches!(
+        case(&app).phase,
+        Phase::Running { undo: Some(_), .. }
+    ));
+    let failure = crate::notice::Failure::Fix("Jeu 2".into());
+    let _ = app.update(Message::Fixed(id(2), Err(failure.clone())));
+    assert_eq!(
+        app.targets(),
+        [vec![Target::Undo, Target::Back]],
+        "tried again"
+    );
+    let _ = app.update(Message::Activate(Target::Undo));
+    let _ = app.update(Message::Fixed(id(2), Ok(None)));
+    assert_eq!(case(&app).phase, Phase::Undone);
+    assert_eq!(app.targets(), [vec![Target::Play(id(2)), Target::Back]]);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!((app.sheet, app.sherlock.is_none()), (None, true));
+
+    // The destructive one held to its end is made; failed, it is held again from its row.
     let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
-    let blocked = Diagnosis {
-        causes: vec![Cause {
-            kind: Why::AntiCheatBlocked(AntiCheat::Vanguard),
-            evidence: Vec::new(),
-            confidence: Confidence::High,
-        }],
-        steps: Vec::new(),
-        verdict: Verdict::Blocked {
-            why: AntiCheat::Vanguard,
-        },
+    let found = case(&app).found;
+    assert!(found.is_none());
+    let prefix = Diagnosis {
+        causes: Vec::new(),
+        steps: vec![Fix::RepairPrefix],
+        verdict: Verdict::Fixable,
     };
-    let _ = app.update(Message::Diagnosed(id(2), Box::new(blocked)));
-    assert_eq!(app.targets(), [vec![Target::Back]]);
+    let _ = app.update(Message::Diagnosed(id(2), Box::new(prefix), None));
+    app.motion.now += Duration::from_secs(5);
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Frame(since + Duration::from_secs(5)));
+    assert!(matches!(case(&app).phase, Phase::Running { fix: 0, .. }));
+    let _ = app.update(Message::Fixed(id(2), Err(failure)));
+    assert_eq!(app.targets(), [vec![Target::Fix(0), Target::Back]]);
+    let _ = app.update(Message::Activate(Target::Fix(0)));
+    assert_eq!(
+        case(&app).phase,
+        Phase::Answer,
+        "back to its row, to be held"
+    );
+    assert!(app.holding_needed());
+    assert!(
+        app.hints().iter().all(|h| h.button != look::Button::West),
+        "no journal"
+    );
+}
+
+/// Lot J-51: the answers without a fix. An anti-cheat that refuses Linux leaves « Fermer »
+/// only; no journal offers « Jouer »; nothing found offers the journal.
+#[test]
+fn sherlock_s_answers_without_a_fix() {
+    use games::compat::{AntiCheat, Cause, Confidence, Diagnosis, Kind as Why, Verdict};
+    let mut app = app();
+    let answer = |app: &mut App, verdict, causes: Vec<Cause>, journal| {
+        let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
+        let found = Diagnosis {
+            causes,
+            steps: Vec::new(),
+            verdict,
+        };
+        let _ = app.update(Message::Diagnosed(id(2), Box::new(found), journal));
+        app.motion.now += Duration::from_secs(5);
+        app.targets()
+    };
+    let blocked = Cause {
+        kind: Why::AntiCheatBlocked(AntiCheat::Vanguard),
+        evidence: Vec::new(),
+        confidence: Confidence::High,
+    };
+    let why = AntiCheat::Vanguard;
+    let lines = Some(vec!["err:seh".to_owned()]);
+    let targets = answer(
+        &mut app,
+        Verdict::Blocked { why },
+        vec![blocked],
+        lines.clone(),
+    );
+    assert_eq!(targets, [vec![Target::Back]]);
+    let _ = app.update(Message::Press(Press::Back));
+    let targets = answer(&mut app, Verdict::NoJournal, Vec::new(), None);
+    assert_eq!(targets, [vec![Target::Play(id(2)), Target::Back]]);
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.launch.is_some() && app.sheet.is_none(), "« Jouer »");
+    app.launch = None;
+    let targets = answer(&mut app, Verdict::Unknown, Vec::new(), lines);
+    assert_eq!(targets, [vec![Target::Journal, Target::Back]]);
 }
 
 /// Lot J-44: the checks before the launch are a state of the launch screen, not a sheet:

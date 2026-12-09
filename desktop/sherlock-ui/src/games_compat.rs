@@ -59,3 +59,23 @@ pub fn verdict(key: &str) -> Option<Tr> {
         _ => return None,
     })
 }
+
+/// The words of Sherlock's sheet in the Games interface (lot J-51).
+pub mod text {
+    use crate::i18n::Tr;
+
+    pub const UNDOABLE: Tr = Tr("games-compat-undoable");
+    pub const KEPT_ASIDE: Tr = Tr("games-compat-kept-aside");
+    pub const FINAL: Tr = Tr("games-compat-final");
+    pub const RUNNING: Tr = Tr("games-compat-running");
+    pub const UNDOING: Tr = Tr("games-compat-undoing");
+    pub const DONE: Tr = Tr("games-compat-done");
+    pub const FAILED: Tr = Tr("games-compat-failed");
+    pub const FAILED_PARTLY: Tr = Tr("games-compat-failed-partly");
+    pub const UNDO: Tr = Tr("games-compat-undo");
+    pub const UNDONE: Tr = Tr("games-compat-undone");
+    pub const UNDO_FAILED: Tr = Tr("games-compat-undo-failed");
+    pub const APPLY: Tr = Tr("games-compat-apply");
+    pub const JOURNAL: Tr = Tr("games-compat-journal");
+    pub const JOURNAL_EMPTY: Tr = Tr("games-compat-journal-empty");
+}

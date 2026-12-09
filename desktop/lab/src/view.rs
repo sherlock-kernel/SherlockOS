@@ -13,10 +13,12 @@ use sherlock_ui::{color, metrics, theme, typography};
 use crate::app::{App, Message, Section, WindowAction};
 
 mod containers;
+mod sandboxes;
 
 impl Section {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Sandboxes => t::SANDBOXES.get(),
             Self::Containers => t::CONTAINERS.get(),
         }
     }
@@ -24,12 +26,14 @@ impl Section {
     /// The line under the section's title.
     pub fn line(self) -> &'static str {
         match self {
+            Self::Sandboxes => t::SANDBOXES_LINE.get(),
             Self::Containers => t::CONTAINERS_LINE.get(),
         }
     }
 
     fn icon(self) -> Icon {
         match self {
+            Self::Sandboxes => Icon::Cube,
             Self::Containers => Icon::Package,
         }
     }
@@ -97,9 +101,9 @@ impl App {
     fn sidebar(&self) -> Element<'_, Message> {
         let mut sections = Column::new().spacing(metrics::GAP_TIGHT);
         for section in Section::ALL {
-            let count = match section {
-                Section::Containers => self.containers().map(|c| c.len().to_string()),
-            };
+            let count = self
+                .listed(section == Section::Sandboxes)
+                .map(|c| c.len().to_string());
             sections = sections.push(ui::nav_item(
                 section.icon(),
                 section.label(),
@@ -151,11 +155,20 @@ impl App {
             (Section::Containers, Some(logs)) => (self.logs_heading(logs), self.logs_view(logs)),
             (Section::Containers, None) => {
                 let refresh = self
-                    .containers()
+                    .listed(false)
                     .map(|_| ui::secondary_button(t::REFRESH.get(), Some(Message::Refresh)).into());
                 (
                     heading(self.section.label(), self.section.line(), refresh),
                     self.containers_section(),
+                )
+            }
+            (Section::Sandboxes, _) => {
+                let new = self.listed(true).filter(|_| self.form.is_none()).map(|_| {
+                    ui::primary_button(t::NEW_SANDBOX.get(), Some(Message::NewSandbox)).into()
+                });
+                (
+                    heading(self.section.label(), self.section.line(), new),
+                    self.sandboxes_section(),
                 )
             }
         };
@@ -169,9 +182,16 @@ impl App {
 
     /// « Conteneurs »: Docker's state when it cannot list them, with what to do.
     fn containers_section(&self) -> Element<'_, Message> {
+        match self.listed(false) {
+            Some(containers) => self.container_list(containers),
+            None => self.engine_notice(),
+        }
+    }
+
+    /// Docker's state when it does not run, with what to do.
+    pub(crate) fn engine_notice(&self) -> Element<'_, Message> {
         match &self.engine {
-            None => ui::description(t::DOCKER_READING.get()).into(),
-            Some(Engine::Running { containers, .. }) => self.container_list(containers),
+            None | Some(Engine::Running { .. }) => ui::description(t::DOCKER_READING.get()).into(),
             Some(Engine::Absent) => {
                 notice(t::DOCKER_ABSENT.get(), t::DOCKER_ABSENT_LINE.get(), None)
             }
