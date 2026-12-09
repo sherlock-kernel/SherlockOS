@@ -426,6 +426,9 @@ pub struct App {
     pub looked: bool,
     /// When the game running was seen starting; `None` when it ran before the library was read.
     pub game_since: Option<Instant>,
+    /// The game whose play time the interface counts, its launcher keeping none (lot G-14), and
+    /// since when it runs.
+    played: Option<(Id, Instant)>,
     /// The machine has a dedicated card.
     pub dedicated: bool,
     /// The input used last: the hints' marks or key caps, the focus ring (lot J-35).
@@ -638,6 +641,7 @@ impl App {
             kept: None,
             looked: false,
             game_since: None,
+            played: None,
             dedicated: false,
             input: crate::input::Used::default(),
             front: true,
@@ -1703,7 +1707,7 @@ impl App {
         if quick.stamp.is_some() {
             self.stamp = quick.stamp;
         }
-        let mut tasks = Vec::new();
+        let mut tasks = vec![self.count_played(quick.running.as_ref())];
         match (&self.quick.running, &quick.running) {
             (None, Some(id)) => {
                 tracing::info!(game = id.as_str(), "a game started");
@@ -1772,6 +1776,52 @@ impl App {
         }
         self.focus = self.focus.clamp(&self.rows());
         Task::batch(tasks)
+    }
+
+    /// Counts the play time of the game running when its launcher keeps none (lot G-14): its
+    /// start, then how long it ran, in the ledger of `games::played`.
+    fn count_played(&mut self, running: Option<&Id>) -> Task<Message> {
+        if self.played.as_ref().map(|(id, _)| id) == running {
+            return Task::none();
+        }
+        let ended = self
+            .played
+            .take()
+            .map(|(id, since)| (id, since.elapsed().as_secs()));
+        let started = running
+            .filter(|id| self.source(id).is_some_and(|s| !s.keeps_play_time()))
+            .cloned();
+        if let Some(id) = &started {
+            self.played = Some((id.clone(), Instant::now()));
+        }
+        let Some(file) = self
+            .places
+            .as_ref()
+            .map(|p| games::played::file(&p.data_home))
+        else {
+            return Task::none();
+        };
+        if ended.is_none() && started.is_none() {
+            return Task::none();
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        Task::perform(
+            async move {
+                if let Some((id, seconds)) = ended
+                    && let Err(error) = games::played::ended(&file, &id, seconds)
+                {
+                    tracing::warn!(%error, game = id.as_str(), "its play time is not counted");
+                }
+                if let Some(id) = started
+                    && let Err(error) = games::played::started(&file, &id, now)
+                {
+                    tracing::warn!(%error, game = id.as_str(), "its start is not counted");
+                }
+            },
+            |()| Message::Left,
+        )
     }
 
     fn press(&mut self, press: Press) -> Task<Message> {
@@ -2618,7 +2668,20 @@ impl App {
         let game = match games::source::steam::appid(id) {
             Some(appid) => appid.to_string(),
             None if id.source() == games::source::rsi::KEY => quick::STAR_CITIZEN_FRONT.to_owned(),
-            None => return,
+            // Any other game, by its processes (lot G-14): its window is one of theirs, or one
+            // Wine names after one of its programs.
+            None => {
+                let pids = self.source(id).map(|s| s.processes(id)).unwrap_or_default();
+                let programs =
+                    games::source::windows_programs(std::path::Path::new("/proc"), &pids);
+                match quick::processes_front(&pids, &programs) {
+                    Some(text) => text,
+                    None => {
+                        tracing::warn!(game = id.as_str(), "no process: not brought back");
+                        return;
+                    }
+                }
+            }
         };
         if let Err(error) = quick::ask_game_front(places, &game) {
             tracing::warn!(%error, "the game is not brought back");

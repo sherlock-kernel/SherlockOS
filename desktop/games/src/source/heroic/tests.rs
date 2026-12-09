@@ -376,7 +376,11 @@ fn a_game_by_its_processes() {
     let fortnite = "HOME=/home/joueur\0HEROIC_APP_NAME=Fortnite\0HEROIC_APP_RUNNER=legendary\0";
     process(1, "HOME=/root\0", "/sbin/init\0");
     process(30, "HOME=/home/joueur\0", "C:\\Games\\Other.exe\0");
-    assert_eq!(processes(&proc, uid), Running::default(), "not Heroic's");
+    assert_eq!(
+        processes(&proc, uid, &[]),
+        Running::default(),
+        "not Heroic's"
+    );
     process(
         40,
         fortnite,
@@ -388,10 +392,14 @@ fn a_game_by_its_processes() {
         "C:\\windows\\system32\\steam.exe\0Z:\\x\\Fortnite.exe\0",
     );
     assert_eq!(
-        processes(&proc, uid),
+        processes(&proc, uid, &[]),
         Running {
             game: None,
-            preparing: Some("legendary:Fortnite".into())
+            preparing: Some("legendary:Fortnite".into()),
+            pids: vec![
+                ("legendary:Fortnite".into(), 40),
+                ("legendary:Fortnite".into(), 41)
+            ],
         }
     );
     process(
@@ -399,12 +407,14 @@ fn a_game_by_its_processes() {
         fortnite,
         "Z:\\home\\joueur\\Games\\Heroic\\Fortnite\\FortniteLauncher.exe\0-epicapp=Fortnite\0",
     );
+    let running = processes(&proc, uid, &[]);
+    assert_eq!(running.game.as_deref(), Some("legendary:Fortnite"));
+    assert_eq!(running.preparing, None, "the game runs");
+    let mut pids: Vec<u32> = running.pids.iter().map(|(_, pid)| *pid).collect();
+    pids.sort_unstable();
+    assert_eq!(pids, [40, 41, 42], "every process of the game, Wine's too");
     assert_eq!(
-        processes(&proc, uid).game.as_deref(),
-        Some("legendary:Fortnite")
-    );
-    assert_eq!(
-        processes(&proc, uid.wrapping_add(1)),
+        processes(&proc, uid.wrapping_add(1), &[]),
         Running::default(),
         "another user's"
     );
@@ -414,4 +424,43 @@ fn a_game_by_its_processes() {
         None
     );
     assert_eq!(game_of(b"HEROIC_APP_NAME=x\0"), None);
+}
+
+/// Lot G-14: a native game runs once a program under its folder does; gogdl alone is its start.
+#[test]
+fn a_native_game_by_its_folder() {
+    let (home, _) = Home::new("proc-native");
+    let proc = home.0.join("proc");
+    let uid = own_uid();
+    let gog = "HEROIC_APP_NAME=1207658930\0HEROIC_APP_RUNNER=gog\0";
+    home.file("proc/50/environ", gog);
+    home.file(
+        "proc/50/cmdline",
+        "/app/bin/gogdl\0launch\0/home/joueur/Games/Heroic/Stardew\0",
+    );
+    let natives = [(
+        "gog:1207658930".to_owned(),
+        PathBuf::from("/home/joueur/Games/Heroic/Stardew"),
+    )];
+    let running = processes(&proc, uid, &natives);
+    assert_eq!(running.game, None);
+    assert_eq!(running.preparing.as_deref(), Some("gog:1207658930"));
+    home.file("proc/51/environ", gog);
+    home.file(
+        "proc/51/cmdline",
+        "/home/joueur/Games/Heroic/Stardew/game/StardewValley\0",
+    );
+    assert_eq!(
+        processes(&proc, uid, &natives).game.as_deref(),
+        Some("gog:1207658930")
+    );
+    assert_eq!(
+        processes(&proc, uid, &[]).game,
+        None,
+        "a Windows game is told by its program only"
+    );
+    assert!(
+        !native_program(b"/home/x\0", Path::new("/")),
+        "never the root"
+    );
 }
