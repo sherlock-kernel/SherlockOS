@@ -356,6 +356,8 @@ pub struct State {
     projection: projection::Chooser,
     /// The light mode chosen by itself on a slow machine (lot D-26q).
     light: light::Probe,
+    /// Super + G's question while windows are open on the desktop (lot J-48).
+    game_mode_ask: launcher::GameModeAsk,
     /// The windows socket of Sherlock's windows server (lot A-12).
     sherlock_api: sherlock_api::SherlockApi,
     /// Applications that bring their window forward, and the windows that ask for attention
@@ -564,6 +566,7 @@ impl State {
             consent: consent::Consents::default(),
             projection: projection::Chooser::default(),
             light: light::Probe::default(),
+            game_mode_ask: launcher::GameModeAsk::default(),
             sherlock_api: sherlock_api::SherlockApi::default(),
             activation: activation::Activation::new(
                 smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),

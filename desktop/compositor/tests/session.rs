@@ -484,6 +484,64 @@ mod tests {
         assert!(!next.exists());
     }
 
+    /// Issue #877: a program started outside the session's environment (no SHERLOCKOS_MODE)
+    /// asked for the game mode while the session ran it: the request was written, and the
+    /// game running was lost with the restart. The session's file says the mode: nothing is
+    /// written, and the script says why.
+    #[test]
+    fn the_mode_running_asked_for_again_writes_nothing() {
+        const MODE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/session/sherlockos-mode");
+        let s = Session::new("mode-again");
+        write(&s.dir.join("bin/sherlockos-games"), "#!/bin/sh\n");
+        s.fake("systemctl", "#!/bin/sh\nexit 0\n");
+        let next = s.dir.join("run/sherlockos-next-mode");
+        std::fs::write(s.dir.join("run/sherlockos-current-mode"), "game\n").unwrap();
+        let run = |args: &[&str]| {
+            Command::new("env")
+                .arg("-i")
+                .arg(format!("PATH={}", s.dir.join("path").display()))
+                .arg(format!("SHERLOCKOS_BIN={}", s.dir.join("bin").display()))
+                .arg(format!("XDG_RUNTIME_DIR={}", s.dir.join("run").display()))
+                .arg(format!("SHERLOCKOS_NEXT_MODE={}", next.display()))
+                .arg("sh")
+                .arg(MODE)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        assert_eq!(run(&["--current"]).stdout, b"game\n");
+        let again = run(&["game"]);
+        assert!(again.status.success());
+        assert!(!next.exists(), "nothing restarted");
+        assert!(
+            String::from_utf8_lossy(&again.stderr).contains("already in the game mode"),
+            "says so"
+        );
+        assert!(run(&["desktop"]).status.success());
+        assert_eq!(std::fs::read_to_string(&next).unwrap(), "desktop\n");
+    }
+
+    /// The session writes the mode it starts the compositor in, for `sherlockos-mode`.
+    #[test]
+    fn the_session_writes_the_mode_it_runs() {
+        let s = Session::new("current-mode");
+        let o = s.dir.join("out");
+        write(
+            &s.dir.join("bin/compositor"),
+            &format!(
+                "#!/bin/sh\ncat \"$SHERLOCKOS_CURRENT_MODE\" > '{}/current'\n",
+                o.display()
+            ),
+        );
+        let (status, log) = s.run_status_with(&[], &[("SHERLOCKOS_XWAYLAND", String::from("0"))]);
+        assert!(status.success(), "{log}");
+        assert_eq!(s.out("current"), "desktop\n", "{log}");
+        assert!(
+            !s.dir.join("run/sherlockos-current-mode").exists(),
+            "removed at the end"
+        );
+    }
+
     /// The compositor stops while locked (lot D-25j): the logind session ends, instead of the
     /// console it was started from coming back. Unlocked, the session just ends.
     #[test]
