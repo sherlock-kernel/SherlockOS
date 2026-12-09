@@ -16,7 +16,7 @@ by 720 at first. It follows the theme of the appearance file live, with its fade
 | Part | What it shows |
 | --- | --- |
 | Title bar | The Lab's icon, « Labo », « Tout pour développer, déjà en place », the three window buttons; a drag moves it, a double click maximizes it |
-| Sections, on the left (208) | One entry per section, with its count: « Bacs à sable » and « Conteneurs » (how many of each Docker lists). Only the sections that do something are there: no « bientôt » entry; each later lot adds its own |
+| Sections, on the left (208) | One entry per section: « Bacs à sable » and « Conteneurs » with their count (how many of each Docker lists), « Modèles de projet ». Only the sections that do something are there: no « bientôt » entry; each later lot adds its own |
 | Docker's card, at the foot | A dot and the engine's state: « En marche · 29.1.0 » (green), « Pas installé » (grey), « Arrêté », « Sans accès » (amber), « Lecture de Docker… » until Docker answers |
 | The section open | Its title in Space Grotesk and its line, then its content |
 
@@ -118,6 +118,54 @@ rather than a stop then a removal (a sandbox has nothing to save); the memory an
 above, Docker's default capabilities kept so that a package manager works once the network is
 open.
 
+## The project templates (lot L-14)
+
+« Modèles de projet » holds a small catalog shipped with the Lab: each template's files are in
+`desktop/lab/templates/<id>/`, embedded in the program (`include_str!`), so a project is made
+without the network. Each row shows the template's icon, name, line and the image of its dev
+container, then « Nom et dossier… » and « Créer ».
+
+| Template | Files | Dev container |
+| --- | --- | --- |
+| « Outil Rust en ligne de commande » (`outil-rust`) | `Cargo.toml`, `src/main.rs`, `README.md`, `.gitignore` | `rust:1` |
+| « Script Python » (`script-python`) | `main.py`, `requirements.txt` (empty), `README.md` (the venv's commands), `.gitignore` | `python:3-slim` |
+| « App Node.js en TypeScript » (`app-node`) | `package.json`, `tsconfig.json`, `src/index.ts`, `README.md`, `.gitignore` | `node:22-slim` |
+| « Page web statique » (`page-web`) | `index.html`, `style.css`, `script.js`, `README.md` | None |
+| « Application Java avec Maven » (`app-java`) | `pom.xml` (Java 21), `src/main/java/app/App.java`, `README.md`, `.gitignore` | `maven:3-eclipse-temurin-21` |
+
+`{{name}}` in a file becomes the project's name. The dev container is a
+`.devcontainer/devcontainer.json` naming the image, for an editor that opens a project in its
+container: the Lab pulls nothing and starts nothing.
+
+**« Créer »** is the one click: the project gets the template's folder name (`outil-rust`,
+`rust-tool` in English), or the first free one of `-2` to `-99`, in the projects' folder,
+`~/Projets` (Evidence's « Projets », `~/Projects` in English), made when missing. **« Nom et
+dossier… »** opens a form first: the name (1 to 64 lowercase letters, digits, `-` and `_`, a
+letter first: a folder's and a package's name, never a path; the form says what is wrong before
+anything is written) and « Choisir le dossier… », the desktop's folder chooser through
+xdg-desktop-portal's `FileChooser` (`directory`, on the session bus, as the games app asks for a
+file).
+
+In a task, off the interface thread, the project's folder is made alone first (`mkdir`, never
+an existing one, even empty: « Un dossier de ce nom existe déjà ici : rien n'a été remplacé. »),
+the files written in it with `O_EXCL`, and the folder removed whole if one fails; then
+`git init -q` runs there when git is installed (without a commit: no name or e-mail is asked).
+One project at a time; « Création… » meanwhile. The project made is said in a card, with
+whether git made its repository, and:
+
+| Button | What runs |
+| --- | --- |
+| « Ouvrir dans le terminal » | `sherlockos-terminal --working-directory <folder>` (`docs/terminal.md`) |
+| « Ouvrir le dossier » | `evidence <folder>`, the file manager |
+| « Fermer » | Nothing: the card goes |
+
+Decided here: **no sandbox for a project.** A sandbox sees no folder of the machine (ADR 0010,
+L-12 above), and a project is a folder: a « Dans un bac à sable » choice would make a sandbox
+without the project in it, so there is none. A project is not one of Sherlock's projects either
+(ADR 0058): nothing is added to Sherlock's application. The plan's criterion names a Spring and
+Postgres template; the catalog holds a plain Maven one, which needs no download to be written
+(Spring needs its dependencies from the network at the first build).
+
 ## Packaging
 
 The package `sherlockos-lab` ships `/usr/lib/sherlockos/sherlockos-lab`, its link
@@ -144,7 +192,11 @@ the machine's:
 | `a_sandbox_is_frozen_cut_and_thrown_away_once_confirmed` | A change that does not fit is not sent, « Jeter » only once confirmed, one at a time; the requests of each change |
 | `a_running_sandbox_s_shell_opens_in_the_terminal` | A fake terminal given `--sandbox <name> -e docker exec -it <id> sh` for the running one only; a missing terminal said |
 | `the_sandboxes_speak_english_too` | The sandboxes' texts in English |
-| `captures_of_the_lab` | `target/tmp/lab-<reading/absent/stopped/denied/containers/logs/sandboxes>-<dark/light>-<1080p/small>-tiny-skia.png`; `lab-containers-dark-1080p`, `lab-containers-light-small`, `lab-sandboxes-dark-1080p` and `lab-sandboxes-light-small` are references of `visual-check` |
+| `a_template_makes_its_project_in_one_click` | « Créer » sends the template, one at a time, « Création… »; the files written with the name, `.gitignore` and the dev container; a fake git run in the folder; the next free name; without git, the project all the same |
+| `a_project_is_named_placed_and_never_written_over` | A wrong name not sent; the chooser's folder and its failure; a folder already there left as it was; a name that is a path, a parent that is a file refused |
+| `a_project_made_opens_in_the_terminal_and_in_evidence` | Fake programs given `--working-directory <folder>` and `<folder>`; each missing one said |
+| `the_templates_speak_english_too` | The templates' texts in English; every default folder name a valid name in both languages |
+| `captures_of_the_lab` | `target/tmp/lab-<reading/absent/stopped/denied/containers/logs/sandboxes/templates>-<dark/light>-<1080p/small>-tiny-skia.png`; `lab-containers-dark-1080p`, `lab-containers-light-small`, `lab-sandboxes-dark-1080p`, `lab-sandboxes-light-small`, `lab-templates-dark-1080p` and `lab-templates-light-small` are references of `visual-check` |
 
 `cargo test -p docker-engine` checks the client: an answer read whole, chunked or bounded; the
 containers, their ports and the room read from Docker's answers; a log's frames, colors and
@@ -155,4 +207,10 @@ Not tried for real: the window in a session, the start of the service through po
 Docker (its logs with and without a terminal, a stop that takes its 10 s, a restart). For the
 sandboxes, against a real Docker: a script in one reaching neither the network nor the home
 folder (ADR 0010's proof, plan's criterion of L-12), the network opened from `none` and cut
-again, a pull of each image, the shell in the terminal.
+again, a pull of each image, the shell in the terminal. For the templates: the portal's folder
+chooser in a session, the terminal and Evidence opened on a project, a build of each template
+(only the Rust and Python ones were run, by hand; the Node, Java and dev container ones were
+not, nor their images).
+
+`templates.rs` checks a project's name and that every template's files are relative and small;
+`chooser.rs` the portal's `file://` answers.

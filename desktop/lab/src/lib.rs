@@ -1,9 +1,11 @@
 //! The Lab (J9, lot L-10): a window for what a developer runs on the machine, its sections on
 //! the left. « Bacs à sable » and « Conteneurs » read Docker through its API (`docker-engine`,
-//! ADR 0034). See `docs/lab.md`.
+//! ADR 0034); « Modèles de projet » writes a new project's folder. See `docs/lab.md`.
 
 pub mod app;
+pub mod chooser;
 pub mod shell;
+pub mod templates;
 pub mod view;
 
 /// The fonts and the text size of the window, for the runtime and the captures.

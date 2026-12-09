@@ -2,7 +2,7 @@
 //! (`docs/design/planches/Labo.dc.html`, `LaboClair.dc.html`) draws it: the sections on the
 //! left over the card of Docker's engine, the section open on the right under its title. Only
 //! the sections that do something are shown: « Bacs à sable » (lot L-12), « Conteneurs » (lot
-//! L-11). See `docs/lab.md`.
+//! L-11), « Modèles de projet » (lot L-14). See `docs/lab.md`.
 
 use crate::i18n::Tr;
 
@@ -29,6 +29,10 @@ pub const STATE_WIDTH: f32 = 220.0;
 pub const NARROW_LIST: f32 = 820.0;
 /// A sandbox's row is wider: its actions take more room.
 pub const NARROW_SANDBOXES: f32 = 960.0;
+/// Narrower than this, a template's buttons go under its texts.
+pub const NARROW_TEMPLATES: f32 = 760.0;
+/// A template's icon.
+pub const TEMPLATE_ICON: f32 = 20.0;
 /// The form of a new sandbox: the name's field, the image's menu.
 pub const NAME_FIELD_WIDTH: f32 = 280.0;
 pub const BASE_MENU_WIDTH: f32 = 220.0;
@@ -104,6 +108,39 @@ pub mod text {
     pub const OPEN_NETWORK: Tr = Tr("lab-open-network");
     pub const THROW_AWAY: Tr = Tr("lab-throw-away");
     pub const SHELL_FAILED: Tr = Tr("lab-shell-failed");
+    /// The project templates (lot L-14): the catalog, the form of a project, the project made.
+    pub const TEMPLATES: Tr = Tr("lab-templates");
+    pub const TEMPLATES_LINE: Tr = Tr("lab-templates-line");
+    pub const TEMPLATE_RUST: Tr = Tr("lab-template-rust");
+    pub const TEMPLATE_RUST_LINE: Tr = Tr("lab-template-rust-line");
+    pub const TEMPLATE_RUST_FOLDER: Tr = Tr("lab-template-rust-folder");
+    pub const TEMPLATE_PYTHON: Tr = Tr("lab-template-python");
+    pub const TEMPLATE_PYTHON_LINE: Tr = Tr("lab-template-python-line");
+    pub const TEMPLATE_PYTHON_FOLDER: Tr = Tr("lab-template-python-folder");
+    pub const TEMPLATE_NODE: Tr = Tr("lab-template-node");
+    pub const TEMPLATE_NODE_LINE: Tr = Tr("lab-template-node-line");
+    pub const TEMPLATE_NODE_FOLDER: Tr = Tr("lab-template-node-folder");
+    pub const TEMPLATE_WEB: Tr = Tr("lab-template-web");
+    pub const TEMPLATE_WEB_LINE: Tr = Tr("lab-template-web-line");
+    pub const TEMPLATE_WEB_FOLDER: Tr = Tr("lab-template-web-folder");
+    pub const TEMPLATE_JAVA: Tr = Tr("lab-template-java");
+    pub const TEMPLATE_JAVA_LINE: Tr = Tr("lab-template-java-line");
+    pub const TEMPLATE_JAVA_FOLDER: Tr = Tr("lab-template-java-folder");
+    pub const CUSTOMIZE: Tr = Tr("lab-customize");
+    pub const PROJECT_NAME: Tr = Tr("lab-project-name");
+    pub const PROJECT_NAME_RULE: Tr = Tr("lab-project-name-rule");
+    pub const CHOOSE_FOLDER: Tr = Tr("lab-choose-folder");
+    pub const CHOOSE_FOLDER_TITLE: Tr = Tr("lab-choose-folder-title");
+    pub const CHOOSER_FAILED: Tr = Tr("lab-chooser-failed");
+    pub const PROJECT_EXISTS: Tr = Tr("lab-project-exists");
+    pub const PROJECT_DENIED: Tr = Tr("lab-project-denied");
+    pub const PROJECT_FAILED: Tr = Tr("lab-project-failed");
+    pub const GIT_DONE: Tr = Tr("lab-git-done");
+    pub const GIT_MISSING: Tr = Tr("lab-git-missing");
+    pub const GIT_FAILED: Tr = Tr("lab-git-failed");
+    pub const OPEN_TERMINAL: Tr = Tr("lab-open-terminal");
+    pub const OPEN_FOLDER: Tr = Tr("lab-open-folder");
+    pub const FOLDER_FAILED: Tr = Tr("lab-folder-failed");
 
     /// « En marche depuis 3 h »: `seconds` said in its largest whole unit.
     pub fn running_since(seconds: i64) -> String {
@@ -133,6 +170,20 @@ pub mod text {
     /// The confirmation before a sandbox is thrown away.
     pub fn throw_away_ask(name: &str) -> String {
         crate::t!("lab-throw-away-ask", name = name)
+    }
+
+    /// « Conteneur de dev : rust:1 ».
+    pub fn template_image(image: &str) -> String {
+        crate::t!("lab-template-image", image = image)
+    }
+
+    /// Where the form will make the project.
+    pub fn project_in(folder: &str) -> String {
+        crate::t!("lab-project-in", folder = folder)
+    }
+
+    pub fn project_made(name: &str) -> String {
+        crate::t!("lab-project-made", name = name)
     }
 
     /// What to do when the socket is closed to `user`: the group, and the login after.
