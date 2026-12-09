@@ -52,6 +52,18 @@ pub const LEGEND_SIZE: f32 = 12.0;
 
 /// The recovery key of an encrypted disk, on the last page.
 pub const RECOVERY_KEY_SIZE: f32 = 20.0;
+/// The key is shown this many groups of six digits to a line (two lines of four): on one line
+/// it is wider than its box.
+pub const RECOVERY_KEY_GROUPS_PER_LINE: usize = 4;
+
+/// The recovery key cut into the lines to draw, at the dashes between groups.
+pub fn recovery_key_lines(key: &str) -> Vec<String> {
+    let groups: Vec<&str> = key.split('-').collect();
+    groups
+        .chunks(RECOVERY_KEY_GROUPS_PER_LINE)
+        .map(|line| line.join("-"))
+        .collect()
+}
 
 /// The labels of the summary's lines.
 pub const SUMMARY_LABEL_WIDTH: f32 = 150.0;
@@ -70,6 +82,27 @@ pub const PAGE_SPRING: Spring = motion::OPEN_SPRING;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key as the engine makes it: eight groups of six digits.
+    const KEY: &str = "123456-234567-345678-456789-567890-678901-789012-890123";
+
+    #[test]
+    fn the_recovery_key_fits_its_box_on_the_narrowest_card() {
+        // A monospace advance of 0.6 em, as a safe upper bound.
+        let advance = 0.6 * RECOVERY_KEY_SIZE;
+        for screen_width in [1280.0_f32, 1366.0, 1920.0] {
+            let card = CARD_MAX_WIDTH.min(screen_width - 2.0 * CARD_MARGIN);
+            let question =
+                card * QUESTION_PORTION as f32 / (STAGE_PORTION + QUESTION_PORTION) as f32;
+            let room = question - 2.0 * QUESTION_PADDING[1] - 2.0 * SAYING_PADDING[1];
+            let lines = recovery_key_lines(KEY);
+            assert_eq!(lines.join("-"), KEY, "no digit is lost");
+            for line in &lines {
+                let width = line.chars().count() as f32 * advance;
+                assert!(width <= room, "{screen_width}: {line} is {width} > {room}");
+            }
+        }
+    }
 
     #[test]
     fn the_card_fits_small_screens() {

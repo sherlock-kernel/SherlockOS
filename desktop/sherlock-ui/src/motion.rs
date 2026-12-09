@@ -317,15 +317,16 @@ pub const MINIMIZE_SCALE: f64 = 0.2;
 /// around its center on this spring (ratio 1.0: no visible bounce, settled in about 200 ms),
 /// and its shadow grows and softens from `RAISE_SHADOW` of its offset and blur to its own.
 pub const RAISE_SPRING: Spring = Spring::new(1000.0, 63.3);
-/// Scale of a raised window at the start of its raise.
-pub const RAISE_SCALE: f64 = 0.97;
+/// Scale of a raised window at the start of its raise: barely smaller, so that going from one
+/// window to another stays light (lot Q-278; 0.97 before, which the owner found too strong).
+pub const RAISE_SCALE: f64 = 0.99;
 /// Share of the shadow's offset and blur at the start of a raise.
-pub const RAISE_SHADOW: f64 = 0.6;
+pub const RAISE_SHADOW: f64 = 0.85;
 /// The windows a raised window now covers step back, then come back, over this duration: down
 /// to `RECEDE_SCALE` around their center at the middle, along `recede`.
 pub const RECEDE: Duration = Duration::from_millis(200);
 /// Scale of a window that steps back, at the middle of its step.
-pub const RECEDE_SCALE: f64 = 0.995;
+pub const RECEDE_SCALE: f64 = 0.998;
 
 /// Share of the step back at the share of the time `t`, from 0 to 1: there and back, half a
 /// period of a sinusoid, level at both ends and 1 at the middle.
@@ -515,7 +516,8 @@ mod tests {
         // The scale is settled when it is within `SCALE_PRECISION` of 1.
         let share = SCALE_PRECISION / (1.0 - RAISE_SCALE);
         let settled = values.iter().rposition(|v| 1.0 - v > share).unwrap() + 1;
-        assert!((150..=230).contains(&settled), "settled at {settled} ms");
+        // From 0.99 (lot Q-278, lighter), the scale is within reach of 1 a little earlier.
+        assert!((100..=230).contains(&settled), "settled at {settled} ms");
         // The step back of the covered windows: there and back.
         assert_eq!(recede(0.0), 0.0);
         assert!(recede(1.0).abs() < 1e-6 && (recede(0.5) - 1.0).abs() < 1e-6);

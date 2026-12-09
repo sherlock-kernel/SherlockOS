@@ -22,6 +22,10 @@ stub systemctl
 stub sherlockos-hardware-packages 'printf "%s" "${MISSING:-}" | tr " " "\n"'
 stub pacman '[ "$1" = -Sp ] && printf "%s\n" ${KERNEL:-} nvidia-open; exit 0'
 export PATH="$bin:$PATH" XDG_STATE_HOME="$root/state" SHERLOCKOS_KEY="$root/no-key"
+# The user's language as Control Room writes it (lot Q-275): French, then English at the end.
+install -d "$root/config"
+echo LANG=fr_FR.UTF-8 >"$root/config/locale.conf"
+export XDG_CONFIG_HOME="$root/config"
 
 fail() { printf 'test-hardware-offer: %s\n' "$*" >&2; cat "$log" >&2 2>/dev/null; exit 1; }
 # offer ANSWER...: runs it, the notifications answering these.
@@ -66,6 +70,18 @@ rm -rf "$root/state"
 MISSING="openrgb framework-system" offer later
 has "OpenRGB" "OpenRGB not named"
 has "Framework" "Framework's tool not named"
+
+# Lot Q-275: in English when the interface is.
+rm -rf "$root/state"
+echo LANG=en_US.UTF-8 >"$root/config/locale.conf"
+MISSING="nvidia-open nvidia-open-lts sherlockos-hw-asus" offer install restart
+has "Drivers are available for your computer" "the title not in English"
+has "the driver of your NVIDIA card and the ASUS tools" "the drivers not named in English"
+has "action=install=Install" "the action not in English"
+has "Drivers installed" "the end of the install not said in English"
+has "action=restart=Restart" "the restart not in English"
+hasnt "pilote" "French left in English"
+echo LANG=fr_FR.UTF-8 >"$root/config/locale.conf"
 
 : >"$log"
 KERNEL=linux sh "$here/../sherlockos-hardware-install" 2>/dev/null && fail "the helper brings a kernel"

@@ -325,6 +325,10 @@ test-reuse:
 test-recipe:
     distro/disk/tests/test-recipe.sh
 
+# Tests that the install key draws its installer on an NVIDIA-only machine (issue #985, docs/image.md)
+test-key:
+    distro/image/tests/test-key-nvidia.sh
+
 # Tests the tags of the version releases, then release.sh against a fake GitHub (docs/releases.md)
 test-release:
     distro/packages/tests/test-release-tag.sh
@@ -367,7 +371,7 @@ test-update:
 check-scripts:
     shellcheck -x .github/scripts/changes.sh .github/scripts/ci-host.sh
     shellcheck -x distro/packages/check-modules.sh distro/packages/check-published.sh distro/packages/publish.sh distro/packages/reuse.sh distro/packages/sign.sh distro/packages/release.sh distro/packages/build-any.sh distro/packages/tests/*.sh distro/packages/tests/fake-gh distro/packages/sherlockos-keyring/PKGBUILD distro/update/sherlockos-update distro/update/sherlockos-update-notify distro/update/sherlockos-update-settings distro/update/advance-arch-snapshot.sh distro/update/check-migrations.sh distro/update/tests/*.sh distro/packages/sherlockos-update/PKGBUILD distro/update/sherlockos-migrate distro/update/sherlockos-update-modules
-    shellcheck -x distro/packages/sherlockos/boot/sherlockos-grub-install distro/packages/sherlockos/boot/tests/test-grub-install.sh
+    shellcheck -x distro/packages/sherlockos/boot/sherlockos-grub-install distro/packages/sherlockos/boot/tests/test-grub-install.sh distro/image/tests/test-key-nvidia.sh
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-secure-boot distro/packages/sherlockos/boot/sherlockos-secure-boot.post distro/packages/sherlockos/boot/tests/test-secure-boot.sh distro/tests/secure-boot.sh distro/tests/tpm.sh
     shellcheck -x distro/packages/sherlockos/plymouth/tests/test-crypt-prompt.sh distro/packages/sherlockos/plymouth/crypt-prompt.install
     shellcheck -s dash distro/packages/sherlockos/plymouth/crypt-prompt.hook
@@ -387,7 +391,7 @@ check-scripts:
     shellcheck -x distro/disk/build.sh distro/disk/sherlockos-install-recipe distro/disk/recipe-files.sh distro/disk/tests/*.sh
     shellcheck -x distro/packages/sherlockos/installer/sherlockos-installer-update distro/packages/sherlockos/installer/tests/*.sh
     shellcheck -s sh distro/packages/sherlockos/installer/sherlockos-install-auto
-    shellcheck -s sh distro/tests/laptop/guest-sleep.sh
+    shellcheck -s sh distro/tests/laptop/guest-sleep.sh distro/tests/install/wifi-check.sh
 
 # Builds the disk image of an installed system (GRUB, btrfs, snapper) from distro/output/repo, in the privileged Arch container: distro/output/disk (docs/disk.md)
 disk:

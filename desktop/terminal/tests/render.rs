@@ -855,6 +855,54 @@ mod tests {
         color::set_active(Theme::Dark);
     }
 
+    /// Lot L-15a: a Cargo project without justfile offers Cargo's commands, one `run` per
+    /// binary, and its aliases, read from a real folder.
+    #[test]
+    fn a_cargo_project_offers_cargo_s_commands() {
+        let scratch =
+            std::env::temp_dir().join(format!("inquiry-render-cargo-{}", std::process::id()));
+        let root = scratch.join("releve");
+        let _ = std::fs::remove_dir_all(&scratch);
+        for dir in [".git", "src/bin", ".cargo"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        write(
+            "Cargo.toml",
+            "[package]\nname = \"releve\"\nversion = \"0.1.0\"\n",
+        );
+        write("src/main.rs", "fn main() {}");
+        write("src/bin/import.rs", "fn main() {}");
+        write(
+            ".cargo/config.toml",
+            "[alias]\nxtask = \"run --package xtask --\"\n",
+        );
+        let mut app = board_app();
+        app.panes.get_mut(&1).unwrap().context = terminal::context::read(&root);
+        let _ = std::fs::remove_dir_all(&scratch);
+        for text in [
+            "cargo build",
+            "cargo run --bin releve",
+            "cargo run --bin import",
+            "cargo clippy",
+            "cargo xtask",
+            "run --package xtask --",
+            &look::recipes_note("Cargo.toml"),
+        ] {
+            assert!(found_at(&app, text, BOARD), "{text}");
+        }
+        // The theme is left alone: it is global, and the tests that read pixels back switch it.
+        for (size, name) in [
+            ((1920.0, 1080.0), "terminal-cargo-1920x1080"),
+            ((980.0, 620.0), "terminal-cargo-small"),
+        ] {
+            app.size = iced::Size::new(size.0, size.1);
+            settle_at(&mut app, size);
+            assert!(found_at(&app, "cargo test", size));
+            capture_at(&app, name, size);
+        }
+    }
+
     fn found_at(app: &App, what: &str, size: (f32, f32)) -> bool {
         let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
         ui.find(what).is_ok()

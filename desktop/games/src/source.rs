@@ -1,11 +1,11 @@
-//! The sources of games (ADR 0062, amended by lot J-26): Steam, Heroic, Lutris, and those to
-//! come (Prism Launcher, a game added by hand…). The Games interface and Sherlock's games server
+//! The sources of games (ADR 0062, amended by lot J-26): Steam, Heroic, Lutris, the RSI
+//! Launcher (lot G-08), and those to come (Prism Launcher, a game added by hand…). The Games interface and Sherlock's games server
 //! talk to a `Source` only, never to a launcher's files: each source lists its games, finds
 //! their art, says how far a download is, and does what its `Capabilities` say it can (install,
 //! remove, move, verify, choose a compatibility tool, repair a prefix, launch, read a log).
 //!
 //! A game is named by an `Id` that starts with its source, as ADR 0044 named them:
-//! `steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`. A source checks the rest of
+//! `steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`, `rsi:star-citizen`. A source checks the rest of
 //! the id itself (`Source::valid`), so that no id ever reaches a launcher as an option, a path
 //! or a URL of another kind.
 //!
@@ -14,6 +14,7 @@
 
 pub mod heroic;
 pub mod lutris;
+pub mod rsi;
 pub mod steam;
 
 use std::ffi::OsString;
@@ -47,12 +48,13 @@ impl Id {
             steam::KEY => steam::valid(local),
             lutris::KEY => lutris::valid(local),
             heroic::KEY => heroic::valid(local),
+            rsi::KEY => rsi::valid(local),
             _ => false,
         };
         valid.then(|| Self(text.to_owned()))
     }
 
-    /// The source's key: `steam`, `lutris`, `heroic`.
+    /// The source's key: `steam`, `lutris`, `heroic`, `rsi`.
     pub fn source(&self) -> &str {
         self.0.split_once(':').map_or("", |(key, _)| key)
     }
@@ -241,7 +243,7 @@ pub enum Error {
 /// A source of games. Every change runs off the interface's thread: it may stop and start the
 /// launcher, or copy a game.
 pub trait Source: Send + Sync + fmt::Debug {
-    /// The key of its ids: `steam`, `lutris`, `heroic`.
+    /// The key of its ids: `steam`, `lutris`, `heroic`, `rsi`.
     fn key(&self) -> &'static str;
     fn install(&self) -> Install;
     fn capabilities(&self) -> Capabilities;
@@ -537,6 +539,9 @@ pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     if let Some(heroic) = heroic::Heroic::find(places) {
         found.push(Box::new(heroic));
     }
+    if let Some(rsi) = rsi::Rsi::find(places) {
+        found.push(Box::new(rsi));
+    }
     found
 }
 
@@ -565,6 +570,7 @@ mod tests {
             "lutris:the-witcher-3",
             "heroic:legendary:Fortnite_x-1",
             "heroic:gog:1207658924",
+            "rsi:star-citizen",
         ] {
             let id = Id::parse(good).unwrap_or_else(|| panic!("{good}"));
             assert_eq!(id.as_str(), good);
@@ -589,6 +595,9 @@ mod tests {
             "heroic:legendary:a/../b",
             "/usr/bin/steam",
             "prism:x",
+            "rsi:",
+            "rsi:star-citizen/../x",
+            "rsi:--prefix",
             "",
         ] {
             assert!(Id::parse(bad).is_none(), "{bad}");
