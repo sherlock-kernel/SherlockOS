@@ -295,7 +295,11 @@ launch() {
     if pgrep -u "$(id -u)" -f 'RSI Launcher\.exe' >/dev/null; then
         wine_path=$(sed -nE 's/^(export )?wine_path="?([^"]*)"?$/\2/p' "$script" | tail -n1)
         if [[ -x $wine_path/wine ]]; then
-            WINEPREFIX="$prefix" WINEDEBUG=-all exec "$wine_path/wine" "$LAUNCHER_WINDOWS"
+            # Into a file, as the launch script does: started from the menu, the output is the
+            # journal's socket, which Electron under Wine cannot open (« open EISDIR »), so the
+            # second launcher died before handing the first one the focus.
+            WINEPREFIX="$prefix" WINEDEBUG=-all exec "$wine_path/wine" "$LAUNCHER_WINDOWS" \
+                >>"$prefix/sc-launch.log" 2>&1 </dev/null
         fi
     fi
     exec bash "$script"
