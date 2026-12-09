@@ -765,9 +765,9 @@ pub(crate) fn localconfig(steam: &Steam) -> Option<PathBuf> {
         .map(|(_, file)| file)
 }
 
-const APPS: [&str; 4] = ["Software", "Valve", "Steam", "apps"];
+pub(crate) const APPS: [&str; 4] = ["Software", "Valve", "Steam", "apps"];
 
-fn launch_options(config: &Path, appid: u32) -> Option<String> {
+pub(crate) fn launch_options(config: &Path, appid: u32) -> Option<String> {
     let doc = crate::steam::document(config)?;
     let id = appid.to_string();
     let path = [APPS.as_slice(), &[id.as_str(), "LaunchOptions"]].concat();

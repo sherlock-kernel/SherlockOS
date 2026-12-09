@@ -240,6 +240,11 @@ impl State {
     /// Takes `screen` out of the space and of the clients' view: switched off, or unplugged.
     pub(crate) fn unplug(&mut self, screen: Screen) {
         let output = &screen.output;
+        // The bar, the dock and the notifications go to the new main screen, if one is left
+        // (lot G-04); the others are closed, their program opens new ones.
+        if let Some(main) = self.main_screen().filter(|m| m != output) {
+            self.move_following_layers(output, &main);
+        }
         for layer in layer_map_for_output(output).layers() {
             layer.layer_surface().send_close();
         }
@@ -260,11 +265,12 @@ impl State {
             }
         }
         self.place_screens();
-        // The pointer comes back on a screen before windows go to the one under it.
+        // The pointer comes back on a screen before windows go to the one under it: the main
+        // one (lot G-04), not the first in the space.
         let pointer = self.seat.get_pointer().map(|p| p.current_location());
-        let first = self.space.outputs().next().cloned();
+        let main = self.main_screen();
         if pointer.is_some_and(|p| self.space.output_under(p).next().is_none())
-            && let Some(area) = first.and_then(|o| self.space.output_geometry(&o))
+            && let Some(area) = main.and_then(|o| self.space.output_geometry(&o))
         {
             self.pointer_motion(center(area), 0);
         }
@@ -356,6 +362,8 @@ impl State {
             layer_map_for_output(&output).arrange();
             self.reflow(&output);
         }
+        // The bar, the dock and the notifications go with the main screen (lot G-04).
+        self.follow_main_screen();
     }
 
     /// The screens, in order.
@@ -449,12 +457,23 @@ impl State {
         Some((p - screen.frame.loc.to_f64()).to_logical(scale) + area.loc.to_f64())
     }
 
-    /// Screen under the pointer, or the first one. New windows, snapping and anchored surfaces
-    /// without a screen of their own go there.
+    /// Screen under the pointer, or the main one (`projection::main_index`, lot G-04). Snapping,
+    /// the launcher and the volume's pill go there.
     pub fn pointer_output(&self) -> Option<Output> {
         let pointer = self.seat.get_pointer()?.current_location();
         self.input_output_under(pointer)
+            .or_else(|| self.main_screen())
             .or_else(|| self.space.outputs().next().cloned())
+    }
+
+    /// The screen a new window goes to: the pointer's; in the game mode, the main screen, where
+    /// the Games interface, its panel and the games show whatever the pointer did (lot G-04).
+    pub fn placement_output(&self) -> Option<Output> {
+        crate::mode_switch::placement(
+            crate::mode_switch::in_game_mode(),
+            self.pointer_output(),
+            self.main_screen(),
+        )
     }
 
     /// Screen of a window: the one under its center, or the pointer's.
@@ -477,9 +496,9 @@ impl State {
         Some(layout::work_area(geometry, zone, ui::MIN_WORK_AREA))
     }
 
-    /// Work area of the screen under the pointer.
+    /// Work area of the screen a new window goes to (`placement_output`).
     pub fn output_area(&self) -> Option<Rectangle<i32, Logical>> {
-        self.work_area(&self.pointer_output()?)
+        self.work_area(&self.placement_output()?)
     }
 
     /// Tells every surface the scale of its screen: fractional for clients that know

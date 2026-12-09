@@ -8,7 +8,7 @@ try on the machine: the install key is booted on the author's laptop to check ea
 
 | Package | Content |
 | --- | --- |
-| `sherlockos-hardware` | `amd-ucode` and `intel-ucode` (loaded first, from the initramfs: `microcode` hook); the firmware of Arch's split packages `linux-firmware-amd`, `-amdgpu`, `-radeon`, `-intel`, `-mediatek`, `-realtek`, `-atheros`, `-broadcom`, `-cirrus`, `-ti`, `-other`; `wireless-regdb` (the Wi-Fi's regulatory database, loaded by the kernel as `regulatory.db`; without it the card stays on the world's restrictive default rules); `sof-firmware` and `alsa-ucm-conf` (sound); `bluez` and `bluez-utils` (Bluetooth, service enabled); `power-profiles-daemon` (enabled); `fwupd` (firmware updates, started when asked); `sherlockos-hardware-packages` |
+| `sherlockos-hardware` | `amd-ucode` and `intel-ucode` (loaded first, from the initramfs: `microcode` hook); the firmware of Arch's split packages `linux-firmware-amd`, `-amdgpu`, `-radeon`, `-intel`, `-mediatek`, `-realtek`, `-atheros`, `-broadcom`, `-cirrus`, `-ti`, `-other`, `-nvidia`; `wireless-regdb` (the Wi-Fi's regulatory database, loaded by the kernel as `regulatory.db`; without it the card stays on the world's restrictive default rules); `sof-firmware` and `alsa-ucm-conf` (sound); `bluez` and `bluez-utils` (Bluetooth, service enabled); `power-profiles-daemon` (enabled); `fwupd` (firmware updates, started when asked); `sherlockos-hardware-packages` |
 | `sherlockos-hw-asus` | Proposed on ASUS machines, not in the image: Arch's `asusctl` (keyboard light, fans, charge limit, profiles; its daemon is started by its own udev rule on ASUS machines) and our `supergfxctl` 5.2.7 (graphics modes; MPL-2.0, built from asus-linux.org's sources at that version, `distro/packages/supergfxctl`), its daemon enabled by the package, with a condition that skips it outside an ASUS machine |
 
 **Why the split firmware packages.** The whole `linux-firmware` is about 830 MiB, mostly the
@@ -17,13 +17,34 @@ embedded chips (`linux-firmware-qcom`, 210 MiB). The packages above, about 330 M
 graphics, Wi-Fi, Bluetooth, wired network and sound chips of laptops and desktops; `-ti` (6 MiB)
 and `-other` (22 MiB) since lot S-32, for the speaker amplifiers of many recent laptops (TI's
 TAS2781, Awinic's AW88399), Creative's sound cards, the AIC8800 and Redpine Wi-Fi keys and NXP's
-Bluetooth. NVIDIA cards take their GSP firmware from `nvidia-utils` (ADR 0042).
+Bluetooth. `-nvidia` (104 MiB installed, 99 MiB downloaded) since lot G-06: see « nouveau's
+firmware » below.
+
+**nouveau's firmware (lot G-06).** NVIDIA's open modules take their GSP firmware from
+`nvidia-utils`, in a folder of their own: it does not serve nouveau. nouveau needs
+`linux-firmware-nvidia`: to accelerate any card from Maxwell 2 on, and from Ada Lovelace on to
+show anything at all (it drives those cards through GSP only). A card from Turing on runs on
+nouveau whenever NVIDIA's modules are missing: on the install key, which never loads them; after
+the installer's driver step failed; with a kernel that came without its module. The author's
+desktop (an RTX 3060 Ti alone) started that way, nouveau saying `acr: firmware unavailable`,
+`gr: firmware unavailable`. So `sherlockos-hardware` depends on it, rather than proposing it to
+older cards only:
+
+- the key carries it (`distro/image/build.sh` takes every `linux-firmware-*` dependency): about
+  100 MiB more, the key of beta 3 being 1,035,724,800 bytes (988 MiB), far under 2 GiB (ADR
+  0055);
+- every system has it, NVIDIA card or not, whatever the driver step did: 104 MiB of disk;
+- the rescue initramfs (`linux-lts`, every driver, `docs/splash.md`) takes nouveau's firmware
+  with nouveau, its GSP images (tens of MiB); the machine's own initramfs (`autodetect`) only when
+  nouveau drives its card.
+
+Its rule for the cards before Turing stays (a system installed before, Control Room's graphics
+page); it is installed already, so nothing is proposed.
 
 **What Arch has and the image does not carry**, at the date of `distro/arch/snapshot`:
 
 | Package | Size | For | On SherlockOS |
 | --- | --- | --- | --- |
-| `linux-firmware-nvidia` | 104 MiB | nouveau, NVIDIA cards before Turing | Proposed to those cards (below) |
 | `linux-firmware-marvell` | 82 MiB | Marvell's Wi-Fi (`mwifiex`, `mwl8k`, `libertas`: Surface Pro 3 to 7, Surface Book and Laptop 1 and 2), and its server chips | Proposed to Marvell's Wi-Fi on PCI (vendor `11ab` or `1b4b`, class `0280`) or USB (vendor `1286`) |
 | `linux-firmware-qcom` | 219 MiB | Snapdragon machines (ARM) | Not proposed: outside the target |
 | `-mellanox`, `-nfp`, `-qlogic`, `-liquidio` | | Server network cards | Not proposed |
@@ -40,8 +61,8 @@ to MX350, Titan V) need the 580 branch, Kepler the 470 one, both only in the AUR
 excludes. SherlockOS does not carry them: they would be a second NVIDIA set to build for both
 kernels and keep with them, for cards NVIDIA itself stopped. Those cards run on the kernel's
 `nouveau` and Mesa, as on any Arch without NVIDIA's driver: nothing to install for the screen (not
-tried on such a card by the CI, which has none); `sherlockos-hardware-packages` proposes
-`linux-firmware-nvidia`, which nouveau needs to accelerate Maxwell 2, Pascal and Volta. A machine
+tried on such a card by the CI, which has none); `linux-firmware-nvidia`, which nouveau needs to
+accelerate Maxwell 2, Pascal and Volta, comes with `sherlockos-hardware` (above). A machine
 with an older card and a newer one gets NVIDIA's modules for the newer. What would change this:
 users of such cards asking for the gaming performance of NVIDIA's driver; the 580 branch would
 then be built in the kernel set (`docs/kernels.md`) as `nvidia-open` is.
@@ -111,6 +132,32 @@ driven by `asusd`) never proposes OpenRGB beside the ASUS tools (`unless=`).
 To add a device: a line in the right file (or the generator for OpenRGB's), a line in the test.
 `gen-openrgb-rules 60-openrgb.rules > rules.d/50-openrgb.tsv` regenerates the last file from the
 udev rules of a new OpenRGB (the package's, in `usr/lib/udev/rules.d`).
+
+## When the session does not start: `sherlockos-hardware graphics` (lot G-06)
+
+From a text console (Ctrl + Alt + F3, log in), without root:
+
+```sh
+sherlockos-hardware graphics                         # read it
+sherlockos-hardware graphics > rapport-graphique.txt # join it to a problem
+```
+
+| Section | What it says | Read from |
+| --- | --- | --- |
+| Graphics cards | Each card on PCI (display class `03`): address, `vendor:device`, its name in hwdata's `pci.ids`, the driver bound, its DRM card, `boot_vga`, the screens plugged in; the firmware's framebuffers (`simpledrm`) | `/sys/bus/pci/devices`, `/sys/class/drm` |
+| Kernel modules | The graphics drivers loaded; for each kernel of `/usr/lib/modules`, whether it has `nvidia`, `nvidia-drm` and `nouveau`, the running one marked; `nvidia-drm`'s `modeset` and `fbdev`; the graphics options of the kernel's command line | `/sys/module`, `/usr/lib/modules`, `/proc/cmdline` |
+| Blacklists and options | The `blacklist`, `install`, `options`, `softdep`, `alias` lines of the graphics drivers | `/etc`, `/run` and `/usr/lib/modprobe.d` |
+| Initramfs | `MODULES` of mkinitcpio; the NVIDIA modules and nouveau inside each `/boot/initramfs-*.img`, with root only (they are mode 600) | `/etc/mkinitcpio.conf` and `.d`, `lsinitcpio` |
+| Secure Boot | `sherlockos-secure-boot status`, else `mokutil --sb-state`, else `bootctl status`; who signed the `nvidia` module | `modinfo` |
+| Kernel errors | The graphics lines of this boot's kernel log that say an error, a failure, a firmware unavailable, a taint | `journalctl -k -b` |
+| Session | The card the compositor chose and its renderer, how Xwayland renders (`glamor`, or `DRISWRAST` on the processor); the login screen's own lines and failures | `~/.local/state/sherlockos/session.log`, `journalctl -b -t sherlockos-greeter` |
+| Next steps | What the above points to: install NVIDIA's driver, nouveau's firmware, a blacklist or Secure Boot that keeps the module out, `nvidia-drm.modeset=1` missing, a card without a driver, the login screen's failures, Xwayland on the processor | |
+
+Like `report`, it says nothing personal. `tests/test-hardware-report.sh` runs it on the author's
+desktop as it started (the RTX 3060 Ti on nouveau without its firmware nor NVIDIA's modules, the
+login screen looping) and on NVIDIA's driver without modeset, with `/sys`, the root, the logs and
+`sherlockos-secure-boot` stood in for (`SHERLOCKOS_SYS`, `SHERLOCKOS_ROOT`,
+`SHERLOCKOS_KERNEL_LOG`, `SHERLOCKOS_SESSION_LOG`, `SHERLOCKOS_GREETER_LOG`).
 
 ## Running a program on the dedicated card (ADR 0062, lot J-22)
 

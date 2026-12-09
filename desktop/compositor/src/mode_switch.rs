@@ -29,6 +29,16 @@ pub fn in_game_mode() -> bool {
     std::env::var_os(MODE_VAR).is_some_and(|mode| mode == "game")
 }
 
+/// The screen a new window goes to: the pointer's, or in the game mode the main one (lot G-04).
+/// The game mode is one full-screen interface and its games, driven by a controller: the pointer
+/// may have been left on any screen, and the game must open on the user's main screen.
+pub fn placement<T>(game_mode: bool, pointer: Option<T>, main: Option<T>) -> Option<T> {
+    match game_mode {
+        true => main.or(pointer),
+        false => pointer.or(main),
+    }
+}
+
 /// The app id of the Games interface, which covers the whole screen in the game mode: the shell
 /// toolkit cannot ask for fullscreen, so the compositor decides it from the app id.
 pub const GAMES_APP_ID: &str = "sherlockos-games";
@@ -91,6 +101,23 @@ pub fn watch(handle: &LoopHandle<'static, State>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lot G-04: in the game mode, a new window (the Games interface, a game) opens on the main
+    /// screen wherever the pointer is; on the desktop, on the pointer's.
+    #[test]
+    fn the_game_mode_places_windows_on_the_main_screen() {
+        assert_eq!(
+            placement(true, Some("HDMI-A-2"), Some("DP-2")),
+            Some("DP-2")
+        );
+        assert_eq!(
+            placement(false, Some("HDMI-A-2"), Some("DP-2")),
+            Some("HDMI-A-2")
+        );
+        assert_eq!(placement(true, Some("HDMI-A-2"), None), Some("HDMI-A-2"));
+        assert_eq!(placement(false, None, Some("DP-2")), Some("DP-2"));
+        assert_eq!(placement::<&str>(true, None, None), None);
+    }
 
     #[test]
     fn only_the_games_interface_in_game_mode_covers_the_screen() {
