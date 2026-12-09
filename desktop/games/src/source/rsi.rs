@@ -1,8 +1,7 @@
-//! The RSI Launcher as a source of games (lot G-08): Star Citizen, in a Wine prefix laid out as
-//! the Star Citizen Linux Users Group's LUG Helper makes it (`~/Games/star-citizen`, its runners
-//! in `runners/`, its launch script `sc-launch.sh`). SherlockOS's helper
-//! `sherlockos-star-citizen` installs such a prefix (the LUG's Wine runner, winetricks, the
-//! official RSI installer, each checked against its checksum) and starts the launcher.
+//! The RSI Launcher as a source of games (lot G-08): Star Citizen, in a Proton prefix
+//! (`~/Games/star-citizen`, or the LUG Helper's, its launch script `sc-launch.sh`). SherlockOS's
+//! helper `sherlockos-star-citizen` makes it with GE-Proton through umu, installs the official
+//! RSI installer, checked against its checksum, and starts the launcher (docs/games.md).
 //!
 //! The game is listed once the RSI Launcher is in the prefix, and while the helper installs it
 //! (its progress, from the state file it writes). The launcher itself, on « Lanceurs », installs

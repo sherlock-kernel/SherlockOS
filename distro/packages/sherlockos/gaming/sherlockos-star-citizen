@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# sherlockos-star-citizen: installs the RSI Launcher (Star Citizen) in a Wine prefix as the Star
-# Citizen Linux Users Group's LUG Helper does, and starts it (lot G-08, docs/games.md).
+# sherlockos-star-citizen: installs the RSI Launcher (Star Citizen) in a Proton prefix, and starts
+# it there (lot G-08, docs/games.md). Every game of SherlockOS runs on Proton: this one runs on
+# GE-Proton through umu (umu-launcher), as the Star Citizen Linux Users Group's wiki gives it
+# (GAMEID=umu-starcitizen, PROTONPATH=GE-Proton); GE-Proton 11-11 and later pass Easy Anti-Cheat.
 #
-#   sherlockos-star-citizen install [--prefix DIR]   the prefix, its runner, the RSI Launcher
+#   sherlockos-star-citizen install [--prefix DIR]   the Proton prefix and the RSI Launcher
 #   sherlockos-star-citizen launch  [--prefix DIR]   the RSI Launcher (Star Citizen starts there)
 #   sherlockos-star-citizen open    [--prefix DIR]   install when missing, then launch
 #   sherlockos-star-citizen status  [--prefix DIR]   installed, installing or absent
 #
-# The prefix is the LUG Helper's layout (https://wiki.starcitizen-lug.org): ~/Games/star-citizen
-# by default (or the one the LUG Helper wrote in ~/.config/starcitizen-lug/winedir.conf), its
-# Wine runners in runners/, the launch script sc-launch.sh, which the LUG Helper can manage
-# afterwards (it changes `export wine_path=`). Everything downloaded is checked first: the LUG's
-# Wine runner against the SHA-256 GitHub publishes for it (or the pinned one below), winetricks
-# against its pinned SHA-256, the RSI installer against the SHA-512 of RSI's latest.yml.
+# The prefix is ~/Games/star-citizen by default (or the one the LUG Helper wrote in
+# ~/.config/starcitizen-lug/winedir.conf), its launch script sc-launch.sh. umu downloads the
+# latest GE-Proton itself, checked against the release's sha512sum, and Steam's runtime it runs
+# in; the RSI installer is checked against the SHA-512 of RSI's latest.yml. A prefix made before
+# with a Wine runner (lug-wine, no .sherlockos-proton in it) is moved aside to <prefix>.wine-<date>
+# and made again with Proton; the game's files, when it has some, go into the new one.
 #
 # No root: the system settings Star Citizen needs (vm.max_map_count, the open files limit) come
 # with the package sherlockos-module-gaming. While it installs, the state is written whole in
@@ -23,22 +25,16 @@ shopt -s nullglob
 
 readonly NAME=sherlockos-star-citizen
 
-# The LUG's Wine runner: the latest release of lug-wine, the plain build (neither staging nor
-# wayland), as the LUG Helper picks it. Pinned fallback when GitHub's API does not answer.
-readonly RUNNER_API=https://api.github.com/repos/starcitizen-lug/lug-wine/releases/latest
-readonly RUNNER_PATTERN='^lug-wine-tkg-git-[0-9][0-9.]*-[0-9]+\.tar\.gz$'
-readonly RUNNER_PINNED_FILE=lug-wine-tkg-git-11.23-1.tar.gz
-readonly RUNNER_PINNED_URL=https://github.com/starcitizen-lug/lug-wine/releases/download/11.23-1/lug-wine-tkg-git-11.23-1.tar.gz
-readonly RUNNER_PINNED_SHA256=ff100ad308dfd445a0d7ef2d192dadcdcb4d6b87a4d0a09f102a49c937e023ba
-readonly RUNNER_PINNED_SIZE=148700374
-# winetricks, at a release, checked against its SHA-256.
-readonly WINETRICKS_VERSION=20260125
-readonly WINETRICKS_URL=https://raw.githubusercontent.com/Winetricks/winetricks/$WINETRICKS_VERSION/src/winetricks
-readonly WINETRICKS_SHA256=431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b
+# Proton: GE-Proton's latest through umu, unless PROTONPATH says another (a GE-Proton version,
+# a Proton folder). umu applies the fixes it has for this GAMEID (protonfixes).
+readonly GAMEID=umu-starcitizen
+readonly PROTON_DEFAULT=GE-Proton
 # RSI's own installer, from robertsspaceindustries.com.
 readonly RSI_BASE=https://install.robertsspaceindustries.com/rel/2
-# What the LUG's install puts in the prefix before the launcher.
-readonly WINETRICKS_VERBS=(arial tahoma dxvk powershell win11)
+# What the LUG's install puts in the prefix before the launcher, but DXVK: Proton has its own.
+readonly WINETRICKS_VERBS=(arial tahoma powershell win11)
+# The mark of a prefix made with Proton.
+readonly PROTON_MARK=.sherlockos-proton
 # Room the game needs, with its updates, in GiB.
 readonly MIN_FREE_GIB=100
 readonly LAUNCHER_DIR="drive_c/Program Files/Roberts Space Industries/RSI Launcher"
@@ -80,6 +76,9 @@ prefix_of() {
 }
 
 launcher_installed() { [[ -f "$prefix/$LAUNCHER_DIR/RSI Launcher.exe" ]]; }
+# The launcher installed with Proton (not by a Wine runner, before).
+proton_ready() { launcher_installed && [[ -f $prefix/$PROTON_MARK ]]; }
+launcher_running() { pgrep -u "$(id -u)" -f 'RSI Launcher\.exe' >/dev/null; }
 
 # The state the Games interface reads, written whole.
 progress() {
@@ -136,37 +135,6 @@ fetch() {
     progress "$done_bytes" "$total_bytes"
 }
 
-# The latest LUG runner: sets runner_file, runner_url, runner_sha256, runner_size.
-find_runner() {
-    local json name="" digest="" size="" url line
-    runner_file=$RUNNER_PINNED_FILE
-    runner_url=$RUNNER_PINNED_URL
-    runner_sha256=$RUNNER_PINNED_SHA256
-    runner_size=$RUNNER_PINNED_SIZE
-    json=$(curl --fail --location --silent --max-time 20 -- "$RUNNER_API" 2>/dev/null) || {
-        say "GitHub's API does not answer: the pinned runner $RUNNER_PINNED_FILE"
-        return
-    }
-    # One asset after the other: its name, size and digest come before its download URL.
-    while IFS= read -r line; do
-        case $line in
-        *'"name":'*) name=$(sed -E 's/.*"name": *"([^"]*)".*/\1/' <<<"$line") ;;
-        *'"size":'*) size=$(sed -E 's/.*"size": *([0-9]+).*/\1/' <<<"$line") ;;
-        *'"digest":'*) digest=$(sed -E 's/.*"digest": *"sha256:([0-9a-f]{64})".*/\1/' <<<"$line") ;;
-        *'"browser_download_url":'*)
-            url=$(sed -E 's/.*"browser_download_url": *"([^"]*)".*/\1/' <<<"$line")
-            if [[ $name =~ $RUNNER_PATTERN && $digest =~ ^[0-9a-f]{64}$ && $size =~ ^[0-9]+$ &&
-                $url == "https://github.com/starcitizen-lug/lug-wine/releases/download/"*"/$name" ]]; then
-                runner_file=$name runner_url=$url runner_sha256=$digest runner_size=$size
-                return
-            fi
-            name="" digest="" size=""
-            ;;
-        esac
-    done <<<"$json"
-    say "no checked runner in the latest release: the pinned runner $RUNNER_PINNED_FILE"
-}
-
 # RSI's latest installer: sets rsi_file, rsi_sha512, rsi_size.
 find_installer() {
     local yml
@@ -180,29 +148,31 @@ find_installer() {
     rsi_size=${rsi_size:-0}
 }
 
-# The environment of the prefix with the runner in `wine_bin`.
-wine_env() {
+# The environment umu runs Proton in, for this prefix.
+proton_env() {
     export WINEPREFIX="$prefix"
-    export WINE="$wine_bin/wine"
-    export WINESERVER="$wine_bin/wineserver"
+    export GAMEID
+    export PROTONPATH="${PROTONPATH:-$PROTON_DEFAULT}"
     export WINEDEBUG=-all
     export WINEDLLOVERRIDES="dxwebsetup.exe,dotNetFx45_Full_setup.exe,winemenubuilder.exe=d"
     unset SDL_VIDEODRIVER
 }
 
-# The launch script, in the LUG Helper's format, so that it can manage it.
+# The launch script: ours is written again (a Wine runner's of before becomes Proton's); one
+# written by someone else is kept.
 write_launch_script() {
     local script="$prefix/sc-launch.sh"
-    if [[ -e $script ]]; then
+    if [[ -e $script ]] && ! grep -q "Written by $NAME" "$script"; then
         say "launch script kept: $script"
         return
     fi
     cat >"$script.tmp" <<EOF
 #!/usr/bin/env bash
-# Starts the RSI Launcher of this Wine prefix. Written by $NAME (SherlockOS) in the format of
-# the Star Citizen LUG Helper's launch script, which can manage it: its Wine runner is the line
-# \`export wine_path=\`, its variables those below.
+# Starts the RSI Launcher of this prefix on Proton (GE-Proton through umu). Written by $NAME
+# (SherlockOS); \`$NAME install\` writes it again.
 export WINEPREFIX="$prefix"
+export GAMEID=$GAMEID
+export PROTONPATH="\${PROTONPATH:-$PROTON_DEFAULT}"
 launch_log="\$WINEPREFIX/sc-launch.log"
 unset SDL_VIDEODRIVER
 export WINEDLLOVERRIDES="winemenubuilder.exe=d"
@@ -215,98 +185,107 @@ export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
 # Mesa's (AMD, Intel).
 export MESA_SHADER_CACHE_DIR="\$WINEPREFIX"
 export MESA_SHADER_CACHE_MAX_SIZE="10G"
-
-export wine_path="$wine_bin"
-
-"\$wine_path"/wine "$LAUNCHER_WINDOWS" >"\$launch_log" 2>&1
+# The launcher running already: a second one hands it the focus and leaves. Proton's default
+# verb would wait for the first one to end.
+if pgrep -u "\$(id -u)" -f 'RSI Launcher\\.exe' >/dev/null; then
+    export PROTON_VERB=run
+fi
+# Into a file: started from the menu, the output is the journal's socket, which Electron under
+# Wine cannot open (« open EISDIR »).
+exec umu-run "\$WINEPREFIX/$LAUNCHER_DIR/RSI Launcher.exe" >>"\$launch_log" 2>&1 </dev/null
 EOF
     chmod 755 "$script.tmp"
     mv -f "$script.tmp" "$script"
 }
 
+# A prefix made with a Wine runner, before: moved aside, the game's files kept for the new one.
+# Sets old_prefix.
+old_prefix=""
+move_wine_prefix() {
+    [[ -d $prefix ]] || return 0
+    [[ -f $prefix/$PROTON_MARK ]] && return 0
+    # An empty folder, or one with nothing of Wine's: made in place.
+    [[ -e $prefix/system.reg || -d $prefix/drive_c ]] || return 0
+    launcher_running && die "close the RSI Launcher first: its prefix is made again with Proton"
+    old_prefix="$prefix.wine-$(date +%Y%m%d-%H%M%S)"
+    say "a Wine prefix, made before Proton: moved to $old_prefix"
+    mv -- "$prefix" "$old_prefix"
+}
+
+# The game's files of the prefix of before, into the new one (same file system: a rename).
+bring_game_back() {
+    local from="$old_prefix/$GAME_DIR" to="$prefix/$GAME_DIR"
+    [[ -n $old_prefix && -d $from ]] || return 0
+    [[ -n $(find "$from" -mindepth 2 -print -quit) ]] || return 0
+    say "the game's files of $old_prefix go into the new prefix"
+    rm -rf -- "$to"
+    mkdir -p "$(dirname -- "$to")"
+    mv -- "$from" "$to"
+}
+
 install() {
-    local avail parent winetricks runner_dir marker
+    local avail parent
     mkdir -p "$state_dir"
     exec 9>"$state_dir/star-citizen-install.lock"
     flock -n 9 || die "an install is already under way"
-    if launcher_installed; then
-        say "the RSI Launcher is already installed in $prefix"
+    if proton_ready; then
+        say "the RSI Launcher is already installed with Proton in $prefix"
         return
     fi
     trap 'rm -f -- "$state_file"' EXIT
     exec > >(tee -a "$state_dir/star-citizen-install.log") 2>&1
     say "install in $prefix, $(date -Is)"
-    for program in curl tar sha256sum openssl base64 cabextract unzip flock; do
-        command -v "$program" >/dev/null || die "$program is missing (sherlockos-module-gaming)"
+    for program in umu-run curl sha256sum openssl base64 flock; do
+        command -v "$program" >/dev/null ||
+            die "$program is missing (sherlockos-module-gaming; umu-run: umu-launcher)"
     done
     parent=$prefix
     while [[ ! -d $parent ]]; do parent=$(dirname -- "$parent"); done
     avail=$(df -B1G --output=avail -- "$parent" | tail -n1 | tr -d ' ')
     ((avail >= MIN_FREE_GIB)) ||
         die "only ${avail} GiB free where $prefix goes: Star Citizen needs about $MIN_FREE_GIB GiB"
-    mkdir -p "$prefix/runners" "$cache"
+    move_wine_prefix
+    mkdir -p "$prefix" "$cache"
+    # Marked from the start: an install stopped half way goes on in it, not moved aside.
+    touch "$prefix/$PROTON_MARK"
 
-    find_runner
     find_installer
-    total_bytes=$((runner_size + rsi_size))
+    total_bytes=$rsi_size
     progress 0 "$total_bytes"
-
-    fetch "$runner_url" "$cache/$runner_file" sha256 "$runner_sha256" "$runner_size"
-    runner_dir="$prefix/runners/${runner_file%.tar.gz}"
-    if [[ ! -x $runner_dir/bin/wine ]]; then
-        say "unpacking ${runner_file%.tar.gz}…"
-        tar -xzf "$cache/$runner_file" -C "$prefix/runners" --no-same-owner
-        [[ -x $runner_dir/bin/wine ]] || die "the runner has no bin/wine"
-    fi
-    wine_bin="$runner_dir/bin"
-
-    winetricks="$cache/winetricks-$WINETRICKS_VERSION"
-    fetch "$WINETRICKS_URL" "$winetricks" sha256 "$WINETRICKS_SHA256" 0
-    chmod 755 "$winetricks"
-
     fetch "$RSI_BASE/${rsi_file// /%20}" "$cache/$rsi_file" sha512 "$rsi_sha512" "$rsi_size"
 
-    wine_env
-    marker="$prefix/.sherlockos-winetricks"
-    if [[ ! -f $marker ]]; then
-        say "preparing the prefix (${WINETRICKS_VERBS[*]}): several minutes…"
-        "$winetricks" -q "${WINETRICKS_VERBS[@]}"
-        touch "$marker"
-    fi
+    proton_env
+    # umu's first run downloads GE-Proton and Steam's runtime (about 1 GB), then makes the prefix.
+    say "preparing the prefix with $PROTONPATH (${WINETRICKS_VERBS[*]}): several minutes…"
+    umu-run winetricks -q "${WINETRICKS_VERBS[@]}" ||
+        die "the prefix could not be prepared (umu-run winetricks)"
     # No file associations of Windows programs in the desktop's.
-    "$wine_bin/wine" reg add 'HKEY_CURRENT_USER\Software\Wine\FileOpenAssociations' \
-        /v Enable /d N /f >/dev/null
+    umu-run reg add 'HKEY_CURRENT_USER\Software\Wine\FileOpenAssociations' \
+        /v Enable /d N /f >/dev/null || true
     say "installing the RSI Launcher…"
-    "$wine_bin/wine" "$cache/$rsi_file" /S
-    # Anything the installer left running (the LUG Helper does the same).
-    "$wine_bin/wineserver" -k || true
+    umu-run "$cache/$rsi_file" /S || true
     launcher_installed || die "the RSI installer ended without the launcher"
+    bring_game_back
     # The launcher sometimes fails to create it.
     mkdir -p "$prefix/$GAME_DIR/LIVE"
     write_launch_script
     say "done. In the RSI Launcher: sign in, then « Install » Star Citizen, keeping its path."
 }
 
-# The RSI Launcher: brought in front when it runs already, else started by the launch script.
+# The RSI Launcher, by the launch script: brought in front when it runs already. A prefix of
+# before Proton is made again first.
 launch() {
-    local script="$prefix/sc-launch.sh" wine_path
-    launcher_installed || die "the RSI Launcher is not installed in $prefix"
-    [[ -f $script ]] || die "no launch script in $prefix"
-    if pgrep -u "$(id -u)" -f 'RSI Launcher\.exe' >/dev/null; then
-        wine_path=$(sed -nE 's/^(export )?wine_path="?([^"]*)"?$/\2/p' "$script" | tail -n1)
-        if [[ -x $wine_path/wine ]]; then
-            # Into a file, as the launch script does: started from the menu, the output is the
-            # journal's socket, which Electron under Wine cannot open (« open EISDIR »), so the
-            # second launcher died before handing the first one the focus.
-            WINEPREFIX="$prefix" WINEDEBUG=-all exec "$wine_path/wine" "$LAUNCHER_WINDOWS" \
-                >>"$prefix/sc-launch.log" 2>&1 </dev/null
-        fi
+    local script="$prefix/sc-launch.sh"
+    if ! proton_ready; then
+        launcher_installed || die "the RSI Launcher is not installed in $prefix"
+        (install)
     fi
+    [[ -f $script ]] || die "no launch script in $prefix"
     exec bash "$script"
 }
 
 status() {
-    if launcher_installed; then
+    if proton_ready; then
         echo installed
     elif [[ -f $state_file ]] && grep -q '^running ' "$state_file" &&
         kill -0 "$(cut -d' ' -f2 "$state_file")" 2>/dev/null; then
@@ -335,7 +314,7 @@ case $command in
 install) install ;;
 launch) launch ;;
 open)
-    launcher_installed || (install)
+    proton_ready || (install)
     launch
     ;;
 status) status ;;

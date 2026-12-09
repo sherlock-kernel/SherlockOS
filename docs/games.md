@@ -197,29 +197,34 @@ Star Citizen Linux Users Group's way is not Lutris' (below).
 
 ## Star Citizen and the RSI Launcher (lot G-08)
 
-Star Citizen is played through Cloud Imperium's RSI Launcher, a Windows program, under Wine.
-The Star Citizen Linux Users Group (LUG, https://wiki.starcitizen-lug.org) keeps what works
-today: its LUG Helper installs a Wine prefix (`~/Games/star-citizen`) with the LUG's own Wine
-runner (`lug-wine`, a wine-tkg build: Easy Anti-Cheat refuses plain Wine past 10.1), winetricks'
-`arial tahoma dxvk powershell win11`, then RSI's installer silently (`/S`); a launch script
-`sc-launch.sh` starts the launcher with NVIDIA's and Mesa's shader caches kept in the prefix.
-Lutris, Heroic, Bottles and umu with GE-Proton are « third party » there, without the LUG's
-support, and Steam is advised against (EAC errors). SherlockOS follows the LUG's way.
+Star Citizen is played through Cloud Imperium's RSI Launcher, a Windows program. Every game of
+SherlockOS runs on Proton, and so does this one: GE-Proton through umu (umu-launcher, Arch's
+[multilib]), with the settings the Star Citizen Linux Users Group (LUG,
+https://wiki.starcitizen-lug.org) gives for it, `GAMEID=umu-starcitizen` (umu's fixes for the
+game) and `PROTONPATH=GE-Proton` (the latest GE-Proton; 11-11 and later pass Easy Anti-Cheat,
+whose « Violation 8 » came with 11-7). The LUG's own way, its LUG Helper with its Wine runner
+`lug-wine`, is the one it supports; umu with GE-Proton is « third party » there. What the LUG
+Helper puts in the prefix is kept: winetricks' `arial tahoma powershell win11` (not DXVK:
+Proton has its own), then RSI's installer silently (`/S`); a launch script `sc-launch.sh` starts
+the launcher with NVIDIA's and Mesa's shader caches kept in the prefix. Steam is advised
+against (EAC errors).
 
 - **`sherlockos-star-citizen`** (`distro/packages/sherlockos/gaming`, in `/usr/bin` with the
-  module Gaming) does the LUG Helper's install without its questions: `install`, `launch`,
-  `open` (install when missing, then launch), `status`, each with `--prefix`. The prefix is the
-  one the LUG Helper wrote (`~/.config/starcitizen-lug/winedir.conf`), else
-  `~/Games/star-citizen`; the layout is the LUG Helper's (`runners/`, `sc-launch.sh` with its
-  `export wine_path=` line), so the LUG Helper can manage an install of ours (another runner,
-  DXVK, its maintenance menu) and ours starts one of the LUG Helper's. Every download is checked
-  before use: the latest `lug-wine-tkg-git` against the SHA-256 GitHub publishes for it (a
-  pinned release when the API does not answer), winetricks at a pinned release and SHA-256, RSI's
-  installer against the SHA-512 of RSI's own `latest.yml`. It refuses with less than 100 GiB free
-  where the prefix goes. Downloads: about 150 MB of runner, 360 MB of installer, then what
-  winetricks fetches (PowerShell, DXVK, two fonts); the game itself, about 100 GB, is downloaded
-  by the RSI Launcher once the player signed in. No root: the system settings come with the
-  package.
+  module Gaming) installs without questions: `install`, `launch`, `open` (install when missing,
+  then launch), `status`, each with `--prefix`. The prefix is the one the LUG Helper wrote
+  (`~/.config/starcitizen-lug/winedir.conf`), else `~/Games/star-citizen`, marked
+  `.sherlockos-proton` from its start. A prefix of before, made with a Wine runner (the LUG
+  Helper's or the first version of this helper), is moved aside to `<prefix>.wine-<date>` (never
+  while its launcher runs) and made again with Proton; the game's files it holds are moved into
+  the new one (a rename, same file system), so 100 GB are not downloaded again. umu downloads
+  GE-Proton and Steam's runtime itself, about 1 GB the first time, GE-Proton's against the
+  checksum of its release; RSI's installer, 360 MB, is checked against the SHA-512 of RSI's own
+  `latest.yml`. It refuses with less than 100 GiB free where the prefix goes; the game itself,
+  about 100 GB, is downloaded by the RSI Launcher once the player signed in. No root: the system
+  settings come with the package. Started from the menu, the launcher's output goes to
+  `sc-launch.log`: Electron under Wine cannot write to the journal's socket (« open EISDIR »).
+  When the launcher runs already, the launch script starts the second one with Proton's verb
+  `run` (`PROTON_VERB`), which does not wait for the first to end: it hands it the focus.
 - **The system**: `vm.max_map_count = 16777216` (`/usr/lib/sysctl.d/60-sherlockos-games.conf`,
   applied at once by systemd's pacman hook). The LUG asks for 1048576 today, Arch's default;
   the higher value is what it asked before, and SteamOS goes beyond. The hard open files limit
