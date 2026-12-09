@@ -374,6 +374,11 @@ pub fn cargo_run_bin(name: &str) -> String {
     crate::t!("terminal-cargo-run-bin", name = name)
 }
 
+/// « Lance les tests de mon-outil »: `cargo test -p mon-outil` in the sidebar.
+pub fn cargo_test_member(name: &str) -> String {
+    crate::t!("terminal-cargo-test-member", name = name)
+}
+
 /// « Recette : just verify » in the palette.
 pub fn palette_recipe(command: &str) -> String {
     crate::t!("terminal-palette-recipe", command = command)

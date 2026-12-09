@@ -46,6 +46,7 @@ in `docs/modules.md`.
 | `sherlockos-module-office`, `-gaming`, `-development`, `-creation` | The modules: one meta-package each, on top of the base (`docs/modules.md`). Office ships the link that enables CUPS's socket; Gaming, `sherlockos-star-citizen`, `sherlockos-heroic` (lot G-11) and the games' `vm.max_map_count` (`/usr/lib/sysctl.d`, lot G-08) |
 | `sherlockos-desktop` | The meta-package of transition of the systems installed before the modules: the base, Office, Development and the game scheduler; removed by the migration `0011-modules` once they are marked installed (`docs/modules.md`) |
 | `sherlockos-containers` | Docker Engine, Compose and Buildx (Arch's `docker`, `docker-compose`, `docker-buildx`), the daemon started with the system, the administrators put in the group `docker` by `sherlockos-docker-group.service` (`docs/containers.md`) |
+| `sherlockos-lab` | The Lab, `sherlockos-lab`, and its desktop entry; pulled by the module Development (`docs/lab.md`) |
 | `sherlockos-hardware` | Microcode, firmware, Wi-Fi regulatory database, sound, Bluetooth, power profiles, firmware updates, and `sherlockos-hardware-packages` (`docs/hardware.md`) |
 | `sherlockos-hw-asus` | `asusctl` (Arch) and `supergfxctl` (ours), for ASUS machines (`docs/hardware.md`) |
 | `supergfxctl` | Built from asus-linux.org's sources at a pinned version and checksum (`distro/packages/supergfxctl`): not in Arch's repositories |

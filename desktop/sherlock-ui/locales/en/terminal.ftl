@@ -82,6 +82,7 @@ terminal-cargo-build = Build the project
 terminal-cargo-run = Build and run the program
 terminal-cargo-run-bin = Build and run { $name }
 terminal-cargo-test = Run the tests
+terminal-cargo-test-member = Run the tests of { $name }
 terminal-cargo-clippy = Check the code with Clippy
 terminal-recipes-note = Recipes are read from the { $file }. A click runs one in a new block.
 terminal-project-containers = Project containers
