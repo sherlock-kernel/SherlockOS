@@ -269,12 +269,13 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
   and sees `~/Games/Heroic`, `~/.steam`, `/run/media`, `/mnt`. A native Heroic (the AUR's,
   `heroic` in the search path, its files in `~/.config/heroic`) is read and used the same way.
 - **`sherlockos-heroic`** (`distro/packages/sherlockos/gaming`, in `/usr/bin` with the module
-  Gaming): `install`, `open` (install when missing, then open Heroic), `status`. `install` adds
-  Flathub to the user's installation and installs the Flatpak (`flatpak install --user
-  --noninteractive`), then, only while Heroic never started (no `config.json`): downloads the
-  latest GE-Proton from GloriousEggroll's releases (its `.tar.gz`, checked against the release's
-  `.sha512sum`), unpacks it in Heroic's own `tools/proton/GE-Proton<N>-<M>`, and writes Heroic's
-  `config.json` with `defaultSettings.wineVersion` on it (`type: proton`), `disableUMU: false`
+  Gaming): `install`, `open` (install when missing, set HoYoverse's games (below), then open
+  Heroic), `status`, `fix-games`. `install` adds Flathub to the user's installation and installs
+  the Flatpak (`flatpak install --user --noninteractive`), then, only while Heroic never started
+  (no `config.json`): downloads the latest GE-Proton from GloriousEggroll's releases (its
+  `.tar.gz`, checked against the release's `.sha512sum` of the same name), unpacks it in
+  Heroic's own `tools/proton`, and writes Heroic's `config.json` with
+  `defaultSettings.wineVersion` on it (`type: proton`), `disableUMU: false`
   and Heroic's own prefix folders (`~/Games/Heroic/Prefixes`, its shared prefix). Heroic reads
   that file over its defaults: every game installed afterwards runs on GE-Proton through umu.
   Without it, Heroic 2.22 downloads Proton-CachyOS at its first start and makes it the default.
@@ -282,10 +283,48 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
   chooses another Proton or Wine later. While it installs, it writes
   `~/.local/share/sherlockos/games/heroic-install` (`running <pid> <done> <total>`, GE-Proton's
   bytes; `0 0` while flatpak runs) and its log beside it (`heroic-install.log`).
+- **GE-Proton's names**: until GE-Proton11-16 the release held `GE-Proton<N>-<M>.tar.gz` and
+  `.sha512sum`; since GE-Proton11-17 it holds `GE-Proton<N>-<M>-x86_64.tar.gz` and
+  `-x86_64.sha512sum`, beside their `-aarch64` siblings (lot G-15: the helper refused the new
+  names, « GE-Proton's latest release is not understood », and the install stopped on a new
+  machine). Both are read; the aarch64 ones are left out. The archive's folder is its name
+  (`GE-Proton11-17-x86_64/proton`, read from the first block of the real archive), so Heroic's
+  tools get `tools/proton/GE-Proton11-17-x86_64`, which Heroic lists as it is and which the
+  helper's own `GE-Proton*` finds, ordered by version (`sort -V`) with the older names.
 - **umu and GAMEID**: Heroic runs a game through umu when its Wine is a Proton and `disableUMU`
   is off (`isUmuSupported`), with `PROTONPATH` the Proton's folder; it asks umu's database for the
   game's id (`umu.openwinecomponents.org`, by store: `egs`, `gog`, `amazon`) and sets `GAMEID`
   itself, so umu's protonfixes apply. In the Flatpak, Heroic downloads its own umu.
+- **HoYoverse's games** (lot G-15): Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Petit
+  Planet and Honkai Impact 3rd, from Epic, start through `launcher_epic.exe` and HoYoverse's
+  anti-cheat (HoYoKProtect, `mhypbase.dll`). On plain GE-Proton through umu it wants its kernel
+  driver and the game exits: seen on the owner's machine on 09/12 with Petit Planet (Epic, Unity),
+  `initDriver Failed: Error [4,643,0]` and, in `driverError.log`, `ZwLoadDriver ... HoYoProtect:
+  c0000355`. The anti-cheat has a path for Linux, used when the game runs in Steam's
+  environment: with `UMU_USE_STEAM=1` umu starts the game through Proton's `steam.exe`, as Steam
+  would, and the game starts. With it, `WINE_DISABLE_VULKAN_OPWR=1` and `PROTON_USE_XALIA=0`
+  (the three entries the game worked with, in its Heroic settings). `sherlockos-heroic
+  fix-games`, and `open` before Heroic starts, write them in each such game's own settings
+  (`GamesConfig/<appName>.json`, `enviromentOptions`, `{"key", "value"}` as Heroic writes them):
+  - **Which games**: Legendary's `installed.json` (not a DLC), by its title (letters and digits
+    only, in lower case: `honkai star rail`…), else, for a title not known yet, by the game's
+    folder holding `launcher_epic.exe` with `HYP.exe` or `mhypbase.dll`, two levels down at most.
+    The title works with the folder on a disk not mounted; the files catch a new game of
+    HoYoverse's or a title that changed (`PETIT PLANET™ (Early Access)`).
+  - **Only what is missing**: a variable already there, under its name or written
+    `NAME=value` in Heroic's field, is kept with its value, even `UMU_USE_STEAM=0`: the user's
+    choice. Nothing else of the file changes. A game without `enviromentOptions` takes Heroic's
+    defaults (`config.json`): they are written first, so the game keeps them. A game Heroic has
+    no settings file for gets one (`version: v0`, `explicit: true`, as Heroic writes them) with
+    the environment only: Heroic takes the rest from its defaults.
+  - **Only while Heroic is not running** (`pgrep -x heroic` for the user, `flatpak ps`): Heroic
+    keeps the games' settings in memory and writes them back over a change made meanwhile.
+    While it runs, `fix-games` says so and writes nothing; the next `open` does it. A Heroic
+    started in the same instant can still win; the next `open` writes again what is missing.
+  - **Not done here**: calling `fix-games` from the Games interface before it starts a Heroic
+    game (`heroic --no-gui`, Heroic not running), or at the session's start; the command is
+    there for it (lot G-14 works in that code). Not verified on a machine: the other four games
+    (same launcher and anti-cheat as Petit Planet).
 - **« Lanceurs »** shows « Heroic (Epic, GOG, Amazon) » as long as the helper is installed: « Installer,
   puis ouvrir » while Heroic is missing, « Installation… 40 % » while the helper installs (its
   state file, its process alive), « Ouvrir tel quel » once installed (`Source::launcher_state`).
@@ -322,7 +361,9 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
   `source/heroic/fixtures`), the tile in `cargo test -p games-app`, and
   `distro/packages/sherlockos/gaming/tests/test-heroic.sh` (`just test-update`): the helper with
   flatpak and curl stood in for, its first `open`, the next one, a user's `config.json` kept, a
-  GE-Proton whose checksum does not match refused.
+  GE-Proton whose checksum does not match refused, GE-Proton's names before and since 11-17,
+  HoYoverse's games set (by title, by files, the user's variables kept, nothing written while
+  Heroic runs or twice, another game and a DLC left alone).
 - **Not done here**: installing, updating or removing a game from our interface (Heroic does it),
   the games of the account not installed, Heroic's « sideloaded » applications and its other
   stores (itch.io, Zoom). « Revenir au jeu », the game's window kept in front and « Quitter le
