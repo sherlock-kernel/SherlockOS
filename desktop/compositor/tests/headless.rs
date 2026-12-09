@@ -3312,11 +3312,20 @@ mod tests {
         assert_eq!(h.state.space.elements().last(), Some(&low));
         assert!(has_keyboard(&h, &low));
         let (scale, shadow) = lift(&h, &low, at(0));
-        assert!(scale < 0.975 && shadow < 0.7, "{scale} {shadow}");
+        assert!(
+            scale <= motion::RAISE_SCALE + 1e-3 && shadow <= motion::RAISE_SHADOW + 1e-3,
+            "{scale} {shadow}"
+        );
         assert!(animating(&h, at(0)));
         // Halfway: the raised one grows, the other one is at its furthest step back.
         let (scale, shadow) = lift(&h, &low, at(100));
-        assert!(scale > 0.975 && scale < 1.0 && shadow > 0.7 && shadow < 1.0);
+        assert!(
+            scale > motion::RAISE_SCALE + 1e-4
+                && scale < 1.0
+                && shadow > motion::RAISE_SHADOW
+                && shadow < 1.0,
+            "{scale} {shadow}"
+        );
         let (back, _) = lift(&h, &high, at(100));
         assert!((back - motion::RECEDE_SCALE).abs() < 1e-3, "{back}");
         // Then both at rest, and no frame.
