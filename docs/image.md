@@ -32,7 +32,8 @@ To write the key on a USB stick: `dd if=<file>.iso of=/dev/<stick> bs=4M conv=fs
 | Hardware | The firmware `sherlockos-hardware` lists (all its `linux-firmware-*`, read from that package by `build.sh`: graphics, Wi-Fi, wired), and its `sherlockos-hardware-packages`, which names the packages the installer downloads with the system (NVIDIA's modules); not its services |
 | Size | One file under 2 GiB (`sherlockos-<version>-x86_64-net.iso`): `build.sh` refuses a larger key |
 | Boot | GRUB from the EFI partition (archiso's `uefi.grub`), in SherlockOS's theme (`docs/boot-theme.md`), 5 s menu in English: « Install SherlockOS » (`linux`, the key's one kernel), « Firmware settings »; archiso's initramfs, the root file system in squashfs (zstd) |
-| Kernel command line | `console=tty0 console=ttyS0,115200`: the kernel and systemd also write on the serial port |
+| Kernel command line | `quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto console=tty0 console=ttyS0,115200`: a quiet start, as an installed system's (lot Q-205). The kernel prints its critical messages only, on the screen and on the serial port: not its errors, such as `virt/tdx: TDX not supported by the host platform`, which every machine without Intel TDX gets, or systemd's `Failed to preset all unit`; nor archiso's and udev's steps. systemd shows a unit that fails or hangs. The journal keeps everything (`journalctl -b -p err`); the bench's serial log no longer holds the kernel's messages nor systemd's progress, only the boot marker's lines and what fails; `just test-key-boot` checks the entry, the boot marker the booted key |
+| Pointer | The house cursor themes (`sherlockos`, `sherlockos-light`), which `build.sh` takes from `sherlockos-themes`, without its icons (lot Q-205): the compositor draws the pointer from them, and the key has no other theme (Arch's `default-cursors` names Adwaita, which is not on it) |
 | Language | English by default, `en_US.UTF-8` (and `fr_FR.UTF-8` generated), Paris time; the installer writes the user's choice |
 | Keyboard | US by default: `us` on the console, `us` for XKB (`/etc/X11/xorg.conf.d/00-keyboard.conf`); the installer writes the user's choice |
 | Network | `systemd-networkd-wait-online.service` masked: the key enables it but runs NetworkManager, and Docker's `network-online.target` would wait two minutes for it, then fail (lot S-18). NetworkManager (ADR 0043) for wired, Wi-Fi and VPN, its D-Bus API used by Control Room and Sherlock; DNS through `systemd-resolved`, which NetworkManager finds by the link of `/etc/resolv.conf`; the clock set from the network by `systemd-timesyncd`, enabled on the key and on installed systems (lot Q-227: a clock that starts wrong, after a lost RTC, makes pacman refuse the repository's signatures) |
@@ -65,6 +66,10 @@ image, then writes on `ttyS0`:
 - the language and the keyboard as `localectl status` gives them;
 - the groups and the shell of the `live` account, on the key: never `wheel`, `nologin`, no sudo
   rule, its password locked;
+- on the key, the console log level the system started with and whether `quiet` is on the
+  command line;
+- whether the house cursor theme has its arrow, and on the key the cursor theme the kiosk's
+  compositor read (lot Q-205);
 - whether the screen is up: on an installed system the login screen, `sherlockos-greeter` running
   as greetd's `greeter` user; on the key the installer, as `live`, in the kiosk; then 15 s to
   draw, so that the screenshot the bench takes at `BOOT-OK` shows it; the unit's log when it is
@@ -80,7 +85,9 @@ image, then writes on `ttyS0`:
   the key `LANG=en_US.UTF-8`, `VC Keymap: us` and `X11 Layout: us`, `live` is not an
   administrator, NetworkManager is `connected` when there is a card, the kernel accepts the NVIDIA module
 built for it, the NVIDIA modules are not proposed to a machine without an NVIDIA card, Docker's
-container ran when Docker is there, and the login screen is up.
+container ran when Docker is there, the login screen is up, the house cursor theme has its
+arrow (and the kiosk's compositor found it, on the key), and on the key the console log level
+was 3 at most, with `quiet`.
 
 The unit is of type `exec`, not `oneshot`: a oneshot unit would be part of the boot it waits for.
 A line ending is written first, in case a login prompt of the serial port is waiting on its line.
