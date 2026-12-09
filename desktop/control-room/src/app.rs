@@ -412,6 +412,8 @@ pub enum Change {
     Layout(LayoutChoice),
     RepeatDelay(u8),
     RepeatRate(u8),
+    /// The keys Discord under XWayland hears behind another window (lot J-16b).
+    X11Keys(keyboard_config::X11Keys),
     LockAfter(Delay),
     LockWarning(Warning),
     /// After how long the screens go off (« Énergie », lot D-32).
@@ -1674,6 +1676,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::Layout(_)
         | Change::RepeatDelay(_)
         | Change::RepeatRate(_)
+        | Change::X11Keys(_)
         | Change::AddKeyboard(_)
         | Change::RemoveKeyboard(_)
         | Change::MoveKeyboard(..) => File::Keyboard,
@@ -1791,6 +1794,7 @@ fn apply(s: &mut Settings, change: Change) {
             s.keyboard.repeat_delay = ((from_share(v, DELAYS) / step).round() * step) as u32;
         }
         Change::RepeatRate(v) => s.keyboard.repeat_rate = from_share(v, RATES).round() as u32,
+        Change::X11Keys(keys) => s.keyboard.x11_keys = keys,
         Change::LockAfter(Delay(minutes)) => s.lock.idle_minutes = minutes,
         Change::LockWarning(Warning(seconds)) => s.lock.warn_seconds = seconds,
         Change::ScreenOff(Delay(minutes)) => s.power.screen_off_minutes = minutes,

@@ -113,6 +113,7 @@ impl App {
                     list = list.push(group(t::QUICK_PERFORMANCE));
                 }
                 Some(Item::Screenshot) => list = list.push(group(t::QUICK_TOOLS)),
+                Some(Item::Window(0)) => list = list.push(group(t::QUICK_WINDOWS)),
                 _ => {}
             }
             let cells: Vec<Part<'_>> = line
@@ -148,7 +149,7 @@ impl App {
             pinned = Some(bottom.into());
         }
         let hints = self.hint_bar(self.quick_hints().into_iter().map(|(b, w)| (b, w.get())));
-        let body = self.panel_body(top.into(), list, QUICK_LIST, pinned, hints.into());
+        let body = self.panel_body(top.into(), list, QUICK_LIST, pinned, hints.into(), false);
         let left = self.quick_keyboard.as_ref().map(|(keyboard, network)| {
             column![
                 title(
@@ -392,6 +393,17 @@ impl App {
                     }
                 }
             }
+            Item::Window(i) => {
+                let Some(window) = s.windows.get(*i) else {
+                    return Space::new().into();
+                };
+                choice(
+                    Lead::Icon(Icon::Maximize),
+                    &window.title,
+                    None,
+                    End::Nothing,
+                )
+            }
             Item::Desktop => choice(
                 Lead::Icon(Icon::Desktop),
                 t::BACK_TO_DESKTOP.get(),
@@ -480,6 +492,13 @@ impl App {
             vec![
                 (South, t::HINT_SELECT),
                 (West, t::DISCORD_CLOSE),
+                (East, back),
+            ]
+        } else if let Some(Item::Window(_)) = self.menu.as_ref().and_then(|m| m.focused()) {
+            // A window of « Fenêtres »: A shows it, X closes it (lot J-47).
+            vec![
+                (South, t::HINT_SELECT),
+                (West, t::HINT_CLOSE_WINDOW),
                 (East, back),
             ]
         } else {

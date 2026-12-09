@@ -123,7 +123,9 @@ its own cursor.
   `cursor-theme` and `cursor-size` in dconf instead, which `toolkit-theme` sets in the
   session's database and changes with the theme (`docs/third-party-theming.md`): GTK follows
   live too. Without the house theme installed, `XCURSOR_THEME`, else the system's `default`. A
-  shape missing from the theme shows the arrow.
+  shape missing from the theme shows the arrow. With no theme that has an arrow, nothing is
+  drawn: the install key, which has no `sherlockos-themes`, carries the two house themes
+  themselves, taken from that package by `distro/image/build.sh` (lot Q-205, `docs/image.md`).
 - **Limit: XWayland and Qt.** An environment variable cannot change in a running process:
   XWayland and the X11 applications, and Qt applications under Wayland when they draw their
   cursor themselves, keep the `XCURSOR_THEME` of the session's start until they restart. After
@@ -137,10 +139,26 @@ its own cursor.
   the next image is due: nothing is drawn between two images.
 - **Change of shape.** A new shape fades in from 30 % and 80 % of its size to full, in 120 ms,
   on the boards' curve (`cubic-bezier(0.2, 0.9, 0.3, 1.35)`, a light bounce past the end).
-- **Shake to find.** Four changes of direction within 700 ms, each move longer than 6 logical
-  pixels, make the cursor 2.6 times larger in 240 ms. It stays so until a second after the last
-  shake, then comes back in 240 ms, with a bounce. While it is larger, the image of the largest
-  size is drawn scaled down, sharp at its peak.
+- **Shake to find.** Three turns of the pointer within 700 ms make the cursor 2.6 times larger
+  in 240 ms. A turn counts only once the pointer has come back 40 logical pixels from the
+  farthest point of its run, along the width or the height of the screen (a diagonal shake
+  counts too): a jitter never turns, however fast the mouse reports, and each run between two
+  turns is at least that long. The path of the last 700 ms must also be three times as long as
+  the distance covered: a shake goes nowhere. Nothing counts while a button is held (a slider
+  dragged back and forth). One back-and-forth, or two, a jittery straight move and a slow
+  back-and-forth over a second never grow it (lot Q-276). It stays larger until a second after
+  the last turn, and a shake that goes on keeps it so; then it comes back in 240 ms, with a
+  bounce. While it is larger, the image of the largest size is drawn scaled down, sharp at its
+  peak. The pointer is followed on the desktop, in logical pixels, once per frame of the screen
+  it is on: a capture that draws the cursor (screen sharing) does not feed it.
+- **Hidden.** A client hides the pointer with a null cursor (Chromium over a playing video), a
+  cursor surface without a buffer (Firefox, GTK 3) or a fully transparent image (XWayland, for
+  an X11 program's invisible cursor): the compositor draws nothing, and nothing on the cursor
+  plane, until the client names a shape or gives a visible image. Before lot Q-276, the last
+  two showed the arrow, which stayed over YouTube's videos in Firefox. An image the compositor
+  cannot read (dmabuf), or larger than 256 pixels, is taken as shown: the arrow.
+- **No off switch.** Shake to find is always on: `pointer.conf` and the « Pointeur » card of
+  Control Room's « Pavé tactile et souris » page have show-the-clicks only.
 
 While a transition runs, the screen draws at each vertical blank; once it is over, nothing is
 drawn until something changes (see "Frames of the real session" in `docs/compositor.md`). A
@@ -219,11 +237,11 @@ show-clicks = true
 | --- | --- |
 | `cursor-theme`, unit | Every name given once; every CSS name of the protocol has a shape; every drawing has its marks and its hotspot inside its image; the dark style block of the files; the light theme changes only the style block; the spinning group turns around its center; the Xcursor writer, read back by the parser the compositor uses |
 | `cursor-theme`, `tests/theme.rs` | Runs the generator: in both themes, every shape at every size, its hotspot, something drawn under it, 30 images for the waiting cursors, every alias a link to its drawing |
-| `compositor`, `cursor.rs` | The house theme follows the desktop's theme, read again on a change; every shape a client names finds the file of its drawing; the shapes of the shell and the Sherlock cursor find theirs; the nearest size above; fallback on the user's theme and on the arrow; the turn of the waiting cursor and the time of its next image; the fade of a new shape; shake to find, held then back to rest; nothing asked at rest |
+| `compositor`, `cursor.rs` | The house theme follows the desktop's theme, read again on a change; every shape a client names finds the file of its drawing; the shapes of the shell and the Sherlock cursor find theirs; the nearest size above; fallback on the user's theme and on the arrow; the turn of the waiting cursor and the time of its next image; the fade of a new shape; shake to find, held then back to rest; nothing asked at rest; synthetic traces of the pointer (lot Q-276): a deliberate shake grows the cursor at 1000 Hz, at 60 Hz with a jitter and on the diagonal, while one or two quick back-and-forths, a jittery straight move, a fast jitter in place, a slow back-and-forth over a second and a slider dragged back and forth do not; only a fully transparent image shows nothing |
 | `sherlock-ui`, `cursor.rs` | The bounce curve; the contrast of body and outline |
 | `compositor`, `clicks.rs` | The ring grows and fades out in 460 ms; the pointer sinks then comes back |
 | `desktop-config`, `pointer.rs` | The clicks are not shown by default; the option is read, mistakes are refused with their line |
-| `compositor`, `tests/headless.rs` | The cursor follows the gesture (closed hand, Sherlock, four arrows); a click shown leaves a ring, then nothing is drawn |
+| `compositor`, `tests/headless.rs` | The cursor follows the gesture (closed hand, Sherlock, four arrows); a click shown leaves a ring, then nothing is drawn; a client hides the pointer with a null cursor, a cursor surface without a buffer or a transparent image, and it stays hidden while it moves over the window; a visible image brings the arrow back |
 
 On the machine, in the real session, after `just install-session` and the printed commands:
 

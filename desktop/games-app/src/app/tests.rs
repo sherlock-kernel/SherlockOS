@@ -863,6 +863,97 @@ fn the_guide_button_opens_the_quick_access_menu_over_everything() {
     assert!(app.menu.is_none());
 }
 
+/// Lot J-53: « Mettre en veille » acts at once and closes the menu; « Éteindre » is held, never
+/// pressed, and says what it would lose only when it is true. Rule 9: sleep is logind's
+/// `Suspend`, which the compositor answers by locking the session first (see
+/// `system-services/tests/machine.rs`).
+#[test]
+fn the_menu_sleeps_at_once_and_powers_off_held() {
+    use super::accounts::{Action, Line};
+    let mut app = app();
+    let _ = app.update(Message::Press(Press::Menu));
+    app.quick.downloads.clear();
+    app.queue.clear();
+    let lines = app.menu_lines();
+    assert!(
+        lines.ends_with(&[
+            Line::Item(Action::Desktop, true),
+            Line::Item(Action::Sleep, true),
+            Line::Item(Action::PowerOff, true),
+        ]),
+        "no game, no download: no sentence under « Éteindre »: {lines:?}"
+    );
+    // A game running, a download under way: each says what stops.
+    app.quick.running = Some(id(1));
+    let words = |app: &App| -> Vec<&'static str> {
+        app.menu_lines()
+            .into_iter()
+            .filter_map(|l| match l {
+                Line::Help(t) => Some(t.0),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(words(&app), ["games-menu-power-off-game"]);
+    app.quick.downloads = vec![(
+        id(2),
+        Progress {
+            status: Status::Downloading,
+            done: 25,
+            total: 100,
+        },
+    )];
+    assert_eq!(
+        words(&app),
+        [
+            "games-menu-power-off-game",
+            "games-menu-power-off-downloads"
+        ]
+    );
+    // « Éteindre »: A held, not pressed. Let go too early, the menu stays.
+    app.focus = app.place_of(&Target::Account(Action::PowerOff)).unwrap();
+    assert!(app.holding_needed());
+    let _ = app.update(Message::Activate(Target::Account(Action::PowerOff)));
+    assert!(app.account_menu.is_some(), "a plain press does nothing");
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Frame(since + look::HOLD / 2));
+    let _ = app.update(Message::Released(Press::Select));
+    assert!(app.hold.is_none() && app.account_menu.is_some());
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held again");
+    let _ = app.update(Message::Frame(since + look::HOLD));
+    assert!(
+        app.account_menu.is_none(),
+        "held long enough: closed, asked"
+    );
+    // logind says « na » to sleep: the row is not shown, the other stays.
+    let _ = app.update(Message::Press(Press::Menu));
+    let _ = app.update(Message::Offered(Some(false), Some(true)));
+    let rows = app.account_targets();
+    assert!(!rows.contains(&vec![Target::Account(Action::Sleep)]));
+    assert!(rows.contains(&vec![Target::Account(Action::PowerOff)]));
+    let _ = app.update(Message::Offered(Some(true), Some(false)));
+    let rows = app.account_targets();
+    assert!(rows.contains(&vec![Target::Account(Action::Sleep)]));
+    assert!(!rows.contains(&vec![Target::Account(Action::PowerOff)]));
+    assert!(!app.holding_needed());
+    let _ = app.update(Message::Offered(None, None));
+    let _ = app.update(Message::Press(Press::Menu));
+    // « Mettre en veille »: at once, the menu closed.
+    let _ = app.update(Message::Press(Press::Menu));
+    app.focus = app.place_of(&Target::Account(Action::Sleep)).unwrap();
+    assert!(!app.holding_needed());
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.account_menu.is_none());
+    // What logind refuses is said.
+    let _ = app.update(Message::Done(Err(crate::notice::Failure::Sleep)));
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Impossible de mettre l'ordinateur en veille. Réessaie depuis le Menu.")
+    );
+}
+
 #[test]
 fn quitting_the_game_is_held() {
     let mut app = app();
@@ -1110,6 +1201,15 @@ fn the_game_running_is_brought_back_not_started_again() {
     let _ = app.update(Message::Press(Press::Home));
     assert!(app.menu.is_none());
     assert_eq!(asked(&request).as_deref(), Some("1\n"));
+    // Star Citizen, named by a word (lot G-08); another source's game, by nothing.
+    app.quick.running = Some(Id::new("rsi", "star-citizen"));
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::Press(Press::Home));
+    assert_eq!(asked(&request).as_deref(), Some("star-citizen\n"));
+    app.quick.running = Some(Id::new("lutris", "celeste"));
+    let _ = app.update(Message::Press(Press::Home));
+    let _ = app.update(Message::Press(Press::Home));
+    assert_eq!(asked(&request), None);
     // No game running: closing it asks nothing.
     app.quick.running = None;
     let _ = app.update(Message::Press(Press::Home));
@@ -1305,6 +1405,8 @@ fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
             row(Action::Steam),
             row(Action::FirstSteps),
             row(Action::Desktop),
+            row(Action::Sleep),
+            row(Action::PowerOff),
         ]
     );
     assert_eq!(app.controllers_value(), "Aucune");
@@ -2316,4 +2418,88 @@ fn a_download_steam_paused_is_resumed_by_steams_own_button() {
     assert_eq!(app.notice.as_deref(), Some(t::RESUME_STARTED.get()));
     assert!(!mark.exists());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Heroic, still to install by its helper (lot G-11).
+#[derive(Debug, Default)]
+pub struct HeroicToInstall(games::source::LauncherState);
+
+impl Source for HeroicToInstall {
+    fn key(&self) -> &'static str {
+        games::source::heroic::KEY
+    }
+
+    fn name(&self) -> &'static str {
+        "Heroic"
+    }
+
+    fn launcher(&self) -> Option<Launch> {
+        Some(Launch {
+            program: "/usr/bin/sherlockos-heroic".into(),
+            args: vec!["open".into()],
+        })
+    }
+
+    fn launcher_state(&self) -> games::source::LauncherState {
+        self.0
+    }
+
+    fn install(&self) -> Install {
+        Install::Flatpak
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    fn games(&self) -> Vec<Listed> {
+        Vec::new()
+    }
+
+    fn launch(&self, _id: &Id) -> Result<Launch, Error> {
+        Err(Error::Missing("launcher"))
+    }
+}
+
+/// Lot G-11: « Lanceurs » offers Heroic with its stores, to install first, then to open; while
+/// its helper installs it, the tile says how far.
+#[test]
+fn heroic_s_tile_installs_it_then_opens_it() {
+    use games::source::LauncherState;
+    let mut app = app();
+    let fake = Fake {
+        games: app.full.games.clone(),
+        ..Fake::default()
+    };
+    app.sources = Arc::new(vec![
+        Box::new(fake),
+        Box::new(HeroicToInstall(LauncherState::Missing)),
+    ]);
+    assert_eq!(app.launchers(), [("heroic", "Heroic")]);
+    let rows = app.targets();
+    assert_eq!(rows.last().unwrap(), &[Target::Launcher("heroic")]);
+    let words = |app: &App| app.launcher_words("heroic", "Heroic");
+    assert_eq!(
+        words(&app),
+        (
+            t::HEROIC_LAUNCHER.get().to_owned(),
+            t::INSTALL_LAUNCHER.get().to_owned()
+        )
+    );
+    assert!(words(&app).0.contains("Epic, GOG, Amazon"));
+    app.sources = Arc::new(vec![Box::new(HeroicToInstall(LauncherState::Installing(
+        Some(40),
+    )))]);
+    assert_eq!(words(&app).1, look::installing_launcher(40));
+    app.sources = Arc::new(vec![Box::new(HeroicToInstall(LauncherState::Installing(
+        None,
+    )))]);
+    assert_eq!(words(&app).1, t::INSTALLING_LAUNCHER.get());
+    app.sources = Arc::new(vec![Box::new(HeroicToInstall(LauncherState::Ready))]);
+    assert_eq!(words(&app).1, t::OPEN_LAUNCHER.get());
+    assert_eq!(
+        app.launcher_words("lutris", "Lutris").0,
+        "Lutris",
+        "the others by their name"
+    );
 }

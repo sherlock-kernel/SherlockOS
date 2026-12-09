@@ -403,6 +403,9 @@ package_sherlockos-plymouth() {
   # The screen's KMS driver loaded before plymouth (lot Q-161).
   install -Dm644 distro/packages/sherlockos/plymouth/zz-sherlockos-kms.conf \
     "$pkgdir/etc/mkinitcpio.conf.d/zz-sherlockos-kms.conf"
+  # The initramfs built again when NVIDIA's driver comes or goes (lot G-01).
+  install -Dm644 distro/packages/sherlockos/plymouth/90-sherlockos-nvidia-initramfs.hook \
+    "$pkgdir/usr/share/libalpm/hooks/90-sherlockos-nvidia-initramfs.hook"
   # The disk's question through the splash in a systemd initramfs (lot S-31d).
   install -Dm644 distro/packages/sherlockos/plymouth/ask-password.install \
     "$pkgdir/usr/lib/initcpio/install/sherlockos-ask-password"
@@ -457,6 +460,8 @@ package_sherlockos-base() {
     # package brings the Flathub remote) to install the rest. The terminal is Inquiry
     # (sherlockos-terminal, above); kitty left the base in lot Q-230 (migration 0014-kitty).
     firefox flatpak
+    # A text editor in a console, for a system whose session does not start (lot G-05): nano.
+    nano
   )
   # The modules' descriptions, which sherlockos-update's `module` command, the installer and Control
   # Room read (docs/modules.md).
@@ -486,16 +491,31 @@ package_sherlockos-module-office() {
 }
 
 package_sherlockos-module-gaming() {
-  pkgdesc='The module Gaming of SherlockOS: Steam, the 32-bit graphics drivers, the game scheduler'
+  pkgdesc='The module Gaming of SherlockOS: Steam, the 32-bit graphics drivers, the game scheduler, Star Citizen, Heroic'
   arch=('any')
   # ADR 0060. Steam and the 32-bit libraries come from Arch's [multilib], on in every system (lot
   # S-16): this module is only installed by the installation or by the addition of the module,
   # never pulled by sherlockos-base or by sherlockos-desktop. Proton comes through Steam. The
   # 32-bit Vulkan drivers of the base's 64-bit ones; NVIDIA's are the machine's
   # (sherlockos-hardware-packages). MangoHud, hidden, under every game: the frame limit of the
-  # game mode's Quick Access menu (lot J-29).
+  # game mode's Quick Access menu (lot J-29). Star Citizen (lot G-08): the helper that installs
+  # the RSI Launcher on Proton, GE-Proton through umu (umu-launcher, [multilib]: every game runs
+  # on Proton), what winetricks needs (cabextract, unzip, perl); curl and openssl check the
+  # RSI installer. Arch's winetricks package is not used: it pulls Arch's own Wine. Heroic (lot
+  # G-11): the helper that installs its Flatpak for the user (flatpak comes with the base) and
+  # gives it GE-Proton before its first start; python3 reads GitHub's release and writes Heroic's
+  # settings, tar unpacks GE-Proton.
   depends=(sherlockos-base sherlockos-game-scheduler steam lib32-mesa lib32-vulkan-radeon
-    lib32-vulkan-intel lib32-vulkan-swrast lib32-pipewire mangohud lib32-mangohud)
+    lib32-vulkan-intel lib32-vulkan-swrast lib32-pipewire mangohud lib32-mangohud
+    umu-launcher bash curl openssl cabextract unzip perl util-linux procps-ng python tar coreutils)
+  cd "sherlockos-$pkgver"
+  install -Dm755 distro/packages/sherlockos/gaming/sherlockos-star-citizen \
+    "$pkgdir/usr/bin/sherlockos-star-citizen"
+  install -Dm755 distro/packages/sherlockos/gaming/sherlockos-heroic \
+    "$pkgdir/usr/bin/sherlockos-heroic"
+  # The memory maps of the games (Star Citizen's); applied at once by systemd's pacman hook.
+  install -Dm644 distro/sysctl.d/60-sherlockos-games.conf \
+    "$pkgdir/usr/lib/sysctl.d/60-sherlockos-games.conf"
 }
 
 package_sherlockos-module-development() {
@@ -565,6 +585,12 @@ package_sherlockos-greeter() {
   # Powering off with other sessions open asks an administrator's password (ADR 0056 amended).
   install -Dm644 distro/packages/sherlockos/greeter/50-sherlockos-multiple-sessions.rules \
     "$pkgdir/usr/share/polkit-1/rules.d/50-sherlockos-multiple-sessions.rules"
+  # The arrangement of the screens kept for the login screen (lot G-04): the session's
+  # compositor hands its displays.conf to this helper through pkexec, without a password.
+  install -Dm755 distro/packages/sherlockos/greeter/sherlockos-login-screens \
+    "$pkgdir/usr/lib/sherlockos/sherlockos-login-screens"
+  install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-screens.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-screens.policy"
 }
 
 package_sherlockos-mascot() {
@@ -635,9 +661,12 @@ package_sherlockos-hardware() {
   # firmware packages split by maker: those of the graphics, Wi-Fi, Bluetooth, network and sound
   # chips of laptops and desktops (about 330 MiB), not the whole linux-firmware (about 830 MiB,
   # mostly server network cards and phone chips); -ti and -other for the speaker amplifiers of
-  # recent laptops (TI TAS2781, Awinic) and USB Wi-Fi keys (AIC8800). Those of nouveau and
-  # Marvell's are proposed to the machines that need them (sherlockos-hardware-packages): NVIDIA
-  # cards from Turing on take their GSP firmware from nvidia-utils (ADR 0042). wireless-regdb is
+  # recent laptops (TI TAS2781, Awinic) and USB Wi-Fi keys (AIC8800). -nvidia is nouveau's
+  # (about 100 MiB): a card from Turing on needs its GSP firmware to accelerate, and from Ada on
+  # to show anything, whenever NVIDIA's own modules are missing (the install key, a failed
+  # driver step, a kernel without its module); nvidia-utils' GSP firmware serves NVIDIA's modules
+  # only (lot G-06). Marvell's is proposed to the machines that need it
+  # (sherlockos-hardware-packages). wireless-regdb is
   # the Wi-Fi's regulatory database, which cfg80211 loads at every start (#839): here rather than
   # in the disk's list, so it reaches the systems already installed with their next update.
   # docs/hardware.md.
@@ -646,6 +675,7 @@ package_sherlockos-hardware() {
     linux-firmware-amd linux-firmware-amdgpu linux-firmware-radeon linux-firmware-intel
     linux-firmware-mediatek linux-firmware-realtek linux-firmware-atheros
     linux-firmware-broadcom linux-firmware-cirrus linux-firmware-ti linux-firmware-other
+    linux-firmware-nvidia
     wireless-regdb sof-firmware alsa-ucm-conf bluez bluez-utils power-profiles-daemon fwupd
     libnotify polkit pciutils usbutils xdg-user-dirs
   )

@@ -20,12 +20,21 @@ pub fn gtk_theme_name(theme: Theme) -> &'static str {
     }
 }
 
-/// Name of a variant as the theme pickers of GTK and KDE show it.
+/// Name of a variant as the theme pickers of GTK and KDE show it, in French.
 pub fn shown_name(theme: Theme) -> &'static str {
     use sherlock_ui::strings::toolkit_theme;
     match theme {
         Theme::Dark => toolkit_theme::DARK,
         Theme::Light => toolkit_theme::LIGHT,
+    }
+}
+
+/// `shown_name` in English, written as `Name[en]` beside it: a picker in English shows it.
+pub fn shown_name_en(theme: Theme) -> &'static str {
+    use sherlock_ui::strings::toolkit_theme;
+    match theme {
+        Theme::Dark => toolkit_theme::DARK_EN,
+        Theme::Light => toolkit_theme::LIGHT_EN,
     }
 }
 

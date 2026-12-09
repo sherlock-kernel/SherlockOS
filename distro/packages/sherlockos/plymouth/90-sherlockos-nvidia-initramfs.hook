@@ -1,0 +1,18 @@
+# The initramfs built again when NVIDIA's driver comes or goes (lot G-01, docs/splash.md). Arch's
+# mkinitcpio hook follows the kernels only: after `pacman -S nvidia-open`, the initramfs kept
+# nouveau and lacked nvidia-utils' blacklist of it, so nouveau took the card at the next start and
+# NVIDIA's module found it taken ("No such device"). Built again, the initramfs has the blacklist
+# (modconf) and zz-sherlockos-kms.conf no longer names nouveau. Before sbctl's and
+# sherlockos-secure-boot's hooks (zz-), which sign what it writes.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Remove
+Target = nvidia-open
+Target = nvidia-open-lts
+Target = nvidia-utils
+
+[Action]
+Description = Building the initramfs again for NVIDIA's driver...
+When = PostTransaction
+Exec = /usr/bin/mkinitcpio -P
