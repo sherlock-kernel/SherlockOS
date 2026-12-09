@@ -132,6 +132,12 @@ pub mod text {
     pub const TEMPLATE_JAVA: Tr = Tr("lab-template-java");
     pub const TEMPLATE_JAVA_LINE: Tr = Tr("lab-template-java-line");
     pub const TEMPLATE_JAVA_FOLDER: Tr = Tr("lab-template-java-folder");
+    pub const TEMPLATE_SPRING: Tr = Tr("lab-template-spring");
+    pub const TEMPLATE_SPRING_LINE: Tr = Tr("lab-template-spring-line");
+    pub const TEMPLATE_SPRING_FOLDER: Tr = Tr("lab-template-spring-folder");
+    pub const TEMPLATE_NODE_POSTGRES: Tr = Tr("lab-template-node-postgres");
+    pub const TEMPLATE_NODE_POSTGRES_LINE: Tr = Tr("lab-template-node-postgres-line");
+    pub const TEMPLATE_NODE_POSTGRES_FOLDER: Tr = Tr("lab-template-node-postgres-folder");
     pub const CUSTOMIZE: Tr = Tr("lab-customize");
     pub const PROJECT_NAME: Tr = Tr("lab-project-name");
     pub const PROJECT_NAME_RULE: Tr = Tr("lab-project-name-rule");

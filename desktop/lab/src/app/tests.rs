@@ -1019,6 +1019,149 @@ fn a_template_makes_its_project_in_one_click() {
 }
 
 #[test]
+fn a_template_with_a_database_brings_its_compose_file_and_recipes() {
+    use crate::templates::{Git, create, find};
+    use crate::tools::{Pinned, Tool, pinned};
+    let dir = folder("database");
+    let mut app = with_templates(&dir);
+    for line in [
+        "API Spring Boot avec PostgreSQL",
+        "API Node.js avec PostgreSQL",
+        "Conteneur de dev : maven:3-eclipse-temurin-21",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    // The same one click as the others: the files are written, nothing is started.
+    let _ = app.update(Message::Template("spring"));
+    assert_eq!(app.projects.making, Some("spring"));
+    let home = app.projects.home.clone();
+    for (id, folder, tool, version, config) in [
+        (
+            "spring",
+            "api-spring",
+            Tool::Java,
+            "temurin-21",
+            "src/main/resources/application.properties",
+        ),
+        ("node-postgres", "api-node", Tool::Node, "22", "src/db.js"),
+    ] {
+        let made = create(find(id).unwrap(), &home, None, &app.projects.git).unwrap();
+        assert_eq!((made.name.as_str(), made.git), (folder, Git::Done));
+        let _ = ran(&dir, "git");
+        let read = |path: &str| std::fs::read_to_string(made.folder.join(path)).unwrap();
+
+        // PostgreSQL in Docker: a named volume, a healthcheck, on 127.0.0.1 only.
+        let compose = read("compose.yaml");
+        for part in [
+            "  db:\n    image: postgres:18\n",
+            "\"127.0.0.1:${DB_PORT:-5432}:5432\"",
+            "- db-data:/var/lib/postgresql\n",
+            "pg_isready -U app -d app",
+            "\nvolumes:\n  db-data:\n",
+            "POSTGRES_PASSWORD: dev-only-password\n",
+            "DEV ONLY",
+        ] {
+            assert!(compose.contains(part), "{id}: {part} missing");
+        }
+        // The app reads the database from the environment, the dev one by default.
+        let config = read(config);
+        assert!(config.contains("DATABASE_URL"), "{id}");
+        assert!(config.contains("DEV ONLY"), "{id}");
+        let url = match id {
+            "spring" => "${DATABASE_URL:jdbc:postgresql://localhost:5432/app}",
+            _ => "\"postgres://app:dev-only-password@localhost:5432/app\"",
+        };
+        assert!(config.contains(url), "{id}: {url}");
+        if id == "spring" {
+            assert!(config.contains("${DATABASE_USER:app}"));
+            assert!(config.contains("${DATABASE_PASSWORD:dev-only-password}"));
+        }
+        // No other password than the dev one, in any file.
+        for (path, content) in find(id).unwrap().files {
+            for line in content
+                .lines()
+                .filter(|l| l.to_lowercase().contains("password"))
+            {
+                let lower = line.to_lowercase();
+                assert!(
+                    lower.contains("dev-only-password")
+                        || lower.contains("database_password")
+                        || lower.contains("dev only"),
+                    "{id}/{path}: {line}"
+                );
+            }
+        }
+
+        // The Makefile's targets, as Inquiry lists them: run and test start the database.
+        let makefile = read("Makefile");
+        let targets: Vec<(&str, &str)> = makefile
+            .lines()
+            .filter(|l| !l.starts_with(['\t', '#', '.']) && !l.is_empty())
+            .filter_map(|l| l.split_once(':'))
+            .collect();
+        let names: Vec<&str> = targets.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            ["run", "test", "db-up", "db-down", "db-reset"],
+            "{id}"
+        );
+        for (name, after) in &targets {
+            assert!(after.contains(" ## "), "{id}: {name} described");
+            if ["run", "test"].contains(name) {
+                assert!(
+                    after.starts_with(" db-up "),
+                    "{id}: {name} starts the database"
+                );
+            }
+        }
+        assert!(makefile.contains("db-up:"));
+        assert!(
+            makefile.contains("\n\tdocker compose up -d --wait\n"),
+            "{id}"
+        );
+        assert!(
+            makefile
+                .lines()
+                .all(|l| !l.starts_with(' ') && !l.contains("    ")),
+            "{id}: recipes under tabs"
+        );
+
+        // The tool's version, as « Outils » reads it; the dev container; the README.
+        assert_eq!(
+            pinned(&made.folder, tool),
+            Pinned::Version {
+                version: version.into(),
+                file: ".tool-versions"
+            },
+            "{id}"
+        );
+        assert!(
+            read(".devcontainer/devcontainer.json").contains(&format!("\"name\": \"{folder}\""))
+        );
+        let readme = read("README.md");
+        assert!(readme.starts_with(&format!("# {folder}\n")), "{id}");
+        for part in ["make db-up", "make run", "make test", "dev-only"] {
+            assert!(readme.contains(part), "{id}: {part}");
+        }
+    }
+    let spring = home.join("api-spring");
+    let read = |path: &str| std::fs::read_to_string(spring.join(path)).unwrap();
+    assert!(read("pom.xml").contains("<artifactId>api-spring</artifactId>"));
+    assert!(read("pom.xml").contains("<java.version>21</java.version>"));
+    assert!(read("src/main/java/app/App.java").contains("Hello from api-spring!"));
+    assert!(read("src/test/java/app/AppTest.java").contains("Hello from api-spring!"));
+    assert_eq!(read(".gitignore"), "/target\n");
+    let node = home.join("api-node");
+    assert!(
+        std::fs::read_to_string(node.join("package.json"))
+            .unwrap()
+            .contains("\"name\": \"api-node\"")
+    );
+    assert!(node.join("test/db.test.js").is_file());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_project_is_named_placed_and_never_written_over() {
     use crate::templates::{Failure, create, find};
     let dir = folder("named");
@@ -1164,6 +1307,8 @@ fn the_templates_speak_english_too() {
         "Rust command-line tool",
         "Dev container: rust:1",
         "Name and folder…",
+        "Spring Boot API with PostgreSQL",
+        "Node.js API with PostgreSQL",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }

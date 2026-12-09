@@ -293,6 +293,13 @@ impl App {
             .into()
     }
 
+    /// Whether the install of `key`'s game through its launcher failed (lot G-08b).
+    pub(crate) fn launcher_failed(&self, key: &str) -> bool {
+        self.quick.downloads.iter().any(|(id, p)| {
+            id.source() == key && matches!(p.status, games::source::Status::Failed(_))
+        })
+    }
+
     /// A wide tile: the game's header picture, its name, when it was played.
     fn tile<'a>(&'a self, game: &'a Listed, focused: bool) -> Part<'a> {
         let (width, height) = look::TILE;
