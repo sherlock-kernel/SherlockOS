@@ -803,6 +803,12 @@ the screens at their places, windows moved with their screen, snapped and maximi
 refitted. A screen switched off loses its `wl_output` but stays a head, off, until it is lit
 again or unplugged. The main screen is the one at the origin.
 
+**One main screen for the whole compositor** (lot G-02, `projection::main_index`): a laptop's own
+screen (`eDP`, `LVDS`, `DSI`), else the screen lit at the origin, else the first. The pointer's
+start, the projection's « laptop » screen, its panel and its bubble all take it. Before, they took
+the internal screen else the first connector the card names: on a desktop with an HDMI and a
+DisplayPort screen, the HDMI one, whichever the user had made the main screen in Control Room.
+
 | Backend | Modes | Rotation | Off |
 | --- | --- | --- | --- |
 | Real session | Every mode of the connector | Yes | Yes |
@@ -869,6 +875,10 @@ current configuration, the choice under the highlight), `projection chooser draw
 screen and opening (its scale, the panel's rectangle in its frame), `Super + P again`, how it
 closed (`Enter`, `a click on a choice`, `closed by Escape`, `closed by a click outside`), and
 `a screen plugged in: projected on as last time` when a choice is taken again without a key.
+A choice is taken again only when the screens are not already projected that way: the screens
+placed from `displays.conf` stay where the user put them (lot G-02). Taken again, « Étendre »
+laid them out anew, the main one at the origin and the other on its right, and that layout was
+saved over the user's 20 s later, at every start.
 
 Tests (`tests/projection.rs`, two virtual screens): Super + P opens on the current choice, again
 and the arrows move it, drawn as one picture in front of everything on the main screen only,
@@ -888,9 +898,9 @@ Captures (`tests/mission_control.rs`, ignored, Mesa's software renderer):
 
 The pointer starts at the centre of the primary screen, not at the top left corner of the space,
 at the login screen (`--greeter`) and in the session, which are this compositor. When a screen
-comes up, `State::home_pointer` puts it at the centre of the internal screen (`eDP`, `LVDS`,
-`DSI`), else of the first one. The internal screen coming up after another takes it, but only
-while nothing has moved the pointer; a second screen never does. It is a position, not an input:
+comes up, `State::home_pointer` puts it at the centre of the main screen (the internal one,
+else the one at the origin, else the first: lot G-02). The main screen coming up after another
+takes it, but only while nothing has moved the pointer. It is a position, not an input:
 it neither wakes the screens nor counts as activity. `tests/pointer_home.rs`.
 
 ## XWayland
