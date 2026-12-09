@@ -45,7 +45,7 @@ else
 fi
 
 # The screens driven by NVIDIA's driver, which the compositor needs (card.rs).
-grep -E '^[[:space:]]*linux[[:space:]]' "$profile/grub/grub.cfg" | grep -q 'nvidia-drm.modeset=1' ||
+grep -q 'nvidia-drm.modeset=1' <<<"$(grep -E '^[[:space:]]*linux[[:space:]]' "$profile/grub/grub.cfg")" ||
     fail "the key's boot line does not set nvidia-drm.modeset=1"
 
 if ((failures)); then

@@ -122,7 +122,7 @@ pub(crate) fn tools() -> Vec<Value> {
                     "nom" => json!({ "type": "string", "maxLength": 200 }),
                     "correctif" => json!({ "type": "string", "maxLength": 100 }),
                     _ => json!({ "type": "string", "maxLength": 100,
-                                 "description": "steam:<appid>, lutris:<slug>, heroic:<runner>:<appName>, prism:<instance> ou rsi:star-citizen" }),
+                                 "description": "steam:<appid>, lutris:<slug>, heroic:<legendary|gog|nile>:<appName>, prism:<instance> ou rsi:star-citizen" }),
                 };
                 properties.insert(argument.to_owned(), schema);
             }
@@ -588,6 +588,7 @@ mod tests {
             "lutris:hades",
             "heroic:legendary:Fortnite",
             "heroic:gog:1207658924",
+            "heroic:nile:amzn1.adg.product.5c6b1bc4-3d5e-4c43-9b8e-0e0d5b84c9e1",
             "prism:1.20.1",
         ] {
             assert!(valid_id(good), "{good}");
@@ -601,6 +602,7 @@ mod tests {
             "lutris:--help",
             "heroic:epic:x",
             "heroic:gog:a&runner=x",
+            "heroic:nile:../x",
             "/usr/bin/steam",
             "steam:1:2",
             "prism:--launch",

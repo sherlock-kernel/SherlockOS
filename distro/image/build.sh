@@ -86,6 +86,22 @@ printf 'image: the firmware of %s\n' "$(tr '\n' ' ' <"$work/firmware")"
 install -D -m 644 -t "$work/profile/airootfs/usr/share/sherlockos/lock" \
     "$repo/assets/lock/lock-dark.jpg" "$repo/assets/lock/lock-light.jpg"
 
+# The house cursors, from this repository's sherlockos-themes (lot Q-205): the compositor draws the
+# pointer from them, and the key has no other cursor theme (Arch's default-cursors names Adwaita,
+# which is not on it): without them, no pointer in the installer. The cursors only, not the icons
+# the package also holds.
+themes_package=("$packages"/sherlockos-themes-[0-9]*.pkg.tar.zst)
+[[ -f "${themes_package[0]}" ]] || fail "no sherlockos-themes in distro/output/repo"
+install -d "$work/themes" "$work/profile/airootfs/usr/share/icons"
+bsdtar -xf "${themes_package[0]}" -C "$work/themes" usr/share/icons/sherlockos \
+    usr/share/icons/sherlockos-light
+cp -a "$work/themes/usr/share/icons/sherlockos" "$work/themes/usr/share/icons/sherlockos-light" \
+    "$work/profile/airootfs/usr/share/icons/"
+for cursors in sherlockos sherlockos-light; do
+    [[ -f "$work/profile/airootfs/usr/share/icons/$cursors/cursors/default" ]] ||
+        fail "the cursor theme $cursors of ${themes_package[0]##*/} has no arrow"
+done
+
 # The boot menu's theme, from this repository's sherlockos-boot-theme, beside GRUB's menu on the
 # key (profile/grub/grub.cfg, docs/boot-theme.md). GRUB's messages stay in English, as the key.
 theme_package=("$packages"/sherlockos-boot-theme-[0-9]*.pkg.tar.zst)

@@ -5,7 +5,8 @@
 //! remove, move, verify, choose a compatibility tool, repair a prefix, launch, read a log).
 //!
 //! A game is named by an `Id` that starts with its source, as ADR 0044 named them:
-//! `steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`, `rsi:star-citizen`. A source checks the rest of
+//! `steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>` (`legendary`, `gog` or `nile`),
+//! `rsi:star-citizen`. A source checks the rest of
 //! the id itself (`Source::valid`), so that no id ever reaches a launcher as an option, a path
 //! or a URL of another kind.
 //!
@@ -223,6 +224,18 @@ pub enum Health {
     Crashing,
 }
 
+/// Where a launcher itself stands, for its tile of « Lanceurs » (lot G-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LauncherState {
+    /// Installed: the tile opens it.
+    #[default]
+    Ready,
+    /// Not installed yet: the tile installs it, then opens it.
+    Missing,
+    /// Being installed, so many percent done when known.
+    Installing(Option<u8>),
+}
+
 /// A compatibility tool a game can run with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tool {
@@ -324,6 +337,10 @@ pub trait Source: Send + Sync + fmt::Debug {
     /// Opens the launcher itself, its own interface (ADR 0062, amended by lot J-32).
     fn launcher(&self) -> Option<Launch> {
         None
+    }
+    /// Whether the launcher is installed, still to install or installing.
+    fn launcher_state(&self) -> LauncherState {
+        LauncherState::Ready
     }
     /// Opens `id`'s page in the launcher's own interface.
     fn open_in_launcher(&self, _id: &Id) -> Option<Launch> {
@@ -582,6 +599,7 @@ mod tests {
             "lutris:the-witcher-3",
             "heroic:legendary:Fortnite_x-1",
             "heroic:gog:1207658924",
+            "heroic:nile:amzn1.adg.product.5c6b1bc4-3d5e-4c43-9b8e-0e0d5b84c9e1",
             "prism:1.20.1",
             "prism:All the Mods 9 (1)",
             "rsi:star-citizen",
@@ -607,6 +625,11 @@ mod tests {
             "heroic:gog:a&runner=x",
             "heroic:legendary:--no-gui",
             "heroic:legendary:a/../b",
+            "heroic:legendary:a.b",
+            "heroic:nile:..",
+            "heroic:nile:.hidden",
+            "heroic:nile:a/b",
+            "heroic:sideload:x",
             "/usr/bin/steam",
             "prism:",
             "prism:--launch",

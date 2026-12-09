@@ -153,9 +153,13 @@ impl State {
             None => Command::new(&program),
         };
         command.args(args);
-        if let Some(socket) = &self.socket_name {
-            command.env("WAYLAND_DISPLAY", socket);
-        }
+        // Never the display of another session: a compositor without a socket (the tests) must
+        // not open its programs on the screen of the session it was started from (lot Q-280).
+        command.env_remove("WAYLAND_SOCKET");
+        match &self.socket_name {
+            Some(socket) => command.env("WAYLAND_DISPLAY", socket),
+            None => command.env_remove("WAYLAND_DISPLAY"),
+        };
         match self.x_display {
             Some(n) => command.env("DISPLAY", format!(":{n}")),
             None => command.env_remove("DISPLAY"),

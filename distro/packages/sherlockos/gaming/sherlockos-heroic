@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# sherlockos-heroic: installs Heroic Games Launcher (Epic through Legendary, GOG through gogdl,
+# Amazon through Nile) and opens it (lot G-11, docs/games.md). Every game of SherlockOS runs on
+# Proton: before Heroic's first start, its default becomes GE-Proton, which Heroic runs through
+# umu (it looks the game's GAMEID up in umu's database itself). Heroic's own default would be
+# Proton-CachyOS, downloaded at its first start.
+#
+#   sherlockos-heroic install     Heroic's Flatpak, GE-Proton and Heroic's defaults
+#   sherlockos-heroic open        install when missing, then open Heroic
+#   sherlockos-heroic status      installed, installing or absent
+#
+# Heroic is the Flatpak com.heroicgameslauncher.hgl from Flathub, installed for the user (no
+# root), as Discord is; a native Heroic (`heroic` in the search path, the AUR's) is used as it is.
+# GE-Proton's latest release goes into Heroic's own tools folder (tools/proton), checked against
+# the release's sha512sum. Heroic's defaults (config.json) are written only while Heroic never
+# started: a config.json that exists is the user's, never changed.
+#
+# While it installs, the state is written whole in $XDG_DATA_HOME/sherlockos/games/heroic-install
+# (`running <pid> <done> <total>`, bytes of GE-Proton; 0 0 while flatpak runs), which the Games
+# interface reads for the tile of « Lanceurs »; the log goes to heroic-install.log beside it.
+set -euo pipefail
+shopt -s nullglob
+
+readonly NAME=sherlockos-heroic
+readonly APP=com.heroicgameslauncher.hgl
+readonly FLATHUB_REPO=https://dl.flathub.org/repo/flathub.flatpakrepo
+readonly GE_RELEASES=https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest
+
+say() { printf '%s: %s\n' "$NAME" "$*" >&2; }
+die() {
+    say "$*"
+    exit 1
+}
+
+xdg() {
+    local value=$1 default=$2
+    if [[ $value == /* ]]; then printf '%s\n' "$value"; else printf '%s\n' "$default"; fi
+}
+data_home=$(xdg "${XDG_DATA_HOME:-}" "$HOME/.local/share")
+config_home=$(xdg "${XDG_CONFIG_HOME:-}" "$HOME/.config")
+cache_home=$(xdg "${XDG_CACHE_HOME:-}" "$HOME/.cache")
+state_dir="$data_home/sherlockos/games"
+state_file="$state_dir/heroic-install"
+cache="$cache_home/sherlockos/heroic"
+
+# Native when its program is there, else the Flatpak: its configuration folder, its command.
+if command -v heroic >/dev/null; then
+    native=1
+    heroic_dir="$config_home/heroic"
+    run=(heroic)
+else
+    native=0
+    # Inside the Flatpak, XDG_CONFIG_HOME is the application's own.
+    heroic_dir="$HOME/.var/app/$APP/config/heroic"
+    run=(flatpak run "$APP")
+fi
+readonly proton_dir="$heroic_dir/tools/proton"
+
+installed() {
+    ((native)) && return 0
+    command -v flatpak >/dev/null || return 1
+    flatpak info --user "$APP" >/dev/null 2>&1 || flatpak info --system "$APP" >/dev/null 2>&1
+}
+# Heroic started once: its config.json is there.
+started() { [[ -e $heroic_dir/config.json ]]; }
+
+# The state the Games interface reads, written whole.
+progress() {
+    mkdir -p "$state_dir"
+    printf 'running %s %s %s\n' "$$" "$1" "$2" >"$state_file.tmp"
+    mv -f "$state_file.tmp" "$state_file"
+}
+
+# The latest GE-Proton already in Heroic's tools, if any.
+latest_proton() {
+    local dirs=() dir
+    for dir in "$proton_dir"/GE-Proton*/; do
+        [[ -f $dir/proton ]] && dirs+=("$(basename -- "$dir")")
+    done
+    ((${#dirs[@]})) || return 1
+    printf '%s\n' "${dirs[@]}" | sort -V | tail -n1
+}
+
+# GE-Proton's latest release into Heroic's tools, checked against its sha512sum.
+fetch_proton() {
+    local release fields tarball url sum_url size name part sum pid have
+    if name=$(latest_proton); then
+        say "GE-Proton is already in Heroic's tools: $name"
+        return
+    fi
+    release=$(curl --fail --location --silent --max-time 30 -- "$GE_RELEASES") ||
+        die "GitHub does not answer ($GE_RELEASES)"
+    # The release's archive, its address, its size and its checksum's address, as JSON says.
+    fields=$(python3 -I -c '
+import json, sys
+assets = json.load(sys.stdin).get("assets", [])
+tar = [a for a in assets if a["name"].endswith(".tar.gz") and "aarch64" not in a["name"]]
+sha = [a for a in assets if a["name"].endswith(".sha512sum") and "aarch64" not in a["name"]]
+if tar and sha:
+    print(tar[0]["name"], tar[0]["browser_download_url"], tar[0]["size"], sha[0]["browser_download_url"])
+' <<<"$release") || true
+    read -r tarball url size sum_url <<<"$fields" || true
+    [[ ${tarball:-} =~ ^GE-Proton[0-9]+-[0-9]+\.tar\.gz$ && $size =~ ^[0-9]+$ ]] ||
+        die "GE-Proton's latest release is not understood"
+    name=${tarball%.tar.gz}
+    sum=$(curl --fail --location --silent --max-time 30 -- "$sum_url" | cut -d' ' -f1) ||
+        die "the checksum of $tarball could not be downloaded"
+    [[ $sum =~ ^[0-9a-f]{128}$ ]] || die "the checksum of $tarball is not understood"
+    mkdir -p "$cache" "$proton_dir"
+    part="$cache/$tarball.part"
+    if [[ -f $cache/$tarball ]] && [[ $(sha512sum -- "$cache/$tarball" | cut -d' ' -f1) == "$sum" ]]; then
+        say "already downloaded: $tarball"
+    else
+        say "downloading $tarball ($((size / 1000000)) MB)…"
+        rm -f -- "$part"
+        curl --fail --location --silent --show-error --retry 3 --output "$part" -- "$url" &
+        pid=$!
+        while kill -0 "$pid" 2>/dev/null; do
+            have=$(stat -c %s -- "$part" 2>/dev/null || echo 0)
+            progress "$((have < size ? have : size))" "$size"
+            sleep 1
+        done
+        wait "$pid" || die "the download of $url failed"
+        if [[ $(sha512sum -- "$part" | cut -d' ' -f1) != "$sum" ]]; then
+            rm -f -- "$part"
+            die "$tarball: its sha512 does not match: not used"
+        fi
+        mv -f -- "$part" "$cache/$tarball"
+    fi
+    progress "$size" "$size"
+    say "unpacking $name into $proton_dir…"
+    rm -rf -- "$proton_dir/.$name.tmp"
+    mkdir -p "$proton_dir/.$name.tmp"
+    tar -xzf "$cache/$tarball" -C "$proton_dir/.$name.tmp"
+    [[ -f $proton_dir/.$name.tmp/$name/proton ]] || die "$tarball does not hold $name/proton"
+    mv -- "$proton_dir/.$name.tmp/$name" "$proton_dir/$name"
+    rm -rf -- "${proton_dir:?}/.$name.tmp" "${cache:?}/$tarball"
+}
+
+# Heroic's defaults before its first start: GE-Proton for every new game, through umu. Heroic
+# reads its config.json over its own defaults; the three prefix settings are written because it
+# takes them from the file even when they are missing.
+configure() {
+    local name prefixes="$HOME/Games/Heroic/Prefixes"
+    if started; then
+        say "Heroic started before: its settings are kept ($heroic_dir/config.json)"
+        return
+    fi
+    name=$(latest_proton) || die "no GE-Proton in $proton_dir"
+    mkdir -p "$heroic_dir"
+    python3 -I - "$proton_dir/$name/proton" "$name" "$prefixes" "$heroic_dir/config.json.tmp" <<'EOF'
+import json, sys
+proton, name, prefixes, path = sys.argv[1:]
+config = {
+    "defaultSettings": {
+        "wineVersion": {"bin": proton, "name": name, "type": "proton"},
+        "disableUMU": False,
+        "defaultWinePrefix": prefixes,
+        "defaultWinePrefixDir": prefixes,
+        "winePrefix": prefixes + "/shared",
+    },
+    "version": "v0",
+}
+with open(path, "w", encoding="utf-8") as file:
+    json.dump(config, file, indent=2)
+EOF
+    # Written only if Heroic did not start meanwhile.
+    if started; then
+        rm -f -- "$heroic_dir/config.json.tmp"
+        say "Heroic started meanwhile: its settings are kept"
+        return
+    fi
+    mv -f -- "$heroic_dir/config.json.tmp" "$heroic_dir/config.json"
+    say "Heroic's default: $name through umu"
+}
+
+install() {
+    mkdir -p "$state_dir"
+    exec 9>"$state_dir/heroic-install.lock"
+    flock -n 9 || die "an install is already under way"
+    if installed && started; then
+        say "Heroic is installed"
+        return
+    fi
+    trap 'rm -f -- "$state_file"' EXIT
+    exec > >(tee -a "$state_dir/heroic-install.log") 2>&1
+    say "install, $(date -Is)"
+    for program in curl sha512sum python3 tar flock; do
+        command -v "$program" >/dev/null || die "$program is missing (sherlockos-module-gaming)"
+    done
+    progress 0 0
+    if ! installed; then
+        command -v flatpak >/dev/null || die "flatpak is missing"
+        # Flathub comes with the system installation only: added to the user's.
+        flatpak remote-add --user --if-not-exists flathub "$FLATHUB_REPO" ||
+            die "Flathub could not be added"
+        say "installing Heroic's Flatpak ($APP)…"
+        flatpak install --user --noninteractive flathub "$APP" ||
+            die "Heroic's Flatpak could not be installed"
+    fi
+    if ! started; then
+        fetch_proton
+        configure
+    fi
+    say "done"
+}
+
+status() {
+    if installed; then
+        echo installed
+    elif [[ -f $state_file ]] && grep -q '^running ' "$state_file" &&
+        kill -0 "$(cut -d' ' -f2 "$state_file")" 2>/dev/null; then
+        echo installing
+    else
+        echo absent
+    fi
+}
+
+command=${1:-}
+(($# <= 1)) || die "usage: $NAME install|open|status"
+case $command in
+install) install ;;
+open)
+    if ! installed || ! started; then
+        (install)
+    fi
+    exec "${run[@]}"
+    ;;
+status) status ;;
+*) die "usage: $NAME install|open|status" ;;
+esac
