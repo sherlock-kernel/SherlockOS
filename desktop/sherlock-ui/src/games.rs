@@ -134,6 +134,13 @@ pub const PAGE_WIDTH: f32 = 880.0;
 pub const PAGE_PICTURE: f32 = 0.62;
 pub const SHEET_WIDTH: f32 = 620.0;
 pub const SHERLOCK_SHEET_HEIGHT: f32 = 760.0;
+/// Sherlock's sheet (lot J-51): wider than the others, his face beside its title, his journal's
+/// lines under a cause hidden on a screen lower than this, and how far a press scrolls the
+/// journal.
+pub const SHERLOCK_SHEET_WIDTH: f32 = 680.0;
+pub const SHERLOCK_FACE: f32 = 56.0;
+pub const EVIDENCE_HEIGHT: f32 = 800.0;
+pub const JOURNAL_SCROLL: f32 = 160.0;
 pub const SHEET_RADIUS: f32 = 24.0;
 pub const SHEET_PADDING: f32 = 28.0;
 pub const CHOICE_PADDING: f32 = 14.0;
@@ -345,6 +352,12 @@ pub const SKELETON_ALPHA: (f32, f32) = (0.05, 0.12);
 pub const PANEL_ROW: f32 = 52.0;
 pub const PANEL_ROW_SHORT: f32 = 46.0;
 pub const PANEL_SHORT: f32 = 800.0;
+/// « Menu » below `PANEL_SHORT` (lot J-53, ten rows and a sentence at 1280 by 720): the gap
+/// between its rows, above a group's title, and its padding above and below, tighter; its rows
+/// and texts keep their sizes.
+pub const PANEL_GAP_SHORT: f32 = 4.0;
+pub const PANEL_GROUP_GAP_SHORT: f32 = 2.0;
+pub const PANEL_PADDING_SHORT: f32 = 16.0;
 pub const PANEL_ROW_RADIUS: f32 = 14.0;
 pub const AVATAR: f32 = 40.0;
 pub const PANEL_SLIDE: f32 = 24.0;
@@ -1163,7 +1176,6 @@ pub mod text {
     pub const STEP_TOOL: Tr = Tr("games-step-tool");
     pub const STEP_ANTICHEAT: Tr = Tr("games-step-anticheat");
     pub const STEP_PREFIX: Tr = Tr("games-step-prefix");
-    pub const FIXED: Tr = Tr("games-fixed");
     pub const READY_DRIVER: Tr = Tr("games-ready-driver");
     pub const READY_DAMAGED: Tr = Tr("games-ready-damaged");
     pub const PLAY_ANYWAY: Tr = Tr("games-play-anyway");
@@ -1174,6 +1186,11 @@ pub mod text {
     pub const LAUNCH_SLOW: Tr = Tr("games-launch-slow");
     pub const LAUNCHERS: Tr = Tr("games-launchers");
     pub const OPEN_LAUNCHER: Tr = Tr("games-open-launcher");
+    /// Heroic's tile of « Lanceurs », with the stores it opens (lot G-11).
+    pub const HEROIC_LAUNCHER: Tr = Tr("games-heroic-launcher");
+    /// A launcher still to install: its tile installs it first.
+    pub const INSTALL_LAUNCHER: Tr = Tr("games-install-launcher");
+    pub const INSTALLING_LAUNCHER: Tr = Tr("games-installing-launcher");
     pub const CONTROLLER: Tr = Tr("games-controller");
     pub const CONTROLLER_SEEN: Tr = Tr("games-controller-seen");
     pub const CONTROLLER_NONE: Tr = Tr("games-controller-none");
@@ -1288,6 +1305,11 @@ pub mod text {
     pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
     pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
     pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
+    // « Mettre en veille » and « Éteindre » (lot J-53).
+    pub const MENU_SLEEP: Tr = Tr("games-menu-sleep");
+    pub const MENU_POWER_OFF: Tr = Tr("games-menu-power-off");
+    pub const MENU_POWER_OFF_GAME: Tr = Tr("games-menu-power-off-game");
+    pub const MENU_POWER_OFF_DOWNLOADS: Tr = Tr("games-menu-power-off-downloads");
     // The first start in three steps (lot J-50), and « Premiers pas » in « Menu ».
     pub const STEP_BUTTONS: Tr = Tr("games-onboarding-buttons-step");
     pub const FIRST_BUTTONS: Tr = Tr("games-onboarding-buttons");
@@ -1364,6 +1386,19 @@ pub mod text {
     pub const CAPTURE_SAVED: Tr = Tr("games-capture-saved");
     pub const CAPTURE_FAILED: Tr = Tr("games-capture-failed");
     pub const SIGN_IN_STEAM: Tr = Tr("games-sign-in-steam");
+    // « Revenir au bureau ? » (lot J-48).
+    pub const LEAVE_TITLE: Tr = Tr("games-leave-title");
+    pub const LEAVE_STAY: Tr = Tr("games-leave-stay");
+    pub const LEAVE_DISCORD: Tr = Tr("games-leave-discord");
+    pub const HOLD_DESKTOP: Tr = Tr("games-hold-desktop");
+    /// The group of the other windows of the game mode, in « Accès rapide » (lot J-47).
+    pub const QUICK_WINDOWS: Tr = Tr("games-quick-windows");
+    pub const HINT_CLOSE_WINDOW: Tr = Tr("games-hint-close-window");
+    // The card of a game, in its « Options » (lot J-43).
+    pub const OPTIONS_CARD_AUTO_DEDICATED: Tr = Tr("games-options-card-auto-dedicated");
+    pub const OPTIONS_CARD_AUTO_INTEGRATED: Tr = Tr("games-options-card-auto-integrated");
+    pub const OPTIONS_CARD_INTEGRATED_LINE: Tr = Tr("games-options-card-integrated-line");
+    pub const OPTIONS_CARD_HELP: Tr = Tr("games-options-card-help");
     // Its Bluetooth pairing, lot J-52b.
     pub const PAIR_OPEN: Tr = Tr("games-pair-open");
     pub const PAIR_LINE: Tr = Tr("games-pair-line");
@@ -1385,6 +1420,9 @@ pub mod text {
     pub const DISCORD_ABSENT: Tr = Tr("games-discord-absent");
     pub const DISCORD_NO_FLATPAK: Tr = Tr("games-discord-no-flatpak");
     pub const DISCORD_CLOSE: Tr = Tr("games-discord-close");
+    // The game mode's companions (ADR 0066).
+    pub const COMPANION_HIDDEN: Tr = Tr("games-companion-hidden");
+    pub const COMPANION_BACKGROUND: Tr = Tr("games-companion-background");
     // « Ajouter un jeu » of lot G-10, a page of « Menu », and « Retirer de la bibliothèque ».
     pub const MENU_ADD: Tr = Tr("games-menu-add");
     pub const MENU_ADD_LINE: Tr = Tr("games-menu-add-line");
@@ -1428,6 +1466,11 @@ fn decimal() -> &'static str {
         crate::i18n::Language::French => ",",
         crate::i18n::Language::English => ".",
     }
+}
+
+/// « Installation… 40 % »: a launcher being installed (lot G-11).
+pub fn installing_launcher(percent: u8) -> String {
+    crate::t!("games-installing-launcher-percent", percent = percent)
 }
 
 /// « 2 h 05 », « 12 min », « 40 s »: the time left of a download.

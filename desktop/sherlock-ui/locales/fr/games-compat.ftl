@@ -27,12 +27,35 @@ games-compat-fix-options-restore = Rétablir les options de lancement précéden
 games-compat-fix-redist-vcrun2022 = Installer Visual C++ dans le dossier Windows du jeu
 games-compat-fix-redist-dotnet48 = Installer .NET Framework 4.8 dans le dossier Windows du jeu
 games-compat-fix-redist-d3dcompiler-47 = Installer d3dcompiler_47 dans le dossier Windows du jeu
-games-compat-fix-protontricks = Installer protontricks
 games-compat-fix-shader-cache = Mettre le cache graphique de côté
 games-compat-fix-prefix = Recréer le dossier Windows du jeu
 games-compat-fix-documents = Relier les Documents du jeu à ton dossier Documents
 
-games-compat-verdict-fixable = Des correctifs peuvent aider. Rien ne change sans ton accord.
+games-compat-verdict-fixable = Un correctif peut suffire. Rien ne change avant ton accord.
 games-compat-verdict-outside = Le problème vient du système, pas du jeu.
-games-compat-verdict-blocked = Ce jeu ne peut pas tourner sous Linux à cause de son anti-triche.
-games-compat-verdict-unknown = Je ne trouve aucune cause connue.
+games-compat-verdict-blocked = Ce jeu utilise un anti-triche qui refuse Linux. Aucun correctif ne peut le lancer.
+games-compat-verdict-unknown = Sherlock n'a rien trouvé d'anormal dans le journal.
+games-compat-verdict-no-fix = Aucun correctif ne peut être fait sur cet ordinateur.
+games-compat-verdict-no-journal = Aucun journal pour ce jeu. Lance-le une fois, puis redemande.
+
+# Sherlock's sheet in the Games interface (lot J-51).
+games-compat-reading = Sherlock lit le journal de { $game }…
+games-compat-read = Sherlock a lu le journal de { $game }
+games-compat-last-launch = { $seconds ->
+    [one] Dernier lancement : { $when } à { $time }, arrêté après { $seconds } seconde.
+   *[other] Dernier lancement : { $when } à { $time }, arrêté après { $seconds } secondes.
+}
+games-compat-undoable = Annulable
+games-compat-kept-aside = L'ancien est conservé
+games-compat-final = Non annulable
+games-compat-running = En cours…
+games-compat-undoing = Annulation…
+games-compat-done = Correctif terminé. Relance le jeu pour vérifier.
+games-compat-failed = Le correctif a échoué. Rien n'a été modifié.
+games-compat-failed-partly = Le correctif a échoué. Une partie du dossier Windows du jeu a pu être modifiée.
+games-compat-undo = Annuler le correctif
+games-compat-undone = Correctif annulé. Le jeu est revenu à son réglage d'avant.
+games-compat-undo-failed = Impossible d'annuler le correctif. Le jeu garde le réglage du correctif.
+games-compat-apply = Appliquer
+games-compat-journal = Voir le journal
+games-compat-journal-empty = Le journal est vide.

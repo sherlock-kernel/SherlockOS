@@ -896,8 +896,9 @@ impl Source for Manual {
     }
 
     /// Started here, so that its output goes to its log and its play time is counted when it
-    /// ends: umu waits for the game.
-    fn start_game(&self, id: &Id) -> Option<Result<(), Error>> {
+    /// ends: umu waits for the game. `card`, the graphics card chosen for it (lot J-43), takes
+    /// the place of the dedicated card's variables when it is given.
+    fn start_game(&self, id: &Id, card: &[(String, String)]) -> Option<Result<(), Error>> {
         Some(self.plan(id).and_then(|plan| {
             use std::os::unix::process::CommandExt as _;
             let failed = |e: std::io::Error| Error::Failed(e.to_string());
@@ -926,7 +927,15 @@ impl Source for Manual {
             command
                 .args(&plan.args)
                 .current_dir(&plan.dir)
-                .envs(self.offload.iter().cloned())
+                .envs(
+                    if card.is_empty() {
+                        &self.offload[..]
+                    } else {
+                        card
+                    }
+                    .iter()
+                    .cloned(),
+                )
                 .envs(plan.env.iter().cloned())
                 .stdin(Stdio::null())
                 .stdout(out)

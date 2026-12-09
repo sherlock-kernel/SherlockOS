@@ -78,6 +78,22 @@ fn run(program: PathBuf, args: Vec<String>, failure: Failure) -> Task<Message> {
     }
 }
 
+/// Asks the compositor to show another window of the game mode, or to close it (lot J-47). A
+/// request that cannot be written is only logged: the row stays, or comes back, as it is.
+fn ask_window(places: Option<quick::Places>, id: u32, show: bool) -> Task<Message> {
+    let Some(places) = places else {
+        return Task::none();
+    };
+    Task::perform(
+        async move {
+            if let Err(error) = quick::ask_window(&places, id, show) {
+                tracing::warn!(id, show, "asking for a window of the game mode: {error}");
+            }
+        },
+        |()| Message::QuickDone(Ok(())),
+    )
+}
+
 /// The vibrations: their length in milliseconds, their strong and weak motors out of 65535.
 const RUMBLE_TEST: (u16, u16, u16) = (400, 40_000, 20_000);
 const RUMBLE_DONE: (u16, u16, u16) = (120, 24_000, 12_000);
@@ -161,8 +177,11 @@ pub enum Target {
     Favorite(Id),
     /// Asks Sherlock why the game fails.
     Sherlock(Id),
-    /// A fix of Sherlock's diagnosis, by its place.
+    /// A fix of Sherlock's diagnosis, by its place: made, or tried again.
     Fix(usize),
+    /// « Voir le journal » in Sherlock's sheet, and « Annuler le correctif » (lot J-51).
+    Journal,
+    Undo,
     /// « Jouer quand même » on the launch screen, after the checks found something.
     PlayAnyway(Id),
     /// Opens a launcher's own interface, by its source's key.
@@ -312,6 +331,10 @@ pub enum Message {
     /// The pointer pressed or let go the confirmation held.
     HoldStart,
     HoldEnd,
+    /// An answer of « Revenir au bureau ? » clicked (lot J-48).
+    Leave(leave::Answer),
+    /// A press on « Éteindre » of the menu: the row is focused, then held (lot J-53).
+    HoldPowerOff,
     /// Another `sherlockos-games` asked something: the guide button's or Super + G's
     /// Quick Access menu.
     Service(launcher::service::Request),
@@ -327,8 +350,10 @@ pub enum Message {
     Joined(String, Result<system_services::network::Outcome, Failure>),
     /// The capture of « Accès rapide » taken by the compositor, or not (lot J-40).
     Captured(bool),
-    /// Sherlock's diagnosis of a game.
-    Diagnosed(Id, Box<games::compat::Diagnosis>),
+    /// Sherlock's diagnosis of a game, and the end of its journal.
+    Diagnosed(Id, Box<games::compat::Diagnosis>, Option<Vec<String>>),
+    /// A fix of Sherlock's sheet made, and what undoes it; or undone (lot J-51).
+    Fixed(Id, Result<Option<games::compat::Undo>, Failure>),
     /// The services of « Tes comptes », read again.
     Probed(Vec<(Service, Presence)>),
     /// Steam's updater and web helper, read while its sign-in window is awaited.
@@ -337,12 +362,16 @@ pub enum Message {
     Installed(Service, Result<(), String>),
     /// The persona name of Steam's account, read for the account menu.
     Persona(Option<String>),
+    /// What logind lets the menu offer: sleep, power off (lot J-53).
+    Offered(Option<bool>, Option<bool>),
     /// Discord installed from the Quick Access menu: opened then.
     DiscordInstalled(Result<(), String>),
     /// Discord's window shown again (`true`) or hidden, from the band under it.
     DiscordPanel(bool),
     /// The facts of a game's « Sur cet ordinateur », read as its page opens.
     Facts(Id, Box<page::Facts>),
+    /// The card a game was seen rendering on after its launch, if it was (lot J-43).
+    CardSeen(Id, Option<crate::offload::Card>),
     /// A file chosen for « Ajouter un jeu », and the game added (lot G-10).
     Picked(add::Pick, add::Picked),
     Added(Result<(Id, String), Failure>),
@@ -396,8 +425,13 @@ pub struct App {
     pub cancelled: Option<(Id, Instant)>,
     /// What was changed for the game running, to be put back when it ends.
     pub kept: Option<crate::surroundings::Kept>,
+    /// A first look at the running game was taken since the interface started.
+    pub looked: bool,
     /// When the game running was seen starting; `None` when it ran before the library was read.
     pub game_since: Option<Instant>,
+    /// The game whose play time the interface counts, its launcher keeping none (lot G-14), and
+    /// since when it runs.
+    played: Option<(Id, Instant)>,
     /// The machine has a dedicated card.
     pub dedicated: bool,
     /// The input used last: the hints' marks or key caps, the focus ring (lot J-35).
@@ -424,6 +458,10 @@ pub struct App {
     pub pads: controllers::Pads,
     /// A destructive confirmation held since then.
     pub hold: Option<Instant>,
+    /// « Revenir au bureau ? », while it asks (lot J-48).
+    pub leave: Option<leave::Leave>,
+    /// When the switch to the desktop was asked: the compositor stops in a moment.
+    pub switching: Option<Instant>,
     /// The on-screen keyboard, when open.
     pub keyboard: Option<Keyboard>,
     /// The library's search.
@@ -439,8 +477,8 @@ pub struct App {
     quick_window: Option<window::Id>,
     pub quick_keyboard: Option<(Keyboard, system_services::network::Network)>,
     pub quick_places: Option<quick::Places>,
-    /// Sherlock's diagnosis of a game: under way (`None`) since then, or done.
-    pub diagnosis: Option<(Id, Option<games::compat::Diagnosis>, Instant)>,
+    /// Sherlock asked about a game, while his sheet shows (lot J-51).
+    pub sherlock: Option<sherlock::Case>,
     /// The facts of the page's game, read as it opened.
     pub facts: Option<(Id, page::Facts)>,
     /// The session's places, as the sources read them.
@@ -472,8 +510,17 @@ pub struct App {
     pub discord_install: Option<Instant>,
     /// Discord as read last, once a second (lot J-49): `discord_state` says it.
     pub discord: quick::DiscordState,
-    /// The variables Steam's client gets, for the sources found again.
+    /// Discord's process ran at the last look, in the game mode's session (ADR 0066).
+    discord_ran: bool,
+    /// The player asked « Quitter Discord »: it is not started again.
+    discord_quit: bool,
+    /// When Discord was started again after it went away.
+    discord_restarts: Vec<Instant>,
+    /// The variables Steam's client gets, for the sources found again: never the card's.
     offload: Vec<(String, String)>,
+    /// The card of each game: chosen, given in its launch options, seen after a launch (lot
+    /// J-43).
+    pub gpu: crate::offload::Cards,
     /// The « Menu » panel of ≡, F10 or the header's round button, while it shows.
     pub account_menu: Option<accounts::Menu>,
     /// The « Options » panel of a game, while it shows (lot J-42).
@@ -498,14 +545,17 @@ impl App {
             .as_ref()
             .map(|p| p.config_home.clone())
             .unwrap_or_default();
-        let offload = crate::offload::variables(std::path::Path::new("/sys/class/drm"));
+        let drm = std::path::Path::new("/sys/class/drm");
+        let offload = crate::offload::variables(drm);
         let quick_places = quick::Places::of_session();
         // MangoHud under the games, hidden, for the Quick Access menu's frame limit.
         let limiter = quick_places
             .as_ref()
             .map(quick::limiter_variables)
             .unwrap_or_default();
-        let variables: Vec<(String, String)> = offload.iter().cloned().chain(limiter).collect();
+        // The card's variables go to each game in its launch options, not to Steam's client,
+        // which would keep the dedicated card awake (issue #874).
+        let variables: Vec<(String, String)> = limiter;
         let mut app = Self::with_sources(discover(places.as_ref(), &variables), session);
         app.offload = variables;
         app.quick_places = quick_places;
@@ -535,7 +585,8 @@ impl App {
             .filter(|p| quick::limiter_installed(p))
             .map(quick::Places::mangohud);
         app.counter = options::Counter::read(config.join("sherlockos/games-counter"), mangohud);
-        app.cards = crate::offload::vendors(std::path::Path::new("/sys/class/drm"));
+        app.cards = crate::offload::vendors(drm);
+        app.gpu = crate::offload::Cards::read(drm, config.join("sherlockos/games-cards"));
         // Steam installed, never started: its folder comes with its first sign-in.
         if app.sources.is_empty()
             && app
@@ -591,7 +642,9 @@ impl App {
             launch: None,
             cancelled: None,
             kept: None,
+            looked: false,
             game_since: None,
+            played: None,
             dedicated: false,
             input: crate::input::Used::default(),
             front: true,
@@ -607,6 +660,8 @@ impl App {
             kind: Kind::default(),
             pads: controllers::Pads::default(),
             hold: None,
+            leave: None,
+            switching: None,
             keyboard: None,
             search: String::new(),
             filter: library::Filter::All,
@@ -617,7 +672,7 @@ impl App {
             quick_keyboard: None,
             quick_places: None,
             service: None,
-            diagnosis: None,
+            sherlock: None,
             facts: None,
             places: None,
             cards: (None, None),
@@ -634,8 +689,12 @@ impl App {
             discord_panel: quick::Panel::Closed,
             discord_install: None,
             discord: quick::DiscordState::default(),
+            discord_ran: false,
+            discord_quit: false,
+            discord_restarts: Vec::new(),
             connected: None,
             offload: Vec::new(),
+            gpu: crate::offload::Cards::default(),
             account_menu: None,
             options: None,
             counter: options::Counter::default(),
@@ -1016,12 +1075,7 @@ impl App {
     fn sheet_targets(&self, sheet: Sheet) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match sheet {
             Sheet::Uninstall | Sheet::Install => vec![vec![Target::Confirm]],
-            Sheet::Sherlock => match &self.diagnosis {
-                Some((_, Some(found), _)) => (0..found.steps.len())
-                    .map(|i| vec![Target::Fix(i)])
-                    .collect(),
-                _ => Vec::new(),
-            },
+            Sheet::Sherlock => return self.sherlock_targets(),
         };
         rows.push(vec![Target::Back]);
         rows
@@ -1259,7 +1313,8 @@ impl App {
                 }
                 self.launch_tick(now);
                 let toast = self.toast_tick(now);
-                return Task::batch([self.refresh(), self.read_quick(), toast]);
+                let restart = self.discord_watch(now);
+                return Task::batch([self.refresh(), self.read_quick(), toast, restart]);
             }
             Message::Tick(now) => {
                 let toast = self.toast_tick(now);
@@ -1269,11 +1324,18 @@ impl App {
                     self.discord = quick::discord_now(places);
                 }
                 self.launch_tick(now);
+                let restart = self.discord_watch(now);
                 if now.duration_since(self.last_full) > FULL {
                     self.last_full = now;
-                    return Task::batch([self.load(), self.refresh(), self.probe(), toast]);
+                    return Task::batch([
+                        self.load(),
+                        self.refresh(),
+                        self.probe(),
+                        toast,
+                        restart,
+                    ]);
                 }
-                return Task::batch([self.refresh(), self.probe(), toast]);
+                return Task::batch([self.refresh(), self.probe(), toast, restart]);
             }
             Message::Frame(now) => {
                 self.motion.now = now;
@@ -1282,6 +1344,12 @@ impl App {
                 {
                     self.hold = None;
                     pad::rumble(None, RUMBLE_DONE.0, RUMBLE_DONE.1, RUMBLE_DONE.2);
+                    if self.leave.is_some() {
+                        return self.leave_now();
+                    }
+                    if self.focused() == Some(Target::Account(accounts::Action::PowerOff)) {
+                        return self.power_off();
+                    }
                     if self.menu.is_some() {
                         return self.quit_game();
                     }
@@ -1438,17 +1506,32 @@ impl App {
                     .used(Input::Keyboard, self.hold.is_some(), Instant::now());
                 return self.search_typed(&text);
             }
+            Message::Leave(answer) => return self.answer_leave(Some(answer)),
             Message::HoldStart => {
+                // The pointer on « Revenir au bureau » held: that answer focused.
+                if let Some(leave) = &mut self.leave {
+                    leave.focus = leave::Answer::Go;
+                }
                 if self.holding_needed() && self.hold.is_none() {
                     self.hold = Some(Instant::now());
                     self.motion.now = Instant::now();
                 }
             }
             Message::HoldEnd => self.hold = None,
+            Message::HoldPowerOff => {
+                if let Some(place) = self.place_of(&Target::Account(accounts::Action::PowerOff)) {
+                    self.focus = place;
+                }
+                return self.update(Message::HoldStart);
+            }
             Message::Service(launcher::service::Request::Toggle) | Message::QuickToggle => {
                 return self.toggle_quick_to_game();
             }
             Message::Service(_) => {}
+            Message::CardSeen(id, Some(card)) => {
+                self.gpu.seen.insert(id, card);
+            }
+            Message::CardSeen(_, None) => {}
             Message::Facts(id, facts) => {
                 if self.screen == Screen::Game(id.clone()) {
                     let focused = self.focused();
@@ -1459,16 +1542,8 @@ impl App {
                         .clamp(&self.rows());
                 }
             }
-            Message::Diagnosed(id, found) => {
-                if let Some((asked, diagnosis, _)) = &mut self.diagnosis
-                    && *asked == id
-                {
-                    *diagnosis = Some(*found);
-                    if self.sheet == Some(Sheet::Sherlock) {
-                        self.focus = Focus::at(0, 0).clamp(&self.rows());
-                    }
-                }
-            }
+            Message::Diagnosed(id, found, journal) => self.diagnosed(id, *found, journal),
+            Message::Fixed(id, result) => return self.fixed(id, result),
             Message::Probed(accounts) => return self.probed(accounts),
             Message::Opened(opening) => self.opened(opening),
             Message::Installed(service, Ok(())) if self.account_menu.is_some() => {
@@ -1486,6 +1561,13 @@ impl App {
                 if let Some(menu) = &mut self.account_menu {
                     menu.persona = persona;
                 }
+            }
+            Message::Offered(sleep, power_off) => {
+                if let Some(menu) = &mut self.account_menu {
+                    menu.sleep = sleep;
+                    menu.power_off = power_off;
+                }
+                self.focus = self.focus.clamp(&self.rows());
             }
             Message::Installed(service, Err(_)) => {
                 // Flatpak's words are in the journal (`quick::install_discord`).
@@ -1638,7 +1720,7 @@ impl App {
         if quick.stamp.is_some() {
             self.stamp = quick.stamp;
         }
-        let mut tasks = Vec::new();
+        let mut tasks = vec![self.count_played(quick.running.as_ref())];
         match (&self.quick.running, &quick.running) {
             (None, Some(id)) => {
                 tracing::info!(game = id.as_str(), "a game started");
@@ -1662,8 +1744,17 @@ impl App {
                     ));
                 }
             }
+            // The first look, no game: a scheduler left running by an interface that ended
+            // during a game is stopped (issue #875).
+            (None, None) if !self.looked => {
+                tasks.push(Task::perform(
+                    async { crate::scheduler::stop(&crate::scheduler::Machine::here()) },
+                    |()| Message::Left,
+                ));
+            }
             _ => {}
         }
+        self.looked = true;
         let before = self.quick.running.clone();
         tasks.push(self.launch_read(before.as_ref(), quick.running.as_ref(), quick.starting, now));
         self.note_finished(&quick);
@@ -1700,9 +1791,58 @@ impl App {
         Task::batch(tasks)
     }
 
+    /// Counts the play time of the game running when its launcher keeps none (lot G-14): its
+    /// start, then how long it ran, in the ledger of `games::played`.
+    fn count_played(&mut self, running: Option<&Id>) -> Task<Message> {
+        if self.played.as_ref().map(|(id, _)| id) == running {
+            return Task::none();
+        }
+        let ended = self
+            .played
+            .take()
+            .map(|(id, since)| (id, since.elapsed().as_secs()));
+        let started = running
+            .filter(|id| self.source(id).is_some_and(|s| !s.keeps_play_time()))
+            .cloned();
+        if let Some(id) = &started {
+            self.played = Some((id.clone(), Instant::now()));
+        }
+        let Some(file) = self
+            .places
+            .as_ref()
+            .map(|p| games::played::file(&p.data_home))
+        else {
+            return Task::none();
+        };
+        if ended.is_none() && started.is_none() {
+            return Task::none();
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        Task::perform(
+            async move {
+                if let Some((id, seconds)) = ended
+                    && let Err(error) = games::played::ended(&file, &id, seconds)
+                {
+                    tracing::warn!(%error, game = id.as_str(), "its play time is not counted");
+                }
+                if let Some(id) = started
+                    && let Err(error) = games::played::started(&file, &id, now)
+                {
+                    tracing::warn!(%error, game = id.as_str(), "its start is not counted");
+                }
+            },
+            |()| Message::Left,
+        )
+    }
+
     fn press(&mut self, press: Press) -> Task<Message> {
         if press == Press::Home {
             return self.toggle_quick_to_game();
+        }
+        if self.leave.is_some() {
+            return self.leave_press(press);
         }
         if self.menu.is_some() {
             return self.quick_press(press);
@@ -1731,6 +1871,9 @@ impl App {
         }
         if self.options.is_some() {
             return self.options_press(press);
+        }
+        if self.sheet == Some(Sheet::Sherlock) {
+            return self.sherlock_press(press);
         }
         if self.banner_focus {
             match (press, self.banner()) {
@@ -1854,8 +1997,11 @@ impl App {
         if let Some(place) = self.place_of(&target) {
             self.focus = place;
         }
+        if self.sheet == Some(Sheet::Sherlock) {
+            return self.sherlock_chosen(target);
+        }
         match target {
-            Target::Desktop => return self.desktop(),
+            Target::Desktop => return self.ask_desktop(),
             Target::Tab(tab) => {
                 if self.screen != Screen::Tab(tab) {
                     return self.show(Screen::Tab(tab));
@@ -1911,7 +2057,8 @@ impl App {
                 let key = self.source(&id).map_or("", |s| s.key());
                 return self.open_launcher(key, launch);
             }
-            Target::Fix(index) => return self.apply_fix(index),
+            // Chosen in Sherlock's sheet only.
+            Target::Fix(_) | Target::Journal | Target::Undo => {}
             Target::PlayAnyway(id) => return self.play(id),
             Target::Search => return self.open_search(),
             Target::Filter(_) | Target::Sort | Target::ClearSearch => {
@@ -1981,17 +2128,17 @@ impl App {
 
     /// Whether the focused part is a destructive confirmation, which is held, not pressed.
     pub fn holding_needed(&self) -> bool {
-        if self.sheet == Some(Sheet::Sherlock)
-            && let (Some(Target::Fix(i)), Some((_, Some(found), _))) =
-                (self.focused(), &self.diagnosis)
-        {
-            return found
-                .steps
-                .get(i)
-                .is_some_and(|f| f.level() == games::compat::Level::Destructive);
+        if let Some(leave) = &self.leave {
+            return leave.held() && leave.focus == leave::Answer::Go;
+        }
+        if self.sheet == Some(Sheet::Sherlock) {
+            return self.sherlock_holding();
         }
         if let Some(menu) = &self.menu {
             return self.quick_keyboard.is_none() && menu.focused() == Some(Item::Quit);
+        }
+        if self.account_menu.is_some() {
+            return self.focused() == Some(Target::Account(accounts::Action::PowerOff));
         }
         if self.sheet.is_none()
             && self.keyboard.is_none()
@@ -2025,6 +2172,8 @@ impl App {
 
     /// Opens the Quick Access menu over everything, or closes it.
     fn toggle_quick(&mut self) -> Task<Message> {
+        // The question of « Revenir au bureau » goes with the panel, and with the one it covers.
+        self.leave = None;
         if let Some(id) = self.quick_window.take() {
             self.menu = None;
             self.quick_keyboard = None;
@@ -2067,6 +2216,8 @@ impl App {
             return Task::none();
         }
         let places = self.quick_places.clone();
+        // Opened by the player: started again if it goes away (ADR 0066).
+        self.discord_quit = false;
         match quick::discord_press(how, self.discord_panel) {
             quick::DiscordPress::Show => {
                 let close = self.toggle_quick();
@@ -2094,9 +2245,95 @@ impl App {
                 } else {
                     Task::none()
                 };
+                // Running without a window, hidden in its tray: its tray item first, then its
+                // command again, which Discord's single instance turns into its window shown.
+                if self.discord_state() == quick::DiscordState::Open {
+                    let bring = Task::perform(
+                        async move {
+                            quick::bring_back("discord", Some((program, args))).map_err(|error| {
+                                notice::failed(Failure::Open("Discord".into()), &error)
+                            })
+                        },
+                        Message::QuickDone,
+                    );
+                    return Task::batch([close, bring]);
+                }
                 Task::batch([close, run(program, args, Failure::Open("Discord".into()))])
             }
         }
+    }
+
+    /// Discord started again when its process went away while the player had not asked
+    /// « Quitter Discord » (ADR 0066): in the game mode's session only, three times in ten
+    /// minutes at most.
+    fn discord_watch(&mut self, now: Instant) -> Task<Message> {
+        if !self.session || self.discord_install.is_some() {
+            return Task::none();
+        }
+        let runs = quick::discord_runs();
+        let ran = std::mem::replace(&mut self.discord_ran, runs);
+        if !quick::restart_due(
+            ran,
+            runs,
+            self.discord_quit,
+            &mut self.discord_restarts,
+            now,
+        ) {
+            return Task::none();
+        }
+        let how = self.menu.as_ref().map_or_else(
+            || {
+                self.quick_places
+                    .as_ref()
+                    .map_or(quick::Discord::Absent, quick::discord)
+            },
+            |menu| menu.status.discord,
+        );
+        let command = self
+            .quick_places
+            .as_ref()
+            .filter(|_| how != quick::Discord::Absent)
+            .and_then(|places| quick::discord_command(places, how));
+        let Some((program, args)) = command else {
+            return Task::none();
+        };
+        tracing::info!("Discord went away: it is started again");
+        run(program, args, Failure::Open("Discord".into()))
+    }
+
+    /// Brings the RSI Launcher back (ADR 0066): its windows hidden or behind, shown again by the
+    /// compositor; without a window (in its tray), its tray item, then the launcher started
+    /// again, which brings the one running in front.
+    fn quick_rsi_launcher(&mut self, panel: quick::Panel) -> Task<Message> {
+        let Some(places) = self.quick_places.clone() else {
+            return Task::none();
+        };
+        let close = self.toggle_quick();
+        let failure = || Failure::Open("RSI Launcher".into());
+        let bring = if panel == quick::Panel::Closed {
+            let launch = self
+                .sources
+                .iter()
+                .find(|s| s.key() == games::source::rsi::KEY)
+                .and_then(|s| s.launcher())
+                .map(|l| (l.program, l.args));
+            Task::perform(
+                async move {
+                    quick::bring_back("rsi launcher", launch)
+                        .map_err(|error| notice::failed(failure(), &error))
+                },
+                Message::QuickDone,
+            )
+        } else {
+            // A small file: written at once.
+            match quick::ask_companion(&places, quick::RSI_LAUNCHER_KEY, true) {
+                Ok(()) => Task::none(),
+                Err(error) => {
+                    Task::done(Message::QuickDone(Err(notice::failed(failure(), &error))))
+                }
+            }
+        };
+        Task::batch([close, bring])
     }
 
     /// Discord's state, the same in every place that shows it (lot J-49): the tile of « Accès
@@ -2114,11 +2351,19 @@ impl App {
         self.discord
     }
 
-    /// Whether X ends Discord in « Accès rapide »: its tile focused, its Flatpak running.
+    /// Whether X says « Quitter Discord » and ends it: its tile focused in « Accès rapide », or
+    /// its row in « Menu », its Flatpak running.
     pub fn closes_discord(&self) -> bool {
-        self.menu.as_ref().is_some_and(|menu| {
+        let on_its_tile = self.menu.as_ref().is_some_and(|menu| {
             menu.focused() == Some(Item::Discord) && menu.status.discord == quick::Discord::Flatpak
-        }) && self.discord_state() == quick::DiscordState::Open
+        });
+        let on_its_row = self.account_menu.is_some()
+            && self.focused() == Some(Target::Account(accounts::Action::Discord))
+            && self
+                .quick_places
+                .as_ref()
+                .is_some_and(|p| quick::discord(p) == quick::Discord::Flatpak);
+        (on_its_tile || on_its_row) && self.discord_state() == quick::DiscordState::Open
     }
 
     /// Ends Discord's Flatpak, its window and its calls with it: X on its tile while it runs.
@@ -2129,6 +2374,8 @@ impl App {
         };
         self.discord_panel = quick::Panel::Closed;
         self.discord = quick::DiscordState::Installed;
+        // Asked in words: never started again behind the player's back (ADR 0066).
+        self.discord_quit = true;
         run(program, args, Failure::Open("Discord".into()))
     }
 
@@ -2218,6 +2465,8 @@ impl App {
             }
             Press::Select if self.hold.is_none() => menu.select(),
             Press::Options if menu.focused() == Some(Item::Discord) => Ask::CloseDiscord,
+            // X closes the window of « Fenêtres » focused (lot J-47).
+            Press::Options => menu.close_window(),
             // B goes back from a second page, then closes.
             Press::Back if menu.back() => Ask::Nothing,
             Press::Back | Press::Menu => Ask::Close,
@@ -2298,7 +2547,17 @@ impl App {
                 let how = menu.status.discord;
                 self.quick_discord(how)
             }
+            // Another window of the game mode in front, with the keyboard: the panel closes.
+            Ask::ShowWindow(id) => {
+                let close = self.toggle_quick();
+                Task::batch([close, ask_window(places, id, true)])
+            }
+            Ask::CloseWindow(id) => ask_window(places, id, false),
             Ask::CloseDiscord => self.close_discord(),
+            Ask::RsiLauncher => {
+                let panel = menu.status.rsi_launcher.unwrap_or_default();
+                self.quick_rsi_launcher(panel)
+            }
             // Shown or hidden at once over the game, kept for it as in its « Options ».
             Ask::Counter => {
                 if let Some(id) = self.quick.running.clone() {
@@ -2308,10 +2567,7 @@ impl App {
                 self.quick_sync();
                 Task::none()
             }
-            Ask::Desktop => {
-                let close = self.toggle_quick();
-                Task::batch([close, self.desktop()])
-            }
+            Ask::Desktop => self.ask_desktop(),
             change => {
                 // Shown at once, made off the interface thread, then read again.
                 match &change {
@@ -2352,7 +2608,7 @@ impl App {
         if self.sheet == Some(Sheet::Sherlock)
             && let Some(Target::Fix(i)) = self.focused()
         {
-            return self.apply_fix(i);
+            return self.make_fix(i);
         }
         let (Screen::Game(id), Some(sheet)) = (self.screen.clone(), self.sheet) else {
             return Task::none();
@@ -2425,10 +2681,25 @@ impl App {
         let (Some(id), Some(places)) = (&self.quick.running, &self.quick_places) else {
             return;
         };
-        let Some(appid) = games::source::steam::appid(id) else {
-            return;
+        let game = match games::source::steam::appid(id) {
+            Some(appid) => appid.to_string(),
+            None if id.source() == games::source::rsi::KEY => quick::STAR_CITIZEN_FRONT.to_owned(),
+            // Any other game, by its processes (lot G-14): its window is one of theirs, or one
+            // Wine names after one of its programs.
+            None => {
+                let pids = self.source(id).map(|s| s.processes(id)).unwrap_or_default();
+                let programs =
+                    games::source::windows_programs(std::path::Path::new("/proc"), &pids);
+                match quick::processes_front(&pids, &programs) {
+                    Some(text) => text,
+                    None => {
+                        tracing::warn!(game = id.as_str(), "no process: not brought back");
+                        return;
+                    }
+                }
+            }
         };
-        if let Err(error) = quick::ask_game_front(places, appid) {
+        if let Err(error) = quick::ask_game_front(places, &game) {
             tracing::warn!(%error, "the game is not brought back");
         }
     }
@@ -2444,53 +2715,6 @@ impl App {
         toggled
     }
 
-    /// Asks Sherlock why `id` fails: its page, the sheet, the diagnosis off the interface
-    /// thread. Nothing is changed without the user's choice of a fix.
-    fn ask_sherlock(&mut self, id: Id) -> Task<Message> {
-        let shown = if self.screen == Screen::Game(id.clone()) {
-            Task::none()
-        } else {
-            self.show(Screen::Game(id.clone()))
-        };
-        self.diagnosis = Some((id.clone(), None, Instant::now()));
-        self.motion.now = Instant::now();
-        self.open_sheet(Sheet::Sherlock);
-        let Some(places) = self.places.clone() else {
-            return shown;
-        };
-        let sources = self.sources.clone();
-        let diagnose = Task::perform(
-            async move {
-                let found = match source::source_of(&sources, &id) {
-                    Some(source) => games::compat::diagnose(source, &id, &places),
-                    None => games::compat::judge(&games::compat::Facts::default()),
-                };
-                (id, Box::new(found))
-            },
-            |(id, found)| Message::Diagnosed(id, found),
-        );
-        Task::batch([shown, diagnose])
-    }
-
-    /// Applies the fix chosen in Sherlock's sheet, then asks again.
-    fn apply_fix(&mut self, index: usize) -> Task<Message> {
-        let Some((id, Some(found), _)) = self.diagnosis.clone() else {
-            return Task::none();
-        };
-        let (Some(fix), Some(places)) = (found.steps.get(index).cloned(), self.places.clone())
-        else {
-            return Task::none();
-        };
-        let label = sherlock_ui::games_compat::fix(fix.key())
-            .map_or_else(|| t::WORKING.get().to_owned(), |t| t.get().to_owned());
-        self.close_sheet();
-        self.diagnosis = None;
-        let failure = Failure::Fix(self.name_of(&id));
-        self.change(id, label, None, failure, move |source, id| {
-            games::compat::apply(source, id, &fix, &places).map(|()| t::FIXED)
-        })
-    }
-
     /// The launchers of the session that open their own interface: their key and name.
     /// Steam's is « Ouvrir Steam » in « Menu » (lot J-38).
     pub fn launchers(&self) -> Vec<(&'static str, &'static str)> {
@@ -2499,6 +2723,29 @@ impl App {
             .filter(|s| s.key() != games::source::steam::KEY && s.launcher().is_some())
             .map(|s| (s.key(), s.name()))
             .collect()
+    }
+
+    /// The words of a launcher's tile: its name, then what pressing it does, installing it
+    /// first when it is missing (Heroic, lot G-11).
+    pub fn launcher_words(&self, key: &str, name: &str) -> (String, String) {
+        let label = if key == games::source::heroic::KEY {
+            t::HEROIC_LAUNCHER.get().to_owned()
+        } else {
+            name.to_owned()
+        };
+        let state = self
+            .sources
+            .iter()
+            .find(|s| s.key() == key)
+            .map(|s| s.launcher_state())
+            .unwrap_or_default();
+        let note = match state {
+            source::LauncherState::Ready => t::OPEN_LAUNCHER.get().to_owned(),
+            source::LauncherState::Missing => t::INSTALL_LAUNCHER.get().to_owned(),
+            source::LauncherState::Installing(Some(percent)) => look::installing_launcher(percent),
+            source::LauncherState::Installing(None) => t::INSTALLING_LAUNCHER.get().to_owned(),
+        };
+        (label, note)
     }
 
     /// Opens a launcher as it is, in our frame: Steam's windows show while the user has it
@@ -2528,6 +2775,7 @@ impl App {
                 std::thread::spawn(move || child.wait());
             }
             Err(error) => {
+                self.switching = None;
                 tracing::warn!(?program, "cannot go back to the desktop");
                 return self.fail(notice::failed(Failure::Desktop, &error));
             }
@@ -2664,9 +2912,10 @@ impl App {
             } else {
                 Subscription::run(ticks).map(Message::Tick)
             };
-        let diagnosing = self.diagnosis.as_ref().is_some_and(|(_, found, since)| {
-            found.is_none() || since.elapsed() < look::STEPS_SHOWN
-        });
+        let diagnosing = self
+            .sherlock
+            .as_ref()
+            .is_some_and(|case| case.moving(self.motion.now));
         let glowing = self
             .connected
             .is_some_and(|(_, at)| at.elapsed() < look::CONNECTED_GLOW);
@@ -2897,10 +3146,12 @@ pub(crate) mod controllers;
 pub(crate) mod downloads;
 pub(crate) mod install;
 pub(crate) mod launch;
+pub(crate) mod leave;
 pub(crate) mod library;
 pub(crate) mod notices;
 pub(crate) mod options;
 pub(crate) mod page;
+pub(crate) mod sherlock;
 pub(crate) mod steps;
 #[cfg(test)]
 pub(crate) mod tests;

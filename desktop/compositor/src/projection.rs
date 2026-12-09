@@ -83,9 +83,12 @@ pub struct Chooser {
     pictures: std::cell::RefCell<Vec<(u64, crate::picture::Picture)>>,
 }
 
-/// The anchored surfaces that show on the laptop's screen only during a presentation: the
-/// notifications' bubbles (lot D-39b).
-const MAIN_SCREEN_ONLY: [&str; 1] = ["notifications"];
+/// The anchored surfaces of the shell that live on the main screen (`main_index`): the bar, the
+/// dock and the notifications' bubbles (ADR 0025, lot G-04). Created without a screen of their
+/// own, they go there, and follow it when another screen becomes the main one
+/// (`State::follow_main_screen`). During a presentation, the main screen is the laptop's: the
+/// notifications stay there (lot D-39b).
+pub(crate) const MAIN_SCREEN_LAYERS: [&str; 3] = ["bar", "dock", "notifications"];
 
 /// What the panel is on the main screen: its rectangle, the cards, the line of Do not disturb.
 #[derive(Debug, Clone)]
@@ -105,8 +108,41 @@ pub struct Bubble {
 
 /// The internal screen: its connector is `eDP`, `LVDS` or `DSI`.
 pub(crate) fn internal(output: &Output) -> bool {
-    let name = output.name();
+    internal_connector(&output.name())
+}
+
+/// The connector named `name` (`eDP-1`, `HDMI-A-2`) is a laptop's own screen.
+pub(crate) fn internal_connector(name: &str) -> bool {
     ["eDP", "LVDS", "DSI"].iter().any(|p| name.starts_with(p))
+}
+
+/// Which of `screens` is the main one, each given as (internal, its place when lit): a laptop's
+/// own screen; else the one lit at the origin of the space, which Control Room calls the main
+/// screen and moves with « En faire l'écran principal » (docs/control-room.md); else the first.
+/// A desktop has no internal screen: the first connector the card names (HDMI before
+/// DisplayPort on some cards) was taken for the laptop's, and the user's main screen was ignored
+/// (lot G-02).
+pub(crate) fn main_index(screens: &[(bool, Option<(i32, i32)>)]) -> Option<usize> {
+    if screens.is_empty() {
+        return None;
+    }
+    screens
+        .iter()
+        .position(|(internal, _)| *internal)
+        .or_else(|| screens.iter().position(|(_, at)| *at == Some((0, 0))))
+        .or(Some(0))
+}
+
+/// The order to plug `screens` in, given as for `main_index` with their saved places: the main
+/// one first, the others as the card lists them. Clients see the screens' `wl_output` in the
+/// order they were plugged in, and many take the first for the main one: the lock and login
+/// screens put their form on their first surface until the keyboard comes, XWayland lists them
+/// in that order and Wine makes the first the primary monitor of the games (lot G-04).
+pub fn main_first(screens: &[(bool, Option<(i32, i32)>)]) -> Vec<usize> {
+    let main = main_index(screens);
+    main.into_iter()
+        .chain((0..screens.len()).filter(|i| Some(*i) != main))
+        .collect()
 }
 
 /// The label of a choice.
@@ -143,21 +179,43 @@ impl State {
         self.projection.open.map(|o| Projection::ALL[o.selected])
     }
 
-    /// The laptop's screen and the second one, lit or not: the internal screen, or else the
-    /// first; the first other one. `None` with a single screen.
+    /// The laptop's screen and the second one, lit or not: the main screen (`main_index`); the
+    /// first other one. `None` with a single screen.
     pub fn projection_screens(&self) -> Option<(Output, Output)> {
-        let outputs: Vec<Output> = self
-            .heads()
-            .into_iter()
-            .map(|(screen, _)| screen.output.clone())
-            .collect();
-        let laptop = outputs
+        let heads = self.heads();
+        let places: Vec<(bool, Option<(i32, i32)>)> = heads
             .iter()
-            .find(|o| internal(o))
-            .or(outputs.first())?
+            .map(|(screen, lit)| {
+                (
+                    internal(&screen.output),
+                    lit.map(|l| (l.position.x, l.position.y)),
+                )
+            })
+            .collect();
+        let laptop = heads.get(main_index(&places)?)?.0.output.clone();
+        let second = heads
+            .iter()
+            .map(|(screen, _)| &screen.output)
+            .find(|o| **o != laptop)?
             .clone();
-        let second = outputs.iter().find(|o| **o != laptop)?.clone();
         Some((laptop, second))
+    }
+
+    /// The main screen among the lit ones (`main_index`): where the pointer starts, the bar,
+    /// the dock and the notifications show, and the game mode opens (lot G-04).
+    pub fn main_screen(&self) -> Option<Output> {
+        let places: Vec<(bool, Option<(i32, i32)>)> = self
+            .screens
+            .iter()
+            .map(|s| {
+                let at = self
+                    .space
+                    .output_geometry(&s.output)
+                    .map(|a| (a.loc.x, a.loc.y));
+                (internal(&s.output), at)
+            })
+            .collect();
+        Some(self.screens.get(main_index(&places)?)?.output.clone())
     }
 
     /// How the screens are projected now, as far as one of the four says it.
@@ -528,7 +586,10 @@ impl State {
             {
                 return;
             }
-            if let Some(choice) = saved {
+            // Already as last time (the screens placed from displays.conf): nothing to do. The
+            // projection lays its screens out again, the main one at the origin and the other on
+            // its right, which undid an arrangement made in Control Room at each start (lot G-02).
+            if let Some(choice) = saved.filter(|c| state.projection_now() != Some(*c)) {
                 tracing::info!(
                     screen = output.name(),
                     choice = choice.as_str(),
@@ -603,14 +664,17 @@ impl State {
         self.space.outputs().any(|o| *o == laptop).then_some(laptop)
     }
 
-    /// The screen of a new anchored surface that names none: the one under the pointer, but
-    /// the laptop's for the notifications during a presentation (lot D-39b).
+    /// The screen of a new anchored surface that names none: the main screen for the bar, the
+    /// dock and the notifications (`MAIN_SCREEN_LAYERS`, lot G-04), the one under the pointer
+    /// for the others (the launcher, the panels).
     pub fn screen_for_layer(&self, namespace: &str) -> Option<Output> {
-        MAIN_SCREEN_ONLY
-            .contains(&namespace)
-            .then(|| self.presentation_screen())
-            .flatten()
-            .or_else(|| self.pointer_output())
+        if MAIN_SCREEN_LAYERS.contains(&namespace) {
+            return self
+                .presentation_screen()
+                .or_else(|| self.main_screen())
+                .or_else(|| self.pointer_output());
+        }
+        self.pointer_output()
     }
 
     /// The screen the panel and the bubble show on: the laptop's when lit, else the other.
@@ -926,6 +990,47 @@ pub(crate) fn push_items(
 
 #[cfg(test)]
 mod tests {
+    /// Lot G-02: the main screen is a laptop's own, else the one at the origin, else the first.
+    #[test]
+    fn the_main_screen_is_the_internal_one_else_the_one_at_the_origin() {
+        use super::main_index;
+        // A desktop: HDMI first, DisplayPort moved to the origin in Control Room.
+        assert_eq!(
+            main_index(&[(false, Some((1920, 0))), (false, Some((0, 0)))]),
+            Some(1)
+        );
+        // A laptop: its own screen, wherever it is.
+        assert_eq!(
+            main_index(&[(false, Some((0, 0))), (true, Some((2560, 0)))]),
+            Some(1)
+        );
+        // Nothing at the origin yet (a screen off, the other still being placed): the first.
+        assert_eq!(
+            main_index(&[(false, None), (false, Some((1680, 0)))]),
+            Some(0)
+        );
+        assert_eq!(main_index(&[]), None);
+    }
+
+    /// Lot G-04: the screen saved at the origin is plugged in first, the others in the card's
+    /// order; with nothing saved, the card's order.
+    #[test]
+    fn the_main_screen_is_plugged_in_first() {
+        use super::main_first;
+        // The author's desktop: the Apple screen on HDMI-A-2 listed first, the Acer on DP-2
+        // saved at the origin.
+        assert_eq!(
+            main_first(&[(false, Some((1920, 0))), (false, Some((0, 0)))]),
+            vec![1, 0]
+        );
+        assert_eq!(
+            main_first(&[(false, None), (false, None), (true, None)]),
+            vec![2, 0, 1]
+        );
+        assert_eq!(main_first(&[(false, None), (false, None)]), vec![0, 1]);
+        assert!(main_first(&[]).is_empty());
+    }
+
     use super::*;
 
     #[test]

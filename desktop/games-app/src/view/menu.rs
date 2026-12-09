@@ -16,8 +16,8 @@ use crate::quick::DiscordState;
 
 type Part<'a> = iced::Element<'a, crate::app::Message>;
 
-/// The words of a card's choice.
-fn card_words(card: Card) -> Tr {
+/// The words of a card's choice, in « Menu » and in a game's « Options ».
+pub(super) fn card_words(card: Card) -> Tr {
     match card {
         Card::Automatic => t::MENU_CARD_AUTO,
         Card::Dedicated => t::MENU_CARD_DEDICATED,
@@ -34,6 +34,9 @@ impl App {
             .map(|line| match line {
                 Line::Group(words) => Row::Group(words.get().to_owned()),
                 Line::Help(words) => Row::Help(words.get().to_owned()),
+                Line::Item(Action::PowerOff, enabled) => {
+                    Row::Held(self.menu_choice(menu, Action::PowerOff, enabled))
+                }
                 Line::Item(action, enabled) => Row::Choice(self.menu_choice(menu, action, enabled)),
             })
             .collect();
@@ -50,7 +53,7 @@ impl App {
             .filter(|_| menu.page == Page::Add);
         // The field shows the name with its row's icon, the panel names what is typed.
         let left = keyboard.map(|keyboard| self.keys(keyboard, Some(Icon::Document)));
-        self.panel_beside(heading.get(), None, rows, left)
+        self.panel_beside(heading.get(), rows, left)
     }
 
     /// The file name of `path`, or `none`.
@@ -192,6 +195,18 @@ impl App {
             Action::Desktop => plain(
                 Lead::Icon(Icon::Desktop),
                 t::BACK_TO_DESKTOP.get(),
+                None,
+                End::Nothing,
+            ),
+            Action::Sleep => plain(
+                Lead::Icon(Icon::Sleep),
+                t::MENU_SLEEP.get(),
+                None,
+                End::Nothing,
+            ),
+            Action::PowerOff => plain(
+                Lead::Danger(Icon::Power),
+                t::MENU_POWER_OFF.get(),
                 None,
                 End::Nothing,
             ),

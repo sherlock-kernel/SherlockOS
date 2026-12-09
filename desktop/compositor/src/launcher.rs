@@ -7,12 +7,16 @@
 //! four finger pinch starts it with `--show` or `--hide` (lot D-41c). Super + V starts the
 //! clipboard history panel, `sherlockos-clipboard` (lot D-42). Super + comma (Alt + comma
 //! nested) starts Control Room, as « Réglages » in the Sherlock menu of the bar does (lot Q-31).
+//! Super + G asks for the game mode, after a question while windows are open (lot J-48).
 
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     process::Command,
+    time::Instant,
 };
+
+use smithay::reexports::calloop::channel;
 
 use crate::State;
 
@@ -41,6 +45,21 @@ pub const GAMES_PROGRAM: &str = "sherlockos-games";
 
 /// The folder of the session's programs, as `sherlockos-session` exports it.
 pub const BIN_VAR: &str = "SHERLOCKOS_BIN";
+
+/// Whether Super + G switches to the game mode now (lot J-48, issue #877): with no window to
+/// close, or pressed again within `mode_switch::CONFIRM` of the question.
+pub fn switches_now(open: usize, asked: Option<Instant>, now: Instant) -> bool {
+    open == 0
+        || asked
+            .is_some_and(|at| now.saturating_duration_since(at) < sherlock_ui::mode_switch::CONFIRM)
+}
+
+/// The question of Super + G: when it was asked, and where the notification's button answers.
+#[derive(Default)]
+pub struct GameModeAsk {
+    asked: Option<Instant>,
+    clicked: Option<channel::Sender<()>>,
+}
 
 /// The launcher to start: `PROGRAM` in the folder `var` gives for `BIN_VAR` if it is there,
 /// else `PROGRAM` alone, looked for in the `PATH`.
@@ -92,8 +111,56 @@ impl State {
             self.start_shell_program(program, &["--quick-access"], None);
             return;
         }
+        let open = self
+            .space
+            .elements()
+            .filter(|w| !crate::is_override_redirect(w) && crate::window_data(w).shown.get())
+            .count();
+        let now = Instant::now();
+        // Outside a session, `sherlockos-mode` refuses: nothing to ask.
+        let session = std::env::var_os(crate::mode_switch::NEXT_MODE_VAR).is_some();
+        if session && !switches_now(open, self.game_mode_ask.asked, now) {
+            self.game_mode_ask.asked = Some(now);
+            self.ask_game_mode(open);
+            return;
+        }
+        self.game_mode_ask.asked = None;
+        self.switch_to_game_mode();
+    }
+
+    fn switch_to_game_mode(&mut self) {
         let program = program_named(MODE_PROGRAM, |key| std::env::var_os(key));
         self.start_shell_program(program, &["game"], None);
+    }
+
+    /// Says which windows would close, in a notification whose button switches.
+    fn ask_game_mode(&mut self, open: usize) {
+        tracing::info!(open, "Super + G: the game mode asked for, windows open");
+        if self.game_mode_ask.clicked.is_none() {
+            let (sender, clicked) = channel::channel::<()>();
+            let inserted = self.loop_handle.insert_source(clicked, |event, _, state| {
+                if let channel::Event::Msg(()) = event
+                    && !state.is_locked()
+                {
+                    state.game_mode_ask.asked = None;
+                    state.switch_to_game_mode();
+                }
+            });
+            match inserted {
+                Ok(_) => self.game_mode_ask.clicked = Some(sender),
+                Err(err) => tracing::warn!("no answer to the game mode's question: {}", err.error),
+            }
+        }
+        if let Some(clicked) = self.game_mode_ask.clicked.clone() {
+            use sherlock_ui::mode_switch::{closing, text};
+            let said = crate::light::Said {
+                app: text::APP.get(),
+                title: text::TITLE.get(),
+                body: closing(open),
+                action: text::GO.get(),
+            };
+            crate::light::notify(said, clicked);
+        }
     }
 
     /// Starts Control Room (lot Q-31).
@@ -153,9 +220,13 @@ impl State {
             None => Command::new(&program),
         };
         command.args(args);
-        if let Some(socket) = &self.socket_name {
-            command.env("WAYLAND_DISPLAY", socket);
-        }
+        // Never the display of another session: a compositor without a socket (the tests) must
+        // not open its programs on the screen of the session it was started from (lot Q-280).
+        command.env_remove("WAYLAND_SOCKET");
+        match &self.socket_name {
+            Some(socket) => command.env("WAYLAND_DISPLAY", socket),
+            None => command.env_remove("WAYLAND_DISPLAY"),
+        };
         match self.x_display {
             Some(n) => command.env("DISPLAY", format!(":{n}")),
             None => command.env_remove("DISPLAY"),
@@ -183,6 +254,23 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #877: Super + G closed every window of the desktop without a question.
+    #[test]
+    fn super_g_asks_while_windows_are_open_then_switches_on_a_second_press() {
+        use sherlock_ui::mode_switch::CONFIRM;
+        let now = Instant::now();
+        assert!(switches_now(0, None, now), "nothing to close");
+        assert!(!switches_now(3, None, now), "asked first");
+        assert!(
+            switches_now(3, Some(now), now + CONFIRM / 2),
+            "pressed again"
+        );
+        assert!(
+            !switches_now(3, Some(now), now + CONFIRM),
+            "too late: asked again"
+        );
+    }
 
     #[test]
     fn the_launcher_is_found_beside_the_programs_then_in_the_path() {

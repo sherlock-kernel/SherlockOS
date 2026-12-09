@@ -52,6 +52,10 @@ pub enum Item {
     Counter,
     Screenshot,
     Discord,
+    /// The RSI Launcher, a companion of the game mode, while it runs (ADR 0066).
+    RsiLauncher,
+    /// Another window of the game mode, by its place in « Fenêtres » (lot J-47).
+    Window(usize),
     Desktop,
 }
 
@@ -78,6 +82,18 @@ pub struct Status {
     pub limiter: bool,
     pub fps: u32,
     pub discord: Discord,
+    /// The RSI Launcher's window as the compositor says, while it runs (ADR 0066).
+    pub rsi_launcher: Option<Panel>,
+    /// The other windows of the game mode, as the compositor lists them (lot J-47).
+    pub windows: Vec<OtherWindow>,
+}
+
+/// Another window open in the game mode: a browser from Steam, a program a game started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherWindow {
+    /// The compositor's id of the window.
+    pub id: u32,
+    pub title: String,
 }
 
 /// Discord, as the session has it.
@@ -203,8 +219,14 @@ pub enum Ask {
     Counter,
     Screenshot,
     Discord,
-    /// Ends Discord's Flatpak (X on its tile while it runs).
+    /// Shows another window of the game mode, by its id: the panel closes.
+    ShowWindow(u32),
+    /// Asks another window's application to close it.
+    CloseWindow(u32),
+    /// Ends Discord's Flatpak (X on its tile while it runs): « Quitter Discord ».
     CloseDiscord,
+    /// Brings the RSI Launcher back (ADR 0066).
+    RsiLauncher,
     Desktop,
     /// Ends the game: held, never pressed.
     HoldQuit,
@@ -259,6 +281,11 @@ impl Quick {
         }
         rows.extend(self.performances().into_iter().map(|item| vec![item]));
         rows.push(vec![Item::Screenshot, Item::Discord]);
+        // The companions that run beside the game, under Discord (ADR 0066).
+        if self.status.rsi_launcher.is_some() {
+            rows.push(vec![Item::RsiLauncher]);
+        }
+        rows.extend((0..self.status.windows.len()).map(|i| vec![Item::Window(i)]));
         rows.push(vec![Item::Desktop]);
         rows
     }
@@ -431,9 +458,30 @@ impl Quick {
             Some(Item::Counter) => Ask::Counter,
             Some(Item::Screenshot) => Ask::Screenshot,
             Some(Item::Discord) => Ask::Discord,
+            Some(Item::RsiLauncher) => Ask::RsiLauncher,
+            Some(Item::Window(i)) => self
+                .status
+                .windows
+                .get(i)
+                .map_or(Ask::Nothing, |w| Ask::ShowWindow(w.id)),
             Some(Item::Desktop) => Ask::Desktop,
             Some(Item::Brightness) | None => Ask::Nothing,
         }
+    }
+}
+
+impl Quick {
+    /// X on a window of « Fenêtres »: closed, its row gone at once; the focus stays on the
+    /// row now in its place.
+    pub fn close_window(&mut self) -> Ask {
+        let Some(Item::Window(i)) = self.focused() else {
+            return Ask::Nothing;
+        };
+        if i >= self.status.windows.len() {
+            return Ask::Nothing;
+        }
+        let window = self.status.windows.remove(i);
+        Ask::CloseWindow(window.id)
     }
 }
 
@@ -581,39 +629,218 @@ pub fn link_discord_sockets(places: &Places) -> usize {
     made
 }
 
-/// The file where the compositor says where Discord's window stands: `shown`, `hidden`, or no
-/// file while Discord has no window (`desktop/compositor/src/game_panel.rs`).
-pub const DISCORD_PANEL_FILE: &str = "sherlockos-discord-panel";
-/// The file that asks the compositor to `show` or `hide` Discord's window.
-pub const DISCORD_REQUEST_FILE: &str = "sherlockos-discord-request";
+/// The file where the compositor says where each companion's windows stand, a line each while
+/// it has one: `discord shown`, `rsi-launcher hidden` (`desktop/compositor/src/game_panel.rs`).
+pub const COMPANIONS_FILE: &str = "sherlockos-companions";
+/// The file that asks the compositor to `show` or `hide` a companion's windows.
+pub const COMPANION_REQUEST_FILE: &str = "sherlockos-companion-request";
+/// The companions' words in those files.
+pub const DISCORD_KEY: &str = "discord";
+pub const RSI_LAUNCHER_KEY: &str = "rsi-launcher";
 
-/// Where Discord's window stands, as the compositor wrote it: for the Quick Access menu, the
-/// hint over Discord and the account menu.
-pub fn discord_panel(places: &Places) -> Panel {
-    use std::io::Read as _;
-    let mut word = String::new();
-    let read = std::fs::File::open(places.runtime.join(DISCORD_PANEL_FILE))
-        .and_then(|file| file.take(16).read_to_string(&mut word));
-    match (read, word.trim()) {
-        (Ok(_), "shown") => Panel::Shown,
-        (Ok(_), "hidden") => Panel::Hidden,
+/// Where a companion's windows stand in `text`, the compositor's file.
+pub fn panel_in(text: &str, key: &str) -> Panel {
+    let word = text.lines().find_map(|line| {
+        let (name, word) = line.split_once(' ')?;
+        (name == key).then_some(word.trim())
+    });
+    match word {
+        Some("shown") => Panel::Shown,
+        Some("hidden") => Panel::Hidden,
         _ => Panel::Closed,
     }
 }
 
+/// Where a companion's windows stand, as the compositor wrote it.
+pub fn companion_panel(places: &Places, key: &str) -> Panel {
+    use std::io::Read as _;
+    let mut text = String::new();
+    let read = std::fs::File::open(places.runtime.join(COMPANIONS_FILE))
+        .and_then(|file| file.take(256).read_to_string(&mut text));
+    match read {
+        Ok(_) => panel_in(&text, key),
+        Err(_) => Panel::Closed,
+    }
+}
+
+/// Where Discord's window stands, as the compositor wrote it: for the Quick Access menu, the
+/// hint over Discord and the account menu.
+pub fn discord_panel(places: &Places) -> Panel {
+    companion_panel(places, DISCORD_KEY)
+}
+
 /// Asks the compositor to show Discord's window again, or to hide it.
 pub fn ask_panel(places: &Places, show: bool) -> std::io::Result<()> {
+    ask_companion(places, DISCORD_KEY, show)
+}
+
+/// Asks the compositor to show a companion's windows again (raised, with the keyboard), or to
+/// hide them.
+pub fn ask_companion(places: &Places, key: &str, show: bool) -> std::io::Result<()> {
     let word = if show { "show" } else { "hide" };
-    std::fs::write(places.runtime.join(DISCORD_REQUEST_FILE), word)
+    std::fs::write(
+        places.runtime.join(COMPANION_REQUEST_FILE),
+        format!("{word} {key}\n"),
+    )
+}
+
+/// The names of Discord's process: the Electron program of its Flatpak and of the
+/// distribution's package.
+const DISCORD_PROCESSES: [&str; 2] = ["Discord", "discord"];
+
+/// Whether a process of the user named one of `names` runs, among those of `proc`.
+pub fn runs(proc: &Path, uid: u32, names: &[&str]) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let Ok(entries) = std::fs::read_dir(proc) else {
+        return false;
+    };
+    entries.flatten().take(100_000).any(|entry| {
+        let name = entry.file_name();
+        if !name.to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        if entry.metadata().map(|m| m.uid()).ok() != Some(uid) {
+            return false;
+        }
+        std::fs::read_to_string(entry.path().join("comm"))
+            .is_ok_and(|comm| names.contains(&comm.trim_end()))
+    })
+}
+
+/// Whether Discord's process runs, the user's.
+pub fn discord_runs() -> bool {
+    runs(Path::new("/proc"), own_uid(), &DISCORD_PROCESSES)
+}
+
+fn own_uid() -> u32 {
+    // SAFETY: getuid has no precondition and cannot fail.
+    unsafe { libc::getuid() }
+}
+
+/// Discord started again at most this many times in `RESTART_SPAN` (ADR 0066).
+pub const RESTARTS: usize = 3;
+pub const RESTART_SPAN: Duration = Duration::from_secs(600);
+
+/// Whether Discord must be started again now: it ran at the last look and runs no more, the
+/// player did not ask « Quitter Discord », and it was not started again `RESTARTS` times in
+/// `RESTART_SPAN` already. A restart is counted in `restarts`.
+pub fn restart_due(
+    ran: bool,
+    runs: bool,
+    quit: bool,
+    restarts: &mut Vec<std::time::Instant>,
+    now: std::time::Instant,
+) -> bool {
+    if !ran || runs || quit {
+        return false;
+    }
+    restarts.retain(|at| now.saturating_duration_since(*at) < RESTART_SPAN);
+    if restarts.len() >= RESTARTS {
+        return false;
+    }
+    restarts.push(now);
+    true
+}
+
+/// Starts a program apart from the interface, as its launchers are.
+pub fn spawn(program: &Path, args: &[String]) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt as _;
+    let mut command = std::process::Command::new(program);
+    command
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    sherlock_ui::gpu::for_child(&mut command);
+    let mut child = command.process_group(0).spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Brings back a companion that runs without a window, hidden in its tray (ADR 0066): its tray
+/// item's `Activate` when a watcher has it, otherwise its own start command again, which an
+/// Electron application's single instance turns into « show your window ». Blocking.
+pub fn bring_back(tray: &str, command: Option<(PathBuf, Vec<String>)>) -> std::io::Result<()> {
+    if crate::tray::activate(tray) {
+        return Ok(());
+    }
+    match command {
+        Some((program, args)) => spawn(&program, &args),
+        None => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+    }
+}
+
+/// The file where the compositor lists the other windows of the game mode, one per line: its
+/// id, a tab, its title (`desktop/compositor/src/game_windows.rs`); no file while there are
+/// none.
+pub const WINDOWS_FILE: &str = "sherlockos-game-windows";
+/// The file that asks the compositor to `show <id>` or `close <id>` one of them.
+pub const WINDOW_REQUEST_FILE: &str = "sherlockos-game-window-request";
+/// The longest list read, in bytes, and the windows kept at most.
+const MAX_WINDOWS_FILE: u64 = 4096;
+const MAX_WINDOWS: usize = 12;
+
+/// The other windows of the game mode, as the compositor wrote them.
+pub fn other_windows(places: &Places) -> Vec<OtherWindow> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    let read = std::fs::File::open(places.runtime.join(WINDOWS_FILE))
+        .and_then(|file| file.take(MAX_WINDOWS_FILE).read_to_string(&mut text));
+    if read.is_err() {
+        return Vec::new();
+    }
+    text.lines()
+        .filter_map(|line| {
+            let (id, title) = line.split_once('\t')?;
+            let id = id.parse().ok().filter(|id| *id != 0)?;
+            let title = title.trim();
+            (!title.is_empty()).then(|| OtherWindow {
+                id,
+                title: title.to_owned(),
+            })
+        })
+        .take(MAX_WINDOWS)
+        .collect()
+}
+
+/// Asks the compositor to show the window `id` in front, with the keyboard, or to close it.
+pub fn ask_window(places: &Places, id: u32, show: bool) -> std::io::Result<()> {
+    let word = if show { "show" } else { "close" };
+    std::fs::write(
+        places.runtime.join(WINDOW_REQUEST_FILE),
+        format!("{word} {id}\n"),
+    )
 }
 
 /// The file that asks the compositor to bring the game running back in front (issue #916).
 pub const GAME_FRONT_FILE: &str = "sherlockos-game-front";
 
-/// Asks the compositor to bring the window of the Steam game `appid` back in front: out of its
-/// minimized state, raised, with the keyboard.
-pub fn ask_game_front(places: &Places, appid: u32) -> std::io::Result<()> {
-    std::fs::write(places.runtime.join(GAME_FRONT_FILE), format!("{appid}\n"))
+/// The word that names Star Citizen's window to the compositor, in place of a Steam app id.
+pub const STAR_CITIZEN_FRONT: &str = "star-citizen";
+
+/// What names any other game's window to the compositor (lot G-14): its processes, `pid <pid>`
+/// a line, then its Windows programs, `exe <program>` a line, as Wine names their windows.
+/// Nothing when there is neither.
+pub fn processes_front(pids: &[u32], programs: &[String]) -> Option<String> {
+    let mut text = String::new();
+    for pid in pids.iter().filter(|p| **p > 1).take(200) {
+        text.push_str(&format!("pid {pid}\n"));
+    }
+    for program in programs.iter().take(50) {
+        text.push_str(&format!("exe {program}\n"));
+    }
+    (!text.is_empty()).then_some(text)
+}
+
+/// Asks the compositor to bring the window of the game running back in front: out of its
+/// minimized state, raised, with the keyboard. `game` is a Steam app id, `STAR_CITIZEN_FRONT`
+/// (lot G-08), or any other game's processes (`processes_front`, lot G-14).
+pub fn ask_game_front(places: &Places, game: &str) -> std::io::Result<()> {
+    let mut text = game.to_owned();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    std::fs::write(places.runtime.join(GAME_FRONT_FILE), text)
 }
 
 /// The command that opens Discord, or installs its Flatpak from Flathub when it is absent.
@@ -784,6 +1011,10 @@ pub async fn read(places: Option<Places>) -> Status {
         status.limiter = limiter_installed(places);
         status.fps = read_fps(&places.mangohud());
         status.discord = discord(places);
+        let launcher = games::source::rsi::processes(Path::new("/proc"), own_uid()).launcher;
+        let panel = companion_panel(places, RSI_LAUNCHER_KEY);
+        status.rsi_launcher = (launcher || panel != Panel::Closed).then_some(panel);
+        status.windows = other_windows(places);
     }
     if let Ok(bus) = zbus::Connection::system().await {
         status.wifi = network::read(&bus).await.ok();
@@ -937,6 +1168,16 @@ mod tests {
     use super::*;
     use system_services::network::Security;
 
+    /// Lot G-14: any game other than Steam's and Star Citizen is named by its processes.
+    #[test]
+    fn another_game_is_named_to_the_compositor_by_its_processes() {
+        assert_eq!(
+            processes_front(&[4242, 1, 4300], &["hades.exe".to_owned()]).as_deref(),
+            Some("pid 4242\npid 4300\nexe hades.exe\n")
+        );
+        assert_eq!(processes_front(&[1], &[]), None, "nothing to name it by");
+    }
+
     fn status() -> Status {
         Status {
             sound: Some(Sound {
@@ -976,6 +1217,8 @@ mod tests {
             limiter: true,
             fps: 0,
             discord: Discord::Absent,
+            rsi_launcher: None,
+            windows: Vec::new(),
         }
     }
 
@@ -1028,24 +1271,109 @@ mod tests {
             DiscordPress::Install
         );
 
-        std::fs::write(dir.join(DISCORD_PANEL_FILE), "shown").unwrap();
+        std::fs::write(dir.join(COMPANIONS_FILE), "discord shown\n").unwrap();
         let panel = discord_panel(&places);
         assert_eq!(panel, Panel::Shown);
         assert_eq!(discord_press(flatpak, panel), DiscordPress::Hide);
         ask_panel(&places, false).unwrap();
-        let request = dir.join(DISCORD_REQUEST_FILE);
-        assert_eq!(std::fs::read_to_string(&request).unwrap(), "hide");
+        let request = dir.join(COMPANION_REQUEST_FILE);
+        assert_eq!(std::fs::read_to_string(&request).unwrap(), "hide discord\n");
 
-        std::fs::write(dir.join(DISCORD_PANEL_FILE), "hidden").unwrap();
+        let both = "rsi-launcher shown\ndiscord hidden\n";
+        std::fs::write(dir.join(COMPANIONS_FILE), both).unwrap();
         let panel = discord_panel(&places);
         assert_eq!(panel, Panel::Hidden);
+        assert_eq!(companion_panel(&places, RSI_LAUNCHER_KEY), Panel::Shown);
         assert_eq!(discord_press(flatpak, panel), DiscordPress::Show);
         ask_panel(&places, true).unwrap();
-        assert_eq!(std::fs::read_to_string(&request).unwrap(), "show");
+        assert_eq!(std::fs::read_to_string(&request).unwrap(), "show discord\n");
+        ask_companion(&places, RSI_LAUNCHER_KEY, true).unwrap();
+        let asked = std::fs::read_to_string(&request).unwrap();
+        assert_eq!(asked, "show rsi-launcher\n");
 
-        std::fs::write(dir.join(DISCORD_PANEL_FILE), "anything").unwrap();
+        std::fs::write(dir.join(COMPANIONS_FILE), "discord anything\n").unwrap();
         assert_eq!(discord_panel(&places), Panel::Closed);
+        assert_eq!(panel_in("discordx shown\n", DISCORD_KEY), Panel::Closed);
+        assert_eq!(panel_in("", RSI_LAUNCHER_KEY), Panel::Closed);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// ADR 0066: Discord gone without « Quitter Discord » is started again, three times in ten
+    /// minutes at most; never when it still runs, never ran, or was quit in words.
+    #[test]
+    fn discord_gone_is_started_again_a_few_times() {
+        let start = std::time::Instant::now();
+        let mut restarts = Vec::new();
+        assert!(
+            !restart_due(false, false, false, &mut restarts, start),
+            "never ran"
+        );
+        assert!(
+            !restart_due(true, true, false, &mut restarts, start),
+            "runs"
+        );
+        assert!(
+            !restart_due(true, false, true, &mut restarts, start),
+            "quit"
+        );
+        assert!(restarts.is_empty());
+        for n in 0..RESTARTS as u64 {
+            let at = start + Duration::from_secs(60 * n);
+            assert!(restart_due(true, false, false, &mut restarts, at), "{n}");
+        }
+        let later = start + Duration::from_secs(300);
+        assert!(
+            !restart_due(true, false, false, &mut restarts, later),
+            "enough"
+        );
+        let past = start + RESTART_SPAN + Duration::from_secs(1);
+        assert!(
+            restart_due(true, false, false, &mut restarts, past),
+            "the first left the span"
+        );
+    }
+
+    /// ADR 0066: a process is found by its name among the user's, a folder that is not a
+    /// process left out.
+    #[test]
+    fn a_companion_runs_when_its_process_is_there() {
+        let dir = std::env::temp_dir().join(format!("games-proc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("42")).unwrap();
+        std::fs::create_dir_all(dir.join("self")).unwrap();
+        std::fs::write(dir.join("42/comm"), "Discord\n").unwrap();
+        std::fs::write(dir.join("self/comm"), "RSI Launcher.ex\n").unwrap();
+        let uid = own_uid();
+        assert!(runs(&dir, uid, &DISCORD_PROCESSES));
+        assert!(!runs(&dir, uid, &["RSI Launcher.ex"]), "not a process");
+        assert!(
+            !runs(&dir, uid.wrapping_add(1), &DISCORD_PROCESSES),
+            "another user's"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// ADR 0066: the RSI Launcher's row, only while it runs, under « Outils »; A brings it back.
+    #[test]
+    fn the_rsi_launcher_has_a_row_while_it_runs() {
+        let mut quick = Quick {
+            status: status(),
+            ..Quick::default()
+        };
+        assert!(
+            !quick
+                .rows()
+                .iter()
+                .flatten()
+                .any(|i| *i == Item::RsiLauncher)
+        );
+        quick.status.rsi_launcher = Some(Panel::Closed);
+        let rows = quick.rows();
+        let at = rows.iter().position(|r| r == &[Item::RsiLauncher]).unwrap();
+        assert_eq!(rows[at - 1], [Item::Screenshot, Item::Discord]);
+        assert_eq!(rows[at + 1], [Item::Desktop]);
+        quick.focus_on(&Item::RsiLauncher);
+        assert_eq!(quick.select(), Ask::RsiLauncher);
     }
 
     /// Lot J-46: the game's strip only while one runs, the switches side by side, the group
@@ -1091,6 +1419,75 @@ mod tests {
             ],
             "no brightness on a desktop, no daemon, no MangoHud"
         );
+    }
+
+    /// Issue #878: a window opened in the game mode can be brought back and closed from here.
+    #[test]
+    fn the_other_windows_are_shown_and_closed_from_their_group() {
+        let dir = std::env::temp_dir().join(format!("games-windows-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let places = Places {
+            runtime: dir.clone(),
+            home: dir.join("home"),
+            state: dir.join("home/.local/state"),
+            path: Vec::new(),
+        };
+        assert!(other_windows(&places).is_empty(), "no file, no window");
+        std::fs::write(
+            dir.join(WINDOWS_FILE),
+            "4\tAide de Nébuleuse\nnot a line\n0\tZéro\n9\t \n12\tNavigateur\n",
+        )
+        .unwrap();
+        let windows = other_windows(&places);
+        assert_eq!(
+            windows,
+            vec![
+                OtherWindow {
+                    id: 4,
+                    title: "Aide de Nébuleuse".into()
+                },
+                OtherWindow {
+                    id: 12,
+                    title: "Navigateur".into()
+                },
+            ]
+        );
+
+        let mut quick = Quick {
+            status: Status {
+                windows,
+                ..status()
+            },
+            ..Quick::default()
+        };
+        let rows = quick.rows();
+        assert_eq!(
+            rows[rows.len() - 3..],
+            [
+                vec![Item::Window(0)],
+                vec![Item::Window(1)],
+                vec![Item::Desktop]
+            ],
+            "after « Outils », before the last row"
+        );
+        quick.focus_on(&Item::Window(1));
+        assert_eq!(quick.select(), Ask::ShowWindow(12));
+        assert_eq!(quick.close_window(), Ask::CloseWindow(12));
+        assert_eq!(quick.status.windows.len(), 1, "its row gone at once");
+        assert_eq!(quick.focused(), Some(Item::Desktop));
+        assert_eq!(
+            quick.close_window(),
+            Ask::Nothing,
+            "X elsewhere does nothing"
+        );
+
+        ask_window(&places, 4, true).unwrap();
+        let asked = std::fs::read_to_string(dir.join(WINDOW_REQUEST_FILE)).unwrap();
+        assert_eq!(asked, "show 4\n");
+        ask_window(&places, 4, false).unwrap();
+        let asked = std::fs::read_to_string(dir.join(WINDOW_REQUEST_FILE)).unwrap();
+        assert_eq!(asked, "close 4\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

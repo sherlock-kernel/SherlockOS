@@ -1,13 +1,15 @@
 //! What the « Options » panel of a game draws (lot J-42), after the board `JeuOptions`: the
 //! title and the game's name under it, the favourite, the groups « Lancement » and « Fichiers »;
-//! the page « Version de Proton ».
+//! the pages « Version de Proton » and « Carte graphique » (lot J-43).
 
 use sherlock_ui::games::text as t;
 use sherlock_ui::icon::Icon;
 
+use super::menu::card_words;
 use super::panel::{Choice, End, Lead, Row};
 use crate::app::options::{Action, Line, Options, Page};
 use crate::app::{App, Target};
+use crate::offload::Card;
 
 type Part<'a> = iced::Element<'a, crate::app::Message>;
 
@@ -28,6 +30,7 @@ impl App {
         let heading = match options.page {
             Page::Main => t::OPTIONS,
             Page::Proton => t::PROTON_CHOICE,
+            Page::Card => t::MENU_CARD,
         };
         let name = self.game(&options.id).map(|g| g.name.clone());
         self.panel_of(heading.get(), name, rows)
@@ -69,6 +72,27 @@ impl App {
                 Choice {
                     end: End::Chosen(*tool == chosen),
                     ..plain(Lead::Nothing, words)
+                }
+            }
+            Action::Card => Choice {
+                value: Some(card_words(self.gpu.of(id)).get().to_owned()),
+                end: End::Chevron,
+                ..plain(Lead::Icon(Icon::Chip), t::MENU_CARD.get().to_owned())
+            },
+            Action::ChooseCard(card) => {
+                // « Automatique » says what it follows: the card of « Menu ».
+                let line = match card {
+                    Card::Automatic if self.saved.card == Card::Integrated => {
+                        Some(t::OPTIONS_CARD_AUTO_INTEGRATED)
+                    }
+                    Card::Automatic => Some(t::OPTIONS_CARD_AUTO_DEDICATED),
+                    Card::Integrated => Some(t::OPTIONS_CARD_INTEGRATED_LINE),
+                    Card::Dedicated => None,
+                };
+                Choice {
+                    line: line.map(|l| (l.get().to_owned(), false)),
+                    end: End::Chosen(self.gpu.of(id) == *card),
+                    ..plain(Lead::Nothing, card_words(*card).get().to_owned())
                 }
             }
             Action::Counter => Choice {

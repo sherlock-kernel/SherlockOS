@@ -42,7 +42,7 @@ check-screenshots:
 
 # Runs the tests that write the captures, a process each as the CI does (needs cargo-nextest), then compares them with their references
 test-visual:
-    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal
+    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal -p lab
     cargo run -q -p visual-check -- check
 
 # The current captures become the references: every one, or those named (a new one is added); --captures <folder> takes them from the CI's artifact
@@ -90,6 +90,31 @@ mascot output="":
     while read -r sha name; do
         fetch "$sha" "saisons/$name" "$(dirname "$output")/seasons/$name"
     done < assets/mascot/seasons.sha256
+
+# Downloads esctest2, the terminal conformance suite Inquiry's test runs (lot L-15b), at the commit of desktop/terminal/tests/conformance/esctest.pin, its SHA-256 checked; it is not in this repository
+esctest output="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    read -r revision sha < <(grep -v '^#' desktop/terminal/tests/conformance/esctest.pin)
+    output={{ quote(output) }}
+    if [[ -z "$output" ]]; then
+        output="${XDG_CACHE_HOME:-$HOME/.cache}/sherlockos/esctest2/$revision"
+    fi
+    if [[ -f "$output/esctest/esctest.py" ]]; then
+        echo "already there: $output"
+        exit 0
+    fi
+    partial=$(mktemp -d)
+    trap 'rm -rf "$partial"' EXIT
+    curl --fail --silent --show-error --location --retry 3 --output "$partial/esctest2.tar.gz" \
+        "https://codeload.github.com/ThomasDickey/esctest2/tar.gz/$revision"
+    echo "$sha  $partial/esctest2.tar.gz" | sha256sum --check --quiet
+    mkdir -p "$partial/tree"
+    tar -xzf "$partial/esctest2.tar.gz" -C "$partial/tree" --strip-components=1
+    mkdir -p "$(dirname "$output")"
+    rm -rf "$output"
+    mv "$partial/tree" "$output"
+    echo "downloaded: $output"
 
 # Generates the cursor themes sherlockos and sherlockos-light from the SVGs of assets/cursors
 cursors output="target/cursors":
@@ -300,6 +325,14 @@ test-reuse:
 test-recipe:
     distro/disk/tests/test-recipe.sh
 
+# Tests the kernel command line of the install key's boot menu: a quiet start (docs/image.md)
+test-key-boot:
+    distro/image/tests/test-key-boot.sh
+
+# Tests that the install key draws its installer on an NVIDIA-only machine (issue #985, docs/image.md)
+test-key:
+    distro/image/tests/test-key-nvidia.sh
+
 # Tests the tags of the version releases, then release.sh against a fake GitHub (docs/releases.md)
 test-release:
     distro/packages/tests/test-release-tag.sh
@@ -317,8 +350,10 @@ test-update:
     distro/packages/sherlockos/hardware/tests/test-hardware-offer.sh
     distro/packages/sherlockos/hardware/tests/test-hardware-report.sh
     distro/packages/sherlockos/hardware/tests/test-charge-limit.sh
+    distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     distro/packages/tests/test-installed-set.sh
     distro/packages/sherlockos/containers/tests/test-docker-group.sh
+    distro/packages/sherlockos/gaming/tests/test-heroic.sh
     distro/update/tests/test-pacnew.sh
     distro/arch/container.sh distro/update/tests/test-check.sh
     distro/arch/container.sh distro/update/tests/test-run.sh
@@ -342,7 +377,7 @@ test-update:
 check-scripts:
     shellcheck -x .github/scripts/changes.sh .github/scripts/ci-host.sh
     shellcheck -x distro/packages/check-modules.sh distro/packages/check-published.sh distro/packages/publish.sh distro/packages/reuse.sh distro/packages/sign.sh distro/packages/release.sh distro/packages/build-any.sh distro/packages/tests/*.sh distro/packages/tests/fake-gh distro/packages/sherlockos-keyring/PKGBUILD distro/update/sherlockos-update distro/update/sherlockos-update-notify distro/update/sherlockos-update-settings distro/update/advance-arch-snapshot.sh distro/update/check-migrations.sh distro/update/tests/*.sh distro/packages/sherlockos-update/PKGBUILD distro/update/sherlockos-migrate distro/update/sherlockos-update-modules
-    shellcheck -x distro/packages/sherlockos/boot/sherlockos-grub-install distro/packages/sherlockos/boot/tests/test-grub-install.sh
+    shellcheck -x distro/packages/sherlockos/boot/sherlockos-grub-install distro/packages/sherlockos/boot/tests/test-grub-install.sh distro/image/tests/test-key-nvidia.sh
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-secure-boot distro/packages/sherlockos/boot/sherlockos-secure-boot.post distro/packages/sherlockos/boot/tests/test-secure-boot.sh distro/tests/secure-boot.sh distro/tests/tpm.sh
     shellcheck -x distro/packages/sherlockos/plymouth/tests/test-crypt-prompt.sh distro/packages/sherlockos/plymouth/crypt-prompt.install
     shellcheck -s dash distro/packages/sherlockos/plymouth/crypt-prompt.hook
@@ -353,16 +388,20 @@ check-scripts:
     shellcheck -s bash distro/packages/sherlockos/plymouth/zz-sherlockos-systemd.conf distro/packages/sherlockos/plymouth/zz-sherlockos-kms.conf
     shellcheck -x distro/kernels/build.sh distro/kernels/merge.sh distro/kernels/tests/test-versions.sh distro/packages/sherlockos/hardware/tests/*.sh distro/disk/drivers.sh
     shellcheck -s sh distro/packages/sherlockos/hardware/sherlockos-hardware-packages distro/packages/sherlockos/hardware/sherlockos-hardware-offer distro/packages/sherlockos/hardware/sherlockos-hardware-install distro/packages/sherlockos/hardware/sherlockos-hardware distro/packages/sherlockos/hardware/sherlockos-hardware-notify distro/packages/sherlockos/hardware/sherlockos-charge-limit
+    shellcheck -s sh distro/packages/sherlockos/greeter/sherlockos-login-screens
+    shellcheck -x distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     shellcheck -x distro/packages/sherlockos/containers/sherlockos-docker-group distro/packages/sherlockos/containers/tests/test-docker-group.sh
+    shellcheck -x distro/packages/sherlockos/gaming/sherlockos-heroic distro/packages/sherlockos/gaming/tests/test-heroic.sh
     shellcheck -x distro/update/sherlockos-pacnew distro/update/tests/test-pacnew.sh
     shellcheck -s sh distro/packages/sherlockos-keyring/sherlockos-keyring.install distro/packages/sherlockos/sherlockos-plymouth.install
     shellcheck distro/update/migrations/[0-9]*
     shellcheck -x distro/tests/upgrade.sh distro/tests/upgrade/*.sh
     shellcheck -x distro/tests/journey.sh distro/tests/journey/*.sh
     shellcheck -x distro/disk/build.sh distro/disk/sherlockos-install-recipe distro/disk/recipe-files.sh distro/disk/tests/*.sh
+    shellcheck -x distro/image/tests/*.sh
     shellcheck -x distro/packages/sherlockos/installer/sherlockos-installer-update distro/packages/sherlockos/installer/tests/*.sh
     shellcheck -s sh distro/packages/sherlockos/installer/sherlockos-install-auto
-    shellcheck -s sh distro/tests/laptop/guest-sleep.sh
+    shellcheck -s sh distro/tests/laptop/guest-sleep.sh distro/tests/install/wifi-check.sh
 
 # Builds the disk image of an installed system (GRUB, btrfs, snapper) from distro/output/repo, in the privileged Arch container: distro/output/disk (docs/disk.md)
 disk:

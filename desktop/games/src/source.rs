@@ -1,11 +1,12 @@
-//! The sources of games (ADR 0062, amended by lot J-26): Steam, Heroic, Lutris, and those to
-//! come (Prism Launcher, a game added by hand…). The Games interface and Sherlock's games server
+//! The sources of games (ADR 0062, amended by lot J-26): Steam, Heroic, Lutris, the RSI
+//! Launcher (lot G-08), and those to come (Prism Launcher, a game added by hand…). The Games interface and Sherlock's games server
 //! talk to a `Source` only, never to a launcher's files: each source lists its games, finds
 //! their art, says how far a download is, and does what its `Capabilities` say it can (install,
 //! remove, move, verify, choose a compatibility tool, repair a prefix, launch, read a log).
 //!
 //! A game is named by an `Id` that starts with its source, as ADR 0044 named them:
-//! `steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`. A source checks the rest of
+//! `steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>` (`legendary`, `gog` or `nile`),
+//! `rsi:star-citizen`. A source checks the rest of
 //! the id itself (`Source::valid`), so that no id ever reaches a launcher as an option, a path
 //! or a URL of another kind.
 //!
@@ -15,6 +16,7 @@
 pub mod heroic;
 pub mod lutris;
 pub mod manual;
+pub mod rsi;
 pub mod steam;
 
 use std::ffi::OsString;
@@ -48,13 +50,14 @@ impl Id {
             steam::KEY => steam::valid(local),
             lutris::KEY => lutris::valid(local),
             heroic::KEY => heroic::valid(local),
+            rsi::KEY => rsi::valid(local),
             manual::KEY => manual::valid(local),
             _ => false,
         };
         valid.then(|| Self(text.to_owned()))
     }
 
-    /// The source's key: `steam`, `lutris`, `heroic`.
+    /// The source's key: `steam`, `lutris`, `heroic`, `rsi`.
     pub fn source(&self) -> &str {
         self.0.split_once(':').map_or("", |(key, _)| key)
     }
@@ -157,7 +160,8 @@ pub struct Launch {
 /// How the games of a background launcher start (`Source::configure`).
 #[derive(Debug, Clone)]
 pub struct Settings {
-    /// The dedicated card's offload variables, empty with one card (ADR 0062).
+    /// The variables the launcher's client gets, and its games with it. Never a graphics card's
+    /// (lot J-43): those go to each game alone (`Source::start_game`).
     pub offload: Vec<(String, String)>,
     /// Gives a launcher's command the environment the interface was started with.
     pub prepare: fn(&mut Command) -> &mut Command,
@@ -220,6 +224,18 @@ pub enum Health {
     Crashing,
 }
 
+/// Where a launcher itself stands, for its tile of « Lanceurs » (lot G-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LauncherState {
+    /// Installed: the tile opens it.
+    #[default]
+    Ready,
+    /// Not installed yet: the tile installs it, then opens it.
+    Missing,
+    /// Being installed, so many percent done when known.
+    Installing(Option<u8>),
+}
+
 /// A compatibility tool a game can run with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tool {
@@ -243,7 +259,7 @@ pub enum Error {
 /// A source of games. Every change runs off the interface's thread: it may stop and start the
 /// launcher, or copy a game.
 pub trait Source: Send + Sync + fmt::Debug {
-    /// The key of its ids: `steam`, `lutris`, `heroic`.
+    /// The key of its ids: `steam`, `lutris`, `heroic`, `rsi`.
     fn key(&self) -> &'static str;
     fn install(&self) -> Install;
     fn capabilities(&self) -> Capabilities;
@@ -273,6 +289,11 @@ pub trait Source: Send + Sync + fmt::Debug {
     /// The game it runs now.
     fn running(&self) -> Option<Id> {
         None
+    }
+    /// Whether the launcher counts its games' play time itself; else the Games interface counts
+    /// it (`played.rs`, lot G-14).
+    fn keeps_play_time(&self) -> bool {
+        true
     }
     /// Whether an account is signed in, when the source needs one (Steam's sign-in window is
     /// then shown, ADR 0062).
@@ -304,9 +325,15 @@ pub trait Source: Send + Sync + fmt::Debug {
     /// How to start `id`; the caller spawns it with the environment it chooses.
     fn launch(&self, id: &Id) -> Result<Launch, Error>;
     /// Starts `id` through the launcher's own client, with the variables its games get (lot
-    /// J-44, issue #866); `None` when the source has none: the caller spawns `launch` then.
-    fn start_game(&self, _id: &Id) -> Option<Result<(), Error>> {
+    /// J-44, issue #866) and `card`, the variables of the graphics card chosen for it, given to
+    /// the game alone (lot J-43, issue #874); `None` when the source has none: the caller spawns
+    /// `launch` then.
+    fn start_game(&self, _id: &Id, _card: &[(String, String)]) -> Option<Result<(), Error>> {
         None
+    }
+    /// The processes of `id` running now: what the graphics card it uses is read from.
+    fn processes(&self, _id: &Id) -> Vec<u32> {
+        Vec::new()
     }
     /// What the launcher does for `id`, asked to start and not running yet.
     fn starting(&self, _id: &Id) -> Option<Starting> {
@@ -315,6 +342,10 @@ pub trait Source: Send + Sync + fmt::Debug {
     /// Opens the launcher itself, its own interface (ADR 0062, amended by lot J-32).
     fn launcher(&self) -> Option<Launch> {
         None
+    }
+    /// Whether the launcher is installed, still to install or installing.
+    fn launcher_state(&self) -> LauncherState {
+        LauncherState::Ready
     }
     /// Opens `id`'s page in the launcher's own interface.
     fn open_in_launcher(&self, _id: &Id) -> Option<Launch> {
@@ -326,8 +357,8 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn downloads(&self) -> Vec<(Id, Progress)> {
         Vec::new()
     }
-    /// How the games of a launcher running in the background start: the dedicated card's
-    /// variables, and what the interface gives a child before its own environment narrowed.
+    /// How the games of a launcher running in the background start: the variables its client
+    /// gets, and what the interface gives a child before its own environment narrowed.
     fn configure(&mut self, _settings: &Settings) {}
     /// What to do just before `id` starts: Steam links the prefix's Documents to `documents`.
     fn before_launch(&self, _id: &Id, _documents: &Path) -> Result<(), Error> {
@@ -527,6 +558,52 @@ pub(crate) fn output(places: &Places, program: &Path, args: &[&str]) -> Option<S
     Some(String::from_utf8_lossy(&reader.join().ok()?).into_owned())
 }
 
+/// Ends the processes `pids` (`SIGTERM`), as a launcher's « Stop » does: Wine ends a Windows
+/// program on it. `Error::NotFound` when there are none.
+pub(crate) fn terminate(id: &Id, pids: &[u32]) -> Result<(), Error> {
+    if pids.is_empty() {
+        return Err(Error::NotFound(id.to_string()));
+    }
+    for pid in pids {
+        let Ok(pid) = i32::try_from(*pid) else {
+            continue;
+        };
+        if pid > 1 {
+            // SAFETY: `kill` takes a pid and a signal number, no memory; a pid gone since is
+            // only an error.
+            let _ = unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+    }
+    Ok(())
+}
+
+/// The Windows programs among the processes `pids` under `proc` (`/proc`), as Wine names their
+/// windows: the last part of their command line's first word, `game.exe`, in lower case. The
+/// compositor finds a game's window by them when its process is not known (lot G-14).
+pub fn windows_programs(proc: &Path, pids: &[u32]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for pid in pids.iter().take(256) {
+        let Ok(file) = std::fs::File::open(proc.join(pid.to_string()).join("cmdline")) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if file.take(4096).read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        let first = bytes.split(|b| *b == 0).next().unwrap_or_default();
+        let first = String::from_utf8_lossy(first).to_ascii_lowercase();
+        let base = first.rsplit(['\\', '/']).next().unwrap_or_default();
+        if base.len() > 4
+            && base.ends_with(".exe")
+            && !first.starts_with("c:\\windows\\")
+            && !found.iter().any(|f| f == base)
+        {
+            found.push(base.to_owned());
+        }
+    }
+    found
+}
+
 /// The sources installed for the session, Steam first.
 pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     let mut found: Vec<Box<dyn Source>> = Vec::new();
@@ -538,6 +615,9 @@ pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     }
     if let Some(heroic) = heroic::Heroic::find(places) {
         found.push(Box::new(heroic));
+    }
+    if let Some(rsi) = rsi::Rsi::find(places) {
+        found.push(Box::new(rsi));
     }
     if let Some(manual) = manual::Manual::find(places) {
         found.push(Box::new(manual));
@@ -570,6 +650,8 @@ mod tests {
             "lutris:the-witcher-3",
             "heroic:legendary:Fortnite_x-1",
             "heroic:gog:1207658924",
+            "heroic:nile:amzn1.adg.product.5c6b1bc4-3d5e-4c43-9b8e-0e0d5b84c9e1",
+            "rsi:star-citizen",
             "manual:hollow-knight",
         ] {
             let id = Id::parse(good).unwrap_or_else(|| panic!("{good}"));
@@ -593,8 +675,16 @@ mod tests {
             "heroic:gog:a&runner=x",
             "heroic:legendary:--no-gui",
             "heroic:legendary:a/../b",
+            "heroic:legendary:a.b",
+            "heroic:nile:..",
+            "heroic:nile:.hidden",
+            "heroic:nile:a/b",
+            "heroic:sideload:x",
             "/usr/bin/steam",
             "prism:x",
+            "rsi:",
+            "rsi:star-citizen/../x",
+            "rsi:--prefix",
             "manual:Hollow",
             "manual:-x",
             "manual:a/../b",
@@ -602,6 +692,22 @@ mod tests {
         ] {
             assert!(Id::parse(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_windows_programs_of_a_game() {
+        let dir = std::env::temp_dir().join(format!("games-programs-{}", std::process::id()));
+        let file = |pid: u32, cmdline: &str| {
+            std::fs::create_dir_all(dir.join(pid.to_string())).unwrap();
+            std::fs::write(dir.join(format!("{pid}/cmdline")), cmdline).unwrap();
+        };
+        file(10, "Z:\\home\\j\\Games\\Hades\\Hades.exe\0-x\0");
+        file(11, "C:\\windows\\system32\\services.exe\0");
+        file(12, "/usr/bin/wineserver\0");
+        file(13, "z:\\a\\hades.exe\0");
+        assert_eq!(windows_programs(&dir, &[10, 11, 12, 13, 14]), ["hades.exe"]);
+        assert!(windows_programs(&dir, &[]).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1,0 +1,16 @@
+[package]
+name = "docker-engine"
+description = "A minimal client of the Docker Engine API on its Unix socket, for Control Room and the Lab"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Docker's answers: the version sherlockd and the other programs of the workspace pin.
+serde_json = "=1.0.154"
+tracing = "=0.1.44"
+
+[lints]
+workspace = true

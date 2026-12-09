@@ -16,7 +16,7 @@ use crate::app::{App, Message, Target};
 type Part<'a> = Element<'a, Message>;
 
 /// The list of a panel.
-const PANEL_LIST: &str = "games-panel-list";
+pub const PANEL_LIST: &str = "games-panel-list";
 
 /// What leads a row.
 pub(super) enum Lead {
@@ -62,6 +62,8 @@ pub(super) struct Choice {
 pub(super) enum Row {
     Group(String),
     Choice(Choice),
+    /// A part to choose by holding it, salmon filling it as it is held (lot J-53).
+    Held(Choice),
     Help(String),
 }
 
@@ -73,28 +75,49 @@ impl App {
         under: Option<String>,
         rows: Vec<Row>,
     ) -> Part<'a> {
-        self.panel_beside(heading, under, rows, None)
+        self.panel_rows(heading, under, rows, None, false)
     }
 
-    /// The same panel, with what goes `left` of it (the keyboard of a game's name, lot G-10).
+    /// The panel titled `heading` with `rows`, over the dimmed screen, with what goes `left` of
+    /// it (the keyboard of a game's name, lot G-10): « Menu », tighter below `PANEL_SHORT` of
+    /// height so that its rows show whole at 1280 by 720 (lot J-53).
     pub(super) fn panel_beside<'a>(
+        &'a self,
+        heading: &'a str,
+        rows: Vec<Row>,
+        left: Option<Part<'a>>,
+    ) -> Part<'a> {
+        let compact = self.logical().height < look::PANEL_SHORT;
+        self.panel_rows(heading, None, rows, left, compact)
+    }
+
+    /// The panel titled `heading`, `under` it, with `rows`, and what goes `left` of it; their
+    /// gaps and the panel's padding above and below tighter when `compact`.
+    fn panel_rows<'a>(
         &'a self,
         heading: &'a str,
         under: Option<String>,
         rows: Vec<Row>,
         left: Option<Part<'a>>,
+        compact: bool,
     ) -> Part<'a> {
-        let mut list = column![].spacing(look::TIGHT);
+        let (gap, group_gap) = if compact {
+            (look::PANEL_GAP_SHORT, look::PANEL_GROUP_GAP_SHORT)
+        } else {
+            (look::TIGHT, look::TIGHT)
+        };
+        let mut list = column![].spacing(gap);
         for part in rows {
             list = list.push(match part {
                 Row::Group(words) => container(overline(&words))
                     .padding(Padding {
-                        top: look::TIGHT,
+                        top: group_gap,
                         left: look::TIGHT / 2.0,
                         ..Padding::ZERO
                     })
                     .into(),
                 Row::Choice(choice) => self.panel_choice(choice),
+                Row::Held(choice) => self.panel_held(choice),
                 Row::Help(words) => container(muted(words, look::META_SIZE))
                     .padding([look::TIGHT / 2.0, look::TIGHT / 2.0])
                     .into(),
@@ -111,13 +134,13 @@ impl App {
                     }),
             );
         }
-        let body = self.panel_body(top.into(), list, PANEL_LIST, None, hints.into());
+        let body = self.panel_body(top.into(), list, PANEL_LIST, None, hints.into(), compact);
         self.panel_over(body, left, look::scrim, Message::Activate(Target::Back))
     }
 
     /// The inside of a panel: its `top`, its `list` (named `list_id`) scrolling when it is
     /// longer than the screen, a part `pinned` under it that never scrolls, its `hints` at the
-    /// bottom.
+    /// bottom; less padding above and below when `compact`.
     pub(super) fn panel_body<'a>(
         &self,
         top: Part<'a>,
@@ -125,6 +148,7 @@ impl App {
         list_id: &'static str,
         pinned: Option<Part<'a>>,
         hints: Part<'a>,
+        compact: bool,
     ) -> Part<'a> {
         let mut body = column![
             top,
@@ -144,8 +168,14 @@ impl App {
                 .height(look::FOOTER_HEIGHT)
                 .center_y(look::FOOTER_HEIGHT),
         );
+        let side = look::PANEL_PADDING + 4.0;
+        let ends = if compact {
+            look::PANEL_PADDING_SHORT
+        } else {
+            side
+        };
         container(body)
-            .padding(look::PANEL_PADDING + 4.0)
+            .padding([ends, side])
             .width(look::QUICK_WIDTH)
             .height(Length::Fill)
             .into()
@@ -201,6 +231,33 @@ impl App {
         let focused = choice.target.as_ref().is_some_and(|t| self.is_focused(t));
         let press = choice.target.clone().map(Message::Activate);
         self.choice_row(choice, press, focused)
+    }
+
+    /// A part to choose by holding it, as « Quitter le jeu » of « Accès rapide » is.
+    fn panel_held<'a>(&self, choice: Choice) -> Part<'a> {
+        let focused = choice.target.as_ref().is_some_and(|t| self.is_focused(t));
+        let held = self.held();
+        let share = (held * 1000.0) as u16;
+        let fill: Part<'a> = if held > 0.0 {
+            row![
+                container(Space::new().width(Length::Fill).height(Length::Fill))
+                    .width(Length::FillPortion(share.max(1)))
+                    .style(look::hold_fill),
+                Space::new()
+                    .width(Length::FillPortion(1000 - share.min(999)))
+                    .height(Length::Fill),
+            ]
+            .into()
+        } else {
+            Space::new().into()
+        };
+        mouse_area(iced::widget::stack![
+            self.choice_row(choice, None, focused),
+            fill
+        ])
+        .on_press(Message::HoldPowerOff)
+        .on_release(Message::HoldEnd)
+        .into()
     }
 
     /// A part to choose that sends `press` (none: shown, not chosen), ringed when `focused`.

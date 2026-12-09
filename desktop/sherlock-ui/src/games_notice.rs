@@ -36,6 +36,8 @@ pub mod text {
     pub const POWER: Tr = Tr("games-notice-power");
     pub const FRAME_LIMIT: Tr = Tr("games-notice-frame-limit");
     pub const DISCORD: Tr = Tr("games-notice-discord");
+    pub const SLEEP: Tr = Tr("games-notice-sleep");
+    pub const POWER_OFF: Tr = Tr("games-notice-power-off");
     pub const ADD: Tr = Tr("games-notice-add");
     pub const CHOOSER: Tr = Tr("games-notice-chooser");
     pub const REMOVE: Tr = Tr("games-notice-remove");

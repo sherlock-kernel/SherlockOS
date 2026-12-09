@@ -152,6 +152,15 @@ impl App {
                 vec![hint(South, t::HINT_RESULTS), hint(East, t::CANCEL)]
             };
         }
+        // « Revenir au bureau ? » (lot J-48): B stays.
+        if self.leave.is_some() {
+            let main = if self.holding_needed() {
+                t::HINT_HOLD
+            } else {
+                t::HINT_SELECT
+            };
+            return vec![hint(South, main), hint(East, t::LEAVE_STAY)];
+        }
         // The launch screen (lot J-44): its buttons, or B to cancel the wait.
         if let Some(launch) = &self.launch {
             return if launch.choosing() {
@@ -159,6 +168,10 @@ impl App {
             } else {
                 vec![hint(East, t::LAUNCH_CANCEL)]
             };
+        }
+        // Sherlock's sheet (lot J-51): its hints follow his answer and the fix running.
+        if self.sheet == Some(crate::app::Sheet::Sherlock) {
+            return self.sherlock_hints();
         }
         if self.naming() {
             return if self.input.now.marks() {
@@ -178,7 +191,20 @@ impl App {
             } else {
                 t::HINT_BACK
             };
-            return vec![hint(South, t::HINT_SELECT), hint(East, back)];
+            // « Éteindre » is held: the hint says so (lot J-53).
+            let main = if self.holding_needed() {
+                t::HINT_HOLD
+            } else {
+                t::HINT_SELECT
+            };
+            if self.closes_discord() {
+                return vec![
+                    hint(South, main),
+                    hint(West, t::DISCORD_CLOSE),
+                    hint(East, back),
+                ];
+            }
+            return vec![hint(South, main), hint(East, back)];
         }
         if let Some(options) = &self.options {
             let back = if options.page == crate::app::options::Page::Main {
