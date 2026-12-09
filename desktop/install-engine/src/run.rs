@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use crate::{
     disks::{self, Kind},
+    keylog,
     plan::{Layout, Plan, Shrink},
     source::{self, Index, Source},
     steps::{self, Payload, Step, Table, WindowsState},
@@ -416,6 +417,7 @@ impl Runner<'_> {
             Step::Finish => {
                 let copy = self.target("/var/log/sherlockos-install.log");
                 self.note("== the journal ends here, copied into the installed system");
+                self.keep_key_journal();
                 fs::copy(&self.paths.journal, &copy).map_err(io_error(copy.display()))?;
                 self.stop_keyring_agents();
                 self.command("sync", &[])?;
@@ -427,6 +429,20 @@ impl Runner<'_> {
                 }
                 Ok(())
             }
+        }
+    }
+
+    /// Writes the key's own journal beside the installation's (issue #838), root only. A failure
+    /// is said in the journal and stops nothing.
+    fn keep_key_journal(&mut self) {
+        let dir = self.target(keylog::TARGET_DIR);
+        let (from, name) = keylog::STATE;
+        self.note(&format!(
+            "> {} (the key's journal, root only)",
+            keylog::TARGET_DIR
+        ));
+        for note in keylog::save(&dir, keylog::COMMANDS, (Path::new(from), name)) {
+            self.note(&note);
         }
     }
 
