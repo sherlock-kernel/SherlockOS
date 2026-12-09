@@ -8,11 +8,20 @@
 #                                 find, its disks and network cards, the packages it needs
 #   sherlockos-hardware unbound   the devices of a kind that needs a driver and has none, one per
 #                                 line: pci|usb ADDRESS CLASS VENDOR:DEVICE
+#   sherlockos-hardware graphics  why the session does not start, from a text console (lot G-06):
+#                                 each graphics card and its driver, the modules of each kernel,
+#                                 what blacklists or sets them, the initramfs, Secure Boot, the
+#                                 kernel's graphics errors, the card the compositor chose and how
+#                                 Xwayland renders, then what to read or do next. No root needed.
 #
 # SHERLOCKOS_SYS stands for /sys and SHERLOCKOS_KERNEL_LOG for the kernel's log of this boot in
-# its test; with SHERLOCKOS_SYS set, the devices are read from it, not from lspci and lsusb.
+# its test; with SHERLOCKOS_SYS set, the devices are read from it, not from lspci and lsusb. For
+# `graphics`, SHERLOCKOS_ROOT stands for / (its /usr/lib/modules, /etc/modprobe.d, /etc/mkinitcpio*,
+# /proc/cmdline, /usr/share/hwdata/pci.ids), SHERLOCKOS_SESSION_LOG for the session's log and
+# SHERLOCKOS_GREETER_LOG for the login screen's journal.
 set -u
 sys=${SHERLOCKOS_SYS:-/sys}
+fs=${SHERLOCKOS_ROOT:-}
 
 value() { head -n 1 "$1" 2>/dev/null; }
 
@@ -127,11 +136,188 @@ report() {
 	done
 }
 
+# The name of the PCI device VENDOR:DEVICE (lower case, without 0x) in hwdata's pci.ids.
+pci_name() {
+	awk -v vendor="${1%%:*}" -v device="${1#*:}" '
+		/^[0-9a-f]/ { in_vendor = ($1 == vendor); if (in_vendor) name = substr($0, 7); next }
+		in_vendor && /^\t[0-9a-f]/ && $1 == device { print name " " substr($0, 8); found = 1; exit }
+		END { if (!found && name != "") print name }' "$fs/usr/share/hwdata/pci.ids" 2>/dev/null
+}
+
+# The graphics drivers this report knows, as module names.
+graphics_modules="nvidia nvidia_drm nvidia_modeset nouveau nova_core nova_drm amdgpu radeon i915 xe simpledrm efidrm vesadrm"
+
+graphics() {
+	printf '# SherlockOS graphics report\n\n'
+	printf 'Kernel: %s\n' "$(uname -r)"
+	nvidia_cards=0 nouveau_cards=0 unbound_cards=0 nvidia_bound=0
+	section "Graphics cards"
+	for device in "$sys"/bus/pci/devices/*; do
+		class=$(value "$device/class")
+		case "$class" in 0x03*) ;; *) continue ;; esac
+		vendor=$(value "$device/vendor") vendor=${vendor#0x}
+		id=$(value "$device/device") id=${id#0x}
+		driver=$(readlink "$device/driver" 2>/dev/null) driver=${driver##*/}
+		card=""
+		for node in "$device"/drm/card*; do [ -e "$node" ] && card="$card ${node##*/}"; done
+		screens=""
+		for status in "$device"/drm/card*/card*-*/status; do
+			[ "$(value "$status")" = connected ] || continue
+			connector=${status%/status} connector=${connector##*/}
+			screens="$screens ${connector#card*-}"
+		done
+		printf '%s %s:%s %s\n' "${device##*/}" "$vendor" "$id" "$(pci_name "$vendor:$id")"
+		printf '  driver: %s; DRM card:%s; boot screen (boot_vga): %s; screens:%s\n' \
+			"${driver:-none}" "${card:- none}" "$(value "$device/boot_vga")" "${screens:- none}"
+		if [ "$vendor" = 10de ]; then
+			nvidia_cards=$((nvidia_cards + 1))
+			case "$driver" in
+			nvidia) nvidia_bound=$((nvidia_bound + 1)) ;;
+			nouveau) nouveau_cards=$((nouveau_cards + 1)) ;;
+			esac
+		fi
+		[ -n "$driver" ] || unbound_cards=$((unbound_cards + 1))
+	done
+	# The firmware's framebuffers: DRM cards that are not on PCI.
+	for node in "$sys"/class/drm/card*; do
+		case "${node##*/}" in *-*) continue ;; esac
+		if [ ! -e "$node/device" ] || [ -e "$node/device/vendor" ]; then continue; fi
+		driver=$(readlink "$node/device/driver" 2>/dev/null)
+		printf '%s: the firmware'"'"'s framebuffer (%s), drawn on by the processor only\n' \
+			"${node##*/}" "${driver##*/}"
+	done
+
+	section "Kernel modules"
+	loaded=""
+	for module in $graphics_modules; do
+		[ -d "$sys/module/$module" ] && loaded="$loaded $module"
+	done
+	printf 'Loaded:%s\n' "${loaded:- none of the graphics drivers}"
+	running=$(uname -r)
+	for kernel in "$fs"/usr/lib/modules/*; do
+		[ -d "$kernel/kernel" ] || [ -d "$kernel/extramodules" ] || [ -d "$kernel/updates" ] || continue
+		version=${kernel##*/}
+		has() {
+			if [ -n "$(find "$kernel" -name "$1.ko*" -print -quit 2>/dev/null)" ]; then
+				echo yes
+			else
+				echo no
+			fi
+		}
+		mark=""
+		[ "$version" = "$running" ] && mark=" (running)"
+		printf '%s%s: nvidia %s, nvidia-drm %s, nouveau %s\n' "$version" "$mark" "$(has nvidia)" \
+			"$(has nvidia-drm)" "$(has nouveau)"
+	done
+	if [ -e "$sys/module/nvidia_drm/parameters/modeset" ]; then
+		printf 'nvidia-drm: modeset=%s fbdev=%s\n' "$(value "$sys/module/nvidia_drm/parameters/modeset")" \
+			"$(value "$sys/module/nvidia_drm/parameters/fbdev")"
+	fi
+	printf 'Kernel command line, graphics:'
+	cmdline=$(cat "$fs/proc/cmdline" 2>/dev/null)
+	for word in $cmdline; do
+		case "$word" in *nvidia* | *nouveau* | *modeset* | *amdgpu* | *i915* | *simpledrm* | rd.driver*) printf ' %s' "$word" ;; esac
+	done
+	printf '\n'
+
+	section "Blacklists and options (modprobe.d)"
+	grep -E '^[[:space:]]*(blacklist|install|options|softdep|alias)[[:space:]]+(nouveau|nvidia|nvidia[-_]drm|nvidia[-_]modeset|nova[-_a-z]*|amdgpu|i915|xe|simpledrm)([[:space:]]|$)' \
+		"$fs"/etc/modprobe.d/*.conf "$fs"/run/modprobe.d/*.conf "$fs"/usr/lib/modprobe.d/*.conf 2>/dev/null |
+		sed "s|^$fs||"
+
+	section "Initramfs"
+	grep -H -E '^[[:space:]]*MODULES(\+)?=' "$fs"/etc/mkinitcpio.conf "$fs"/etc/mkinitcpio.conf.d/*.conf 2>/dev/null |
+		sed "s|^$fs||"
+	for image in "$fs"/boot/initramfs-*.img; do
+		[ -e "$image" ] || continue
+		if [ -r "$image" ] && command -v lsinitcpio >/dev/null; then
+			found=$(lsinitcpio "$image" 2>/dev/null | sed -n 's|.*/\(nvidia[-a-z]*\|nouveau\)\.ko.*|\1|p' | sort -u | tr '\n' ' ')
+			printf '%s: %s\n' "${image##*/}" "${found:-no NVIDIA module, nor nouveau}"
+		else
+			printf '%s: readable by root only (sudo sherlockos-hardware graphics)\n' "${image##*/}"
+		fi
+	done
+
+	section "Secure Boot"
+	secure_boot=""
+	if command -v sherlockos-secure-boot >/dev/null; then
+		sherlockos-secure-boot status 2>/dev/null
+		secure_boot=$(sherlockos-secure-boot status 2>/dev/null | sed -n 's/^secure_boot=//p')
+	elif command -v mokutil >/dev/null; then
+		mokutil --sb-state 2>/dev/null
+		mokutil --sb-state 2>/dev/null | grep -q enabled && secure_boot=on
+	elif command -v bootctl >/dev/null; then
+		bootctl status 2>/dev/null | grep -i 'secure boot'
+		bootctl status 2>/dev/null | grep -qi 'secure boot: enabled' && secure_boot=on
+	fi
+	if command -v modinfo >/dev/null && [ -z "${SHERLOCKOS_SYS:-}" ]; then
+		signer=$(modinfo -F signer nvidia 2>/dev/null)
+		[ -z "$(modinfo -F filename nvidia 2>/dev/null)" ] || printf 'nvidia module signed by: %s\n' "${signer:-nobody}"
+	fi
+
+	section "Kernel errors (graphics, this boot)"
+	errors=$(kernel_log | grep -iE 'drm|nouveau|nvidia|nvrm|simpledrm|efifb|amdgpu|i915' |
+		grep -iE 'error|fail|unavailable|unable|timeout|taint|not supported|refused|rejected|denied|invalid|-[0-9]+\)?$' | tail -n 40)
+	printf '%s\n' "${errors:-none}"
+
+	section "Session"
+	log=${SHERLOCKOS_SESSION_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/sherlockos/session.log}
+	if [ -r "$log" ]; then
+		printf 'From %s:\n' "$log"
+		grep -E 'the card that renders|real session card|its fallback does|cannot render|no card to render|GLX: Initialized|glamor' "$log" | tail -n 8
+	else
+		printf 'No session log (%s): no session started for this user yet\n' "$log"
+	fi
+	printf 'Login screen (journalctl -b -t sherlockos-greeter):\n'
+	if [ -n "${SHERLOCKOS_GREETER_LOG:-}" ]; then
+		cat "$SHERLOCKOS_GREETER_LOG"
+	else
+		journalctl -b -t sherlockos-greeter -o cat --no-pager 2>/dev/null
+	fi | grep -E 'the card that renders|real session card|its fallback does|cannot render|Error' | tail -n 6
+	greeter_errors=$(if [ -n "${SHERLOCKOS_GREETER_LOG:-}" ]; then cat "$SHERLOCKOS_GREETER_LOG"; else
+		journalctl -b -t sherlockos-greeter -o cat --no-pager 2>/dev/null; fi | grep -c 'Error: real session')
+
+	section "Next steps"
+	missing_firmware=$(kernel_log | grep -cE 'nouveau.*(firmware unavailable|failed to load|Direct firmware load)')
+	nvidia_module=no
+	if [ -n "$(find "$fs/usr/lib/modules/$running" -name 'nvidia.ko*' -print -quit 2>/dev/null)" ]; then
+		nvidia_module=yes
+	fi
+	advice=0
+	say() { advice=$((advice + 1)); printf -- '- %s\n' "$*"; }
+	if [ "$nouveau_cards" -gt 0 ] && [ "$nvidia_module" = no ]; then
+		say "The NVIDIA card runs on nouveau: NVIDIA's driver is not installed for kernel $running. Install it: sudo pacman -S --needed \$(sherlockos-hardware-packages), then restart."
+	elif [ "$nouveau_cards" -gt 0 ]; then
+		say "NVIDIA's modules are installed for $running but nouveau took the card: see the blacklists above, Secure Boot below, then sudo mkinitcpio -P and restart."
+	fi
+	if [ "$nouveau_cards" -gt 0 ] && [ "$missing_firmware" -gt 0 ]; then
+		say "nouveau lacks its firmware ('firmware unavailable'): sudo pacman -S linux-firmware-nvidia, then restart."
+	fi
+	if [ "$unbound_cards" -gt 0 ]; then
+		say "A graphics card has no driver: its modules are missing for kernel $running or blacklisted (above). Start the boot menu's rescue entry (linux-lts) to compare."
+	fi
+	if [ "$nvidia_bound" -gt 0 ] && [ "$(value "$sys/module/nvidia_drm/parameters/modeset")" != Y ]; then
+		say "nvidia-drm drives no screen (modeset is not Y): nvidia-drm.modeset=1 must be on the kernel command line (/etc/default/grub, then sudo grub-mkconfig)."
+	fi
+	if [ "$nvidia_cards" -gt 0 ] && [ "$nvidia_bound" -eq 0 ] && [ "$secure_boot" = on ] && [ "$nvidia_module" = yes ]; then
+		say "Secure Boot is on and NVIDIA's module did not take the card: look for 'Key was rejected' or 'module verification failed' in the kernel errors above; a refused module needs signing with the enrolled keys (docs/secure-boot.md)."
+	fi
+	if [ "$greeter_errors" -gt 0 ]; then
+		say "The login screen failed $greeter_errors times this boot: read journalctl -b -t sherlockos-greeter."
+	fi
+	if [ -r "$log" ] && grep -q 'DRISWRAST GL provider' "$log"; then
+		say "Xwayland renders on the processor (DRISWRAST): its programs (X11 games) are slow; the card's driver for Mesa or NVIDIA is missing."
+	fi
+	[ "$advice" -gt 0 ] || say "Nothing wrong found here. The whole log: journalctl -b; the kernel's: journalctl -k -b."
+	printf -- '- To join this report to a problem: sherlockos-hardware graphics > rapport-graphique.txt\n'
+}
+
 case "${1:-}" in
 report) report ;;
 unbound) unbound ;;
+graphics) graphics ;;
 *)
-	echo "usage: sherlockos-hardware report | unbound" >&2
+	echo "usage: sherlockos-hardware report | unbound | graphics" >&2
 	exit 2
 	;;
 esac

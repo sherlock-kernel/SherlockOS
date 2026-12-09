@@ -25,3 +25,5 @@ games-notice-offline-downloads = Pas de connexion. Les téléchargements reprenn
 games-notice-relaunch = Relancer { $launcher }
 games-notice-close = Fermer
 games-notice-wifi = Wi-Fi
+games-notice-sleep = Impossible de mettre l'ordinateur en veille. Réessaie depuis le Menu.
+games-notice-power-off = Impossible d'éteindre l'ordinateur. Réessaie depuis le Menu.

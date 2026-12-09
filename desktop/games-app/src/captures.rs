@@ -290,6 +290,7 @@ fn quick_status() -> crate::quick::Status {
         limiter: true,
         fps: 60,
         discord: crate::quick::Discord::Absent,
+        windows: Vec::new(),
     }
 }
 
@@ -1276,6 +1277,9 @@ fn captures_of_the_menu() {
         t::MENU_CARD_HELP,
         t::MENU_OPEN_STEAM,
         t::BACK_TO_DESKTOP,
+        t::MENU_SLEEP,
+        t::MENU_POWER_OFF,
+        t::MENU_POWER_OFF_GAME,
         t::MENU_STEAM_ACCOUNT,
         t::MENU_SWITCH_ACCOUNT,
         t::MENU_SWITCH_ACCOUNT_LINE,
@@ -1347,7 +1351,7 @@ fn captures_of_the_menu() {
             check(&mut app, "account-", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Back));
             let _ = app.update(Message::Activate(Target::Account(Action::Card)));
-            let shown = ["Puce graphique intégrée", "Réglage par défaut des jeux."];
+            let shown = ["Puce graphique intégrée", t::MENU_CARD_HELP.get()];
             check(&mut app, "card-", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Back));
             let _ = app.update(Message::Probed(vec![
@@ -1361,6 +1365,28 @@ fn captures_of_the_menu() {
             ];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
             crate::quick::show_progress(None);
+            // Lot J-53: a game running, « Éteindre » focused and held halfway, what it would
+            // lose said under it (the downloads' sentence is tested in `app/tests.rs`).
+            app.quick.running = Some(id(1));
+            app.quick.downloads.clear();
+            app.queue.clear();
+            app.accounts.retain(|(s, _)| *s != Service::Discord);
+            while app.focused() != Some(Target::Account(Action::PowerOff)) {
+                let before = app.focus;
+                let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+                assert_ne!(app.focus, before, "« Éteindre » is the last row");
+            }
+            let _ = app.update(Message::Press(Press::Select));
+            // Half held once `check` has settled the clock by five seconds.
+            app.hold = Some(app.motion.now + Duration::from_secs(5) - sherlock_ui::games::HOLD / 2);
+            let shown = [
+                "Mettre en veille",
+                "Éteindre",
+                "Le jeu en cours sera fermé.",
+            ];
+            check(&mut app, "power-", theme_name, size_name, laid, &shown);
+            app.hold = None;
+            app.quick.running = None;
         }
     }
     color::set_active(Theme::Dark);
@@ -1584,6 +1610,7 @@ fn captures_of_quick_access() {
                 discord: crate::quick::Discord::Flatpak,
                 ..quick_status()
             })));
+            let discord_before = app.discord;
             app.discord = crate::quick::DiscordState::Open;
             if let Some(menu) = &mut app.menu {
                 menu.focus_on(&crate::quick::Item::Discord);
@@ -1621,6 +1648,46 @@ fn captures_of_quick_access() {
             );
             crate::quick::show_progress(None);
             app.discord_install = None;
+            app.discord = discord_before;
+            // The panel opened again, its focus on its first row, as the interface's capture left it.
+            press(&mut app, Press::Back);
+            assert!(app.menu.is_none());
+            press(&mut app, Press::Home);
+            // Lot J-47, issue #878: two other windows open in the mode, the first focused. At
+            // 720 of height, a desktop's panel (no brightness, no power profiles), so that the
+            // list shows whole: the captures run no scroll task.
+            let short = size_name == "720p";
+            let _ = app.update(Message::QuickRead(Box::new(crate::quick::Status {
+                brightness: if short { None } else { Some(80) },
+                power: if short { None } else { quick_status().power },
+                windows: vec![
+                    crate::quick::OtherWindow {
+                        id: 4,
+                        title: "Aide de Nébuleuse".into(),
+                    },
+                    crate::quick::OtherWindow {
+                        id: 9,
+                        title: "Navigateur · Guide des succès".into(),
+                    },
+                ],
+                ..quick_status()
+            })));
+            for _ in 0..20 {
+                if app.menu.as_ref().and_then(|m| m.focused())
+                    == Some(crate::quick::Item::Window(0))
+                {
+                    break;
+                }
+                press(&mut app, Press::Move(Direction::Down));
+            }
+            let shown = [
+                t::HINT_CLOSE_WINDOW.get(),
+                "FENÊTRES",
+                "Aide de Nébuleuse",
+                "Navigateur · Guide des succès",
+            ];
+            check(&mut app, "windows-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -1705,6 +1772,30 @@ fn captures_of_the_options() {
                 t::HINT_BACK.get(),
             ];
             check(&mut app, "proton-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
+            // Lot J-43: two cards, the game on the integrated chip.
+            let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+            app.cards = (Some("AMD"), Some("NVIDIA"));
+            app.dedicated = true;
+            app.gpu = crate::offload::Cards {
+                dedicated: vec![pair("__NV_PRIME_RENDER_OFFLOAD", "1")],
+                integrated: vec![pair("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE", "1")],
+                ..Default::default()
+            };
+            app.gpu
+                .chosen
+                .insert(id(2), crate::offload::Card::Integrated);
+            let _ = app.update(Message::Activate(Target::Setting(Action::Card)));
+            let shown = [
+                t::MENU_CARD.get(),
+                t::MENU_CARD_AUTO.get(),
+                t::OPTIONS_CARD_AUTO_DEDICATED.get(),
+                t::MENU_CARD_DEDICATED.get(),
+                t::MENU_CARD_INTEGRATED.get(),
+                t::OPTIONS_CARD_INTEGRATED_LINE.get(),
+                t::OPTIONS_CARD_HELP.get(),
+            ];
+            check(&mut app, "card-", theme_name, size_name, laid, &shown);
             press(&mut app, Press::Back);
             let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
             let shown = ["Désinstaller Nébuleuse\u{a0}?", t::CANCEL.get()];

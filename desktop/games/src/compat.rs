@@ -2,7 +2,9 @@
 //! shows (Proton's log, the tools installed and the one chosen, the prefix, the anti-cheat files
 //! of the game's folder, Steam's anti-cheat runtimes, the cards, the shader cache), and the fixes
 //! that may help. `facts` gathers, `judge` decides (pure, tested on fake logs), `apply` makes one
-//! fix, which the caller runs only after the user's consent.
+//! fix, which the caller runs only after the user's consent. `make` is `apply` waited for to its
+//! end, with what undoes it (`Undo`) read before (lot J-51). A fix whose tool is not installed
+//! (protontricks) is not offered (issue #873).
 //!
 //! Nothing here disables, patches or spoofs an anti-cheat. An anti-cheat that refuses Linux by
 //! design (a kernel driver, or Easy Anti-Cheat and BattlEye left off by the developer) makes the
@@ -139,6 +141,11 @@ impl Kind {
         }
     }
 
+    /// Whether it lies outside the game: nothing in the game can fix it.
+    pub fn outside(self) -> bool {
+        matches!(self, Self::VulkanLoader)
+    }
+
     /// The anti-cheat it is about.
     pub fn anticheat(self) -> Option<AntiCheat> {
         match self {
@@ -229,10 +236,8 @@ pub enum Fix {
     LaunchOptions(Preset),
     /// The launch options as they were before the first preset.
     RestoreLaunchOptions,
-    /// One of `REDISTRIBUTABLES`, by protontricks.
+    /// One of `REDISTRIBUTABLES`, by protontricks, only when it is installed.
     Redistributable(&'static str),
-    /// protontricks is missing: only says how to get it.
-    GetProtontricks,
     /// The shader cache renamed aside; Steam builds it again.
     ClearShaderCache,
     /// The prefix renamed aside; Proton makes a new one.
@@ -242,7 +247,6 @@ pub enum Fix {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
-    Read,
     Action,
     Destructive,
 }
@@ -274,7 +278,6 @@ impl Fix {
             Self::Redistributable("dotnet48") => "redist-dotnet48",
             Self::Redistributable("d3dcompiler_47") => "redist-d3dcompiler-47",
             Self::Redistributable(_) => "redist-vcrun2022",
-            Self::GetProtontricks => "protontricks",
             Self::ClearShaderCache => "shader-cache",
             Self::RepairPrefix => "prefix",
             Self::LinkDocuments => "documents",
@@ -284,10 +287,24 @@ impl Fix {
     /// The prefix put aside moves the game's data out of its reach: a reinforced consent.
     pub fn level(&self) -> Level {
         match self {
-            Self::GetProtontricks => Level::Read,
             Self::RepairPrefix => Level::Destructive,
             _ => Level::Action,
         }
+    }
+
+    /// What becomes of what it changes: undone from Sherlock's sheet, kept aside, or neither.
+    pub fn after(&self) -> After {
+        match self {
+            Self::SwitchTool(_) | Self::LaunchOptions(_) => After::Undoable,
+            Self::ClearShaderCache | Self::RepairPrefix => After::KeptAside,
+            _ => After::Final,
+        }
+    }
+
+    /// Whether a failure may leave part of it made: protontricks stopped halfway, the
+    /// Documents partly moved. Every other fix fails before it changes anything.
+    pub fn partial(&self) -> bool {
+        matches!(self, Self::Redistributable(_) | Self::LinkDocuments)
     }
 
     /// Whether it can be undone: what it replaces is kept.
@@ -296,14 +313,38 @@ impl Fix {
     }
 }
 
+/// What becomes of what a fix changes (« Annulable », « L'ancien est conservé », « Non
+/// annulable »).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum After {
+    /// `Undo` puts it back as it was.
+    Undoable,
+    /// Renamed aside, never removed.
+    KeptAside,
+    Final,
+}
+
+/// What puts a fix back, read before it is made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Undo {
+    /// The Proton chosen before, `None` for the launcher's own.
+    Tool(Option<String>),
+    /// The launch options before, word for word.
+    Options(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     /// Causes found, and fixes to try.
     Fixable,
     /// Causes found outside the game (the system's Vulkan): nothing to change here.
     Outside,
+    /// Causes found in the game, and no fix this machine can make (its tool missing).
+    NoFix,
     /// An anti-cheat refuses Linux: nothing is offered.
     Blocked { why: AntiCheat },
+    /// No journal to read, and no way to have one written.
+    NoJournal,
     /// No cause found.
     Unknown,
 }
@@ -313,7 +354,9 @@ impl Verdict {
         match self {
             Self::Fixable => "fixable",
             Self::Outside => "outside",
+            Self::NoFix => "no-fix",
             Self::Blocked { .. } => "blocked",
+            Self::NoJournal => "no-journal",
             Self::Unknown => "unknown",
         }
     }
@@ -506,11 +549,21 @@ pub fn judge(facts: &Facts) -> Diagnosis {
         }
     }
     // Without a log, nothing is known yet: not a cause outside the game.
-    let known = causes.iter().any(|c| c.kind != Kind::NoLog);
-    let verdict = match (steps.is_empty(), known) {
-        (false, _) => Verdict::Fixable,
-        (true, true) => Verdict::Outside,
-        (true, false) => Verdict::Unknown,
+    let known: Vec<Kind> = causes
+        .iter()
+        .map(|c| c.kind)
+        .filter(|k| *k != Kind::NoLog)
+        .collect();
+    let verdict = if !steps.is_empty() {
+        Verdict::Fixable
+    } else if !known.is_empty() && known.iter().all(|k| k.outside()) {
+        Verdict::Outside
+    } else if !known.is_empty() {
+        Verdict::NoFix
+    } else if facts.log.is_none() {
+        Verdict::NoJournal
+    } else {
+        Verdict::Unknown
     };
     if facts.saved_options {
         steps.push(Fix::RestoreLaunchOptions);
@@ -531,11 +584,8 @@ fn fixes(kind: Kind, facts: &Facts) -> Vec<Fix> {
             .then_some(Fix::LaunchOptions(preset))
     };
     let prefix = facts.prefix == Some(true);
-    let redist = |verb| match (prefix, facts.protontricks) {
-        (false, _) => None,
-        (true, true) => Some(Fix::Redistributable(verb)),
-        (true, false) => Some(Fix::GetProtontricks),
-    };
+    // Never a fix whose tool is missing (issue #873).
+    let redist = |verb| (prefix && facts.protontricks).then_some(Fix::Redistributable(verb));
     let tools = || other_tools(facts).into_iter().map(Fix::SwitchTool);
     let found: Vec<Option<Fix>> = match kind {
         Kind::NoLog => vec![options(Preset::Log)],
@@ -715,9 +765,9 @@ pub(crate) fn localconfig(steam: &Steam) -> Option<PathBuf> {
         .map(|(_, file)| file)
 }
 
-const APPS: [&str; 4] = ["Software", "Valve", "Steam", "apps"];
+pub(crate) const APPS: [&str; 4] = ["Software", "Valve", "Steam", "apps"];
 
-fn launch_options(config: &Path, appid: u32) -> Option<String> {
+pub(crate) fn launch_options(config: &Path, appid: u32) -> Option<String> {
     let doc = crate::steam::document(config)?;
     let id = appid.to_string();
     let path = [APPS.as_slice(), &[id.as_str(), "LaunchOptions"]].concat();
@@ -797,10 +847,25 @@ fn set_options(
         }
         None => std::fs::read_to_string(&saved).map_err(failed)?,
     };
+    let written = write_options(steam, places, &config, appid, &new);
+    if preset.is_none() && written.is_ok() {
+        std::fs::remove_file(&saved).map_err(failed)?;
+    }
+    written
+}
+
+/// Writes `new` as the launch options of `appid`, the client stopped meanwhile.
+fn write_options(
+    steam: &Steam,
+    places: &Places,
+    config: &Path,
+    appid: u32,
+    new: &str,
+) -> Result<(), Error> {
     let client = client(steam, places);
     let running = client.running();
     client.stop().map_err(failed)?;
-    let mut doc = match crate::steam::document(&config) {
+    let mut doc = match crate::steam::document(config) {
         Some(doc) => doc,
         None => crate::vdf::Document::new("UserLocalConfigStore", Vdf::map()),
     };
@@ -811,12 +876,9 @@ fn set_options(
     if new.is_empty() {
         app.remove("LaunchOptions");
     } else {
-        app.set("LaunchOptions", Vdf::Text(new));
+        app.set("LaunchOptions", Vdf::Text(new.to_owned()));
     }
-    let written = ops::write_whole(&config, &crate::vdf::write(&doc)).map_err(failed);
-    if preset.is_none() && written.is_ok() {
-        std::fs::remove_file(&saved).map_err(failed)?;
-    }
+    let written = ops::write_whole(config, &crate::vdf::write(&doc)).map_err(failed);
     if running {
         client.start().map_err(failed)?;
     }
@@ -848,8 +910,9 @@ fn aside(path: &Path) -> Result<(), Error> {
     std::fs::rename(path, to).map_err(failed)
 }
 
-/// Starts protontricks on `appid`'s prefix with `verb`, in the background: it may take minutes.
-fn protontricks(places: &Places, appid: u32, verb: &str) -> Result<(), Error> {
+/// Starts protontricks on `appid`'s prefix with `verb`: in the background, as it may take
+/// minutes, or `waited` for, its exit status said.
+fn protontricks(places: &Places, appid: u32, verb: &str, waited: bool) -> Result<(), Error> {
     let args = vec![appid.to_string(), "-q".to_owned(), verb.to_owned()];
     let install = match places.program("protontricks") {
         Some(_) => source::Install::Native,
@@ -868,6 +931,13 @@ fn protontricks(places: &Places, appid: u32, verb: &str) -> Result<(), Error> {
         .stderr(Stdio::null());
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(failed)?;
+    if waited {
+        let status = child.wait().map_err(failed)?;
+        return match status.success() {
+            true => Ok(()),
+            false => Err(Error::Failed(format!("protontricks {verb}: {status}"))),
+        };
+    }
     std::thread::spawn(move || child.wait());
     Ok(())
 }
@@ -878,7 +948,6 @@ pub fn apply(source: &dyn Source, id: &Id, fix: &Fix, places: &Places) -> Result
     match fix {
         Fix::SwitchTool(tool) => source.choose_tool(id, Some(tool)),
         Fix::RepairPrefix => source.repair_prefix(id, &stamp()),
-        Fix::GetProtontricks => Err(Error::Missing("protontricks")),
         Fix::InstallRuntime(anticheat) => {
             let runtime = anticheat
                 .runtime()
@@ -896,7 +965,7 @@ pub fn apply(source: &dyn Source, id: &Id, fix: &Fix, places: &Places) -> Result
             let (steam, manifest) = game()?;
             set_options(&steam, places, manifest.appid, None)
         }
-        Fix::Redistributable(verb) => protontricks(places, game()?.1.appid, verb),
+        Fix::Redistributable(verb) => protontricks(places, game()?.1.appid, verb, false),
         Fix::ClearShaderCache => aside(&shader_cache(&game()?.1)),
         Fix::LinkDocuments => {
             let (_, manifest) = game()?;
@@ -905,6 +974,61 @@ pub fn apply(source: &dyn Source, id: &Id, fix: &Fix, places: &Places) -> Result
             documents::link(&compatdata, &folder, manifest.appid)
                 .map(|_| ())
                 .map_err(failed)
+        }
+    }
+}
+
+/// What undoes `fix` on `id`, read before it is made: `None` when it cannot be undone.
+fn undo_of(source: &dyn Source, id: &Id, fix: &Fix, places: &Places) -> Option<Undo> {
+    match fix {
+        Fix::SwitchTool(_) => Some(Undo::Tool(source.chosen_tool(id))),
+        Fix::LaunchOptions(_) => {
+            let (steam, manifest) = steam_game(id, places)?;
+            let config = localconfig(&steam)?;
+            Some(Undo::Options(
+                launch_options(&config, manifest.appid).unwrap_or_default(),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Makes `fix` on `id` after the user's consent, as Sherlock's sheet does (lot J-51): what
+/// undoes it read first, then `apply`, protontricks waited for to its end so that « done » is
+/// true. Returns what undoes it, when it can be undone.
+pub fn make(
+    source: &dyn Source,
+    id: &Id,
+    fix: &Fix,
+    places: &Places,
+) -> Result<Option<Undo>, Error> {
+    let undo = undo_of(source, id, fix, places);
+    match fix {
+        Fix::Redistributable(verb) => {
+            let (_, manifest) =
+                steam_game(id, places).ok_or_else(|| Error::NotFound(id.to_string()))?;
+            protontricks(places, manifest.appid, verb, true)?;
+        }
+        _ => apply(source, id, fix, places)?,
+    }
+    Ok(undo)
+}
+
+/// Puts back what a fix of `id` changed, as `undo` read it before.
+pub fn undo(source: &dyn Source, id: &Id, undo: &Undo, places: &Places) -> Result<(), Error> {
+    match undo {
+        Undo::Tool(tool) => source.choose_tool(id, tool.as_deref()),
+        Undo::Options(words) => {
+            let (steam, manifest) =
+                steam_game(id, places).ok_or_else(|| Error::NotFound(id.to_string()))?;
+            let config = localconfig(&steam).ok_or(Error::Missing("localconfig.vdf"))?;
+            write_options(&steam, places, &config, manifest.appid, words)?;
+            // Back to the options kept before the first preset: nothing left to restore.
+            let saved = saved_options(places, manifest.appid);
+            if std::fs::read_to_string(&saved).is_ok_and(|kept| kept == *words) {
+                std::fs::remove_file(&saved).map_err(failed)?;
+            }
+            Ok(())
         }
     }
 }
@@ -967,12 +1091,20 @@ mod tests {
         );
         assert_eq!(ids(&d), ["runtime:eac", "redist:vcrun2022"]);
         assert_eq!(d.verdict, Verdict::Fixable);
+        // Issue #873: protontricks missing, its fix is not offered at all.
         let without = judge(&Facts {
             protontricks: false,
+            ..facts.clone()
+        });
+        assert_eq!(ids(&without), ["runtime:eac"]);
+        let alone = judge(&Facts {
+            protontricks: false,
+            anticheats: Vec::new(),
             ..facts
         });
-        assert_eq!(ids(&without), ["runtime:eac", "protontricks"]);
-        assert_eq!(without.steps[1].level(), Level::Read);
+        assert_eq!(kinds(&alone), ["vc-runtime"]);
+        assert!(alone.steps.is_empty(), "{:?}", alone.steps);
+        assert_eq!(alone.verdict, Verdict::NoFix, "in the game, not outside");
     }
 
     #[test]
@@ -1092,7 +1224,7 @@ mod tests {
         // A Lutris game: no prefix of Steam's, no options to write.
         let d = judge(&Facts::default());
         assert_eq!((kinds(&d), d.steps.len()), (vec!["no-log"], 0));
-        assert_eq!(d.verdict, Verdict::Unknown);
+        assert_eq!(d.verdict, Verdict::NoJournal);
         let facts = Facts {
             chosen_tool: Some("proton_experimental".into()),
             ..proton_game()
@@ -1180,10 +1312,34 @@ mod tests {
         assert!(!apps.join("shadercache/2001").exists());
         let kept = std::fs::read_dir(apps.join("shadercache")).unwrap().count();
         assert_eq!(kept, 1, "put aside, not removed");
+
+        // Sherlock's sheet (lot J-51): a preset made, then undone word for word.
+        let undo = make(&source, &id, &Fix::LaunchOptions(Preset::NoSync), &places).unwrap();
+        assert_eq!(undo, Some(Undo::Options("-novid".into())));
+        assert!(launch_options(&config, 2001).is_some_and(|o| o.contains("PROTON_NO_ESYNC=1")));
+        super::undo(&source, &id, &undo.unwrap(), &places).unwrap();
+        assert_eq!(launch_options(&config, 2001).as_deref(), Some("-novid"));
+        assert!(
+            !saved_options(&places, 2001).exists(),
+            "nothing left to restore"
+        );
+        // protontricks waited for: its failure is said, not « done ».
+        let script = bin.join("protontricks");
+        std::fs::write(&script, "#!/bin/sh\nexit 3\n").unwrap();
+        let mut mode = std::fs::metadata(&script).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
+        std::fs::set_permissions(&script, mode).unwrap();
+        let vc = Fix::Redistributable("vcrun2022");
         assert!(matches!(
-            apply(&source, &id, &Fix::GetProtontricks, &places),
-            Err(Error::Missing(_))
+            make(&source, &id, &vc, &places),
+            Err(Error::Failed(_))
         ));
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        assert_eq!(
+            make(&source, &id, &vc, &places).ok(),
+            Some(None),
+            "not undone"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
