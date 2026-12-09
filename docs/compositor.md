@@ -2579,7 +2579,9 @@ to `IconicState`), and the mode has no dock to bring it back. The same watch rea
 game's managed X11 window (class or instance `steam_app_<id>`, else a window whose process has
 `SteamAppId=<id>` in its environment; the one without a parent, the largest) leaves its minimized
 state, is raised and takes the keyboard, fullscreen as it was; a request naming no window does
-nothing. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
+nothing. The request `star-citizen` (lot G-08) names Star Citizen's window, whose X11 class Wine
+makes of its program (`starcitizen.exe`), else the RSI Launcher's (`rsi launcher.exe`). Star
+Citizen's window is a game for the rules below, as `steam_app_<id>` is. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
 `_NET_ACTIVE_WINDOW` from an application) is obeyed in the game mode while the Games interface
 or nothing has the keyboard (`game_may_come_back`); a layer surface with the keyboard (the Quick
 Access menu) keeps it, and on the desktop the rule of lot Q-52 stands.

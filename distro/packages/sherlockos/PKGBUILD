@@ -485,16 +485,26 @@ package_sherlockos-module-office() {
 }
 
 package_sherlockos-module-gaming() {
-  pkgdesc='The module Gaming of SherlockOS: Steam, the 32-bit graphics drivers, the game scheduler'
+  pkgdesc='The module Gaming of SherlockOS: Steam, the 32-bit graphics drivers, the game scheduler, Star Citizen'
   arch=('any')
   # ADR 0060. Steam and the 32-bit libraries come from Arch's [multilib], on in every system (lot
   # S-16): this module is only installed by the installation or by the addition of the module,
   # never pulled by sherlockos-base or by sherlockos-desktop. Proton comes through Steam. The
   # 32-bit Vulkan drivers of the base's 64-bit ones; NVIDIA's are the machine's
   # (sherlockos-hardware-packages). MangoHud, hidden, under every game: the frame limit of the
-  # game mode's Quick Access menu (lot J-29).
+  # game mode's Quick Access menu (lot J-29). Star Citizen (lot G-08): the helper that installs
+  # the RSI Launcher with the Star Citizen LUG's Wine runner, and what winetricks, which it
+  # downloads, needs (cabextract, unzip, perl); curl and openssl check its downloads. Arch's
+  # winetricks package is not used: it pulls Arch's own Wine, which Easy Anti-Cheat refuses.
   depends=(sherlockos-base sherlockos-game-scheduler steam lib32-mesa lib32-vulkan-radeon
-    lib32-vulkan-intel lib32-vulkan-swrast lib32-pipewire mangohud lib32-mangohud)
+    lib32-vulkan-intel lib32-vulkan-swrast lib32-pipewire mangohud lib32-mangohud
+    bash curl openssl tar cabextract unzip perl util-linux procps-ng)
+  cd "sherlockos-$pkgver"
+  install -Dm755 distro/packages/sherlockos/gaming/sherlockos-star-citizen \
+    "$pkgdir/usr/bin/sherlockos-star-citizen"
+  # The memory maps of the games (Star Citizen's); applied at once by systemd's pacman hook.
+  install -Dm644 distro/sysctl.d/60-sherlockos-games.conf \
+    "$pkgdir/usr/lib/sysctl.d/60-sherlockos-games.conf"
 }
 
 package_sherlockos-module-development() {

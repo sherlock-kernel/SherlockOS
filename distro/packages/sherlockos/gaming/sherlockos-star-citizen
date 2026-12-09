@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+# sherlockos-star-citizen: installs the RSI Launcher (Star Citizen) in a Wine prefix as the Star
+# Citizen Linux Users Group's LUG Helper does, and starts it (lot G-08, docs/games.md).
+#
+#   sherlockos-star-citizen install [--prefix DIR]   the prefix, its runner, the RSI Launcher
+#   sherlockos-star-citizen launch  [--prefix DIR]   the RSI Launcher (Star Citizen starts there)
+#   sherlockos-star-citizen open    [--prefix DIR]   install when missing, then launch
+#   sherlockos-star-citizen status  [--prefix DIR]   installed, installing or absent
+#
+# The prefix is the LUG Helper's layout (https://wiki.starcitizen-lug.org): ~/Games/star-citizen
+# by default (or the one the LUG Helper wrote in ~/.config/starcitizen-lug/winedir.conf), its
+# Wine runners in runners/, the launch script sc-launch.sh, which the LUG Helper can manage
+# afterwards (it changes `export wine_path=`). Everything downloaded is checked first: the LUG's
+# Wine runner against the SHA-256 GitHub publishes for it (or the pinned one below), winetricks
+# against its pinned SHA-256, the RSI installer against the SHA-512 of RSI's latest.yml.
+#
+# No root: the system settings Star Citizen needs (vm.max_map_count, the open files limit) come
+# with the package sherlockos-module-gaming. While it installs, the state is written whole in
+# $XDG_DATA_HOME/sherlockos/games/star-citizen-install (`running <pid> <done> <total>`), which
+# the Games interface reads for its progress; the log goes to star-citizen-install.log beside it.
+set -euo pipefail
+shopt -s nullglob
+
+readonly NAME=sherlockos-star-citizen
+
+# The LUG's Wine runner: the latest release of lug-wine, the plain build (neither staging nor
+# wayland), as the LUG Helper picks it. Pinned fallback when GitHub's API does not answer.
+readonly RUNNER_API=https://api.github.com/repos/starcitizen-lug/lug-wine/releases/latest
+readonly RUNNER_PATTERN='^lug-wine-tkg-git-[0-9][0-9.]*-[0-9]+\.tar\.gz$'
+readonly RUNNER_PINNED_FILE=lug-wine-tkg-git-11.23-1.tar.gz
+readonly RUNNER_PINNED_URL=https://github.com/starcitizen-lug/lug-wine/releases/download/11.23-1/lug-wine-tkg-git-11.23-1.tar.gz
+readonly RUNNER_PINNED_SHA256=ff100ad308dfd445a0d7ef2d192dadcdcb4d6b87a4d0a09f102a49c937e023ba
+readonly RUNNER_PINNED_SIZE=148700374
+# winetricks, at a release, checked against its SHA-256.
+readonly WINETRICKS_VERSION=20260125
+readonly WINETRICKS_URL=https://raw.githubusercontent.com/Winetricks/winetricks/$WINETRICKS_VERSION/src/winetricks
+readonly WINETRICKS_SHA256=431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b
+# RSI's own installer, from robertsspaceindustries.com.
+readonly RSI_BASE=https://install.robertsspaceindustries.com/rel/2
+# What the LUG's install puts in the prefix before the launcher.
+readonly WINETRICKS_VERBS=(arial tahoma dxvk powershell win11)
+# Room the game needs, with its updates, in GiB.
+readonly MIN_FREE_GIB=100
+readonly LAUNCHER_DIR="drive_c/Program Files/Roberts Space Industries/RSI Launcher"
+readonly GAME_DIR="drive_c/Program Files/Roberts Space Industries/StarCitizen"
+readonly LAUNCHER_WINDOWS='C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe'
+
+say() { printf '%s: %s\n' "$NAME" "$*" >&2; }
+die() {
+    say "$*"
+    exit 1
+}
+
+xdg() {
+    local value=$1 default=$2
+    if [[ $value == /* ]]; then printf '%s\n' "$value"; else printf '%s\n' "$default"; fi
+}
+data_home=$(xdg "${XDG_DATA_HOME:-}" "$HOME/.local/share")
+config_home=$(xdg "${XDG_CONFIG_HOME:-}" "$HOME/.config")
+cache_home=$(xdg "${XDG_CACHE_HOME:-}" "$HOME/.cache")
+state_dir="$data_home/sherlockos/games"
+state_file="$state_dir/star-citizen-install"
+cache="$cache_home/sherlockos/star-citizen"
+
+# The prefix: --prefix, else the LUG Helper's, else ~/Games/star-citizen.
+prefix_of() {
+    local given=$1 lug="$config_home/starcitizen-lug/winedir.conf" line
+    if [[ -n $given ]]; then
+        printf '%s\n' "$given"
+        return
+    fi
+    if [[ -f $lug && ! -L $lug ]]; then
+        IFS= read -r line <"$lug" || true
+        if [[ $line == /* && -d $line ]]; then
+            printf '%s\n' "$line"
+            return
+        fi
+    fi
+    printf '%s\n' "$HOME/Games/star-citizen"
+}
+
+launcher_installed() { [[ -f "$prefix/$LAUNCHER_DIR/RSI Launcher.exe" ]]; }
+
+# The state the Games interface reads, written whole.
+progress() {
+    mkdir -p "$state_dir"
+    printf 'running %s %s %s\n' "$$" "$1" "$2" >"$state_file.tmp"
+    mv -f "$state_file.tmp" "$state_file"
+}
+done_bytes=0
+total_bytes=0
+# Whether a terminal shows the downloads' progress.
+terminal=0
+[[ -t 2 ]] && { : >/dev/tty; } 2>/dev/null && terminal=1
+
+# The SHA-256 or SHA-512 of a file: hex for sha256, base64 for sha512 (as latest.yml writes it).
+sum_of() {
+    case $1 in
+    sha256) sha256sum -- "$2" | cut -d' ' -f1 ;;
+    sha512) openssl dgst -sha512 -binary -- "$2" | base64 -w0 ;;
+    esac
+}
+
+# fetch URL FILE ALGO SUM SIZE: FILE from URL, checked; kept from a run before when it checks.
+fetch() {
+    local url=$1 file=$2 algo=$3 sum=$4 size=${5:-0} part="$2.part" pid have
+    mkdir -p "$(dirname -- "$file")"
+    if [[ -f $file ]] && [[ $(sum_of "$algo" "$file") == "$sum" ]]; then
+        say "already downloaded: $(basename -- "$file")"
+        done_bytes=$((done_bytes + size))
+        progress "$done_bytes" "$total_bytes"
+        return
+    fi
+    say "downloading $(basename -- "$file")…"
+    rm -f -- "$part"
+    curl --fail --location --silent --show-error --retry 3 --output "$part" -- "$url" &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        have=$(stat -c %s -- "$part" 2>/dev/null || echo 0)
+        progress "$((done_bytes + have))" "$total_bytes"
+        # In a terminal, how far this file is (on the terminal, not in the log).
+        if ((terminal && size > 0)); then
+            printf '\r%s: %3d %% (%d / %d MB)' "$NAME" "$((have * 100 / size))" \
+                "$((have / 1000000))" "$((size / 1000000))" >/dev/tty
+        fi
+        sleep 1
+    done
+    ((!terminal || size == 0)) || printf '\n' >/dev/tty
+    wait "$pid" || die "the download of $url failed"
+    if [[ $(sum_of "$algo" "$part") != "$sum" ]]; then
+        rm -f -- "$part"
+        die "$(basename -- "$file"): its $algo does not match: not used"
+    fi
+    mv -f -- "$part" "$file"
+    done_bytes=$((done_bytes + size))
+    progress "$done_bytes" "$total_bytes"
+}
+
+# The latest LUG runner: sets runner_file, runner_url, runner_sha256, runner_size.
+find_runner() {
+    local json name="" digest="" size="" url line
+    runner_file=$RUNNER_PINNED_FILE
+    runner_url=$RUNNER_PINNED_URL
+    runner_sha256=$RUNNER_PINNED_SHA256
+    runner_size=$RUNNER_PINNED_SIZE
+    json=$(curl --fail --location --silent --max-time 20 -- "$RUNNER_API" 2>/dev/null) || {
+        say "GitHub's API does not answer: the pinned runner $RUNNER_PINNED_FILE"
+        return
+    }
+    # One asset after the other: its name, size and digest come before its download URL.
+    while IFS= read -r line; do
+        case $line in
+        *'"name":'*) name=$(sed -E 's/.*"name": *"([^"]*)".*/\1/' <<<"$line") ;;
+        *'"size":'*) size=$(sed -E 's/.*"size": *([0-9]+).*/\1/' <<<"$line") ;;
+        *'"digest":'*) digest=$(sed -E 's/.*"digest": *"sha256:([0-9a-f]{64})".*/\1/' <<<"$line") ;;
+        *'"browser_download_url":'*)
+            url=$(sed -E 's/.*"browser_download_url": *"([^"]*)".*/\1/' <<<"$line")
+            if [[ $name =~ $RUNNER_PATTERN && $digest =~ ^[0-9a-f]{64}$ && $size =~ ^[0-9]+$ &&
+                $url == "https://github.com/starcitizen-lug/lug-wine/releases/download/"*"/$name" ]]; then
+                runner_file=$name runner_url=$url runner_sha256=$digest runner_size=$size
+                return
+            fi
+            name="" digest="" size=""
+            ;;
+        esac
+    done <<<"$json"
+    say "no checked runner in the latest release: the pinned runner $RUNNER_PINNED_FILE"
+}
+
+# RSI's latest installer: sets rsi_file, rsi_sha512, rsi_size.
+find_installer() {
+    local yml
+    yml=$(curl --fail --location --silent --max-time 20 -- "$RSI_BASE/latest.yml") ||
+        die "RSI's site does not answer ($RSI_BASE/latest.yml)"
+    rsi_file=$(sed -nE 's/^path: *(.+\.exe) *$/\1/p' <<<"$yml" | head -n1)
+    rsi_sha512=$(sed -nE 's/^sha512: *([A-Za-z0-9+\/=]+) *$/\1/p' <<<"$yml" | head -n1)
+    rsi_size=$(sed -nE 's/^ *size: *([0-9]+) *$/\1/p' <<<"$yml" | head -n1)
+    [[ $rsi_file =~ ^RSI\ Launcher-Setup-[0-9.]+\.exe$ && -n $rsi_sha512 ]] ||
+        die "RSI's latest.yml is not understood"
+    rsi_size=${rsi_size:-0}
+}
+
+# The environment of the prefix with the runner in `wine_bin`.
+wine_env() {
+    export WINEPREFIX="$prefix"
+    export WINE="$wine_bin/wine"
+    export WINESERVER="$wine_bin/wineserver"
+    export WINEDEBUG=-all
+    export WINEDLLOVERRIDES="dxwebsetup.exe,dotNetFx45_Full_setup.exe,winemenubuilder.exe=d"
+    unset SDL_VIDEODRIVER
+}
+
+# The launch script, in the LUG Helper's format, so that it can manage it.
+write_launch_script() {
+    local script="$prefix/sc-launch.sh"
+    if [[ -e $script ]]; then
+        say "launch script kept: $script"
+        return
+    fi
+    cat >"$script.tmp" <<EOF
+#!/usr/bin/env bash
+# Starts the RSI Launcher of this Wine prefix. Written by $NAME (SherlockOS) in the format of
+# the Star Citizen LUG Helper's launch script, which can manage it: its Wine runner is the line
+# \`export wine_path=\`, its variables those below.
+export WINEPREFIX="$prefix"
+launch_log="\$WINEPREFIX/sc-launch.log"
+unset SDL_VIDEODRIVER
+export WINEDLLOVERRIDES="winemenubuilder.exe=d"
+export WINEDEBUG=-all
+# NVIDIA's shader cache, Star Citizen's own and kept (the LUG's settings).
+export __GL_SHADER_DISK_CACHE=1
+export __GL_SHADER_DISK_CACHE_SIZE=10737418240
+export __GL_SHADER_DISK_CACHE_PATH="\$WINEPREFIX"
+export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
+# Mesa's (AMD, Intel).
+export MESA_SHADER_CACHE_DIR="\$WINEPREFIX"
+export MESA_SHADER_CACHE_MAX_SIZE="10G"
+
+export wine_path="$wine_bin"
+
+"\$wine_path"/wine "$LAUNCHER_WINDOWS" >"\$launch_log" 2>&1
+EOF
+    chmod 755 "$script.tmp"
+    mv -f "$script.tmp" "$script"
+}
+
+install() {
+    local avail parent winetricks runner_dir marker
+    mkdir -p "$state_dir"
+    exec 9>"$state_dir/star-citizen-install.lock"
+    flock -n 9 || die "an install is already under way"
+    if launcher_installed; then
+        say "the RSI Launcher is already installed in $prefix"
+        return
+    fi
+    trap 'rm -f -- "$state_file"' EXIT
+    exec > >(tee -a "$state_dir/star-citizen-install.log") 2>&1
+    say "install in $prefix, $(date -Is)"
+    for program in curl tar sha256sum openssl base64 cabextract unzip flock; do
+        command -v "$program" >/dev/null || die "$program is missing (sherlockos-module-gaming)"
+    done
+    parent=$prefix
+    while [[ ! -d $parent ]]; do parent=$(dirname -- "$parent"); done
+    avail=$(df -B1G --output=avail -- "$parent" | tail -n1 | tr -d ' ')
+    ((avail >= MIN_FREE_GIB)) ||
+        die "only ${avail} GiB free where $prefix goes: Star Citizen needs about $MIN_FREE_GIB GiB"
+    mkdir -p "$prefix/runners" "$cache"
+
+    find_runner
+    find_installer
+    total_bytes=$((runner_size + rsi_size))
+    progress 0 "$total_bytes"
+
+    fetch "$runner_url" "$cache/$runner_file" sha256 "$runner_sha256" "$runner_size"
+    runner_dir="$prefix/runners/${runner_file%.tar.gz}"
+    if [[ ! -x $runner_dir/bin/wine ]]; then
+        say "unpacking ${runner_file%.tar.gz}…"
+        tar -xzf "$cache/$runner_file" -C "$prefix/runners" --no-same-owner
+        [[ -x $runner_dir/bin/wine ]] || die "the runner has no bin/wine"
+    fi
+    wine_bin="$runner_dir/bin"
+
+    winetricks="$cache/winetricks-$WINETRICKS_VERSION"
+    fetch "$WINETRICKS_URL" "$winetricks" sha256 "$WINETRICKS_SHA256" 0
+    chmod 755 "$winetricks"
+
+    fetch "$RSI_BASE/${rsi_file// /%20}" "$cache/$rsi_file" sha512 "$rsi_sha512" "$rsi_size"
+
+    wine_env
+    marker="$prefix/.sherlockos-winetricks"
+    if [[ ! -f $marker ]]; then
+        say "preparing the prefix (${WINETRICKS_VERBS[*]}): several minutes…"
+        "$winetricks" -q "${WINETRICKS_VERBS[@]}"
+        touch "$marker"
+    fi
+    # No file associations of Windows programs in the desktop's.
+    "$wine_bin/wine" reg add 'HKEY_CURRENT_USER\Software\Wine\FileOpenAssociations' \
+        /v Enable /d N /f >/dev/null
+    say "installing the RSI Launcher…"
+    "$wine_bin/wine" "$cache/$rsi_file" /S
+    # Anything the installer left running (the LUG Helper does the same).
+    "$wine_bin/wineserver" -k || true
+    launcher_installed || die "the RSI installer ended without the launcher"
+    # The launcher sometimes fails to create it.
+    mkdir -p "$prefix/$GAME_DIR/LIVE"
+    write_launch_script
+    say "done. In the RSI Launcher: sign in, then « Install » Star Citizen, keeping its path."
+}
+
+# The RSI Launcher: brought in front when it runs already, else started by the launch script.
+launch() {
+    local script="$prefix/sc-launch.sh" wine_path
+    launcher_installed || die "the RSI Launcher is not installed in $prefix"
+    [[ -f $script ]] || die "no launch script in $prefix"
+    if pgrep -u "$(id -u)" -f 'RSI Launcher\.exe' >/dev/null; then
+        wine_path=$(sed -nE 's/^(export )?wine_path="?([^"]*)"?$/\2/p' "$script" | tail -n1)
+        if [[ -x $wine_path/wine ]]; then
+            WINEPREFIX="$prefix" WINEDEBUG=-all exec "$wine_path/wine" "$LAUNCHER_WINDOWS"
+        fi
+    fi
+    exec bash "$script"
+}
+
+status() {
+    if launcher_installed; then
+        echo installed
+    elif [[ -f $state_file ]] && grep -q '^running ' "$state_file" &&
+        kill -0 "$(cut -d' ' -f2 "$state_file")" 2>/dev/null; then
+        echo installing
+    else
+        echo absent
+    fi
+}
+
+command=${1:-}
+shift || true
+given=""
+while (($#)); do
+    case $1 in
+    --prefix)
+        [[ $# -ge 2 && $2 == /* ]] || die "--prefix takes an absolute folder"
+        given=$2
+        shift 2
+        ;;
+    *) die "unknown argument: $1" ;;
+    esac
+done
+prefix=$(prefix_of "$given")
+
+case $command in
+install) install ;;
+launch) launch ;;
+open)
+    launcher_installed || (install)
+    launch
+    ;;
+status) status ;;
+*) die "usage: $NAME install|launch|open|status [--prefix DIR]" ;;
+esac
