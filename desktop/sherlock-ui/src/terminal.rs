@@ -27,6 +27,14 @@ pub const TAB_PADDING: f32 = 14.0;
 pub const TAB_MAX_WIDTH: f32 = 280.0;
 pub const TAB_LINE: f32 = 2.0;
 pub const TAB_DOT: f32 = 7.0;
+/// The cross that closes a tab, on the active one and the one under the pointer (#833): its
+/// square button, its glyph, its radius, its gap from the name.
+pub const TAB_CLOSE: f32 = 18.0;
+pub const TAB_CLOSE_GLYPH: f32 = 10.0;
+pub const TAB_CLOSE_RADIUS: f32 = 5.0;
+pub const TAB_CLOSE_GAP: f32 = 6.0;
+/// The flask before the name of a sandbox's or a container's tab.
+pub const TAB_FLASK: f32 = 14.0;
 /// The button that opens a tab: its size and radius.
 pub const NEW_TAB_BUTTON: (f32, f32) = (28.0, 26.0);
 pub const NEW_TAB_RADIUS: f32 = 7.0;
@@ -384,6 +392,24 @@ pub fn toolchain(name: &str, version: Option<&str>) -> String {
     }
 }
 
+/// The widest a tab's name may be: what `TAB_MAX_WIDTH` leaves once the padding, the cross,
+/// and the dot (the active tab) or the flask (a sandbox or a container) are laid out.
+pub fn tab_name_room(dot: bool, flask: bool) -> f32 {
+    let mark = |shown: bool, width: f32| {
+        if shown {
+            width + crate::metrics::GAP_ICON
+        } else {
+            0.0
+        }
+    };
+    TAB_MAX_WIDTH
+        - 2.0 * TAB_PADDING
+        - TAB_CLOSE
+        - TAB_CLOSE_GAP
+        - mark(dot, TAB_DOT)
+        - mark(flask, TAB_FLASK)
+}
+
 /// « Onglet 2 »: a tab without title.
 pub fn tab_number(number: usize) -> String {
     crate::t!("terminal-tab-number", number = number)
@@ -553,6 +579,53 @@ mod styles {
                 border: border::rounded(metrics::MENU_ITEM_RADIUS),
                 ..button::Style::default()
             }
+        }
+    }
+
+    /// The cross of a tab: no background at rest, the hover's and press's veils.
+    pub fn tab_close(_: &Theme, status: button::Status) -> button::Style {
+        let p = color::palette();
+        let veil = match status {
+            button::Status::Hovered => Some(p.hover),
+            button::Status::Pressed => Some(p.pressed),
+            _ => None,
+        };
+        button::Style {
+            background: veil.map(|v| Background::Color(v.into())),
+            text_color: p.text_secondary.into(),
+            border: border::rounded(super::TAB_CLOSE_RADIUS),
+            ..button::Style::default()
+        }
+    }
+
+    /// The cross that closes a tab (#833), with its tooltip and its focus: faded to `opacity`,
+    /// and taking neither the pointer nor the focus unless `shown` (the active tab, the one
+    /// under the pointer). It keeps its room when hidden, so the name does not move.
+    pub fn tab_close_button<'a, Message: Clone + 'a>(
+        on_press: Message,
+        opacity: f32,
+        shown: bool,
+    ) -> iced::Element<'a, Message> {
+        let tint = color::palette().text_secondary;
+        let glyph = crate::component::icon(crate::icon::Icon::Close, super::TAB_CLOSE_GLYPH, tint);
+        let content = container(glyph).center(iced::Length::Fill);
+        let mut control = crate::component::Control::new(
+            content,
+            tab_close,
+            Some(on_press),
+            super::TAB_CLOSE_RADIUS,
+        );
+        control.label = Some(super::text::CLOSE_TAB.get());
+        control.button = control
+            .button
+            .width(super::TAB_CLOSE)
+            .height(super::TAB_CLOSE)
+            .padding(0);
+        let cross = crate::animated::reveal(control).opacity(opacity);
+        if shown {
+            cross.into()
+        } else {
+            cross.inert().into()
         }
     }
 
@@ -844,6 +917,17 @@ mod styles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tab_s_name_leaves_room_for_its_cross() {
+        let plain = tab_name_room(false, false);
+        assert!(plain > 100.0, "{plain}");
+        assert!(tab_name_room(true, true) < tab_name_room(true, false));
+        assert!(tab_name_room(true, false) < plain);
+        // Name, cross and padding fill the widest tab exactly.
+        let laid = plain + TAB_CLOSE + TAB_CLOSE_GAP + 2.0 * TAB_PADDING;
+        assert!((laid - TAB_MAX_WIDTH).abs() < f32::EPSILON);
+    }
 
     #[test]
     fn every_color_of_text_reads_on_its_background() {

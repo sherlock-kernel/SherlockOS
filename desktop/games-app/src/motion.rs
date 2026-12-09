@@ -77,6 +77,8 @@ pub struct Motion {
     slides: HashMap<usize, Tween>,
     /// When the interface started: the placeholders breathe from then.
     started: Instant,
+    /// When a panel last opened: it slides in from then (lot J-36).
+    panel_at: Instant,
 }
 
 impl Motion {
@@ -91,6 +93,7 @@ impl Motion {
             parallax: Tween::still(0.0, now),
             slides: HashMap::new(),
             started: now,
+            panel_at: now,
         }
     }
 
@@ -107,6 +110,15 @@ impl Motion {
     pub fn focus_scale(&self) -> f32 {
         let t = progress(self.focus_at, look::FOCUS_GROW, self.now);
         1.0 + (look::FOCUS_SCALE - 1.0) * Ease::OutCubic.apply(t)
+    }
+
+    pub fn panel_opened(&mut self) {
+        self.panel_at = self.now;
+    }
+
+    /// How far the panel came in, from 0 to 1.
+    pub fn panel_in(&self) -> f32 {
+        Ease::OutCubic.apply(progress(self.panel_at, look::PANEL_ENTER, self.now))
     }
 
     /// How far the screen came in, from 0 to 1.
@@ -175,6 +187,7 @@ impl Motion {
         loading
             || self.now < self.focus_at + look::FOCUS_GROW
             || self.now < self.screen_at + look::SCREEN_ENTER
+            || self.now < self.panel_at + look::PANEL_ENTER
             || self.now < self.backdrop_at + look::BACKDROP_FADE
             || self.parallax.moving(self.now)
             || self.slides.values().any(|s| s.moving(self.now))
@@ -212,8 +225,10 @@ mod tests {
         motion.show_backdrop(Some("steam:1".into()));
         motion.parallax_to(3);
         motion.slide_to(2, 4, 100.0);
+        motion.panel_opened();
         assert!(motion.moving(false));
         assert!(motion.focus_scale() < 1.01 && motion.entered() < 0.01);
+        assert!(motion.panel_in() < 0.01);
         motion.now = t0 + Duration::from_secs(2);
         assert!(!motion.moving(false));
         assert!(
@@ -222,6 +237,7 @@ mod tests {
         );
         assert!((motion.focus_scale() - look::FOCUS_SCALE).abs() < 1e-4);
         assert_eq!(motion.entered(), 1.0);
+        assert_eq!(motion.panel_in(), 1.0);
         assert_eq!(motion.backdrop_shown(), 1.0);
         assert_eq!(motion.parallax(), -3.0 * look::PARALLAX_STEP);
         assert_eq!(

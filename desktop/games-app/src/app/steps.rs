@@ -1,4 +1,4 @@
-//! The onboarding in the interface (lot J-34): its parts for the controller, its steps, the
+//! The onboarding in the interface (lots J-34 and J-50): its parts for the controller, its steps, the
 //! services read again every second while it shows, and a service signed in through its own
 //! window over our frame.
 
@@ -8,15 +8,17 @@ use iced::Task;
 
 use super::{App, Message, Target, sign_in_mark};
 use crate::focus::Focus;
+use crate::notice::Failure;
 use crate::onboarding::{self as onboard, Choice, Onboarding, Outcome, Presence, Service, Step};
 use crate::pad::Press;
+use crate::quick::Panel;
 
 impl App {
-    /// The parts of a step, in rows: the cards' actions, the controllers that vibrate, the
-    /// libraries, then « Continuer » and « Plus tard ».
+    /// The parts of a step, in rows: the cards' actions, the controllers that vibrate, then
+    /// « Continuer » and « Plus tard », or « Terminer » alone on the last step.
     pub(super) fn onboarding_targets(&self, onboarding: &Onboarding) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match onboarding.step {
-            Step::Welcome | Step::Ready => Vec::new(),
+            Step::Buttons => Vec::new(),
             Step::Accounts => Service::NOW
                 .into_iter()
                 .filter(|s| self.presence(*s).is_some_and(|p| actionable(*s, p)))
@@ -35,12 +37,9 @@ impl App {
                     vec![vibrating]
                 }
             }
-            Step::Library => (0..self.full.libraries.len())
-                .map(|i| vec![Target::Place(i)])
-                .collect(),
         };
         rows.push(match onboarding.step {
-            Step::Ready => vec![Target::Onboard(Choice::Next)],
+            Step::Buttons => vec![Target::Onboard(Choice::Next)],
             _ => vec![
                 Target::Onboard(Choice::Next),
                 Target::Onboard(Choice::Later),
@@ -71,15 +70,11 @@ impl App {
         }
     }
 
-    /// A step's choice: the next step, the one before, or the library once done or skipped.
-    /// « Continuer » on « Où installer tes jeux » keeps the library chosen.
+    /// A step's choice: the next step, the one before, or the interface once done or left.
     pub(super) fn onboard(&mut self, choice: Choice) -> Task<Message> {
         let Some(onboarding) = &mut self.onboarding else {
             return Task::none();
         };
-        if choice == Choice::Next && onboarding.step == Step::Library {
-            self.saved.library = onboarding.library.clone();
-        }
         let outcome = onboarding.choose(choice);
         self.motion.screen_changed();
         if outcome == Outcome::Stay {
@@ -88,24 +83,69 @@ impl App {
         }
         self.onboarding = None;
         self.saved.done = true;
-        if let Some(file) = &self.state_file
-            && let Err(error) = onboard::store(file, &self.saved)
-        {
-            tracing::warn!(%error, "the onboarding's state is not written");
-        }
-        self.focus = Focus::at(1, 0).clamp(&self.rows());
+        self.store_saved();
+        self.focus = Focus::default().clamp(&self.rows());
         Task::batch([self.load(), self.focus_changed()])
     }
 
-    /// The services read again, off the interface thread, while they are shown.
+    /// What is kept between two starts, written: the onboarding done, the card chosen.
+    pub(super) fn store_saved(&self) {
+        if let Some(file) = &self.state_file
+            && let Err(error) = onboard::store(file, &self.saved)
+        {
+            tracing::warn!(%error, "the game mode's state is not written");
+        }
+    }
+
+    /// The services read again, off the interface thread, while they are shown; Steam's
+    /// updater and web helper while its sign-in window is awaited; the account menu's Steam
+    /// name with them.
     pub(super) fn probe(&self) -> Task<Message> {
-        if self.onboarding.is_none() && self.connecting.is_none() {
+        if self.onboarding.is_none() && self.connecting.is_none() && self.account_menu.is_none() {
             return Task::none();
         }
         let Some(places) = self.quick_places.clone() else {
             return Task::none();
         };
-        Task::perform(async move { onboard::read(&places) }, Message::Probed)
+        let opening = matches!(self.connecting, Some((Service::Steam, _))).then(|| {
+            let places = places.clone();
+            Task::perform(async move { onboard::opening(&places) }, Message::Opened)
+        });
+        let read = Task::perform(async move { onboard::read(&places) }, Message::Probed);
+        let persona = self.account_menu.is_some().then(|| self.read_persona());
+        Task::batch([Some(read), opening, persona].into_iter().flatten())
+    }
+
+    /// What Steam does under its sign-in: the wait starts again when its update starts, moves
+    /// or ends, not while it stays where it is (issue #876: an update stuck has an end too).
+    pub(super) fn opened(&mut self, opening: onboard::Opening) {
+        if let Some((Service::Steam, since)) = &mut self.connecting {
+            if opening.update != self.opening.update {
+                *since = Instant::now();
+            }
+            self.opening = opening;
+            self.focus = self.focus.clamp(&self.rows());
+        }
+    }
+
+    /// What the frame over Steam's sign-in says now (issue #876).
+    pub fn steam_wait(&self) -> Option<onboard::Wait> {
+        match self.connecting {
+            Some((Service::Steam, since)) => Some(
+                self.opening
+                    .wait(Instant::now().saturating_duration_since(since)),
+            ),
+            _ => None,
+        }
+    }
+
+    /// « Réessayer » once Steam's sign-in is late: its client started again, the wait anew.
+    pub(super) fn retry_connect(&mut self) -> Task<Message> {
+        if !matches!(self.connecting, Some((Service::Steam, _))) {
+            return Task::none();
+        }
+        self.connecting = None;
+        self.connect(Service::Steam)
     }
 
     /// How a service stands, as read last.
@@ -159,9 +199,11 @@ impl App {
         match (service, presence) {
             (Service::Steam, Presence::Absent) => match program("control-room") {
                 // Steam comes with the Gaming module, added in Control Room.
-                Some(control_room) => {
-                    super::run(control_room, vec!["--page".into(), "modules".into()])
-                }
+                Some(control_room) => super::run(
+                    control_room,
+                    vec!["--page".into(), "modules".into()],
+                    Failure::Open("Control Room".into()),
+                ),
                 None => Task::none(),
             },
             (Service::Steam, Presence::SignedIn) => Task::none(),
@@ -169,6 +211,7 @@ impl App {
                 // The compositor shows Steam's windows that map while the mark is there.
                 sign_in_mark(true);
                 self.connecting = Some((Service::Steam, Instant::now()));
+                self.opening = onboard::Opening::default();
                 self.motion.screen_changed();
                 self.focus = Focus::at(0, 0);
                 let steam = self
@@ -178,7 +221,9 @@ impl App {
                 if !steam {
                     // Never started: its first start makes its folder, then signs in.
                     return match program("steam") {
-                        Some(steam) => super::run(steam, vec!["-silent".into()]),
+                        Some(steam) => {
+                            super::run(steam, vec!["-silent".into()], Failure::Open("Steam".into()))
+                        }
                         None => Task::none(),
                     };
                 }
@@ -186,13 +231,16 @@ impl App {
                 Task::perform(
                     async move {
                         for source in sources.iter() {
-                            source.sign_in(true).map_err(|e| e.to_string())?;
+                            source.sign_in(true).map_err(|error| {
+                                let failure = Failure::Launcher(source.name().to_owned());
+                                crate::notice::failed(failure, &error)
+                            })?;
                         }
                         Ok(())
                     },
-                    |done: Result<(), String>| match done {
+                    |done: Result<(), Failure>| match done {
                         Ok(()) => Message::Left,
-                        Err(reason) => Message::Done(Err(reason)),
+                        Err(failure) => Message::Done(Err(failure)),
                     },
                 )
             }
@@ -210,28 +258,21 @@ impl App {
                     // From Flathub first, then opened as below.
                     self.accounts.retain(|(s, _)| *s != Service::Discord);
                     self.accounts.push((Service::Discord, Presence::Installing));
+                    self.discord_install = Some(Instant::now());
                     return Task::perform(
-                        async move {
-                            let done = std::process::Command::new(&program)
-                                .args(&args)
-                                .stdin(std::process::Stdio::null())
-                                .status()
-                                .map_err(|e| e.to_string())?;
-                            if done.success() {
-                                Ok(())
-                            } else {
-                                Err(format!("flatpak {}", done.code().unwrap_or(-1)))
-                            }
-                        },
+                        async move { crate::quick::install_discord(&program, &args) },
                         |done| Message::Installed(Service::Discord, done),
                     );
                 }
                 self.connecting = Some((Service::Discord, Instant::now()));
                 self.motion.screen_changed();
                 self.focus = Focus::at(0, 0);
-                super::run(program, args)
+                // Hidden by us, Discord's window is still open for Discord: shown again.
+                if self.discord_panel == Panel::Hidden {
+                    return self.discord_panel_to(true);
+                }
+                super::run(program, args, Failure::Open("Discord".into()))
             }
-            _ => Task::none(),
         }
     }
 
@@ -241,10 +282,16 @@ impl App {
         let Some((service, _)) = self.connecting.take() else {
             return Task::none();
         };
+        // Signed in in Discord's window: it goes out of sight, Discord running (lot Q-220).
+        let hide = if service == Service::Discord && self.discord_panel == Panel::Shown {
+            self.discord_panel_to(false)
+        } else {
+            Task::none()
+        };
         self.motion.screen_changed();
         self.focus = Focus::at(0, 0).clamp(&self.rows());
         if service != Service::Steam || !cancel {
-            return self.probe();
+            return Task::batch([hide, self.probe()]);
         }
         sign_in_mark(false);
         let sources = self.sources.clone();

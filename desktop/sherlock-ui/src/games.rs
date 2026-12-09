@@ -1,5 +1,5 @@
 //! The Games interface of the game mode (ADR 0062, lot J-24): its sizes, colors, styles and
-//! texts, after the « Mode jeu » board (`docs/design/planches/Jeu.dc.html`). A full-screen
+//! texts, after the game mode's boards (`docs/design/planches/Jeu*.dc.html`). A full-screen
 //! window driven by a controller: every focusable part has a ring of the accent when focused.
 
 use std::time::Duration;
@@ -11,6 +11,11 @@ use crate::i18n::Tr;
 /// (a television at 1080p and two metres reads them as the board at 50 cm).
 pub const REFERENCE: (f32, f32) = (1440.0, 900.0);
 pub const MAX_SCALE: f32 = 2.0;
+/// The window on the desktop (lot Q-210): the size it opens at before the compositor maximizes
+/// it, and the smallest one the interface lays out without cutting anything. The game mode's
+/// session shows it full screen instead.
+pub const WINDOW: (f32, f32) = (1280.0, 800.0);
+pub const MIN_WINDOW: (f32, f32) = (1152.0, 680.0);
 /// The veil of the board's chips and of the texts over a game's picture.
 pub const VEIL: Color = Color::rgba(8, 15, 28, 0.55);
 /// The chips and the secondary buttons on a picture, in the light board.
@@ -31,24 +36,28 @@ pub const TAB_PADDING: f32 = 16.0;
 pub const TAB_RADIUS: f32 = 12.0;
 pub const TABS_PADDING: f32 = 4.0;
 pub const TABS_RADIUS: f32 = 16.0;
-/// Narrower than this, the header leaves the « Mode jeu actif » pill out.
-pub const HEADER_NARROW: f32 = 1400.0;
-/// The « Mode jeu actif » pill.
-pub const PILL_HEIGHT: f32 = 32.0;
+/// The header's search field, as wide as the board's.
+pub const SEARCH_WIDTH: f32 = 220.0;
+/// A pill's radius.
 pub const PILL_RADIUS: f32 = 16.0;
 pub const DOT: f32 = 8.0;
 /// A count beside a tab (the downloads).
 pub const BADGE: f32 = 22.0;
-/// The « Reprendre » panel and the side panel: height, radius, padding.
-pub const HERO_HEIGHT: f32 = 388.0;
-pub const SIDE_WIDTH: f32 = 440.0;
+/// The hero of « Accueil », across the page (lot J-38): its share of the height, between two
+/// heights; the radius and padding of the panels.
+pub const HERO_SHARE: f32 = 0.43;
+pub const HERO_MIN: f32 = 260.0;
+pub const HERO_MAX: f32 = 388.0;
 pub const PANEL_RADIUS: f32 = 24.0;
 pub const PANEL_PADDING: f32 = 20.0;
+/// The gap between the parts of a panel's row (its icon, its label, its value or switch): tight, a
+/// half-width cell of « Accès rapide » is 192 wide and « Bluetooth » must show whole in it.
+pub const PANEL_ROW_GAP: f32 = TIGHT;
 pub const HERO_PADDING: f32 = 40.0;
 /// The words of the hero sit on the left of its picture.
 pub const HERO_WORDS: f32 = 420.0;
 /// A game's logo on its picture, at most.
-pub const LOGO_SIZE: (f32, f32) = (420.0, 120.0);
+pub const LOGO_SIZE: (f32, f32) = (600.0, 180.0);
 /// The panel's title, the hero's.
 pub const HERO_TITLE_SIZE: f32 = 44.0;
 pub const SECTION_TITLE_SIZE: f32 = 20.0;
@@ -68,22 +77,33 @@ pub const ACTION_PADDING: [f32; 2] = [15.0, 22.0];
 pub const CHIP_PADDING: [f32; 2] = [5.0, 11.0];
 pub const CHIP_RADIUS: f32 = 8.0;
 pub const CHIP_SIZE: f32 = 13.0;
-/// A line of the side panel.
+/// A line of the onboarding's lists.
 pub const ROW_HEIGHT: f32 = 48.0;
-/// The two cards' choice: its radius, each choice's.
-pub const SEGMENTS_RADIUS: f32 = 11.0;
-pub const SEGMENT_RADIUS: f32 = 8.0;
-/// The library's grid: columns, the gap.
+/// A shelf of the home: covers across (the library's grid counts its own, lot J-39); the gap.
 pub const COLUMNS: usize = 6;
 pub const GRID_GAP: f32 = 16.0;
 /// A grid's title and the gap under it.
 pub const GRID_TITLE: f32 = 42.0;
-/// A cover, tall as Steam's (600 by 900), on a shelf and in the grid.
-pub const SHELF_COVER_WIDTH: f32 = 127.0;
+/// A cover, tall as Steam's (600 by 900), in the grid.
 pub const COVER_HEIGHT: f32 = 190.0;
 pub const COVER_RADIUS: f32 = 16.0;
 /// The words under a cover.
 pub const UNDER_COVER: f32 = 34.0;
+/// The library's grid (lot J-39): as many columns as covers this wide at least fit, each as tall
+/// as Steam's (2 by 3); its name and a second line under it; a game not installed dimmed.
+pub const LIBRARY_COVER_MIN: f32 = 176.0;
+pub const COVER_RATIO: f32 = 1.5;
+pub const UNDER_LIBRARY_COVER: f32 = 48.0;
+pub const NOT_INSTALLED_OPACITY: f32 = 0.45;
+/// The search's results above the on-screen keyboard: a wide tile, its picture's size.
+pub const RESULT_TILE: (f32, f32) = (248.0, 116.0);
+/// A key of the on-screen keyboard on a screen lower than `PANEL_SHORT`.
+pub const KEY_HEIGHT_SHORT: f32 = 44.0;
+/// A wide tile of a home shelf: the game's header picture (Steam's is 460 by 215), its name and
+/// when it was played under it; the games of « Récents » at most.
+pub const TILE: (f32, f32) = (248.0, 116.0);
+pub const UNDER_TILE: f32 = 48.0;
+pub const RECENT_MAX: usize = 12;
 /// Covers of a shelf at most.
 pub const SHELF_MAX: usize = 40;
 /// The ring and the glow of the focused part, its growth.
@@ -93,7 +113,8 @@ pub const FOCUS_SCALE: f32 = 1.07;
 /// The covers decoded at this height at most: enough for a 4K screen's grid.
 pub const COVER_PIXELS: u32 = 450;
 pub const HERO_PIXELS: u32 = 900;
-pub const LOGO_PIXELS: u32 = 240;
+pub const LOGO_PIXELS: u32 = 360;
+pub const TILE_PIXELS: u32 = 280;
 /// Pictures cropped to their boxes kept at most, before they are made again.
 pub const CROPS_KEPT: usize = 400;
 /// « Prêt à jouer » warns below this much room on the game's disk.
@@ -123,9 +144,17 @@ pub const FIGURE_GAP: f32 = 36.0;
 /// A row of the downloads: its height, its cover.
 pub const DOWNLOAD_HEIGHT: f32 = 112.0;
 pub const DOWNLOAD_COVER: (f32, f32) = (60.0, 90.0);
+/// The width of a button on a download's row, so that they line up from row to row (lot J-45).
+pub const ROW_BUTTON: f32 = 196.0;
+/// The games « Terminés » lists at most, the last ones first.
+pub const FINISHED_MAX: usize = 6;
 /// The hints of the controller's buttons at the bottom.
-pub const HINT_SIZE: f32 = 14.0;
-pub const BUTTON_GLYPH: f32 = 26.0;
+pub const HINT_SIZE: f32 = 13.0;
+pub const BUTTON_GLYPH: f32 = 24.0;
+/// A key cap in the hints (the last input a keyboard or the pointer): a rounded square, not a
+/// disc; the gap between two hints.
+pub const KEY_CAP_RADIUS: f32 = 7.0;
+pub const HINT_GAP: f32 = 22.0;
 pub const GLYPH_PADDING: f32 = 8.5;
 /// A shape drawn in a button's mark.
 pub const GLYPH_SHAPE: f32 = 15.0;
@@ -140,25 +169,29 @@ pub const FIELD_HEIGHT: f32 = 56.0;
 /// The icon of an empty page, of a controller's card.
 pub const EMPTY_ICON: f32 = 48.0;
 pub const CONTROLLER_ICON: f32 = 32.0;
-/// The Quick Access menu: its width, its margin, a part's padding, a tool's height, an icon.
+/// The Quick Access menu: its width, its margin, a part's padding, an icon, the cover of the
+/// game running (lot J-46).
 pub const QUICK_WIDTH: f32 = 440.0;
 pub const QUICK_MARGIN: f32 = 24.0;
 pub const QUICK_CELL_PADDING: f32 = 14.0;
-pub const QUICK_TOOL_HEIGHT: f32 = 92.0;
 pub const QUICK_ICON: f32 = 20.0;
+pub const QUICK_COVER: (f32, f32) = (42.0, 60.0);
 pub const FOOTER_HEIGHT: f32 = 32.0;
-/// The onboarding of the game mode (lot J-34): its column, Sherlock's tile, a service's card,
-/// a tile « Bientôt », the frame left for a service's own sign-in window, a button tried, the
-/// steps' marks, and how long « Connecté » glows.
+/// The onboarding of the game mode (lots J-34 and J-50): its column, a service's card, the
+/// frame left for a service's own sign-in window, a button tried, the steps' marks, and how
+/// long « Connecté » glows.
 pub const ONBOARD_WIDTH: f32 = 920.0;
-pub const SHERLOCK_TILE: f32 = 120.0;
-pub const WELCOME_TITLE_SIZE: f32 = 40.0;
+/// The marks' column of « Trois boutons à connaître » (lot J-50): « Super + G » fits.
+pub const BUTTONS_MARK: f32 = 96.0;
 pub const SERVICE_HEIGHT: f32 = 96.0;
 pub const SERVICE_ICON: f32 = 28.0;
 pub const SERVICE_BADGE: f32 = 52.0;
-pub const SOON_HEIGHT: f32 = 56.0;
-pub const SOON_COLUMNS: usize = 3;
 pub const CONNECT_SLOT: (f32, f32) = (820.0, 470.0);
+/// Discord's window in the game mode (lot Q-220): the share of the screen it covers, centred,
+/// across and down. The band left under it holds the Games interface's hint.
+pub const DISCORD_PANEL: (f32, f32) = (0.72, 0.8);
+/// How long Discord's window is waited for in its sign-in frame before saying it did not open.
+pub const DISCORD_WAIT: Duration = Duration::from_secs(30);
 pub const TRY_GLYPH: f32 = 58.0;
 pub const STEP_MARK: f32 = 28.0;
 pub const STEP_LINE: f32 = 36.0;
@@ -186,7 +219,14 @@ pub enum Button {
     West,
     North,
     Shoulders,
+    /// LB and RB alone, at the ends of the header's sections (lot J-37).
+    Previous,
+    Next,
     Start,
+    /// Select: Xbox's View, PlayStation's Create, Nintendo's minus.
+    View,
+    /// LT and RT, as one mark.
+    Triggers,
 }
 
 /// What a button carries: letters, as printed on it (not translated), or a shape.
@@ -197,6 +237,10 @@ pub enum Face {
     Circle,
     Square,
     Triangle,
+    /// Xbox's Menu button: three lines (≡).
+    Lines,
+    /// Xbox's View button: two windows (⧉).
+    Windows,
 }
 
 /// The mark of `button` on a controller of `family`. Nintendo's letters are swapped with
@@ -209,19 +253,48 @@ pub fn face(family: Family, button: Button) -> Face {
         (Family::PlayStation, West) => Face::Square,
         (Family::PlayStation, North) => Face::Triangle,
         (Family::PlayStation, Shoulders) => Face::Letters("L1 R1"),
+        (Family::PlayStation, Previous) => Face::Letters("L1"),
+        (Family::PlayStation, Next) => Face::Letters("R1"),
         (Family::PlayStation, Start) => Face::Letters("Options"),
+        (Family::PlayStation, View) => Face::Letters("Create"),
+        (Family::PlayStation, Triggers) => Face::Letters("L2 R2"),
         (Family::Nintendo, South) => Face::Letters("B"),
         (Family::Nintendo, East) => Face::Letters("A"),
         (Family::Nintendo, West) => Face::Letters("Y"),
         (Family::Nintendo, North) => Face::Letters("X"),
         (Family::Nintendo, Shoulders) => Face::Letters("L R"),
+        (Family::Nintendo, Previous) => Face::Letters("L"),
+        (Family::Nintendo, Next) => Face::Letters("R"),
         (Family::Nintendo, Start) => Face::Letters("+"),
+        (Family::Nintendo, View) => Face::Letters("−"),
+        (Family::Nintendo, Triggers) => Face::Letters("ZL ZR"),
         (Family::Xbox, South) => Face::Letters("A"),
         (Family::Xbox, East) => Face::Letters("B"),
         (Family::Xbox, West) => Face::Letters("X"),
         (Family::Xbox, North) => Face::Letters("Y"),
         (Family::Xbox, Shoulders) => Face::Letters("LB RB"),
-        (Family::Xbox, Start) => Face::Letters("Menu"),
+        (Family::Xbox, Previous) => Face::Letters("LB"),
+        (Family::Xbox, Next) => Face::Letters("RB"),
+        (Family::Xbox, Start) => Face::Lines,
+        (Family::Xbox, View) => Face::Windows,
+        (Family::Xbox, Triggers) => Face::Letters("LT RT"),
+    }
+}
+
+/// The key that does what `button` does, as its cap reads in the hints (lot J-35): Enter for
+/// A, Escape for B, F2, Ctrl F, F10, F3, Tab for the shoulders, the page keys for the triggers.
+pub fn key_cap(button: Button) -> Tr {
+    use text as t;
+    match button {
+        Button::South => t::CAP_ENTER,
+        Button::East => t::CAP_ESCAPE,
+        Button::West => t::CAP_OPTIONS,
+        Button::North => t::CAP_SEARCH,
+        Button::Start => t::CAP_MENU,
+        Button::View => t::CAP_VIEW,
+        Button::Shoulders | Button::Next => t::CAP_TAB,
+        Button::Previous => t::CAP_PREVIOUS_TAB,
+        Button::Triggers => t::CAP_PAGES,
     }
 }
 
@@ -240,13 +313,21 @@ pub fn shape_svg(face: Face) -> Option<&'static str> {
         Face::Triangle => {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.2" stroke-linejoin="round"><path d="M12 6l6.5 11h-13z"/></svg>"#
         }
+        Face::Lines => {
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.2" stroke-linecap="round"><path d="M6 7.5h12M6 12h12M6 16.5h12"/></svg>"#
+        }
+        Face::Windows => {
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"><rect x="5" y="5" width="10" height="10" rx="1.5"/><path d="M9 19h8.5a1.5 1.5 0 0 0 1.5-1.5V9"/></svg>"#
+        }
         Face::Letters(_) => return None,
     })
 }
-/// Sherlock's words at the bottom of the side panel.
+
+/// The guide button's mark (« Manettes », the first start): a dot, the same on every
+/// controller, tinted by the one who draws it.
+pub const GUIDE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="black"/></svg>"#;
+/// Sherlock's words in his bubbles.
 pub const SHERLOCK_SIZE: f32 = 14.0;
-/// Below this much free space, the « Prêt à jouer » panel does not show it as fine.
-pub const LOW_SPACE: u64 = 20_000_000_000;
 /// The movements: the focused cover growing, a screen coming in (and from how far below), the
 /// background crossing to another game, the parallax, a shelf sliding, the placeholders'
 /// breath and their opacity's bounds.
@@ -258,6 +339,42 @@ pub const PARALLAX_MOVE: Duration = Duration::from_millis(500);
 pub const SHELF_SLIDE: Duration = Duration::from_millis(220);
 pub const SKELETON_PERIOD: Duration = Duration::from_millis(1400);
 pub const SKELETON_ALPHA: (f32, f32) = (0.05, 0.12);
+/// The panel of lot J-36 (« Menu », later « Options » and « Accès rapide »), as wide as
+/// `QUICK_WIDTH` and `QUICK_MARGIN` from the edges: a row's height, shorter below
+/// `PANEL_SHORT` of height, its radius, an account's initial, how far and how long it slides in.
+pub const PANEL_ROW: f32 = 52.0;
+pub const PANEL_ROW_SHORT: f32 = 46.0;
+pub const PANEL_SHORT: f32 = 800.0;
+pub const PANEL_ROW_RADIUS: f32 = 14.0;
+pub const AVATAR: f32 = 40.0;
+pub const PANEL_SLIDE: f32 = 24.0;
+pub const PANEL_ENTER: Duration = SCREEN_ENTER;
+/// A game's page (lot J-41): the width of « Sur cet ordinateur » and the height of its rows.
+pub const FACTS_WIDTH: f32 = 400.0;
+pub const FACT_ROW: f32 = 46.0;
+/// « Manettes » (lot J-52): a controller's card at least this high, a row of the card
+/// « Boutons », the page's title.
+pub const PAD_CARD: f32 = 96.0;
+pub const BUTTONS_ROW: f32 = 40.0;
+pub const PAGE_TITLE_SIZE: f32 = 32.0;
+
+/// The toast of lot J-40: how long it shows, its corners, the room around its words, its
+/// widest, its distance above the hint bar, and the strip at the bottom of the screen it is
+/// drawn in over a game (logical pixels).
+pub const TOAST: Duration = Duration::from_secs(4);
+pub const TOAST_RADIUS: f32 = 14.0;
+pub const TOAST_PADDING: [f32; 2] = [12.0, 20.0];
+pub const TOAST_WIDTH: f32 = 620.0;
+pub const TOAST_LIFT: f32 = 12.0;
+pub const TOAST_STRIP: u32 = 140;
+/// The message screen of lot J-40: its icon, its title, the width of its sentences, the room
+/// between its parts, between its buttons and above them.
+pub const MESSAGE_ICON: f32 = 44.0;
+pub const MESSAGE_TITLE_SIZE: f32 = 36.0;
+pub const MESSAGE_WIDTH: f32 = 620.0;
+pub const MESSAGE_GAP: f32 = 16.0;
+pub const MESSAGE_BUTTON_GAP: f32 = 10.0;
+pub const MESSAGE_BUTTONS_LIFT: f32 = 14.0;
 
 /// The styles, for the programs that draw with iced.
 #[cfg(feature = "iced")]
@@ -424,35 +541,6 @@ mod style {
         }
     }
 
-    /// The two cards' choice of the side panel, as the board draws it.
-    pub fn segments(theme: &Theme) -> container::Style {
-        container::Style {
-            background: Some(Background::Color(palette(theme).neutral_soft.into())),
-            border: border::rounded(SEGMENTS_RADIUS),
-            ..container::Style::default()
-        }
-    }
-
-    /// One of them, cream when it is the one the games run on.
-    pub fn segment(chosen: bool) -> impl Fn(&Theme) -> container::Style {
-        move |theme| {
-            let p = palette(theme);
-            container::Style {
-                background: chosen.then(|| Background::Color(p.cream.into())),
-                text_color: Some(
-                    if chosen {
-                        p.text_on_cream
-                    } else {
-                        p.text_secondary
-                    }
-                    .into(),
-                ),
-                border: border::rounded(SEGMENT_RADIUS),
-                ..container::Style::default()
-            }
-        }
-    }
-
     /// Over the game while the Quick Access menu is open: dimmed a little.
     pub fn quick_scrim(theme: &Theme) -> container::Style {
         container::Style {
@@ -562,7 +650,34 @@ mod style {
         }
     }
 
-    /// The « Mode jeu actif » pill.
+    /// A row of a panel (lot J-36), ringed when focused.
+    pub fn panel_row(focused: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+        move |theme, status| button::Style {
+            border: ring(focused, PANEL_ROW_RADIUS),
+            ..row(false)(theme, status)
+        }
+    }
+
+    /// A card of a panel that is not chosen: the game running in « Accès rapide » (lot J-46).
+    pub fn panel_card(theme: &Theme) -> container::Style {
+        container::Style {
+            background: Some(Background::Color(palette(theme).neutral_soft.into())),
+            border: border::rounded(PANEL_ROW_RADIUS),
+            ..container::Style::default()
+        }
+    }
+
+    /// The disc of an account's initial.
+    pub fn avatar(theme: &Theme) -> container::Style {
+        container::Style {
+            background: Some(Background::Color(palette(theme).blue_dark.into())),
+            text_color: Some(palette(theme).cream.into()),
+            border: border::rounded(AVATAR / 2.0),
+            ..container::Style::default()
+        }
+    }
+
+    /// A pill: « Par défaut » beside a library of the onboarding.
     pub fn pill(theme: &Theme) -> container::Style {
         let p = palette(theme);
         container::Style {
@@ -592,7 +707,7 @@ mod style {
         }
     }
 
-    /// The side panel and the sheets.
+    /// The sheets and the cards.
     pub fn panel(theme: &Theme) -> container::Style {
         let p = palette(theme);
         container::Style {
@@ -602,6 +717,22 @@ mod style {
                 .color(p.card_border)
                 .rounded(PANEL_RADIUS),
             ..container::Style::default()
+        }
+    }
+
+    /// A toast (lot J-40): the panel's colour, lifted by a shadow.
+    pub fn toast(theme: &Theme) -> container::Style {
+        let p = palette(theme);
+        container::Style {
+            shadow: Shadow {
+                color: p.shadow_base.into(),
+                offset: Vector::new(0.0, 12.0),
+                blur_radius: 32.0,
+            },
+            border: border::width(1.0)
+                .color(p.card_border)
+                .rounded(TOAST_RADIUS),
+            ..panel(theme)
         }
     }
 
@@ -816,17 +947,6 @@ mod style {
         }
     }
 
-    /// A service of « Bientôt »: a quiet tile, no action.
-    pub fn soon(theme: &Theme) -> container::Style {
-        let p = palette(theme);
-        container::Style {
-            background: Some(Background::Color(p.terminal_block.into())),
-            text_color: Some(p.text_secondary.into()),
-            border: border::width(1.0).color(p.divider).rounded(16.0),
-            ..container::Style::default()
-        }
-    }
-
     /// The dot of a service's state: `fine` the accent, the amber otherwise.
     pub fn presence(fine: bool) -> impl Fn(&Theme) -> container::Style {
         move |theme| {
@@ -894,41 +1014,68 @@ mod style {
         }
     }
 
-    /// A place to install games: the panel's color, the selection's when chosen, ringed when
-    /// focused.
-    pub fn place(chosen: bool, focused: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-        move |theme, _status| {
+    /// A controller button's letter in the hints.
+    pub fn glyph(theme: &Theme) -> container::Style {
+        mark(false, false, 1.0)(theme)
+    }
+
+    /// A mark of the hint bar (lot J-35): a controller's button (a disc) or a key cap (a
+    /// rounded square), cream for the main hint, at `opacity` while the marks cross-fade.
+    pub fn mark(main: bool, key: bool, opacity: f32) -> impl Fn(&Theme) -> container::Style {
+        move |theme| {
             let p = palette(theme);
-            let base = panel(theme);
-            button::Style {
-                background: Some(Background::Color(
-                    if chosen {
-                        p.selected_row
-                    } else {
-                        p.terminal_block
-                    }
-                    .into(),
-                )),
-                text_color: p.text_primary.into(),
-                border: if focused {
-                    ring(true, PANEL_RADIUS)
+            let (fill, ink) = if main {
+                (p.cream, p.text_on_cream)
+            } else {
+                (p.neutral_soft, p.text_primary)
+            };
+            container::Style {
+                background: Some(Background::Color(faded(fill, fill.a * opacity).into())),
+                text_color: Some(faded(ink, ink.a * opacity).into()),
+                border: border::rounded(if key {
+                    KEY_CAP_RADIUS
                 } else {
-                    base.border
-                },
-                ..button::Style::default()
+                    BUTTON_GLYPH / 2.0
+                }),
+                ..container::Style::default()
             }
         }
     }
 
-    /// A controller button's letter in the hints.
-    pub fn glyph(theme: &Theme) -> container::Style {
+    /// The bar under a cover that downloads (lot J-39): green, grey while paused.
+    pub fn cover_bar(paused: bool) -> impl Fn(&Theme) -> container::Style {
+        move |theme| {
+            let p = palette(theme);
+            container::Style {
+                background: Some(Background::Color(
+                    if paused { p.text_tertiary } else { p.accent }.into(),
+                )),
+                border: border::rounded(PROGRESS_HEIGHT / 2.0),
+                ..container::Style::default()
+            }
+        }
+    }
+
+    /// « Utilisée » beside a controller's name (lot J-52): green on a soft green.
+    pub fn tag(theme: &Theme) -> container::Style {
         let p = palette(theme);
         container::Style {
-            background: Some(Background::Color(p.neutral_soft.into())),
-            text_color: Some(p.text_primary.into()),
-            border: border::rounded(BUTTON_GLYPH / 2.0),
+            background: Some(Background::Color(p.accent_soft.into())),
+            text_color: Some(p.accent_text.into()),
+            border: border::rounded(CHIP_RADIUS),
             ..container::Style::default()
         }
+    }
+
+    /// The ink of a mark's shape, as `mark` colors its letters.
+    pub fn mark_ink(main: bool, opacity: f32) -> Color {
+        let p = color::palette();
+        let ink = if main {
+            p.text_on_cream
+        } else {
+            p.text_primary
+        };
+        faded(ink, ink.a * opacity)
     }
 }
 
@@ -938,27 +1085,37 @@ pub use style::*;
 pub mod text {
     use super::Tr;
 
+    // The hint bar of lot J-35: its words, and the key caps of the keyboard and the pointer.
+    pub const HINT_OPEN: Tr = Tr("games-hint-open");
+    pub const HINT_MENU: Tr = Tr("games-hint-menu");
+    pub const HINT_PAGE: Tr = Tr("games-hint-page");
+    pub const HINT_TYPE: Tr = Tr("games-hint-type");
+    pub const HINT_RESULTS: Tr = Tr("games-hint-results");
+    pub const CAP_ENTER: Tr = Tr("games-cap-enter");
+    pub const CAP_ESCAPE: Tr = Tr("games-cap-escape");
+    pub const CAP_OPTIONS: Tr = Tr("games-cap-options");
+    pub const CAP_SEARCH: Tr = Tr("games-cap-search");
+    pub const CAP_MENU: Tr = Tr("games-cap-menu");
+    pub const CAP_VIEW: Tr = Tr("games-cap-view");
+    pub const CAP_TAB: Tr = Tr("games-cap-tab");
+    pub const CAP_PAGES: Tr = Tr("games-cap-pages");
+    pub const CAP_PREVIOUS_TAB: Tr = Tr("games-cap-previous-tab");
+    // The shell of lot J-37: B's way back to the top, the header's network.
+    pub const HINT_TOP: Tr = Tr("games-hint-top");
+    pub const OFFLINE: Tr = Tr("games-offline");
+
     pub const TITLE: Tr = Tr("games-title");
-    pub const DESKTOP: Tr = Tr("games-desktop");
     pub const HOME: Tr = Tr("games-home");
     pub const INSTALLED_SHELF: Tr = Tr("games-installed-shelf");
     pub const OWNED_SHELF: Tr = Tr("games-owned-shelf");
-    pub const DETAILS: Tr = Tr("games-details");
-    pub const HINT_TABS: Tr = Tr("games-hint-tabs");
     pub const PLAYTIME: Tr = Tr("games-playtime");
     pub const LAST_SESSION: Tr = Tr("games-last-session");
     pub const SIZE: Tr = Tr("games-size");
-    pub const COMPAT: Tr = Tr("games-compat");
-    pub const NEVER: Tr = Tr("games-never");
     pub const TODAY: Tr = Tr("games-today");
     pub const YESTERDAY: Tr = Tr("games-yesterday");
-    pub const DOCUMENTS_CHIP: Tr = Tr("games-documents-chip");
     pub const FAVORITES: Tr = Tr("games-favorites");
     pub const FAVORITE_ADD: Tr = Tr("games-favorite-add");
     pub const FAVORITE_REMOVE: Tr = Tr("games-favorite-remove");
-    pub const NO_FAVORITES: Tr = Tr("games-no-favorites");
-    pub const NO_RECENT: Tr = Tr("games-no-recent");
-    pub const HINT_LAUNCH: Tr = Tr("games-hint-launch");
     pub const CONTROLLERS: Tr = Tr("games-controllers");
     pub const NO_CONTROLLER: Tr = Tr("games-no-controller");
     pub const RUMBLE_TEST: Tr = Tr("games-rumble-test");
@@ -974,20 +1131,15 @@ pub mod text {
     pub const HINT_CLOSE: Tr = Tr("games-hint-close");
     pub const HINT_HOLD: Tr = Tr("games-hint-hold");
     pub const HOLD_UNINSTALL: Tr = Tr("games-hold-uninstall");
-    pub const HOLD_REPAIR: Tr = Tr("games-hold-repair");
     pub const HOLD_PREFIX: Tr = Tr("games-hold-prefix");
     pub const QUICK_TITLE: Tr = Tr("games-quick-title");
     pub const VOLUME: Tr = Tr("games-volume");
     pub const MUTED_SOUND: Tr = Tr("games-muted-sound");
     pub const BRIGHTNESS: Tr = Tr("games-brightness");
     pub const WIFI: Tr = Tr("games-wifi");
-    pub const WIFI_OFF: Tr = Tr("games-wifi-off");
     pub const BLUETOOTH: Tr = Tr("games-bluetooth");
-    pub const ON: Tr = Tr("games-on");
-    pub const OFF: Tr = Tr("games-off");
     pub const FPS_LIMIT: Tr = Tr("games-fps-limit");
     pub const FPS_NONE: Tr = Tr("games-fps-none");
-    pub const FPS_MISSING: Tr = Tr("games-fps-missing");
     pub const POWER: Tr = Tr("games-power");
     pub const POWER_SAVER: Tr = Tr("games-power-saver");
     pub const POWER_BALANCED: Tr = Tr("games-power-balanced");
@@ -996,21 +1148,17 @@ pub mod text {
     pub const DISCORD: Tr = Tr("games-discord");
     pub const DISCORD_INSTALL: Tr = Tr("games-discord-install");
     pub const DISCORD_INSTALLING: Tr = Tr("games-discord-installing");
-    pub const TERMINAL: Tr = Tr("games-terminal");
+    pub const DISCORD_HIDE: Tr = Tr("games-discord-hide");
+    pub const DISCORD_OVER: Tr = Tr("games-discord-over");
+    pub const DISCORD_POINTER: Tr = Tr("games-discord-pointer");
     pub const BACK_TO_DESKTOP: Tr = Tr("games-back-to-desktop");
     pub const QUIT_GAME: Tr = Tr("games-quit-game");
-    pub const HOLD_QUIT: Tr = Tr("games-hold-quit");
     pub const QUITTING: Tr = Tr("games-quitting");
     pub const JOINING: Tr = Tr("games-joining");
-    pub const WRONG_PASSWORD: Tr = Tr("games-wrong-password");
     pub const NOT_JOINED: Tr = Tr("games-not-joined");
     pub const NO_FLATPAK: Tr = Tr("games-no-flatpak");
-    pub const NO_TERMINAL: Tr = Tr("games-no-terminal");
     pub const PASSWORD_FOR: Tr = Tr("games-password-for");
-    pub const NOTIFICATIONS_MUTED: Tr = Tr("games-notifications-muted");
-    pub const QUICK_SHERLOCK: Tr = Tr("games-quick-sherlock");
     pub const ASK_SHERLOCK: Tr = Tr("games-ask-sherlock");
-    pub const HINT_SHERLOCK: Tr = Tr("games-hint-sherlock");
     pub const STEP_LOG: Tr = Tr("games-step-log");
     pub const STEP_TOOL: Tr = Tr("games-step-tool");
     pub const STEP_ANTICHEAT: Tr = Tr("games-step-anticheat");
@@ -1019,10 +1167,13 @@ pub mod text {
     pub const READY_DRIVER: Tr = Tr("games-ready-driver");
     pub const READY_DAMAGED: Tr = Tr("games-ready-damaged");
     pub const PLAY_ANYWAY: Tr = Tr("games-play-anyway");
-    pub const READY_TITLE: Tr = Tr("games-ready-title");
+    /// The game running brought back in front (issue #916).
+    pub const BACK_TO_GAME: Tr = Tr("games-back-to-game");
+    pub const LAUNCH_CANCEL: Tr = Tr("games-launch-cancel");
+    pub const LAUNCH_STARTING: Tr = Tr("games-launch-starting");
+    pub const LAUNCH_SLOW: Tr = Tr("games-launch-slow");
     pub const LAUNCHERS: Tr = Tr("games-launchers");
     pub const OPEN_LAUNCHER: Tr = Tr("games-open-launcher");
-    pub const READY: Tr = Tr("games-ready");
     pub const CONTROLLER: Tr = Tr("games-controller");
     pub const CONTROLLER_SEEN: Tr = Tr("games-controller-seen");
     pub const CONTROLLER_NONE: Tr = Tr("games-controller-none");
@@ -1031,24 +1182,11 @@ pub mod text {
     pub const LIBRARY: Tr = Tr("games-library");
     pub const RECENT: Tr = Tr("games-recent");
     pub const DOWNLOADS: Tr = Tr("games-downloads");
-    pub const ACTIVE: Tr = Tr("games-active");
     pub const RESUME: Tr = Tr("games-resume");
-    pub const START: Tr = Tr("games-start");
     pub const PLAY: Tr = Tr("games-play");
     pub const OPTIONS: Tr = Tr("games-options");
     pub const PROTON: Tr = Tr("games-proton");
     pub const NATIVE: Tr = Tr("games-native");
-    pub const DEDICATED: Tr = Tr("games-dedicated");
-    pub const CONTROLLER_READY: Tr = Tr("games-controller-ready");
-    pub const WHILE_PLAYING: Tr = Tr("games-while-playing");
-    pub const NOTIFICATIONS: Tr = Tr("games-notifications");
-    pub const MUTED: Tr = Tr("games-muted");
-    pub const CONTAINERS: Tr = Tr("games-containers");
-    pub const PAUSED_DURING: Tr = Tr("games-paused-during");
-    pub const GRAPHICS: Tr = Tr("games-graphics");
-    pub const INTEGRATED_ONLY: Tr = Tr("games-integrated-only");
-    pub const SHERLOCK_HINT: Tr = Tr("games-sherlock-hint");
-    pub const LIBRARY_LINE: Tr = Tr("games-library-line");
     pub const EMPTY: Tr = Tr("games-empty");
     pub const NO_DOWNLOAD: Tr = Tr("games-no-download");
     pub const NOT_INSTALLED: Tr = Tr("games-not-installed");
@@ -1059,58 +1197,58 @@ pub mod text {
     pub const UNINSTALLING: Tr = Tr("games-uninstalling");
     pub const DAMAGED: Tr = Tr("games-damaged");
     pub const INSTALL: Tr = Tr("games-install");
-    pub const INSTALL_WHERE: Tr = Tr("games-install-where");
-    pub const INSTALL_HERE: Tr = Tr("games-install-here");
+    pub const INSTALL_ASKED: Tr = Tr("games-install-asked");
+    pub const INSTALL_TITLE: Tr = Tr("games-install-title");
+    pub const INSTALL_SIZE: Tr = Tr("games-install-size");
+    pub const INSTALL_LINE: Tr = Tr("games-install-line");
+    pub const INSTALL_CHOOSE: Tr = Tr("games-install-choose");
+    pub const INSTALL_NO_ROOM: Tr = Tr("games-install-no-room");
+    pub const INSTALL_IN_STEAM: Tr = Tr("games-install-in-steam");
+    pub const INSTALL_STARTING: Tr = Tr("games-install-starting");
+    pub const INSTALL_STARTED: Tr = Tr("games-install-started");
+    pub const INSTALL_SHOWN: Tr = Tr("games-install-shown");
+    pub const INSTALL_NO_ANSWER: Tr = Tr("games-install-no-answer");
+    pub const INSTALL_NOT_STARTED: Tr = Tr("games-install-not-started");
+    pub const RESUME_STARTING: Tr = Tr("games-resume-starting");
+    pub const RESUME_STARTED: Tr = Tr("games-resume-started");
+    pub const RESUME_SHOWN: Tr = Tr("games-resume-shown");
     pub const NOT_ENOUGH: Tr = Tr("games-not-enough");
     pub const SIZE_UNKNOWN: Tr = Tr("games-size-unknown");
-    pub const PAUSE: Tr = Tr("games-pause");
-    pub const PAUSE_ALL: Tr = Tr("games-pause-all");
     pub const CONTINUE: Tr = Tr("games-continue");
     pub const CANCEL: Tr = Tr("games-cancel");
     pub const BACK: Tr = Tr("games-back");
     pub const VERIFY: Tr = Tr("games-verify");
-    pub const MOVE: Tr = Tr("games-move");
-    pub const MOVE_WHERE: Tr = Tr("games-move-where");
-    pub const REPAIR: Tr = Tr("games-repair");
-    pub const REPAIR_LINE: Tr = Tr("games-repair-line");
-    pub const REPAIR_CONFIRM: Tr = Tr("games-repair-confirm");
     pub const UNINSTALL: Tr = Tr("games-uninstall");
-    pub const UNINSTALL_LINE: Tr = Tr("games-uninstall-line");
     pub const UNINSTALL_CONFIRM: Tr = Tr("games-uninstall-confirm");
     pub const PROTON_CHOICE: Tr = Tr("games-proton-choice");
     pub const PROTON_DEFAULT: Tr = Tr("games-proton-default");
     pub const PROTON_LINE: Tr = Tr("games-proton-line");
-    pub const STARTING: Tr = Tr("games-starting");
     pub const PLAYING: Tr = Tr("games-playing");
     pub const STEAM_RESTART: Tr = Tr("games-steam-restart");
     pub const WORKING: Tr = Tr("games-working");
     pub const DONE: Tr = Tr("games-done");
-    pub const FAILED: Tr = Tr("games-failed");
     pub const NO_STEAM: Tr = Tr("games-no-steam");
     pub const NO_STEAM_LINE: Tr = Tr("games-no-steam-line");
     pub const SIGN_IN: Tr = Tr("games-sign-in");
     pub const SIGN_IN_LINE: Tr = Tr("games-sign-in-line");
     pub const SIGN_IN_BUTTON: Tr = Tr("games-sign-in-button");
+    pub const LAUNCHER_CRASHED: Tr = Tr("games-launcher-crashed");
+    pub const LAUNCHER_STALLED: Tr = Tr("games-launcher-stalled");
+    pub const RETRY: Tr = Tr("games-retry");
+    pub const DOWNLOAD_STALLED: Tr = Tr("games-download-stalled");
+    pub const DOWNLOAD_LAUNCHER_STOPPED: Tr = Tr("games-download-launcher-stopped");
+    pub const DOWNLOAD_LAUNCHER_STALLED: Tr = Tr("games-download-launcher-stalled");
     pub const HINT_SELECT: Tr = Tr("games-hint-select");
     pub const HINT_BACK: Tr = Tr("games-hint-back");
     pub const HINT_OPTIONS: Tr = Tr("games-hint-options");
     pub const DOCUMENTS_LINKED: Tr = Tr("games-documents-linked");
-    // The onboarding (lot J-34).
-    pub const WELCOME_TITLE: Tr = Tr("games-welcome-title");
-    pub const WELCOME_LINE: Tr = Tr("games-welcome-line");
-    pub const WELCOME_START: Tr = Tr("games-welcome-start");
+    // The onboarding (lots J-34 and J-50).
     pub const LATER: Tr = Tr("games-later");
     pub const NEXT: Tr = Tr("games-next");
-    pub const TO_LIBRARY: Tr = Tr("games-to-library");
     pub const STEP_ACCOUNTS: Tr = Tr("games-onboarding-accounts-step");
     pub const STEP_CONTROLLER: Tr = Tr("games-onboarding-controller-step");
-    pub const STEP_LIBRARY: Tr = Tr("games-onboarding-library-step");
-    pub const STEP_READY: Tr = Tr("games-onboarding-ready-step");
     pub const ACCOUNTS: Tr = Tr("games-accounts");
-    pub const ACCOUNTS_AGAIN: Tr = Tr("games-accounts-again");
     pub const ACCOUNTS_LINE: Tr = Tr("games-accounts-line");
-    pub const SOON: Tr = Tr("games-soon");
-    pub const SOON_LINE: Tr = Tr("games-soon-line");
     pub const SIGNED_IN: Tr = Tr("games-presence-signed-in");
     pub const SIGNED_OUT: Tr = Tr("games-presence-signed-out");
     pub const ABSENT: Tr = Tr("games-presence-absent");
@@ -1120,23 +1258,139 @@ pub mod text {
     pub const SHOW: Tr = Tr("games-show");
     pub const CONNECT_STEAM_LINE: Tr = Tr("games-connect-steam-line");
     pub const CONNECT_DISCORD_LINE: Tr = Tr("games-connect-discord-line");
+    pub const CONNECT_DISCORD_SHOWN: Tr = Tr("games-connect-discord-shown");
+    pub const CONNECT_DISCORD_HIDDEN: Tr = Tr("games-connect-discord-hidden");
+    pub const CONNECT_DISCORD_MISSING: Tr = Tr("games-connect-discord-missing");
     pub const CONNECT_DONE: Tr = Tr("games-connect-done");
+    pub const CONNECT_UPDATING_LINE: Tr = Tr("games-connect-updating-line");
+    pub const CONNECT_LATE_LINE: Tr = Tr("games-connect-late-line");
+    pub const CONNECT_RETRY: Tr = Tr("games-connect-retry");
     pub const CONTROLLER_TITLE: Tr = Tr("games-onboarding-controller");
     pub const CONTROLLER_LINE: Tr = Tr("games-onboarding-controller-line");
     pub const CONTROLLER_MISSING: Tr = Tr("games-onboarding-controller-missing");
-    pub const LIBRARY_TITLE: Tr = Tr("games-onboarding-library");
-    pub const LIBRARY_LINE_ONBOARD: Tr = Tr("games-onboarding-library-line");
-    pub const LIBRARY_NONE: Tr = Tr("games-onboarding-library-none");
-    pub const DEFAULT: Tr = Tr("games-onboarding-default");
-    pub const READY_LINE: Tr = Tr("games-onboarding-ready-line");
-    pub const CHECK_STEAM: Tr = Tr("games-check-steam");
-    pub const CHECK_NO_STEAM: Tr = Tr("games-check-no-steam");
-    pub const CHECK_CONTROLLER: Tr = Tr("games-check-controller");
-    pub const CHECK_NO_CONTROLLER: Tr = Tr("games-check-no-controller");
-    pub const CHECK_DRIVER: Tr = Tr("games-check-driver");
-    pub const CHECK_INTEGRATED: Tr = Tr("games-check-integrated");
-    pub const CHECK_NO_LIBRARY: Tr = Tr("games-check-no-library");
-    pub const HINT_LATER: Tr = Tr("games-hint-later");
+    // The account menu of the header's person icon (issue #868).
+    pub const ACCOUNT_STEAM_WHERE: Tr = Tr("games-account-steam-where");
+    // The « Menu » panel of lot J-36.
+    pub const MENU_GAME_MODE: Tr = Tr("games-menu-game-mode");
+    pub const MENU_COMPUTER: Tr = Tr("games-menu-computer");
+    pub const MENU_STEAM_ACCOUNT: Tr = Tr("games-menu-steam-account");
+    pub const MENU_SIGNED_IN: Tr = Tr("games-menu-signed-in");
+    pub const MENU_SIGNED_OUT: Tr = Tr("games-menu-signed-out");
+    pub const MENU_NO_CONTROLLER: Tr = Tr("games-menu-no-controller");
+    pub const MENU_CARD: Tr = Tr("games-menu-card");
+    pub const MENU_CARD_AUTO: Tr = Tr("games-menu-card-auto");
+    pub const MENU_CARD_AUTO_LINE: Tr = Tr("games-menu-card-auto-line");
+    pub const MENU_CARD_DEDICATED: Tr = Tr("games-menu-card-dedicated");
+    pub const MENU_CARD_INTEGRATED: Tr = Tr("games-menu-card-integrated");
+    pub const MENU_CARD_HELP: Tr = Tr("games-menu-card-help");
+    pub const MENU_OPEN_STEAM: Tr = Tr("games-menu-open-steam");
+    pub const MENU_SWITCH_ACCOUNT: Tr = Tr("games-menu-switch-account");
+    pub const MENU_SWITCH_ACCOUNT_LINE: Tr = Tr("games-menu-switch-account-line");
+    pub const MENU_SIGN_OUT: Tr = Tr("games-menu-sign-out");
+    pub const MENU_SIGN_OUT_LINE: Tr = Tr("games-menu-sign-out-line");
+    // The first start in three steps (lot J-50), and « Premiers pas » in « Menu ».
+    pub const STEP_BUTTONS: Tr = Tr("games-onboarding-buttons-step");
+    pub const FIRST_BUTTONS: Tr = Tr("games-onboarding-buttons");
+    pub const FIRST_BUTTONS_LINE: Tr = Tr("games-onboarding-buttons-line");
+    pub const FIRST_BUTTONS_CHOOSE: Tr = Tr("games-onboarding-buttons-choose");
+    pub const FIRST_BUTTONS_BACK: Tr = Tr("games-onboarding-buttons-back");
+    pub const FIRST_BUTTONS_QUICK: Tr = Tr("games-onboarding-buttons-quick");
+    pub const CAP_GUIDE: Tr = Tr("games-cap-guide");
+    pub const ONBOARDING_DONE: Tr = Tr("games-onboarding-done");
+    pub const MENU_FIRST_STEPS: Tr = Tr("games-menu-first-steps");
+
+    // « Bibliothèque » (lot J-39): its filter, its sort, the states under a cover, the search.
+    pub const FILTER_ALL: Tr = Tr("games-filter-all");
+    pub const FILTER_INSTALLED: Tr = Tr("games-filter-installed");
+    pub const FILTER_FAVORITES: Tr = Tr("games-filter-favorites");
+    pub const SORT_BY: Tr = Tr("games-sort-by");
+    pub const SORT_LAST_PLAYED: Tr = Tr("games-sort-last-played");
+    pub const SORT_NAME: Tr = Tr("games-sort-name");
+    pub const SORT_SIZE: Tr = Tr("games-sort-size");
+    pub const SORT_PLAYTIME: Tr = Tr("games-sort-playtime");
+    pub const HINT_SORT: Tr = Tr("games-hint-sort");
+    pub const NONE_INSTALLED: Tr = Tr("games-none-installed");
+    pub const NO_FAVORITE: Tr = Tr("games-no-favorite");
+    pub const CLEAR_SEARCH: Tr = Tr("games-clear-search");
+    pub const COVER_RUNNING: Tr = Tr("games-cover-running");
+    pub const COVER_NOT_INSTALLED: Tr = Tr("games-cover-not-installed");
+    pub const COVER_UPDATE: Tr = Tr("games-cover-update");
+    pub const COVER_MISSING: Tr = Tr("games-cover-missing");
+    // The home of lot J-38: the hero's states.
+    pub const HOME_PLAYING: Tr = Tr("games-home-playing");
+    pub const HOME_READY: Tr = Tr("games-home-ready");
+    pub const HOME_FIRST_GAME: Tr = Tr("games-home-first-game");
+    pub const HOME_OPEN_LIBRARY: Tr = Tr("games-home-open-library");
+    pub const HOME_NO_GAME: Tr = Tr("games-home-no-game");
+    pub const HOME_NO_GAME_LINE: Tr = Tr("games-home-no-game-line");
+    // A game's page (lot J-41): its states, « Sur cet ordinateur ».
+    pub const PAGE_DOWNLOADING: Tr = Tr("games-page-downloading");
+    pub const PAGE_RUNNING: Tr = Tr("games-page-running");
+    pub const PAGE_NOT_INSTALLED: Tr = Tr("games-page-not-installed");
+    pub const PAGE_FILES_MISSING: Tr = Tr("games-page-files-missing");
+    pub const PAGE_VERIFYING: Tr = Tr("games-page-verifying");
+    pub const PAGE_SEE_DOWNLOADS: Tr = Tr("games-page-see-downloads");
+    pub const PAGE_FACTS: Tr = Tr("games-page-facts");
+    pub const PAGE_SYSTEM: Tr = Tr("games-page-system");
+    pub const PAGE_PLACE: Tr = Tr("games-page-place");
+    pub const PAGE_INTERNAL: Tr = Tr("games-page-internal");
+    pub const PAGE_LAST_LAUNCH: Tr = Tr("games-page-last-launch");
+    pub const PAGE_NEVER_LAUNCHED: Tr = Tr("games-page-never-launched");
+    // The « Options » panel of a game (lot J-42).
+    pub const OPTIONS_LAUNCH: Tr = Tr("games-options-launch");
+    pub const OPTIONS_FILES: Tr = Tr("games-options-files");
+    pub const OPTIONS_PROTON_STEAM: Tr = Tr("games-options-proton-steam");
+    pub const OPTIONS_PROTON_HELP: Tr = Tr("games-options-proton-help");
+    pub const OPTIONS_PROTON_RUNNING: Tr = Tr("games-options-proton-running");
+    pub const OPTIONS_COUNTER: Tr = Tr("games-options-counter");
+    pub const OPTIONS_COUNTER_LINE: Tr = Tr("games-options-counter-line");
+    pub const OPTIONS_SHERLOCK_LINE: Tr = Tr("games-options-sherlock-line");
+    pub const OPTIONS_SHERLOCK_NEVER: Tr = Tr("games-options-sherlock-never");
+    pub const UNINSTALL_FILES_UNSIZED: Tr = Tr("games-uninstall-files-unsized");
+    pub const UNINSTALL_ASKED: Tr = Tr("games-uninstall-asked");
+    // « Accès rapide » on the panel (lot J-46).
+    pub const QUICK_PERFORMANCE: Tr = Tr("games-quick-performance");
+    pub const QUICK_TOOLS: Tr = Tr("games-quick-tools");
+    // « Manettes » of lot J-52.
+    pub const NO_CONTROLLER_LINE: Tr = Tr("games-no-controller-line");
+    pub const CONTROLLER_USED: Tr = Tr("games-controller-used");
+    pub const LINK_USB: Tr = Tr("games-link-usb");
+    pub const ON_POWER: Tr = Tr("games-on-power");
+    pub const BUTTONS: Tr = Tr("games-buttons");
+    pub const BUTTONS_OPTIONS: Tr = Tr("games-buttons-options");
+    pub const BUTTONS_SECTIONS: Tr = Tr("games-buttons-sections");
+    pub const BUTTONS_QUICK: Tr = Tr("games-buttons-quick");
+    // The capture's toast and the message screens of lot J-40.
+    pub const CAPTURE_SAVED: Tr = Tr("games-capture-saved");
+    pub const CAPTURE_FAILED: Tr = Tr("games-capture-failed");
+    pub const SIGN_IN_STEAM: Tr = Tr("games-sign-in-steam");
+    // Its Bluetooth pairing, lot J-52b.
+    pub const PAIR_OPEN: Tr = Tr("games-pair-open");
+    pub const PAIR_LINE: Tr = Tr("games-pair-line");
+    pub const PAIR_SEARCHING: Tr = Tr("games-pair-searching");
+    pub const PAIR_HINT: Tr = Tr("games-pair-hint");
+    pub const PAIR_PAIRING: Tr = Tr("games-pair-pairing");
+    pub const PAIR_CODE_LINE: Tr = Tr("games-pair-code-line");
+    pub const PAIR_CONFIRM: Tr = Tr("games-pair-confirm");
+    pub const PAIR_FAILED: Tr = Tr("games-pair-failed");
+    pub const PAIR_SEARCH_FAILED: Tr = Tr("games-pair-search-failed");
+    pub const PAIRED: Tr = Tr("games-paired");
+    // « Téléchargements » of lot J-45.
+    pub const NO_DOWNLOAD_LINE: Tr = Tr("games-no-download-line");
+    pub const DOWNLOADS_RUNNING: Tr = Tr("games-downloads-running");
+    pub const DOWNLOADS_NEXT: Tr = Tr("games-downloads-next");
+    pub const DOWNLOADS_DONE: Tr = Tr("games-downloads-done");
+    pub const HOLD_CANCEL: Tr = Tr("games-hold-cancel");
+    // Discord's states (lot J-49).
+    pub const DISCORD_ABSENT: Tr = Tr("games-discord-absent");
+    pub const DISCORD_NO_FLATPAK: Tr = Tr("games-discord-no-flatpak");
+    pub const DISCORD_CLOSE: Tr = Tr("games-discord-close");
+}
+
+/// The height of the home's hero on a page `height` high: one shelf shows whole under it at
+/// 1280 by 720, the second one peeks at 1920 by 1080.
+pub fn hero_height(height: f32) -> f32 {
+    (height * HERO_SHARE).round().clamp(HERO_MIN, HERO_MAX)
 }
 
 /// « 12,4 Go » (French), « 12.4 GB » (English).
@@ -1184,10 +1438,50 @@ mod tests {
         assert_eq!(face(Family::PlayStation, Button::East), Face::Circle);
         assert_eq!(face(Family::Nintendo, Button::South), Face::Letters("B"));
         assert_eq!(face(Family::Nintendo, Button::East), Face::Letters("A"));
-        for shape in [Face::Cross, Face::Circle, Face::Square, Face::Triangle] {
+        assert_eq!(face(Family::Xbox, Button::Start), Face::Lines);
+        assert_eq!(face(Family::Xbox, Button::View), Face::Windows);
+        assert_eq!(
+            face(Family::Nintendo, Button::Triggers),
+            Face::Letters("ZL ZR")
+        );
+        for shape in [
+            Face::Cross,
+            Face::Circle,
+            Face::Square,
+            Face::Triangle,
+            Face::Lines,
+            Face::Windows,
+        ] {
             assert!(shape_svg(shape).is_some_and(|s| s.starts_with("<svg")));
         }
         assert!(shape_svg(Face::Letters("A")).is_none());
+    }
+
+    #[test]
+    fn every_button_has_its_key() {
+        crate::i18n::set_thread_language(Some(crate::i18n::Language::French));
+        use Button::*;
+        let caps: Vec<&str> = [
+            South, East, West, North, Start, View, Shoulders, Triggers, Previous, Next,
+        ]
+        .map(|b| key_cap(b).get())
+        .to_vec();
+        assert_eq!(
+            caps,
+            [
+                "Entrée",
+                "Échap",
+                "F2",
+                "Ctrl F",
+                "F10",
+                "F3",
+                "Tab",
+                "Pg préc Pg suiv",
+                "Maj Tab",
+                "Tab"
+            ]
+        );
+        crate::i18n::set_thread_language(None);
     }
 
     #[test]

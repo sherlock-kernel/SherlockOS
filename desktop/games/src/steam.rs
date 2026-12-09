@@ -90,6 +90,15 @@ pub fn space(path: &Path) -> Option<Space> {
     })
 }
 
+/// The game of an entry of `steamapps/downloading`: `<appid>` or `state_<appid>_<depot>.patch`.
+fn interrupted_appid(name: &str) -> Option<u32> {
+    let appid = match name.strip_prefix("state_") {
+        Some(rest) => rest.strip_suffix(".patch")?.split_once('_')?.0,
+        None => name,
+    };
+    appid.parse().ok().filter(|appid| *appid > 0)
+}
+
 /// The bits of a manifest's `StateFlags` the interface reads (the client's `EAppState`).
 pub mod flags {
     pub const UPDATE_REQUIRED: u32 = 2;
@@ -213,27 +222,6 @@ impl Manifest {
     }
 }
 
-/// The manifest that asks the client to download a game into the library it is written in
-/// (ADR 0062): the client, started again, takes it as a game whose update is required.
-pub fn install_manifest(appid: u32, name: &str, installdir: &str) -> String {
-    let text = |t: &str| Vdf::Text(t.to_owned());
-    let value = Vdf::Map(vec![
-        ("appid".into(), text(&appid.to_string())),
-        ("Universe".into(), text("1")),
-        ("name".into(), text(name)),
-        (
-            "StateFlags".into(),
-            text(&(flags::UPDATE_REQUIRED | flags::UPDATE_STARTED).to_string()),
-        ),
-        ("installdir".into(), text(installdir)),
-        ("SizeOnDisk".into(), text("0")),
-        ("AutoUpdateBehavior".into(), text("0")),
-        ("UserConfig".into(), Vdf::map()),
-        ("MountedConfig".into(), Vdf::map()),
-    ]);
-    vdf::write(&Document::new("AppState", value))
-}
-
 /// The account the client signs in with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
@@ -267,7 +255,13 @@ pub enum Art {
 impl Art {
     fn names(self) -> &'static [&'static str] {
         match self {
-            Self::Portrait => &["library_600x900.jpg", "library_600x900_2x.jpg"],
+            // The client of 2026 keeps some covers only as `library_capsule.jpg` (300 × 450,
+            // the same shape), in a checksum-named folder (#853).
+            Self::Portrait => &[
+                "library_600x900.jpg",
+                "library_600x900_2x.jpg",
+                "library_capsule.jpg",
+            ],
             Self::Header => &["header.jpg", "library_header.jpg"],
             Self::Hero => &["library_hero.jpg"],
             Self::Logo => &["logo.png"],
@@ -350,6 +344,33 @@ impl Steam {
         libraries
     }
 
+    /// A cheap stamp of what lists the installed games: the names of the manifests of every
+    /// library and the age of `libraryfolders.vdf`. Nothing is parsed: it changes when Steam
+    /// installs or removes a game, or when the libraries change, not when a manifest is rewritten.
+    pub fn stamp(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let file = self.root.join("steamapps/libraryfolders.vdf");
+        std::fs::metadata(&file)
+            .and_then(|m| m.modified())
+            .ok()
+            .hash(&mut hasher);
+        for library in self.libraries() {
+            library.path.hash(&mut hasher);
+            let mut names: Vec<String> = std::fs::read_dir(library.steamapps())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .take(MAX_MANIFESTS)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with("appmanifest_") && n.ends_with(".acf"))
+                .collect();
+            names.sort();
+            names.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// The manifests of every library.
     pub fn manifests(&self) -> Vec<Manifest> {
         let mut manifests = Vec::new();
@@ -374,23 +395,60 @@ impl Steam {
         manifests
     }
 
-    /// The account the client signed in with last, from `config/loginusers.vdf`.
+    /// The games whose download Steam left in a library's `steamapps/downloading` (a folder
+    /// `<appid>` or a state file `state_<appid>_<depot>.patch`) without a manifest: Steam lost
+    /// it (seen on a real client between two of its restarts, issue #913) and shows the game as
+    /// not installed, its download to take up again.
+    pub fn interrupted(&self, manifests: &[Manifest]) -> Vec<u32> {
+        let mut found = Vec::new();
+        for library in self.libraries() {
+            let Ok(entries) = std::fs::read_dir(library.steamapps().join("downloading")) else {
+                continue;
+            };
+            for entry in entries.flatten().take(MAX_MANIFESTS) {
+                let name = entry.file_name();
+                let Some(appid) = interrupted_appid(&name.to_string_lossy()) else {
+                    continue;
+                };
+                if !manifests.iter().any(|m| m.appid == appid) && !found.contains(&appid) {
+                    found.push(appid);
+                }
+            }
+        }
+        found
+    }
+
+    /// The account the client signed in with last, from `config/loginusers.vdf`: the one marked
+    /// `MostRecent`, or, when none is (the client of 2026 no longer writes the key), the one
+    /// with the latest `timestamp`.
     pub fn account(&self) -> Option<Account> {
         let doc = document(&self.root.join("config/loginusers.vdf"))?;
-        doc.value.entries().iter().find_map(|(id, user)| {
-            let flag = |key| user.text_at(&[key]) == Some("1");
-            if !flag("MostRecent") {
-                return None;
-            }
-            Some(Account {
-                id: id.parse().ok()?,
-                persona: user
-                    .text_at(&["PersonaName"])
-                    .or(user.text_at(&["AccountName"]))
-                    .unwrap_or_default()
-                    .to_owned(),
-                remembered: flag("AllowAutoLogin") || flag("RememberPassword"),
-            })
+        let users: Vec<_> = doc
+            .value
+            .entries()
+            .iter()
+            .take(MAX_USERS)
+            .filter_map(|(id, user)| Some((id.parse::<u64>().ok()?, user)))
+            .collect();
+        let flag = |user: &Vdf, key| user.text_at(&[key]) == Some("1");
+        let (id, user) = users
+            .iter()
+            .find(|(_, user)| flag(user, "MostRecent"))
+            .or_else(|| {
+                users
+                    .iter()
+                    .max_by_key(|(_, user)| user.number_at(&["timestamp"]).unwrap_or(0))
+            })?;
+        Some(Account {
+            id: *id,
+            persona: user
+                .text_at(&["PersonaName"])
+                .or(user.text_at(&["AccountName"]))
+                .unwrap_or_default()
+                .to_owned(),
+            remembered: flag(user, "AllowAutoLogin")
+                || flag(user, "AutoLogin")
+                || flag(user, "RememberPassword"),
         })
     }
 
@@ -407,6 +465,16 @@ impl Steam {
             .value
             .number_at(&["HKCU", "Software", "Valve", "Steam", "RunningAppID"])?;
         u32::try_from(id).ok().filter(|&id| id != 0)
+    }
+
+    /// Whether `appid` runs on Linux itself, from its `common/oslist` in `appinfo.vdf`: a
+    /// Windows game runs with Proton even before its first start. `None` when the client has
+    /// not described it.
+    pub fn native(&self, appid: u32) -> Option<bool> {
+        let file = self.root.join("appcache/appinfo.vdf");
+        let apps = appinfo::read(&file, &BTreeSet::from([appid])).ok()?;
+        let oslist = apps.get(&appid)?.oslist.as_deref()?;
+        Some(oslist.split(',').any(|os| os.trim() == "linux"))
     }
 
     /// The apps the account has a trace of: in its `localconfig.vdf` and `sharedconfig.vdf`,
@@ -576,6 +644,9 @@ fn same_folder(a: &Path, b: &Path) -> bool {
         _ => false,
     }
 }
+
+pub mod live;
+pub mod update;
 
 #[cfg(test)]
 mod tests;

@@ -9,6 +9,7 @@ programs now open him with a request already written, and the context of where i
 | Control Room, every page | « Demander à Sherlock » beside the title | « Aide-moi avec : Réseau » |
 | A failed unit or a full disk (`sherlockd --watch`) | « Expliquer », « Réparer » on the notification | Ask what happened without changing anything, or ask for a plan |
 | A failed update (`sherlockos-update-notify`) | « Expliquer », « Réparer » | The same, from the update's journal |
+| Inquiry (terminal), « Expliquer la dernière erreur » (button, Ctrl+Shift+X, right-click menu, a failed block's « Expliquer » and « Corriger ») | The last command and its output, bounded and masked, in fences (`docs/terminal.md`) | See « Inquiry » below: same service, same display, same consents; the request is sent on the click, in a panel of the terminal |
 | The bar's Sherlock menu | « Demander à Sherlock », first entry | His panel as it was left; the entry says what he is doing |
 
 ## How it works
@@ -19,6 +20,26 @@ programs now open him with a request already written, and the context of where i
 one plain line of 1024 bytes at most: control characters (a new line in a file's name) become
 spaces; paths are named as far as they fit, the others counted (« et 12 autres »). Shell scripts
 use `launcher --ask <request>`. The call runs on a thread of its own: a click never waits.
+
+## Inquiry (terminal): the same flow, in a panel of its own
+
+The terminal does not call `sherlock_ui::ask`, on purpose, and everything else is shared:
+
+- **Same service and same display.** It creates its conversation in the session's conversations'
+  service as Sherlock's application does (`Source::App`), follows it with the same client, and
+  draws it with `sherlock_app::view::thread`: his words and his plan as animated step lines.
+  « Ouvrir dans Sherlock » continues the same conversation in his application.
+- **Same consents.** The terminal runs nothing for him and reads nothing for him: every action he
+  plans goes through the compositor's consent window, as from any other entry. « Corriger » only
+  shows his command in the block; it runs on the user's click on « Lancer », in his own shell.
+- **Why the entry itself differs.** The shared line (`ask <request>`, one plain line of 1024
+  bytes) would flatten the fences that mark the output as data and cut the end of the output,
+  where the error is; and the fix has to come back into the block, which the launcher's panel
+  cannot do. The user's click on « Expliquer » is the request being sent, as the user chose that
+  entry for that command.
+
+`desktop/terminal/tests/everywhere.rs` keeps these statements true: the terminal is listed here,
+and its conversation is created and drawn through the shared pieces.
 
 ## What does not change
 

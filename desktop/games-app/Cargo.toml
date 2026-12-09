@@ -28,9 +28,11 @@ sherlock-ui = { path = "../sherlock-ui" }
 system-services = { path = "../system-services" }
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 # `sherlockos-games --quick-access` hands the toggle to the running interface through the
-# launcher's single-instance service (workspace crate); the terminal of the session.
+# launcher's single-instance service (workspace crate).
 launcher = { path = "../launcher" }
-mime-apps = { path = "../mime-apps" }
+# The connection to the compositor's shell socket, the only one that offers anchored surfaces:
+# the Quick Access menu and the toast over a game (lot D-46, issue #973; workspace crate).
+shell-protocol = { path = "../shell-protocol", features = ["client"] }
 # The clock of the header and the date of a prefix put aside, in the local time zone
 # (workspace crate).
 appearance-config = { path = "../appearance-config" }
@@ -48,6 +50,8 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 # The captures of the screens (lot J-27): iced's headless simulator, the version the other
 # programs pin.
 iced_test = "=0.14.0"
+# The tasks that open the window, read in their order (lot Q-210): the version iced pins.
+iced_runtime = "=0.14.0"
 
 [lints]
 workspace = true

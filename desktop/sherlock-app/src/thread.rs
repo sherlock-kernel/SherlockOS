@@ -85,7 +85,7 @@ impl Thread {
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect();
-                self.parts.push(Part::Request(field("text")));
+                self.request(field("text"));
                 self.writing.clear();
                 self.running = true;
             }
@@ -180,6 +180,17 @@ impl Thread {
                 .any(|p| matches!(p, Part::Steps(s) if s.moving(now)))
     }
 
+    /// A request. One with a code fence (Inquiry's « Expliquer » and « Corriger » put the
+    /// command and its output in some) is parsed once too, to show the fences as code blocks;
+    /// what a person typed otherwise stays as typed.
+    fn request(&mut self, text: String) {
+        if text.contains("```") {
+            self.rendered
+                .insert(self.parts.len(), markdown::Content::parse(&text));
+        }
+        self.parts.push(Part::Request(text));
+    }
+
     /// A text of Sherlock's, parsed once.
     fn said(&mut self, text: String) {
         self.rendered
@@ -250,6 +261,24 @@ mod tests {
             ],
             "the text the answer repeats goes"
         );
+    }
+
+    #[test]
+    fn a_request_with_fences_is_parsed_once_a_typed_one_stays_as_typed() {
+        let asked = "Explique cette erreur.\n\n```sh\nmake test\n```\n\n```\nerror: boom\n```";
+        let t = thread(&[
+            json!({"event": "request", "text": "un *mot* tapé"}),
+            json!({"event": "request", "text": asked}),
+            json!({"event": "answer", "text": "Voilà."}),
+        ]);
+        assert!(!t.rendered.contains_key(&0), "typed words are not parsed");
+        let items = t.rendered[&1].items();
+        let code = items
+            .iter()
+            .filter(|i| matches!(i, markdown::Item::CodeBlock { .. }))
+            .count();
+        assert_eq!(code, 2, "the command and its output are code blocks");
+        assert!(t.rendered.contains_key(&2), "Sherlock's answer after it");
     }
 
     #[test]

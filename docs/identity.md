@@ -88,7 +88,7 @@ reference; for the behavior, the documentation of each component is.
 | `Menus.dc.html` | Menus | Sherlock menu, Window menu and submenu, right click on the desktop, right click in the dock |
 | `Panneaux.dc.html` | Panels | Launcher, notification center, quick settings |
 | `docs/design/planches/Connexion.dc.html` | Login | Sherlock in the middle, Desktop or Game mode, password |
-| `Jeu.dc.html` | Game mode | Resume the last game, in-game settings, library |
+| `Jeu<Screen>.dc.html` (sixteen boards, lot J-54) | Game mode | The home, the library and the search, a game's page and its options, the downloads, the launch, Quick Access, « Menu », the controllers, the first start, the message screen, Sherlock; listed in `docs/design/LISEZMOI.md` |
 | `MenuBoot.dc.html` | GRUB menu | The six boot entries and the countdown |
 | `Demarrage.dc.html` | Boot screen | Sherlock and the progress bar |
 | `InstalleurDisque.dc.html` | Installer, step 2 | Choice of the disk mode |

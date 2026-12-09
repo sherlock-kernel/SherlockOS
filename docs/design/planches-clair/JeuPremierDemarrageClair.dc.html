@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Mode jeu : premier démarrage, connexion à Steam</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; box-sizing: border-box; overflow: hidden; background: #E7EDF4; color: #14233B; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.4;">
+
+
+<div aria-hidden="true" style="position: absolute; left: -12%; top: -40%; width: 46%; aspect-ratio: 1; border-radius: 50%; background: #DDE6F0"></div>
+<div aria-hidden="true" style="position: absolute; right: 4%; bottom: -22%; width: 30%; aspect-ratio: 1; border-radius: 50%; background: #D4E0EC"></div>
+<div aria-hidden="true" style="position: absolute; right: 20%; top: 8%; width: 9%; aspect-ratio: 1; border-radius: 50%; background: #C8D8E9"></div>
+<main style="position: absolute; left: 0; right: 0; top: 0; bottom: 60px; display: flex; align-items: center; justify-content: center; gap: 64px; padding: 0 72px">
+<div style="flex: 1; max-width: 520px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: center; gap: 8px; color: #5C6B82; font-size: 13px"><span style="width: 28px; height: 8px; border-radius: 4px; background: #85C595"></span><span style="width: 8px; height: 8px; border-radius: 4px; background: rgba(20,35,59,0.16)"></span><span style="width: 8px; height: 8px; border-radius: 4px; background: rgba(20,35,59,0.16)"></span><span style="margin-left: 8px">Étape 1 sur 3</span></div>
+<h1 style="margin: 8px 0 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 40px; line-height: 1.1; font-weight: 600; letter-spacing: -0.01em">Connecte-toi à Steam</h1>
+<p style="margin: 0; color: #46566F; font-size: 16px; line-height: 1.5">Tes jeux viennent de ton compte Steam. Scanne le code QR avec l'application Steam, ou saisis ton mot de passe dans la fenêtre de Steam.</p>
+<p style="margin: 0; color: #5C6B82">SherlockOS ne voit pas ton mot de passe.</p>
+<div style="display: flex; gap: 10px; margin-top: 12px"><button style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 24px; border: 0; border-radius: 14px; white-space: nowrap; background: rgba(20,35,59,0.08); color: #14233B; font-size: 15px; box-shadow: 0 0 0 3px #2E7D4F;">Plus tard</button></div>
+</div>
+<div style="display: flex; align-items: center; justify-content: center; width: 520px; height: 440px; box-sizing: border-box; border-radius: 12px; border: 2px dashed rgba(20,35,59,0.16); background: #FFFFFF; color: #5C6B82">Fenêtre de connexion de Steam</div>
+</main>
+<footer style="position: absolute; left: 48px; bottom: 24px; height: 24px; display: flex; align-items: center; gap: 22px; color: #46566F; font-size: 13px"><span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; box-sizing: border-box; padding: 0; border-radius: 50%; background: #F4EBE3; color: #14233B; font-weight: 600; font-size: 12px; line-height: 1; white-space: nowrap">A</span>Choisir</span><span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; box-sizing: border-box; padding: 0; border-radius: 50%; background: rgba(20,35,59,0.14); color: #14233B; font-weight: 600; font-size: 12px; line-height: 1; white-space: nowrap">B</span>Annuler la connexion</span></footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

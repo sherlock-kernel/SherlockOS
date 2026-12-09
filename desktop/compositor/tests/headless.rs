@@ -685,6 +685,42 @@ mod tests {
         Rectangle::new((x, y).into(), (w, h).into())
     }
 
+    /// Discord's window in the game mode (lot Q-220): hidden at the Games interface's request,
+    /// Discord running on, then shown again over the screen's centre, sized, with the keyboard.
+    #[test]
+    fn discords_panel_hides_and_shows_again_at_its_place() {
+        use compositor::game_panel::{self, Request, Stand};
+        let mut h = Harness::start();
+        let shown = h.show_window();
+        assert_eq!(h.state.panel_stand(), Stand::Closed, "not Discord's yet");
+        shown.toplevel.set_app_id("com.discordapp.Discord".into());
+        shown.surface.commit();
+        h.run_until("its app id", |_, s| s.panel_stand() == Stand::Shown);
+
+        h.state.panel_request(Request::Hide);
+        assert_eq!(h.state.space.elements().count(), 0, "out of the space");
+        assert_eq!(h.state.panel_stand(), Stand::Hidden);
+        assert!(h.state.focused_window().is_none());
+
+        let configures = h.client.configures.len();
+        h.state.panel_request(Request::Show);
+        h.run_until("the panel's size", |c, _| c.configures.len() > configures);
+        let place = game_panel::place(rect(0, 0, 800, 600));
+        let (w, ht, _) = h.last_configure().clone();
+        assert_eq!(w, place.size.w);
+        assert!(ht <= place.size.h && ht > place.size.h / 2, "{ht}");
+        let at = location(&h.state).unwrap();
+        assert_eq!(at.x, place.loc.x);
+        assert_eq!(
+            at.y + ht,
+            place.loc.y + place.size.h,
+            "its bottom on the panel's"
+        );
+        assert_eq!(h.state.panel_stand(), Stand::Shown);
+        let window = h.state.space.elements().next().cloned();
+        assert_eq!(h.state.focused_window(), window, "with the keyboard");
+    }
+
     #[test]
     fn a_client_creates_a_window_and_receives_its_configure() {
         let mut h = Harness::start();
@@ -2950,6 +2986,53 @@ mod tests {
             .keyboard_key(Keycode::new(KEY_SPACE), KeyState::Released, 10);
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(started(2), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Lot Q-269: the gesture key alone, pressed then released with nothing in between, starts
+    /// the launcher (again to close it) and does not open Mission Control; with another key
+    /// between, it starts nothing.
+    #[test]
+    fn the_gesture_key_alone_starts_the_launcher() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut h = Harness::start();
+        let dir = std::env::temp_dir().join(format!("launcher-alone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("started");
+        let program = dir.join("launcher");
+        let script = format!("#!/bin/sh\necho started >> '{}'\n", marker.display());
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        h.state.set_launcher_program(program);
+        let started = |n: usize| {
+            for _ in 0..500 {
+                let lines = std::fs::read_to_string(&marker).map_or(0, |t| t.lines().count());
+                if lines >= n {
+                    return lines;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            0
+        };
+        let tap = |h: &mut Harness| {
+            h.state
+                .keyboard_key(Keycode::new(KEY_SUPER), KeyState::Pressed, 20);
+            h.state
+                .keyboard_key(Keycode::new(KEY_SUPER), KeyState::Released, 21);
+        };
+        tap(&mut h);
+        assert_eq!(started(1), 1, "Super alone starts the launcher");
+        assert!(
+            !h.state.overview_open(),
+            "and does not open Mission Control"
+        );
+        tap(&mut h);
+        assert_eq!(started(2), 2, "again, it closes the open one");
+        // Super with a key between is not alone: Super + Space is one start, not two.
+        h.shortcut(KEY_SPACE);
+        assert_eq!(started(3), 3, "Super + Space starts it once");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(started(3), 3);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

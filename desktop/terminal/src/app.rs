@@ -15,6 +15,7 @@ use iced::{Subscription, Task, window};
 use serde_json::Value;
 use sherlock_conversations::client::Client;
 use sherlock_conversations::{Id, Source};
+use sherlock_ui::animated::{self, Level};
 use sherlock_ui::color::{Theme, ThemeFade};
 use sherlock_ui::terminal::{self as look, text as t};
 
@@ -41,6 +42,8 @@ pub enum Message {
     /// A tab clicked, or its close button.
     SelectTab(usize),
     CloseTab(usize),
+    /// The pointer over a tab, or off it: its cross shows.
+    HoverTab(usize, bool),
     /// The split between two panes dragged.
     Resized(pane_grid::ResizeEvent),
     /// What the clipboard held, to paste into the pane with the keyboard.
@@ -155,10 +158,11 @@ pub struct Menu {
     pub link: Option<String>,
 }
 
-/// A tab: its panes, and the one with the keyboard.
+/// A tab: its panes, the one with the keyboard, and the pointer over it (its cross fades in).
 pub struct Tab {
     pub panes: pane_grid::State<PaneId>,
     pub focus: pane_grid::Pane,
+    pub hovered: Level,
 }
 
 /// The search of the pane with the keyboard.
@@ -317,7 +321,11 @@ impl App {
         let (panes, focus) = pane_grid::State::new(pane.id);
         self.next = self.next.max(pane.id + 1);
         self.panes.insert(pane.id, pane);
-        self.tabs.push(Tab { panes, focus });
+        self.tabs.push(Tab {
+            panes,
+            focus,
+            hovered: Level::default(),
+        });
         self.active = self.tabs.len() - 1;
     }
 
@@ -502,6 +510,16 @@ impl App {
             Message::WindowSize(size) => self.size = size,
             Message::Frame(now) => {
                 self.theme.tick(now);
+                let now = animated::at(now);
+                for tab in &mut self.tabs {
+                    tab.hovered.tick(now);
+                }
+            }
+            Message::HoverTab(index, on) => {
+                if let Some(tab) = self.tabs.get_mut(index) {
+                    tab.hovered
+                        .set(on, animated::clock(), sherlock_ui::motion::FADE);
+                }
             }
             Message::WindowClosed(id) if self.main == Some(id) => return iced::exit(),
             Message::WindowClosed(_) | Message::Nothing => {}
@@ -1287,16 +1305,27 @@ impl App {
                 .map(Message::Theme),
             None => Subscription::none(),
         };
-        let frames = if self.theme.running() {
+        let now = animated::clock();
+        let crosses = self.tabs.iter().any(|tab| {
+            let mut hovered = tab.hovered;
+            hovered.tick(now)
+        });
+        let frames = if self.theme.running() || crosses {
             window::frames().map(Message::Frame)
         } else {
             Subscription::none()
         };
         let palette_keys = if self.palette.is_some() {
             iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) => {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key,
+                    location,
+                    text,
+                    ..
+                }) => {
                     use iced::keyboard::key::Named;
-                    match key {
+                    // With Num Lock on, 2 and 8 of the keypad type in the field, not move.
+                    match crate::input::keypad(&key, location, text.as_deref()) {
                         iced::keyboard::Key::Named(Named::ArrowDown) => {
                             Some(Message::PaletteMove(1))
                         }

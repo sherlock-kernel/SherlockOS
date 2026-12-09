@@ -174,10 +174,12 @@ uninstall-themes:
     cargo build --release -p toolkit-theme
     "${CARGO_TARGET_DIR:-target}/release/toolkit-theme" uninstall
 
-# Reports French left in development text (ADR 0017), after the checker's own test cases
+# Reports French left in development text (ADR 0017) and in Rust string literals of the interface, after the checker's own test cases
 check-language *paths:
     python3 distro/tests/check-language.py --self-test
     python3 distro/tests/check-language.py {{ paths }}
+    python3 distro/tests/check-ui-strings.py --self-test
+    python3 distro/tests/check-ui-strings.py
 
 # Builds the image of the build container of the distribution
 # Our patches of a crate vendored in third_party/: diff -ru between the published crate of the
@@ -315,6 +317,7 @@ test-update:
     distro/packages/sherlockos/hardware/tests/test-hardware-offer.sh
     distro/packages/sherlockos/hardware/tests/test-hardware-report.sh
     distro/packages/sherlockos/hardware/tests/test-charge-limit.sh
+    distro/packages/tests/test-installed-set.sh
     distro/packages/sherlockos/containers/tests/test-docker-group.sh
     distro/update/tests/test-pacnew.sh
     distro/arch/container.sh distro/update/tests/test-check.sh
@@ -331,6 +334,8 @@ test-update:
     distro/update/tests/test-settings.sh
     distro/update/tests/test-migration-multilib.sh
     distro/update/tests/test-migration-multilib-database.sh
+    distro/update/tests/test-migration-timesyncd.sh
+    distro/update/tests/test-migration-kitty.sh
     distro/tests/upgrade/test-previous.sh
 
 # Checks the scripts of the publication, of the updates and of the CI's machines with shellcheck (docs/publishing.md, docs/ci.md)

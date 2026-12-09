@@ -4,7 +4,7 @@ Ce dossier va dans `docs/design/` du dépôt. Il sert de référence visuelle au
 
 ## Planches
 
-`planches/` contient les seize écrans du design, un fichier HTML par écran. Les styles sont écrits en ligne dans chaque balise : on y lit les couleurs, les tailles, les rayons et les espacements exacts.
+`planches/` contient les écrans du design, un fichier HTML par écran : les quinze du bureau et de l'installeur ci-dessous, et les seize du mode jeu plus bas. Les styles sont écrits en ligne dans chaque balise : on y lit les couleurs, les tailles, les rayons et les espacements exacts.
 
 Ces fichiers viennent d'un outil de design. Ils ne s'ouvrent pas tels quels dans un navigateur : la ligne `<script src="./support.js">` et les balises `<x-dc>`, `<dc-import>` et `<sc-if>` appartiennent à cet outil. Lis-les comme une spécification, pas comme du code à reprendre.
 
@@ -20,12 +20,34 @@ Ces fichiers viennent d'un outil de design. Ils ne s'ouvrent pas tels quels dans
 | `Menus.dc.html` | Menu Sherlock, menu Fenêtre, clic droit sur le bureau et dans le dock |
 | `Panneaux.dc.html` | Lanceur, centre de notifications, réglages rapides |
 | `Connexion.dc.html` | Écran de connexion |
-| `Jeu.dc.html` | Mode jeu |
 | `MenuBoot.dc.html` | Menu de démarrage GRUB |
 | `Demarrage.dc.html` | Écran de démarrage |
 | `InstalleurDisque.dc.html` | Installeur, étape 2 : disque |
 | `InstalleurProfil.dc.html` | Installeur, étape 4 : profil |
 | `InstalleurInstallation.dc.html` | Installeur, étape 6 : installation |
+
+## Mode jeu : planches (lot Q-221, de référence depuis le lot J-54)
+
+Les planches `Jeu<Écran>.dc.html` ci-dessous sont **la référence** de tout le mode jeu, décrit dans `game-mode-ux.md`. Elles remplacent l'ancienne planche unique `Jeu.dc.html` et `JeuClair.dc.html`, retirées au lot J-54. Chaque état d'une planche construit par l'interface a sa capture de référence (`desktop/visual-check/references/games-*.png`, en sombre à 1920 × 1080 et en clair à 1280 × 720) : la liste par écran est dans `docs/games.md`, section « The interface ». Elles sont écrites par `game-mode/boards.py`, à la taille de référence (1440 × 900), en sombre ici et en clair dans `planches-clair/` (suffixe `Clair`). `game-mode/renders/` en donne des rendus à 1920 × 1080 (sombre) et à 1280 × 720 (clair).
+
+| Fichier | Écran |
+| --- | --- |
+| `JeuAccueil.dc.html` | Accueil : reprendre, récents, favoris |
+| `JeuBibliotheque.dc.html` | Bibliothèque : filtre, tri, états des jeux |
+| `JeuRecherche.dc.html` | Recherche et clavier à l'écran |
+| `JeuFiche.dc.html` | Fiche d'un jeu installé |
+| `JeuFicheTelechargement.dc.html` | Fiche d'un jeu en téléchargement |
+| `JeuOptions.dc.html` | Options d'un jeu |
+| `JeuTelechargements.dc.html` | Téléchargements |
+| `JeuLancement.dc.html` | Lancement : Steam attend une réponse |
+| `JeuLancementEchec.dc.html` | Lancement échoué |
+| `JeuAccesRapide.dc.html` | Accès rapide pendant un jeu |
+| `JeuMenu.dc.html` | Menu et compte |
+| `JeuManettes.dc.html` | Manettes |
+| `JeuPremierDemarrage.dc.html` | Premier démarrage : connexion à Steam |
+| `JeuPremierDemarrageManette.dc.html` | Premier démarrage : les boutons |
+| `JeuSteamArrete.dc.html` | Steam s'est arrêté (modèle des écrans de message) |
+| `JeuSherlock.dc.html` | Sherlock et les correctifs |
 
 ## Images de Sherlock
 

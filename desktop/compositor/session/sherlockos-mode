@@ -53,6 +53,12 @@ if [ "$1" = "${SHERLOCKOS_MODE:-desktop}" ]; then
 	exit 0
 fi
 
+# The GTK portal backend is a client of the display: it exits with status 1 when the compositor
+# goes under it, and systemd then keeps it failed and starts it again (lot Q-224). Stopped here,
+# before the compositor sees the request, it ends cleanly; D-Bus starts it again on demand in
+# the new mode. Only reached once the switch is accepted (not locked, a different mode).
+systemctl --user stop xdg-desktop-portal-gtk.service 2>/dev/null || true
+
 tmp="$next.$$"
 trap 'rm -f "$tmp"' EXIT
 printf '%s\n' "$1" >"$tmp"

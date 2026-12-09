@@ -68,7 +68,8 @@ Decky Loader does, but that port lets any program of the user drive the Steam ac
   `localconfig.vdf` (the apps of the account) with their names and types from
   `appcache/appinfo.vdf` (Valve's binary KeyValues, versions 28 and 29, read within bounds),
   the covers from `appcache/librarycache`. Each library's free space comes from `statvfs`.
-- **Installing without Steam's dialog**: the interface writes a minimal
+- **Installing without Steam's dialog** (replaced on 2026-12-05, issue #862: see the amendment
+  below): the interface writes a minimal
   `appmanifest_<appid>.acf` (`StateFlags` 1026, update required, its `installdir` and the chosen
   library) in the library the user chose, then starts the client again (`steam -shutdown`, then
   the silent start): the client takes the manifest as a game to update and downloads it there.
@@ -79,7 +80,8 @@ Decky Loader does, but that port lets any program of the user drive the Steam ac
   written): if the client ignores the manifest, the interface falls back on
   `steam://install/<appid>`, whose dialog the compositor then shows inside our frame, like the
   sign-in.
-- **The queue is ours**: one download at a time in Steam, the next manifest written when the
+- **The queue is ours** (for installs, replaced by Steam's own queue on 2026-12-05, issue #862):
+  one download at a time in Steam, the next manifest written when the
   previous game is installed. « Pause » stops the client (`steam -shutdown`), which keeps the
   download's state in its manifest; « Reprendre » starts it again. Pausing therefore pauses the
   whole client, never one game while another downloads.
@@ -161,6 +163,53 @@ card in our frame, with our header and the controller's hints.
 Calendar: (1), (2), (4) and (5) for Steam in beta 3 where they cost little; the other sources,
 SteamGridDB and the launch screen in beta 4.
 
+**Amended on 2026-12-05 (lot Q-214, issue #865): Steam's questions show.** Hiding every window of
+Steam hid its questions too (licence, launch choice, cloud conflict, product key, going offline,
+its update): a launch or an install then waited for a click nobody could give. In the game mode,
+a window of Steam that asks something shows in front of the Games interface, with the keyboard,
+which goes back to the interface when it closes; Steam's library, friends list, special offers
+and notification toasts stay hidden. The compositor tells them apart by what it sees: the type
+and the parent of a dialog, otherwise the title (`docs/compositor.md`). On the desktop, a Steam
+the user started shows as it is; only the client the Games interface started, whose process
+carries `SHERLOCKOS_STEAM_BACKGROUND=1`, follows the game mode's rule.
+**Amended on 2026-12-05 (lot Q-212, issue #862): a game is installed by Steam's own dialog.** The
+written manifest failed on the reference laptop: with it present, every start of the client died
+4 to 7 s in (a segfault in `steamclient.so`, after « missing required app » for the
+compatibility tools of the Windows game), and nothing downloaded. The fallback this record named
+becomes the only way:
+
+- « Installer » hands the running client `steam://install/<appid>`, as `steam://rungameid/`
+  starts a game; a client not running is started silent with it. No sheet of ours chooses the
+  library first: Steam's dialog does (library, size, free space, « Installer »).
+- That dialog is a window of Steam titled `Install`: it is one of Steam's questions, which show
+  in front of the Games interface since the amendment of lot Q-214 above, while Steam's main
+  window, opened with it on the reference laptop, stays hidden. No mark is created for it.
+- Steam writes the game's manifest itself, installs what the game needs first (Proton, the
+  runtime) and queues the downloads: « Téléchargements » reads the progress from that manifest as
+  before. The interface keeps an install asked while another change runs, or while the downloads
+  are paused, until it is free; it no longer waits for a download to end.
+- No manifest is written by us any more (`ops::queue_install` and `steam::install_manifest` are
+  gone); removing, moving, pausing and Proton keep their way until issue #864.
+
+**Amended on 2026-12-06 (lot Q-225, issue #897): Steam's install dialog is answered unseen.** The
+player confirms in a sheet of ours (the size, the free space, the library); the Games interface
+then writes a request (`$XDG_RUNTIME_DIR/sherlockos-steam-install`, the game's appid) and hands
+Steam `steam://install/<appid>`. The compositor keeps the dialog titled `Install` that comes
+within 20 s out of the space and presses its default button with Return (XTEST, on its own
+connection to XWayland). One request accepts one dialog; a dialog opened from Steam's own
+interface shows as before. Steam's dialog still shows, with a sentence of ours, when it does not
+close within 6 s and when the choice is Steam's to make (several libraries, not enough space).
+
+**Amended on 2026-12-06 (lot Q-228, issue #913): a click, found in what Steam draws.** On Steam's
+real client, Return confirms nothing (no button of the dialog has the focus), and while Steam's
+library window exists the dialog is drawn inside it, hidden, with no window of its own. The
+compositor now reads the image of Steam's mapped windows, finds the dialog's primary button by
+its colours and shape (whatever its language or place), and clicks it with the X server's pointer
+(XTEST), then checks it is gone; the same answers « Resume » on a paused game's page
+(`resume <appid>`). Not done within 40 s, the window that holds it shows in front, the library as
+if the player had opened Steam; B in the Games interface hides it again. `sherlockos-steam-shown`
+is now followed while Steam runs, so « Ouvrir dans Steam » shows a library already open.
+
 ## Consequences
 
 - J-20 is this record. J-21: the `games` crate's reading of Steam (KeyValues, binary
@@ -183,8 +232,8 @@ SteamGridDB and the launch screen in beta 4.
 
 ## What would make us reconsider
 
-- The client ignores a written manifest on the reference laptop: installs go through Steam's
-  dialog, shown in our frame.
+- ~~The client ignores a written manifest on the reference laptop~~: it happened worse (the
+  client crashed), and installs go through Steam's dialog since 2026-12-05 (issue #862).
 - Valve gives the client an interface for downloads (a D-Bus service, a documented URL).
 - gamescope stable on NVIDIA (ADR 0007): the game mode could run in it.
 - The loss of open windows when switching is felt too often: the compositor would then hide the

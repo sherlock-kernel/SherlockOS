@@ -731,6 +731,44 @@ pub mod texts {
     pub const KEYLIGHT_CUSTOM: Tr = Tr("cr-keylight-custom");
     pub const KEYLIGHT_WORDS: Tr = Tr("cr-keylight-words");
 
+    // « Ventilateurs » (lot Q-242).
+    pub const FANS: Tr = Tr("cr-fans");
+    pub const FANS_ABOUT: Tr = Tr("cr-fans-about");
+    pub const FANS_SPEED_CARD: Tr = Tr("cr-fans-speed-card");
+    pub const FANS_COOLING_CARD: Tr = Tr("cr-fans-cooling-card");
+    pub const FANS_CURVE_CARD: Tr = Tr("cr-fans-curve-card");
+    pub const FAN_SPEED: Tr = Tr("cr-fan-speed");
+    pub const FAN_PROFILE: Tr = Tr("cr-fan-profile");
+    pub const FAN_PROFILE_HELP: Tr = Tr("cr-fan-profile-help");
+    pub const FAN_PROFILE_OPEN: Tr = Tr("cr-fan-profile-open");
+    pub const FAN_CURVE: Tr = Tr("cr-fan-curve");
+    pub const FAN_CURVE_CUSTOM: Tr = Tr("cr-fan-curve-custom");
+    pub const FAN_CURVE_FIRMWARE: Tr = Tr("cr-fan-curve-firmware");
+    pub const FAN_CPU: Tr = Tr("cr-fan-cpu");
+    pub const FAN_GPU: Tr = Tr("cr-fan-gpu");
+    pub const FANS_NONE: Tr = Tr("cr-fans-none");
+    pub const FANS_WORDS: Tr = Tr("cr-fans-words");
+
+    /// The curve of the fan `number`.
+    pub fn fan_curve_of(number: u32) -> String {
+        crate::t!("cr-fan-curve-of", number = number)
+    }
+
+    /// A point of a curve: a temperature and the speed asked.
+    pub fn fan_point(temp: u32, percent: u32) -> String {
+        crate::t!("cr-fan-point", temp = temp, percent = percent)
+    }
+
+    /// A fan the chip does not name: its number.
+    pub fn fan_number(number: u32) -> String {
+        crate::t!("cr-fan-number", number = number)
+    }
+
+    /// The speed of a fan, in revolutions per minute.
+    pub fn fan_rpm(rpm: u32) -> String {
+        crate::t!("cr-fan-rpm", rpm = rpm)
+    }
+
     /// The health of the battery, with its charge cycles.
     pub fn battery_cycles(count: u32) -> String {
         crate::t!("cr-battery-cycles", count = count)
@@ -815,6 +853,10 @@ pub mod texts {
     pub const APPS_FOR_LINKS: Tr = Tr("cr-apps-for-links");
     pub const APPS_FOR_WORK: Tr = Tr("cr-apps-for-work");
     pub const APPS_FOR_MEDIA: Tr = Tr("cr-apps-for-media");
+    /// The games' card (issue #944).
+    pub const APPS_GAMES: Tr = Tr("cr-apps-games");
+    pub const GAMES_ON_DESKTOP: Tr = Tr("cr-games-on-desktop");
+    pub const GAMES_ON_DESKTOP_HELP: Tr = Tr("cr-games-on-desktop-help");
     pub const BROWSER: Tr = Tr("cr-browser");
     pub const BROWSER_HELP: Tr = Tr("cr-browser-help");
     pub const MAIL: Tr = Tr("cr-mail");
@@ -937,6 +979,7 @@ pub mod texts {
     pub const CONTRAST_WORDS: Tr = Tr("cr-contrast-words");
     pub const EFFECTS_WORDS: Tr = Tr("cr-effects-words");
     pub const APPS_WORDS: Tr = Tr("cr-apps-words");
+    pub const GAMES_ON_DESKTOP_WORDS: Tr = Tr("cr-games-on-desktop-words");
 
     // « Sécurité » (ADR 0059).
     pub const SECURITY: Tr = Tr("cr-security");

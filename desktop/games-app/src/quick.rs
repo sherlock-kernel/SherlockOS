@@ -1,13 +1,17 @@
-//! The Quick Access menu of the game mode (lot J-29), opened over the game by the guide button
-//! of a controller, or Super + G: the sound, the brightness, the Wi-Fi and its networks,
-//! Bluetooth, the battery, the frame limit, the power profile, a screenshot, Discord, a terminal,
-//! « Revenir au bureau » and « Quitter le jeu ». It is a surface of the overlay layer, in front
-//! of a game in full screen; the keyboard is its own only while it is open.
+//! « Accès rapide », the Quick Access panel of the game mode (lots J-29 and J-46), opened by the
+//! guide button of a controller or Super + G, over a game and in the interface alike: the game
+//! running (« Revenir au jeu », « Quitter le jeu » held), the sound, the brightness, the Wi-Fi
+//! and its networks, Bluetooth, « Performances » (the frame limit, the power profile, the game's
+//! counter), « Outils » (a screenshot, Discord) and « Revenir au bureau ». It is a surface of the
+//! overlay layer, in front of a game in full screen; the keyboard is its own only while it is
+//! open.
 //!
 //! Every setting goes through `system-services`, as the bar's quick settings do: the mixer
 //! (`pactl` or `wpctl`), logind for the brightness, NetworkManager, BlueZ, power-profiles-daemon.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::time::Duration;
 
 use system_services::audio::{Device, Mixer, Sound};
 use system_services::battery::{self, Battery};
@@ -16,6 +20,7 @@ use system_services::power::{self, Power, Profile};
 use system_services::{backlight, bluetooth};
 
 use crate::focus::{Direction, Focus, Rows};
+use crate::notice::{self, Failure};
 
 /// The frame limits offered, 0 for none.
 pub const FPS: [u32; 6] = [0, 30, 40, 60, 90, 120];
@@ -24,23 +29,40 @@ const STEP: u16 = 5;
 /// Networks listed at most.
 const MAX_NETWORKS: usize = 8;
 
-/// A part of the menu.
+/// A part of the panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
+    /// « Revenir au jeu »: closes the panel, the game in front.
+    Resume,
+    /// « Quitter le jeu »: held.
+    Quit,
     Volume,
     Brightness,
     Wifi,
-    /// A network of the list, by its place.
+    /// A network of the page « Wi-Fi », by its place.
     Network(usize),
     Bluetooth,
     Fps,
+    /// A frame limit of the page « Limite d'images ».
+    Rate(u32),
     Power,
+    /// A profile of the page « Énergie ».
+    Profile(Profile),
+    /// The « Compteur de performances » of the game running.
+    Counter,
     Screenshot,
     Discord,
-    Terminal,
     Desktop,
-    /// Ends the game running: held.
-    Quit,
+}
+
+/// The page the panel shows: its first, or a second one opened from a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Main,
+    Networks,
+    Fps,
+    Power,
 }
 
 /// What the machine is, as last read.
@@ -69,16 +91,103 @@ pub enum Discord {
     Native,
 }
 
-/// The menu: what it shows and where its focus is.
+/// Discord's window in the game mode, as the compositor says (lot Q-220).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Panel {
+    /// Discord has no window.
+    #[default]
+    Closed,
+    /// Over the screen, with the keyboard.
+    Shown,
+    /// Out of sight, Discord running: a call goes on.
+    Hidden,
+}
+
+/// What the tile « Discord » does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscordPress {
+    Install,
+    Open,
+    Show,
+    Hide,
+}
+
+/// The tile « Discord »: installs it, opens it, or shows and hides its window.
+pub fn discord_press(how: Discord, panel: Panel) -> DiscordPress {
+    match (how, panel) {
+        (_, Panel::Shown) => DiscordPress::Hide,
+        (_, Panel::Hidden) => DiscordPress::Show,
+        (Discord::Absent, Panel::Closed) => DiscordPress::Install,
+        (_, Panel::Closed) => DiscordPress::Open,
+    }
+}
+
+/// Discord as every place that shows it says it (lot J-49): the tile of « Accès rapide », the
+/// row of « Menu », the card of the first start. Whether an account is signed in is never
+/// read: Discord keeps it in a store of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DiscordState {
+    /// Not installed: A installs its Flatpak.
+    #[default]
+    Absent,
+    /// Not installed, and no `flatpak` to install it with: shown greyed, nothing to do.
+    NoFlatpak,
+    /// Its Flatpak installing; how far, when flatpak said it.
+    Installing(Option<u8>),
+    /// Installed, neither its window nor its socket there.
+    Installed,
+    /// Running: its socket or its window is there.
+    Open,
+}
+
+/// Discord's state from what was read: `presence` (`onboarding::discord`), its window as the
+/// compositor says, an install running, `flatpak` found.
+pub fn discord_state(
+    presence: crate::onboarding::Presence,
+    panel: Panel,
+    installing: bool,
+    flatpak: bool,
+) -> DiscordState {
+    use crate::onboarding::Presence;
+    if installing || presence == Presence::Installing {
+        return DiscordState::Installing(install_progress());
+    }
+    if panel != Panel::Closed || presence == Presence::Open {
+        return DiscordState::Open;
+    }
+    match presence {
+        Presence::Absent if !flatpak => DiscordState::NoFlatpak,
+        Presence::Absent => DiscordState::Absent,
+        _ => DiscordState::Installed,
+    }
+}
+
+/// Discord's state read now: its program, its sockets, its window, an install running, flatpak.
+/// Off the interface thread, or once a second at most: it looks at files.
+pub fn discord_now(places: &Places) -> DiscordState {
+    discord_state(
+        crate::onboarding::discord(places),
+        discord_panel(places),
+        INSTALLING.load(Ordering::Relaxed),
+        places.program("flatpak").is_some(),
+    )
+}
+
+/// The panel « Accès rapide »: what it shows and where its focus is.
 #[derive(Debug, Clone, Default)]
 pub struct Quick {
     pub status: Status,
     pub focus: Focus,
-    /// The list of the Wi-Fi networks is open under the Wi-Fi row.
-    pub networks: bool,
+    pub page: Page,
+    /// The focus of the first page, given back when a second one closes.
+    back_to: Focus,
+    /// A game runs: its strip at the top, « Quitter le jeu ».
+    pub game: bool,
+    /// The game running's « Compteur de performances », when it can be set (lot J-42).
+    pub counter: Option<bool>,
 }
 
-/// What a press in the menu asks the interface.
+/// What a press in the panel asks the interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
     Nothing,
@@ -90,49 +199,84 @@ pub enum Ask {
     Power(Profile),
     /// Joins a network; `true` when a password must be typed first.
     Join(Network, bool),
+    /// Turns the game running's « Compteur de performances » over.
+    Counter,
     Screenshot,
     Discord,
-    Terminal,
+    /// Ends Discord's Flatpak (X on its tile while it runs).
+    CloseDiscord,
     Desktop,
     /// Ends the game: held, never pressed.
     HoldQuit,
+    /// Closes the panel, the game running back in front.
     Close,
 }
 
 impl Quick {
-    /// The rows of parts, as the view draws them. « Quitter le jeu » only while one runs.
-    pub fn rows(&self, playing: bool) -> Vec<Vec<Item>> {
-        let mut rows = vec![vec![Item::Volume]];
+    /// The rows of parts of the page shown, as the view draws them: on the first, the game's
+    /// strip while one runs, the sliders, the switches side by side, « Performances »,
+    /// « Outils », « Revenir au bureau ». A part the machine cannot do is not there.
+    pub fn rows(&self) -> Vec<Vec<Item>> {
+        match self.page {
+            Page::Networks => {
+                let mut rows = vec![vec![Item::Wifi]];
+                rows.extend((0..self.networks().len()).map(|i| vec![Item::Network(i)]));
+                return rows;
+            }
+            Page::Fps => return FPS.iter().map(|f| vec![Item::Rate(*f)]).collect(),
+            Page::Power => {
+                let available = self.status.power.as_ref().map(|p| p.available.clone());
+                return available
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|p| vec![Item::Profile(p)])
+                    .collect();
+            }
+            Page::Main => {}
+        }
+        let mut rows = Vec::new();
+        if self.game {
+            rows.push(vec![Item::Resume, Item::Quit]);
+        }
+        rows.push(vec![Item::Volume]);
         if self.status.brightness.is_some() {
             rows.push(vec![Item::Brightness]);
         }
+        let mut switches = Vec::new();
         if self
             .status
             .wifi
             .as_ref()
             .is_some_and(|w| w.device.is_some())
         {
-            rows.push(vec![Item::Wifi]);
-            if self.networks {
-                for i in 0..self.networks().len() {
-                    rows.push(vec![Item::Network(i)]);
-                }
-            }
+            switches.push(Item::Wifi);
         }
         if self.status.bluetooth.is_some() {
-            rows.push(vec![Item::Bluetooth]);
+            switches.push(Item::Bluetooth);
         }
-        rows.push(vec![Item::Fps]);
-        if self.status.power.is_some() {
-            rows.push(vec![Item::Power]);
+        if !switches.is_empty() {
+            rows.push(switches);
         }
-        rows.push(vec![Item::Screenshot, Item::Discord, Item::Terminal]);
-        let mut leave = vec![Item::Desktop];
-        if playing {
-            leave.push(Item::Quit);
-        }
-        rows.push(leave);
+        rows.extend(self.performances().into_iter().map(|item| vec![item]));
+        rows.push(vec![Item::Screenshot, Item::Discord]);
+        rows.push(vec![Item::Desktop]);
         rows
+    }
+
+    /// The rows of the group « Performances »: the frame limit and the counter only with
+    /// MangoHud, the counter only for the game running.
+    pub fn performances(&self) -> Vec<Item> {
+        let mut items = Vec::new();
+        if self.status.limiter {
+            items.push(Item::Fps);
+        }
+        if self.status.power.is_some() {
+            items.push(Item::Power);
+        }
+        if self.game && self.status.limiter && self.counter.is_some() {
+            items.push(Item::Counter);
+        }
+        items
     }
 
     /// The networks listed, the one connected first.
@@ -142,18 +286,48 @@ impl Quick {
         })
     }
 
-    pub fn focused(&self, playing: bool) -> Option<Item> {
-        let rows = self.rows(playing);
+    pub fn focused(&self) -> Option<Item> {
+        let rows = self.rows();
         let focus = self.focus.clamp(&Rows(rows.iter().map(Vec::len).collect()));
         rows.get(focus.row)?.get(focus.column).cloned()
     }
 
+    /// The focus on `item`, when it is shown.
+    pub fn focus_on(&mut self, item: &Item) {
+        if let Some((row, column)) = self
+            .rows()
+            .iter()
+            .enumerate()
+            .find_map(|(r, line)| line.iter().position(|i| i == item).map(|c| (r, c)))
+        {
+            self.focus = Focus::at(row, column);
+        }
+    }
+
+    /// A second page, its first row focused.
+    fn open(&mut self, page: Page) {
+        self.back_to = self.focus;
+        self.page = page;
+        self.focus = Focus::default();
+    }
+
+    /// Back to the first page, on the row the second one was opened from: `false` when the
+    /// first page shows already.
+    pub fn back(&mut self) -> bool {
+        if self.page == Page::Main {
+            return false;
+        }
+        self.page = Page::Main;
+        self.focus = self.back_to;
+        true
+    }
+
     /// A move: up and down between the rows; left and right change the value of a slider or a
-    /// choice, or move along the row of the tools.
-    pub fn moved(&mut self, direction: Direction, playing: bool) -> Ask {
+    /// choice, or move along a row of two parts.
+    pub fn moved(&mut self, direction: Direction) -> Ask {
         let sideways = matches!(direction, Direction::Left | Direction::Right);
         let up = direction == Direction::Right;
-        match self.focused(playing) {
+        match self.focused() {
             Some(Item::Volume) if sideways => {
                 let now = self.status.sound.map_or(0, |s| s.volume);
                 return Ask::Volume(step(now, up).min(100));
@@ -162,7 +336,7 @@ impl Quick {
                 let now = u16::from(self.status.brightness.unwrap_or(0));
                 return Ask::Brightness(step(now, up).clamp(5, 100) as u8);
             }
-            Some(Item::Fps) if sideways && self.status.limiter => {
+            Some(Item::Fps) if sideways => {
                 let at = FPS.iter().position(|f| *f == self.status.fps).unwrap_or(0);
                 let next = if up {
                     (at + 1).min(FPS.len() - 1)
@@ -190,14 +364,16 @@ impl Quick {
             }
             _ => {}
         }
-        let rows = Rows(self.rows(playing).iter().map(Vec::len).collect());
+        let rows = Rows(self.rows().iter().map(Vec::len).collect());
         self.focus = self.focus.moved(&rows, direction);
         Ask::Nothing
     }
 
     /// The bottom button on the focused part.
-    pub fn select(&mut self, playing: bool) -> Ask {
-        match self.focused(playing) {
+    pub fn select(&mut self) -> Ask {
+        match self.focused() {
+            Some(Item::Resume) => Ask::Close,
+            Some(Item::Quit) => Ask::HoldQuit,
             Some(Item::Volume) => {
                 let muted = self.status.sound.is_some_and(|s| s.muted);
                 // Unmuted at once by a volume; muted by its button.
@@ -207,13 +383,14 @@ impl Quick {
                     Ask::Volume(0)
                 }
             }
+            // On: its networks, on their page, which turns it off on its first row.
             Some(Item::Wifi) => {
                 let on = self.status.wifi.as_ref().is_some_and(|w| w.enabled);
-                if on && !self.networks {
-                    self.networks = true;
+                if on && self.page == Page::Main {
+                    self.open(Page::Networks);
                     Ask::Nothing
                 } else if on {
-                    self.networks = false;
+                    self.back();
                     Ask::Wifi(false)
                 } else {
                     Ask::Wifi(true)
@@ -229,12 +406,33 @@ impl Quick {
                 None => Ask::Nothing,
             },
             Some(Item::Bluetooth) => Ask::Bluetooth(!self.status.bluetooth.unwrap_or(false)),
+            Some(Item::Fps) => {
+                self.open(Page::Fps);
+                let at = FPS.iter().position(|f| *f == self.status.fps).unwrap_or(0);
+                self.focus = Focus::at(at, 0);
+                Ask::Nothing
+            }
+            Some(Item::Power) => {
+                let active = self.status.power.as_ref().and_then(|p| p.active);
+                self.open(Page::Power);
+                if let Some(active) = active {
+                    self.focus_on(&Item::Profile(active));
+                }
+                Ask::Nothing
+            }
+            Some(Item::Rate(fps)) => {
+                self.back();
+                Ask::Fps(fps)
+            }
+            Some(Item::Profile(profile)) => {
+                self.back();
+                Ask::Power(profile)
+            }
+            Some(Item::Counter) => Ask::Counter,
             Some(Item::Screenshot) => Ask::Screenshot,
             Some(Item::Discord) => Ask::Discord,
-            Some(Item::Terminal) => Ask::Terminal,
             Some(Item::Desktop) => Ask::Desktop,
-            Some(Item::Quit) => Ask::HoldQuit,
-            Some(Item::Brightness | Item::Fps | Item::Power) | None => Ask::Nothing,
+            Some(Item::Brightness) | None => Ask::Nothing,
         }
     }
 }
@@ -253,14 +451,23 @@ pub struct Places {
     /// `$XDG_RUNTIME_DIR`.
     pub runtime: PathBuf,
     pub home: PathBuf,
+    /// `$XDG_STATE_HOME`, `~/.local/state` by default: under the home, which Steam's container
+    /// shares (the runtime folder it does not).
+    pub state: PathBuf,
     pub path: Vec<PathBuf>,
 }
 
 impl Places {
     pub fn of_session() -> Option<Self> {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        let state = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".local/state"));
         Some(Self {
             runtime: PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?),
-            home: PathBuf::from(std::env::var_os("HOME")?),
+            home,
+            state,
             path: std::env::var_os("PATH")
                 .map(|p| std::env::split_paths(&p).collect())
                 .unwrap_or_default(),
@@ -273,12 +480,13 @@ impl Places {
 
     /// The configuration MangoHud reads, and reads again when it changes: the frame limit.
     pub fn mangohud(&self) -> PathBuf {
-        self.runtime.join(MANGOHUD_FILE)
+        self.state.join(MANGOHUD_FILE)
     }
 }
 
-/// The file of the frame limit, in the runtime folder.
-pub const MANGOHUD_FILE: &str = "sherlockos-mangohud.conf";
+/// The file of the frame limit, in the state folder: Steam's container (pressure-vessel) shares
+/// the home, not `$XDG_RUNTIME_DIR`, so MangoHud could not read a file kept there (#921).
+pub const MANGOHUD_FILE: &str = "sherlockos/mangohud.conf";
 pub const DISCORD_FLATPAK: &str = "com.discordapp.Discord";
 
 /// The variables that put MangoHud, hidden, under the games Steam starts, with our file: its
@@ -311,10 +519,25 @@ pub fn read_fps(file: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-/// Writes the frame limit, MangoHud's overlay hidden.
+/// Whether the file shows MangoHud's overlay: the « Compteur de performances » of the game
+/// started last (lot J-42).
+pub fn read_shown(file: &Path) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|text| !text.lines().any(|l| l == "no_display"))
+}
+
+/// Writes the frame limit, MangoHud's overlay shown or hidden as it was.
 pub fn write_fps(file: &Path, fps: u32) -> std::io::Result<()> {
+    write_mangohud(file, fps, read_shown(file))
+}
+
+/// Writes the frame limit and whether MangoHud's overlay shows.
+pub fn write_mangohud(file: &Path, fps: u32, shown: bool) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let tmp = file.with_extension("tmp");
-    std::fs::write(&tmp, format!("no_display\nfps_limit={fps}\n"))?;
+    let hidden = if shown { "" } else { "no_display\n" };
+    std::fs::write(&tmp, format!("{hidden}fps_limit={fps}\n"))?;
     std::fs::rename(&tmp, file)
 }
 
@@ -358,6 +581,41 @@ pub fn link_discord_sockets(places: &Places) -> usize {
     made
 }
 
+/// The file where the compositor says where Discord's window stands: `shown`, `hidden`, or no
+/// file while Discord has no window (`desktop/compositor/src/game_panel.rs`).
+pub const DISCORD_PANEL_FILE: &str = "sherlockos-discord-panel";
+/// The file that asks the compositor to `show` or `hide` Discord's window.
+pub const DISCORD_REQUEST_FILE: &str = "sherlockos-discord-request";
+
+/// Where Discord's window stands, as the compositor wrote it: for the Quick Access menu, the
+/// hint over Discord and the account menu.
+pub fn discord_panel(places: &Places) -> Panel {
+    use std::io::Read as _;
+    let mut word = String::new();
+    let read = std::fs::File::open(places.runtime.join(DISCORD_PANEL_FILE))
+        .and_then(|file| file.take(16).read_to_string(&mut word));
+    match (read, word.trim()) {
+        (Ok(_), "shown") => Panel::Shown,
+        (Ok(_), "hidden") => Panel::Hidden,
+        _ => Panel::Closed,
+    }
+}
+
+/// Asks the compositor to show Discord's window again, or to hide it.
+pub fn ask_panel(places: &Places, show: bool) -> std::io::Result<()> {
+    let word = if show { "show" } else { "hide" };
+    std::fs::write(places.runtime.join(DISCORD_REQUEST_FILE), word)
+}
+
+/// The file that asks the compositor to bring the game running back in front (issue #916).
+pub const GAME_FRONT_FILE: &str = "sherlockos-game-front";
+
+/// Asks the compositor to bring the window of the Steam game `appid` back in front: out of its
+/// minimized state, raised, with the keyboard.
+pub fn ask_game_front(places: &Places, appid: u32) -> std::io::Result<()> {
+    std::fs::write(places.runtime.join(GAME_FRONT_FILE), format!("{appid}\n"))
+}
+
 /// The command that opens Discord, or installs its Flatpak from Flathub when it is absent.
 pub fn discord_command(places: &Places, how: Discord) -> Option<(PathBuf, Vec<String>)> {
     let flatpak = || places.program("flatpak");
@@ -377,14 +635,135 @@ pub fn discord_command(places: &Places, how: Discord) -> Option<(PathBuf, Vec<St
     }
 }
 
-/// The terminal opened over the game: SherlockOS's own when it is there, the session's
-/// default otherwise.
-pub fn terminal(places: &Places) -> Option<PathBuf> {
-    places.program("sherlockos-terminal").or_else(|| {
-        mime_apps::pick_terminal(std::env::var("TERMINAL").ok().as_deref())
-            .and_then(|command| command.into_iter().next())
-            .map(PathBuf::from)
-    })
+/// The command that ends Discord's Flatpak, its window and its calls with it.
+pub fn discord_kill(places: &Places) -> Option<(PathBuf, Vec<String>)> {
+    Some((
+        places.program("flatpak")?,
+        vec!["kill".into(), DISCORD_FLATPAK.into()],
+    ))
+}
+
+/// Where Flathub describes itself, for the user installation.
+pub const FLATHUB_REPO: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+/// The longest reason shown for a failed install, in characters.
+const MAX_REASON: usize = 200;
+/// The end of what flatpak writes kept while it runs, in bytes.
+const MAX_STDERR: usize = 16 * 1024;
+
+/// How far the install of Discord's Flatpak is, as flatpak last wrote it; `NO_PROGRESS` before
+/// it says. One install at a time: the tile, the menu and the first start all wait for it.
+static PROGRESS: AtomicU8 = AtomicU8::new(NO_PROGRESS);
+/// An install of Discord's Flatpak is running.
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+const NO_PROGRESS: u8 = u8::MAX;
+
+/// How far the install of Discord is, in percent, once flatpak said it (lot J-49).
+pub fn install_progress() -> Option<u8> {
+    let percent = PROGRESS.load(Ordering::Relaxed);
+    (percent <= 100).then_some(percent)
+}
+
+/// How far the install shows, for the captures.
+#[cfg(test)]
+pub fn show_progress(percent: Option<u8>) {
+    PROGRESS.store(percent.unwrap_or(NO_PROGRESS), Ordering::Relaxed);
+}
+
+/// The last percentage in what flatpak wrote: « Installing 1/1… ████ 40%  1.2 MB/s ».
+fn progress_in(text: &str) -> Option<u8> {
+    text.split(|c: char| c.is_whitespace() || c == '…')
+        .filter_map(|word| word.strip_suffix('%'))
+        .filter_map(|n| n.parse::<u8>().ok())
+        .rfind(|n| *n <= 100)
+}
+
+/// Installs Discord's Flatpak: `install` is the command `discord_command` gives when Discord is
+/// absent. Flathub comes with the system installation only (Arch's `flatpak` package), so it is
+/// added to the user installation first. Blocking: off the interface thread. How far it is can
+/// be read meanwhile (`install_progress`). On failure, the last line flatpak wrote, logged too.
+pub fn install_discord(flatpak: &Path, install: &[String]) -> Result<(), String> {
+    PROGRESS.store(NO_PROGRESS, Ordering::Relaxed);
+    INSTALLING.store(true, Ordering::Relaxed);
+    let remote: Vec<String> = [
+        "remote-add",
+        "--user",
+        "--if-not-exists",
+        "flathub",
+        FLATHUB_REPO,
+    ]
+    .map(String::from)
+    .into();
+    let done =
+        run_flatpak(flatpak, &remote, false).and_then(|()| run_flatpak(flatpak, install, true));
+    PROGRESS.store(NO_PROGRESS, Ordering::Relaxed);
+    INSTALLING.store(false, Ordering::Relaxed);
+    match &done {
+        Ok(()) => tracing::info!("Discord's Flatpak installed from Flathub"),
+        Err(reason) => tracing::warn!(%reason, "Discord's Flatpak is not installed"),
+    }
+    done
+}
+
+/// Runs flatpak, its output and its errors on one pipe; with `follow`, the percentages it writes
+/// are kept for `install_progress`. On failure, its last error line, or its exit code when it
+/// wrote none.
+fn run_flatpak(flatpak: &Path, args: &[String], follow: bool) -> Result<(), String> {
+    use std::io::Read as _;
+    let (mut output, writer) = std::io::pipe().map_err(|e| format!("pipe: {e}"))?;
+    let errors = writer.try_clone().map_err(|e| format!("pipe: {e}"))?;
+    let mut command = std::process::Command::new(flatpak);
+    command
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(writer)
+        .stderr(errors);
+    let mut child = command.spawn().map_err(|e| format!("flatpak: {e}"))?;
+    // Our ends of the pipe closed, so that it ends with flatpak.
+    drop(command);
+    // Read to its end, so that flatpak never waits on a full pipe, keeping only the end.
+    let mut tail = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match output.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if follow && let Some(percent) = progress_in(&String::from_utf8_lossy(&chunk[..n]))
+                {
+                    PROGRESS.store(percent, Ordering::Relaxed);
+                }
+                tail.extend_from_slice(&chunk[..n]);
+                if tail.len() > MAX_STDERR {
+                    tail.drain(..tail.len() - MAX_STDERR);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    let status = child.wait().map_err(|e| format!("flatpak: {e}"))?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(last_line(&String::from_utf8_lossy(&tail))
+        .unwrap_or_else(|| format!("flatpak {}", status.code().unwrap_or(-1))))
+}
+
+/// The last error line, else the last line that says something, bounded (flatpak rewrites its
+/// progress with `\r`).
+fn last_line(text: &str) -> Option<String> {
+    let lines = || text.split(['\n', '\r']).map(str::trim);
+    let line = lines()
+        .rfind(|l| l.starts_with("error:"))
+        .or_else(|| lines().rfind(|l| !l.is_empty()))?;
+    let mut bounded: String = line
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_REASON)
+        .collect();
+    if line.chars().count() > MAX_REASON {
+        bounded.push('…');
+    }
+    Some(bounded)
 }
 
 /// The file that asks the compositor for a screenshot of the screen, in the runtime folder.
@@ -414,8 +793,51 @@ pub async fn read(places: Option<Places>) -> Status {
     status
 }
 
-/// Applies one change; what to say when it fails.
-pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(), String> {
+/// `NM_STATE_CONNECTED_SITE`: a default route at least. Below, no network leads anywhere.
+const NM_ROUTED: u32 = 60;
+
+/// Whether a network leads somewhere, for the header of the interface (lot J-37): read every
+/// second from NetworkManager's state, on one connection to the system bus kept for it.
+/// Unknown without NetworkManager.
+pub async fn online() -> Option<bool> {
+    static BUS: std::sync::OnceLock<zbus::Connection> = std::sync::OnceLock::new();
+    let bus = match BUS.get() {
+        Some(bus) => bus.clone(),
+        None => {
+            let bus = zbus::Connection::system().await.ok()?;
+            BUS.get_or_init(|| bus).clone()
+        }
+    };
+    let state: u32 = system_services::bus::get(
+        &bus,
+        network::SERVICE,
+        network::PATH,
+        network::MANAGER,
+        "State",
+    )
+    .await
+    .ok()?;
+    Some(state >= NM_ROUTED)
+}
+
+/// Applies one change; on failure, the case that says it, the raw error in the journal
+/// (issue #872).
+pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(), Failure> {
+    let failure = match &ask {
+        Ask::Volume(_) => Failure::Sound,
+        Ask::Brightness(_) => Failure::Brightness,
+        Ask::Wifi(_) => Failure::NetworkManager,
+        Ask::Bluetooth(_) => Failure::Bluetooth,
+        Ask::Power(_) => Failure::Power,
+        Ask::Fps(_) => Failure::FrameLimit,
+        _ => return Ok(()),
+    };
+    change(ask, status, places)
+        .await
+        .map_err(|error| notice::failed(failure, &error))
+}
+
+async fn change(ask: Ask, status: Status, places: Option<Places>) -> Result<(), String> {
     let failed = |e: system_services::Problem| e.to_string();
     match ask {
         Ask::Volume(0) => Mixer::find().mute(Device::Output, true).map_err(failed),
@@ -444,28 +866,71 @@ pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(
             let bus = zbus::Connection::system()
                 .await
                 .map_err(|e| e.to_string())?;
-            let state = status.power.ok_or_else(|| String::from("power"))?;
+            let state = status
+                .power
+                .ok_or_else(|| String::from("no power profiles"))?;
             power::choose(&bus, &state, profile).await.map_err(failed)
         }
         Ask::Fps(fps) => {
-            let places = places.ok_or_else(|| String::from("XDG_RUNTIME_DIR"))?;
+            let places = places.ok_or_else(|| String::from("no XDG_RUNTIME_DIR"))?;
             write_fps(&places.mangohud(), fps).map_err(|e| e.to_string())
         }
         _ => Ok(()),
     }
 }
 
-/// Joins `network`, with `password` when one was typed.
-pub async fn join(network: Network, password: Option<String>) -> Result<Outcome, String> {
-    let bus = zbus::Connection::system()
+/// Joins `network`, with `password` when one was typed; NetworkManager not reached is said.
+pub async fn join(network: Network, password: Option<String>) -> Result<Outcome, Failure> {
+    let joined = async {
+        let bus = zbus::Connection::system()
+            .await
+            .map_err(|e| e.to_string())?;
+        let wifi = network::read(&bus).await.map_err(|e| e.to_string())?;
+        let device = wifi.device.ok_or_else(|| String::from("no Wi-Fi device"))?;
+        network::join(&bus, &device, &network, password.as_deref())
+            .await
+            .map_err(|e| e.to_string())
+    };
+    joined
         .await
-        .map_err(|e| e.to_string())?;
-    let wifi = network::read(&bus).await.map_err(|e| e.to_string())?;
-    let device = wifi.device.ok_or_else(|| String::from("Wi-Fi"))?;
-    network::join(&bus, &device, &network, password.as_deref())
-        .await
-        .map_err(|e| e.to_string())
+        .map_err(|error| notice::failed(Failure::NetworkManager, &error))
 }
+
+/// Asks the compositor for a capture of the screen through `file`, once the menu has left the
+/// screen, and waits for it to take the request: it removes the file when it draws the screen
+/// (`compositor/src/mode_switch.rs`). A request not taken in `CAPTURE_WAIT` is taken back, so
+/// that no capture comes later. Whether it was taken; why not in the journal. Blocking: off the
+/// interface thread.
+pub fn screenshot(file: Option<&Path>, delay: Duration) -> bool {
+    ask_capture(file, delay, CAPTURE_WAIT)
+}
+
+fn ask_capture(file: Option<&Path>, delay: Duration, wait: Duration) -> bool {
+    let Some(file) = file else {
+        tracing::warn!("no capture: no XDG_RUNTIME_DIR");
+        return false;
+    };
+    std::thread::sleep(delay);
+    if let Err(error) = std::fs::write(file, b"") {
+        tracing::warn!(%error, "no capture: its request is not written");
+        return false;
+    }
+    let asked = std::time::Instant::now();
+    while asked.elapsed() < wait {
+        if !file.exists() {
+            return true;
+        }
+        std::thread::sleep(CAPTURE_POLL);
+    }
+    let _ = std::fs::remove_file(file);
+    tracing::warn!("no capture: the compositor did not take its request");
+    false
+}
+
+/// How long the compositor may take to take a capture asked for: it reads its requests every
+/// half second. How often the request is looked at meanwhile.
+const CAPTURE_WAIT: Duration = Duration::from_secs(3);
+const CAPTURE_POLL: Duration = Duration::from_millis(100);
 
 #[cfg(test)]
 mod tests {
@@ -514,22 +979,117 @@ mod tests {
         }
     }
 
+    /// The capture of « Accès rapide » is said saved only once the compositor took its
+    /// request; a request left untaken is said failed and taken back (issue #881).
+    #[test]
+    fn a_capture_is_said_saved_once_the_compositor_takes_it() {
+        let dir = std::env::temp_dir().join(format!("games-capture-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(SCREENSHOT_FILE);
+        let watched = file.clone();
+        let compositor = std::thread::spawn(move || {
+            for _ in 0..100 {
+                if std::fs::remove_file(&watched).is_ok() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        assert!(ask_capture(
+            Some(&file),
+            Duration::ZERO,
+            Duration::from_secs(2)
+        ));
+        compositor.join().unwrap();
+        let short = Duration::from_millis(250);
+        assert!(!ask_capture(Some(&file), Duration::ZERO, short));
+        assert!(!file.exists(), "the request is taken back");
+        assert!(!ask_capture(None, Duration::ZERO, short));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The tile « Discord » hides Discord's window shown over the screen, shows it again once
+    /// hidden, and opens Discord only when it has no window (lot Q-220).
+    #[test]
+    fn the_discord_tile_shows_and_hides_its_window() {
+        let dir = std::env::temp_dir().join(format!("games-panel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let places = Places {
+            runtime: dir.clone(),
+            home: dir.join("home"),
+            state: dir.join("home/.local/state"),
+            path: Vec::new(),
+        };
+        assert_eq!(discord_panel(&places), Panel::Closed);
+        let flatpak = Discord::Flatpak;
+        assert_eq!(discord_press(flatpak, Panel::Closed), DiscordPress::Open);
+        assert_eq!(
+            discord_press(Discord::Absent, Panel::Closed),
+            DiscordPress::Install
+        );
+
+        std::fs::write(dir.join(DISCORD_PANEL_FILE), "shown").unwrap();
+        let panel = discord_panel(&places);
+        assert_eq!(panel, Panel::Shown);
+        assert_eq!(discord_press(flatpak, panel), DiscordPress::Hide);
+        ask_panel(&places, false).unwrap();
+        let request = dir.join(DISCORD_REQUEST_FILE);
+        assert_eq!(std::fs::read_to_string(&request).unwrap(), "hide");
+
+        std::fs::write(dir.join(DISCORD_PANEL_FILE), "hidden").unwrap();
+        let panel = discord_panel(&places);
+        assert_eq!(panel, Panel::Hidden);
+        assert_eq!(discord_press(flatpak, panel), DiscordPress::Show);
+        ask_panel(&places, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&request).unwrap(), "show");
+
+        std::fs::write(dir.join(DISCORD_PANEL_FILE), "anything").unwrap();
+        assert_eq!(discord_panel(&places), Panel::Closed);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Lot J-46: the game's strip only while one runs, the switches side by side, the group
+    /// « Performances » as the machine has it, « Outils » without « Terminal », the way back to
+    /// the desktop last.
     #[test]
     fn the_rows_follow_what_the_machine_has() {
         let mut quick = Quick {
             status: status(),
+            game: true,
+            counter: Some(false),
             ..Quick::default()
         };
-        let rows = quick.rows(true);
-        assert_eq!(rows.len(), 8);
-        assert_eq!(rows.last().unwrap(), &[Item::Desktop, Item::Quit]);
-        assert_eq!(quick.rows(false).last().unwrap(), &[Item::Desktop]);
+        assert_eq!(
+            quick.rows(),
+            vec![
+                vec![Item::Resume, Item::Quit],
+                vec![Item::Volume],
+                vec![Item::Brightness],
+                vec![Item::Wifi, Item::Bluetooth],
+                vec![Item::Fps],
+                vec![Item::Power],
+                vec![Item::Counter],
+                vec![Item::Screenshot, Item::Discord],
+                vec![Item::Desktop],
+            ]
+        );
+        assert_eq!(quick.focused(), Some(Item::Resume), "the game first");
+        assert_eq!(quick.select(), Ask::Close, "« Revenir au jeu »");
+        quick.game = false;
+        assert_eq!(quick.rows().len(), 7, "no strip, no counter");
+        assert_eq!(quick.rows().last().unwrap(), &[Item::Desktop]);
         quick.status.brightness = None;
         quick.status.power = None;
+        quick.status.limiter = false;
         assert_eq!(
-            quick.rows(false).len(),
-            6,
-            "no brightness on a desktop, no daemon"
+            quick.rows(),
+            vec![
+                vec![Item::Volume],
+                vec![Item::Wifi, Item::Bluetooth],
+                vec![Item::Screenshot, Item::Discord],
+                vec![Item::Desktop],
+            ],
+            "no brightness on a desktop, no daemon, no MangoHud"
         );
     }
 
@@ -537,31 +1097,69 @@ mod tests {
     fn sideways_changes_the_values() {
         let mut quick = Quick {
             status: status(),
+            game: true,
+            counter: Some(false),
             ..Quick::default()
         };
-        assert_eq!(quick.moved(Direction::Right, true), Ask::Volume(45));
-        assert_eq!(quick.moved(Direction::Down, true), Ask::Nothing);
-        assert_eq!(quick.moved(Direction::Left, true), Ask::Brightness(65));
-        // Down to the frame limit: Wi-Fi, Bluetooth, then it.
-        for _ in 0..3 {
-            quick.moved(Direction::Down, true);
-        }
-        assert_eq!(quick.focused(true), Some(Item::Fps));
-        assert_eq!(quick.moved(Direction::Right, true), Ask::Fps(30));
+        quick.moved(Direction::Down);
+        assert_eq!(quick.moved(Direction::Right), Ask::Volume(45));
+        assert_eq!(quick.moved(Direction::Down), Ask::Nothing);
+        assert_eq!(quick.moved(Direction::Left), Ask::Brightness(65));
+        // Down to the switches, along them, then to the frame limit.
+        quick.moved(Direction::Down);
+        assert_eq!(quick.focused(), Some(Item::Wifi));
+        quick.moved(Direction::Right);
+        assert_eq!(quick.focused(), Some(Item::Bluetooth));
+        assert_eq!(quick.select(), Ask::Bluetooth(false));
+        quick.moved(Direction::Down);
+        assert_eq!(quick.focused(), Some(Item::Fps));
+        assert_eq!(quick.moved(Direction::Right), Ask::Fps(30));
         quick.status.fps = 120;
-        assert_eq!(quick.moved(Direction::Right, true), Ask::Fps(120));
-        quick.moved(Direction::Down, true);
+        assert_eq!(quick.moved(Direction::Right), Ask::Fps(120));
+        quick.moved(Direction::Down);
         assert_eq!(
-            quick.moved(Direction::Right, true),
+            quick.moved(Direction::Right),
             Ask::Power(Profile::Performance)
         );
-        quick.moved(Direction::Down, true);
-        assert_eq!(quick.moved(Direction::Right, true), Ask::Nothing);
-        assert_eq!(quick.focused(true), Some(Item::Discord));
-        assert_eq!(quick.select(true), Ask::Discord);
-        quick.moved(Direction::Down, true);
-        quick.moved(Direction::Right, true);
-        assert_eq!(quick.select(true), Ask::HoldQuit, "never at a press");
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Counter);
+        quick.moved(Direction::Down);
+        assert_eq!(quick.moved(Direction::Right), Ask::Nothing);
+        assert_eq!(quick.focused(), Some(Item::Discord));
+        assert_eq!(quick.select(), Ask::Discord);
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Desktop);
+        quick.focus = Focus::at(0, 1);
+        assert_eq!(quick.select(), Ask::HoldQuit, "never at a press");
+    }
+
+    /// « Limite d'images » and « Énergie » open their choices as a second page, on the one
+    /// chosen; a choice made, B or not, the first page shows again on the same row.
+    #[test]
+    fn the_frame_limit_and_the_energy_have_their_pages() {
+        let mut quick = Quick {
+            status: Status {
+                fps: 60,
+                ..status()
+            },
+            ..Quick::default()
+        };
+        quick.focus_on(&Item::Fps);
+        let row = quick.focus;
+        assert_eq!(quick.select(), Ask::Nothing);
+        assert_eq!(quick.page, Page::Fps);
+        assert_eq!(quick.focused(), Some(Item::Rate(60)), "the one chosen");
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Fps(90));
+        assert_eq!((quick.page, quick.focus), (Page::Main, row));
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Nothing);
+        assert_eq!(quick.page, Page::Power);
+        assert_eq!(quick.rows().len(), 3);
+        assert_eq!(quick.focused(), Some(Item::Profile(Profile::Balanced)));
+        assert!(quick.back());
+        assert!(!quick.back(), "the first page already");
+        assert_eq!(quick.focused(), Some(Item::Power));
     }
 
     #[test]
@@ -570,20 +1168,27 @@ mod tests {
             status: status(),
             ..Quick::default()
         };
-        quick.focus = Focus::at(2, 0);
-        assert_eq!(quick.focused(false), Some(Item::Wifi));
-        assert_eq!(quick.select(false), Ask::Nothing);
-        assert!(quick.networks);
-        quick.moved(Direction::Down, false);
-        assert_eq!(quick.select(false), Ask::Nothing, "the one connected");
-        quick.moved(Direction::Down, false);
-        let Ask::Join(network, true) = quick.select(false) else {
+        quick.focus_on(&Item::Wifi);
+        assert_eq!(quick.select(), Ask::Nothing);
+        assert_eq!(quick.page, Page::Networks);
+        assert_eq!(quick.rows().len(), 3, "the switch, two networks");
+        quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Nothing, "the one connected");
+        quick.moved(Direction::Down);
+        let Ask::Join(network, true) = quick.select() else {
             panic!("a password is asked");
         };
         assert_eq!(network.ssid, "Voisin");
-        quick.focus = Focus::at(2, 0);
-        assert_eq!(quick.select(false), Ask::Wifi(false));
-        assert!(!quick.networks);
+        quick.focus = Focus::default();
+        assert_eq!(
+            quick.select(),
+            Ask::Wifi(false),
+            "its first row turns it off"
+        );
+        assert_eq!(quick.page, Page::Main);
+        assert_eq!(quick.focused(), Some(Item::Wifi));
+        quick.status.wifi.as_mut().unwrap().enabled = false;
+        assert_eq!(quick.select(), Ask::Wifi(true));
     }
 
     #[test]
@@ -594,6 +1199,7 @@ mod tests {
         let places = Places {
             runtime: dir.clone(),
             home: dir.join("home"),
+            state: dir.join("home/.local/state"),
             path: vec![bin.clone()],
         };
         assert!(
@@ -603,6 +1209,15 @@ mod tests {
         std::fs::write(bin.join("mangohud"), "").unwrap();
         let vars = limiter_variables(&places);
         assert_eq!(vars[0], ("MANGOHUD".into(), "1".into()));
+        // #921: the file is under the home Steam's container shares, never under the runtime
+        // folder it does not, and it holds `no_display` from the start.
+        let file = PathBuf::from(&vars[1].1);
+        assert!(file.starts_with(places.home.join(".local/state")));
+        assert_ne!(file.parent(), Some(places.runtime.as_path()));
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "no_display\nfps_limit=0\n"
+        );
         assert_eq!(read_fps(&places.mangohud()), 0);
         write_fps(&places.mangohud(), 60).unwrap();
         assert_eq!(read_fps(&places.mangohud()), 60);
@@ -610,6 +1225,15 @@ mod tests {
             std::fs::read_to_string(places.mangohud()).unwrap(),
             "no_display\nfps_limit=60\n"
         );
+        assert!(!read_shown(&places.mangohud()));
+        // A game's « Compteur de performances » (lot J-42): the overlay shown, the limit kept.
+        write_mangohud(&places.mangohud(), 60, true).unwrap();
+        write_fps(&places.mangohud(), 30).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(places.mangohud()).unwrap(),
+            "fps_limit=30\n"
+        );
+        assert!(read_shown(&places.mangohud()));
         assert_eq!(discord(&places), Discord::Absent);
         assert!(
             discord_command(&places, Discord::Absent).is_none(),
@@ -626,6 +1250,183 @@ mod tests {
         assert_eq!(link_discord_sockets(&places), 1);
         assert_eq!(link_discord_sockets(&places), 0, "already there");
         assert!(dir.join("discord-ipc-0").is_symlink());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A `flatpak` as on a fresh system: Flathub is a remote of the system installation only,
+    /// the user installation has none until `remote-add --user` adds it. Next to an `offline`
+    /// file, Flathub cannot be reached.
+    const FLATPAK: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+echo "$*" >> "$here/calls"
+case "$1 $2" in
+"remote-add --user")
+    [ "$3" = --if-not-exists ] || [ ! -e "$here/user-flathub" ] || exit 1
+    [ -e "$here/offline" ] && { printf 'Adding…\nerror: Unable to load summary from remote flathub: Could not resolve hostname\n\n' >&2; exit 1; }
+    touch "$here/user-flathub"; exit 0 ;;
+"install --user")
+    [ -e "$here/user-flathub" ] || { echo 'error: Remote "flathub" not found in the user installation' >&2; exit 1; }
+    printf 'Installing 1/1… ████████             40%%  1.2 MB/s\r' ; echo "Installing $5"; exit 0 ;;
+esac
+exit 2
+"#;
+
+    #[test]
+    fn discord_installs_from_flathub_into_an_empty_user_installation() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("games-flathub-{}", std::process::id()));
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let flatpak = bin.join("flatpak");
+        std::fs::write(&flatpak, FLATPAK).unwrap();
+        std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let places = Places {
+            runtime: dir.clone(),
+            home: dir.join("home"),
+            state: dir.join("home/.local/state"),
+            path: vec![bin.clone()],
+        };
+        let (program, args) = discord_command(&places, Discord::Absent).unwrap();
+        assert_eq!(
+            std::process::Command::new(&program)
+                .args(&args)
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .code(),
+            Some(1),
+            "the install alone fails, as on the machine"
+        );
+
+        assert_eq!(install_discord(&program, &args), Ok(()));
+        let calls = std::fs::read_to_string(bin.join("calls")).unwrap();
+        assert!(
+            calls.ends_with(&format!(
+                "remote-add --user --if-not-exists flathub {FLATHUB_REPO}\n\
+                 install --user --noninteractive flathub {DISCORD_FLATPAK}\n"
+            )),
+            "{calls}"
+        );
+        assert_eq!(install_discord(&program, &args), Ok(()), "once more");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_install_says_flatpaks_last_line() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("games-flathub-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let flatpak = dir.join("flatpak");
+        std::fs::write(&flatpak, FLATPAK).unwrap();
+        std::fs::write(dir.join("offline"), "").unwrap();
+        std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let install = [
+            "install",
+            "--user",
+            "--noninteractive",
+            "flathub",
+            DISCORD_FLATPAK,
+        ]
+        .map(String::from);
+        assert_eq!(
+            install_discord(&flatpak, &install),
+            Err(
+                "error: Unable to load summary from remote flathub: Could not resolve hostname"
+                    .into()
+            )
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(last_line(" \r\n"), None);
+        let long = last_line(&"x".repeat(1000)).unwrap();
+        assert_eq!(long.chars().count(), MAX_REASON + 1, "bounded, then …");
+        assert_eq!(
+            last_line("error: Unable to pull\nInstalling 1/1… 0%\r"),
+            Some("error: Unable to pull".into()),
+            "its error, though its progress follows on the same pipe"
+        );
+    }
+
+    /// How far the install is, from what flatpak writes as it goes (lot J-49).
+    #[test]
+    fn the_install_says_how_far_it_is() {
+        assert_eq!(
+            progress_in("Installing 1/1… ████              40%  1.2 MB/s"),
+            Some(40)
+        );
+        assert_eq!(
+            progress_in("Installing 1/1…  10%\rInstalling 1/1…  57%\r"),
+            Some(57)
+        );
+        assert_eq!(progress_in("Installing 1/1… 100%  done"), Some(100));
+        assert_eq!(progress_in("Looking for matches…"), None);
+        assert_eq!(progress_in("150%"), None);
+    }
+
+    /// Discord says the same in every place from what is read: installing first, then open
+    /// (its window or its socket), then installed, absent, or impossible without flatpak.
+    #[test]
+    fn discord_has_one_state_everywhere() {
+        use crate::onboarding::Presence;
+        let state = |presence, panel, installing, flatpak| {
+            discord_state(presence, panel, installing, flatpak)
+        };
+        assert_eq!(
+            state(Presence::Absent, Panel::Closed, false, true),
+            DiscordState::Absent
+        );
+        assert_eq!(
+            state(Presence::Absent, Panel::Closed, false, false),
+            DiscordState::NoFlatpak
+        );
+        assert!(matches!(
+            state(Presence::Absent, Panel::Closed, true, true),
+            DiscordState::Installing(_)
+        ));
+        assert!(matches!(
+            state(Presence::Installing, Panel::Closed, false, true),
+            DiscordState::Installing(_)
+        ));
+        assert_eq!(
+            state(Presence::Installed, Panel::Closed, false, true),
+            DiscordState::Installed
+        );
+        assert_eq!(
+            state(Presence::Installed, Panel::Closed, false, false),
+            DiscordState::Installed,
+            "the program of the distribution needs no flatpak"
+        );
+        assert_eq!(
+            state(Presence::Open, Panel::Closed, false, true),
+            DiscordState::Open
+        );
+        assert_eq!(
+            state(Presence::Installed, Panel::Hidden, false, true),
+            DiscordState::Open,
+            "hidden, it runs"
+        );
+
+        let dir = std::env::temp_dir().join(format!("games-discord-now-{}", std::process::id()));
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let places = Places {
+            runtime: dir.clone(),
+            home: dir.join("home"),
+            state: dir.join("home/.local/state"),
+            path: vec![bin.clone()],
+        };
+        assert_eq!(discord_now(&places), DiscordState::NoFlatpak);
+        std::fs::write(bin.join("flatpak"), "").unwrap();
+        assert_eq!(discord_now(&places), DiscordState::Absent);
+        std::fs::create_dir_all(dir.join("home/.var/app").join(DISCORD_FLATPAK)).unwrap();
+        assert_eq!(discord_now(&places), DiscordState::Installed);
+        let sockets = dir.join("app").join(DISCORD_FLATPAK);
+        std::fs::create_dir_all(&sockets).unwrap();
+        std::fs::write(sockets.join("discord-ipc-0"), "").unwrap();
+        assert_eq!(discord_now(&places), DiscordState::Open);
+        assert_eq!(
+            discord_kill(&places).map(|(_, args)| args),
+            Some(vec!["kill".to_owned(), DISCORD_FLATPAK.to_owned()])
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

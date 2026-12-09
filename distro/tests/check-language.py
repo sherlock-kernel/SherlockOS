@@ -32,6 +32,7 @@ EXCLUDED = (
     "docs/design/",
     "docs/plan.md",
     "distro/tests/check-language.py",
+    "distro/tests/check-ui-strings.py",
     # The French translation of the README, for visitors; README.md is the reference.
     "README.fr.md",
     # The presentation of each release, for the people who install it (docs/releases.md).

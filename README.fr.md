@@ -131,7 +131,7 @@ Chaque version a ses notes, en anglais et en français, sur la
   tu peux démarrer depuis le menu de démarrage, le menu de démarrage et l'écran de démarrage de
   SherlockOS, un disque chiffré si tu le choisis (LUKS2, avec une clé de récupération), PipeWire,
   NetworkManager, les firmwares et le microcode des machines courantes, Firefox, Inquiry et
-  Kitty, Flatpak avec Flathub, un éditeur de texte, un lecteur de PDF, une visionneuse d'images,
+  Flatpak avec Flathub, un éditeur de texte, un lecteur de PDF, une visionneuse d'images,
   mpv et l'impression.
 
 ## Installer
@@ -197,7 +197,7 @@ te les propose, Bureautique cochée :
 
 | Partie | Ce qu'elle apporte |
 | --- | --- |
-| Socle | Le système, le bureau, Evidence, Control Room, Sherlock, Inquiry, Firefox, Kitty, Flatpak avec Flathub |
+| Socle | Le système, le bureau, Evidence, Control Room, Sherlock, Inquiry, Firefox, Flatpak avec Flathub |
 | Bureautique | LibreOffice, l'éditeur de texte, le lecteur de PDF, la visionneuse d'images, mpv, l'impression ; WPS Office en option, depuis Flathub |
 | Jeux | Le mode jeu, Steam et les bibliothèques 32 bits, l'ordonnanceur de jeux, MangoHud |
 | Développement | Docker Engine, Compose et Buildx, Git, les outils de compilation ; plus tard les bacs à sable et le Labo |
