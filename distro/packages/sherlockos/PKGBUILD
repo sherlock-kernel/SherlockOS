@@ -459,6 +459,8 @@ package_sherlockos-base() {
     # package brings the Flathub remote) to install the rest. The terminal is Inquiry
     # (sherlockos-terminal, above); kitty left the base in lot Q-230 (migration 0014-kitty).
     firefox flatpak
+    # A text editor in a console, for a system whose session does not start (lot G-05): nano.
+    nano
   )
   # The modules' descriptions, which sherlockos-update's `module` command, the installer and Control
   # Room read (docs/modules.md).

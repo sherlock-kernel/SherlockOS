@@ -1078,7 +1078,12 @@ impl Runner<'_> {
 
     /// The disk's packages, and those of this machine's hardware (NVIDIA's modules), from the
     /// index's release and Arch's archive at its date, in one transaction of `pacstrap`; the
-    /// recipe's initramfs settings put first. The packages downloaded are not kept.
+    /// recipe's initramfs settings put first. When the key's system cannot tell what the machine
+    /// needs, or names nothing, the installed system is asked in its turn (`arch-chroot` binds
+    /// `/sys`), and what it names comes in a second `pacstrap` from the same signed configuration:
+    /// on a desktop of the beta, the key named nothing and an RTX 3060 Ti was left without
+    /// NVIDIA's modules. Never a reason to stop: the journal says what the graphics have. The
+    /// packages downloaded are not kept.
     fn install_packages(&mut self) -> Result<(), RunError> {
         let target = self.paths.target.display().to_string();
         let files = self.paths.recipe_data.join("files").display().to_string();
@@ -1088,21 +1093,135 @@ impl Runner<'_> {
         let list = fs::read_to_string(&list_path).map_err(io_error(list_path.display()))?;
         let mut packages = source::package_list(&list);
         // The packages this machine needs beyond the common ones (docs/hardware.md).
-        if let Ok((true, said)) = self.ask("sherlockos-hardware-packages", &[]) {
-            packages.extend(source::package_list(&said));
+        self.note_display_devices();
+        let live = self.hardware_packages(false);
+        if let Some(named) = &live {
+            packages.extend(named.iter().cloned());
         }
         let conf = self.work("pacman.conf").display().to_string();
         let mut args = vec!["-C", conf.as_str(), "-G", "-M", target.as_str()];
         args.extend(packages.iter().map(String::as_str));
         let cache = self.target("/var/cache/pacman/pkg");
         self.pacstrap(&args, &cache)?;
+        let named = match live {
+            Some(named) if !named.is_empty() => Some(named),
+            _ => self.hardware_after_pacstrap(&conf, &target, &cache),
+        };
         // The packages' files, about 1.6 GiB: the cache of the installed system starts empty.
         if let Ok(entries) = fs::read_dir(&cache) {
             for entry in entries.flatten() {
                 let _ = fs::remove_file(entry.path());
             }
         }
+        let installed = self.installed_packages();
+        self.note(&steps::graphics_report(named.as_deref(), &installed));
         Ok(())
+    }
+
+    /// The installed system asked what the machine needs, once pacstrap put
+    /// `sherlockos-hardware-packages` in it; what it names and is not installed comes in a second
+    /// `pacstrap`. A failure is said in the journal, never an error.
+    fn hardware_after_pacstrap(
+        &mut self,
+        conf: &str,
+        target: &str,
+        cache: &Path,
+    ) -> Option<Vec<String>> {
+        self.note("the key's system named no hardware package: the installed system is asked");
+        let named = self.hardware_packages(true)?;
+        let missing = steps::not_installed(&named, &self.installed_packages());
+        if missing.is_empty() {
+            return Some(named);
+        }
+        let mut args = vec!["-C", conf, "-G", "-M", target];
+        args.extend(missing.iter().map(String::as_str));
+        if let Err(err) = self.pacstrap(&args, cache) {
+            self.note(&format!(
+                "!! the hardware packages are not installed: {err}"
+            ));
+        }
+        Some(named)
+    }
+
+    /// What `sherlockos-hardware-packages` names for this machine, run on the key or in the
+    /// installed system; `None` when it cannot say, the reason written in the journal.
+    fn hardware_packages(&mut self, installed: bool) -> Option<Vec<String>> {
+        let (said, place) = if installed {
+            (
+                self.chroot(&["sherlockos-hardware-packages"]),
+                "the installed system",
+            )
+        } else {
+            (
+                self.command("sherlockos-hardware-packages", &[]),
+                "the key's system",
+            )
+        };
+        match said {
+            Ok(said) => {
+                let named = steps::hardware_packages(&said);
+                if named.is_empty() {
+                    self.note(&format!(
+                        "sherlockos-hardware-packages names no package in {place}"
+                    ));
+                } else {
+                    self.note(&format!(
+                        "sherlockos-hardware-packages names in {place}: {}",
+                        named.join(" ")
+                    ));
+                }
+                Some(named)
+            }
+            Err(err) => {
+                self.note(&format!(
+                    "!! sherlockos-hardware-packages failed in {place}: {err}"
+                ));
+                None
+            }
+        }
+    }
+
+    /// The machine's display controllers (PCI class 03), as the kernel lists them: what the
+    /// hardware packages are chosen from, in the journal.
+    fn note_display_devices(&mut self) {
+        let mut found = Vec::new();
+        if let Ok(entries) = fs::read_dir("/sys/bus/pci/devices") {
+            for entry in entries.flatten() {
+                let read = |name: &str| {
+                    fs::read_to_string(entry.path().join(name))
+                        .map(|t| t.trim().trim_start_matches("0x").to_owned())
+                        .unwrap_or_default()
+                };
+                if read("class").starts_with("03") {
+                    found.push(format!("{}:{}", read("vendor"), read("device")));
+                }
+            }
+        }
+        found.sort();
+        let found = if found.is_empty() {
+            "none found".to_owned()
+        } else {
+            found.join(" ")
+        };
+        self.note(&format!("display controllers: {found}"));
+    }
+
+    /// The names of the packages installed in the target, from pacman's local database.
+    fn installed_packages(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.target("/var/lib/pacman/local"))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                    .filter_map(|e| {
+                        steps::local_package_name(&e.file_name().to_string_lossy())
+                            .map(str::to_owned)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
     }
 
     /// Runs pacstrap, its progress read from what pacman says and from the bytes in its cache.
@@ -1191,13 +1310,25 @@ impl Runner<'_> {
             .unwrap_or_default()
             .trim()
             .to_owned();
-        let mut args = vec![
-            "--files",
-            files.as_str(),
-            "configure",
-            target.as_str(),
-            index.arch_snapshot.as_str(),
-        ];
+        let source = Source::load(&self.paths.source_conf).map_err(RunError::Refused)?;
+        let mut args = vec!["--files", files.as_str()];
+        // The release installed from, named in the system's mirrorlist with the index's serial:
+        // pacman has a server from the first start, even offline (docs/updates.md).
+        let server = source::release_server(&source, &index);
+        match &server {
+            Some(server) => args.extend([
+                "--release-server",
+                server.as_str(),
+                "--release-serial",
+                index.serial.as_str(),
+            ]),
+            None => self.note(&format!(
+                "the release server {} is not one the installed system reads: [sherlockos] names \
+                 none until sherlockos-update reads an index",
+                source.releases_url
+            )),
+        }
+        args.extend(["configure", target.as_str(), index.arch_snapshot.as_str()]);
         if through.len() == 4 && through.chars().all(|c| c.is_ascii_digit()) {
             args.push(through.as_str());
         }
@@ -1269,12 +1400,22 @@ impl Runner<'_> {
     /// machine without an NVIDIA card or a known maker) gets nothing. Never a reason to stop: a
     /// system without them starts on its other chip, and proposes them at its first session.
     fn drivers(&mut self) -> Result<(), RunError> {
-        let named = self
-            .command("sherlockos-hardware-packages", &[])
-            .unwrap_or_else(|err| {
-                self.note(&format!("!! the machine's drivers are not known: {err}"));
-                String::new()
-            });
+        self.note_display_devices();
+        let known = match self.hardware_packages(false) {
+            Some(named) if !named.is_empty() => Some(named),
+            _ => {
+                self.note("the key's system named no driver: the installed system is asked");
+                self.hardware_packages(true)
+            }
+        };
+        let result = self.install_drivers(known.as_deref().unwrap_or_default());
+        let installed = self.installed_packages();
+        self.note(&steps::graphics_report(known.as_deref(), &installed));
+        result
+    }
+
+    fn install_drivers(&mut self, named: &[String]) -> Result<(), RunError> {
+        let named = named.join("\n");
         let folder = self.paths.drivers.clone();
         let lists = |package: &str| fs::read_to_string(folder.join(format!("{package}.list"))).ok();
         let (files, missing) = steps::driver_files(&named, lists);

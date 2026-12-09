@@ -101,7 +101,8 @@ pub fn operations_from(plan: &Plan, payload: Payload) -> Vec<Operation> {
     for op in list {
         match op.step {
             // The drivers come with the system's packages, from the network: pacstrap installs
-            // what sherlockos-hardware-packages names (run.rs, install_packages).
+            // what sherlockos-hardware-packages names, on the key or else in the installed system
+            // (run.rs, install_packages).
             Step::Identity | Step::Mount | Step::Drivers => {}
             Step::WriteSystem => {
                 network.push(Operation {
@@ -312,6 +313,87 @@ pub fn driver_files(
         }
     }
     (files, missing)
+}
+
+/// What `sherlockos-hardware-packages` printed on its standard output: one package a line, the
+/// names of packages only (anything else is left out).
+pub fn hardware_packages(said: &str) -> Vec<String> {
+    let mut named: Vec<String> = Vec::new();
+    for package in said.lines().map(str::trim) {
+        let is_name = !package.is_empty()
+            && !package.starts_with('-')
+            && package
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "@._+-".contains(c));
+        if is_name && !named.iter().any(|n| n == package) {
+            named.push(package.to_owned());
+        }
+    }
+    named
+}
+
+/// A package's name from its folder in pacman's local database, `name-version-release`.
+pub fn local_package_name(folder: &str) -> Option<&str> {
+    let (rest, _release) = folder.rsplit_once('-')?;
+    let (name, _version) = rest.rsplit_once('-')?;
+    (!name.is_empty()).then_some(name)
+}
+
+/// The packages of `named` that are not among `installed`.
+pub fn not_installed(named: &[String], installed: &[String]) -> Vec<String> {
+    named
+        .iter()
+        .filter(|n| !installed.contains(n))
+        .cloned()
+        .collect()
+}
+
+/// The packages of the graphics this journal line reports: NVIDIA's modules and their
+/// libraries, and the firmware of nouveau.
+fn graphics_package(name: &str) -> bool {
+    name.starts_with("nvidia") || name == "linux-firmware-nvidia"
+}
+
+/// One line of the journal that says what the installed system has for its graphics: what the
+/// machine was found to need (`named`, from `sherlockos-hardware-packages`) and what is installed.
+/// A Turing or later NVIDIA card without NVIDIA's modules falls back to nouveau without its GSP
+/// firmware, which comes with nvidia-utils (ADR 0042): that is said loudly.
+pub fn graphics_report(named: Option<&[String]>, installed: &[String]) -> String {
+    let have: Vec<&str> = installed
+        .iter()
+        .map(String::as_str)
+        .filter(|n| graphics_package(n))
+        .collect();
+    let wanted: Vec<&str> = named
+        .unwrap_or_default()
+        .iter()
+        .map(String::as_str)
+        .filter(|n| graphics_package(n))
+        .collect();
+    let missing: Vec<&str> = wanted
+        .iter()
+        .copied()
+        .filter(|w| !have.contains(w))
+        .collect();
+    let installed_text = if have.is_empty() {
+        "no NVIDIA package, Mesa's drivers only".to_owned()
+    } else {
+        have.join(", ")
+    };
+    match named {
+        None => {
+            format!("!! graphics: the machine's needs are not known; installed: {installed_text}")
+        }
+        Some(_) if !missing.is_empty() => format!(
+            "!! graphics: {} named for this machine but NOT installed (the card falls back to \
+             nouveau, without firmware for Turing and later); installed: {installed_text}",
+            missing.join(", ")
+        ),
+        Some(_) if wanted.is_empty() => {
+            format!("graphics: nothing named for this machine; installed: {installed_text}")
+        }
+        Some(_) => format!("graphics: installed for this machine: {installed_text}"),
+    }
 }
 
 /// A disk's partition table, as `sfdisk --json` gives it.
@@ -817,6 +899,59 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_hardware_packages_are_read_from_what_the_script_prints() {
+        assert_eq!(
+            hardware_packages("nvidia-open\nnvidia-open-lts\n\nnvidia-open\n"),
+            ["nvidia-open", "nvidia-open-lts"]
+        );
+        assert!(hardware_packages("").is_empty());
+        assert!(hardware_packages("no rules in /x\n--all\n").is_empty());
+    }
+
+    #[test]
+    fn a_package_name_is_read_from_pacman_s_database() {
+        assert_eq!(
+            local_package_name("nvidia-open-lts-580.95.05-3"),
+            Some("nvidia-open-lts")
+        );
+        assert_eq!(local_package_name("grub-2:2.16-1"), Some("grub"));
+        assert_eq!(local_package_name("ALPM_DB_VERSION"), None);
+        assert_eq!(local_package_name("-1-2"), None);
+        let named = vec!["nvidia-open".to_owned(), "nvidia-open-lts".to_owned()];
+        assert_eq!(
+            not_installed(&named, &["nvidia-open".to_owned()]),
+            ["nvidia-open-lts"]
+        );
+        assert!(not_installed(&named, &named).is_empty());
+    }
+
+    #[test]
+    fn the_journal_says_what_the_graphics_have() {
+        let names = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let named = names(&["nvidia-open", "nvidia-open-lts"]);
+        let full = names(&["mesa", "nvidia-open", "nvidia-open-lts", "nvidia-utils"]);
+        assert_eq!(
+            graphics_report(Some(&named), &full),
+            "graphics: installed for this machine: nvidia-open, nvidia-open-lts, nvidia-utils"
+        );
+        // A desktop of the beta: an RTX 3060 Ti, and none of NVIDIA's packages installed.
+        let lost = graphics_report(Some(&named), &names(&["mesa"]));
+        assert!(lost.starts_with("!! graphics: nvidia-open, nvidia-open-lts named"));
+        assert!(lost.contains("NOT installed"));
+        assert!(lost.ends_with("no NVIDIA package, Mesa's drivers only"));
+        assert_eq!(
+            graphics_report(Some(&[]), &names(&["mesa"])),
+            "graphics: nothing named for this machine; installed: no NVIDIA package, Mesa's drivers only"
+        );
+        assert!(graphics_report(None, &full).starts_with("!! graphics: the machine's needs"));
+        // A maker's package is not the graphics'.
+        assert!(
+            graphics_report(Some(&names(&["sherlockos-hw-asus"])), &[])
+                .starts_with("graphics: nothing named")
+        );
+    }
 
     #[test]
     fn grub_goes_on_the_efi_partition_as_on_the_disk_image() {

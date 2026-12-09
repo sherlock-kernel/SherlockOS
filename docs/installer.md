@@ -147,7 +147,7 @@ One JSON object per line: `{"event":"step","step":"write-system","index":3,"coun
 | `configure` | Language, keyboard (console and X11), time zone, host name, grub-btrfs's submenu in the system's language (« Snapshots », or « Instantanés » in French), a new machine id, every migration marked applied (`docs/updates.md`) | |
 | `account` | root locked, the user's account in `wheel`, its password through `chpasswd` | |
 | `keyring` | pacman's keyring made on the machine | |
-| `drivers` | What `sherlockos-hardware-packages` names for the machine (NVIDIA's modules, ASUS's tools), from the key's `/usr/share/sherlockos/installer/drivers`: copied into the system's pacman cache, then `pacman -U --needed`; nothing on a machine that needs nothing; a failure is said in the journal, never stops the installation (`docs/hardware.md`). From the network there is no such step: pacstrap installs them with the system's packages | |
+| `drivers` | What `sherlockos-hardware-packages` names for the machine (NVIDIA's modules, ASUS's tools), from the key's `/usr/share/sherlockos/installer/drivers`: copied into the system's pacman cache, then `pacman -U --needed`; nothing on a machine that needs nothing; a failure is said in the journal, never stops the installation (`docs/hardware.md`). When the key's script fails or names nothing, the installed system's is asked (`arch-chroot`, which binds `/sys`). The journal lists the display controllers (`display controllers: 10de:2489`), what each script named or why it failed, and ends with one `graphics:` line: what was named and what is installed, `!! graphics: … NOT installed` when an NVIDIA package named is missing (a Turing or later card then falls back to nouveau without its GSP firmware, ADR 0042). From the network there is no such step: pacstrap installs them with the system's packages | |
 | `initramfs` | `mkinitcpio -P`, with the chosen keyboard: `linux`'s with the machine's drivers (`zz-sherlockos-autodetect.conf`), `linux-lts`'s with every one (its preset), lot S-31, `docs/splash.md` | |
 | `bootloader` | As the disk image (lot S-11c, `docs/disk.md`): the menu written on the EFI partition, `/efi/grub/grub.cfg`, by `sherlockos-grub-config` for the default subvolume; `grub-install --boot-directory=/efi` for the firmware's entry « SherlockOS » and the fallback path `EFI/BOOT/BOOTX64.EFI`; then the menu's theme, `sherlockos-boot-theme --no-probe` (lot S-19: the key is not listed as another system, the first boot that reaches the login screen probes) | |
 | `finish` | The journal copied, everything unmounted; with LUKS, the volume closed after every other mount of it is gone (a desktop session may have mounted it as it appeared), tried for a few seconds, a failure only a warning: everything is written by then (lot S-29) | |
@@ -163,6 +163,17 @@ signed repository and Arch's archive, at the date the CI tested. The steps chang
 | `mount` | btrfs on SherlockOS's partition (in its LUKS container when encrypted), the subvolumes `@` (the default one), `@home`, `@log`, `@cache`, `@snapshots`, and Docker's `@docker` (710) and `@containerd` (711) outside the snapshots (lot S-18), mounted as `/etc/fstab` will list them, the EFI partition on `/efi` | yes (erased disk) |
 | `write-system` | The recipe's `prepare`, then one `pacstrap` of the disk's list (`/usr/share/sherlockos/install-recipe/packages.x86_64`) and of the packages `sherlockos-hardware-packages` names for this machine (NVIDIA's modules); the progress is the bytes downloaded, then the packages installed; the downloaded files are removed from the installed system's cache | |
 | `configure` | First the recipe shared with `distro/disk/build.sh` (`docs/disk.md`): `configure` with the index's date and the last migration the key knows; then `/etc/fstab`; then as above, but the migrations newer than the key's are run (`sherlockos-migrate run`) instead of marked | |
+
+When the key's `sherlockos-hardware-packages` fails (its reason in the journal) or names nothing,
+`write-system` runs the installed system's after pacstrap (`arch-chroot`, which binds `/sys`), and
+what it names and is not installed comes in a second `pacstrap` from the same signed
+`pacman.conf`: on a desktop of the beta the key named nothing, and its RTX 3060 Ti was left on
+nouveau without firmware. A failure there never stops the installation; the step ends with the
+`graphics:` line of `drivers` above. `configure` gives the recipe `--release-server
+<releases_url>/<tag> --release-serial <serial>` of the index read: `[sherlockos]` names, from the
+first start and even offline, the signed release the system was installed from (an https
+`releases_url` only: the bench's `file://` mirror is the key's, and the system then names none
+until `sherlockos-update` reads an index, as the journal says).
 
 There is no `write-system` of an image, and no `identity`: btrfs is new. The window says
 « Installation du système » for `write-system` and « Lecture du dépôt signé de SherlockOS » for
@@ -289,6 +300,7 @@ machine), most of it through the recipe it shares with the engine,
 | `mount` | Those UUIDs written in `/etc/fstab`, `/boot/grub/grub.cfg`, `/etc/kernel/cmdline` | migration (the files' format) |
 | `configure` | `/etc/hostname`, `/etc/locale.conf`, `/etc/vconsole.conf`, `/etc/X11/xorg.conf.d/00-keyboard.conf`, `/etc/localtime`, a new `/etc/machine-id`, the submenu's name in `/etc/default/grub-btrfs/config` | never |
 | `configure` | Every migration marked applied (`sherlockos-migrate baseline`) | package |
+| `configure`, from the network | Through the recipe: `/etc/pacman.d/sherlockos-mirrors.d/<serial>/sherlockos` naming the release installed, `/var/lib/sherlockos-update/serial` | package (`sherlockos-update` rewrites both from a newer index) |
 | `account` | root locked; the user in `wheel`, with `/bin/bash` and the password hashed | never (a new group for users: migration, or a unit of a package, as `docker` given to the members of `wheel` by `sherlockos-containers`) |
 | `keyring` | pacman's keyring of the machine, filled with the keys of the keyring packages | package (the keyring packages fill it again) |
 | `drivers` | The packages the machine needs, and their files in `/var/cache/pacman/pkg` | package (systems installed before are offered them by `sherlockos-hardware-offer`) |
