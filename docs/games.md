@@ -923,7 +923,11 @@ frame and its socket as the sign of it open.
 panel component of `view/panel.rs`: it slides in from the right (`PANEL_SLIDE` in
 `PANEL_ENTER`) over the dimmed screen, `QUICK_WIDTH` wide and `QUICK_MARGIN` from the edges, its
 rows 52 high (46 below 800 of height) with a label, a value, a chevron when the row opens a
-second page of the panel, a check on the choice made; its hints at its bottom. A chooses, B goes
+second page of the panel, a check on the choice made; its hints at its bottom. Below 800 of
+height « Menu » is also tighter (lot J-53, `PANEL_GAP_SHORT`, `PANEL_GROUP_GAP_SHORT`,
+`PANEL_PADDING_SHORT`): 4 between its rows instead of 8, 2 above a group's title, 16 of padding
+above and below instead of 24, its texts at their sizes, so that its rows and the sentence under
+« Éteindre » show whole at 1280 by 720; at 1080p it is unchanged. A chooses, B goes
 back one page then closes it, ≡ closes it, a click on the dimmed screen too; the focus goes back
 where it was. « Options », « Accès rapide » and « Trier et filtrer » come to the same panel
 (J-42, J-46, J-39). The services are read every second while it shows.
@@ -938,10 +942,29 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
 | « Premiers pas » | | The first start's three steps again (lot J-50) |
 | « Revenir au bureau » | | In the session `sherlockos-mode desktop`, otherwise the window closes (the question of #877 is J-48) |
+| « Mettre en veille » (lot J-53) | | At once: logind's `Suspend`, the menu closing (below) |
+| « Éteindre » (lot J-53) | | Held `HOLD` (1.2 s) like « Quitter le jeu », salmon filling the row; a press does nothing. With a game running, « Le jeu en cours sera fermé. » under it, and « Les téléchargements s'arrêtent. » with downloads under way |
 
 The card chosen is only kept: J-43 gives it to the games (stability rule 9, the driver); until
 then the games run as « Automatique » says, on the dedicated card. « Mettre en veille » and
 « Éteindre » wait for J-53. « Revoir la présentation » went: signing in later is the account row.
+
+**« Mettre en veille » and « Éteindre » (lot J-53, decision 4, rule 9).** `system-services::machine`
+calls `org.freedesktop.login1.Manager.Suspend` or `PowerOff` with `interactive` false (the game
+mode has no polkit agent: what polkit would ask a password for, other people's sessions open, is
+refused and said: « Impossible de mettre l'ordinateur en veille… » or « …d'éteindre… », in the
+journal too). **Sleep goes through the lock:** the interface does not lock, it asks logind, whose
+`PrepareForSleep(true)` the compositor (the same one in both modes) answers by locking the session
+and darkening the screens before it releases its delay inhibitor (`compositor/src/triggers.rs`,
+`before_the_sleep_the_session_locks_then_lets_the_machine_sleep`): the lid, the lock screen's
+« Veille » and the media key take the same path. No other call puts the machine to sleep. The
+panel's list scrolls to follow the focus (`PANEL_LIST`), as the menu grew by two rows. A row
+whose logind answer (`CanSuspend`, `CanPowerOff`, read when the menu opens) is « na » or « no »
+is not shown; unread, it shows. Tests:
+`system-services/tests/machine.rs` (a fake logind on a private bus: the method, never
+interactive, a refusal kept) and `the_menu_sleeps_at_once_and_powers_off_held` (`app/tests.rs`:
+the rows, the sentences only when true, a press and an early release do nothing, the hold
+closes the menu). Capture `games-menu-power-<theme>-<size>`.
 
 **SherlockOS never changes a launcher's account.** Steam's client has no address or option that
 switches or signs out an account: its `steam://` addresses (`open/…`, `settings/…`, `nav/…`)
@@ -961,7 +984,9 @@ texts cut. References: `games-menu-dark-1080p` and `games-menu-light-720p`.
 
 **Not verified on a machine**: the panel under the game mode's compositor, Steam's window shown
 from it, its account menu reached with Steam Input's pointer, the change of account through it
-(Steam restarts on the new account, which the library reads at its next full reading).
+(Steam restarts on the new account, which the library reads at its next full reading); a real
+suspend and power off from the game mode (the lock showing at wake-up, the games' processes
+ended by logind's power off), on a machine with one session and with two.
 
 ## A game's page (lot J-41)
 
