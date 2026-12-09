@@ -445,6 +445,9 @@ impl XwmHandler for State {
             // screen and comes back for X (issue #916, `game_front`).
             if self.game_comes_back_after_minimize(&window) {
                 self.bounce_game(window);
+            } else if self.game_held_under_panel(&window) {
+                // Under the Quick Access menu or Discord's panel: it stays under it (#976).
+                self.hold_game(&window);
             } else {
                 self.minimize(&window);
             }

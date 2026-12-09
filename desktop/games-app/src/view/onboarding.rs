@@ -13,7 +13,7 @@ use sherlock_ui::typography;
 use super::{label, muted, title};
 use crate::app::{App, Message, Target};
 use crate::onboarding::{Choice, Onboarding, Presence, Service, Step, Wait};
-use crate::quick::Panel;
+use crate::quick::{DiscordState, Panel};
 
 type Part<'a> = Element<'a, Message>;
 
@@ -237,8 +237,13 @@ impl App {
             container(Space::new().width(look::DOT).height(look::DOT))
                 .style(look::presence(presence.fine())),
             muted(
-                match self.discord_installing() {
-                    Some(words) if service == Service::Discord => words,
+                match self.discord_state() {
+                    // Discord's states of lot J-49: why it cannot be installed, how far it is.
+                    DiscordState::NoFlatpak | DiscordState::Installing(_)
+                        if service == Service::Discord =>
+                    {
+                        self.discord_words()
+                    }
                     _ => presence_words(presence).to_owned(),
                 },
                 look::META_SIZE

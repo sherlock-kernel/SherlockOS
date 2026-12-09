@@ -231,7 +231,7 @@ impl Client {
             source: std::io::ErrorKind::NotFound.into(),
         })?;
         if keep {
-            self.quiet_toasts();
+            self.quiet_settings();
         }
         (self.prepare)(&mut command);
         command.env(BACKGROUND_VAR, "1");
@@ -256,23 +256,26 @@ impl Client {
         Ok(())
     }
 
-    /// Before the client starts, stopped: in the game mode its toasts for controllers turned
-    /// off, the user's value put back outside it (issue #956, `ops::quiet_controller_toasts`).
-    /// A failure only leaves the setting as it is.
-    fn quiet_toasts(&self) {
+    /// Before the client starts, stopped: in the game mode its toasts for controllers and its
+    /// guide button turned off, the user's values put back outside it (issues #956 and #975,
+    /// `ops::QUIETED`). A failure only leaves a setting as it is.
+    fn quiet_settings(&self) {
         let Some(config) = crate::compat::localconfig(&self.steam) else {
             return;
         };
-        let written = if self.game_mode {
-            crate::ops::quiet_controller_toasts(&config)
-        } else {
-            crate::ops::restore_controller_toasts(&config)
-        };
-        match written {
-            Ok(true) if self.game_mode => tracing::info!("Steam's toasts for controllers off"),
-            Ok(true) => tracing::info!("Steam's toasts for controllers as the user left them"),
-            Ok(false) => {}
-            Err(error) => tracing::warn!("Steam's toasts for controllers unchanged: {error}"),
+        for setting in crate::ops::QUIETED {
+            let written = if self.game_mode {
+                crate::ops::quiet(&config, setting)
+            } else {
+                crate::ops::restore(&config, setting)
+            };
+            let name = setting.name;
+            match written {
+                Ok(true) if self.game_mode => tracing::info!("{name} off"),
+                Ok(true) => tracing::info!("{name} as the user left it"),
+                Ok(false) => {}
+                Err(error) => tracing::warn!("{name} unchanged: {error}"),
+            }
         }
     }
 
@@ -551,10 +554,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Issue #956: in the game mode, the client reads its settings with its toasts for
-    /// controllers already off; on the desktop, as the user left them.
+    /// Issues #956 and #975: in the game mode, the client reads its settings with its toasts for
+    /// controllers and its guide button already off; on the desktop, as the user left them.
     #[test]
-    fn the_client_starts_with_its_controller_toasts_off_in_the_game_mode() {
+    fn the_client_starts_with_its_controller_toasts_and_guide_button_off_in_the_game_mode() {
         let (mut client, dir) = fake(
             "toasts",
             "cp \"$(dirname \"$0\")/../Steam/userdata/7/config/localconfig.vdf\" \
@@ -570,13 +573,18 @@ mod tests {
             crate::steam::document(&dir.join("bin/seen"))
                 .expect("the client started")
                 .value
-                .text_at(&["system", "ControllerConnectNotificationToast"])
-                .map(str::to_owned)
         };
+        let at = |doc: &crate::vdf::Vdf, path: &[&str]| doc.text_at(path).map(str::to_owned);
+        let toasts = ["system", "ControllerConnectNotificationToast"];
+        let guide = ["Controller_CheckGuideButton"];
         client.game_mode = true;
-        assert_eq!(seen(&client).as_deref(), Some("0"));
+        let doc = seen(&client);
+        assert_eq!(at(&doc, &toasts).as_deref(), Some("0"));
+        assert_eq!(at(&doc, &guide).as_deref(), Some("0"), "issue #975");
         client.game_mode = false;
-        assert_eq!(seen(&client), None);
+        let doc = seen(&client);
+        assert_eq!(at(&doc, &toasts), None);
+        assert_eq!(at(&doc, &guide), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -454,6 +454,7 @@ impl State {
             return;
         }
         let active = is_activated(window) || self.focused_window().as_ref() == Some(window);
+        self.release_held(window, false);
         self.shell.minimized.push(window.clone());
         self.start_minimize_effect(window, true);
         window.set_activated(false);

@@ -949,6 +949,10 @@ no icon, pinned or open, and the windows of Steam, `steamwebhelper` and Proton's
 have none either. The pinned list keeps a game of the user's file, unseen (the dock writes its own
 list back, not the icons'), so that nothing is lost. The defaults no longer have a games slot.
 
+With « Afficher les jeux et lanceurs sur le Bureau » on (Control Room, Default applications;
+`desktop = on` in `games.conf`, issue #944), they have their icons again, pinned or open; only
+`steamwebhelper` never has one. The dock watches the file (`watch::games`) and changes at once.
+
 « Lancer avec la carte graphique dédiée » is in the menu of an application, after its own actions,
 only when the machine has a dedicated card. It starts the application through
 `sherlockos-gpu-run` (`launch::What::OnDedicatedGpu`). An entry with `PrefersNonDefaultGPU=true`

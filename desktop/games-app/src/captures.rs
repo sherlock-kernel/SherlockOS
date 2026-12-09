@@ -905,6 +905,42 @@ fn captures_of_the_launch() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// Every text of `ui` that « … » shortened (`sherlock_ui::ellipsis`) although it is one of
+/// `known`, the wordings that must show whole: `cut_texts` cannot see these, the text drawn is
+/// the shortened one and it fits its box (issue #977).
+fn elided_texts(ui: &mut Simulator<'_, Message>, known: &[&str]) -> Vec<String> {
+    use iced_test::selector::{Candidate, Selector};
+    use std::sync::{Mutex, PoisonError};
+    struct Elided<'k> {
+        known: &'k [&'k str],
+        found: Arc<Mutex<Vec<String>>>,
+    }
+    impl Selector for Elided<'_> {
+        type Output = ();
+        fn select(&mut self, candidate: Candidate<'_>) -> Option<()> {
+            if let Candidate::Text { content, .. } = candidate
+                && let Some(start) = content.strip_suffix(sherlock_ui::ellipsis::MARK)
+                && !start.is_empty()
+                && !self.known.contains(&content)
+                && let Some(whole) = self.known.iter().find(|k| k.starts_with(start))
+            {
+                let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+                found.push(format!("{content:?} for {whole:?}"));
+            }
+            None
+        }
+        fn description(&self) -> String {
+            String::from("every wording that « … » shortened")
+        }
+    }
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let _ = ui.find(Elided {
+        known,
+        found: found.clone(),
+    });
+    std::mem::take(&mut *found.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
 /// The texts of `app`'s window cut at `size`.
 fn cut_of(app: &App, size: (f32, f32)) -> Vec<String> {
     let settings = Settings {
@@ -1246,14 +1282,18 @@ fn captures_of_the_menu() {
         t::MENU_SIGN_OUT,
         t::MENU_SIGN_OUT_LINE,
         t::ACCOUNT_STEAM_WHERE,
-        t::INSTALLED_APP,
-        t::INSTALLING,
+        t::OPEN,
         t::HINT_SELECT,
         t::HINT_CLOSE,
     ]
     .iter()
     .map(|w| w.get())
-    .chain(["Watson", "Discord", "1 connectée"])
+    .chain([
+        "Watson",
+        "Discord",
+        "1 connectée",
+        "Installation de Discord",
+    ])
     .collect();
     let mut cut = Vec::new();
     let mut check = |app: &mut App, state: &str, theme: &str, size: &str, laid, shown: &[&str]| {
@@ -1271,6 +1311,12 @@ fn captures_of_the_menu() {
                 .filter(|text| ours.iter().any(|o| text.starts_with(&format!("{o:?}"))))
                 .map(|text| format!("{name}: {text}")),
         );
+        // « Carte graphique » cut as « Carte graphi… » is drawn whole as far as the window goes.
+        cut.extend(
+            elided_texts(&mut ui, &ours)
+                .into_iter()
+                .map(|text| format!("{name}: {text}")),
+        );
     };
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(which);
@@ -1286,11 +1332,14 @@ fn captures_of_the_menu() {
                 (Service::Discord, Presence::Installed),
             ]));
             let _ = app.update(Message::Persona(Some("Watson".into())));
+            // Discord's row says what its tile says (lot J-49).
+            app.discord = crate::quick::DiscordState::Open;
             let shown = [
                 "Watson",
                 "Compte Steam · connecté",
                 "1 connectée",
                 "Automatique",
+                t::OPEN.get(),
             ];
             check(&mut app, "", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Select));
@@ -1305,13 +1354,77 @@ fn captures_of_the_menu() {
                 (Service::Steam, Presence::SignedOut),
                 (Service::Discord, Presence::Installing),
             ]));
-            let shown = ["Compte Steam · non connecté", "Installation…"];
+            crate::quick::show_progress(Some(40));
+            let shown = [
+                "Compte Steam · non connecté",
+                "Installation de Discord… 40\u{a0}%",
+            ];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
+            crate::quick::show_progress(None);
         }
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// The width `words` take in the panels' body size and `font`, drawn with the interface's fonts
+/// loaded (`ellipsis::width` outside a window measures with another font).
+fn drawn_width(words: &str, font: iced::Font) -> f32 {
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let view: iced::Element<'_, Message> = sherlock_ui::component::ellipsis(words)
+        .font(font)
+        .size(sherlock_ui::games::BODY_SIZE)
+        .into();
+    let mut ui = Simulator::with_size(settings, (1200.0, 100.0), view);
+    ui.find(words).expect("the words are drawn").bounds().width
+}
+
+/// Issue #977: the labels of the half-width cells of « Accès rapide » (Wi-Fi and Bluetooth, the
+/// tools) fit with room to spare, in both languages: the captures draw the interface's own
+/// fonts, so a label that fits to the pixel there is cut by the slightest difference in a
+/// session. The room left is counted from the metrics the cell is built from.
+#[test]
+fn the_half_cells_of_quick_access_keep_room_for_their_labels() {
+    use sherlock_ui::games as look;
+    use sherlock_ui::games::text as t;
+    use sherlock_ui::i18n::{Language, set_thread_language};
+    // The panel, its padding on both sides, and the gap between the two cells.
+    let cell = (look::QUICK_WIDTH - 2.0 * (look::PANEL_PADDING + 4.0) - look::TIGHT) / 2.0;
+    let chrome = 2.0 * look::QUICK_CELL_PADDING + look::QUICK_ICON;
+    let switch = sherlock_ui::metrics::TOGGLE_WIDTH + look::PANEL_ROW_GAP;
+    let mut tight = Vec::new();
+    for language in [Language::French, Language::English] {
+        set_thread_language(Some(language));
+        for (label, with_switch) in [
+            (t::WIFI, true),
+            (t::BLUETOOTH, true),
+            (t::SCREENSHOT, false),
+            (t::DISCORD_INSTALL, false),
+        ] {
+            let label = label.get();
+            let width = drawn_width(label, typography::UI_MEDIUM);
+            let spare = cell
+                - chrome
+                - look::PANEL_ROW_GAP
+                - width
+                - if with_switch { switch } else { 0.0 };
+            if spare < 10.0 {
+                tight.push(format!("{label}: {spare:.1} px to spare"));
+            }
+        }
+    }
+    set_thread_language(None);
+    assert!(
+        tight.is_empty(),
+        "labels too tight in their cell:\n{}",
+        tight.join("\n")
+    );
 }
 
 /// Lot J-46: « Accès rapide » on the panel component, as its board draws it,
@@ -1354,6 +1467,21 @@ fn captures_of_quick_access() {
             cut_texts(&mut ui, laid)
                 .into_iter()
                 .filter(|text| shown.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+                .map(|text| format!("{name}: {text}")),
+        );
+        // « Bluetooth » cut as « Bluetoo… »: every wording of the panel, scrolled out or not.
+        let wordings = [
+            t::WIFI,
+            t::BLUETOOTH,
+            t::VOLUME,
+            t::BRIGHTNESS,
+            t::POWER,
+            t::FPS_LIMIT,
+        ]
+        .map(|w| w.get());
+        cut.extend(
+            elided_texts(&mut ui, &wordings)
+                .into_iter()
                 .map(|text| format!("{name}: {text}")),
         );
     };
@@ -1449,6 +1577,50 @@ fn captures_of_quick_access() {
             ] {
                 assert!(!shows_in(app.quick_view(), gone, laid), "« {gone} » shown");
             }
+
+            // Discord's tile (lot J-49): open, a green dot, X closes it; then greyed, nothing
+            // to install it with; then installing, how far.
+            let _ = app.update(Message::QuickRead(Box::new(crate::quick::Status {
+                discord: crate::quick::Discord::Flatpak,
+                ..quick_status()
+            })));
+            app.discord = crate::quick::DiscordState::Open;
+            if let Some(menu) = &mut app.menu {
+                menu.focus_on(&crate::quick::Item::Discord);
+            }
+            let shown = [t::DISCORD.get(), t::OPEN.get(), t::DISCORD_CLOSE.get()];
+            check(
+                &mut app,
+                "discord-open-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            app.discord = crate::quick::DiscordState::NoFlatpak;
+            let shown = [t::DISCORD.get(), t::DISCORD_NO_FLATPAK.get()];
+            check(
+                &mut app,
+                "discord-no-flatpak-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            app.discord = crate::quick::DiscordState::Absent;
+            app.discord_install = Some(std::time::Instant::now());
+            crate::quick::show_progress(Some(40));
+            let shown = ["Installation de Discord… 40\u{a0}%"];
+            check(
+                &mut app,
+                "discord-installing-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            crate::quick::show_progress(None);
+            app.discord_install = None;
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -2111,13 +2283,14 @@ fn bounds_of(
 
 /// Issue #964: at 1280 by 720 and 1280 by 800, Sherlock's sheet with what he found and his
 /// fixes stays within the screen, every text whole, « Annuler » too once focused. It used to run
-/// below the screen at 1280 by 720, « Annuler » cut. Captures `sherlock-<theme>-<size>`; the
-/// light 720p one is a visual reference.
+/// below the screen at 1280 by 720, « Annuler » cut. Captures `sherlock-<theme>-<size>`; the dark
+/// 1080p and light 720p ones are the visual references of the board `JeuSherlock` (lot J-54).
 #[test]
 fn sherlocks_sheet_fits_a_small_screen() {
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
     let mut cut = Vec::new();
     for (which, theme_name, size_name, screen) in [
+        (Theme::Dark, "dark", "1080p", (1920.0, 1080.0)),
         (Theme::Light, "light", "720p", (1280.0, 720.0)),
         (Theme::Dark, "dark", "800p", (1280.0, 800.0)),
     ] {
@@ -2164,6 +2337,110 @@ fn sherlocks_sheet_fits_a_small_screen() {
                 .into_iter()
                 .map(|t| format!("{name}, « Annuler » focused: {t}")),
         );
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot J-45: « Téléchargements » in its three groups (a download under way, one Steam paused
+/// with « Reprendre », a game and an update waiting, a game installed since the start), its
+/// « Annuler » held, then with nothing at all. Captures `downloads-<theme>-<size>` and
+/// `downloads-empty-<theme>-<size>`.
+#[test]
+fn captures_of_the_downloads() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            let fake = Fake {
+                games: app.full.games.clone(),
+                page: true,
+                ..Fake::default()
+            };
+            app.sources = Arc::new(vec![Box::new(fake)]);
+            app.install_mark = Some(PathBuf::from("/nonexistent/sherlockos-steam-install"));
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            let paused = Progress {
+                status: Status::Paused,
+                done: 9_800_000_000,
+                total: 31_200_000_000,
+            };
+            let waiting = |total| Progress {
+                status: Status::Queued,
+                done: 0,
+                total,
+            };
+            app.quick.downloads.extend([
+                (id(10), paused),
+                (id(9), waiting(8_200_000_000)),
+                (id(4), waiting(1_400_000_000)),
+            ]);
+            app.queue.clear();
+            app.finished.push((id(3), "21:12".into()));
+            plug(&mut app);
+            let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+            press(&mut app, Press::Move(Direction::Right));
+            settle(&mut app);
+            assert_eq!(app.focused(), Some(Target::CancelDownload(id(7))));
+            let name = format!("downloads-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            for words in [
+                "EN COURS",
+                "À SUIVRE",
+                "Reprendre",
+                "Maintiens pour annuler",
+                "En attente · 8,2 Go",
+            ] {
+                assert!(shows(&app, words, laid), "{name}: {words}");
+            }
+            assert!(!shows(&app, "Mettre en pause", laid), "no global pause");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+            // Down to the last row: the list follows the focus to « Terminés ».
+            for _ in 0..4 {
+                press(&mut app, Press::Move(Direction::Down));
+            }
+            settle(&mut app);
+            assert_eq!(app.focused(), Some(Target::Play(id(3))));
+            for words in [
+                "TERMINÉS",
+                "Installé à 21:12",
+                "Mise à jour en attente · 1,4 Go",
+            ] {
+                assert!(shows(&app, words, laid), "{name}, at the end: {words}");
+            }
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+
+            app.quick.downloads.clear();
+            app.queue.clear();
+            app.finished.clear();
+            app.focus = Focus::default();
+            settle(&mut app);
+            let name = format!("downloads-empty-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            assert_eq!(app.focused(), Some(Target::Tab(Tab::Library)));
+            assert!(shows(&app, "Ouvrir la bibliothèque", laid), "{name}");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+        }
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);

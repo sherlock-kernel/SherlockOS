@@ -1,5 +1,5 @@
 //! The Games interface of the game mode (ADR 0062, lot J-24): its sizes, colors, styles and
-//! texts, after the « Mode jeu » board (`docs/design/planches/Jeu.dc.html`). A full-screen
+//! texts, after the game mode's boards (`docs/design/planches/Jeu*.dc.html`). A full-screen
 //! window driven by a controller: every focusable part has a ring of the accent when focused.
 
 use std::time::Duration;
@@ -50,6 +50,9 @@ pub const HERO_MIN: f32 = 260.0;
 pub const HERO_MAX: f32 = 388.0;
 pub const PANEL_RADIUS: f32 = 24.0;
 pub const PANEL_PADDING: f32 = 20.0;
+/// The gap between the parts of a panel's row (its icon, its label, its value or switch): tight, a
+/// half-width cell of « Accès rapide » is 192 wide and « Bluetooth » must show whole in it.
+pub const PANEL_ROW_GAP: f32 = TIGHT;
 pub const HERO_PADDING: f32 = 40.0;
 /// The words of the hero sit on the left of its picture.
 pub const HERO_WORDS: f32 = 420.0;
@@ -141,6 +144,10 @@ pub const FIGURE_GAP: f32 = 36.0;
 /// A row of the downloads: its height, its cover.
 pub const DOWNLOAD_HEIGHT: f32 = 112.0;
 pub const DOWNLOAD_COVER: (f32, f32) = (60.0, 90.0);
+/// The width of a button on a download's row, so that they line up from row to row (lot J-45).
+pub const ROW_BUTTON: f32 = 196.0;
+/// The games « Terminés » lists at most, the last ones first.
+pub const FINISHED_MAX: usize = 6;
 /// The hints of the controller's buttons at the bottom.
 pub const HINT_SIZE: f32 = 13.0;
 pub const BUTTON_GLYPH: f32 = 24.0;
@@ -1142,7 +1149,6 @@ pub mod text {
     pub const DISCORD_INSTALL: Tr = Tr("games-discord-install");
     pub const DISCORD_INSTALLING: Tr = Tr("games-discord-installing");
     pub const DISCORD_HIDE: Tr = Tr("games-discord-hide");
-    pub const DISCORD_SHOW: Tr = Tr("games-discord-show");
     pub const DISCORD_OVER: Tr = Tr("games-discord-over");
     pub const DISCORD_POINTER: Tr = Tr("games-discord-pointer");
     pub const BACK_TO_DESKTOP: Tr = Tr("games-back-to-desktop");
@@ -1208,8 +1214,6 @@ pub mod text {
     pub const RESUME_SHOWN: Tr = Tr("games-resume-shown");
     pub const NOT_ENOUGH: Tr = Tr("games-not-enough");
     pub const SIZE_UNKNOWN: Tr = Tr("games-size-unknown");
-    pub const PAUSE: Tr = Tr("games-pause");
-    pub const PAUSE_ALL: Tr = Tr("games-pause-all");
     pub const CONTINUE: Tr = Tr("games-continue");
     pub const CANCEL: Tr = Tr("games-cancel");
     pub const BACK: Tr = Tr("games-back");
@@ -1371,6 +1375,16 @@ pub mod text {
     pub const PAIR_FAILED: Tr = Tr("games-pair-failed");
     pub const PAIR_SEARCH_FAILED: Tr = Tr("games-pair-search-failed");
     pub const PAIRED: Tr = Tr("games-paired");
+    // « Téléchargements » of lot J-45.
+    pub const NO_DOWNLOAD_LINE: Tr = Tr("games-no-download-line");
+    pub const DOWNLOADS_RUNNING: Tr = Tr("games-downloads-running");
+    pub const DOWNLOADS_NEXT: Tr = Tr("games-downloads-next");
+    pub const DOWNLOADS_DONE: Tr = Tr("games-downloads-done");
+    pub const HOLD_CANCEL: Tr = Tr("games-hold-cancel");
+    // Discord's states (lot J-49).
+    pub const DISCORD_ABSENT: Tr = Tr("games-discord-absent");
+    pub const DISCORD_NO_FLATPAK: Tr = Tr("games-discord-no-flatpak");
+    pub const DISCORD_CLOSE: Tr = Tr("games-discord-close");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at
