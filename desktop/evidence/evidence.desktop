@@ -2,7 +2,9 @@
 Type=Application
 Name=Evidence
 GenericName=Gestionnaire de fichiers
+GenericName[en]=File Manager
 Comment=Parcours et range tes fichiers
+Comment[en]=Browse and organize your files
 Exec=evidence %U
 Icon=evidence
 Terminal=false

@@ -689,10 +689,14 @@ pub fn ask_window(places: &Places, id: u32, show: bool) -> std::io::Result<()> {
 /// The file that asks the compositor to bring the game running back in front (issue #916).
 pub const GAME_FRONT_FILE: &str = "sherlockos-game-front";
 
-/// Asks the compositor to bring the window of the Steam game `appid` back in front: out of its
-/// minimized state, raised, with the keyboard.
-pub fn ask_game_front(places: &Places, appid: u32) -> std::io::Result<()> {
-    std::fs::write(places.runtime.join(GAME_FRONT_FILE), format!("{appid}\n"))
+/// The word that names Star Citizen's window to the compositor, in place of a Steam app id.
+pub const STAR_CITIZEN_FRONT: &str = "star-citizen";
+
+/// Asks the compositor to bring the window of the game running back in front: out of its
+/// minimized state, raised, with the keyboard. `game` is a Steam app id, or
+/// `STAR_CITIZEN_FRONT` (lot G-08).
+pub fn ask_game_front(places: &Places, game: &str) -> std::io::Result<()> {
+    std::fs::write(places.runtime.join(GAME_FRONT_FILE), format!("{game}\n"))
 }
 
 /// The command that opens Discord, or installs its Flatpak from Flathub when it is absent.

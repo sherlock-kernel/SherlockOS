@@ -18,7 +18,10 @@ key="$here/../image/profile/airootfs"
 # /etc/shadow (the installed system keeps the one of pacstrap), its `live` account and its kiosk
 # (ADR 0055: the installed system's display manager is greetd, which the recipe enables), its
 # /etc/fstab (an installed system's is the machine's) and its mask of systemd-networkd-wait-online
-# (lot S-18: an installed system does not enable it).
+# (lot S-18: an installed system does not enable it), and its copy of nvidia-utils' modprobe file,
+# which lets nouveau take the cards before Turing on the key (issue #985): an installed system keeps
+# nvidia-utils' own, which blacklists nouveau where NVIDIA's modules are installed. Copied to the
+# desktop installed from a key of this branch, it put nouveau back beside NVIDIA's modules.
 key_only=(
     etc/shadow
     etc/fstab
@@ -30,6 +33,7 @@ key_only=(
     etc/tmpfiles.d/sherlockos-live.conf
     usr/share/polkit-1/rules.d/49-sherlockos-live.rules
     etc/systemd/system/display-manager.service
+    etc/modprobe.d/nvidia-utils.conf
 )
 
 rm -rf "$out"

@@ -1277,6 +1277,9 @@ fn captures_of_the_menu() {
         t::MENU_CARD_HELP,
         t::MENU_OPEN_STEAM,
         t::BACK_TO_DESKTOP,
+        t::MENU_SLEEP,
+        t::MENU_POWER_OFF,
+        t::MENU_POWER_OFF_GAME,
         t::MENU_STEAM_ACCOUNT,
         t::MENU_SWITCH_ACCOUNT,
         t::MENU_SWITCH_ACCOUNT_LINE,
@@ -1362,6 +1365,28 @@ fn captures_of_the_menu() {
             ];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
             crate::quick::show_progress(None);
+            // Lot J-53: a game running, « Éteindre » focused and held halfway, what it would
+            // lose said under it (the downloads' sentence is tested in `app/tests.rs`).
+            app.quick.running = Some(id(1));
+            app.quick.downloads.clear();
+            app.queue.clear();
+            app.accounts.retain(|(s, _)| *s != Service::Discord);
+            while app.focused() != Some(Target::Account(Action::PowerOff)) {
+                let before = app.focus;
+                let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+                assert_ne!(app.focus, before, "« Éteindre » is the last row");
+            }
+            let _ = app.update(Message::Press(Press::Select));
+            // Half held once `check` has settled the clock by five seconds.
+            app.hold = Some(app.motion.now + Duration::from_secs(5) - sherlock_ui::games::HOLD / 2);
+            let shown = [
+                "Mettre en veille",
+                "Éteindre",
+                "Le jeu en cours sera fermé.",
+            ];
+            check(&mut app, "power-", theme_name, size_name, laid, &shown);
+            app.hold = None;
+            app.quick.running = None;
         }
     }
     color::set_active(Theme::Dark);

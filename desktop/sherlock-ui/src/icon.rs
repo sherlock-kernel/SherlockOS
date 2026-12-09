@@ -128,6 +128,9 @@ pub enum Icon {
     /// of a game (lot J-42).
     Star,
     Gauge,
+    /// A fan, three blades around their hub: Control Room's « Ventilateurs » page (lot Q-275),
+    /// which had borrowed the restart arrow, as round as the Updates page's.
+    Fan,
 }
 
 /// The sides, in pixels, of the reductions of the picture icons: twice the small, the usual
@@ -161,7 +164,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 69] = [
+    pub const ALL: [Self; 70] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -231,6 +234,7 @@ impl Icon {
         Self::Bar,
         Self::Star,
         Self::Gauge,
+        Self::Fan,
     ];
 
     /// The name of a picture icon, that of its source `icons/interface/<name>.png`; `None` for
@@ -401,6 +405,9 @@ impl Icon {
             // The Reglages and Panels boards'.
             Self::Star => "M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.6l-5 2.6.9-5.6-4-3.9 5.6-.8z",
             Self::Gauge => "M4.5 17a7.5 7.5 0 1 1 15 0M12 17l3.5-4.5",
+            Self::Fan => {
+                "M10.7 10.2C7.8 8.3 8.6 3.5 12.6 3.5C15.8 3.5 15.8 7.5 13.4 10.4M14.6 12.5C17.7 11 21.5 14.1 19.5 17.5C17.9 20.3 14.4 18.3 13.1 14.8M10.7 14.8C10.5 18.2 5.9 19.9 3.9 16.5C2.3 13.7 5.8 11.7 9.5 12.3M12 11.3a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"
+            }
             Self::Gamepad => {
                 "M7.5 8h9a4.5 4.5 0 0 1 4.4 5.4l-.6 3a2.2 2.2 0 0 1-3.9.9L15 15.5H9l-1.4 1.8a2.2 2.2 0 0 1-3.9-.9l-.6-3A4.5 4.5 0 0 1 7.5 8zM8 10.5v3M6.5 12h3M15.5 11h.01M17.5 13h.01"
             }

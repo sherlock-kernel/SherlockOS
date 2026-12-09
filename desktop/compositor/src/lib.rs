@@ -85,6 +85,7 @@ pub mod wallpaper;
 pub mod window_anim;
 pub mod winit;
 mod x11_activation;
+pub mod x11_keys;
 mod x11_paste;
 mod xdnd;
 mod xwayland;
@@ -293,6 +294,9 @@ pub struct State {
     /// First X11 display number tried, `None`: smithay's search from 0 (the tests start high,
     /// lot D-43).
     x_first_display: Option<u32>,
+    /// The NVIDIA card renders the session (lot D-40): XWayland keeps NVIDIA's GBM backend
+    /// (`mesa::xwayland_gbm`, lot G-03).
+    x_nvidia_renders: bool,
     /// The Wayland socket the programs the compositor starts connect to (`WAYLAND_DISPLAY`).
     socket_name: Option<OsString>,
     /// The program of Super + Space, if not the usual launcher (`launcher.rs`).
@@ -366,6 +370,8 @@ pub struct State {
     game_panel: game_panel::Panel,
     /// The other windows of the game mode, as last written for the Games interface (lot J-47).
     game_windows: Option<String>,
+    /// Keys and side buttons XWayland hears for Discord's push to talk (lot J-16).
+    x11_keys: x11_keys::Forwarding,
 }
 
 /// Delay before a held key repeats, in milliseconds, and repeats per second, until the keyboard
@@ -525,6 +531,7 @@ impl State {
             steam_hidden: Vec::new(),
             steam_let_through: false,
             x_first_display: None,
+            x_nvidia_renders: false,
             socket_name: None,
             launcher_program: None,
             settings_program: None,
@@ -563,6 +570,7 @@ impl State {
             clipboard: clipboard_history::ClipboardHistory::default(),
             game_panel: game_panel::Panel::default(),
             game_windows: None,
+            x11_keys: x11_keys::Forwarding::default(),
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             start_time: Instant::now(),
