@@ -479,7 +479,7 @@ source's. The table is read from the code (`desktop/games/src/source/*.rs`, the 
 | Covers | Steam's cache | Heroic's image cache (the pictures Heroic showed once) | none: a tile with its name (no art of ours may be shipped) | none: a tile with its name | the user's picture | none |
 | Play time, last played | Steam's | Heroic's `timestamp.json` | before: none; **after: counted by the interface** (`played.rs`) | Prism's `instance.cfg` | counted by its own start | Lutris' |
 | Download, install progress | yes, « Téléchargements », its toasts | in Heroic | the helper's progress, its failures (G-08b) | — (Prism downloads at the launch) | — | in Lutris |
-| Uninstall | yes | before: none; **after: « Ouvrir dans Heroic » in « Options »**, where Heroic removes it | G-08b (#1011), through the helper | in Prism | removed from the list (G-10) | in Lutris |
+| Uninstall | yes | before: none; **after: « Ouvrir dans Heroic » in « Options »**, where Heroic removes it | yes, through the helper (G-08b), the game's files kept or not | in Prism | removed from the list (G-10) | in Lutris |
 | Launch screen | Steam's steps, shaders, questions | « le lanceur démarre » while Legendary, gogdl or Nile prepares it | the launcher's question | Prism's start | the start | no step read |
 | Running detection | the reaper, `RunningAppID` | Windows games; before: never a native (Linux) game; **after: a native game by its folder** | `StarCitizen.exe` | Java in the instance's folder | the `SHERLOCKOS_GAME` mark | not read |
 | « Revenir au jeu » | `steam_app_<id>` | before: no; **after: by its processes** | `star-citizen` | before: no; **after: by its processes** | before: no; **after: by its processes** | — (not seen running) |
@@ -494,9 +494,9 @@ source's. The table is read from the code (`desktop/games/src/source/*.rs`, the 
 | Sherlock's games server | list, launch, diagnosis, logs | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis, logs | list, launch, diagnosis |
 | Notifications | download finished, failures | failures | install finished, failures | failures | failures | failures |
 
-The columns of Prism Launcher and of the games added by hand describe them once lots G-09 and
-G-10 are in `main` (#996, #999); their processes are handed to « Revenir au jeu » and to the
-card read back in a second part of this lot.
+Prism Launcher's Minecraft hands its Java to « Revenir au jeu » and to the card read back
+(`Source::processes`). The column of the games added by hand describes them once lot G-10 is in
+`main` (#999).
 
 How the gaps were closed:
 - **« Revenir au jeu » and the window in front.** The interface writes the game's processes

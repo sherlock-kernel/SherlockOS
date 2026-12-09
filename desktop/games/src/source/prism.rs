@@ -402,6 +402,18 @@ impl Source for Prism {
         self.run(vec![String::from("--launch"), id.local().to_owned()])
     }
 
+    /// The Java of `id`'s Minecraft (lot G-14): what « Revenir au jeu » finds its window by,
+    /// what the card it renders on is read from.
+    fn processes(&self, id: &Id) -> Vec<u32> {
+        match Prism::processes(self).game {
+            Some((running, pids)) if id.source() == KEY && running == id.local() => pids
+                .into_iter()
+                .filter_map(|pid| u32::try_from(pid).ok())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Ends the instance's Java, as Prism's « Kill » does, more gently.
     fn stop(&self, id: &Id) -> Result<(), Error> {
         let pids = match self.processes().game {
