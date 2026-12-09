@@ -24,6 +24,12 @@ pub const CHIP_LIGHT: Color = Color::rgba(255, 255, 255, 0.72);
 pub const CHIP_DARK: Color = Color::rgba(255, 255, 255, 0.10);
 /// The margin around everything, the header's height, the gap between the parts.
 pub const MARGIN: f32 = 48.0;
+/// The margin on a wide screen (lot G-13): from `MARGIN` at `MARGIN_FROM` wide, laid out, it
+/// grows to this at `MARGIN_UP_TO` (a television at 1080p), about 4 % of the width as consoles
+/// keep, so that nothing hugs the edges of a screen read from the sofa. See `margin`.
+pub const MARGIN_WIDE: f32 = 64.0;
+pub const MARGIN_FROM: f32 = 1280.0;
+pub const MARGIN_UP_TO: f32 = 1600.0;
 pub const TOP: f32 = 24.0;
 pub const HEADER_HEIGHT: f32 = 48.0;
 pub const GAP: f32 = 24.0;
@@ -65,8 +71,9 @@ pub const SECTION_TITLE_SIZE: f32 = 20.0;
 pub const BODY_SIZE: f32 = 16.0;
 pub const META_SIZE: f32 = 14.0;
 pub const OVERLINE_SIZE: f32 = 12.5;
-pub const NAME_SIZE: f32 = 15.0;
-pub const BADGE_SIZE: f32 = 13.0;
+/// A game's name under its cover or tile, and the line under it: read at three metres (lot G-13).
+pub const NAME_SIZE: f32 = 16.0;
+pub const BADGE_SIZE: f32 = 14.0;
 /// The hero's big buttons.
 pub const PLAY_HEIGHT: f32 = 52.0;
 pub const PLAY_RADIUS: f32 = 14.0;
@@ -106,10 +113,11 @@ pub const UNDER_TILE: f32 = 48.0;
 pub const RECENT_MAX: usize = 12;
 /// Covers of a shelf at most.
 pub const SHELF_MAX: usize = 40;
-/// The ring and the glow of the focused part, its growth.
-pub const RING: f32 = 3.0;
-pub const GLOW: f32 = 36.0;
-pub const FOCUS_SCALE: f32 = 1.07;
+/// The ring and the glow of the focused part, its growth. Lot G-13 made the ring thicker and
+/// the growth larger: from three metres the focus must be seen at a glance, as on a console.
+pub const RING: f32 = 4.0;
+pub const GLOW: f32 = 40.0;
+pub const FOCUS_SCALE: f32 = 1.08;
 /// The covers decoded at this height at most: enough for a 4K screen's grid.
 pub const COVER_PIXELS: u32 = 450;
 pub const HERO_PIXELS: u32 = 900;
@@ -155,16 +163,18 @@ pub const DOWNLOAD_COVER: (f32, f32) = (60.0, 90.0);
 pub const ROW_BUTTON: f32 = 196.0;
 /// The games « Terminés » lists at most, the last ones first.
 pub const FINISHED_MAX: usize = 6;
-/// The hints of the controller's buttons at the bottom.
-pub const HINT_SIZE: f32 = 13.0;
-pub const BUTTON_GLYPH: f32 = 24.0;
+/// The hints of the controller's buttons at the bottom, read from the sofa (lot G-13).
+pub const HINT_SIZE: f32 = 15.0;
+pub const BUTTON_GLYPH: f32 = 28.0;
 /// A key cap in the hints (the last input a keyboard or the pointer): a rounded square, not a
 /// disc; the gap between two hints.
 pub const KEY_CAP_RADIUS: f32 = 7.0;
-pub const HINT_GAP: f32 = 22.0;
-pub const GLYPH_PADDING: f32 = 8.5;
+pub const HINT_GAP: f32 = 28.0;
+pub const GLYPH_PADDING: f32 = 9.5;
 /// A shape drawn in a button's mark.
-pub const GLYPH_SHAPE: f32 = 15.0;
+pub const GLYPH_SHAPE: f32 = 17.0;
+/// The letters on a button's mark (« A », « LB ») and on a key cap.
+pub const GLYPH_SIZE: f32 = 13.0;
 /// How long a destructive action is held, its frame's fill.
 pub const HOLD: Duration = Duration::from_millis(1200);
 /// The on-screen keyboard: its width, a key's height and radius, the field's height.
@@ -335,10 +345,11 @@ pub fn shape_svg(face: Face) -> Option<&'static str> {
 pub const GUIDE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="black"/></svg>"#;
 /// Sherlock's words in his bubbles.
 pub const SHERLOCK_SIZE: f32 = 14.0;
-/// The movements: the focused cover growing, a screen coming in (and from how far below), the
-/// background crossing to another game, the parallax, a shelf sliding, the placeholders'
-/// breath and their opacity's bounds.
-pub const FOCUS_GROW: Duration = Duration::from_millis(150);
+/// The movements: the focused cover growing on a spring with a slight overshoot (lot G-13; it
+/// settles in about 250 ms), a screen coming in (and from how far below), the background
+/// crossing to another game, the parallax, a shelf sliding, the placeholders' breath and their
+/// opacity's bounds.
+pub const FOCUS_SPRING: crate::motion::Spring = crate::motion::Spring::new(420.0, 32.0);
 pub const SCREEN_ENTER: Duration = Duration::from_millis(260);
 pub const SCREEN_RISE: f32 = 18.0;
 pub const BACKDROP_FADE: Duration = Duration::from_millis(420);
@@ -1441,6 +1452,20 @@ pub mod text {
     pub const COMPANION_BACKGROUND: Tr = Tr("games-companion-background");
 }
 
+/// The margin around the interface laid out `width` wide (lot G-13): `MARGIN` up to
+/// `MARGIN_FROM` (1280 by 720, a Steam Deck), `MARGIN_WIDE` from `MARGIN_UP_TO` (1920 by 1080
+/// laid out at 1600), in between on a straight line.
+pub fn margin(width: f32) -> f32 {
+    let t = ((width - MARGIN_FROM) / (MARGIN_UP_TO - MARGIN_FROM)).clamp(0.0, 1.0);
+    (MARGIN + (MARGIN_WIDE - MARGIN) * t).round()
+}
+
+/// The room above a line of the home's tiles for its focused tile to grow by `FOCUS_SCALE`,
+/// whole (lot G-13).
+pub fn tile_lift() -> f32 {
+    ((FOCUS_SCALE - 1.0) / 2.0 * TILE.1).ceil()
+}
+
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at
 /// 1280 by 720, the second one peeks at 1920 by 1080.
 pub fn hero_height(height: f32) -> f32 {
@@ -1514,6 +1539,40 @@ mod tests {
             assert!(shape_svg(shape).is_some_and(|s| s.starts_with("<svg")));
         }
         assert!(shape_svg(Face::Letters("A")).is_none());
+    }
+
+    #[test]
+    fn the_margin_grows_from_the_deck_to_the_television() {
+        assert_eq!(
+            margin(1280.0),
+            MARGIN,
+            "1280 by 720 and the Steam Deck keep theirs"
+        );
+        assert_eq!(margin(1152.0), MARGIN);
+        assert_eq!(margin(1440.0), 56.0);
+        assert_eq!(
+            margin(1600.0),
+            MARGIN_WIDE,
+            "1920 by 1080, laid out at 1600"
+        );
+        assert_eq!(margin(1920.0), MARGIN_WIDE);
+    }
+
+    #[test]
+    fn the_focus_springs_a_little_past_its_growth_and_settles() {
+        let ratio = FOCUS_SPRING.damping_ratio();
+        assert!(ratio > 0.7 && ratio < 1.0, "a slight overshoot: {ratio}");
+        let grow = crate::motion::Animation::new(
+            FOCUS_SPRING,
+            1.0,
+            f64::from(FOCUS_SCALE),
+            Duration::ZERO,
+        );
+        let peak = (0..60)
+            .map(|ms| grow.value(Duration::from_millis(ms * 5)))
+            .fold(0.0, f64::max);
+        assert!(peak > f64::from(FOCUS_SCALE) && peak < f64::from(FOCUS_SCALE) + 0.005);
+        assert!(grow.is_done(Duration::from_millis(400), crate::motion::SCALE_PRECISION));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! is read.
 
 use games::source::{Listed, Status};
-use iced::widget::{Space, button, column, container, float, row, scrollable, stack};
+use iced::widget::{Space, button, column, container, row, scrollable, stack};
 use iced::{Alignment, Length};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::typography;
@@ -291,7 +291,7 @@ impl App {
             .style(look::cover(focused));
         let scale = self.motion.focus_scale();
         let tile: Part<'a> = if focused && scale > 1.0 && self.motion.entered() >= 1.0 {
-            float(tile).scale(scale).style(look::glow).into()
+            super::grown(tile, scale)
         } else {
             tile.into()
         };
@@ -343,7 +343,7 @@ impl App {
         } else {
             self.library_count()
         };
-        let room = self.logical().width - 2.0 * look::MARGIN + look::GRID_GAP;
+        let room = self.logical().width - 2.0 * self.margin() + look::GRID_GAP;
         let fit = ((room / (look::RESULT_TILE.0 + look::GRID_GAP)).floor() as usize).max(1);
         let tiles = games.into_iter().take(fit).map(|g| self.result_tile(g));
         column![

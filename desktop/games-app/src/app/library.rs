@@ -119,14 +119,14 @@ impl App {
     /// How many covers fit across: as many as `LIBRARY_COVER_MIN` wide at least, between the
     /// margins: 6 at 1280 × 720, 7 at 1440 × 900 and 1920 × 1080, 9 at 4K with a scale of 2.
     pub fn columns(&self) -> usize {
-        let room = self.logical().width - 2.0 * look::MARGIN + look::GRID_GAP;
+        let room = self.logical().width - 2.0 * self.margin() + look::GRID_GAP;
         ((room / (look::LIBRARY_COVER_MIN + look::GRID_GAP)).floor() as usize).max(1)
     }
 
     /// A cover of the grid: its width, the height of its picture.
     pub fn library_cover(&self) -> (f32, f32) {
         let columns = self.columns() as f32;
-        let width = (self.logical().width - 2.0 * look::MARGIN - (columns - 1.0) * look::GRID_GAP)
+        let width = (self.logical().width - 2.0 * self.margin() - (columns - 1.0) * look::GRID_GAP)
             / columns;
         (width, width * look::COVER_RATIO)
     }
