@@ -380,6 +380,7 @@ games-options-card-auto-dedicated = Suit le réglage du Menu : carte graphique 
 games-options-card-auto-integrated = Suit le réglage du Menu : puce graphique intégrée.
 games-options-card-integrated-line = Consomme moins d'énergie. Moins rapide.
 games-options-card-help = S'applique au prochain lancement. Steam redémarre alors une fois.
+games-options-card-help-own = S'applique au prochain lancement.
 games-menu-sleep = Mettre en veille
 games-menu-power-off = Éteindre
 games-menu-power-off-game = Le jeu en cours sera fermé.

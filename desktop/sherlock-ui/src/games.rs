@@ -1426,6 +1426,8 @@ pub mod text {
     pub const OPTIONS_CARD_AUTO_INTEGRATED: Tr = Tr("games-options-card-auto-integrated");
     pub const OPTIONS_CARD_INTEGRATED_LINE: Tr = Tr("games-options-card-integrated-line");
     pub const OPTIONS_CARD_HELP: Tr = Tr("games-options-card-help");
+    /// A game the interface starts itself (lot G-14): no launcher to restart.
+    pub const OPTIONS_CARD_HELP_OWN: Tr = Tr("games-options-card-help-own");
     // Its Bluetooth pairing, lot J-52b.
     pub const PAIR_OPEN: Tr = Tr("games-pair-open");
     pub const PAIR_LINE: Tr = Tr("games-pair-line");

@@ -377,6 +377,7 @@ games-options-card-auto-dedicated = Follows the Menu's setting: dedicated graphi
 games-options-card-auto-integrated = Follows the Menu's setting: integrated graphics chip.
 games-options-card-integrated-line = Uses less power. Slower.
 games-options-card-help = Applies at the next launch. Steam restarts once then.
+games-options-card-help-own = Applies at the next launch.
 games-menu-sleep = Sleep
 games-menu-power-off = Power off
 games-menu-power-off-game = The game running will be closed.
