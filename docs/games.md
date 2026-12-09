@@ -364,9 +364,10 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
     keeps the games' settings in memory and writes them back over a change made meanwhile.
     While it runs, `fix-games` says so and writes nothing; the next `open` does it. A Heroic
     started in the same instant can still win; the next `open` writes again what is missing.
-  - **Not done here**: calling `fix-games` from the Games interface before it starts a Heroic
-    game (`heroic --no-gui`, Heroic not running), or at the session's start; the command is
-    there for it (lot G-14 works in that code). Not verified on a machine: the other four games
+  - The Games interface calls `fix-games` before it starts a Heroic game (`Source::before_launch`,
+    lot G-14): best effort, 10 s at most, a failure logged and the game started all the same;
+    it writes nothing while Heroic runs. **Not done here**: calling it at the session's start.
+    Not verified on a machine: the other four games
     (same launcher and anti-cheat as Petit Planet).
 - **« Lanceurs »** shows « Heroic (Epic, GOG, Amazon) » as long as the helper is installed: « Installer,
   puis ouvrir » while Heroic is missing, « Installation… 40 % » while the helper installs (its
