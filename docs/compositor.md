@@ -31,7 +31,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/damage.rs` | Stable identity of the elements the compositor draws itself, so that only what changed is redrawn (lot P-01) |
 | `src/perf.rs` | Where the time of the event loop goes: totals every 5 s, stalls at once (lot P-01) |
 | `src/card.rs` | Choice of the card the real session drives, from `/sys` |
-| `src/mesa.rs` | What keeps the NVIDIA card asleep: EGL restricted to Mesa, Xwayland's environment (GBM backends without NVIDIA's) |
+| `src/mesa.rs` | What keeps the NVIDIA card asleep: EGL restricted to Mesa, Xwayland's environment (GBM backends without NVIDIA's, unless the NVIDIA card renders) |
 | `src/cursor.rs` | Cursor of the real session: the house theme or the user's, size and scale, the turn of the waiting cursors, the fade of a new shape, shake to find (lot D-07, see `docs/cursor.md`) |
 | `src/keyboard.rs` | Keyboard layout and repeat: `keyboard.conf`, `XKB_DEFAULT_*`, the system setting, or French AZERTY |
 | `session/` | Session entry of the login screen (`sherlockos.desktop`), start script, `install.sh` |
@@ -219,8 +219,9 @@ Cursors:
   cursor while the gesture key and the button are held without moving (see `docs/cursor.md`).
 - Over a client, the cursor is the one it names through the cursor shape protocol
   (`wp_cursor_shape_v1`, which Qt 6 uses). A client that draws its cursor image itself
-  (`wl_pointer.set_cursor` with a surface) gets the arrow: the image is not shown. Elsewhere,
-  it is the arrow.
+  (`wl_pointer.set_cursor` with a surface) gets the arrow: the image is not shown, unless it
+  shows nothing (no buffer, every pixel transparent): then no cursor, as with a null one (lot
+  Q-276, see "Hidden" in `docs/cursor.md`). Elsewhere, it is the arrow.
 - In nested mode, the cursor of the host window changes shape, with the host session's theme.
   The real session draws the cursor itself, from the house cursor theme, with its motion (see
   "Real session" and `docs/cursor.md`).
@@ -489,11 +490,12 @@ sees `wayland-2` and not `wayland-2-shell` (see ADR 0021).
   request, and EWMH tells window managers to ignore it (the state follows minimizing, it does
   not cause it). Coming back (`WM_CHANGE_STATE` with `NormalState`) is left to the dock and the
   keys, as for Wayland, which has no such request.
-- **`WM_STATE` of a minimized X11 window.** It stays `NormalState`, where the ICCCM expects
-  `IconicState`. smithay 0.7 only sets `IconicState` through `X11Surface::set_mapped(false)`,
-  which also unmaps the frame: XWayland then drops the window's surface, which the compositor
-  reads as the application withdrawing it. X11 applications see `_NET_WM_STATE_HIDDEN` and
-  receive one frame callback a second, which is enough so far.
+- **`WM_STATE` of a minimized X11 window.** `IconicState` while minimized, `NormalState` once
+  back (issue #916), written by the compositor on its own X11 connection (`x11_activation.rs`):
+  smithay 0.7 only sets `IconicState` through `X11Surface::set_mapped(false)`, which also unmaps
+  the frame, and XWayland would then drop the window's surface. X11 applications also see
+  `_NET_WM_STATE_HIDDEN` and receive one frame callback a second. A window its application
+  unmaps is `WithdrawnState` (see "XWayland", lot Q-277).
 
 ### Workspaces
 
@@ -735,7 +737,10 @@ model from 1 to 9 workspaces (`src/shell/workspaces.rs`).
 
 `tests/xwayland.rs` also checks that the real XWayland is not a shell client, that the shell
 socket goes away with the compositor, and that an X11 window minimized by the shell, then
-withdrawn by its application and mapped again, is no longer hidden (`_NET_WM_STATE_HIDDEN`). Iconified by
+withdrawn by its application and mapped again, is no longer hidden (`_NET_WM_STATE_HIDDEN`).
+A window withdrawn by its application, shown or minimized, is `WithdrawnState` for X, then
+`NormalState` mapped again; a client that withdraws its window as Wine does (unmap, synthetic
+`UnmapNotify`, wait for `WithdrawnState`, map) gets it back (lot Q-277). Iconified by
 its application (`WM_CHANGE_STATE`), the window is minimized and hidden for the X server, and
 `activate` brings it back with the keyboard.
 
@@ -804,6 +809,12 @@ the screens at their places, windows moved with their screen, snapped and maximi
 refitted. A screen switched off loses its `wl_output` but stays a head, off, until it is lit
 again or unplugged. The main screen is the one at the origin.
 
+**One main screen for the whole compositor** (lot G-02, `projection::main_index`): a laptop's own
+screen (`eDP`, `LVDS`, `DSI`), else the screen lit at the origin, else the first. The pointer's
+start, the projection's « laptop » screen, its panel and its bubble all take it. Before, they took
+the internal screen else the first connector the card names: on a desktop with an HDMI and a
+DisplayPort screen, the HDMI one, whichever the user had made the main screen in Control Room.
+
 | Backend | Modes | Rotation | Off |
 | --- | --- | --- | --- |
 | Real session | Every mode of the connector | Yes | Yes |
@@ -870,6 +881,10 @@ current configuration, the choice under the highlight), `projection chooser draw
 screen and opening (its scale, the panel's rectangle in its frame), `Super + P again`, how it
 closed (`Enter`, `a click on a choice`, `closed by Escape`, `closed by a click outside`), and
 `a screen plugged in: projected on as last time` when a choice is taken again without a key.
+A choice is taken again only when the screens are not already projected that way: the screens
+placed from `displays.conf` stay where the user put them (lot G-02). Taken again, « Étendre »
+laid them out anew, the main one at the origin and the other on its right, and that layout was
+saved over the user's 20 s later, at every start.
 
 Tests (`tests/projection.rs`, two virtual screens): Super + P opens on the current choice, again
 and the arrows move it, drawn as one picture in front of everything on the main screen only,
@@ -889,9 +904,9 @@ Captures (`tests/mission_control.rs`, ignored, Mesa's software renderer):
 
 The pointer starts at the centre of the primary screen, not at the top left corner of the space,
 at the login screen (`--greeter`) and in the session, which are this compositor. When a screen
-comes up, `State::home_pointer` puts it at the centre of the internal screen (`eDP`, `LVDS`,
-`DSI`), else of the first one. The internal screen coming up after another takes it, but only
-while nothing has moved the pointer; a second screen never does. It is a position, not an input:
+comes up, `State::home_pointer` puts it at the centre of the main screen (the internal one,
+else the one at the origin, else the first: lot G-02). The main screen coming up after another
+takes it, but only while nothing has moved the pointer. It is a position, not an input:
 it neither wakes the screens nor counts as activity. `tests/pointer_home.rs`.
 
 ## XWayland
@@ -961,6 +976,22 @@ compositor creates `/tmp/.X11-unix` if it is missing, with the permissions syste
 - An X11 window takes its new size as soon as it is sent. During a resize, its place is
   therefore realigned right away, without waiting for its content.
 - The title is `_NET_WM_NAME` or `WM_NAME`.
+- **Withdrawn** (lot Q-277). A window its application unmaps (`XUnmapWindow`, or
+  `XWithdrawWindow` and its synthetic `UnmapNotify` to the root window) leaves with its closing
+  animation and gets `WM_STATE` `WithdrawnState`, as ICCCM 4.1.4 asks of the window manager.
+  Wine and Proton unmap a window to change its style or size, or to hide it in the tray, and map
+  it again only once they read that state: without it, the RSI Launcher under GE-Proton hid
+  0.7 s after it opened and never came back, not even from its tray icon. smithay 0.7 does not
+  write it: its `UnmapNotify` destroys the frame before calling `XwmHandler::unmapped_window`,
+  after which `X11Surface::set_mapped(false)` does nothing, and it would write `IconicState`,
+  the compositor's minimize. The compositor writes it on its own X11 connection
+  (`State::x11_withdrawn`), and writes `NormalState` there again at the next map, so that the
+  states written on that connection keep their order. smithay after 0.7 does it itself
+  (upstream commits `eea66710`, `3a08ff96`): the compositor's write can go with that upgrade.
+  Still open, until that upgrade: `_NET_WM_STATE` stays on a withdrawn window (EWMH asks the
+  window manager to remove it; `_NET_WM_STATE_HIDDEN` alone is cleared, see "Minimize requested
+  by the application"), and a synthetic `UnmapNotify` that comes while the window is still
+  mapped is not unmapped first (upstream `e592965a`).
 
 **Menus and tooltips.** Override-redirect windows place themselves, above the others. They are
 drawn as they are, like Wayland menus: no corners, border, shadow, animation or grab band. A
@@ -1836,11 +1867,11 @@ the window switcher, a click, Mission Control, its application), no longer jumps
 raised (`State::focus`, through `State::start_raise` in `src/window_anim.rs`):
 
 - if a window above it on its workspace covers part of it (the whole windows, title bars
-  included), it grows from `motion::RAISE_SCALE` (0.97) to 1 around its center on
+  included), it grows from `motion::RAISE_SCALE` (0.99) to 1 around its center on
   `motion::RAISE_SPRING` (ratio 1.0: no visible bounce, settled in about 200 ms), and its shadow
-  grows and softens from `motion::RAISE_SHADOW` (0.6) of its offset and blur to its own
+  grows and softens from `motion::RAISE_SHADOW` (0.85) of its offset and blur to its own
   (`Visual::shadow`);
-- the windows it now covers step back to `motion::RECEDE_SCALE` (0.995) around their center
+- the windows it now covers step back to `motion::RECEDE_SCALE` (0.998) around their center
   and come back, over `motion::RECEDE` (200 ms), along half a sinusoid (`motion::recede`);
 - nothing when it was fully visible, for a fullscreen window, with `--window-animations off`,
   or while its genie runs: a window restored from the dock comes back by the genie only.
@@ -2403,6 +2434,17 @@ How it works (`src/udev.rs`):
   keeps off the NVIDIA card in the real session is still to be seen on the reference laptop
   (lot D-35b asks for that test before its merge). Nested mode starts it as before, with the
   same environment.
+- **XWayland when the NVIDIA card renders (lot G-03).** None of the above: Xwayland gets no
+  `GBM_BACKENDS_PATH` (`mesa::xwayland_gbm`), set by `udev::init` once the NVIDIA card is open
+  (`State::set_xwayland_on_nvidia`; a fallback to the integrated chip keeps the restriction).
+  Its glamor draws on the card that renders, whose render node linux-dmabuf names; without
+  NVIDIA's backend, libgbm takes Mesa's, which has no driver for that card. Seen on a desktop
+  with an RTX 3060 Ti and no integrated chip, before the fix, in `session.log`:
+  `pci id for fd 5: 10de:2489, driver (null)`, `Refusing to try glamor on llvmpipe`,
+  `GLX: Initialized DRISWRAST GL provider`: Steam and every game run through Proton were drawn
+  by the processor. With the fix: `GLX: Initialized glamor GL provider`. The log line
+  `Xwayland environment nvidia_renders=… env=[…]` tells what Xwayland was given;
+  `tests/xwayland.rs` reads that environment in `/proc` for both cases.
 - **Screens.** Every connector with a screen gets a CRTC, its preferred mode and a
   `DrmCompositor` (GBM buffers, `XRGB8888`). They sit side by side in the space, in the order
   the card lists them; `--scale S` sets their scale, one per screen in order, the last one
@@ -2425,7 +2467,7 @@ How it works (`src/udev.rs`):
   desktop; the user's `XCURSOR_THEME` or the system's `default` when it is not installed;
   `XCURSOR_SIZE`, 24 by default, times the screen's scale, the nearest size above), in the
   shape `cursor_icon` asks for; a client that draws its own cursor image gets the arrow, as in
-  nested mode. A transition of the cursor (a new shape, a shake) draws at each blank while it
+  nested mode, or nothing when that image shows nothing. A transition of the cursor (a new shape, a shake) draws at each blank while it
   runs; the waiting cursors draw only when their next image is due, woken by a timer. See
   `docs/cursor.md`. linux-dmabuf
   (lot D-06) is offered on the render node of the driven card, with its renderer's formats, as
@@ -2580,13 +2622,16 @@ to `IconicState`), and the mode has no dock to bring it back. The same watch rea
 game's managed X11 window (class or instance `steam_app_<id>`, else a window whose process has
 `SteamAppId=<id>` in its environment; the one without a parent, the largest) leaves its minimized
 state, is raised and takes the keyboard, fullscreen as it was; a request naming no window does
-nothing. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
+nothing. The request `star-citizen` (lot G-08) names Star Citizen's window, whose X11 class Wine
+makes of its program (`starcitizen.exe`), else the RSI Launcher's (`rsi launcher.exe`). Star
+Citizen's window is a game for the rules below, as `steam_app_<id>` is. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
 `_NET_ACTIVE_WINDOW` from an application) is obeyed in the game mode while the Games interface
 or nothing has the keyboard (`game_may_come_back`); a layer surface with the keyboard (the Quick
 Access menu) keeps it, and on the desktop the rule of lot Q-52 stands.
 
 `WM_STATE` follows what is shown (ICCCM 4.1.3.1, 4.1.4; `x11_activation.rs`): smithay 0.7 writes
-it only at map and unmap, so a minimized X11 window stayed `NormalState`, and Wine, which learns
+it only at map (and `WithdrawnState` at an application's unmap is the compositor's too, lot
+Q-277), so a minimized X11 window stayed `NormalState`, and Wine, which learns
 from that property alone that its window is iconic or restored, kept the game minimized for
 itself: it refused `WM_TAKE_FOCUS` and drew nothing (black screen, measured on the reference
 laptop). A window minimized is now `IconicState`, `NormalState` again before it gets the
@@ -2966,6 +3011,8 @@ seat, and the integrated chip renders in the same session.
 **When the NVIDIA card renders:**
 
 - EGL is not restricted to Mesa's (`mesa.rs`);
+- Xwayland keeps NVIDIA's GBM backend, so that its glamor draws on the card (lot G-03, "Real
+  session" above): X11 applications and games run through Proton are drawn by the GPU;
 - the integrated chip becomes « another card » (lot D-16), and its internal screen is shown
   through it (PRIME, linear buffers drawn on the NVIDIA card).
 
@@ -4218,7 +4265,7 @@ just verify
 | `src/keyboard.rs` | AZERTY without a setting, `vconsole.conf` read, `XKB_DEFAULT_LAYOUT` left to xkbcommon, an unknown layout refused by xkb where AZERTY is accepted (the fallback) |
 | `src/options.rs` | Real session without `--nested`, scales repeated, the command and its own options, wrong options refused; the real session refused under `DISPLAY` or `WAYLAND_DISPLAY` with a message naming `--nested`; XWayland only with `--xwayland` in the real session; `--greeter` stops with its command, given after `--` |
 | `src/input.rs` | Ctrl + Alt + Fn and Ctrl + Alt + Backspace in a real session, nothing in nested mode |
-| `src/mesa.rs` | Mesa's EGL vendor file found and NVIDIA's left out; Xwayland's environment: the EGL restriction and a GBM folder without NVIDIA's backend (an older link to it removed), nothing more without a runtime folder |
+| `src/mesa.rs` | Mesa's EGL vendor file found and NVIDIA's left out; Xwayland's environment: the EGL restriction and a GBM folder without NVIDIA's backend (an older link to it removed), nothing more without a runtime folder; no GBM folder at all when the NVIDIA card renders (lot G-03) |
 | `src/udev.rs` | The pointer kept on screens of different heights |
 | `src/pacing.rs` | Nothing drawn at rest, one frame per change, none while a frame waits for its blank, an animation drawn at every blank until its end, a frame without damage waiting for the estimated blank, a failed or reset screen drawing again |
 | `src/damage.rs` | An element keeps its identity and its commit while its parameters stay, a new commit when they change, forgotten after a frame without it; one identity per part |

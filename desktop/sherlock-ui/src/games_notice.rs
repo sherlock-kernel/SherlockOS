@@ -36,6 +36,8 @@ pub mod text {
     pub const POWER: Tr = Tr("games-notice-power");
     pub const FRAME_LIMIT: Tr = Tr("games-notice-frame-limit");
     pub const DISCORD: Tr = Tr("games-notice-discord");
+    pub const SLEEP: Tr = Tr("games-notice-sleep");
+    pub const POWER_OFF: Tr = Tr("games-notice-power-off");
     // The banners that stay while their cause lasts, and their actions.
     pub const STOPPED: Tr = Tr("games-notice-stopped");
     pub const OFFLINE: Tr = Tr("games-notice-offline");

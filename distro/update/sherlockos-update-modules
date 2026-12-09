@@ -19,10 +19,17 @@
 
 modules_dir="${SHERLOCKOS_MODULES:-/usr/share/sherlockos/modules}"
 id_pattern='^[a-z][a-z0-9-]*$'
-# The modules' names, in the snapshots' descriptions the boot menu shows: interface text, in French.
+# The modules' names, in the snapshots' descriptions the boot menu shows: interface text, in the
+# system's language (sherlockos-update's system_says, lot Q-275), as modules.ftl names them.
 # check-language: allow-next-line
 declare -A module_titles=([office]=Bureautique [gaming]=Jeux [development]=Développement [creation]=Création
     [office-wps]="WPS Office")
+declare -A module_titles_en=([office]=Office [gaming]=Games [development]=Development [creation]=Creation
+    [office-wps]="WPS Office")
+# say_module ENGLISH FRENCH ID: the sentence in the system's language, the module's name after it.
+say_module() {
+    system_says "$1 ${module_titles_en[$3]:-$3}" "$2 ${module_titles[$3]:-$3}"
+}
 
 # The value of KEY in the description of ID, or nothing.
 module_value() {
@@ -242,7 +249,7 @@ module_add_packages() {
         module_fail "no snapshot can be taken (snapper, configuration root): nothing installed"
     fi
     # check-language: allow-next-line
-    pre="$(snapshot --type pre --description "Avant l'ajout du module ${module_titles[$id]:-$id}")" ||
+    pre="$(snapshot --type pre --description "$(say_module "Before adding the module" "Avant l'ajout du module" "$id")")" ||
         module_fail "the snapshot before failed: nothing installed"
     module_record "action=add" "id=$id" result=running step=install "snapshot=$pre"
     module_sync_databases
@@ -266,7 +273,7 @@ module_add_packages() {
         restart=yes
     fi
     # check-language: allow-next-line
-    snapshot --type post --pre-number "$pre" --description "Après l'ajout du module ${module_titles[$id]:-$id}" \
+    snapshot --type post --pre-number "$pre" --description "$(say_module "After adding the module" "Après l'ajout du module" "$id")" \
         >/dev/null || log "warning: the snapshot after failed"
     # The system was updated with it: the updates' state says so.
     if [[ "$count" -gt 0 ]]; then
@@ -320,7 +327,7 @@ module_remove() {
         module_fail "no snapshot can be taken (snapper, configuration root): nothing removed"
     fi
     # check-language: allow-next-line
-    pre="$(snapshot --type pre --description "Avant le retrait du module ${module_titles[$id]:-$id}")" ||
+    pre="$(snapshot --type pre --description "$(say_module "Before removing the module" "Avant le retrait du module" "$id")")" ||
         module_fail "the snapshot before failed: nothing removed"
     module_record "action=remove" "id=$id" result=running step=remove "snapshot=$pre"
     for unit in $(module_value "$id" stop); do
@@ -334,7 +341,7 @@ module_remove() {
     SNAP_PAC_SKIP=y pacman -Rs --noconfirm "${targets[@]}" ||
         module_fail "pacman failed: nothing removed, see snapshot $pre"
     # check-language: allow-next-line
-    snapshot --type post --pre-number "$pre" --description "Après le retrait du module ${module_titles[$id]:-$id}" \
+    snapshot --type post --pre-number "$pre" --description "$(say_module "After removing the module" "Après le retrait du module" "$id")" \
         >/dev/null || log "warning: the snapshot after failed"
     module_record "action=remove" "id=$id" result=done "snapshot=$pre"
     module_done=yes

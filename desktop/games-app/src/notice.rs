@@ -32,6 +32,9 @@ pub enum Failure {
     Power,
     FrameLimit,
     Discord,
+    /// Logind refused the sleep or the power off (lot J-53).
+    Sleep,
+    PowerOff,
 }
 
 impl Failure {
@@ -61,6 +64,8 @@ impl Failure {
             Self::Power => t::POWER.get().to_owned(),
             Self::FrameLimit => t::FRAME_LIMIT.get().to_owned(),
             Self::Discord => t::DISCORD.get().to_owned(),
+            Self::Sleep => t::SLEEP.get().to_owned(),
+            Self::PowerOff => t::POWER_OFF.get().to_owned(),
         }
     }
 
@@ -76,6 +81,8 @@ impl Failure {
                 | Self::Bluetooth
                 | Self::Power
                 | Self::FrameLimit
+                | Self::Sleep
+                | Self::PowerOff
         )
     }
 }
@@ -132,6 +139,8 @@ mod tests {
             Failure::Power,
             Failure::FrameLimit,
             Failure::Discord,
+            Failure::Sleep,
+            Failure::PowerOff,
         ];
         let sentences: Vec<String> = all.iter().map(Failure::sentence).collect();
         for (failure, sentence) in all.iter().zip(&sentences) {

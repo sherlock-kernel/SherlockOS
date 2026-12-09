@@ -293,6 +293,9 @@ pub struct State {
     /// First X11 display number tried, `None`: smithay's search from 0 (the tests start high,
     /// lot D-43).
     x_first_display: Option<u32>,
+    /// The NVIDIA card renders the session (lot D-40): XWayland keeps NVIDIA's GBM backend
+    /// (`mesa::xwayland_gbm`, lot G-03).
+    x_nvidia_renders: bool,
     /// The Wayland socket the programs the compositor starts connect to (`WAYLAND_DISPLAY`).
     socket_name: Option<OsString>,
     /// The program of Super + Space, if not the usual launcher (`launcher.rs`).
@@ -525,6 +528,7 @@ impl State {
             steam_hidden: Vec::new(),
             steam_let_through: false,
             x_first_display: None,
+            x_nvidia_renders: false,
             socket_name: None,
             launcher_program: None,
             settings_program: None,
