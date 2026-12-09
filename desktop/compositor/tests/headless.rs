@@ -5542,6 +5542,72 @@ mod tests {
         h.state.pointer_button(BTN_LEFT, ButtonState::Released, 8);
     }
 
+    /// Lot Q-276: a client hides the pointer over a playing video. Chromium gives a null
+    /// cursor; Firefox (GTK 3) a cursor surface without a buffer; XWayland, for an X11
+    /// program's invisible cursor, a fully transparent image. Each one hides the pointer, at
+    /// once and while it does not move; a real image shows the arrow, as before.
+    #[test]
+    fn a_client_hides_the_pointer_over_a_video() {
+        let mut h = Harness::start();
+        let shown = h.show_window();
+        let qh = h.queue.handle();
+        let registry = h.conn.display().get_registry(&qh, ());
+        h.run_until("the globals", |c, _| {
+            c.globals.iter().any(|g| g.1 == "wl_compositor")
+        });
+        let compositor: WlCompositor = h.bind(&registry);
+        let pointer = shown.seat.get_pointer(&qh, ());
+        h.run_until("the pointer", |_, _| true);
+        h.state.pointer_motion((0.0, 0.0).into(), 0);
+        h.run_until("the corner", |_, _| true);
+        h.client.enter_serial = None;
+        h.state.pointer_motion((400.0, 300.0).into(), 1);
+        h.run_until("the entry", |c, _| c.enter_serial.is_some());
+        let serial = h.client.enter_serial.unwrap();
+        assert_eq!(h.state.cursor_icon(), Some(CursorIcon::Default));
+
+        // A null cursor: hidden, and a frame is asked for without any move or commit.
+        let epoch = h.state.redraw_epoch();
+        pointer.set_cursor(serial, None, 0, 0);
+        h.run_until("the null cursor", |_, s| s.cursor_icon().is_none());
+        assert_ne!(
+            h.state.redraw_epoch(),
+            epoch,
+            "a frame for the hidden pointer"
+        );
+        // Still hidden while it does not move, and after a move within the window.
+        h.run_until("a while", |_, _| true);
+        assert_eq!(h.state.cursor_icon(), None);
+        h.state.pointer_motion((402.0, 301.0).into(), 2);
+        h.run_until("the motion", |_, _| true);
+        assert_eq!(h.state.cursor_icon(), None);
+
+        // A cursor surface without a buffer (GTK 3's blank cursor).
+        let image = compositor.create_surface(&qh, ());
+        pointer.set_cursor(serial, Some(&image), 0, 0);
+        image.commit();
+        h.run_until("the empty cursor surface", |_, _| true);
+        h.run_until("the empty cursor surface", |_, _| true);
+        assert_eq!(h.state.cursor_icon(), None, "no buffer");
+
+        // A fully transparent image (XWayland's invisible cursor), then a real one.
+        let file = shm_file(16 * 16 * 4);
+        let pool = shown.shm.create_pool(file.as_fd(), 16 * 16 * 4, &qh, ());
+        let blank = pool.create_buffer(0, 16, 16, 64, Format::Argb8888, &qh, ());
+        image.attach(Some(&blank), 0, 0);
+        image.commit();
+        h.run_until("the transparent image", |_, _| true);
+        h.run_until("the transparent image", |_, _| true);
+        assert_eq!(h.state.cursor_icon(), None, "a transparent image");
+        let mut drawn = file.try_clone().unwrap();
+        drawn.write_all(&[0xFF; 16 * 16 * 4]).unwrap();
+        let visible = pool.create_buffer(0, 16, 16, 64, Format::Argb8888, &qh, ());
+        image.attach(Some(&visible), 0, 0);
+        image.commit();
+        h.run_until("the image", |_, s| s.cursor_icon().is_some());
+        assert_eq!(h.state.cursor_icon(), Some(CursorIcon::Default));
+    }
+
     /// Lot D-15: a fullscreen window alone in front of its screen is offered for direct
     /// scan-out: its element comes first, covers the screen and gives the client's buffer as
     /// is. A window with its corners never does, and the overlay in front takes the offer

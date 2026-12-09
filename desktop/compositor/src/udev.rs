@@ -1606,8 +1606,17 @@ impl Backend {
         animating |= sinking;
         // A mirror shows the pointer where it is on the screen it mirrors (lot Q-82).
         let (pointed, pointer_view) = state.shown_as(&output, view);
-        if let (Some(icon), Some(at)) = (state.cursor_shape(), pointer)
-            && state.space.output_under(at).any(|o| *o == pointed)
+        let shown = match (state.cursor_shape(), pointer) {
+            (Some(icon), Some(at)) if state.space.output_under(at).any(|o| *o == pointed) => {
+                // Shake to find follows the pointer on the desktop, in its coordinates, not
+                // the screen's (lot Q-276).
+                let held = state.seat.get_pointer().is_some_and(|p| p.is_grabbed());
+                self.cursors.track(at, held, now);
+                Some((icon, at))
+            }
+            _ => None,
+        };
+        if let Some((icon, at)) = shown
             && let Some((cursor, next)) = self.cursors.element(
                 &mut self.renderer,
                 icon,
