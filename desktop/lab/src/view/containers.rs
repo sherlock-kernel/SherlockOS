@@ -13,32 +13,20 @@ use crate::app::{App, LOGS, Logs, Message};
 impl App {
     /// The logs open, while Docker runs.
     pub(super) fn open_logs(&self) -> Option<&Logs> {
-        self.containers().and(self.logs.as_ref())
+        self.listed(false).and(self.logs.as_ref())
     }
 
     /// The containers, running first, in one scrolling card; or a line when there is none.
     pub(super) fn container_list<'a>(
         &'a self,
-        containers: &'a [Container],
+        containers: Vec<&'a Container>,
     ) -> Element<'a, Message> {
         if containers.is_empty() {
             return ui::description(t::NO_CONTAINER.get()).into();
         }
-        // A narrow window puts the actions under the name and the state.
-        iced::widget::responsive(move |size| {
-            let narrow = size.width < look::NARROW_LIST;
-            let mut rows = Column::new().spacing(look::ROW_GAP);
-            for (n, c) in containers.iter().enumerate() {
-                if n > 0 {
-                    rows = rows.push(ui::divider());
-                }
-                rows = rows.push(self.container_row(c, narrow));
-            }
-            sherlock_ui::scroll::scroll(ui::card(rows).width(Length::Fill))
-                .height(Length::Fill)
-                .into()
+        list(containers, look::NARROW_LIST, move |c, narrow| {
+            self.container_row(c, narrow)
         })
-        .into()
     }
 
     /// A container: its name, image and project; its state and ports; its actions. Docker's
@@ -56,7 +44,26 @@ impl App {
         .spacing(2)
         .width(Length::Fill);
 
-        let (tint, said): (Color, String) = match c.state {
+        let (tint, said) = self.state(c);
+        let mut state = column![state_line(tint, said)]
+            .spacing(2)
+            .width(look::STATE_WIDTH);
+        if !c.ports.is_empty() {
+            let ports: Vec<String> = c.ports.iter().map(port).collect();
+            state = state.push(
+                ui::ellipsis(ports.join(", "))
+                    .font(typography::CODE)
+                    .size(typography::CODE_SMALL_SIZE)
+                    .color(p.text_secondary),
+            );
+        }
+        self.row_with_failure(c, names, state, self.actions(c), narrow)
+    }
+
+    /// A container's state: its dot's tint and what is said.
+    pub(super) fn state(&self, c: &Container) -> (Color, String) {
+        let p = color::palette();
+        match c.state {
             State::Running => (
                 p.accent.into(),
                 c.started.map_or_else(
@@ -72,30 +79,23 @@ impl App {
                 t::CONTAINER_CREATED.get().to_owned(),
             ),
             State::Other => (p.text_tertiary.into(), t::CONTAINER_OTHER.get().to_owned()),
-        };
-        let dot = container(Space::new())
-            .width(look::DOT)
-            .height(look::DOT)
-            .style(look::dot(tint));
-        let mut state = column![
-            row![dot, ui::ellipsis(said).size(typography::SMALL_SIZE)]
-                .spacing(metrics::GAP_ICON)
-                .align_y(Alignment::Center)
-        ]
-        .spacing(2)
-        .width(look::STATE_WIDTH);
-        if !c.ports.is_empty() {
-            let ports: Vec<String> = c.ports.iter().map(port).collect();
-            state = state.push(
-                ui::ellipsis(ports.join(", "))
-                    .font(typography::CODE)
-                    .size(typography::CODE_SMALL_SIZE)
-                    .color(p.text_secondary),
-            );
         }
+    }
 
+    /// A row of the list: its names, its state, its actions (under them when `narrow`), and
+    /// Docker's refusal of the last action on it.
+    pub(super) fn row_with_failure<'a>(
+        &'a self,
+        c: &'a Container,
+        names: impl Into<Element<'a, Message>>,
+        state: impl Into<Element<'a, Message>>,
+        actions: Element<'a, Message>,
+        narrow: bool,
+    ) -> Element<'a, Message> {
+        let p = color::palette();
+        let (names, state) = (names.into(), state.into());
         let line: Element<'a, Message> = match narrow {
-            false => row![names, state, self.actions(c)]
+            false => row![names, state, actions]
                 .spacing(metrics::GAP_ROW)
                 .align_y(Alignment::Center)
                 .height(look::ROW_HEIGHT)
@@ -105,7 +105,7 @@ impl App {
                     .spacing(metrics::GAP_ROW)
                     .align_y(Alignment::Center)
                     .height(look::ROW_HEIGHT),
-                self.actions(c),
+                actions,
             ]
             .spacing(metrics::GAP_TIGHT)
             .padding(iced::Padding::ZERO.bottom(metrics::GAP_ICON))
@@ -212,8 +212,43 @@ pub fn port(port: &Port) -> String {
     }
 }
 
+/// `items` in one scrolling card, a row each, divided; narrower than `narrow_at`, a row puts its
+/// actions under its name and state.
+pub(super) fn list<'a>(
+    items: Vec<&'a Container>,
+    narrow_at: f32,
+    row: impl Fn(&'a Container, bool) -> Element<'a, Message> + 'a,
+) -> Element<'a, Message> {
+    iced::widget::responsive(move |size| {
+        let narrow = size.width < narrow_at;
+        let mut rows = Column::new().spacing(look::ROW_GAP);
+        for (n, c) in items.iter().enumerate() {
+            if n > 0 {
+                rows = rows.push(ui::divider());
+            }
+            rows = rows.push(row(c, narrow));
+        }
+        sherlock_ui::scroll::scroll(ui::card(rows).width(Length::Fill))
+            .height(Length::Fill)
+            .into()
+    })
+    .into()
+}
+
+/// A state's dot and what is said of it.
+pub(super) fn state_line<'a>(tint: Color, said: String) -> Element<'a, Message> {
+    let dot = container(Space::new())
+        .width(look::DOT)
+        .height(look::DOT)
+        .style(look::dot(tint));
+    row![dot, ui::ellipsis(said).size(typography::SMALL_SIZE)]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 /// What the Lab says of a failure.
-fn failure_text(failure: &Failure) -> String {
+pub(super) fn failure_text(failure: &Failure) -> String {
     match failure {
         Failure::Gone => t::FAILED_GONE.get().to_owned(),
         Failure::Refused(message) => t::failed_refused(message),

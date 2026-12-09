@@ -177,8 +177,11 @@ pub enum Target {
     Favorite(Id),
     /// Asks Sherlock why the game fails.
     Sherlock(Id),
-    /// A fix of Sherlock's diagnosis, by its place.
+    /// A fix of Sherlock's diagnosis, by its place: made, or tried again.
     Fix(usize),
+    /// « Voir le journal » in Sherlock's sheet, and « Annuler le correctif » (lot J-51).
+    Journal,
+    Undo,
     /// « Jouer quand même » on the launch screen, after the checks found something.
     PlayAnyway(Id),
     /// Opens a launcher's own interface, by its source's key.
@@ -345,8 +348,10 @@ pub enum Message {
     Joined(String, Result<system_services::network::Outcome, Failure>),
     /// The capture of « Accès rapide » taken by the compositor, or not (lot J-40).
     Captured(bool),
-    /// Sherlock's diagnosis of a game.
-    Diagnosed(Id, Box<games::compat::Diagnosis>),
+    /// Sherlock's diagnosis of a game, and the end of its journal.
+    Diagnosed(Id, Box<games::compat::Diagnosis>, Option<Vec<String>>),
+    /// A fix of Sherlock's sheet made, and what undoes it; or undone (lot J-51).
+    Fixed(Id, Result<Option<games::compat::Undo>, Failure>),
     /// The services of « Tes comptes », read again.
     Probed(Vec<(Service, Presence)>),
     /// Steam's updater and web helper, read while its sign-in window is awaited.
@@ -463,8 +468,8 @@ pub struct App {
     quick_window: Option<window::Id>,
     pub quick_keyboard: Option<(Keyboard, system_services::network::Network)>,
     pub quick_places: Option<quick::Places>,
-    /// Sherlock's diagnosis of a game: under way (`None`) since then, or done.
-    pub diagnosis: Option<(Id, Option<games::compat::Diagnosis>, Instant)>,
+    /// Sherlock asked about a game, while his sheet shows (lot J-51).
+    pub sherlock: Option<sherlock::Case>,
     /// The facts of the page's game, read as it opened.
     pub facts: Option<(Id, page::Facts)>,
     /// The session's places, as the sources read them.
@@ -650,7 +655,7 @@ impl App {
             quick_keyboard: None,
             quick_places: None,
             service: None,
-            diagnosis: None,
+            sherlock: None,
             facts: None,
             places: None,
             cards: (None, None),
@@ -1050,12 +1055,7 @@ impl App {
     fn sheet_targets(&self, sheet: Sheet) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match sheet {
             Sheet::Uninstall | Sheet::Install => vec![vec![Target::Confirm]],
-            Sheet::Sherlock => match &self.diagnosis {
-                Some((_, Some(found), _)) => (0..found.steps.len())
-                    .map(|i| vec![Target::Fix(i)])
-                    .collect(),
-                _ => Vec::new(),
-            },
+            Sheet::Sherlock => return self.sherlock_targets(),
         };
         rows.push(vec![Target::Back]);
         rows
@@ -1496,16 +1496,8 @@ impl App {
                         .clamp(&self.rows());
                 }
             }
-            Message::Diagnosed(id, found) => {
-                if let Some((asked, diagnosis, _)) = &mut self.diagnosis
-                    && *asked == id
-                {
-                    *diagnosis = Some(*found);
-                    if self.sheet == Some(Sheet::Sherlock) {
-                        self.focus = Focus::at(0, 0).clamp(&self.rows());
-                    }
-                }
-            }
+            Message::Diagnosed(id, found, journal) => self.diagnosed(id, *found, journal),
+            Message::Fixed(id, result) => return self.fixed(id, result),
             Message::Probed(accounts) => return self.probed(accounts),
             Message::Opened(opening) => self.opened(opening),
             Message::Installed(service, Ok(())) if self.account_menu.is_some() => {
@@ -1831,6 +1823,9 @@ impl App {
         if self.options.is_some() {
             return self.options_press(press);
         }
+        if self.sheet == Some(Sheet::Sherlock) {
+            return self.sherlock_press(press);
+        }
         if self.banner_focus {
             match (press, self.banner()) {
                 (Press::Select, Some(banner)) => return self.activate(banner.action),
@@ -1953,6 +1948,9 @@ impl App {
         if let Some(place) = self.place_of(&target) {
             self.focus = place;
         }
+        if self.sheet == Some(Sheet::Sherlock) {
+            return self.sherlock_chosen(target);
+        }
         match target {
             Target::Desktop => return self.desktop(),
             Target::Tab(tab) => {
@@ -2010,7 +2008,8 @@ impl App {
                 let key = self.source(&id).map_or("", |s| s.key());
                 return self.open_launcher(key, launch);
             }
-            Target::Fix(index) => return self.apply_fix(index),
+            // Chosen in Sherlock's sheet only.
+            Target::Fix(_) | Target::Journal | Target::Undo => {}
             Target::PlayAnyway(id) => return self.play(id),
             Target::Search => return self.open_search(),
             Target::Filter(_) | Target::Sort | Target::ClearSearch => {
@@ -2077,14 +2076,8 @@ impl App {
 
     /// Whether the focused part is a destructive confirmation, which is held, not pressed.
     pub fn holding_needed(&self) -> bool {
-        if self.sheet == Some(Sheet::Sherlock)
-            && let (Some(Target::Fix(i)), Some((_, Some(found), _))) =
-                (self.focused(), &self.diagnosis)
-        {
-            return found
-                .steps
-                .get(i)
-                .is_some_and(|f| f.level() == games::compat::Level::Destructive);
+        if self.sheet == Some(Sheet::Sherlock) {
+            return self.sherlock_holding();
         }
         if let Some(menu) = &self.menu {
             return self.quick_keyboard.is_none() && menu.focused() == Some(Item::Quit);
@@ -2459,7 +2452,7 @@ impl App {
         if self.sheet == Some(Sheet::Sherlock)
             && let Some(Target::Fix(i)) = self.focused()
         {
-            return self.apply_fix(i);
+            return self.make_fix(i);
         }
         let (Screen::Game(id), Some(sheet)) = (self.screen.clone(), self.sheet) else {
             return Task::none();
@@ -2564,53 +2557,6 @@ impl App {
             self.back_to_game();
         }
         toggled
-    }
-
-    /// Asks Sherlock why `id` fails: its page, the sheet, the diagnosis off the interface
-    /// thread. Nothing is changed without the user's choice of a fix.
-    fn ask_sherlock(&mut self, id: Id) -> Task<Message> {
-        let shown = if self.screen == Screen::Game(id.clone()) {
-            Task::none()
-        } else {
-            self.show(Screen::Game(id.clone()))
-        };
-        self.diagnosis = Some((id.clone(), None, Instant::now()));
-        self.motion.now = Instant::now();
-        self.open_sheet(Sheet::Sherlock);
-        let Some(places) = self.places.clone() else {
-            return shown;
-        };
-        let sources = self.sources.clone();
-        let diagnose = Task::perform(
-            async move {
-                let found = match source::source_of(&sources, &id) {
-                    Some(source) => games::compat::diagnose(source, &id, &places),
-                    None => games::compat::judge(&games::compat::Facts::default()),
-                };
-                (id, Box::new(found))
-            },
-            |(id, found)| Message::Diagnosed(id, found),
-        );
-        Task::batch([shown, diagnose])
-    }
-
-    /// Applies the fix chosen in Sherlock's sheet, then asks again.
-    fn apply_fix(&mut self, index: usize) -> Task<Message> {
-        let Some((id, Some(found), _)) = self.diagnosis.clone() else {
-            return Task::none();
-        };
-        let (Some(fix), Some(places)) = (found.steps.get(index).cloned(), self.places.clone())
-        else {
-            return Task::none();
-        };
-        let label = sherlock_ui::games_compat::fix(fix.key())
-            .map_or_else(|| t::WORKING.get().to_owned(), |t| t.get().to_owned());
-        self.close_sheet();
-        self.diagnosis = None;
-        let failure = Failure::Fix(self.name_of(&id));
-        self.change(id, label, None, failure, move |source, id| {
-            games::compat::apply(source, id, &fix, &places).map(|()| t::FIXED)
-        })
     }
 
     /// The launchers of the session that open their own interface: their key and name.
@@ -2809,9 +2755,10 @@ impl App {
             } else {
                 Subscription::run(ticks).map(Message::Tick)
             };
-        let diagnosing = self.diagnosis.as_ref().is_some_and(|(_, found, since)| {
-            found.is_none() || since.elapsed() < look::STEPS_SHOWN
-        });
+        let diagnosing = self
+            .sherlock
+            .as_ref()
+            .is_some_and(|case| case.moving(self.motion.now));
         let glowing = self
             .connected
             .is_some_and(|(_, at)| at.elapsed() < look::CONNECTED_GLOW);
@@ -3045,6 +2992,7 @@ pub(crate) mod library;
 pub(crate) mod notices;
 pub(crate) mod options;
 pub(crate) mod page;
+pub(crate) mod sherlock;
 pub(crate) mod steps;
 #[cfg(test)]
 pub(crate) mod tests;
