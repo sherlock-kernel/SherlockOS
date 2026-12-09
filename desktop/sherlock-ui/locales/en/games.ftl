@@ -345,6 +345,15 @@ games-capture-saved = Screenshot saved in Pictures.
 games-capture-failed = Cannot save the screenshot.
 games-sign-in-steam = Sign in to Steam
 games-relaunch = Restart { $name }
+games-leave-title = Back to the desktop?
+games-leave-game = { $game } is running. The game will close. Anything not saved will be lost.
+games-leave-downloads = { $count ->
+    [one] { $count } download stops. It resumes the next time Steam starts.
+   *[other] { $count } downloads stop. They resume the next time Steam starts.
+}
+games-leave-discord = Discord will close. A call under way will end.
+games-leave-stay = Stay
+games-hold-desktop = Hold to go back to the desktop
 games-quick-windows = Windows
 games-hint-close-window = Close the window
 games-options-card-auto-dedicated = Follows the Menu's setting: dedicated graphics card.
@@ -386,4 +395,7 @@ games-hold-cancel = Hold to cancel
 games-discord-absent = Not installed
 games-discord-no-flatpak = Flatpak is not installed on the computer.
 games-discord-progress = Installing Discord… { $percent }%
-games-discord-close = Close Discord
+games-discord-close = Quit Discord
+# The game mode's companions (ADR 0066): where a companion's window is.
+games-companion-hidden = Hidden
+games-companion-background = In the background

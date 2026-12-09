@@ -348,6 +348,15 @@ games-capture-saved = Capture enregistrée dans Images.
 games-capture-failed = Impossible d'enregistrer la capture.
 games-sign-in-steam = Se connecter à Steam
 games-relaunch = Relancer { $name }
+games-leave-title = Revenir au bureau ?
+games-leave-game = { $game } est en cours. Le jeu sera fermé. Ce qui n'est pas enregistré sera perdu.
+games-leave-downloads = { $count ->
+    [one] { $count } téléchargement s'arrête. Il reprend au prochain démarrage de Steam.
+   *[other] { $count } téléchargements s'arrêtent. Ils reprennent au prochain démarrage de Steam.
+}
+games-leave-discord = Discord sera fermé. Un appel en cours sera coupé.
+games-leave-stay = Rester
+games-hold-desktop = Maintiens pour revenir au bureau
 games-quick-windows = Fenêtres
 games-hint-close-window = Fermer la fenêtre
 games-options-card-auto-dedicated = Suit le réglage du Menu : carte graphique dédiée.
@@ -389,4 +398,7 @@ games-hold-cancel = Maintiens pour annuler
 games-discord-absent = Non installé
 games-discord-no-flatpak = Flatpak n'est pas installé sur l'ordinateur.
 games-discord-progress = Installation de Discord… { $percent } %
-games-discord-close = Fermer Discord
+games-discord-close = Quitter Discord
+# The game mode's companions (ADR 0066): where a companion's window is.
+games-companion-hidden = Masqué
+games-companion-background = En arrière-plan

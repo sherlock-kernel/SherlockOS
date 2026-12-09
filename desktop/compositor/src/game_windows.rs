@@ -10,11 +10,11 @@
 //! window leaves its minimized state, is raised and takes the keyboard; closed, its application
 //! is asked to close it, as the button of its title bar does.
 //!
-//! Not listed: the Games interface, Discord (its panel has its row in « Outils »), a game Steam
-//! started (`steam_app_<id>`, or `SteamAppId` in its process's environment: the game running
-//! has its strip), a window with a parent, an X11 menu.
+//! Not listed: the Games interface, Discord (its panel has its row in « Outils »), a game's
+//! window (`steam_app_<id>`, or its launcher's mark in its process's environment, as
+//! `game_front::is_game` reads it: the game running has its strip), a window with a parent, an
+//! X11 menu.
 
-use std::cell::Cell;
 use std::io::Read as _;
 use std::path::Path;
 
@@ -54,13 +54,14 @@ impl Request {
 }
 
 /// Whether a main window known by `names` (an app id, or an X11 class and instance) is one of
-/// the game mode's other windows: not the Games interface, Discord or a game Steam started.
+/// the game mode's other windows: not the Games interface, a companion (Discord, the RSI
+/// Launcher: their own rows, ADR 0066) or a game Steam started.
 pub fn is_other<'a>(names: impl IntoIterator<Item = &'a str> + Clone) -> bool {
     !names
         .clone()
         .into_iter()
         .any(|name| name == crate::mode_switch::GAMES_APP_ID)
-        && !crate::game_panel::is_discord(names.clone())
+        && crate::game_panel::Companion::of(names.clone()).is_none()
         && !crate::game_front::names_a_game(names)
 }
 
@@ -82,9 +83,6 @@ pub fn line(id: u32, title: &str, app_id: &str) -> String {
     }
     format!("{id}\t{}", one.trim())
 }
-
-/// Whether the process of a window was started by Steam for a game, read once.
-struct GameProcess(Cell<bool>);
 
 /// The names a window is known by: its app id, or its X11 class and instance.
 fn names(window: &Window) -> [String; 2] {
@@ -110,15 +108,7 @@ impl State {
             .elements()
             .filter(|w| !crate::is_override_redirect(w) && !has_parent(w))
             .filter(|w| is_other(names(w).iter().map(String::as_str)))
-            .filter(|w| {
-                let game = w.user_data().get_or_insert(|| {
-                    GameProcess(Cell::new(
-                        w.x11_surface()
-                            .is_some_and(crate::game_front::started_for_a_game),
-                    ))
-                });
-                !game.0.get()
-            })
+            .filter(|w| !crate::game_front::is_game(w))
             .take(MAX_WINDOWS)
             .cloned()
             .collect()
@@ -207,6 +197,10 @@ mod tests {
         assert!(!is_other(["sherlockos-games", ""]));
         assert!(!is_other(["com.discordapp.Discord", ""]));
         assert!(!is_other(["discord", "discord"]));
+        assert!(
+            !is_other(["rsi launcher.exe", "RSI Launcher.exe"]),
+            "a companion"
+        );
         assert!(!is_other(["steam_app_70", "steam_app_70"]));
     }
 

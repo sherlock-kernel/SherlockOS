@@ -11,7 +11,15 @@
 //!   was started by Steam for that game, `SteamAppId=<id>` in its environment) comes out of its
 //!   minimized state, is raised and gets the keyboard; fullscreen, it stays so. Star Citizen
 //!   (lot G-08) is asked for by the word `star-citizen`: its window, as Wine names it after its
-//!   program (`starcitizen.exe`), else the RSI Launcher's (`rsi launcher.exe`).
+//!   program (`starcitizen.exe`), else the RSI Launcher's (`rsi launcher.exe`). Any other game
+//!   running (Heroic's, Prism Launcher's Minecraft, a game added by hand, lot G-14) is asked for
+//!   by its processes, one per line: `pid <pid>` and `exe <program>`. Its window is the one whose
+//!   process is one of them or was started by one of them (a parent up the tree), else the one
+//!   Wine names after one of the programs.
+//! - A window is a game's (`is_game`) by its name (`steam_app_<id>`, Star Citizen's) or by its
+//!   process's environment, read once: `SteamAppId` (Steam), `HEROIC_APP_NAME` (Heroic),
+//!   `SHERLOCKOS_GAME` (a game added by hand), `INST_ID` with `INST_MC_DIR` (Prism Launcher's
+//!   Minecraft), all handed down to a game's processes.
 //! - The game asks for it (`WM_CHANGE_STATE` to `NormalState`, `_NET_ACTIVE_WINDOW`): in the
 //!   game mode, it is obeyed while the Games interface, or nothing, has the keyboard
 //!   (`game_may_come_back`), as nothing of the player's is in front then.
@@ -46,8 +54,12 @@ use crate::{State, focus::KeyboardFocus};
 /// The file the Games interface writes to bring the game back.
 pub const REQUEST_FILE: &str = "sherlockos-game-front";
 
-/// The longest request read, in bytes.
-const MAX_REQUEST: u64 = 32;
+/// The longest request read, in bytes: a game's processes, one per line.
+const MAX_REQUEST: u64 = 8 * 1024;
+/// Processes and programs of a request kept, at most.
+const MAX_NAMED: usize = 256;
+/// How far up the tree of processes a window's process is looked at.
+const MAX_ANCESTORS: usize = 32;
 
 /// The longest environment read from a game's process, in bytes.
 const MAX_ENVIRON: u64 = 256 * 1024;
@@ -78,12 +90,44 @@ pub const RSI_LAUNCHER: &str = "rsi launcher.exe";
 pub const STAR_CITIZEN_REQUEST: &str = "star-citizen";
 
 /// The game a request of the Games interface names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     /// A game Steam started: its app id.
     Steam(u32),
     /// Star Citizen, started by the RSI Launcher (lot G-08).
     StarCitizen,
+    /// Any other game running, by its processes (lot G-14).
+    Processes(Processes),
+}
+
+/// The processes of a game running, as the Games interface read them from its launcher.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Processes {
+    /// Its processes' ids, never 0 nor 1.
+    pub pids: Vec<u32>,
+    /// Its Windows programs, as Wine names their windows (`game.exe`), in lower case.
+    pub programs: Vec<String>,
+}
+
+impl Processes {
+    /// Whether the window of the process `pid`, whose parents are `ancestors` (nearest first),
+    /// known by `names` (its X11 class and instance), is this game's.
+    pub fn owns<'a>(
+        &self,
+        pid: Option<u32>,
+        ancestors: impl IntoIterator<Item = u32>,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> bool {
+        pid.is_some_and(|pid| {
+            self.pids.contains(&pid)
+                || ancestors
+                    .into_iter()
+                    .take(MAX_ANCESTORS)
+                    .any(|a| self.pids.contains(&a))
+        }) || names
+            .into_iter()
+            .any(|n| self.programs.iter().any(|p| p.eq_ignore_ascii_case(n)))
+    }
 }
 
 /// Whether one of `names` is a game: one Steam started (`steam_app_<id>`), or Star Citizen.
@@ -103,25 +147,56 @@ pub fn bounces_back(game_mode: bool, game: bool, keyboard: Front, own: bool) -> 
     game_mode && game && (own || matches!(keyboard, Front::Nothing | Front::GamesInterface))
 }
 
-/// The game a request names: a Steam app id, or `star-citizen`.
+/// The game a request names: a Steam app id, `star-citizen`, or lines of `pid <pid>` and
+/// `exe <program>` (lot G-14).
 pub fn parse(text: &str) -> Option<Request> {
     let text = text.trim();
     if text == STAR_CITIZEN_REQUEST {
         return Some(Request::StarCitizen);
     }
-    text.parse().ok().filter(|id| *id != 0).map(Request::Steam)
+    if let Ok(id) = text.parse::<u32>() {
+        return (id != 0).then_some(Request::Steam(id));
+    }
+    let mut processes = Processes::default();
+    for line in text.lines().take(MAX_NAMED) {
+        match line.trim().split_once(' ') {
+            Some(("pid", pid)) => {
+                if let Ok(pid) = pid.trim().parse::<u32>()
+                    && pid > 1
+                    && !processes.pids.contains(&pid)
+                {
+                    processes.pids.push(pid);
+                }
+            }
+            Some(("exe", program)) => {
+                let program = program.trim().to_ascii_lowercase();
+                let fit = program.len() > 4
+                    && program.len() <= 255
+                    && program.ends_with(".exe")
+                    && !program.contains(['/', '\\'])
+                    && !program.chars().any(char::is_control);
+                if fit && !processes.programs.contains(&program) {
+                    processes.programs.push(program);
+                }
+            }
+            _ => {}
+        }
+    }
+    (!processes.pids.is_empty() || !processes.programs.is_empty())
+        .then_some(Request::Processes(processes))
 }
 
 /// Whether one of `names`, an X11 class and instance, is the window `request` names: for Star
 /// Citizen, the program `exe` (the game's, or its launcher's).
 fn names_request<'a>(
-    request: Request,
+    request: &Request,
     exe: &str,
     names: impl IntoIterator<Item = &'a str>,
 ) -> bool {
     match request {
-        Request::Steam(appid) => names_game(appid, names),
+        Request::Steam(appid) => names_game(*appid, names),
         Request::StarCitizen => names.into_iter().any(|n| n.eq_ignore_ascii_case(exe)),
+        Request::Processes(_) => false,
     }
 }
 
@@ -140,12 +215,50 @@ pub fn environ_names_game(appid: u32, environ: &[u8]) -> bool {
     environ.split(|b| *b == 0).any(|var| var == own.as_bytes())
 }
 
-/// Whether a process environment was given by Steam to a game: `SteamAppId` set, not 0.
+/// Whether a process environment was given to a game by its launcher: `SteamAppId` set, not 0
+/// (Steam); `HEROIC_APP_NAME` (Heroic); `SHERLOCKOS_GAME` (a game added by hand, lot G-10);
+/// `INST_ID` and `INST_MC_DIR` (Prism Launcher's Minecraft, lot G-09).
 pub fn environ_names_a_game(environ: &[u8]) -> bool {
-    environ.split(|b| *b == 0).any(|var| {
-        var.strip_prefix(b"SteamAppId=")
+    let set = |var: &[u8], name: &[u8]| {
+        var.strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix(b"="))
+            .is_some_and(|value| !value.is_empty())
+    };
+    let (mut instance, mut minecraft) = (false, false);
+    for var in environ.split(|b| *b == 0) {
+        if var
+            .strip_prefix(b"SteamAppId=")
             .is_some_and(|id| !id.is_empty() && id != b"0")
+            || set(var, b"HEROIC_APP_NAME")
+            || set(var, b"SHERLOCKOS_GAME")
+        {
+            return true;
+        }
+        instance |= set(var, b"INST_ID");
+        minecraft |= set(var, b"INST_MC_DIR");
+    }
+    instance && minecraft
+}
+
+/// The parent of the process `pid`, from its `/proc/<pid>/stat`: the field after its name,
+/// which may hold spaces and parentheses.
+pub fn parent_in_stat(stat: &str) -> Option<u32> {
+    let after = &stat[stat.rfind(')')? + 1..];
+    let mut fields = after.split_whitespace();
+    fields.next()?;
+    fields.next()?.parse().ok()
+}
+
+/// The parents of the process `pid`, nearest first, up to the first process.
+fn ancestors(pid: u32) -> impl Iterator<Item = u32> {
+    let mut at = pid;
+    std::iter::from_fn(move || {
+        let stat = std::fs::read_to_string(format!("/proc/{at}/stat")).ok()?;
+        let parent = parent_in_stat(&stat).filter(|p| *p > 1)?;
+        at = parent;
+        Some(parent)
     })
+    .take(MAX_ANCESTORS)
 }
 
 /// Whether a game that minimizes itself stays on the screen, iconic for X only: in the game
@@ -181,7 +294,23 @@ fn process_of_game(pid: u32, appid: u32) -> bool {
     file.take(MAX_ENVIRON).read_to_end(&mut environ).is_ok() && environ_names_game(appid, &environ)
 }
 
-/// Whether the process of the X11 window `surface` was started by Steam for a game.
+/// Whether the X11 window `surface` is a game's (`is_game`), its process read once.
+struct GameWindow(bool);
+
+/// Whether `window` is a game's: by its X11 names, else by its process's environment
+/// (`environ_names_a_game`), read once.
+pub(crate) fn is_game(window: &Window) -> bool {
+    let Some(surface) = window.x11_surface() else {
+        return false;
+    };
+    names_a_game([surface.class().as_str(), surface.instance().as_str()])
+        || window
+            .user_data()
+            .get_or_insert(|| GameWindow(started_for_a_game(surface)))
+            .0
+}
+
+/// Whether the process of the X11 window `surface` was started by a launcher for a game.
 pub(crate) fn started_for_a_game(surface: &X11Surface) -> bool {
     let Some(file) =
         pid(surface).and_then(|pid| std::fs::File::open(format!("/proc/{pid}/environ")).ok())
@@ -226,11 +355,11 @@ impl State {
     /// Whether `window`, minimizing itself now, comes back by itself (`bounces_back`), within
     /// its count.
     pub(crate) fn game_comes_back_after_minimize(&self, window: &Window) -> bool {
-        let Some(surface) = window.x11_surface() else {
+        if window.x11_surface().is_none() {
             return false;
-        };
+        }
         let own = self.focused_window().as_ref() == Some(window);
-        let game = names_a_game([surface.class().as_str(), surface.instance().as_str()]);
+        let game = is_game(window);
         if !bounces_back(crate::mode_switch::in_game_mode(), game, self.front(), own) {
             return false;
         }
@@ -248,11 +377,11 @@ impl State {
     /// Whether `window`, minimizing itself now, stays on the screen under a panel
     /// (`held_under_panel`).
     pub(crate) fn game_held_under_panel(&self, window: &Window) -> bool {
-        let Some(surface) = window.x11_surface() else {
-            return false;
-        };
-        let game = names_a_game([surface.class().as_str(), surface.instance().as_str()]);
-        held_under_panel(crate::mode_switch::in_game_mode(), game, self.front())
+        held_under_panel(
+            crate::mode_switch::in_game_mode(),
+            is_game(window),
+            self.front(),
+        )
     }
 
     /// The game `window` asked to be minimized under a panel: shown in place, without the
@@ -360,14 +489,30 @@ impl State {
     }
 
     /// The managed X11 windows of the game `request` names: by their names, else by their
-    /// process (Steam's game) or the RSI Launcher's (Star Citizen).
-    fn game_windows(&self, request: Request) -> Vec<Window> {
+    /// process (Steam's game) or the RSI Launcher's (Star Citizen); any other game by its
+    /// processes' tree or its programs.
+    fn game_windows(&self, request: &Request) -> Vec<Window> {
         let managed = || {
             self.space.elements().filter(|w| {
                 w.x11_surface()
                     .is_some_and(|s| !s.is_override_redirect() && s.is_mapped())
             })
         };
+        if let Request::Processes(processes) = request {
+            return managed()
+                .filter(|w| {
+                    w.x11_surface().is_some_and(|s| {
+                        let pid = pid(s);
+                        processes.owns(
+                            pid,
+                            pid.into_iter().flat_map(ancestors),
+                            [s.class().as_str(), s.instance().as_str()],
+                        )
+                    })
+                })
+                .cloned()
+                .collect();
+        }
         let named = |exe: &str| -> Vec<Window> {
             managed()
                 .filter(|w| {
@@ -382,7 +527,8 @@ impl State {
         let appid = match request {
             _ if !found.is_empty() => return found,
             Request::StarCitizen => return named(RSI_LAUNCHER),
-            Request::Steam(appid) => appid,
+            Request::Processes(_) => return Vec::new(),
+            Request::Steam(appid) => *appid,
         };
         managed()
             .filter(|w| {
@@ -398,7 +544,7 @@ impl State {
     /// state, raised, with the keyboard. Its main window first: the one without a parent, the
     /// largest. Whether one was found.
     pub fn bring_game_forward(&mut self, request: Request) -> bool {
-        let mut windows = self.game_windows(request);
+        let mut windows = self.game_windows(&request);
         let parentless = |w: &Window| {
             w.x11_surface()
                 .is_some_and(|s| s.is_transient_for().is_none())
@@ -462,20 +608,20 @@ mod tests {
         assert_eq!(parse("star-citizen\n"), Some(Request::StarCitizen));
         assert_eq!(parse("Star-Citizen"), None);
         let names = ["starcitizen.exe", "starcitizen.exe"];
-        assert!(names_request(Request::StarCitizen, STAR_CITIZEN, names));
-        assert!(!names_request(Request::Steam(70), STAR_CITIZEN, names));
+        assert!(names_request(&Request::StarCitizen, STAR_CITIZEN, names));
+        assert!(!names_request(&Request::Steam(70), STAR_CITIZEN, names));
         assert!(names_request(
-            Request::StarCitizen,
+            &Request::StarCitizen,
             RSI_LAUNCHER,
             ["rsi launcher.exe", "RSI Launcher.exe"]
         ));
         assert!(!names_request(
-            Request::StarCitizen,
+            &Request::StarCitizen,
             STAR_CITIZEN,
             ["rsi launcher.exe", ""]
         ));
         assert!(names_request(
-            Request::Steam(70),
+            &Request::Steam(70),
             STAR_CITIZEN,
             ["steam_app_70", ""]
         ));
@@ -494,6 +640,70 @@ mod tests {
         assert!(environ_names_a_game(b"HOME=/home/a\0SteamAppId=70\0"));
         assert!(!environ_names_a_game(b"SteamAppId=0\0SteamAppId=\0"));
         assert!(!environ_names_a_game(b"XSteamAppId=70\0"));
+    }
+
+    /// Lot G-14: Heroic's games, Prism Launcher's Minecraft and the games added by hand, by
+    /// their processes.
+    #[test]
+    fn a_request_names_any_game_by_its_processes() {
+        let request = parse("pid 4242\npid 1\npid 0\npid x\nexe Game.exe\nexe ../a.exe\nexe b\n");
+        let Some(Request::Processes(game)) = request else {
+            panic!("{request:?}");
+        };
+        assert_eq!(game.pids, [4242], "never 0 nor the first process");
+        assert_eq!(game.programs, ["game.exe"], "only a Windows program's name");
+        assert_eq!(parse("pid 1\nexe sh"), None, "nothing kept");
+        assert_eq!(parse("hello"), None);
+
+        assert!(game.owns(Some(4242), [], ["", ""]), "its own process");
+        assert!(
+            game.owns(Some(5000), [4300, 4242, 900], ["", ""]),
+            "started by one of its processes"
+        );
+        assert!(!game.owns(Some(5000), [4300, 900], ["firefox", "Navigator"]));
+        assert!(
+            game.owns(None, [], ["game.exe", "Game.exe"]),
+            "Wine names it after its program"
+        );
+        assert!(!game.owns(None, [4242], ["steam_app_70", ""]), "no process");
+        assert!(!names_request(
+            &Request::Processes(game),
+            STAR_CITIZEN,
+            ["starcitizen.exe"]
+        ));
+
+        assert_eq!(
+            parent_in_stat("4242 (game.exe) S 4100 4242 4000 0"),
+            Some(4100)
+        );
+        assert_eq!(
+            parent_in_stat("7 (a ) b (c)) R 12 7 7"),
+            Some(12),
+            "a name with ) in it"
+        );
+        assert_eq!(parent_in_stat("7 (x"), None);
+    }
+
+    #[test]
+    fn the_launchers_mark_their_games_processes() {
+        assert!(environ_names_a_game(
+            b"HEROIC_APP_NAME=Fortnite\0HEROIC_APP_RUNNER=legendary\0"
+        ));
+        assert!(environ_names_a_game(b"SHERLOCKOS_GAME=manual:celeste\0"));
+        assert!(environ_names_a_game(
+            b"INST_ID=1.20.1\0INST_MC_DIR=/h/i/1.20.1/minecraft\0"
+        ));
+        assert!(
+            !environ_names_a_game(b"INST_ID=1.20.1\0"),
+            "Prism's mark is both"
+        );
+        assert!(!environ_names_a_game(
+            b"HEROIC_APP_NAME=\0SHERLOCKOS_GAME=\0"
+        ));
+        assert!(!environ_names_a_game(
+            b"XHEROIC_APP_NAME=a\0HEROIC_APP_NAMES=a\0"
+        ));
+        assert!(!environ_names_a_game(b"HOME=/h\0PATH=/usr/bin\0"));
     }
 
     #[test]
