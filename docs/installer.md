@@ -277,7 +277,7 @@ inside. `configure` moves the image's `/boot` onto its partition (and `/etc/fsta
 its top, GRUB being unable to open the container. The initramfs asks the passphrase, in the
 splash once Plymouth's hook is there. A recovery key (eight groups of six digits) goes into a
 second slot and is given once to the window (`{"event":"recovery-key"}`), which shows it on the
-last page; it is never in the journal.
+last page on two lines of four groups, so that no group is cut off on any screen; it is never in the journal.
 
 When the account's password changes, Control Room is to offer changing the disk's too: the two
 are separate slots (ADR 0050).
