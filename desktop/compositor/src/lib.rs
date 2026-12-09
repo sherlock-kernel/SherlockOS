@@ -27,6 +27,8 @@ pub mod dock_previews;
 pub mod edid;
 pub mod focus;
 pub mod fullscreen;
+pub mod game_front;
+pub mod game_panel;
 pub mod genie;
 pub mod gestures;
 mod greeter;
@@ -69,6 +71,8 @@ mod shell;
 pub mod sherlock_api;
 pub mod stats;
 pub mod steam;
+pub mod steam_click;
+pub mod steam_install;
 pub mod syncobj;
 pub mod theme;
 pub mod touchpad;
@@ -275,6 +279,16 @@ pub struct State {
     xwm: Option<X11Wm>,
     /// Number of the X11 display (`DISPLAY=:N`), once XWayland is ready.
     pub x_display: Option<u32>,
+    /// The file through which the Games interface asks for Steam's install dialog to be
+    /// accepted (`steam_install.rs`); the tests give their own.
+    pub steam_install_file: Option<PathBuf>,
+    /// Steam's install dialog being accepted, and the channel its thread answers on.
+    steam_accepting: Option<steam_install::Accepting>,
+    steam_install_sender: Option<smithay::reexports::calloop::channel::Sender<steam_install::Said>>,
+    /// Steam's windows mapped for the X server only, kept out of the space (`steam.rs`).
+    steam_hidden: Vec<X11Surface>,
+    /// Whether every window of Steam showed at the last look (`steam::lets_through`).
+    steam_let_through: bool,
     /// First X11 display number tried, `None`: smithay's search from 0 (the tests start high,
     /// lot D-43).
     x_first_display: Option<u32>,
@@ -347,6 +361,8 @@ pub struct State {
     power: power::Power,
     /// What was copied, for Super + V (lot D-42).
     clipboard: clipboard_history::ClipboardHistory,
+    /// Discord's window in the game mode, shown over the screen or hidden (lot Q-220).
+    game_panel: game_panel::Panel,
 }
 
 /// Delay before a held key repeats, in milliseconds, and repeats per second, until the keyboard
@@ -500,6 +516,11 @@ impl State {
             wallpaper: wallpaper::Wallpaper::default(),
             xwm: None,
             x_display: None,
+            steam_install_file: steam_install::default_file(),
+            steam_accepting: None,
+            steam_install_sender: None,
+            steam_hidden: Vec::new(),
+            steam_let_through: false,
             x_first_display: None,
             socket_name: None,
             launcher_program: None,
@@ -537,6 +558,7 @@ impl State {
             keep_awake: keep_awake::KeepAwake::new(&dh),
             power: power::Power::new(),
             clipboard: clipboard_history::ClipboardHistory::default(),
+            game_panel: game_panel::Panel::default(),
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             start_time: Instant::now(),
@@ -699,6 +721,11 @@ impl State {
                 window_data(window).focused_at.set(count);
                 // It has what it asked for (lot Q-52).
                 self.attention_done(Some(window));
+                // A game kept under a panel: normal for X again once the panel no longer keeps
+                // the keyboard (issue #976).
+                if self.exclusive_layer().is_none() {
+                    self.release_held(window, true);
+                }
                 // From behind another window, it comes to the front with an animation (lot D-19d).
                 self.start_raise(window);
                 self.space.raise_element(window, true);

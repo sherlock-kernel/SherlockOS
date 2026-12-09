@@ -35,7 +35,9 @@ application ──D-Bus──▶ xdg-desktop-portal ──D-Bus──▶ sherloc
   each time.
 - **`Start`** lists the screens and the windows from the compositor, starts the picker and
   waits for the user, off the bus's thread. Cancelled: answer 1. Chosen: one PipeWire stream per
-  source, each answered with its node, `source_type` and `size`.
+  source, each answered with its node, `source_type` and `size`. A picker that cannot show or
+  ends in failure (a panic included) fails the request at once: answer 2, and the log says why
+  (`screen share: the picker failed (…)`, after the picker's own line).
 
 ## Capture and PipeWire
 
@@ -65,6 +67,14 @@ application ──D-Bus──▶ xdg-desktop-portal ──D-Bus──▶ sherloc
 sources chosen on its standard output, nothing to cancel. Its window covers the screen as a
 layer-shell overlay with the keyboard: a veil, and in the middle a glass panel. Its glass asks the
 compositor for the blur behind it (lot UI-12).
+
+The picker opens its window on the compositor's shell socket (`shell_protocol::connect`), the
+only one that offers `zwlr_layer_shell_v1` (lot D-46, ADR 0021), as the bar and the launcher do:
+the portal, started by the bus, and so the picker keep the session's `WAYLAND_DISPLAY`, the
+ordinary socket. It checks the layer shell is there before drawing anything; without it, it
+ends with `picker: the compositor offers no zwlr_layer_shell_v1 …` and status 1. Before lot
+Q-233 it asked the ordinary socket and the runtime panicked (« We need layershell here »): no
+application could share anything.
 
 - The title says who asks: « Que veux-tu partager avec Discord ? » (the last part of the
   `app_id`; « cette application » without one, as for an X11 application).
@@ -161,7 +171,11 @@ journalctl --user -b -u xdg-desktop-portal --since -10min; journalctl --user -b 
 
 - `pod.rs`: the format laid out word by word as SPA writes it; the buffers padded to 8 bytes.
 - `picker.rs`: a request reads back without tabs nor line ends; the answer chooses among what
-  is offered, one unless several are allowed.
+  is offered, one unless several are allowed; a picker that fails fails the request, one that
+  answers nothing cancels it.
+- `tests/picker.rs`: the real `sherlock-portal --pick` against the compositor without a screen,
+  with the session's ordinary socket in `WAYLAND_DISPLAY`: its surface shows on the overlay;
+  without a shell socket it ends in failure, says why, and does not panic (lot Q-233).
 - `screencast.rs`: the options keep what can be shared; a stream says its kind and size.
 - `chooser.rs`: screens first and windows after Tab; one choice or several, the arrows; sharing
   needs a choice; labels; thumbnails shrunk into RGBA.

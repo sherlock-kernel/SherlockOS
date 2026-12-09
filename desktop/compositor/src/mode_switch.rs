@@ -57,10 +57,18 @@ pub fn watch(handle: &LoopHandle<'static, State>) {
     let Some(path) = std::env::var_os(NEXT_MODE_VAR).map(PathBuf::from) else {
         return;
     };
-    let screenshot = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(|dir| PathBuf::from(dir).join(SCREENSHOT_FILE))
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
         .filter(|_| in_game_mode());
+    let screenshot = runtime.as_ref().map(|dir| dir.join(SCREENSHOT_FILE));
     let timer = handle.insert_source(Timer::from_duration(EVERY), move |_, _, state| {
+        // Discord's window shown or hidden as the Games interface asks (lot Q-220).
+        // The game brought back in front (issue #916), before the panel: Discord shown in the
+        // same turn keeps the keyboard.
+        if let Some(dir) = &runtime {
+            state.game_front_tick(dir);
+            state.game_panel_tick(dir);
+        }
         if let Some(file) = &screenshot
             && screenshot_asked(file)
             && !state.is_locked()

@@ -261,7 +261,6 @@ pub mod text {
     /// request from the shell.
     pub const ASK: Tr = Tr("launcher-ask");
     pub const ASK_LINE: Tr = Tr("launcher-ask-line");
-    pub const SOON: Tr = Tr("launcher-soon");
 }
 
 /// Line glyphs of the result tiles, on the grid and stroke of `crate::icon`. The board draws

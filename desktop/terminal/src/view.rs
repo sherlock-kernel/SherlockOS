@@ -220,9 +220,10 @@ impl App {
     }
 
     /// The tabs: the active one underlined in green with its dot, a flask for a sandbox or a
-    /// container; « + » at the end.
+    /// container, a cross on the active one and the one under the pointer; « + » at the end.
     fn tab_bar(&self) -> Element<'_, Message> {
         let p = color::palette();
+        let now = sherlock_ui::animated::clock();
         let mut tabs = Row::new().spacing(metrics::GAP_TIGHT).height(Length::Fill);
         for (index, tab) in self.tabs.iter().enumerate() {
             let active = index == self.active;
@@ -242,10 +243,11 @@ impl App {
                         .style(look::dot(p.accent)),
                 );
             }
-            if pane.is_some_and(|pane| pane.inside.is_some()) {
+            let flask = pane.is_some_and(|pane| pane.inside.is_some());
+            if flask {
                 name = name.push(path_icon(
                     look::FLASK,
-                    14.0,
+                    look::TAB_FLASK,
                     metrics::ICON_STROKE,
                     p.amber_text,
                 ));
@@ -255,14 +257,30 @@ impl App {
             } else {
                 typography::UI
             };
-            name = name.push(ui::ellipsis(label).font(font));
-            // As on the board, no cross: a middle click or Ctrl + Shift + W closes a tab.
+            name = name.push(
+                container(ui::ellipsis(label).font(font))
+                    .max_width(look::tab_name_room(active, flask)),
+            );
+            // Unlike the board, a cross (#833): a touchpad has no middle button. The middle
+            // click and Ctrl + Shift + W still close a tab.
+            let shown = active || tab.hovered.on();
+            let opacity = if active { 1.0 } else { tab.hovered.value(now) };
+            let cross = look::tab_close_button(Message::CloseTab(index), opacity, shown);
+            let name = row![name, cross]
+                .spacing(look::TAB_CLOSE_GAP)
+                .align_y(Alignment::Center);
             let tab_button = button(container(name).center_y(Length::Fill))
                 .padding([0.0, look::TAB_PADDING])
                 .height(Length::Fill)
                 .on_press(Message::SelectTab(index))
                 .style(look::tab(active));
-            let tab_button = mouse_area(tab_button).on_middle_press(Message::CloseTab(index));
+            // Moving over it, not only entering: a tab closed slides the next one under the
+            // pointer, which then never enters it.
+            let tab_button = mouse_area(tab_button)
+                .on_middle_press(Message::CloseTab(index))
+                .on_enter(Message::HoverTab(index, true))
+                .on_move(move |_| Message::HoverTab(index, true))
+                .on_exit(Message::HoverTab(index, false));
             let line = container(space())
                 .width(Length::Fill)
                 .height(look::TAB_LINE);

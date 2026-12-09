@@ -33,6 +33,7 @@ for path in etc/locale.gen etc/vconsole.conf etc/sudoers.d/10-wheel usr/local/bi
     check "the files hold $path" test -e "$files/$path"
 done
 check "the files keep the links of the units" test -L "$files/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+check "the files enable systemd-timesyncd (lot Q-227)" test -L "$files/etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service"
 for path in etc/shadow etc/mkinitcpio.conf.d/archiso.conf etc/pacman.d/hooks \
     usr/share/polkit-1/rules.d/49-sherlockos-live.rules etc/sysusers.d/sherlockos-live.conf \
     etc/systemd/system/display-manager.service etc/fstab \

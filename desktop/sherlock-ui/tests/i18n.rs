@@ -217,3 +217,48 @@ fn missing_keys() {
         println!("  {key}");
     }
 }
+
+/// The French texts of the game mode follow `docs/writing-style.md` (lot Q-216): a non-breaking
+/// space before `: ; ? ! %` and inside « », no word the style bans, a plural where a count shows.
+#[test]
+fn the_game_mode_french_texts_follow_the_writing_style() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("locales/fr");
+    let banned = [
+        "logs",
+        "l'appli ",
+        "plante",
+        "marche pas",
+        "n'a pas marché",
+        "pour l'instant",
+        "QR code",
+        "abîmé",
+        "Appeler Sherlock",
+    ];
+    let mut problems = Vec::new();
+    for file in ["games.ftl", "games-compat.ftl"] {
+        let text = std::fs::read_to_string(root.join(file)).expect("the file is readable");
+        for (number, line) in text.lines().enumerate() {
+            if line.starts_with('#') {
+                continue;
+            }
+            let at = format!("{file}:{}", number + 1);
+            for mark in [" :", " ;", " ?", " !", " %", "« ", " »"] {
+                if line.contains(mark) {
+                    problems.push(format!("{at}: ASCII space in `{mark}`"));
+                }
+            }
+            for word in banned {
+                if line.contains(word) {
+                    problems.push(format!("{at}: `{word}`"));
+                }
+            }
+        }
+    }
+    let games = std::fs::read_to_string(root.join("games.ftl")).expect("the file is readable");
+    // The library's count (lot J-39): « 1 jeu, 1 installé », « 14 jeux, 8 installés ».
+    if !games.contains("games-library-count = { $count ->") || !games.contains("}, { $installed ->")
+    {
+        problems.push("games-library-count has no plural forms".to_owned());
+    }
+    assert_eq!(problems, Vec::<String>::new());
+}

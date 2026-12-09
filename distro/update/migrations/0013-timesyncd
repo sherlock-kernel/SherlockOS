@@ -1,0 +1,21 @@
+#!/bin/sh
+# Lot Q-227 (issue #905), on systems installed before it: systemd-timesyncd is enabled, as a new
+# installation's. Nothing enabled a time service, so a clock that started wrong (a lost RTC) was
+# never set from the network, and pacman refused the repository's signatures dated after it
+# (docs/updates.md). Idempotent: enabling a unit already enabled changes nothing. Best effort: a
+# system without the unit is left, and the service is started now only on the running system.
+#
+# SHERLOCKOS_ROOT, for the tests only: the folder that stands for /.
+set -eu
+
+root="${SHERLOCKOS_ROOT:-}"
+[ -f "$root/usr/lib/systemd/system/systemd-timesyncd.service" ] || exit 0
+if systemctl ${root:+--root="$root"} enable systemd-timesyncd.service >/dev/null 2>&1; then
+	echo "systemd-timesyncd enabled"
+else
+	echo "systemd-timesyncd could not be enabled: the clock stays as it is"
+	exit 0
+fi
+if [ -z "$root" ]; then
+	systemctl start systemd-timesyncd.service >/dev/null 2>&1 || true
+fi

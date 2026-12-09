@@ -537,6 +537,59 @@ fn the_panels_render_in_both_themes() {
     }
 }
 
+/// Issue #948, in each theme: `wifi-connecting` (a network being joined, its spinner before
+/// « Connexion… ») and `bluetooth-devices` (one device connecting with its spinner, a pairing
+/// that failed said on its own line), then their `-light` versions.
+#[test]
+fn the_rows_spin_while_they_connect_and_say_how_they_failed() {
+    use bar::system::bluetooth::{Device, Kind};
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            state.panel_margins = panel::margins(false);
+            board_quick(&mut state);
+            let size = panel_size(&state, Panel::Control);
+            let _ = state.quick.update(quick::Message::ShowNetworks(true));
+            state.quick.tick(state.quick.now + Duration::from_secs(5));
+            state.quick.connecting = Some(String::from("Café du coin"));
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            assert_written(capture(ui, &format!("wifi-connecting{suffix}")));
+            state.quick.connecting = None;
+            let _ = state.quick.update(quick::Message::ShowNetworks(false));
+            state.quick.tick(state.quick.now + Duration::from_secs(5));
+
+            let device = |path: &str, name: &str, kind, paired, connected| Device {
+                path: format!("/org/bluez/hci0/{path}"),
+                name: String::from(name),
+                kind,
+                paired,
+                connected,
+                battery: None,
+            };
+            let _ = state
+                .quick
+                .update(quick::Message::Bluetooth(Load::Ready(Bluetooth {
+                    adapter: String::from("/org/bluez/hci0"),
+                    powered: true,
+                    connected: 1,
+                    devices: vec![
+                        device("dev_1", "Casque", Kind::Audio, true, true),
+                        device("dev_2", "Souris", Kind::Mouse, true, false),
+                        device("dev_3", "Clavier", Kind::Keyboard, false, false),
+                    ],
+                })));
+            let _ = state.quick.update(quick::Message::ShowDevices(true));
+            state.quick.tick(state.quick.now + Duration::from_secs(5));
+            state.quick.scanning = None;
+            state.quick.device_busy = Some(String::from("/org/bluez/hci0/dev_2"));
+            let failed = sherlock_ui::panels::text::PAIR_FAILED.get();
+            state.quick.device_failed = Some((String::from("/org/bluez/hci0/dev_3"), failed));
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            assert_written(capture(ui, &format!("bluetooth-devices{suffix}")));
+        });
+    }
+}
+
 /// The panels in English when the session is (I-02b): `calendar-en` (the month's name and
 /// the days), `control-centre-en`, `wifi-networks-en`; the battery's line and the profiles.
 #[test]

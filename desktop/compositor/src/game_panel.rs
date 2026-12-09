@@ -1,0 +1,313 @@
+//! Discord's window in the game mode (lot Q-220). The game mode has no bar and no dock: an
+//! ordinary window opened there sat behind the full-screen Games interface, with no way back.
+//! Discord's window (Wayland app id `com.discordapp.Discord` of its Flatpak, X11 class `discord`)
+//! is the game mode's panel instead: above every window, a game's included, centred over
+//! `DISCORD_PANEL` of the screen, with the keyboard when it shows.
+//!
+//! The Games interface hides it and shows it again by writing `show` or `hide` in
+//! `$XDG_RUNTIME_DIR/sherlockos-discord-request`, read twice a second with the other requests of
+//! the game mode (`mode_switch.rs`). Hidden, the window is out of the space: it draws nothing and
+//! takes no input, but Discord runs on, a call with it. The compositor writes where the panel
+//! stands in `$XDG_RUNTIME_DIR/sherlockos-discord-panel`: `shown`, `hidden`, or no file while
+//! Discord has no window.
+
+use std::io::Read as _;
+use std::path::Path;
+
+use sherlock_ui::games::DISCORD_PANEL;
+use smithay::{
+    desktop::{Window, space::RenderZindex},
+    utils::{IsAlive as _, Logical, Point, Rectangle, Size},
+};
+
+use crate::State;
+
+/// The file the Games interface writes to show or hide the panel.
+pub const REQUEST_FILE: &str = "sherlockos-discord-request";
+/// The file the compositor writes: where the panel stands.
+pub const STATE_FILE: &str = "sherlockos-discord-panel";
+
+/// Discord's names: its Flatpak's app id, and the class of its X11 window.
+const NAMES: [&str; 2] = ["com.discordapp.Discord", "discord"];
+
+/// The longest request read, in bytes.
+const MAX_REQUEST: u64 = 16;
+
+/// Whether `names`, an app id, or an X11 class and instance, are Discord's.
+pub fn is_discord<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
+    names
+        .into_iter()
+        .any(|name| NAMES.iter().any(|own| name.eq_ignore_ascii_case(own)))
+}
+
+/// Whether a window with these names is the panel: Discord's, in the game mode only.
+pub fn is_panel<'a>(game_mode: bool, names: impl IntoIterator<Item = &'a str>) -> bool {
+    game_mode && is_discord(names)
+}
+
+/// Where the panel goes on `screen`, its decoration included: centred, at its share.
+pub fn place(screen: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+    let share =
+        |side: i32, share: f32| ((side as f32 * share).round() as i32).clamp(1, side.max(1));
+    let size = Size::from((
+        share(screen.size.w, DISCORD_PANEL.0),
+        share(screen.size.h, DISCORD_PANEL.1),
+    ));
+    Rectangle::new(crate::layout::centered(screen, size), size)
+}
+
+/// Where the panel stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stand {
+    /// Discord has no window.
+    Closed,
+    Shown,
+    /// Out of the space, Discord running.
+    Hidden,
+}
+
+impl Stand {
+    /// From the count of Discord's windows in the space and out of it.
+    pub fn of(shown: usize, hidden: usize) -> Self {
+        match (shown, hidden) {
+            (1.., _) => Self::Shown,
+            (0, 1..) => Self::Hidden,
+            _ => Self::Closed,
+        }
+    }
+
+    /// The word of the state file; none while closed.
+    pub fn word(self) -> Option<&'static str> {
+        match self {
+            Self::Closed => None,
+            Self::Shown => Some("shown"),
+            Self::Hidden => Some("hidden"),
+        }
+    }
+}
+
+/// What the Games interface asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    Show,
+    Hide,
+}
+
+impl Request {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim() {
+            "show" => Some(Self::Show),
+            "hide" => Some(Self::Hide),
+            _ => None,
+        }
+    }
+}
+
+/// The windows the panel hid, and what the state file says.
+#[derive(Debug, Default)]
+pub struct Panel {
+    hidden: Vec<Window>,
+    published: Option<Stand>,
+}
+
+/// The names a window is known by: its app id, or its X11 class and instance.
+fn names(window: &Window) -> [String; 2] {
+    match window.x11_surface() {
+        Some(surface) => [surface.class(), surface.instance()],
+        None => [crate::shell::app_id(window), String::new()],
+    }
+}
+
+fn names_are_discord(window: &Window) -> bool {
+    is_discord(names(window).iter().map(String::as_str))
+}
+
+impl State {
+    /// A window mapping: Discord's in the game mode goes above the others, and its main window
+    /// is asked for the panel's size. Its content's place, when it is the panel.
+    pub(crate) fn adopt_panel(&mut self, window: &Window) -> Option<Rectangle<i32, Logical>> {
+        let names = names(window);
+        if !is_panel(
+            crate::mode_switch::in_game_mode(),
+            names.iter().map(String::as_str),
+        ) {
+            return None;
+        }
+        window.override_z_index(RenderZindex::Top as u8);
+        let child = match (window.toplevel(), window.x11_surface()) {
+            (Some(toplevel), _) => toplevel.parent().is_some(),
+            (_, Some(surface)) => surface.is_transient_for().is_some(),
+            _ => false,
+        };
+        if child {
+            return None;
+        }
+        let content = self.panel_content(window)?;
+        tracing::info!(?content, "Discord's window is the game mode's panel");
+        self.request_size(window, Some(content.size));
+        Some(content)
+    }
+
+    /// The place of `window`'s content as the panel, on the screen under the pointer.
+    fn panel_content(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
+        let output = self.pointer_output()?;
+        let rect = place(self.space.output_geometry(&output)?);
+        let inset = crate::decorations::inset(window);
+        Some(Rectangle::new(
+            rect.loc + Point::from((0, inset)),
+            Size::from((rect.size.w, (rect.size.h - inset).max(1))),
+        ))
+    }
+
+    /// Discord's windows in the space.
+    fn panel_windows(&self) -> Vec<Window> {
+        self.space
+            .elements()
+            .filter(|w| !crate::is_override_redirect(w) && names_are_discord(w))
+            .cloned()
+            .collect()
+    }
+
+    /// Where the panel stands now.
+    pub fn panel_stand(&self) -> Stand {
+        let hidden = self.game_panel.hidden.iter().filter(|w| w.alive()).count();
+        Stand::of(self.panel_windows().len(), hidden)
+    }
+
+    /// Hides Discord's windows, Discord running on, or shows them again at the panel's place
+    /// with the keyboard.
+    pub fn panel_request(&mut self, request: Request) {
+        match request {
+            Request::Hide => {
+                let focused = self.focused_window();
+                let shown = self.panel_windows();
+                let had_keyboard = shown.iter().any(|w| Some(w) == focused.as_ref());
+                for window in shown {
+                    self.space.unmap_elem(&window);
+                    self.game_panel.hidden.push(window);
+                }
+                if had_keyboard {
+                    self.focus(self.top_window());
+                }
+            }
+            Request::Show => {
+                let hidden = std::mem::take(&mut self.game_panel.hidden);
+                for window in hidden.into_iter().filter(|w| w.alive()) {
+                    window.override_z_index(RenderZindex::Top as u8);
+                    let loc = match self.panel_content(&window) {
+                        Some(content) => {
+                            self.request_size(&window, Some(content.size));
+                            if let Some(toplevel) = window.toplevel() {
+                                toplevel.send_pending_configure();
+                            }
+                            content.loc
+                        }
+                        None => Point::default(),
+                    };
+                    self.move_window(&window, loc, true);
+                    self.focus(Some(window));
+                }
+            }
+        }
+        self.queue_redraw();
+    }
+
+    /// Reads the Games interface's request in `runtime`, then writes where the panel stands
+    /// when it changed.
+    pub(crate) fn game_panel_tick(&mut self, runtime: &Path) {
+        let file = runtime.join(REQUEST_FILE);
+        if let Ok(opened) = std::fs::File::open(&file) {
+            let mut text = String::new();
+            let read = opened.take(MAX_REQUEST).read_to_string(&mut text);
+            let _ = std::fs::remove_file(&file);
+            match read.ok().and_then(|_| Request::parse(&text)) {
+                Some(request) => self.panel_request(request),
+                None => tracing::warn!("a request for Discord's panel that says nothing"),
+            }
+        }
+        self.game_panel.hidden.retain(|w| w.alive());
+        let stand = self.panel_stand();
+        if self.game_panel.published == Some(stand) {
+            return;
+        }
+        match publish(&runtime.join(STATE_FILE), stand) {
+            Ok(()) => self.game_panel.published = Some(stand),
+            Err(err) => tracing::warn!("writing where Discord's panel stands: {err}"),
+        }
+    }
+}
+
+/// Writes `stand` in `file`, whole or not at all; no file while closed.
+fn publish(file: &Path, stand: Stand) -> std::io::Result<()> {
+    let Some(word) = stand.word() else {
+        return match std::fs::remove_file(file) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        };
+    };
+    let tmp = file.with_extension("tmp");
+    std::fs::write(&tmp, word)?;
+    std::fs::rename(&tmp, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_discord_in_the_game_mode_is_the_panel() {
+        assert!(is_panel(true, ["com.discordapp.Discord"]));
+        assert!(is_panel(true, ["discord", "discord"]), "its X11 window");
+        assert!(is_panel(true, ["Other", "Discord"]));
+        assert!(!is_panel(false, ["com.discordapp.Discord"]), "the desktop");
+        assert!(!is_panel(true, ["sherlockos-games"]));
+        assert!(!is_panel(true, ["steam_app_70"]));
+        assert!(!is_panel(true, ["com.discordapp.DiscordCanary"]));
+        assert!(!is_panel(true, []));
+    }
+
+    #[test]
+    fn the_panel_is_centred_at_its_share() {
+        let screen = Rectangle::new((0, 0).into(), (1920, 1080).into());
+        let rect = place(screen);
+        assert_eq!(rect.size, Size::from((1382, 864)));
+        assert_eq!(rect.loc, Point::from((269, 108)));
+        // The band under it, where the Games interface's hint is, as large as the one above.
+        assert_eq!(
+            screen.size.h - (rect.loc.y + rect.size.h),
+            rect.loc.y,
+            "centred"
+        );
+        let laptop = Rectangle::new((1920, 0).into(), (1366, 768).into());
+        let rect = place(laptop);
+        assert!(laptop.contains_rect(rect));
+        assert_eq!(rect.size, Size::from((984, 614)));
+    }
+
+    #[test]
+    fn the_stand_follows_the_windows_and_its_file() {
+        assert_eq!(Stand::of(0, 0), Stand::Closed);
+        assert_eq!(Stand::of(1, 0), Stand::Shown);
+        assert_eq!(
+            Stand::of(1, 2),
+            Stand::Shown,
+            "a new window over hidden ones"
+        );
+        assert_eq!(Stand::of(0, 1), Stand::Hidden);
+        assert_eq!(Request::parse("hide\n"), Some(Request::Hide));
+        assert_eq!(Request::parse("show"), Some(Request::Show));
+        assert_eq!(Request::parse("close"), None);
+
+        let dir = std::env::temp_dir().join(format!("game-panel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(STATE_FILE);
+        publish(&file, Stand::Shown).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "shown");
+        publish(&file, Stand::Hidden).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "hidden");
+        publish(&file, Stand::Closed).unwrap();
+        assert!(!file.exists());
+        publish(&file, Stand::Closed).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

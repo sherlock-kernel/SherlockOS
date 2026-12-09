@@ -171,11 +171,10 @@ fn says_what_each_state_means() {
 }
 
 #[test]
-fn writes_a_manifest_the_reader_takes_as_queued() {
-    let text = install_manifest(620, "Portal 2", "Portal 2");
+fn reads_a_queued_install_as_the_client_writes_it() {
+    let text = manifest(620, "Portal 2", "Portal 2", 1026, "");
     let manifest = Manifest::parse(&text, Path::new("/games")).unwrap();
     assert_eq!(manifest.appid, 620);
-    assert_eq!(manifest.state, 1026);
     assert_eq!(manifest.status(), Status::Queued);
     assert_eq!(
         manifest.folder(),
@@ -300,4 +299,35 @@ fn signed_in_without_most_recent_as_the_client_writes_it_now() {
     let account = steam.account().unwrap();
     assert_eq!(account.persona, "other");
     assert!(!steam.signed_in(), "the last one asks for its password");
+}
+
+#[test]
+fn a_cover_kept_as_library_capsule_is_found() {
+    // Issue #853: the cache of a game as the client of 2026 writes it, its cover only as
+    // `library_capsule.jpg` in a folder named by a checksum.
+    let home = home("capsule");
+    let steam = Steam::find(&home.dir).unwrap();
+    let game = steam.root.join("appcache/librarycache/4000");
+    let checksum = game.join("8968499686cff74b539c70ca1b44d671562d63dc");
+    write(&checksum.join("library_capsule.jpg"), "jpeg");
+    write(
+        &game.join("530dd32c3327ab45b166fe8d493f8b32586f7fb8/library_header.jpg"),
+        "jpeg",
+    );
+    write(&game.join("library_hero.jpg"), "jpeg");
+    write(
+        &game.join("ee3406fe5ec813b1987ad67e37e5cd6fb4f620e6.jpg"),
+        "jpeg",
+    );
+    assert_eq!(
+        steam.art(4000, Art::Portrait),
+        Some(checksum.join("library_capsule.jpg"))
+    );
+    assert!(steam.art(4000, Art::Header).is_some());
+    // The larger cover, when both are there, is preferred.
+    write(&game.join("library_600x900.jpg"), "jpeg");
+    assert_eq!(
+        steam.art(4000, Art::Portrait),
+        Some(game.join("library_600x900.jpg"))
+    );
 }

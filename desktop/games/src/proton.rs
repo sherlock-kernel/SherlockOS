@@ -170,6 +170,16 @@ pub fn chosen(config: &Path, appid: u32) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The tool chosen for `appid` itself, without the default: Steam gives the default only to
+/// games without a Linux version.
+pub fn chosen_for(config: &Path, appid: u32) -> Option<String> {
+    let doc = steam::document(config)?;
+    mapping(&doc.value)?
+        .text_at(&[&appid.to_string(), "name"])
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

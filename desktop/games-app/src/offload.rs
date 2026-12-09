@@ -28,3 +28,31 @@ pub fn vendors(drm: &Path) -> (Option<&'static str>, Option<&'static str>) {
         .and_then(name);
     (integrated, dedicated)
 }
+
+/// The card games run on by default, chosen in « Menu » (lot J-36). Kept between two starts;
+/// given to the games by lot J-43.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Card {
+    /// The dedicated card, as today.
+    #[default]
+    Automatic,
+    Dedicated,
+    Integrated,
+}
+
+impl Card {
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::Dedicated, Self::Integrated];
+
+    /// Its word in the saved state.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Automatic => "auto",
+            Self::Dedicated => "dedicated",
+            Self::Integrated => "integrated",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.key() == key)
+    }
+}

@@ -1,8 +1,9 @@
 //! While a game runs (ADR 0062, lot J-25): the performance power profile and the running
 //! containers paused (the Lab's sandboxes are containers too, ADR 0009); each put back as it was
-//! found when the game ends. The notifications need nothing: the game mode's session runs no
-//! notification daemon. Through the programs the user has, so that a missing one is skipped:
-//! `powerprofilesctl` (power-profiles-daemon) and `docker`.
+//! found when the game ends; « Accès rapide » says how many are paused (lot J-46). The
+//! notifications need nothing: the game mode's session runs no notification daemon. Through the
+//! programs the user has, so that a missing one is skipped: `powerprofilesctl`
+//! (power-profiles-daemon) and `docker`.
 
 use std::process::{Command, Stdio};
 

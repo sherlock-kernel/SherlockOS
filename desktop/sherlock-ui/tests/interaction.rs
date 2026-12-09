@@ -140,7 +140,7 @@ fn controls(enabled: bool) -> Vec<(&'static str, Element<'static, Msg>)> {
         ),
         (
             "device",
-            panels::device_row(Glyph::Headphones, "Casque", String::new(), on, None),
+            panels::device_row(Glyph::Headphones, "Casque", String::new(), false, on, None),
         ),
     ]
 }

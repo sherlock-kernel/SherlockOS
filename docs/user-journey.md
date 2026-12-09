@@ -58,7 +58,7 @@ In order, each step reported on the serial port as `journey: …`:
    `/usr/share/sherlockos` before `/usr/share`; the first entry of an id kept), of type
    Application, without `NoDisplay` nor `Hidden`, whose `TryExec` is found, started as the launcher
    and the dock start it: its `Exec` with the session's environment, the field codes dropped,
-   `kitty -e` before it for `Terminal=true`. A new window must show within 45 s, and a process of
+   `sherlockos-terminal -e` before it for `Terminal=true`. A new window must show within 45 s, and a process of
    it must still live 5 s later; then its processes are stopped before the next one. The
    compositor writes `window shown app=<id>` (or `X11 window shown app=<class>`) in `session.log`
    when a window shows its first content: the test waits for that line.

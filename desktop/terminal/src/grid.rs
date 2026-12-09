@@ -225,10 +225,12 @@ impl Grid<'_> {
             keyboard::Event::KeyPressed {
                 key,
                 physical_key,
+                location,
                 modifiers,
                 text,
                 ..
             } if self.focused && !shell.is_event_captured() => {
+                let key = &input::keypad(key, *location, text.as_deref());
                 let accept = matches!(key, keyboard::Key::Named(keyboard::key::Named::ArrowRight))
                     && modifiers.is_empty();
                 if let (true, Some(ghost)) = (accept, &self.ghost) {
