@@ -165,10 +165,12 @@ a launcher installed later shows at the next reading.
 | Steam | `source/steam.rs` | `steam:<appid>` | Everything below: the account's games, install, remove, move, verify, Proton per game, repair a prefix, launch, Proton's log |
 | Lutris | `source/lutris.rs` | `lutris:<slug>` | Its installed games (`lutris --list-games --installed --json`), launch |
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>` | Its installed games (Epic through Legendary, GOG), play time, launch |
+| Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
-starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`), so that no id reaches a
+starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`; `manual`: `[a-z0-9-]`,
+1 to 64, `-` neither first nor last), so that no id reaches a
 launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
@@ -189,8 +191,54 @@ server empties it and adds the compositor's activation token).
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
 Planned next, each as a module: Heroic's installs and removals (`legendary` and `gogdl`), Prism
-Launcher (Minecraft) from its instances, Battle.net and Star Citizen through Lutris, and a game
-added by hand (a program and a picture chosen by the user).
+Launcher (Minecraft) from its instances, Battle.net and Star Citizen through Lutris. A game added
+by hand has its source since lot G-10 (below).
+
+## Games added by hand (lot G-10)
+
+Every game of SherlockOS runs on Proton. A program the user chose that no launcher knows is a
+game of the source `manual` (`source/manual.rs`):
+
+- **The list** is ours: `$XDG_DATA_HOME/sherlockos/games/manual.json`, `{"version": 1, "games":
+  […]}`, each game its `slug`, `name`, `kind` (`windows` or `native`), `program` (an absolute
+  path), `args`, and when set `cover`, `gameid`, `proton`, `played` (seconds), `last` (its last
+  start) and `ended` (how long it ran and its exit code). It is read within bounds (1 MiB, 500
+  games, 128 characters a name, 64 arguments) and every entry checked again: one with a relative
+  path, a slug that is not one, a `gameid` or a `proton` of another shape is left out. It is
+  written whole, a temporary file renamed over it, one writer at a time; a list of a newer
+  version is read and never written over. The source is found once the list exists.
+- **Adding** (`manual::add`): a `.exe` that starts with `MZ` is a Windows game; an executable
+  ELF or script (an AppImage too) a Linux one; a `.desktop` file of an application gives its
+  name and its command, split as the specification says (quotes, escapes), its field codes
+  (`%f`, `%U`…) left out, a bare command looked up in the search path. Nothing that would be read
+  as a variable by `env` (a `=` in the program's path) is taken. The name proposed for a Windows
+  game is its folder's, past `x64`, `Binaries`, `Win64` and the like. A cover, PNG or JPEG
+  (32 MiB at most, by its first bytes), is copied to `sherlockos/games/covers/<slug>.<png|jpg>`
+  beside the list. The same program added twice is the same game. `manual::remove` takes a game
+  out of the list with its copied cover; its program, its prefix and its saves stay.
+- **A Windows game** starts through umu (`umu-run`, the module Gaming's `umu-launcher`) in the
+  program's folder, with `WINEPREFIX=~/Games/<slug>` (made at the first start, as
+  `~/Games/star-citizen` for Star Citizen), `GAMEID=umu-<slug>` unless the list gives a known
+  umu id (umu's fixes for that game) and `PROTONPATH=GE-Proton` (the latest GE-Proton, which umu
+  downloads the first time) unless the list gives another (`GE-Proton10-25`, a Proton folder).
+  **A Linux game** starts as it is, in its folder.
+- **Started by the interface** (`Source::start_game`), with the dedicated card's variables,
+  its output goes to `sherlockos/games/logs/<slug>.log`, new at each start and written in
+  append mode (cut past 20 MB to its last 4 MB while the game runs, as Steam's games' journals):
+  Wine cannot write to the journal's socket. umu waits for the game, so the time from « Jouer »
+  to the end of `umu-run` is added to the play time, with the exit code. Sherlock's games server
+  starts it through `env -C <folder> <variables> <program> <arguments>`, without a shell (its
+  output then goes nowhere, and its time is not counted).
+- **The game running**: each process gets `SHERLOCKOS_GAME=manual:<slug>`, which umu, Proton
+  and Wine hand down. A process of the user with it whose name is the Windows program's
+  (`/proc/<pid>/comm`, or the first word of its command line) is the game; umu or Proton with it
+  and not the game yet is « Démarrage de Proton… » on the launch screen (`Starting::Launcher`:
+  the first start's download holds the wait). For a Linux game, any process with it is the game.
+  « Quitter le jeu » sends `SIGTERM` to every process with the mark.
+
+Not done: the Proton version of a game in « Options » (its row speaks of Steam's default; the
+list's `proton` is the way until per-game options, lot J-43), the prefix's « Documents » linked
+to the user's, art from SteamGridDB.
 
 ## « Rendre compatible » (lot J-30)
 
@@ -269,7 +317,9 @@ The game mode leads to the games; it never stands in front of them.
 ## Tests
 
 `cargo test -p games`: the ids of every source and the hostile ones refused, Lutris' listing
-after its log, Heroic's Epic and GOG games, Steam as a source (its games, a download's progress,
+after its log, Heroic's Epic and GOG games, the games added by hand (the list's rules, a newer
+list never written over, the programs one can add and the `.desktop` commands, umu's variables
+and the `env` command, the play time, the game running by its processes' mark), Steam as a source (its games, a download's progress,
 Proton's log, its launch); KeyValues read and written back, `appinfo.vdf` of versions 27, 28 and 29,
 a whole Steam folder made in a temporary home (two libraries, a game installed, one downloading,
 an owned game, tools, covers in both layouts, an account), an install handed to the client as

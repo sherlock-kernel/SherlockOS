@@ -14,6 +14,7 @@
 
 pub mod heroic;
 pub mod lutris;
+pub mod manual;
 pub mod steam;
 
 use std::ffi::OsString;
@@ -47,6 +48,7 @@ impl Id {
             steam::KEY => steam::valid(local),
             lutris::KEY => lutris::valid(local),
             heroic::KEY => heroic::valid(local),
+            manual::KEY => manual::valid(local),
             _ => false,
         };
         valid.then(|| Self(text.to_owned()))
@@ -537,6 +539,9 @@ pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     if let Some(heroic) = heroic::Heroic::find(places) {
         found.push(Box::new(heroic));
     }
+    if let Some(manual) = manual::Manual::find(places) {
+        found.push(Box::new(manual));
+    }
     found
 }
 
@@ -565,6 +570,7 @@ mod tests {
             "lutris:the-witcher-3",
             "heroic:legendary:Fortnite_x-1",
             "heroic:gog:1207658924",
+            "manual:hollow-knight",
         ] {
             let id = Id::parse(good).unwrap_or_else(|| panic!("{good}"));
             assert_eq!(id.as_str(), good);
@@ -589,6 +595,9 @@ mod tests {
             "heroic:legendary:a/../b",
             "/usr/bin/steam",
             "prism:x",
+            "manual:Hollow",
+            "manual:-x",
+            "manual:a/../b",
             "",
         ] {
             assert!(Id::parse(bad).is_none(), "{bad}");
