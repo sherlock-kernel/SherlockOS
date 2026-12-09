@@ -50,6 +50,13 @@ the integrated chip renders, whatever the setting, and the log says why. If open
 card fails at any step (DRM, GBM, EGL, renderer), the card goes back to the seat. The integrated
 chip then renders in the same session.
 
+**Amended by lot G-06 (2026-12-09): an NVIDIA card alone.** On a desktop whose only card is
+NVIDIA's, « the integrated chip renders » left no card at all, and the login screen exited and
+started again every 1.3 s on nouveau. Without another card, the NVIDIA card on nouveau renders
+through Mesa; on `nvidia` without modeset, or before its driver is bound, the firmware's
+framebuffer renders in software, after waiting for the driver while the system starts
+(`docs/compositor.md`, « The card that renders »). Machines with an integrated chip are unchanged.
+
 **The roles swap; nothing else changes.** When the NVIDIA card renders:
 
 - the integrated chip becomes « another card » in the sense of ADR 0037: it is opened while a

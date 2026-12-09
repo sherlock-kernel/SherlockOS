@@ -123,7 +123,9 @@ its own cursor.
   `cursor-theme` and `cursor-size` in dconf instead, which `toolkit-theme` sets in the
   session's database and changes with the theme (`docs/third-party-theming.md`): GTK follows
   live too. Without the house theme installed, `XCURSOR_THEME`, else the system's `default`. A
-  shape missing from the theme shows the arrow.
+  shape missing from the theme shows the arrow. With no theme that has an arrow, nothing is
+  drawn: the install key, which has no `sherlockos-themes`, carries the two house themes
+  themselves, taken from that package by `distro/image/build.sh` (lot Q-205, `docs/image.md`).
 - **Limit: XWayland and Qt.** An environment variable cannot change in a running process:
   XWayland and the X11 applications, and Qt applications under Wayland when they draw their
   cursor themselves, keep the `XCURSOR_THEME` of the session's start until they restart. After

@@ -179,7 +179,10 @@ comes back after `CONFIRM_DELAY` (15 seconds), as on macOS and Windows. Moving a
 confirmation. In the arrangement, the screens are drawn to scale; a screen dropped goes to the
 nearest place along the edge of another, where it covers none (`arrangement::snap`), and the
 main screen (the one at the origin, with the bar drawn on top) stays at the origin: dragging it
-moves the others. « En faire l'écran principal » moves the origin to the chosen screen. The last
+moves the others. « En faire l'écran principal » moves the origin to the chosen screen: the bar,
+the dock and the notifications go there, the pointer starts there, the game mode opens there,
+and the login screen shows its form there (lot G-04, "Saved per screen" in
+`docs/compositor.md`; on a laptop, its own screen stays the main one). The last
 screen on cannot be switched off. The compositor keeps the setting of each screen under its
 EDID names and gives it back when the screen comes back; it writes it only once a change has
 held for 20 seconds, so that a change never confirmed is not kept. Under `--nested`, a screen
@@ -561,8 +564,8 @@ Sherlock's head is on « Sherlock ».
 ### Containers (D-26s)
 
 « Conteneurs » reads Docker through the Engine API on the system's socket, `/run/docker.sock`
-(group `docker`, #682), with a small HTTP/1.1 client of its own (`src/containers.rs`: one request
-per connection, 5 s for a read, 40 s for a start or a stop, 60 s for the room taken, 8 MiB at
+(group `docker`, #682), with a small HTTP/1.1 client of the workspace (`desktop/docker-engine`,
+shared with the Lab since L-10: one request per connection, 5 s for a read, 40 s for a start or a stop, 60 s for the room taken, 8 MiB at
 most, chunked answers read; the same bounds as sherlockd's containers server), in a task as the
 page opens and every 5 s while it stays open. No `docker` command, no shell.
 

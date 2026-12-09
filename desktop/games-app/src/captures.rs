@@ -1351,7 +1351,7 @@ fn captures_of_the_menu() {
             check(&mut app, "account-", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Back));
             let _ = app.update(Message::Activate(Target::Account(Action::Card)));
-            let shown = ["Puce graphique intégrée", "Réglage par défaut des jeux."];
+            let shown = ["Puce graphique intégrée", t::MENU_CARD_HELP.get()];
             check(&mut app, "card-", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Back));
             let _ = app.update(Message::Probed(vec![
@@ -1731,6 +1731,30 @@ fn captures_of_the_options() {
                 t::HINT_BACK.get(),
             ];
             check(&mut app, "proton-", theme_name, size_name, laid, &shown);
+            press(&mut app, Press::Back);
+            // Lot J-43: two cards, the game on the integrated chip.
+            let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+            app.cards = (Some("AMD"), Some("NVIDIA"));
+            app.dedicated = true;
+            app.gpu = crate::offload::Cards {
+                dedicated: vec![pair("__NV_PRIME_RENDER_OFFLOAD", "1")],
+                integrated: vec![pair("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE", "1")],
+                ..Default::default()
+            };
+            app.gpu
+                .chosen
+                .insert(id(2), crate::offload::Card::Integrated);
+            let _ = app.update(Message::Activate(Target::Setting(Action::Card)));
+            let shown = [
+                t::MENU_CARD.get(),
+                t::MENU_CARD_AUTO.get(),
+                t::OPTIONS_CARD_AUTO_DEDICATED.get(),
+                t::MENU_CARD_DEDICATED.get(),
+                t::MENU_CARD_INTEGRATED.get(),
+                t::OPTIONS_CARD_INTEGRATED_LINE.get(),
+                t::OPTIONS_CARD_HELP.get(),
+            ];
+            check(&mut app, "card-", theme_name, size_name, laid, &shown);
             press(&mut app, Press::Back);
             let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
             let shown = ["Désinstaller Nébuleuse\u{a0}?", t::CANCEL.get()];

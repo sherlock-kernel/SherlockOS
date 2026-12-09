@@ -32,6 +32,7 @@ pkgname=(
   sherlockos-hardware
   sherlockos-hw-asus
   sherlockos-containers
+  sherlockos-lab
   sherlockos-base
   sherlockos-module-office
   sherlockos-module-gaming
@@ -74,7 +75,7 @@ _target="${SHERLOCKOS_CARGO_TARGET_DIR:-target}"
 _programs=(
   compositor bar dock launcher apps clipboard-panel companion notifications lock autostart
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
-  sherlock-app sherlock-conversations games-app gpu-run terminal
+  sherlock-app sherlock-conversations games-app gpu-run terminal lab
 )
 
 prepare() {
@@ -517,7 +518,19 @@ package_sherlockos-module-development() {
   arch=('any')
   # ADR 0060: Docker with the administrators in the group docker without a password (the author's
   # choice), git, and Arch's base-devel (gcc, make, the tools makepkg needs).
-  depends=(sherlockos-base sherlockos-containers git base-devel)
+  depends=(sherlockos-base sherlockos-containers sherlockos-lab git base-devel)
+}
+
+package_sherlockos-lab() {
+  pkgdesc='The Lab of SherlockOS: Docker and its containers (docs/lab.md)'
+  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa)
+  cd "sherlockos-$pkgver"
+  _install_programs sherlockos-lab
+  # In the PATH, as Inquiry: its desktop entry runs `sherlockos-lab`; its icon is the Lab's tile
+  # of the session's icons (sherlockos-shell).
+  install -d "$pkgdir/usr/bin"
+  ln -s ../lib/sherlockos/sherlockos-lab "$pkgdir/usr/bin/sherlockos-lab"
+  install -Dm644 desktop/lab/lab.desktop "$pkgdir/usr/share/applications/lab.desktop"
 }
 
 package_sherlockos-module-creation() {
@@ -567,6 +580,12 @@ package_sherlockos-greeter() {
   # Powering off with other sessions open asks an administrator's password (ADR 0056 amended).
   install -Dm644 distro/packages/sherlockos/greeter/50-sherlockos-multiple-sessions.rules \
     "$pkgdir/usr/share/polkit-1/rules.d/50-sherlockos-multiple-sessions.rules"
+  # The arrangement of the screens kept for the login screen (lot G-04): the session's
+  # compositor hands its displays.conf to this helper through pkexec, without a password.
+  install -Dm755 distro/packages/sherlockos/greeter/sherlockos-login-screens \
+    "$pkgdir/usr/lib/sherlockos/sherlockos-login-screens"
+  install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-screens.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-screens.policy"
 }
 
 package_sherlockos-mascot() {
@@ -637,9 +656,12 @@ package_sherlockos-hardware() {
   # firmware packages split by maker: those of the graphics, Wi-Fi, Bluetooth, network and sound
   # chips of laptops and desktops (about 330 MiB), not the whole linux-firmware (about 830 MiB,
   # mostly server network cards and phone chips); -ti and -other for the speaker amplifiers of
-  # recent laptops (TI TAS2781, Awinic) and USB Wi-Fi keys (AIC8800). Those of nouveau and
-  # Marvell's are proposed to the machines that need them (sherlockos-hardware-packages): NVIDIA
-  # cards from Turing on take their GSP firmware from nvidia-utils (ADR 0042). wireless-regdb is
+  # recent laptops (TI TAS2781, Awinic) and USB Wi-Fi keys (AIC8800). -nvidia is nouveau's
+  # (about 100 MiB): a card from Turing on needs its GSP firmware to accelerate, and from Ada on
+  # to show anything, whenever NVIDIA's own modules are missing (the install key, a failed
+  # driver step, a kernel without its module); nvidia-utils' GSP firmware serves NVIDIA's modules
+  # only (lot G-06). Marvell's is proposed to the machines that need it
+  # (sherlockos-hardware-packages). wireless-regdb is
   # the Wi-Fi's regulatory database, which cfg80211 loads at every start (#839): here rather than
   # in the disk's list, so it reaches the systems already installed with their next update.
   # docs/hardware.md.
@@ -648,6 +670,7 @@ package_sherlockos-hardware() {
     linux-firmware-amd linux-firmware-amdgpu linux-firmware-radeon linux-firmware-intel
     linux-firmware-mediatek linux-firmware-realtek linux-firmware-atheros
     linux-firmware-broadcom linux-firmware-cirrus linux-firmware-ti linux-firmware-other
+    linux-firmware-nvidia
     wireless-regdb sof-firmware alsa-ucm-conf bluez bluez-utils power-profiles-daemon fwupd
     libnotify polkit pciutils usbutils xdg-user-dirs
   )

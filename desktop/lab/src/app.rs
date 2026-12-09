@@ -1,0 +1,193 @@
+//! The Lab's state: the section open and what Docker answered last. Every request to Docker
+//! runs in a task, off the interface thread, and is read again every `shell::READ_EVERY` while
+//! the window is open.
+
+use std::time::Instant;
+
+use docker_engine::{Engine, Paths};
+use iced::{Event, Subscription, Task, event, window};
+use sherlock_ui::color::{Theme, ThemeFade};
+use sherlock_ui::lab::text as t;
+
+#[cfg(test)]
+mod tests;
+
+/// A section of the Lab, in the order of its column. Only those that do something are there:
+/// the sandboxes, the tools and the templates come with their lots (L-12 to L-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Containers,
+}
+
+impl Section {
+    pub const ALL: [Self; 1] = [Self::Containers];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowAction {
+    Drag,
+    Minimize,
+    Maximize,
+    Close,
+}
+
+#[iced_exwlshell::to_layer_message(multi)]
+#[derive(Debug, Clone)]
+pub enum Message {
+    Open(Section),
+    /// Docker read, and the tick that reads it again.
+    Read(Box<Engine>),
+    Tick,
+    /// « Démarrer Docker »: systemd took the start, or polkit refused it.
+    StartDocker,
+    DockerStarted(bool),
+    Theme(Theme),
+    Frame(Instant),
+    Window(WindowAction),
+    WindowClosed(window::Id),
+}
+
+/// The application.
+pub struct App {
+    pub section: Section,
+    pub paths: Paths,
+    /// What Docker answered last: `None` until it did.
+    pub engine: Option<Engine>,
+    /// The service was asked to start and has not answered yet; polkit or systemd refused it.
+    pub starting: bool,
+    pub start_refused: bool,
+    /// The account, named in what to do when Docker is closed to it.
+    pub user: String,
+    /// A read under way: the tick waits for it.
+    reading: bool,
+    theme: ThemeFade,
+    /// The window opened on Wayland.
+    main: Option<window::Id>,
+}
+
+impl App {
+    /// The Lab on the Docker of `paths`, read at once.
+    pub fn new(paths: Paths) -> (Self, Task<Message>) {
+        let mut app = Self {
+            section: Section::Containers,
+            paths,
+            engine: None,
+            starting: false,
+            start_refused: false,
+            user: std::env::var("USER")
+                .ok()
+                .filter(|u| !u.is_empty())
+                .unwrap_or_else(|| "$USER".to_owned()),
+            reading: false,
+            theme: ThemeFade::default(),
+            main: None,
+        };
+        let read = app.read();
+        (app, read)
+    }
+
+    /// Opens the window on Wayland (`shell::run`).
+    pub fn open_window(
+        &mut self,
+        settings: iced_exwlshell::actions::IcedXdgWindowSettings,
+    ) -> Task<Message> {
+        let (id, open) = Message::base_window_open(settings);
+        self.main = Some(id);
+        open
+    }
+
+    pub fn title(&self) -> String {
+        t::APP_NAME.get().to_owned()
+    }
+
+    /// The containers Docker listed, when it runs.
+    pub fn containers(&self) -> Option<&[docker_engine::Container]> {
+        match &self.engine {
+            Some(Engine::Running { containers, .. }) => Some(containers),
+            _ => None,
+        }
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Open(section) => self.section = section,
+            Message::Read(engine) => {
+                self.reading = false;
+                self.engine = Some(*engine);
+            }
+            Message::Tick if !self.reading => return self.read(),
+            Message::Tick => {}
+            Message::StartDocker => {
+                if self.starting {
+                    return Task::none();
+                }
+                self.starting = true;
+                self.start_refused = false;
+                let systemctl = self.paths.systemctl.clone();
+                return Task::perform(
+                    async move { docker_engine::start_service(&systemctl) },
+                    Message::DockerStarted,
+                );
+            }
+            Message::DockerStarted(done) => {
+                self.starting = false;
+                self.start_refused = !done;
+                return self.read();
+            }
+            Message::Theme(theme) => self.theme.set(theme, Instant::now()),
+            Message::Frame(now) => {
+                self.theme.tick(now);
+            }
+            Message::WindowClosed(id) if self.main == Some(id) => return iced::exit(),
+            Message::WindowClosed(_) => {}
+            Message::Window(action) => {
+                let Some(id) = self.main else {
+                    return Task::none();
+                };
+                return match action {
+                    WindowAction::Drag => window::drag(id),
+                    WindowAction::Minimize => window::minimize(id, true),
+                    WindowAction::Maximize => window::toggle_maximize(id),
+                    WindowAction::Close => iced::exit(),
+                };
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// Reads Docker off the interface thread.
+    fn read(&mut self) -> Task<Message> {
+        self.reading = true;
+        let paths = self.paths.clone();
+        Task::perform(async move { docker_engine::read(&paths) }, |engine| {
+            Message::Read(Box::new(engine))
+        })
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        let appearance = match appearance_config::path() {
+            Some(path) => {
+                Subscription::run_with(path, crate::shell::appearance).map(Message::Theme)
+            }
+            None => Subscription::none(),
+        };
+        let frames = match self.theme.running() {
+            true => window::frames().map(Message::Frame),
+            false => Subscription::none(),
+        };
+        let close = event::listen_with(|event, _, _| match event {
+            Event::Window(window::Event::CloseRequested) => {
+                Some(Message::Window(WindowAction::Close))
+            }
+            _ => None,
+        });
+        Subscription::batch([
+            appearance,
+            frames,
+            close,
+            Subscription::run_with((), crate::shell::ticks).map(|()| Message::Tick),
+            window::close_events().map(Message::WindowClosed),
+        ])
+    }
+}
