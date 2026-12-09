@@ -236,6 +236,35 @@ game of the source `manual` (`source/manual.rs`):
   the first start's download holds the wait). For a Linux game, any process with it is the game.
   « Quitter le jeu » sends `SIGTERM` to every process with the mark.
 
+**In the interface** (`app/add.rs`, `view/menu.rs`, `chooser.rs`): « Menu » (≡) holds « Ajouter un
+jeu » at the end of « Mode jeu », a page of the panel:
+
+| Row | A does |
+| --- | --- |
+| « Programme » · the file's name or « Aucun » | The desktop's file chooser (xdg-desktop-portal's `FileChooser`, its GTK backend, as Control Room asks it for a picture), filtered to `.exe`, AppImages, `.desktop` files and executables by their type. The program is checked at once (`manual::program_of`); its proposed name fills « Nom » unless one was typed |
+| « Nom » · the name | The on-screen keyboard beside the panel; a physical keyboard types into it, Enter or ≡ keeps it, B leaves the name as it was |
+| « Image » · the file's name or « Aucune » | The file chooser, PNG and JPEG |
+| « Ajouter le jeu » | Greyed until a program and a name are there. `manual::add` off the interface's thread; the panel closes, « Bibliothèque » shows, « Comète Rouge est dans ta bibliothèque. » is said, the source is found if it is the first game added by hand |
+
+A file that is not a program says « Impossible d'ajouter ce fichier… », a chooser that does not
+open « Impossible d'ouvrir le choix de fichier… » (on the toast line). A game added by hand has
+« Retirer de la bibliothèque » in its « Options » (in salmon, at once): only our list changes,
+« Retiré de la bibliothèque. Ses fichiers restent sur le disque. »; its page, if it showed, leads
+back to its section.
+
+**Tests**: `a_game_is_added_by_hand_from_the_menu` (`app/tests.rs`: the row only with the
+session's folders, the proposed name, the keyboard cancelled then kept, a second program keeping
+the name typed, the source found, « Retirer » in place of « Désinstaller »),
+`local_uris_only_their_escapes_decoded` (`chooser.rs`). **Captures** (`captures_of_adding_a_game`):
+`games-add-<|name->-<theme>-<1080p|720p>`, their words found and none cut. References:
+`games-add-dark-1080p`, `games-add-name-light-720p`.
+
+**Not verified on a machine**: the GTK file chooser over the Games interface under the game
+mode's compositor (it is an ordinary window of another program), umu's first download and a
+real Windows game started this way, the play time of a game whose `.exe` is a launcher that
+starts another program and ends (only the launcher's time is counted, and the game is not seen
+running), a game started while the interface was closed (its time is not counted).
+
 Not done: the Proton version of a game in « Options » (its row speaks of Steam's default; the
 list's `proton` is the way until per-game options, lot J-43), the prefix's « Documents » linked
 to the user's, art from SteamGridDB.
@@ -354,6 +383,7 @@ the CI. The references at the board's size of lot J-27 (`games-home-<theme>`,
 | A game's page, downloading | JeuFicheTelechargement | « A game's page », « How a game is installed » | `page-download-dark-1080p`, `page-download-light-720p`, `paused-download-dark-1080p`, `paused-download-light-720p` |
 | The install sheet | none (lot Q-225b, after the design's sheets) | « How a game is installed » | `install-sheet-one-dark-1080p`, `install-sheet-two-light-720p` |
 | « Options » | JeuOptions | « The « Options » panel of a game » | `options-dark-1080p`, `options-light-720p` |
+| « Ajouter un jeu » | none (lot G-10, on the panel of « Menu ») | « Games added by hand » | `add-dark-1080p`, `add-name-light-720p` |
 | « Téléchargements » | JeuTelechargements | — | none yet: its three groups come with lot J-45 |
 | The launch | JeuLancement | « The launch screen » | `launch-question-…`, `launch-shaders-…`, `launch-checks-…`, `launch-not-started-…` (`dark-1080p`, `light-720p`) |
 | The launch failed | JeuLancementEchec | « The launch screen » | `launch-failed-dark-1080p`, `launch-failed-light-720p` |

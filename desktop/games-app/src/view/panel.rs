@@ -66,17 +66,23 @@ pub(super) enum Row {
 }
 
 impl App {
-    /// The panel titled `heading` with `rows`, over the dimmed screen.
-    pub(super) fn panel<'a>(&'a self, heading: &'a str, rows: Vec<Row>) -> Part<'a> {
-        self.panel_of(heading, None, rows)
-    }
-
     /// The panel titled `heading`, `under` it in a smaller line (the game of « Options »).
     pub(super) fn panel_of<'a>(
         &'a self,
         heading: &'a str,
         under: Option<String>,
         rows: Vec<Row>,
+    ) -> Part<'a> {
+        self.panel_beside(heading, under, rows, None)
+    }
+
+    /// The same panel, with what goes `left` of it (the keyboard of a game's name, lot G-10).
+    pub(super) fn panel_beside<'a>(
+        &'a self,
+        heading: &'a str,
+        under: Option<String>,
+        rows: Vec<Row>,
+        left: Option<Part<'a>>,
     ) -> Part<'a> {
         let mut list = column![].spacing(look::TIGHT);
         for part in rows {
@@ -106,7 +112,7 @@ impl App {
             );
         }
         let body = self.panel_body(top.into(), list, PANEL_LIST, None, hints.into());
-        self.panel_over(body, None, look::scrim, Message::Activate(Target::Back))
+        self.panel_over(body, left, look::scrim, Message::Activate(Target::Back))
     }
 
     /// The inside of a panel: its `top`, its `list` (named `list_id`) scrolling when it is

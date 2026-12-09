@@ -97,6 +97,10 @@ impl App {
                 ),
             ),
             Action::Uninstall => plain(Lead::Danger(Icon::Close), t::UNINSTALL.get().to_owned()),
+            Action::Remove => plain(
+                Lead::Danger(Icon::Trash),
+                t::OPTIONS_REMOVE.get().to_owned(),
+            ),
         }
     }
 

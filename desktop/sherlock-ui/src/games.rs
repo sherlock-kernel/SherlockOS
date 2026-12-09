@@ -1385,6 +1385,22 @@ pub mod text {
     pub const DISCORD_ABSENT: Tr = Tr("games-discord-absent");
     pub const DISCORD_NO_FLATPAK: Tr = Tr("games-discord-no-flatpak");
     pub const DISCORD_CLOSE: Tr = Tr("games-discord-close");
+    // « Ajouter un jeu » of lot G-10, a page of « Menu », and « Retirer de la bibliothèque ».
+    pub const MENU_ADD: Tr = Tr("games-menu-add");
+    pub const MENU_ADD_LINE: Tr = Tr("games-menu-add-line");
+    pub const ADD_PROGRAM: Tr = Tr("games-add-program");
+    pub const ADD_NAME: Tr = Tr("games-add-name");
+    pub const ADD_COVER: Tr = Tr("games-add-cover");
+    pub const ADD_NONE: Tr = Tr("games-add-none");
+    pub const ADD_NO_COVER: Tr = Tr("games-add-no-cover");
+    pub const ADD_CONFIRM: Tr = Tr("games-add-confirm");
+    pub const ADD_HELP: Tr = Tr("games-add-help");
+    pub const ADD_CHOOSE_PROGRAM: Tr = Tr("games-add-choose-program");
+    pub const ADD_CHOOSE_COVER: Tr = Tr("games-add-choose-cover");
+    pub const ADD_PROGRAMS: Tr = Tr("games-add-programs");
+    pub const ADD_IMAGES: Tr = Tr("games-add-images");
+    pub const OPTIONS_REMOVE: Tr = Tr("games-options-remove");
+    pub const REMOVED: Tr = Tr("games-removed");
 }
 
 /// The height of the home's hero on a page `height` high: one shelf shows whole under it at

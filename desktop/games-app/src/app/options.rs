@@ -33,6 +33,8 @@ pub enum Action {
     OpenIn,
     /// The sheet that asks first.
     Uninstall,
+    /// A game added by hand taken out of the list, its files kept (lot G-10).
+    Remove,
 }
 
 /// The page of the panel shown.
@@ -220,6 +222,9 @@ impl App {
         if game.installed && settled && can.uninstall {
             files.push(Line::Item(Action::Uninstall, true));
         }
+        if id.source() == games::source::manual::KEY {
+            files.push(Line::Item(Action::Remove, true));
+        }
         if !files.is_empty() {
             lines.push(Line::Group(t::OPTIONS_FILES));
             lines.extend(files);
@@ -335,7 +340,34 @@ impl App {
                 let _ = self.close_options();
                 self.open_uninstall(id)
             }
+            Action::Remove => {
+                let _ = self.close_options();
+                self.remove_game(id)
+            }
         }
+    }
+
+    /// Takes a game added by hand out of the list, off the interface's thread; its page, if it
+    /// shows, is left for the section it came from.
+    fn remove_game(&mut self, id: Id) -> Task<Message> {
+        let Some(places) = self.places.clone() else {
+            return Task::none();
+        };
+        let left = if self.screen == Screen::Game(id.clone()) {
+            self.back()
+        } else {
+            Task::none()
+        };
+        let failure = crate::notice::Failure::Remove(self.name_of(&id));
+        let removed = Task::perform(
+            async move {
+                games::source::manual::remove(&places, &id)
+                    .map(|()| t::REMOVED)
+                    .map_err(|error| crate::notice::failed(failure, &error))
+            },
+            Message::Done,
+        );
+        Task::batch([left, removed])
     }
 
     /// The sheet « Désinstaller … ? » over the game's page, « Annuler » focused.

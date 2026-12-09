@@ -343,6 +343,9 @@ pub enum Message {
     DiscordPanel(bool),
     /// The facts of a game's « Sur cet ordinateur », read as its page opens.
     Facts(Id, Box<page::Facts>),
+    /// A file chosen for « Ajouter un jeu », and the game added (lot G-10).
+    Picked(add::Pick, add::Picked),
+    Added(Result<(Id, String), Failure>),
 }
 
 pub struct App {
@@ -1409,10 +1412,20 @@ impl App {
             }
             // Space is A, but while a text is typed.
             Message::Typed(text)
-                if text == " " && self.keyboard.is_none() && self.quick_keyboard.is_none() =>
+                if text == " "
+                    && self.keyboard.is_none()
+                    && self.quick_keyboard.is_none()
+                    && !self.naming() =>
             {
                 return self.update(Message::Key(Press::Select));
             }
+            Message::Typed(text) if self.naming() => {
+                self.input
+                    .used(Input::Keyboard, self.hold.is_some(), Instant::now());
+                self.naming_typed(&text);
+            }
+            Message::Picked(pick, picked) => return self.picked(pick, picked),
+            Message::Added(result) => return self.added(result),
             Message::Typed(text) if self.quick_keyboard.is_some() => {
                 self.input
                     .used(Input::Keyboard, self.hold.is_some(), Instant::now());
@@ -1903,6 +1916,9 @@ impl App {
             Target::Search => return self.open_search(),
             Target::Filter(_) | Target::Sort | Target::ClearSearch => {
                 return self.bar_chosen(target);
+            }
+            Target::Key(row, column) if self.keyboard.is_none() && self.naming() => {
+                return self.naming_key(row, column);
             }
             Target::Key(row, column) => {
                 let Some(keyboard) = &mut self.keyboard else {
@@ -2876,6 +2892,7 @@ fn uninstall_said(source: Option<&dyn Source>) -> Tr {
 }
 
 pub(crate) mod accounts;
+pub(crate) mod add;
 pub(crate) mod controllers;
 pub(crate) mod downloads;
 pub(crate) mod install;

@@ -2317,3 +2317,110 @@ fn a_download_steam_paused_is_resumed_by_steams_own_button() {
     assert!(!mark.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Lot G-10: « Ajouter un jeu », a page of « Menu »: the program chosen proposes its name, the
+/// name typed on the keyboard beside the panel, the game added and its source found, then
+/// « Retirer de la bibliothèque » in its « Options ».
+#[test]
+fn a_game_is_added_by_hand_from_the_menu() {
+    use super::accounts::{Action as Row, Line, Page};
+    use super::add::Pick;
+    use games::source::manual;
+    let dir = std::env::temp_dir().join(format!("games-app-add-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let exe = dir.join("Jeux/Hollow Knight/x64/hollow_knight.exe");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, b"MZ\x90\0").unwrap();
+    let places = games::source::Places::at(&dir, &dir, &dir.join("bin"));
+    let mut app = app();
+    let _ = app.update(Message::Activate(Target::Accounts));
+    assert!(
+        !app.menu_lines().contains(&Line::Item(Row::AddGame, true)),
+        "no session's folders, no row"
+    );
+    app.places = Some(places.clone());
+    assert!(app.menu_lines().contains(&Line::Item(Row::AddGame, true)));
+    let _ = app.update(Message::Activate(Target::Account(Row::AddGame)));
+    let page = |app: &App| app.account_menu.as_ref().map(|m| m.page);
+    assert_eq!(page(&app), Some(Page::Add));
+    assert_eq!(app.focused(), Some(Target::Account(Row::AddProgram)));
+    assert!(
+        app.menu_lines()
+            .contains(&Line::Item(Row::AddConfirm, false)),
+        "nothing to add yet"
+    );
+    // The chooser cancelled, then failed: nothing chosen, the failure said.
+    let _ = app.update(Message::Picked(Pick::Program, Ok(None)));
+    assert!(app.draft().unwrap().program.is_none());
+    let _ = app.update(Message::Picked(Pick::Cover, Err(Failure::Chooser)));
+    assert_eq!(app.notice, Some(Failure::Chooser.sentence()));
+    // The program: its folder's name proposed, past `x64`.
+    let (_, _, _, name) = manual::program_of(&places, &exe).unwrap();
+    let _ = app.update(Message::Picked(
+        Pick::Program,
+        Ok(Some((exe.clone(), Some(name)))),
+    ));
+    assert_eq!(app.draft().unwrap().name, "Hollow Knight");
+    assert!(
+        app.menu_lines()
+            .contains(&Line::Item(Row::AddConfirm, true))
+    );
+    // The name: B leaves it as it was, a physical keyboard types into it, Enter keeps it.
+    let _ = app.update(Message::Activate(Target::Account(Row::AddName)));
+    assert!(app.naming());
+    assert_eq!(app.targets(), app.account_targets(), "the keys");
+    assert_eq!(app.targets()[0].len(), 10);
+    let _ = app.update(Message::Typed(" 2".into()));
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(!app.naming());
+    assert_eq!(app.draft().unwrap().name, "Hollow Knight");
+    assert_eq!(app.focused(), Some(Target::Account(Row::AddName)));
+    let _ = app.update(Message::Activate(Target::Account(Row::AddName)));
+    let _ = app.update(Message::Typed(" 2".into()));
+    let _ = app.update(Message::Key(Press::Select));
+    assert!(!app.naming());
+    assert_eq!(app.draft().unwrap().name, "Hollow Knight 2");
+    // Another program chosen keeps the name typed.
+    let _ = app.update(Message::Picked(
+        Pick::Program,
+        Ok(Some((exe.clone(), Some("Autre".into())))),
+    ));
+    assert_eq!(app.draft().unwrap().name, "Hollow Knight 2");
+    // B: back to the first page, on its row.
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(page(&app), Some(Page::Main));
+    assert_eq!(app.focused(), Some(Target::Account(Row::AddGame)));
+    // Added (`manual::add` runs off the thread): the library shows, the source is found.
+    let added = manual::add(&places, &exe, "Hollow Knight 2", None).unwrap();
+    let _ = app.update(Message::Added(Ok((
+        added.clone(),
+        "Hollow Knight 2".into(),
+    ))));
+    assert!(app.account_menu.is_none());
+    assert_eq!(app.screen, Screen::Tab(Tab::Library));
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|n| n.contains("Hollow Knight 2"))
+    );
+    assert!(app.sources.iter().any(|s| s.key() == manual::KEY));
+    let _ = app.update(Message::Added(Err(Failure::AddGame)));
+    assert_eq!(app.notice, Some(Failure::AddGame.sentence()));
+    // Its « Options »: « Retirer de la bibliothèque », not « Désinstaller ».
+    let sources = app.sources.clone();
+    let mut full = Full {
+        games: sources.iter().flat_map(|s| s.games()).collect(),
+        signed_in: true,
+        ..Full::default()
+    };
+    for source in sources.iter() {
+        full.capabilities
+            .insert(source.key().to_owned(), source.capabilities());
+    }
+    let _ = app.loaded(full);
+    let _ = app.update(Message::Activate(Target::Options(added.clone())));
+    let lines = app.option_lines();
+    assert!(lines.contains(&super::options::Line::Item(Action::Remove, true)));
+    assert!(!lines.contains(&super::options::Line::Item(Action::Uninstall, true)));
+    let _ = std::fs::remove_dir_all(&dir);
+}

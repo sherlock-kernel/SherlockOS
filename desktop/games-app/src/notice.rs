@@ -32,6 +32,12 @@ pub enum Failure {
     Power,
     FrameLimit,
     Discord,
+    /// « Ajouter un jeu » (lot G-10): a file that is not a program, or the list not written.
+    AddGame,
+    /// The desktop's file chooser did not open.
+    Chooser,
+    /// A game added by hand not taken out of the list.
+    Remove(String),
 }
 
 impl Failure {
@@ -49,6 +55,7 @@ impl Failure {
             ),
             Self::Fix(game) => tr!("games-notice-fix", game = game.as_str()),
             Self::Quit(game) => tr!("games-notice-quit", game = game.as_str()),
+            Self::Remove(game) => tr!("games-notice-remove", game = game.as_str()),
             Self::WrongPassword(network) => {
                 tr!("games-notice-wrong-password", network = network.as_str())
             }
@@ -61,6 +68,8 @@ impl Failure {
             Self::Power => t::POWER.get().to_owned(),
             Self::FrameLimit => t::FRAME_LIMIT.get().to_owned(),
             Self::Discord => t::DISCORD.get().to_owned(),
+            Self::AddGame => t::ADD.get().to_owned(),
+            Self::Chooser => t::CHOOSER.get().to_owned(),
         }
     }
 
@@ -76,6 +85,8 @@ impl Failure {
                 | Self::Bluetooth
                 | Self::Power
                 | Self::FrameLimit
+                | Self::AddGame
+                | Self::Chooser
         )
     }
 }
@@ -132,6 +143,9 @@ mod tests {
             Failure::Power,
             Failure::FrameLimit,
             Failure::Discord,
+            Failure::AddGame,
+            Failure::Chooser,
+            Failure::Remove("Nébuleuse".into()),
         ];
         let sentences: Vec<String> = all.iter().map(Failure::sentence).collect();
         for (failure, sentence) in all.iter().zip(&sentences) {

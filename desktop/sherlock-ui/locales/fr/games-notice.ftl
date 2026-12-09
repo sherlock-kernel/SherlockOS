@@ -17,6 +17,9 @@ games-notice-bluetooth = Bluetooth absent.
 games-notice-power = Profils d'énergie indisponibles.
 games-notice-frame-limit = Impossible de régler la limite d'images.
 games-notice-discord = Impossible d'installer Discord. Vérifie la connexion, puis réessaie.
+games-notice-add = Impossible d'ajouter ce fichier. Choisis un programme Windows (.exe), un programme Linux ou un fichier .desktop.
+games-notice-chooser = Impossible d'ouvrir le choix de fichier. Réessaie depuis le bureau.
+games-notice-remove = Impossible de retirer { $game } de la bibliothèque.
 
 
 games-notice-stopped = { $launcher } est arrêté. Les jeux ne peuvent pas être lancés.
