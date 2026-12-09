@@ -38,6 +38,9 @@ pub mod text {
     pub const DISCORD: Tr = Tr("games-notice-discord");
     pub const SLEEP: Tr = Tr("games-notice-sleep");
     pub const POWER_OFF: Tr = Tr("games-notice-power-off");
+    pub const ADD: Tr = Tr("games-notice-add");
+    pub const CHOOSER: Tr = Tr("games-notice-chooser");
+    pub const REMOVE: Tr = Tr("games-notice-remove");
     // The banners that stay while their cause lasts, and their actions.
     pub const STOPPED: Tr = Tr("games-notice-stopped");
     pub const OFFLINE: Tr = Tr("games-notice-offline");

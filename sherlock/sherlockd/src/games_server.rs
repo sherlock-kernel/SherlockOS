@@ -1,16 +1,17 @@
 //! Sherlock's games server (lot A-18, ADR 0044), started by `sherlockd --games-server` as one
 //! of Sherlock's own MCP servers: the launchers found (Steam, Lutris, Heroic, Prism Launcher, the
-//! RSI Launcher, native or Flatpak), their installed games with their play time (a Prism instance
-//! with its Minecraft and its mod loader), the graphics cards and the light mode, Proton's log of
-//! a Steam game; and a game launched by its launcher.
+//! RSI Launcher, native or Flatpak) and the games added by hand, their installed games with their
+//! play time (a Prism instance with its Minecraft and its mod loader), the graphics cards and the
+//! light mode, Proton's log of a Steam game; and a game launched by its launcher.
 //!
 //! Reads are reads; launching a game is an action (the user's consent), by its identifier
 //! (`steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`, `prism:<instance>`,
-//! `rsi:star-citizen`) and its name, both from the list: the server launches only a game it found
-//! installed, under that name, so that the consent window shows which game starts. The launcher
-//! gets an emptied environment, the game's URL as its only argument (Prism: `--launch` and the
-//! instance; the RSI Launcher's helper: its command and its prefix), and an activation token from
-//! the compositor, so that the game's window comes forward. No game is installed nor removed
+//! `rsi:star-citizen`, `manual:<slug>`) and its name, both from the list: the server launches only
+//! a game it found installed, under that name, so that the consent window shows which game starts.
+//! The launcher gets an emptied environment, the game's URL as its only argument (Prism:
+//! `--launch` and the instance; the RSI Launcher's helper: its command and its prefix; a game
+//! added by hand: `env` with its folder, its variables and its program), and an activation token
+//! from the compositor, so that the game's window comes forward. No game is installed nor removed
 //! here: Steam itself is a package (the packages server).
 //!
 //! « Rendre compatible » (lot J-30): `diagnostiquer_jeu` reads why a game fails and the fixes to
@@ -117,12 +118,12 @@ pub(crate) fn tools() -> Vec<Value> {
                     None => argument,
                 };
                 let schema = match argument {
-                    "lanceur" => json!({ "type": "string", "enum": ["steam", "lutris", "heroic", "prism", "rsi"] }),
+                    "lanceur" => json!({ "type": "string", "enum": ["steam", "lutris", "heroic", "prism", "rsi", "manual"] }),
                     "lignes" => json!({ "type": "integer", "minimum": 1, "maximum": MAX_LINES }),
                     "nom" => json!({ "type": "string", "maxLength": 200 }),
                     "correctif" => json!({ "type": "string", "maxLength": 100 }),
                     _ => json!({ "type": "string", "maxLength": 100,
-                                 "description": "steam:<appid>, lutris:<slug>, heroic:<legendary|gog|nile>:<appName>, prism:<instance> ou rsi:star-citizen" }),
+                                 "description": "steam:<appid>, lutris:<slug>, heroic:<legendary|gog|nile>:<appName>, prism:<instance>, rsi:star-citizen ou manual:<slug>" }),
                 };
                 properties.insert(argument.to_owned(), schema);
             }
@@ -364,10 +365,10 @@ fn call(
             let launcher = match map.get("lanceur") {
                 None => None,
                 Some(_) => match text("lanceur")? {
-                    l @ ("steam" | "lutris" | "heroic" | "prism" | "rsi") => Some(l),
+                    l @ ("steam" | "lutris" | "heroic" | "prism" | "rsi" | "manual") => Some(l),
                     _ => {
                         return Err(String::from(
-                            "lanceur : steam, lutris, heroic, prism ou rsi",
+                            "lanceur : steam, lutris, heroic, prism, rsi ou manual",
                         ));
                     }
                 },
@@ -590,6 +591,7 @@ mod tests {
             "heroic:gog:1207658924",
             "heroic:nile:amzn1.adg.product.5c6b1bc4-3d5e-4c43-9b8e-0e0d5b84c9e1",
             "prism:1.20.1",
+            "manual:celeste",
         ] {
             assert!(valid_id(good), "{good}");
         }
@@ -607,6 +609,7 @@ mod tests {
             "steam:1:2",
             "prism:--launch",
             "prism:../x",
+            "manual:../x",
             "",
         ] {
             assert!(!valid_id(bad), "{bad}");

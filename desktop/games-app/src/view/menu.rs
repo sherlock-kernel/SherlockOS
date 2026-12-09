@@ -1,6 +1,6 @@
 //! What the « Menu » panel draws (lot J-36), after the board `JeuMenu`: the Steam account by its
-//! initial and its name, the groups « Mode jeu » and « Ordinateur »; the pages « Compte Steam »
-//! and « Carte graphique ».
+//! initial and its name, the groups « Mode jeu » and « Ordinateur »; the pages « Compte Steam »,
+//! « Carte graphique » and « Ajouter un jeu » (lot G-10), its name's keyboard beside the panel.
 
 use sherlock_ui::games::text as t;
 use sherlock_ui::i18n::Tr;
@@ -44,8 +44,24 @@ impl App {
             Page::Main => t::HINT_MENU,
             Page::Account => t::MENU_STEAM_ACCOUNT,
             Page::Card => t::MENU_CARD,
+            Page::Add => t::MENU_ADD,
         };
-        self.panel(heading.get(), rows)
+        let keyboard = menu
+            .draft
+            .keyboard
+            .as_ref()
+            .filter(|_| menu.page == Page::Add);
+        // The field shows the name with its row's icon, the panel names what is typed.
+        let left = keyboard.map(|keyboard| self.keys(keyboard, Some(Icon::Document)));
+        self.panel_beside(heading.get(), rows, left)
+    }
+
+    /// The file name of `path`, or `none`.
+    fn file_value(path: Option<&std::path::Path>, none: Tr) -> String {
+        path.and_then(|p| p.file_name()).map_or_else(
+            || none.get().to_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        )
     }
 
     fn menu_choice(&self, menu: &Menu, action: Action, enabled: bool) -> Choice {
@@ -132,6 +148,49 @@ impl App {
                 t::MENU_FIRST_STEPS.get(),
                 None,
                 End::Chevron,
+            ),
+            Action::AddGame => Choice {
+                line: line(t::MENU_ADD_LINE),
+                ..plain(
+                    Lead::Icon(Icon::Folder),
+                    t::MENU_ADD.get(),
+                    None,
+                    End::Chevron,
+                )
+            },
+            Action::AddProgram => plain(
+                Lead::Icon(Icon::Folder),
+                t::ADD_PROGRAM.get(),
+                Some(Self::file_value(menu.draft.program.as_deref(), t::ADD_NONE)),
+                End::Nothing,
+            ),
+            Action::AddName => {
+                let name = Some(menu.draft.name.clone()).filter(|n| !n.is_empty());
+                plain(
+                    Lead::Icon(Icon::Document),
+                    t::ADD_NAME.get(),
+                    name,
+                    End::Nothing,
+                )
+            }
+            Action::AddCover => plain(
+                Lead::Icon(Icon::Image),
+                t::ADD_COVER.get(),
+                Some(Self::file_value(
+                    menu.draft.cover.as_deref(),
+                    t::ADD_NO_COVER,
+                )),
+                End::Nothing,
+            ),
+            Action::AddConfirm => plain(
+                if menu.draft.ready() {
+                    Lead::Icon(Icon::Check)
+                } else {
+                    Lead::Greyed(Icon::Check)
+                },
+                t::ADD_CONFIRM.get(),
+                None,
+                End::Nothing,
             ),
             Action::Desktop => plain(
                 Lead::Icon(Icon::Desktop),

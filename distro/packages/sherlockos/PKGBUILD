@@ -500,7 +500,8 @@ package_sherlockos-module-gaming() {
   # (sherlockos-hardware-packages). MangoHud, hidden, under every game: the frame limit of the
   # game mode's Quick Access menu (lot J-29). Star Citizen (lot G-08): the helper that installs
   # the RSI Launcher on Proton, GE-Proton through umu (umu-launcher, [multilib]: every game runs
-  # on Proton), what winetricks needs (cabextract, unzip, perl); curl and openssl check the
+  # on Proton, a Windows game added by hand too, lot G-10), what winetricks needs (cabextract,
+  # unzip, perl); curl and openssl check the
   # RSI installer. Arch's winetricks package is not used: it pulls Arch's own Wine. Heroic (lot
   # G-11): the helper that installs its Flatpak for the user (flatpak comes with the base) and
   # gives it GE-Proton before its first start; python3 reads GitHub's release and writes Heroic's

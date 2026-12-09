@@ -8,6 +8,7 @@ use std::process::ExitCode;
 mod app;
 #[cfg(test)]
 mod captures;
+mod chooser;
 mod favorites;
 mod focus;
 mod input;

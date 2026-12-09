@@ -167,14 +167,15 @@ a launcher installed later shows at the next reading.
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>`, `heroic:nile:<appName>` | Its installed games (Epic through Legendary, GOG, Amazon through Nile), play time, covers from its cache, launch through Heroic, the game running; Heroic installed by `sherlockos-heroic` (lot G-11, below) |
 | Prism Launcher | `source/prism.rs` | `prism:<instance>` | Its Minecraft instances, last launch and play time, launch, the game running, its end |
 | RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
+| Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
 starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
 (Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
 to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
-`rsi`: `star-citizen` only), so that no id reaches a launcher as an option, a path or another kind
-of URL.
+`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last), so that
+no id reaches a launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
 every other method answers `Error::Unsupported`. `Source::launch` returns the program and its
@@ -194,9 +195,8 @@ server empties it and adds the compositor's activation token).
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
 Planned next, each as a module: installs and removals of Heroic's games from our interface,
-Battle.net through Lutris, and a game added by hand (a program and a picture chosen by the user).
-Star Citizen has its own source since lot G-08: the Star Citizen Linux Users Group's way is not
-Lutris' (below).
+Battle.net through Lutris. A game added by hand has its source since lot G-10, Star Citizen its own
+since lot G-08: the Star Citizen Linux Users Group's way is not Lutris' (below).
 
 ### Prism Launcher (lot G-09)
 
@@ -465,6 +465,81 @@ Not done in this lot; what exists today (Heroic 2.22.4, Lutris 0.5.23):
 - **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
   prefix; nothing to add.
 
+## Games added by hand (lot G-10)
+
+Every game of SherlockOS runs on Proton. A program the user chose that no launcher knows is a
+game of the source `manual` (`source/manual.rs`):
+
+- **The list** is ours: `$XDG_DATA_HOME/sherlockos/games/manual.json`, `{"version": 1, "games":
+  […]}`, each game its `slug`, `name`, `kind` (`windows` or `native`), `program` (an absolute
+  path), `args`, and when set `cover`, `gameid`, `proton`, `played` (seconds), `last` (its last
+  start) and `ended` (how long it ran and its exit code). It is read within bounds (1 MiB, 500
+  games, 128 characters a name, 64 arguments) and every entry checked again: one with a relative
+  path, a slug that is not one, a `gameid` or a `proton` of another shape is left out. It is
+  written whole, a temporary file renamed over it, one writer at a time; a list of a newer
+  version is read and never written over. The source is found once the list exists.
+- **Adding** (`manual::add`): a `.exe` that starts with `MZ` is a Windows game; an executable
+  ELF or script (an AppImage too) a Linux one; a `.desktop` file of an application gives its
+  name and its command, split as the specification says (quotes, escapes), its field codes
+  (`%f`, `%U`…) left out, a bare command looked up in the search path. Nothing that would be read
+  as a variable by `env` (a `=` in the program's path) is taken. The name proposed for a Windows
+  game is its folder's, past `x64`, `Binaries`, `Win64` and the like. A cover, PNG or JPEG
+  (32 MiB at most, by its first bytes), is copied to `sherlockos/games/covers/<slug>.<png|jpg>`
+  beside the list. The same program added twice is the same game. `manual::remove` takes a game
+  out of the list with its copied cover; its program, its prefix and its saves stay.
+- **A Windows game** starts through umu (`umu-run`, the module Gaming's `umu-launcher`) in the
+  program's folder, with `WINEPREFIX=~/Games/<slug>` (made at the first start, as
+  `~/Games/star-citizen` for Star Citizen), `GAMEID=umu-<slug>` unless the list gives a known
+  umu id (umu's fixes for that game) and `PROTONPATH=GE-Proton` (the latest GE-Proton, which umu
+  downloads the first time) unless the list gives another (`GE-Proton10-25`, a Proton folder).
+  **A Linux game** starts as it is, in its folder.
+- **Started by the interface** (`Source::start_game`), with the dedicated card's variables,
+  its output goes to `sherlockos/games/logs/<slug>.log`, new at each start and written in
+  append mode (cut past 20 MB to its last 4 MB while the game runs, as Steam's games' journals):
+  Wine cannot write to the journal's socket. umu waits for the game, so the time from « Jouer »
+  to the end of `umu-run` is added to the play time, with the exit code. Sherlock's games server
+  starts it through `env -C <folder> <variables> <program> <arguments>`, without a shell (its
+  output then goes nowhere, and its time is not counted).
+- **The game running**: each process gets `SHERLOCKOS_GAME=manual:<slug>`, which umu, Proton
+  and Wine hand down. A process of the user with it whose name is the Windows program's
+  (`/proc/<pid>/comm`, or the first word of its command line) is the game; umu or Proton with it
+  and not the game yet is « Démarrage de Proton… » on the launch screen (`Starting::Launcher`:
+  the first start's download holds the wait). For a Linux game, any process with it is the game.
+  « Quitter le jeu » sends `SIGTERM` to every process with the mark.
+
+**In the interface** (`app/add.rs`, `view/menu.rs`, `chooser.rs`): « Menu » (≡) holds « Ajouter un
+jeu » at the end of « Mode jeu », a page of the panel:
+
+| Row | A does |
+| --- | --- |
+| « Programme » · the file's name or « Aucun » | The desktop's file chooser (xdg-desktop-portal's `FileChooser`, its GTK backend, as Control Room asks it for a picture), filtered to `.exe`, AppImages, `.desktop` files and executables by their type. The program is checked at once (`manual::program_of`); its proposed name fills « Nom » unless one was typed |
+| « Nom » · the name | The on-screen keyboard beside the panel; a physical keyboard types into it, Enter or ≡ keeps it, B leaves the name as it was |
+| « Image » · the file's name or « Aucune » | The file chooser, PNG and JPEG |
+| « Ajouter le jeu » | Greyed until a program and a name are there. `manual::add` off the interface's thread; the panel closes, « Bibliothèque » shows, « Comète Rouge est dans ta bibliothèque. » is said, the source is found if it is the first game added by hand |
+
+A file that is not a program says « Impossible d'ajouter ce fichier… », a chooser that does not
+open « Impossible d'ouvrir le choix de fichier… » (on the toast line). A game added by hand has
+« Retirer de la bibliothèque » in its « Options » (in salmon, at once): only our list changes,
+« Retiré de la bibliothèque. Ses fichiers restent sur le disque. »; its page, if it showed, leads
+back to its section.
+
+**Tests**: `a_game_is_added_by_hand_from_the_menu` (`app/tests.rs`: the row only with the
+session's folders, the proposed name, the keyboard cancelled then kept, a second program keeping
+the name typed, the source found, « Retirer » in place of « Désinstaller »),
+`local_uris_only_their_escapes_decoded` (`chooser.rs`). **Captures** (`captures_of_adding_a_game`):
+`games-add-<|name->-<theme>-<1080p|720p>`, their words found and none cut. References:
+`games-add-dark-1080p`, `games-add-name-light-720p`.
+
+**Not verified on a machine**: the GTK file chooser over the Games interface under the game
+mode's compositor (it is an ordinary window of another program), umu's first download and a
+real Windows game started this way, the play time of a game whose `.exe` is a launcher that
+starts another program and ends (only the launcher's time is counted, and the game is not seen
+running), a game started while the interface was closed (its time is not counted).
+
+Not done: the Proton version of a game in « Options » (its row speaks of Steam's default; the
+list's `proton` is the way until per-game options, lot J-43), the prefix's « Documents » linked
+to the user's, art from SteamGridDB.
+
 ## Every source as well as Steam (lot G-14)
 
 Steam is the reference: what the Games interface does for its games, it should do for every
@@ -620,7 +695,10 @@ loader, its Java and itself in a fake `/proc`), the RSI Launcher's (nothing list
 an install's progress, a failed install's reason and log, a dead helper's install read as
 interrupted, what an uninstall leaves and the helper's `uninstall` called with its choice, the LUG
 Helper's prefix and launch script, Star
-Citizen of Lutris left to it, the game and the launcher by their processes), Steam as a source (its games, a download's progress,
+Citizen of Lutris left to it, the game and the launcher by their processes), the games added by
+hand (the list's rules, a newer list never written over, the programs one can add and the
+`.desktop` commands, umu's variables and the `env` command, the play time, the game running by
+its processes' mark), Steam as a source (its games, a download's progress,
 Proton's log, its launch); KeyValues read and written back, `appinfo.vdf` of versions 27, 28 and 29,
 a whole Steam folder made in a temporary home (two libraries, a game installed, one downloading,
 an owned game, tools, covers in both layouts, an account), an install handed to the client as
@@ -655,6 +733,7 @@ the CI. The references at the board's size of lot J-27 (`games-home-<theme>`,
 | A game's page, downloading | JeuFicheTelechargement | « A game's page », « How a game is installed » | `page-download-dark-1080p`, `page-download-light-720p`, `paused-download-dark-1080p`, `paused-download-light-720p` |
 | The install sheet | none (lot Q-225b, after the design's sheets) | « How a game is installed » | `install-sheet-one-dark-1080p`, `install-sheet-two-light-720p` |
 | « Options » | JeuOptions | « The « Options » panel of a game » | `options-dark-1080p`, `options-light-720p` |
+| « Ajouter un jeu » | none (lot G-10, on the panel of « Menu ») | « Games added by hand » | `add-dark-1080p`, `add-name-light-720p` |
 | « Téléchargements » | JeuTelechargements | — | none yet: its three groups come with lot J-45 |
 | The launch | JeuLancement | « The launch screen » | `launch-question-…`, `launch-shaders-…`, `launch-checks-…`, `launch-not-started-…` (`dark-1080p`, `light-720p`) |
 | The launch failed | JeuLancementEchec | « The launch screen » | `launch-failed-dark-1080p`, `launch-failed-light-720p` |

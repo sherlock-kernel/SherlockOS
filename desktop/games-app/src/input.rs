@@ -173,6 +173,18 @@ impl App {
         if self.sheet == Some(crate::app::Sheet::Sherlock) {
             return self.sherlock_hints();
         }
+        if self.naming() {
+            return if self.input.now.marks() {
+                // The panel's width holds three, as under a Wi-Fi password's keyboard.
+                vec![
+                    hint(South, t::HINT_TYPE),
+                    hint(Start, t::HINT_DONE),
+                    hint(East, t::CANCEL),
+                ]
+            } else {
+                vec![hint(South, t::HINT_DONE), hint(East, t::CANCEL)]
+            };
+        }
         if let Some(menu) = &self.account_menu {
             let back = if menu.page == crate::app::accounts::Page::Main {
                 t::HINT_CLOSE

@@ -1,6 +1,7 @@
 //! The « Menu » panel (lot J-36), built on the account menu of issue #868: ≡, F10 or the
 //! header's round button. The Steam account, then the group « Mode jeu » (« Manettes »,
-//! « Carte graphique » with two cards, « Discord », « Ouvrir Steam », « Premiers pas »), then « Ordinateur »
+//! « Carte graphique » with two cards, « Discord », « Ouvrir Steam », « Premiers pas », « Ajouter un
+//! jeu »), then « Ordinateur »
 //! (« Revenir au bureau »). The account and the card open a second page inside the panel; B goes
 //! back one page, then closes it. SherlockOS never changes a launcher's account itself: Steam has
 //! no address that switches or signs out an account, so its own window is shown for both.
@@ -33,6 +34,12 @@ pub enum Action {
     Steam,
     /// « Premiers pas »: the first start's three steps again (lot J-50).
     FirstSteps,
+    /// « Ajouter un jeu »: its page (lot G-10), and the rows of that page.
+    AddGame,
+    AddProgram,
+    AddName,
+    AddCover,
+    AddConfirm,
     /// « Revenir au bureau ».
     Desktop,
     /// « Mettre en veille »: at once, through the lock (lot J-53).
@@ -53,6 +60,8 @@ pub enum Page {
     Main,
     Account,
     Card,
+    /// « Ajouter un jeu » (lot G-10).
+    Add,
 }
 
 /// A row of the panel, from top to bottom.
@@ -74,6 +83,8 @@ pub struct Menu {
     /// Where the focus was when ≡ opened it: given back when it closes (lot J-35).
     pub back_to: Option<Focus>,
     pub page: Page,
+    /// What « Ajouter un jeu » holds.
+    pub draft: super::add::Draft,
     /// What logind said of sleep and power off: `None` while unread (shown), `Some(false)` for
     /// « na » or « no » (hidden: a row that would do nothing is not shown, lot J-53).
     pub sleep: Option<bool>,
@@ -162,6 +173,7 @@ impl App {
                 lines.push(Line::Help(t::MENU_CARD_HELP));
                 lines
             }
+            Page::Add => self.add_lines(),
             Page::Main => {
                 let mut lines = vec![
                     Line::Item(Action::Account, true),
@@ -180,6 +192,9 @@ impl App {
                     lines.push(Line::Item(Action::Steam, true));
                 }
                 lines.push(Line::Item(Action::FirstSteps, true));
+                if self.places.is_some() {
+                    lines.push(Line::Item(Action::AddGame, true));
+                }
                 lines.push(Line::Group(t::MENU_COMPUTER));
                 lines.push(Line::Item(Action::Desktop, true));
                 let (sleep, power_off) = self
@@ -204,8 +219,15 @@ impl App {
         }
     }
 
-    /// The rows that can be chosen, one a row.
+    /// The rows that can be chosen, one a row; the keys of the name's keyboard while it is open.
     pub(super) fn account_targets(&self) -> Vec<Vec<Target>> {
+        if self.naming() {
+            return crate::osk::LAYOUT
+                .iter()
+                .enumerate()
+                .map(|(r, keys)| (0..keys.len()).map(|c| Target::Key(r, c)).collect())
+                .collect();
+        }
         self.menu_lines()
             .into_iter()
             .filter_map(|line| match line {
@@ -217,10 +239,14 @@ impl App {
 
     /// The controller in the menu: B goes back one page, then closes it; ≡ closes it.
     pub(super) fn account_press(&mut self, press: Press) -> Task<Message> {
+        if self.naming() {
+            return self.naming_press(press);
+        }
         match press {
             Press::Back | Press::Erase => match self.account_menu.as_ref().map(|m| m.page) {
                 Some(Page::Account) => self.menu_page(Page::Main, Some(Action::Account)),
                 Some(Page::Card) => self.menu_page(Page::Main, Some(Action::Card)),
+                Some(Page::Add) => self.menu_page(Page::Main, Some(Action::AddGame)),
                 _ => self.close_accounts(),
             },
             Press::Menu => self.close_accounts(),
@@ -311,6 +337,15 @@ impl App {
             Action::Sleep => {
                 let _ = self.close_accounts();
                 self.machine(Machine::Sleep, Failure::Sleep)
+            }
+            Action::AddGame => {
+                if let Some(menu) = &mut self.account_menu {
+                    menu.draft = super::add::Draft::default();
+                }
+                self.menu_page(Page::Add, None)
+            }
+            Action::AddProgram | Action::AddName | Action::AddCover | Action::AddConfirm => {
+                self.add_action(action)
             }
             // Held, never pressed: `Message::Frame` powers off once the hold is over.
             Action::PowerOff => Task::none(),

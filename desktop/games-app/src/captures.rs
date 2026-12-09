@@ -1976,6 +1976,79 @@ fn captures_of_the_options() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// « Ajouter un jeu » (lot G-10): the page of « Menu » with a program, its name and a cover
+/// chosen; then the name's keyboard beside the panel. Its texts show whole. Captures
+/// `add-<state><theme>-<size>`.
+#[test]
+fn captures_of_adding_a_game() {
+    use crate::app::accounts::Action as Row;
+    use crate::app::add::Pick;
+    use sherlock_ui::games::text as t;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let settings = || Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let mut cut = Vec::new();
+    let mut check = |app: &mut App, state: &str, theme: &str, size: &str, laid, shown: &[&str]| {
+        settle(app);
+        let name = format!("add-{state}{theme}-{size}");
+        capture(app, &name, laid);
+        let mut ui = Simulator::with_size(settings(), laid, app.view());
+        for words in shown {
+            assert!(ui.find(*words).is_ok(), "{name}: « {words} » shown");
+        }
+        cut.extend(
+            cut_texts(&mut ui, laid)
+                .into_iter()
+                .filter(|text| shown.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+                .map(|text| format!("{name}: {text}")),
+        );
+    };
+    let home = Path::new("/home/joueur");
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            app.places = Some(games::source::Places::at(home, home, home));
+            plug(&mut app);
+            let _ = app.update(Message::Activate(Target::Accounts));
+            let _ = app.update(Message::Activate(Target::Account(Row::AddGame)));
+            let program = home.join("Jeux/Comète Rouge/comete.exe");
+            let picked = Ok(Some((program, Some("Comète Rouge".to_owned()))));
+            let _ = app.update(Message::Picked(Pick::Program, picked));
+            let cover = Ok(Some((home.join("Images/comete.png"), None)));
+            let _ = app.update(Message::Picked(Pick::Cover, cover));
+            let shown = [
+                t::MENU_ADD.get(),
+                t::ADD_PROGRAM.get(),
+                "comete.exe",
+                t::ADD_NAME.get(),
+                "Comète Rouge",
+                t::ADD_COVER.get(),
+                "comete.png",
+                t::ADD_CONFIRM.get(),
+                t::ADD_HELP.get(),
+            ];
+            check(&mut app, "", theme_name, size_name, laid, &shown);
+            let _ = app.update(Message::Activate(Target::Account(Row::AddName)));
+            let shown = [t::KEY_SPACE.get(), t::HINT_DONE.get(), t::CANCEL.get()];
+            check(&mut app, "name-", theme_name, size_name, laid, &shown);
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
 /// Every text of `ui` that the window cuts: past its edges, or clipped by what holds it.
 fn cut_texts(ui: &mut Simulator<'_, Message>, size: (f32, f32)) -> Vec<String> {
     use iced_test::selector::{Candidate, Selector};

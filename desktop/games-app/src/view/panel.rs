@@ -68,13 +68,6 @@ pub(super) enum Row {
 }
 
 impl App {
-    /// The panel titled `heading` with `rows`, over the dimmed screen: « Menu », tighter below
-    /// `PANEL_SHORT` of height so that its rows show whole at 1280 by 720 (lot J-53).
-    pub(super) fn panel<'a>(&'a self, heading: &'a str, rows: Vec<Row>) -> Part<'a> {
-        let compact = self.logical().height < look::PANEL_SHORT;
-        self.panel_rows(heading, None, rows, compact)
-    }
-
     /// The panel titled `heading`, `under` it in a smaller line (the game of « Options »).
     pub(super) fn panel_of<'a>(
         &'a self,
@@ -82,16 +75,30 @@ impl App {
         under: Option<String>,
         rows: Vec<Row>,
     ) -> Part<'a> {
-        self.panel_rows(heading, under, rows, false)
+        self.panel_rows(heading, under, rows, None, false)
     }
 
-    /// The panel titled `heading`, `under` it, with `rows`; their gaps and the panel's padding
-    /// above and below tighter when `compact`.
+    /// The panel titled `heading` with `rows`, over the dimmed screen, with what goes `left` of
+    /// it (the keyboard of a game's name, lot G-10): « Menu », tighter below `PANEL_SHORT` of
+    /// height so that its rows show whole at 1280 by 720 (lot J-53).
+    pub(super) fn panel_beside<'a>(
+        &'a self,
+        heading: &'a str,
+        rows: Vec<Row>,
+        left: Option<Part<'a>>,
+    ) -> Part<'a> {
+        let compact = self.logical().height < look::PANEL_SHORT;
+        self.panel_rows(heading, None, rows, left, compact)
+    }
+
+    /// The panel titled `heading`, `under` it, with `rows`, and what goes `left` of it; their
+    /// gaps and the panel's padding above and below tighter when `compact`.
     fn panel_rows<'a>(
         &'a self,
         heading: &'a str,
         under: Option<String>,
         rows: Vec<Row>,
+        left: Option<Part<'a>>,
         compact: bool,
     ) -> Part<'a> {
         let (gap, group_gap) = if compact {
@@ -128,7 +135,7 @@ impl App {
             );
         }
         let body = self.panel_body(top.into(), list, PANEL_LIST, None, hints.into(), compact);
-        self.panel_over(body, None, look::scrim, Message::Activate(Target::Back))
+        self.panel_over(body, left, look::scrim, Message::Activate(Target::Back))
     }
 
     /// The inside of a panel: its `top`, its `list` (named `list_id`) scrolling when it is

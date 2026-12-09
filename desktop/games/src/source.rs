@@ -15,6 +15,7 @@
 
 pub mod heroic;
 pub mod lutris;
+pub mod manual;
 pub mod prism;
 pub mod rsi;
 pub mod steam;
@@ -52,6 +53,7 @@ impl Id {
             heroic::KEY => heroic::valid(local),
             prism::KEY => prism::valid(local),
             rsi::KEY => rsi::valid(local),
+            manual::KEY => manual::valid(local),
             _ => false,
         };
         valid.then(|| Self(text.to_owned()))
@@ -687,6 +689,9 @@ pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     if let Some(rsi) = rsi::Rsi::find(places) {
         found.push(Box::new(rsi));
     }
+    if let Some(manual) = manual::Manual::find(places) {
+        found.push(Box::new(manual));
+    }
     found
 }
 
@@ -719,6 +724,7 @@ mod tests {
             "prism:1.20.1",
             "prism:All the Mods 9 (1)",
             "rsi:star-citizen",
+            "manual:hollow-knight",
         ] {
             let id = Id::parse(good).unwrap_or_else(|| panic!("{good}"));
             assert_eq!(id.as_str(), good);
@@ -754,6 +760,9 @@ mod tests {
             "rsi:",
             "rsi:star-citizen/../x",
             "rsi:--prefix",
+            "manual:Hollow",
+            "manual:-x",
+            "manual:a/../b",
             "",
         ] {
             assert!(Id::parse(bad).is_none(), "{bad}");
