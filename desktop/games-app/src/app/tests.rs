@@ -2688,6 +2688,206 @@ fn a_download_steam_paused_is_resumed_by_steams_own_button() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The RSI Launcher's source (lot G-08b): Star Citizen, whose install failed or which leaves
+/// its files behind when uninstalled.
+#[derive(Debug, Default)]
+pub struct Rsi {
+    pub game: Option<Listed>,
+    pub downloads: Vec<(Id, Progress)>,
+    pub leftovers: Option<games::source::Leftovers>,
+}
+
+impl Source for Rsi {
+    fn key(&self) -> &'static str {
+        "rsi"
+    }
+
+    fn name(&self) -> &'static str {
+        "RSI Launcher"
+    }
+
+    fn launcher(&self) -> Option<Launch> {
+        Some(Launch {
+            program: "/bin/true".into(),
+            args: vec!["open".into()],
+        })
+    }
+
+    fn install(&self) -> Install {
+        Install::Native
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            launch: true,
+            uninstall: true,
+            ..Capabilities::default()
+        }
+    }
+
+    fn games(&self) -> Vec<Listed> {
+        self.game.clone().into_iter().collect()
+    }
+
+    fn downloads(&self) -> Vec<(Id, Progress)> {
+        self.downloads.clone()
+    }
+
+    fn launch(&self, _id: &Id) -> Result<Launch, Error> {
+        Err(Error::Missing("launcher"))
+    }
+
+    fn leftovers(&self, _id: &Id) -> Option<games::source::Leftovers> {
+        self.leftovers
+    }
+
+    fn install_log(&self, _id: &Id) -> Option<std::path::PathBuf> {
+        Some("/var/empty/star-citizen-install.log".into())
+    }
+}
+
+fn star_citizen() -> Id {
+    Id::new("rsi", "star-citizen")
+}
+
+/// An interface on the RSI Launcher's source alone.
+fn rsi_app(rsi: Rsi) -> App {
+    let games: Vec<Listed> = rsi.game.clone().into_iter().collect();
+    let downloads = rsi.downloads.clone();
+    let capabilities = rsi.capabilities();
+    let mut app = App::with_sources(Arc::new(vec![Box::new(rsi)]), false);
+    let mut full = Full {
+        games,
+        signed_in: true,
+        ..Full::default()
+    };
+    full.capabilities.insert("rsi".into(), capabilities);
+    let _ = app.loaded(full);
+    let _ = app.refreshed(Quick {
+        downloads,
+        signed_in: true,
+        ..Quick::default()
+    });
+    app
+}
+
+fn star_citizen_listed(installed: bool) -> Listed {
+    Listed {
+        id: star_citizen(),
+        name: "Star Citizen".into(),
+        installed,
+        size: None,
+        last_played: None,
+        playtime: None,
+        install: Install::Native,
+    }
+}
+
+/// Lot G-08b: an install that failed stays in « Téléchargements » and on its page with why,
+/// where its log is, and « Réessayer »; its launcher's tile says it; « Options » removes it.
+#[test]
+fn a_failed_install_says_why_and_offers_to_try_again() {
+    use games::source::Fault;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let failed = Progress {
+        status: Status::Failed(Fault::Space),
+        done: 0,
+        total: 0,
+    };
+    let mut app = rsi_app(Rsi {
+        game: Some(star_citizen_listed(false)),
+        downloads: vec![(star_citizen(), failed)],
+        ..Rsi::default()
+    });
+    let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+    assert_eq!(
+        app.targets(),
+        [vec![
+            Target::Open(star_citizen()),
+            Target::Reinstall(star_citizen())
+        ]],
+        "« Réessayer », no « Annuler » that would remove the prefix"
+    );
+    assert_eq!(
+        app.state_line(&star_citizen()),
+        "Il n'y a pas assez d'espace libre sur le disque. Libère de la place, puis réessaie."
+    );
+    assert_eq!(
+        app.install_log_line(&star_citizen()).as_deref(),
+        Some("Journal\u{a0}: /var/empty/star-citizen-install.log")
+    );
+    assert_eq!(
+        app.launcher_words("rsi", "RSI Launcher").1,
+        sherlock_ui::games::text::INSTALL_FAILED.get()
+    );
+    assert!(!app.launcher_failed("lutris"));
+    // Its page: « Réessayer » first, then « Options », which can uninstall it.
+    let _ = app.update(Message::Activate(Target::Open(star_citizen())));
+    assert_eq!(
+        app.game_targets(&star_citizen())[0],
+        [
+            Target::Reinstall(star_citizen()),
+            Target::Options(star_citizen())
+        ]
+    );
+    let _ = app.update(Message::Activate(Target::Options(star_citizen())));
+    assert!(
+        app.option_targets()
+            .contains(&vec![Target::Setting(Action::Uninstall)])
+    );
+    // « Réessayer » opens the launcher's helper, which installs again.
+    let _ = app.update(Message::Activate(Target::Reinstall(star_citizen())));
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// Lot G-08b: Star Citizen's uninstall keeps its files (about 100 GB) unless « Tout
+/// supprimer », held as « Désinstaller », is chosen.
+#[test]
+fn an_uninstall_keeps_the_games_files_or_deletes_everything() {
+    let mut app = rsi_app(Rsi {
+        game: Some(star_citizen_listed(true)),
+        leftovers: Some(games::source::Leftovers {
+            kept: Some(Some(93_000_000_000)),
+            old: true,
+        }),
+        ..Rsi::default()
+    });
+    let _ = app.update(Message::Activate(Target::Open(star_citizen())));
+    let _ = app.update(Message::Activate(Target::Options(star_citizen())));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    assert_eq!(app.sheet, Some(Sheet::Uninstall));
+    assert_eq!(
+        app.targets(),
+        [
+            vec![Target::Confirm],
+            vec![Target::ConfirmAll],
+            vec![Target::Back]
+        ]
+    );
+    assert_eq!(app.focused(), Some(Target::Back), "« Annuler » first");
+    assert!(!app.holding_needed());
+    let _ = app.update(Message::Press(Press::Move(Direction::Up)));
+    assert_eq!(app.focused(), Some(Target::ConfirmAll));
+    assert!(app.holding_needed(), "held, never pressed");
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.unwrap();
+    let _ = app.update(Message::Frame(since + look::HOLD / 2));
+    assert_eq!(app.sheet, Some(Sheet::Uninstall));
+    let _ = app.update(Message::Frame(since + look::HOLD));
+    assert_eq!(app.sheet, None, "deleting everything");
+    assert!(app.busy.is_some());
+
+    // Nothing left behind: « Désinstaller » alone, as any game's.
+    let mut app = rsi_app(Rsi {
+        game: Some(star_citizen_listed(true)),
+        ..Rsi::default()
+    });
+    let _ = app.update(Message::Activate(Target::Open(star_citizen())));
+    let _ = app.update(Message::Activate(Target::Options(star_citizen())));
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    assert_eq!(app.targets(), [vec![Target::Confirm], vec![Target::Back]]);
+}
+
 /// Heroic, still to install by its helper (lot G-11).
 #[derive(Debug, Default)]
 pub struct HeroicToInstall(games::source::LauncherState);

@@ -171,6 +171,9 @@ pub enum Target {
     Options(Id),
     Setting(options::Action),
     Confirm,
+    /// « Tout supprimer » on the uninstall's sheet, held: the game's files kept by
+    /// « Désinstaller » go too, with older installs (lot G-08b).
+    ConfirmAll,
     Back,
     SignIn,
     /// Puts the game in « Favoris », or takes it out.
@@ -227,6 +230,9 @@ pub enum Target {
     QuickAccess,
     /// « Réessayer » on the banner of Discord's failed install (lot J-49).
     InstallDiscord,
+    /// « Réessayer » on a game whose install failed: its source's launcher installs it again
+    /// (the RSI Launcher's helper, lot G-08b).
+    Reinstall(Id),
 }
 
 /// What the checks before a launch found (lot J-44).
@@ -382,6 +388,9 @@ pub struct App {
     pub loaded: bool,
     pub screen: Screen,
     pub sheet: Option<Sheet>,
+    /// What the uninstall of the sheet can leave behind, read when it opened (lot G-08b): it
+    /// then offers « Tout supprimer » beside « Désinstaller ».
+    pub leftovers: Option<source::Leftovers>,
     pub focus: Focus,
     /// The focus of each section and the part it was on, given back when it shows again.
     tab_focus: HashMap<Tab, (Focus, Option<Target>)>,
@@ -657,6 +666,7 @@ impl App {
             kind: Kind::default(),
             pads: controllers::Pads::default(),
             hold: None,
+            leftovers: None,
             leave: None,
             switching: None,
             keyboard: None,
@@ -1071,6 +1081,9 @@ impl App {
 
     fn sheet_targets(&self, sheet: Sheet) -> Vec<Vec<Target>> {
         let mut rows: Vec<Vec<Target>> = match sheet {
+            Sheet::Uninstall if self.leftovers.is_some() => {
+                vec![vec![Target::Confirm], vec![Target::ConfirmAll]]
+            }
             Sheet::Uninstall | Sheet::Install => vec![vec![Target::Confirm]],
             Sheet::Sherlock => return self.sherlock_targets(),
         };
@@ -2030,6 +2043,19 @@ impl App {
                 );
             }
             Target::Confirm => return self.confirm(),
+            // Held, as « Désinstaller »: `Message::Frame` confirms once the hold is over. A
+            // click starts the hold.
+            Target::ConfirmAll => {
+                if self.hold.is_none() {
+                    self.hold = Some(Instant::now());
+                    self.motion.now = Instant::now();
+                }
+            }
+            Target::Reinstall(id) => {
+                let key = self.source(&id).map_or("", |s| s.key());
+                let launch = self.source(&id).and_then(|s| s.launcher());
+                return self.open_launcher(key, launch);
+            }
             Target::Sherlock(id) => return self.ask_sherlock(id),
             Target::Launcher(key) => {
                 let launch = self
@@ -2135,7 +2161,8 @@ impl App {
                 _ => false,
             };
         }
-        self.sheet == Some(Sheet::Uninstall) && self.focused() == Some(Target::Confirm)
+        self.sheet == Some(Sheet::Uninstall)
+            && matches!(self.focused(), Some(Target::Confirm | Target::ConfirmAll))
     }
 
     /// How far the confirmation held is, from 0 to 1.
@@ -2597,6 +2624,7 @@ impl App {
         let (Screen::Game(id), Some(sheet)) = (self.screen.clone(), self.sheet) else {
             return Task::none();
         };
+        let all = self.focused() == Some(Target::ConfirmAll);
         self.close_sheet();
         match sheet {
             Sheet::Install => {
@@ -2619,7 +2647,14 @@ impl App {
                     t::UNINSTALLING.get().to_owned(),
                     None,
                     failure,
-                    move |s, id| s.uninstall(id).map(|()| said),
+                    move |s, id| {
+                        if all {
+                            s.uninstall_all(id)
+                        } else {
+                            s.uninstall(id)
+                        }
+                        .map(|()| said)
+                    },
                 );
                 Task::batch([shown, change])
             }
@@ -2724,6 +2759,7 @@ impl App {
             .map(|s| s.launcher_state())
             .unwrap_or_default();
         let note = match state {
+            _ if self.launcher_failed(key) => t::INSTALL_FAILED.get().to_owned(),
             source::LauncherState::Ready => t::OPEN_LAUNCHER.get().to_owned(),
             source::LauncherState::Missing => t::INSTALL_LAUNCHER.get().to_owned(),
             source::LauncherState::Installing(Some(percent)) => look::installing_launcher(percent),

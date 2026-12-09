@@ -132,6 +132,9 @@ pub enum Status {
     Uninstalling,
     /// Files missing or damaged: to verify.
     Damaged,
+    /// Its install failed, for that reason: never Steam's, which retries itself (the RSI
+    /// Launcher's helper, lot G-08b).
+    Failed(crate::source::Fault),
 }
 
 impl Status {
