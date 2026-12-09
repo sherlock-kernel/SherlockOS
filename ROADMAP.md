@@ -410,6 +410,7 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | J-17 | NVIDIA profile: driver settings, power, Proton options, measured before and after | Planned |
 | J-18 | Power: the NVIDIA card sleeps outside games | Planned |
 | J-19 | sched_ext: game mode switches `scx_lavd` on and off when it ends; Arch's `scx-scheds` in the image (ADR 0042) | Done (#522) |
+| G-11 | Heroic Games Launcher (Epic, GOG, Amazon) as a launcher and a source of games: its Flatpak installed by « Lanceurs », GE-Proton through umu as its default, its library, covers, launch and the game running | In review |
 
 ## J9: Lab
 
