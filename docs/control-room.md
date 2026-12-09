@@ -558,8 +558,8 @@ Sherlock's head is on « Sherlock ».
 ### Containers (D-26s)
 
 « Conteneurs » reads Docker through the Engine API on the system's socket, `/run/docker.sock`
-(group `docker`, #682), with a small HTTP/1.1 client of its own (`src/containers.rs`: one request
-per connection, 5 s for a read, 40 s for a start or a stop, 60 s for the room taken, 8 MiB at
+(group `docker`, #682), with a small HTTP/1.1 client of the workspace (`desktop/docker-engine`,
+shared with the Lab since L-10: one request per connection, 5 s for a read, 40 s for a start or a stop, 60 s for the room taken, 8 MiB at
 most, chunked answers read; the same bounds as sherlockd's containers server), in a task as the
 page opens and every 5 s while it stays open. No `docker` command, no shell.
 

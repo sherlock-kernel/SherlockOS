@@ -16,6 +16,7 @@ members = [
     "desktop/desktop-config",
     "desktop/dock",
     "desktop/dock-config",
+    "desktop/docker-engine",
     "desktop/evidence",
     "desktop/games",
     "desktop/gpu-run",
