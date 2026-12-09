@@ -979,56 +979,174 @@ fn quitting_the_game_is_held() {
     assert!(app.busy.is_some());
 }
 
+/// Lot J-51 (rule 9, Sherlock's consents): nothing can be chosen before every line of his
+/// answer shows; a fix is made by A on its row, the destructive one only once held; while it
+/// runs B does nothing; done, it can be undone when it says so; failed, it is tried again.
 #[test]
-fn sherlock_s_fixes_are_chosen() {
-    use games::compat::{AntiCheat, Cause, Confidence, Diagnosis, Fix, Kind as Why, Verdict};
+fn sherlock_s_fixes_are_agreed_to_one_by_one() {
+    use super::sherlock::Phase;
+    use games::compat::{Cause, Confidence, Diagnosis, Fix, Kind as Why, Undo, Verdict};
     let mut app = app();
+    let home = std::path::PathBuf::from("/home/joueur");
+    app.places = Some(games::source::Places::at(&home, &home, &home));
     app.focus = Focus::at(1, 0);
     assert_eq!(app.focused(), Some(Target::Open(id(2))));
     let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
     assert_eq!(app.screen, Screen::Game(id(2)));
     assert_eq!(app.sheet, Some(Sheet::Sherlock));
-    assert_eq!(
-        app.targets(),
-        [vec![Target::Back]],
-        "nothing to choose while he looks"
-    );
+    assert!(app.targets().is_empty(), "nothing to choose while he reads");
     let found = Diagnosis {
         causes: vec![Cause {
             kind: Why::VcRuntime,
             evidence: vec!["err:module:import_dll Library MSVCP140.dll not found".into()],
             confidence: Confidence::High,
         }],
-        steps: vec![Fix::Redistributable("vcrun2022"), Fix::RepairPrefix],
+        steps: vec![
+            Fix::Redistributable("vcrun2022"),
+            Fix::SwitchTool("proton_experimental".into()),
+            Fix::RepairPrefix,
+        ],
         verdict: Verdict::Fixable,
     };
-    let _ = app.update(Message::Diagnosed(id(2), Box::new(found)));
+    let journal = Some(vec!["one".to_owned(), "two".to_owned()]);
+    let _ = app.update(Message::Diagnosed(id(2), Box::new(found), journal));
+    // His answer still coming: A on an unseen row changes nothing.
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.targets().is_empty());
+    let case = |app: &App| app.sherlock.clone().expect("asked");
+    assert_eq!(case(&app).phase, Phase::Answer);
+    app.motion.now += Duration::from_secs(5);
     assert_eq!(
         app.targets(),
         [
             vec![Target::Fix(0)],
             vec![Target::Fix(1)],
-            vec![Target::Back]
+            vec![Target::Fix(2)]
         ]
     );
-    assert!(!app.holding_needed());
+    // X shows the journal's end; B comes back to the fixes.
+    let _ = app.update(Message::Press(Press::Options));
+    assert!(case(&app).reading && app.targets().is_empty());
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(!case(&app).reading);
+    assert_eq!(app.sheet, Some(Sheet::Sherlock), "B left the journal only");
+    // The destructive one: a press or a click does nothing, it is held.
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
-    assert!(app.holding_needed(), "the prefix made again is held");
-    // An anti-cheat that refuses Linux: nothing to choose.
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert!(app.holding_needed());
+    let _ = app.update(Message::Activate(Target::Fix(2)));
+    assert_eq!(case(&app).phase, Phase::Answer, "clicked, not held");
+    // A on the Proton: it runs, B does nothing, nothing else can be chosen.
+    let _ = app.update(Message::Press(Press::Move(Direction::Up)));
+    assert!(!app.holding_needed());
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(matches!(case(&app).phase, Phase::Running { fix: 1, .. }));
+    assert!(app.targets().is_empty() && app.hints().is_empty());
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(app.sheet, Some(Sheet::Sherlock), "B is off while it runs");
+    // Done: « Jouer », « Annuler le correctif », « Fermer ».
+    let undo = Undo::Tool(None);
+    let _ = app.update(Message::Fixed(id(2), Ok(Some(undo.clone()))));
+    assert_eq!(
+        case(&app).phase,
+        Phase::Done {
+            fix: 1,
+            undo: Some(undo.clone())
+        }
+    );
+    assert_eq!(
+        app.targets(),
+        [vec![Target::Play(id(2)), Target::Undo, Target::Back]]
+    );
+    assert_eq!(app.focused(), Some(Target::Play(id(2))));
+    let _ = app.update(Message::Activate(Target::Undo));
+    assert!(matches!(
+        case(&app).phase,
+        Phase::Running { undo: Some(_), .. }
+    ));
+    let failure = crate::notice::Failure::Fix("Jeu 2".into());
+    let _ = app.update(Message::Fixed(id(2), Err(failure.clone())));
+    assert_eq!(
+        app.targets(),
+        [vec![Target::Undo, Target::Back]],
+        "tried again"
+    );
+    let _ = app.update(Message::Activate(Target::Undo));
+    let _ = app.update(Message::Fixed(id(2), Ok(None)));
+    assert_eq!(case(&app).phase, Phase::Undone);
+    assert_eq!(app.targets(), [vec![Target::Play(id(2)), Target::Back]]);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!((app.sheet, app.sherlock.is_none()), (None, true));
+
+    // The destructive one held to its end is made; failed, it is held again from its row.
     let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
-    let blocked = Diagnosis {
-        causes: vec![Cause {
-            kind: Why::AntiCheatBlocked(AntiCheat::Vanguard),
-            evidence: Vec::new(),
-            confidence: Confidence::High,
-        }],
-        steps: Vec::new(),
-        verdict: Verdict::Blocked {
-            why: AntiCheat::Vanguard,
-        },
+    let found = case(&app).found;
+    assert!(found.is_none());
+    let prefix = Diagnosis {
+        causes: Vec::new(),
+        steps: vec![Fix::RepairPrefix],
+        verdict: Verdict::Fixable,
     };
-    let _ = app.update(Message::Diagnosed(id(2), Box::new(blocked)));
-    assert_eq!(app.targets(), [vec![Target::Back]]);
+    let _ = app.update(Message::Diagnosed(id(2), Box::new(prefix), None));
+    app.motion.now += Duration::from_secs(5);
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Frame(since + Duration::from_secs(5)));
+    assert!(matches!(case(&app).phase, Phase::Running { fix: 0, .. }));
+    let _ = app.update(Message::Fixed(id(2), Err(failure)));
+    assert_eq!(app.targets(), [vec![Target::Fix(0), Target::Back]]);
+    let _ = app.update(Message::Activate(Target::Fix(0)));
+    assert_eq!(
+        case(&app).phase,
+        Phase::Answer,
+        "back to its row, to be held"
+    );
+    assert!(app.holding_needed());
+    assert!(
+        app.hints().iter().all(|h| h.button != look::Button::West),
+        "no journal"
+    );
+}
+
+/// Lot J-51: the answers without a fix. An anti-cheat that refuses Linux leaves « Fermer »
+/// only; no journal offers « Jouer »; nothing found offers the journal.
+#[test]
+fn sherlock_s_answers_without_a_fix() {
+    use games::compat::{AntiCheat, Cause, Confidence, Diagnosis, Kind as Why, Verdict};
+    let mut app = app();
+    let answer = |app: &mut App, verdict, causes: Vec<Cause>, journal| {
+        let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
+        let found = Diagnosis {
+            causes,
+            steps: Vec::new(),
+            verdict,
+        };
+        let _ = app.update(Message::Diagnosed(id(2), Box::new(found), journal));
+        app.motion.now += Duration::from_secs(5);
+        app.targets()
+    };
+    let blocked = Cause {
+        kind: Why::AntiCheatBlocked(AntiCheat::Vanguard),
+        evidence: Vec::new(),
+        confidence: Confidence::High,
+    };
+    let why = AntiCheat::Vanguard;
+    let lines = Some(vec!["err:seh".to_owned()]);
+    let targets = answer(
+        &mut app,
+        Verdict::Blocked { why },
+        vec![blocked],
+        lines.clone(),
+    );
+    assert_eq!(targets, [vec![Target::Back]]);
+    let _ = app.update(Message::Press(Press::Back));
+    let targets = answer(&mut app, Verdict::NoJournal, Vec::new(), None);
+    assert_eq!(targets, [vec![Target::Play(id(2)), Target::Back]]);
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.launch.is_some() && app.sheet.is_none(), "« Jouer »");
+    app.launch = None;
+    let targets = answer(&mut app, Verdict::Unknown, Vec::new(), lines);
+    assert_eq!(targets, [vec![Target::Journal, Target::Back]]);
 }
 
 /// Lot J-44: the checks before the launch are a state of the launch screen, not a sheet:
@@ -1928,6 +2046,73 @@ fn discord_has_one_state_and_its_tile_closes_it() {
     let failed = app.banner().expect("the failure");
     assert_eq!(failed.action, Target::InstallDiscord);
     assert_eq!(failed.label, t::RETRY.get());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// ADR 0066: « Quitter Discord » from its row of « Menu » too (X), after which it is never
+/// started again; the RSI Launcher's row of « Accès rapide » brings its hidden window back
+/// through the compositor.
+#[test]
+fn companions_are_quit_in_words_and_brought_back() {
+    use crate::quick::{DiscordState, Item, Panel, Places, Status};
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut app = app();
+    let dir = std::env::temp_dir().join(format!("games-companions-{}", std::process::id()));
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(dir.join(".var/app").join(crate::quick::DISCORD_FLATPAK)).unwrap();
+    let flatpak = bin.join("flatpak");
+    std::fs::write(
+        &flatpak,
+        "#!/bin/sh\necho \"$*\" > \"$(dirname \"$0\")/calls\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&flatpak, std::fs::Permissions::from_mode(0o755)).unwrap();
+    app.quick_places = Some(Places {
+        runtime: dir.clone(),
+        state: dir.join(".local/state"),
+        home: dir.clone(),
+        path: vec![bin.clone()],
+    });
+
+    app.discord = DiscordState::Open;
+    let _ = app.update(Message::Activate(Target::Accounts));
+    let discord = vec![Target::Account(super::accounts::Action::Discord)];
+    let row = app.targets().iter().position(|r| *r == discord).unwrap();
+    app.focus = Focus::at(row, 0);
+    assert!(hinted(&app).contains(&(look::Button::West, t::DISCORD_CLOSE)));
+    let _ = app.update(Message::Press(Press::Options));
+    let calls = bin.join("calls");
+    for _ in 0..100 {
+        if calls.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap(),
+        format!("kill {}\n", crate::quick::DISCORD_FLATPAK)
+    );
+    assert_eq!(app.discord_state(), DiscordState::Installed);
+    assert!(app.discord_quit, "quit in words: not started again");
+    assert!(!hinted(&app).contains(&(look::Button::West, t::DISCORD_CLOSE)));
+    let _ = app.update(Message::Press(Press::Back));
+
+    let _ = app.update(Message::Press(Press::Home));
+    let status = Status {
+        rsi_launcher: Some(Panel::Hidden),
+        ..Status::default()
+    };
+    let _ = app.update(Message::QuickRead(Box::new(status)));
+    app.menu.as_mut().unwrap().focus_on(&Item::RsiLauncher);
+    assert!(
+        app.quick_hints()
+            .contains(&(look::Button::South, t::HINT_OPEN))
+    );
+    let _ = app.update(Message::QuickItem(Item::RsiLauncher));
+    assert!(app.menu.is_none(), "the menu closes");
+    let asked = std::fs::read_to_string(dir.join(crate::quick::COMPANION_REQUEST_FILE));
+    assert_eq!(asked.unwrap(), "show rsi-launcher\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

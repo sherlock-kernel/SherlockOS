@@ -16,7 +16,7 @@ use sherlock_ui::typography;
 use super::panel::{Choice, End, Lead};
 use super::{label, muted, overline, title};
 use crate::app::{App, Message, Picture};
-use crate::quick::{DiscordState, Item, Page};
+use crate::quick::{DiscordState, Item, Page, Panel};
 
 type Part<'a> = Element<'a, Message>;
 
@@ -393,6 +393,20 @@ impl App {
                     }
                 }
             }
+            // A companion that runs (ADR 0066): where its window is, A brings it back.
+            Item::RsiLauncher => {
+                let value = match s.rsi_launcher.unwrap_or_default() {
+                    Panel::Shown => t::OPEN,
+                    Panel::Hidden => t::COMPANION_HIDDEN,
+                    Panel::Closed => t::COMPANION_BACKGROUND,
+                };
+                choice(
+                    Lead::Icon(Icon::Maximize),
+                    "RSI Launcher",
+                    Some(value.get().to_owned()),
+                    End::Open,
+                )
+            }
             Item::Window(i) => {
                 let Some(window) = s.windows.get(*i) else {
                     return Space::new().into();
@@ -488,6 +502,8 @@ impl App {
             vec![(South, t::HINT_DONE), (East, t::HINT_CLOSE)]
         } else if self.holding_needed() {
             vec![(South, t::HINT_HOLD), (East, back)]
+        } else if self.menu.as_ref().and_then(|m| m.focused()) == Some(Item::RsiLauncher) {
+            vec![(South, t::HINT_OPEN), (East, back)]
         } else if self.closes_discord() {
             vec![
                 (South, t::HINT_SELECT),

@@ -242,7 +242,7 @@ impl State {
             "focus" => self.activate(&window),
             "maximize" => self.snap(&window, Some(Zone::Maximized), None),
             "minimize" => self.minimize(&window),
-            "close" => State::close(&window),
+            "close" => self.close_or_hide(&window),
             "workspace" => {
                 let index = asked.workspace.ok_or("workspace not specified")?;
                 let workspace = index

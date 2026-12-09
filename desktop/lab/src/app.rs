@@ -12,22 +12,25 @@ use sherlock_ui::lab::text as t;
 
 mod containers;
 mod sandboxes;
+mod templates;
 #[cfg(test)]
 mod tests;
 
 pub use containers::{LOGS, Logs};
 pub use sandboxes::Form;
+pub use templates::{Opener, ProjectForm, Projects};
 
 /// A section of the Lab, in the order of its column. Only those that do something are there:
-/// the tools and the templates come with their lots (L-13, L-14).
+/// the tools come with their lot (L-13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Sandboxes,
     Containers,
+    Templates,
 }
 
 impl Section {
-    pub const ALL: [Self; 2] = [Self::Sandboxes, Self::Containers];
+    pub const ALL: [Self; 3] = [Self::Sandboxes, Self::Containers, Self::Templates];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +73,21 @@ pub enum Message {
     Changed(String, Result<(), Failure>),
     /// « Terminal »: a shell in the sandbox, in the terminal's window.
     Shell(String),
+    /// « Modèles de projet »: « Créer » with the template's defaults, or its form first (name,
+    /// parent folder from the portal's chooser), the project written; opened, or closed.
+    Template(&'static str),
+    Customize(&'static str),
+    ProjectName(String),
+    ChooseParent,
+    ParentChosen(Result<Option<std::path::PathBuf>, String>),
+    CreateProject,
+    CancelProject,
+    ProjectMade(
+        &'static str,
+        Result<crate::templates::Made, crate::templates::Failure>,
+    ),
+    OpenProject(Opener),
+    CloseMade,
     /// « Démarrer Docker »: systemd took the start, or polkit refused it.
     StartDocker,
     DockerStarted(bool),
@@ -104,8 +122,10 @@ pub struct App {
     /// open.
     pub confirm: Option<String>,
     pub shell_failed: Option<String>,
-    /// The terminal that opens a sandbox's shell.
+    /// The terminal that opens a sandbox's shell, and a project made.
     pub terminal: std::ffi::OsString,
+    /// The templates' section: its form, the project made.
+    pub projects: Projects,
     /// A read under way: the tick waits for it.
     reading: bool,
     theme: ThemeFade,
@@ -134,6 +154,7 @@ impl App {
             confirm: None,
             shell_failed: None,
             terminal: "sherlockos-terminal".into(),
+            projects: Projects::new(),
             reading: false,
             theme: ThemeFade::default(),
             main: None,
@@ -203,6 +224,16 @@ impl App {
             | Message::CancelThrowAway
             | Message::Changed(..)
             | Message::Shell(_) => return self.update_sandboxes(message),
+            Message::Template(_)
+            | Message::Customize(_)
+            | Message::ProjectName(_)
+            | Message::ChooseParent
+            | Message::ParentChosen(_)
+            | Message::CreateProject
+            | Message::CancelProject
+            | Message::ProjectMade(..)
+            | Message::OpenProject(_)
+            | Message::CloseMade => return self.update_templates(message),
             Message::StartDocker => {
                 if self.starting {
                     return Task::none();

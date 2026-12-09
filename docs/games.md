@@ -866,7 +866,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
 | « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
 | « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; shows or hides its window once open (lot Q-220); absent, installs its Flatpak from Flathub first. Its states are those of « Discord's states » below (lot J-49) | the compositor, `flatpak` |
-| « Fenêtres », only when another window is open in the mode (lot J-47, #878) | One row per window, its title: a browser opened from Steam, a program a game started. A shows it in front with the keyboard (the panel closes, out of its minimized state); X (F2 on a keyboard) asks its application to close it, its row gone at once, back at the next read if the application kept it (a question about unsaved work). Not listed: the interface, Discord (its row in « Outils »), a game Steam started, a dialog with a parent | the compositor (`game_windows.rs`): `$XDG_RUNTIME_DIR/sherlockos-game-windows` read, `sherlockos-game-window-request` written |
+| « Fenêtres », only when another window is open in the mode (lot J-47, #878) | One row per window, its title: a browser opened from Steam, a program a game started. A shows it in front with the keyboard (the panel closes, out of its minimized state); X (F2 on a keyboard) asks its application to close it, its row gone at once, back at the next read if the application kept it (a question about unsaved work). Not listed: the interface, the companions (Discord and the RSI Launcher, their rows in « Outils », ADR 0066), a game Steam started, a dialog with a parent | the compositor (`game_windows.rs`): `$XDG_RUNTIME_DIR/sherlockos-game-windows` read, `sherlockos-game-window-request` written |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
 | « Revenir au bureau » | `sherlockos-mode desktop` | the session |
 
@@ -894,9 +894,10 @@ counter's switch shown at once by MangoHud under Proton.
   réessaie. » and the journal keeps flatpak's own last error line (200 characters at most), or
   its exit code when it wrote nothing (lot J-40). Its window is the game mode's
   panel (lot Q-220, `docs/compositor.md`): the compositor puts it over everything, centred, and
-  says in `$XDG_RUNTIME_DIR/sherlockos-discord-panel` whether it is shown or hidden; the
-  interface reads that file each second (`quick::discord_panel`, shared with « Menu »)
-  and asks `show` or `hide` in `sherlockos-discord-request` (`quick::ask_panel`). While it shows,
+  says in `$XDG_RUNTIME_DIR/sherlockos-companions` whether it is shown or hidden (`discord
+  shown`); the interface reads that file each second (`quick::discord_panel`, shared with
+  « Menu ») and asks `show discord` or `hide discord` in `sherlockos-companion-request`
+  (`quick::ask_panel`). While it shows,
   the band under it says that Discord runs on once hidden and, while a controller is used,
   « Discord se pilote à la souris ou au clavier. » (lot J-49), with « Masquer Discord »; B hides
   it too, and the
@@ -929,7 +930,7 @@ counter's switch shown at once by MangoHud under Proton.
   the percentage flatpak writes as it goes (`quick::install_progress`, its output read on one
   pipe with its errors); before flatpak says one, the time it has been installing. Installed:
   « Discord », « Installé ». Open (its socket or its window): « Discord », a green dot,
-  « Ouvert »; X on the tile, « Fermer Discord », ends its Flatpak (`flatpak kill
+  « Ouvert »; X on the tile or on its row of « Menu », « Quitter Discord » (lot G-12), ends its Flatpak (`flatpak kill
   com.discordapp.Discord`; the distribution's `discord` is not ended from here). Its install
   failed: the banner « Impossible d'installer Discord. Vérifie la connexion, puis réessaie. »
   with « Réessayer », which installs it again. « Connecté » is never written for Discord.
@@ -937,6 +938,28 @@ counter's switch shown at once by MangoHud under Proton.
   `games-menu-*`. **Not verified on a machine**: the percentage of a real `flatpak install`
   written to a pipe (flatpak may write it only to a terminal: the time shows then), and X ending
   a call in progress.
+
+- **Companions** (ADR 0066, lot G-12): Discord and the RSI Launcher are never lost in the game
+  mode. The compositor's cross (and any close request it would send, a minimize too) hides a
+  companion's windows instead of closing them (`docs/compositor.md`); « Quitter Discord » is the
+  only way to end Discord from the mode. While the RSI Launcher runs (its process `RSI
+  Launcher.exe`, or a window the compositor lists), a row « RSI Launcher » sits under « Outils »
+  with where its window is: « Ouvert » (a green dot), « Masqué », « En arrière-plan » (running
+  without a window, in its tray). A, « Ouvrir », brings it back: a hidden or minimized window
+  through the compositor (`show rsi-launcher`); without a window, its tray item's `Activate`
+  when a `StatusNotifierWatcher` answers (`tray.rs`; none does in the game mode until lot
+  G-12b), else the launcher started again (`Source::launcher`), which brings the one running in
+  front. Discord's tile does the same when Discord runs without a window: its tray item, else
+  `flatpak run` (or `discord`) again, which Discord's single instance turns into its window.
+  **Discord started again**: in the game mode's session, when Discord's process (`Discord`,
+  the user's, read in `/proc` each second) went away while the player had not asked « Quitter
+  Discord », the interface starts it again, three times in ten minutes at most
+  (`quick::restart_due`); Discord's own « Quit » (Ctrl + Q) counts as gone. Tests:
+  `discord_gone_is_started_again_a_few_times`, `a_companion_runs_when_its_process_is_there`,
+  `the_rsi_launcher_has_a_row_while_it_runs` (`quick.rs`), `companions_are_quit_in_words_and_brought_back`
+  (`app/tests.rs`), the tray's addresses (`tray.rs`). **Not verified on a machine**: Discord and
+  the RSI Launcher hidden by the cross then shown again, Discord's single instance showing its
+  window on a second `flatpak run`, the RSI Launcher's under Wine, a tray item's names.
 
 **Not verified on a machine** (the reference laptop was not used): Steam's client also opens
 its own overlay on the guide button when Steam Input handles the controller; MangoHud reading
@@ -963,15 +986,53 @@ reference laptop).
   interface thread (lot J-30), then what he found (each cause with its first line of log as
   data), his verdict, and the fixes to choose. Nothing changes before the user chooses one;
   remaking the prefix is held. An anti-cheat that refuses Linux leaves no fix at all.
-  The sheet stays within the screen (issue #964, lot Q-262): on a screen too short for it whole
-  (1280 by 720), the steps, all done, give their room to what he found, and the sheet scrolls to
-  follow the focus down to « Annuler ».
 - **The checks before the launch**: « Jouer » first checks the game's disk (less than 2 GB free:
   its saves could fail), the dedicated card's driver, and missing files. They are a state of the
   launch screen since lot J-44 (below), no longer a sheet.
 
-Captures: `games-sherlock-looking`, `games-sherlock-fixes`, `games-sherlock-dark-1080p` and
-`games-sherlock-light-720p` (references), `games-sherlock-dark-800p`.
+Since lot J-51 the sheet is the one below.
+
+## Sherlock's sheet (lot J-51, issue #873)
+
+After the board `JeuSherlock`, in `view/sherlock.rs` and `app/sherlock.rs`. **Rule 9: this is how
+a fix is agreed to.** The same sheet from its three ways in: « Demander à Sherlock » on the
+launch screen after a failure, under « Sur cet ordinateur » after a failed start, and in
+« Options ».
+
+- **Short lines, one after the other.** His face and « Sherlock lit le journal de Nébuleuse… »
+  with his steps; then « Sherlock a lu le journal de Nébuleuse », « Dernier lancement : hier à
+  21:40, arrêté après 8 secondes. » when the last start failed, and his answer one line every
+  `STEP_EVERY`: each cause with its line of journal (hidden below 800 of height), his verdict in
+  the cream bubble (salmon for an anti-cheat), each fix with « Annulable », « L'ancien est
+  conservé » or « Non annulable ».
+- **Consent.** Nothing can be chosen before every line shows. A fix is made by A on its row (or a
+  click); « Recréer le dossier Windows du jeu » only once held 1.2 s, never by a press or a click.
+  The fix's row then turns into its line with a spinner, the other rows go, and B does nothing
+  until it ends.
+- **After.** Done: « Correctif terminé. Relance le jeu pour vérifier. », « Jouer », « Annuler le
+  correctif » when it can be undone, « Fermer ». Failed: « Le correctif a échoué. Rien n'a été
+  modifié. » (or « Une partie du dossier Windows du jeu a pu être modifiée. » for protontricks and
+  the Documents), « Réessayer » (the destructive one goes back to its row, held again), « Fermer ».
+  The library and the page's facts are read again.
+- **No fix.** No journal: « Aucun journal pour ce jeu. Lance-le une fois, puis redemande. »,
+  « Jouer », « Fermer ». Nothing found, or no fix possible here: « Voir le journal », « Fermer ».
+  Outside the game or an anti-cheat: « Fermer ».
+- **The journal.** X « Voir le journal » shows its last 200 lines (`JOURNAL_LINES`), read with the
+  diagnosis from `Source::log` (which reads the end of `~/steam-<appid>.log`, never through a
+  link, bounded by the source), in the code font, its end first. Up, down and the triggers scroll
+  it; B or X go back to the answer.
+- The sheet carries its own hints at its foot (B and X clickable); the bar under it is hidden.
+- **Within the screen** (issue #964, lot Q-262): the sheet keeps the screen's margin; on a screen
+  too short for its answer whole (1280 by 720), the answer scrolls to follow the focus, down to
+  the last fix and the buttons.
+
+Tests: `sherlock_s_fixes_are_agreed_to_one_by_one`, `sherlock_s_answers_without_a_fix`,
+`compat::tests` (protontricks missing: no fix; a preset made then undone word for word;
+protontricks' failure said). Captures (`captures_of_sherlock_s_sheet`):
+`games-sherlock-<reading|fixes|running|done|failed|journal|blocked>-<theme>-<1080p|720p>`,
+references `-dark-1080p` and `-light-720p`. `sherlocks_sheet_fits_a_small_screen`: at 1280 by 720
+and 1280 by 800 the sheet stays within the screen, its last fix reached and whole; captures
+`games-sherlock-<theme>-<size>`, the dark 1080p and light 720p ones references (lot J-54).
 
 ## The launchers as they are, for Steam (lot J-33)
 

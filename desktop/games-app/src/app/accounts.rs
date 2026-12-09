@@ -245,6 +245,8 @@ impl App {
                 Some(target) => self.activate(target),
                 None => Task::none(),
             },
+            // « Quitter Discord » on its row while its Flatpak runs (ADR 0066).
+            Press::Options if self.closes_discord() => self.close_discord(),
             _ => Task::none(),
         }
     }

@@ -2702,12 +2702,27 @@ instance is `discord` is the mode's panel. It stays above every window, the Game
 game in full screen included (z-index `Top`, so the game is composed, not scanned out, while it
 shows); its main window (no parent) is asked for `DISCORD_PANEL` of the screen (72 % by 80 %,
 `sherlock_ui::games`), centred, and takes the keyboard. The band left under it holds the Games
-interface's hint. The same watch reads `$XDG_RUNTIME_DIR/sherlockos-discord-request`, `show` or
-`hide` (16 bytes at most), and removes it: `hide` takes Discord's windows out of the space,
+interface's hint. The same watch reads `$XDG_RUNTIME_DIR/sherlockos-companion-request`,
+`show discord` or `hide discord` (64 bytes at most), and removes it: `hide` takes Discord's windows out of the space,
 Discord running on (a call goes on), the keyboard back to the window that had it before; `show`
 maps them again at the panel's place, sized, with the keyboard. Where the panel stands is written
-whole in `$XDG_RUNTIME_DIR/sherlockos-discord-panel`: `shown`, `hidden`, no file while Discord has
-no window. On the desktop, Discord's window is an ordinary one.
+whole in `$XDG_RUNTIME_DIR/sherlockos-companions`: `discord shown`, `discord hidden`, no line while
+Discord has no window. On the desktop, Discord's window is an ordinary one.
+
+**Companions** (ADR 0066, lot G-12, `game_panel.rs`): Discord and the RSI Launcher (X11 class
+`rsi launcher.exe`) are the game mode's companions. In the game mode, a close request the
+compositor would send to a companion's window (its decorations' cross, the foreign toplevel's
+close, Sherlock's `close`: `close_or_hide`) and a minimize (asked by the application, the
+decorations or the shell: `minimize`) hide the companion's windows instead, out of the space,
+the application running on (`hid_instead`); the mode has no dock nor tray to bring them back.
+`show rsi-launcher` and `hide rsi-launcher` do for the RSI Launcher what the requests above do
+for Discord, the launcher shown again where it was; `show` also brings a minimized window back
+and raises a window already shown, with the keyboard. The state file has a line per companion
+with a window (`rsi-launcher hidden`), a minimized one counting as hidden. A window the
+application itself hid (its own cross, its tray) is not the compositor's to map: the Games
+interface brings it back (`docs/games.md`). On the desktop nothing changes. Tests:
+`closing_a_companion_in_the_game_mode_hides_it`, `the_stand_follows_the_windows_and_its_file`
+and, headless, `a_companion_minimized_comes_back_and_its_stand_is_written`.
 
 **The game brought back in front** (issue #916, lot Q-229, `game_front.rs`): in the game mode a
 game whose window loses the keyboard often minimizes itself (Proton games do, `WM_CHANGE_STATE`
