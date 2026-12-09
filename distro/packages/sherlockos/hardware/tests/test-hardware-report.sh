@@ -4,7 +4,9 @@
 # with sh (lot S-35): the devices without a driver of the kinds that need one, not the others; the
 # firmware the kernel did not find; a report with each section and nothing personal; a
 # notification that names the devices, once for the same list, never on the key, and saves the
-# report when asked. `just test-update`, and the `scripts` job of the CI.
+# report when asked. The graphics report (lot G-06) on the desktop whose login screen looped: an
+# NVIDIA card alone on nouveau without its firmware nor NVIDIA's modules, then on NVIDIA's driver
+# without modeset. `just test-update`, and the `scripts` job of the CI.
 # shellcheck disable=SC2016 # The stand-ins' code expands when they run.
 set -euo pipefail
 
@@ -133,4 +135,102 @@ check "and said where" grep -q 'It is in .*Documents/hardware-report.txt' "$log"
 rm -rf "$sys/bus/usb/devices/1-3" "$sys/bus/usb/devices/1-3:1.0" \
     "$sys/bus/pci/devices/0000:03:00.0" "$sys/bus/pci/devices/0000:05:00.0"
 check "nothing without a driver: nothing said" test -z "$(sherlockos-hardware unbound)"
+
+# The graphics report (lot G-06): the desktop of the crash loop, an RTX 3060 Ti alone on nouveau.
+gsys="$root/gsys"
+groot="$root/groot"
+kernel="$(uname -r)"
+sys="$gsys"
+pci 0000:2b:00.0 0x030000 0x10de 0x2489 nouveau
+pci 0000:2b:00.1 0x040300 0x10de 0x228b snd_hda_intel
+install -d "$gsys/bus/pci/devices/0000:2b:00.0/drm/card1/card1-DP-2" \
+    "$gsys/bus/pci/devices/0000:2b:00.0/drm/card1/card1-HDMI-A-2" "$gsys/module/nouveau" \
+    "$gsys/class/drm" "$groot/usr/lib/modules/$kernel/kernel/drivers/gpu/drm/nouveau" \
+    "$groot/usr/lib/modules/6.18.65-1-lts/kernel/drivers/gpu/drm/nouveau" \
+    "$groot/usr/lib/modules/6.18.65-1-lts/extramodules" "$groot/etc/modprobe.d" \
+    "$groot/usr/lib/modprobe.d" "$groot/etc/mkinitcpio.conf.d" "$groot/proc" \
+    "$groot/usr/share/hwdata" "$root/gstate/sherlockos"
+printf '1\n' >"$gsys/bus/pci/devices/0000:2b:00.0/boot_vga"
+printf 'connected\n' >"$gsys/bus/pci/devices/0000:2b:00.0/drm/card1/card1-DP-2/status"
+printf 'disconnected\n' >"$gsys/bus/pci/devices/0000:2b:00.0/drm/card1/card1-HDMI-A-2/status"
+ln -s "$gsys/bus/pci/devices/0000:2b:00.0/drm/card1" "$gsys/class/drm/card1"
+: >"$groot/usr/lib/modules/$kernel/kernel/drivers/gpu/drm/nouveau/nouveau.ko.zst"
+: >"$groot/usr/lib/modules/6.18.65-1-lts/kernel/drivers/gpu/drm/nouveau/nouveau.ko.zst"
+: >"$groot/usr/lib/modules/6.18.65-1-lts/extramodules/nvidia.ko.zst"
+printf '# nvidia-utils\nblacklist nouveau\noptions nvidia NVreg_TemporaryFilePath=/var/tmp\n# unrelated\nblacklist pcspkr\n' \
+    >"$groot/usr/lib/modprobe.d/nvidia-utils.conf"
+printf 'softdep nouveau pre: nvidia\n' >"$groot/etc/modprobe.d/nvidia-utils.conf"
+printf 'MODULES=()\nHOOKS=(base udev)\n' >"$groot/etc/mkinitcpio.conf"
+printf 'MODULES+=(nouveau)\n' >"$groot/etc/mkinitcpio.conf.d/zz-sherlockos-kms.conf"
+printf 'BOOT_IMAGE=/@/boot/vmlinuz-linux root=UUID=x rw quiet splash nvidia-drm.modeset=1\n' \
+    >"$groot/proc/cmdline"
+printf '10de  NVIDIA Corporation\n\t2488  GA104 [GeForce RTX 3070]\n\t2489  GA104 [GeForce RTX 3060 Ti]\n1002  Advanced Micro Devices\n' \
+    >"$groot/usr/share/hwdata/pci.ids"
+printf '%s\n' '[    1.0] nouveau 0000:2b:00.0: NVIDIA GA104 (b74000a1)' \
+    '[    1.1] nouveau 0000:2b:00.0: acr: firmware unavailable' \
+    '[    1.2] nouveau 0000:2b:00.0: gr: firmware unavailable' \
+    '[    1.3] usb 1-4: new full-speed USB device' >"$root/gkernel.log"
+printf '%s\n' ' INFO compositor: compositor starting' \
+    'Error: real session: no card to render among [Card { name: "card1" }]' \
+    'Error: real session: no card to render among [Card { name: "card1" }]' >"$root/greeter.log"
+printf '%s\n' '2026-12-08T21:30:00Z  INFO compositor::udev: the card that renders card="card1" nvidia=false' \
+    '(II) GLX: Initialized DRISWRAST GL provider for screen 0' \
+    '2026-12-08T21:30:01Z  INFO something else' >"$root/gstate/sherlockos/session.log"
+stub sherlockos-secure-boot 'printf "secure_boot=off\nsetup_mode=no\n"'
+graphics() {
+    SHERLOCKOS_SYS="$gsys" SHERLOCKOS_ROOT="$groot" SHERLOCKOS_KERNEL_LOG="$root/gkernel.log" \
+        SHERLOCKOS_GREETER_LOG="$root/greeter.log" XDG_STATE_HOME="$root/gstate" \
+        sherlockos-hardware graphics
+}
+report="$(graphics)"
+for heading in "Graphics cards" "Kernel modules" "Blacklists and options (modprobe.d)" \
+    "Initramfs" "Secure Boot" "Kernel errors (graphics, this boot)" "Session" "Next steps"; do
+    check "the graphics report has « $heading »" grep -qxF "## $heading" <<<"$report"
+done
+check "the card, named by pci.ids" grep -qxF '0000:2b:00.0 10de:2489 NVIDIA Corporation GA104 [GeForce RTX 3060 Ti]' <<<"$report"
+check "its driver, DRM card and screens" grep -qxF '  driver: nouveau; DRM card: card1; boot screen (boot_vga): 1; screens: DP-2' <<<"$report"
+check "not its sound chip" bash -c '! grep -q 228b <<<"$1"' _ "$report"
+check "the loaded driver" grep -qx 'Loaded: nouveau' <<<"$report"
+check "the modules of the running kernel" grep -qxF "$kernel (running): nvidia no, nvidia-drm no, nouveau yes" <<<"$report"
+check "and of the other one" grep -qxF '6.18.65-1-lts: nvidia yes, nvidia-drm no, nouveau yes' <<<"$report"
+check "the command line's graphics options" grep -qxF 'Kernel command line, graphics: nvidia-drm.modeset=1' <<<"$report"
+check "the blacklist of nouveau" grep -qxF '/usr/lib/modprobe.d/nvidia-utils.conf:blacklist nouveau' <<<"$report"
+check "the softdep that overrides it" grep -qxF '/etc/modprobe.d/nvidia-utils.conf:softdep nouveau pre: nvidia' <<<"$report"
+check "not the other blacklists" bash -c '! grep -q pcspkr <<<"$1"' _ "$report"
+check "the initramfs' modules" grep -qxF '/etc/mkinitcpio.conf.d/zz-sherlockos-kms.conf:MODULES+=(nouveau)' <<<"$report"
+check "Secure Boot" grep -qx 'secure_boot=off' <<<"$report"
+check "nouveau's missing firmware" grep -qF 'gr: firmware unavailable' <<<"$report"
+check "not the other kernel lines" bash -c '! grep -q "USB device" <<<"$1"' _ "$report"
+check "the card the compositor chose" grep -qF 'the card that renders card="card1"' <<<"$report"
+check "how Xwayland renders" grep -qxF '(II) GLX: Initialized DRISWRAST GL provider for screen 0' <<<"$report"
+check "the login screen's failures" grep -qF 'Error: real session: no card to render' <<<"$report"
+check "next: install NVIDIA's driver" grep -qF "NVIDIA's driver is not installed for kernel $kernel" <<<"$report"
+check "next: nouveau's firmware" grep -qF 'sudo pacman -S linux-firmware-nvidia' <<<"$report"
+check "next: the login screen's journal" grep -qF 'The login screen failed 2 times this boot' <<<"$report"
+check "next: Xwayland on the processor" grep -qF 'Xwayland renders on the processor' <<<"$report"
+check "no serial number in it either" bash -c '! grep -q C02SERIAL1234 <<<"$1"' _ "$report"
+
+# The same card on NVIDIA's driver, without modeset, with the firmware's framebuffer left.
+rm -r "$gsys/bus/pci/devices/0000:2b:00.0/driver" "$gsys/module/nouveau"
+ln -s "$gsys/bus/pci/drivers/nvidia" "$gsys/bus/pci/devices/0000:2b:00.0/driver"
+install -d "$gsys/bus/pci/drivers/nvidia" "$gsys/module/nvidia_drm/parameters" \
+    "$groot/usr/lib/modules/$kernel/extramodules" "$gsys/devices/platform/simple-framebuffer.0/drm/card0" \
+    "$gsys/bus/platform/drivers/simple-framebuffer"
+printf 'N\n' >"$gsys/module/nvidia_drm/parameters/modeset"
+printf 'N\n' >"$gsys/module/nvidia_drm/parameters/fbdev"
+: >"$groot/usr/lib/modules/$kernel/extramodules/nvidia.ko.zst"
+: >"$groot/usr/lib/modules/$kernel/extramodules/nvidia-drm.ko.zst"
+ln -s "$gsys/devices/platform/simple-framebuffer.0" "$gsys/devices/platform/simple-framebuffer.0/drm/card0/device"
+ln -s "$gsys/bus/platform/drivers/simple-framebuffer" "$gsys/devices/platform/simple-framebuffer.0/driver"
+ln -s "$gsys/devices/platform/simple-framebuffer.0/drm/card0" "$gsys/class/drm/card0"
+: >"$root/greeter.log"
+: >"$root/gkernel.log"
+printf '(II) GLX: Initialized glamor GL provider for screen 0\n' >"$root/gstate/sherlockos/session.log"
+report="$(graphics)"
+check "NVIDIA's driver" grep -qxF '  driver: nvidia; DRM card: card1; boot screen (boot_vga): 1; screens: DP-2' <<<"$report"
+check "nvidia-drm's parameters" grep -qxF 'nvidia-drm: modeset=N fbdev=N' <<<"$report"
+check "the firmware's framebuffer" grep -qF "card0: the firmware's framebuffer (simple-framebuffer)" <<<"$report"
+check "next: modeset" grep -qF 'nvidia-drm.modeset=1 must be on the kernel command line' <<<"$report"
+check "nothing about nouveau now" bash -c '! grep -q "linux-firmware-nvidia\|nouveau took" <<<"$1"' _ "$report"
+check "nor about Xwayland on glamor" bash -c '! grep -q "Xwayland renders on the processor" <<<"$1"' _ "$report"
 printf 'test-hardware-report: passed\n'

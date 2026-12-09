@@ -158,7 +158,8 @@ pub struct Launch {
 /// How the games of a background launcher start (`Source::configure`).
 #[derive(Debug, Clone)]
 pub struct Settings {
-    /// The dedicated card's offload variables, empty with one card (ADR 0062).
+    /// The variables the launcher's client gets, and its games with it. Never a graphics card's
+    /// (lot J-43): those go to each game alone (`Source::start_game`).
     pub offload: Vec<(String, String)>,
     /// Gives a launcher's command the environment the interface was started with.
     pub prepare: fn(&mut Command) -> &mut Command,
@@ -317,9 +318,15 @@ pub trait Source: Send + Sync + fmt::Debug {
     /// How to start `id`; the caller spawns it with the environment it chooses.
     fn launch(&self, id: &Id) -> Result<Launch, Error>;
     /// Starts `id` through the launcher's own client, with the variables its games get (lot
-    /// J-44, issue #866); `None` when the source has none: the caller spawns `launch` then.
-    fn start_game(&self, _id: &Id) -> Option<Result<(), Error>> {
+    /// J-44, issue #866) and `card`, the variables of the graphics card chosen for it, given to
+    /// the game alone (lot J-43, issue #874); `None` when the source has none: the caller spawns
+    /// `launch` then.
+    fn start_game(&self, _id: &Id, _card: &[(String, String)]) -> Option<Result<(), Error>> {
         None
+    }
+    /// The processes of `id` running now: what the graphics card it uses is read from.
+    fn processes(&self, _id: &Id) -> Vec<u32> {
+        Vec::new()
     }
     /// What the launcher does for `id`, asked to start and not running yet.
     fn starting(&self, _id: &Id) -> Option<Starting> {
@@ -343,8 +350,8 @@ pub trait Source: Send + Sync + fmt::Debug {
     fn downloads(&self) -> Vec<(Id, Progress)> {
         Vec::new()
     }
-    /// How the games of a launcher running in the background start: the dedicated card's
-    /// variables, and what the interface gives a child before its own environment narrowed.
+    /// How the games of a launcher running in the background start: the variables its client
+    /// gets, and what the interface gives a child before its own environment narrowed.
     fn configure(&mut self, _settings: &Settings) {}
     /// What to do just before `id` starts: Steam links the prefix's Documents to `documents`.
     fn before_launch(&self, _id: &Id, _documents: &Path) -> Result<(), Error> {
