@@ -488,11 +488,12 @@ sees `wayland-2` and not `wayland-2-shell` (see ADR 0021).
   request, and EWMH tells window managers to ignore it (the state follows minimizing, it does
   not cause it). Coming back (`WM_CHANGE_STATE` with `NormalState`) is left to the dock and the
   keys, as for Wayland, which has no such request.
-- **`WM_STATE` of a minimized X11 window.** It stays `NormalState`, where the ICCCM expects
-  `IconicState`. smithay 0.7 only sets `IconicState` through `X11Surface::set_mapped(false)`,
-  which also unmaps the frame: XWayland then drops the window's surface, which the compositor
-  reads as the application withdrawing it. X11 applications see `_NET_WM_STATE_HIDDEN` and
-  receive one frame callback a second, which is enough so far.
+- **`WM_STATE` of a minimized X11 window.** `IconicState` while minimized, `NormalState` once
+  back (issue #916), written by the compositor on its own X11 connection (`x11_activation.rs`):
+  smithay 0.7 only sets `IconicState` through `X11Surface::set_mapped(false)`, which also unmaps
+  the frame, and XWayland would then drop the window's surface. X11 applications also see
+  `_NET_WM_STATE_HIDDEN` and receive one frame callback a second. A window its application
+  unmaps is `WithdrawnState` (see "XWayland", lot Q-277).
 
 ### Workspaces
 
@@ -734,7 +735,10 @@ model from 1 to 9 workspaces (`src/shell/workspaces.rs`).
 
 `tests/xwayland.rs` also checks that the real XWayland is not a shell client, that the shell
 socket goes away with the compositor, and that an X11 window minimized by the shell, then
-withdrawn by its application and mapped again, is no longer hidden (`_NET_WM_STATE_HIDDEN`). Iconified by
+withdrawn by its application and mapped again, is no longer hidden (`_NET_WM_STATE_HIDDEN`).
+A window withdrawn by its application, shown or minimized, is `WithdrawnState` for X, then
+`NormalState` mapped again; a client that withdraws its window as Wine does (unmap, synthetic
+`UnmapNotify`, wait for `WithdrawnState`, map) gets it back (lot Q-277). Iconified by
 its application (`WM_CHANGE_STATE`), the window is minimized and hidden for the X server, and
 `activate` brings it back with the keyboard.
 
@@ -960,6 +964,22 @@ compositor creates `/tmp/.X11-unix` if it is missing, with the permissions syste
 - An X11 window takes its new size as soon as it is sent. During a resize, its place is
   therefore realigned right away, without waiting for its content.
 - The title is `_NET_WM_NAME` or `WM_NAME`.
+- **Withdrawn** (lot Q-277). A window its application unmaps (`XUnmapWindow`, or
+  `XWithdrawWindow` and its synthetic `UnmapNotify` to the root window) leaves with its closing
+  animation and gets `WM_STATE` `WithdrawnState`, as ICCCM 4.1.4 asks of the window manager.
+  Wine and Proton unmap a window to change its style or size, or to hide it in the tray, and map
+  it again only once they read that state: without it, the RSI Launcher under GE-Proton hid
+  0.7 s after it opened and never came back, not even from its tray icon. smithay 0.7 does not
+  write it: its `UnmapNotify` destroys the frame before calling `XwmHandler::unmapped_window`,
+  after which `X11Surface::set_mapped(false)` does nothing, and it would write `IconicState`,
+  the compositor's minimize. The compositor writes it on its own X11 connection
+  (`State::x11_withdrawn`), and writes `NormalState` there again at the next map, so that the
+  states written on that connection keep their order. smithay after 0.7 does it itself
+  (upstream commits `eea66710`, `3a08ff96`): the compositor's write can go with that upgrade.
+  Still open, until that upgrade: `_NET_WM_STATE` stays on a withdrawn window (EWMH asks the
+  window manager to remove it; `_NET_WM_STATE_HIDDEN` alone is cleared, see "Minimize requested
+  by the application"), and a synthetic `UnmapNotify` that comes while the window is still
+  mapped is not unmapped first (upstream `e592965a`).
 
 **Menus and tooltips.** Override-redirect windows place themselves, above the others. They are
 drawn as they are, like Wayland menus: no corners, border, shadow, animation or grab band. A
@@ -2585,7 +2605,8 @@ or nothing has the keyboard (`game_may_come_back`); a layer surface with the key
 Access menu) keeps it, and on the desktop the rule of lot Q-52 stands.
 
 `WM_STATE` follows what is shown (ICCCM 4.1.3.1, 4.1.4; `x11_activation.rs`): smithay 0.7 writes
-it only at map and unmap, so a minimized X11 window stayed `NormalState`, and Wine, which learns
+it only at map (and `WithdrawnState` at an application's unmap is the compositor's too, lot
+Q-277), so a minimized X11 window stayed `NormalState`, and Wine, which learns
 from that property alone that its window is iconic or restored, kept the game minimized for
 itself: it refused `WM_TAKE_FOCUS` and drew nothing (black screen, measured on the reference
 laptop). A window minimized is now `IconicState`, `NormalState` again before it gets the
