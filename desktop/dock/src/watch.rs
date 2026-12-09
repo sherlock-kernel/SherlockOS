@@ -32,11 +32,28 @@ const GONE: u32 = libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED;
 /// The configuration at `path`, each time it changes. Problems are logged; an unreadable file
 /// is logged and skipped. The thread stops when the stream is dropped.
 pub fn watch(path: PathBuf) -> impl Stream<Item = Box<DockConfig>> {
+    watch_with(path, |path| load(path).map(Box::new))
+}
+
+/// Whether the games and their launchers show on the desktop, by `games.conf` at `path`, each
+/// time it changes (issue #944): an absent file, or one that cannot be read, hides them.
+pub fn games(path: PathBuf) -> impl Stream<Item = bool> {
+    watch_with(path, |path| {
+        let config = desktop_config::games::Config::read(path).unwrap_or_default();
+        Ok(config.desktop)
+    })
+}
+
+/// What `read` gives of the file at `path`, at the start then each time it changes.
+fn watch_with<T: PartialEq + Clone + Send + 'static>(
+    path: PathBuf,
+    read: impl Fn(&Path) -> io::Result<T> + Send + 'static,
+) -> impl Stream<Item = T> {
     let (sender, receiver) = mpsc::unbounded();
     let spawned = std::thread::Builder::new()
         .name(String::from("watch-config"))
         .spawn(move || {
-            if let Err(error) = run(&path, &sender) {
+            if let Err(error) = run(&path, &read, &sender) {
                 tracing::warn!(%error, path = %path.display(), "cannot watch the configuration");
             }
         });
@@ -47,7 +64,11 @@ pub fn watch(path: PathBuf) -> impl Stream<Item = Box<DockConfig>> {
 }
 
 /// Watches until the receiver is dropped (`Ok`) or inotify fails.
-fn run(path: &Path, sender: &mpsc::UnboundedSender<Box<DockConfig>>) -> io::Result<()> {
+fn run<T: PartialEq + Clone>(
+    path: &Path,
+    read: &impl Fn(&Path) -> io::Result<T>,
+    sender: &mpsc::UnboundedSender<T>,
+) -> io::Result<()> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::other("no directory or file name"));
     };
@@ -55,13 +76,13 @@ fn run(path: &Path, sender: &mpsc::UnboundedSender<Box<DockConfig>>) -> io::Resu
     // own reading at startup and this thread is not missed.
     let mut last = None;
     // Sends the file's state when it changed; `false` once the dock is gone.
-    let send = |last: &mut Option<DockConfig>| {
-        if let Ok(config) = load(path)
+    let send = |last: &mut Option<T>| {
+        if let Ok(config) = read(path)
             && last.as_ref() != Some(&config)
         {
             tracing::info!(path = %path.display(), "configuration read");
             *last = Some(config.clone());
-            return sender.unbounded_send(Box::new(config)).is_ok();
+            return sender.unbounded_send(config).is_ok();
         }
         true
     };

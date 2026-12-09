@@ -91,20 +91,12 @@ impl App {
             }
             Some(Status::Validating | Status::Uninstalling) => {}
             Some(Status::Queued | Status::Installed) => main.extend([downloads, cancel]),
-            // A download Steam paused, or left without its manifest (issue #913).
-            Some(Status::Paused) if !self.paused && self.can_resume_in(id) => {
+            // Paused or resumed only as Steam's own (lot J-45): « Reprendre » on a download
+            // Steam paused, or left without its manifest (issue #913); no « Mettre en pause », Steam has no address for it.
+            Some(Status::Paused) if self.can_resume_in(id) => {
                 main.extend([Target::ResumeIn(id.clone()), cancel]);
             }
-            Some(Status::Downloading | Status::Paused) => {
-                if can.pause {
-                    main.push(if self.paused {
-                        Target::Continue
-                    } else {
-                        Target::Pause
-                    });
-                }
-                main.push(cancel);
-            }
+            Some(Status::Downloading | Status::Paused) => main.push(cancel),
         }
         let mut rows = vec![main];
         if game.installed && can.logs && self.failed_launch(id).is_some() {

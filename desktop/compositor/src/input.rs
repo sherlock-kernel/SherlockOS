@@ -938,7 +938,7 @@ impl State {
         }
         let shortcut = keyboard.input(self, key, key_state, serial, time, |state, mods, sym| {
             let sym = sym.modified_sym();
-            // The gesture key pressed and released alone toggles Mission Control (lot D-33).
+            // The gesture key pressed and released alone toggles the launcher (lot Q-269).
             let other = if state.nested { mods.logo } else { mods.alt };
             let alone = !mods.ctrl && !mods.shift && !other;
             let gesture_key = crate::mission_control::is_gesture_key(state.nested, sym);
@@ -1074,8 +1074,9 @@ impl State {
         if let Some(Some(shortcut)) = shortcut {
             self.run_shortcut(shortcut);
         }
+        // The gesture key alone opens, or closes, the launcher, as Super + Space does (lot Q-269).
         if self.overview.take_toggle() && !self.is_locked() {
-            self.toggle_overview();
+            self.start_launcher();
         }
     }
 

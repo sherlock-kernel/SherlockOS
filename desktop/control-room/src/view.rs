@@ -326,6 +326,7 @@ impl App {
                 Page::Bar => self.bar_page(inner),
                 Page::Keyboard => self.keyboard(inner),
                 Page::KeyLight => self.keylight_page(inner),
+                Page::Fans => self.fans_page(inner),
                 Page::Language => self.language(inner),
                 Page::Touchpad => self.touchpad(inner),
                 Page::Accessibility => self.accessibility(inner),

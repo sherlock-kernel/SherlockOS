@@ -3026,6 +3026,53 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Lot Q-269: the gesture key alone, pressed then released with nothing in between, starts
+    /// the launcher (again to close it) and does not open Mission Control; with another key
+    /// between, it starts nothing.
+    #[test]
+    fn the_gesture_key_alone_starts_the_launcher() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut h = Harness::start();
+        let dir = std::env::temp_dir().join(format!("launcher-alone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("started");
+        let program = dir.join("launcher");
+        let script = format!("#!/bin/sh\necho started >> '{}'\n", marker.display());
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        h.state.set_launcher_program(program);
+        let started = |n: usize| {
+            for _ in 0..500 {
+                let lines = std::fs::read_to_string(&marker).map_or(0, |t| t.lines().count());
+                if lines >= n {
+                    return lines;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            0
+        };
+        let tap = |h: &mut Harness| {
+            h.state
+                .keyboard_key(Keycode::new(KEY_SUPER), KeyState::Pressed, 20);
+            h.state
+                .keyboard_key(Keycode::new(KEY_SUPER), KeyState::Released, 21);
+        };
+        tap(&mut h);
+        assert_eq!(started(1), 1, "Super alone starts the launcher");
+        assert!(
+            !h.state.overview_open(),
+            "and does not open Mission Control"
+        );
+        tap(&mut h);
+        assert_eq!(started(2), 2, "again, it closes the open one");
+        // Super with a key between is not alone: Super + Space is one start, not two.
+        h.shortcut(KEY_SPACE);
+        assert_eq!(started(3), 3, "Super + Space starts it once");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(started(3), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The xkb code of the key that types a comma in the layout of the harness, the machine's:
     /// its own key in US (59), the key right of N in AZERTY (58).
     fn comma_key() -> u32 {

@@ -60,6 +60,7 @@ pub enum Page {
     Bluetooth,
     Network,
     Energy,
+    Fans,
     Appearance,
     Dock,
     Bar,
@@ -86,7 +87,7 @@ impl Page {
     /// Every page, in the sidebar's order: section by section (`Section::ALL`), and in each
     /// section the order its pages are shown in. A new page takes its place here and its
     /// section in `section`.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Network,
         Self::Bluetooth,
         Self::Displays,
@@ -105,6 +106,7 @@ impl Page {
         Self::Clipboard,
         Self::Recommendations,
         Self::Energy,
+        Self::Fans,
         Self::Updates,
         Self::Modules,
         Self::DefaultApps,
@@ -130,6 +132,7 @@ impl Page {
             }
             Self::Recommendations
             | Self::Energy
+            | Self::Fans
             | Self::Updates
             | Self::Modules
             | Self::DefaultApps
@@ -160,6 +163,7 @@ impl Page {
             Self::Bluetooth => t::BLUETOOTH.get(),
             Self::Network => t::NETWORK.get(),
             Self::Energy => t::ENERGY.get(),
+            Self::Fans => t::FANS.get(),
             Self::Appearance => t::APPEARANCE.get(),
             Self::Dock => t::DOCK.get(),
             Self::Bar => t::BAR.get(),
@@ -191,6 +195,7 @@ impl Page {
             Self::Bluetooth => t::BLUETOOTH_ABOUT.get(),
             Self::Network => t::NETWORK_ABOUT.get(),
             Self::Energy => t::ENERGY_ABOUT.get(),
+            Self::Fans => t::FANS_ABOUT.get(),
             Self::Appearance => t::APPEARANCE_ABOUT.get(),
             Self::Dock => t::DOCK_ABOUT.get(),
             Self::Bar => t::BAR_ABOUT.get(),
@@ -222,6 +227,7 @@ impl Page {
             Self::Bluetooth => "bluetooth",
             Self::Network => "network",
             Self::Energy => "energy",
+            Self::Fans => "fans",
             Self::Appearance => "appearance",
             Self::Dock => "dock",
             Self::Bar => "bar",
@@ -256,6 +262,7 @@ impl Page {
             Self::Bluetooth => Icon::Bluetooth,
             Self::Network => Icon::Network,
             Self::Energy => Icon::Battery,
+            Self::Fans => Icon::Restart,
             Self::Appearance => Icon::Image,
             Self::Dock => Icon::Dock,
             // The author's sixth lot (lot E-20d): a screen with its bar, the circular arrow.
@@ -305,6 +312,9 @@ pub enum Setting {
     KeyLightColour,
     KeyLightEffect,
     KeyLightBrightness,
+    FanSpeed,
+    FanProfile,
+    FanCurve,
     ScreenOff,
     PowerProfile,
     Theme,
@@ -366,6 +376,8 @@ pub enum Setting {
     PresenceCompanion,
     PresenceBar,
     PresenceSeasons,
+    /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944).
+    GamesOnDesktop,
     Version,
     Build,
     Kernel,
@@ -416,7 +428,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 135] = [
+    pub const ALL: [Self; 139] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -435,6 +447,9 @@ impl Setting {
         Self::KeyLightColour,
         Self::KeyLightEffect,
         Self::KeyLightBrightness,
+        Self::FanSpeed,
+        Self::FanProfile,
+        Self::FanCurve,
         Self::ScreenOff,
         Self::PowerProfile,
         Self::Theme,
@@ -493,6 +508,7 @@ impl Setting {
         Self::App(Kind::Images),
         Self::App(Kind::Video),
         Self::App(Kind::Music),
+        Self::GamesOnDesktop,
         Self::AlertDisk,
         Self::AlertDiskPercent,
         Self::AlertUnits,
@@ -584,6 +600,9 @@ impl Setting {
                 t::KEYLIGHT_BRIGHTNESS.get(),
                 t::KEYLIGHT_WORDS.get(),
             ),
+            Self::FanSpeed => (Fans, t::FAN_SPEED.get(), t::FANS_WORDS.get()),
+            Self::FanProfile => (Fans, t::FAN_PROFILE.get(), t::FANS_WORDS.get()),
+            Self::FanCurve => (Fans, t::FAN_CURVE.get(), t::FANS_WORDS.get()),
             Self::ScreenOff => (Energy, t::SCREEN_OFF.get(), t::SCREEN_OFF_WORDS.get()),
             Self::PowerProfile => (Energy, t::POWER_PROFILE.get(), t::PROFILE_WORDS.get()),
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
@@ -655,6 +674,11 @@ impl Setting {
             ),
             Self::Effects => (Accessibility, t::EFFECTS.get(), t::EFFECTS_WORDS.get()),
             Self::App(kind) => (DefaultApps, kind.texts().0, t::APPS_WORDS.get()),
+            Self::GamesOnDesktop => (
+                DefaultApps,
+                t::GAMES_ON_DESKTOP.get(),
+                t::GAMES_ON_DESKTOP_WORDS.get(),
+            ),
             Self::AlertDisk => (Sherlock, t::ALERT_DISK.get(), t::ALERT_WORDS.get()),
             Self::AlertDiskPercent => (Sherlock, t::ALERT_DISK_PERCENT.get(), t::ALERT_WORDS.get()),
             Self::AlertUnits => (Sherlock, t::ALERT_UNITS.get(), t::ALERT_WORDS.get()),
@@ -835,16 +859,20 @@ impl Setting {
                 _ => File::Alerts,
             },
             Page::Accessibility => File::Appearance,
+            Page::DefaultApps => match self {
+                Self::GamesOnDesktop => File::Games,
+                _ => return None,
+            },
             Page::Displays
             | Page::Containers
             | Page::Modules
             | Page::Sound
             | Page::Bluetooth
             | Page::Network
-            | Page::DefaultApps
             | Page::About
             | Page::Updates
             | Page::KeyLight
+            | Page::Fans
             | Page::Users
             | Page::Recommendations
             | Page::Security => {
@@ -958,6 +986,7 @@ mod tests {
                 vec![
                     Recommendations,
                     Energy,
+                    Fans,
                     Updates,
                     Modules,
                     DefaultApps,

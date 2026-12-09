@@ -18,10 +18,16 @@
 //!   screen, without the minimize and restore effects (a flicker at every start, seen on the
 //!   reference laptop). Only `WM_STATE` says iconic, then normal after `BOUNCE_DELAY`, with the
 //!   keyboard given again: what makes Wine restore it. `BOUNCES` times at most within
-//!   `BOUNCE_SPAN`; past that, or over the Quick Access menu or Discord's panel, it is minimized
-//!   as asked until the Games interface asks.
+//!   `BOUNCE_SPAN`; past that, it is minimized as asked until the Games interface asks.
+//! - The game minimizes itself under the Quick Access menu or Discord's panel, an anchored
+//!   surface of the shell with the keyboard (issue #976): it stays on the screen under the panel
+//!   (`hold_game`), so that the panel shows over the game and « Capture » captures the game, not
+//!   the Games interface behind it. `WM_STATE` goes iconic, as it asked, then normal again after
+//!   `BOUNCE_DELAY`, without the keyboard: Wine restores the window and draws it again (iconic,
+//!   Proton shows it black). Once per opening of the panel: minimized again under it, it stays
+//!   iconic, no loop. It is normal for X again when it gets the keyboard back (`release_held`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -33,7 +39,7 @@ use smithay::{
     xwayland::X11Surface,
 };
 
-use crate::State;
+use crate::{State, focus::KeyboardFocus};
 
 /// The file the Games interface writes to bring the game back.
 pub const REQUEST_FILE: &str = "sherlockos-game-front";
@@ -53,6 +59,14 @@ const BOUNCE_SPAN: Duration = Duration::from_secs(20);
 /// When a game's window last came back by itself.
 #[derive(Default)]
 struct Bounces(RefCell<Vec<Instant>>);
+
+/// A game kept on the screen under a panel (`hold_game`): whether it is iconic for X, and whether
+/// it was already made normal again under this panel.
+#[derive(Default)]
+struct Held {
+    iconic: Cell<bool>,
+    restored: Cell<bool>,
+}
 
 /// Whether one of `names` is a game Steam started (`steam_app_<id>`).
 pub fn names_a_game<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
@@ -97,6 +111,12 @@ pub fn environ_names_a_game(environ: &[u8]) -> bool {
     })
 }
 
+/// Whether a game that minimizes itself stays on the screen, iconic for X only: in the game
+/// mode, under an anchored surface of the shell with the keyboard (issue #976).
+pub fn held_under_panel(game_mode: bool, game: bool, keyboard: Front) -> bool {
+    game_mode && game && keyboard == Front::Panel
+}
+
 /// Whether a game's own request to come back is obeyed: in the game mode, while the Games
 /// interface has the keyboard, or nothing has it (the game minimized, nothing else shown). A
 /// layer surface with the keyboard (the Quick Access menu) keeps it.
@@ -109,7 +129,9 @@ pub fn game_may_come_back(game_mode: bool, keyboard: Front) -> bool {
 pub enum Front {
     Nothing,
     GamesInterface,
-    /// Another window, or a layer surface.
+    /// An anchored surface of the shell: the Quick Access menu, Discord's panel.
+    Panel,
+    /// Another window.
     Other,
 }
 
@@ -145,9 +167,13 @@ fn pid(surface: &X11Surface) -> Option<u32> {
 impl State {
     /// What has the keyboard, for a game that asks to come back.
     pub(crate) fn front(&self) -> Front {
-        let keyboard = self.seat.get_keyboard();
-        if keyboard.and_then(|k| k.current_focus()).is_none() {
-            return Front::Nothing;
+        let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        match focus {
+            None => return Front::Nothing,
+            Some(KeyboardFocus::Wayland(surface)) if self.layer_for(&surface).is_some() => {
+                return Front::Panel;
+            }
+            Some(_) => {}
         }
         match self.focused_window() {
             Some(window)
@@ -182,6 +208,81 @@ impl State {
         true
     }
 
+    /// Whether `window`, minimizing itself now, stays on the screen under a panel
+    /// (`held_under_panel`).
+    pub(crate) fn game_held_under_panel(&self, window: &Window) -> bool {
+        let Some(surface) = window.x11_surface() else {
+            return false;
+        };
+        let game = names_a_game([surface.class().as_str(), surface.instance().as_str()]);
+        held_under_panel(crate::mode_switch::in_game_mode(), game, self.front())
+    }
+
+    /// The game `window` asked to be minimized under a panel: shown in place, without the
+    /// keyboard. Iconic for X, as it asked, then normal again after `BOUNCE_DELAY`, still without
+    /// the keyboard, once per opening of the panel: Wine draws a minimized window black.
+    pub(crate) fn hold_game(&mut self, window: &Window) {
+        if let Some(surface) = window.x11_surface() {
+            self.x11_wm_state(surface, true);
+        }
+        let held = window.user_data().get_or_insert(Held::default);
+        held.iconic.set(true);
+        let restore = !held.restored.replace(true);
+        tracing::info!(
+            title = State::title(window),
+            restore,
+            "the game minimized itself under a panel: kept on the screen"
+        );
+        self.queue_redraw();
+        if !restore {
+            return;
+        }
+        let window = window.clone();
+        let timer = Timer::from_duration(BOUNCE_DELAY);
+        let inserted = self.loop_handle.insert_source(timer, move |_, _, state| {
+            let held = window.user_data().get::<Held>();
+            if window.alive()
+                && !state.is_minimized(&window)
+                && held.is_some_and(|h| h.iconic.replace(false))
+                && let Some(surface) = window.x11_surface()
+            {
+                tracing::info!(
+                    title = State::title(&window),
+                    "the game under a panel: normal again, drawn"
+                );
+                state.x11_wm_state(surface, false);
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(err) = inserted {
+            tracing::warn!("the game under the panel stays iconic: {}", err.error);
+        }
+    }
+
+    /// Whether `window` is a game kept on the screen under a panel, iconic for X.
+    pub fn is_held(&self, window: &Window) -> bool {
+        window
+            .user_data()
+            .get::<Held>()
+            .is_some_and(|h| h.iconic.get())
+    }
+
+    /// `window` gets the keyboard or is minimized: no longer held, and a next panel may make it
+    /// normal again once more. Getting the keyboard while iconic, it is normal again for X
+    /// first, as `activate` does for a minimized window: Wine restores its window on that change.
+    pub(crate) fn release_held(&self, window: &Window, focused: bool) {
+        let Some(held) = window.user_data().get::<Held>() else {
+            return;
+        };
+        held.restored.set(false);
+        if held.iconic.replace(false)
+            && focused
+            && let Some(surface) = window.x11_surface()
+        {
+            self.x11_wm_state(surface, false);
+        }
+    }
+
     /// The game `window` asked to be minimized and comes back: it stays shown, in place; only
     /// `WM_STATE` goes iconic, then normal after `BOUNCE_DELAY` with the keyboard given again.
     /// If something of the player's came in front meanwhile, it is minimized as it asked.
@@ -209,6 +310,8 @@ impl State {
                 } else {
                     state.focus(Some(window.clone()));
                 }
+            } else if state.front() == Front::Panel {
+                state.hold_game(&window);
             } else {
                 state.minimize(&window);
             }
@@ -336,8 +439,12 @@ mod tests {
         assert!(bounces_back(true, true, Front::Nothing, false));
         assert!(bounces_back(true, true, Front::GamesInterface, false));
         assert!(
+            !bounces_back(true, true, Front::Panel, false),
+            "under the Quick Access menu or Discord: held instead"
+        );
+        assert!(
             !bounces_back(true, true, Front::Other, false),
-            "over the Quick Access menu or Discord"
+            "a question of Steam"
         );
         assert!(
             !bounces_back(true, false, Front::Nothing, false),
@@ -349,13 +456,35 @@ mod tests {
         );
     }
 
+    /// Issue #976: under the Quick Access menu, the game stayed minimized, and the panel showed
+    /// over the Games interface; « Capture » captured the interface.
+    #[test]
+    fn a_game_that_minimizes_itself_under_a_panel_stays_on_the_screen() {
+        assert!(held_under_panel(true, true, Front::Panel));
+        assert!(
+            !held_under_panel(true, true, Front::Other),
+            "another window"
+        );
+        assert!(
+            !held_under_panel(true, true, Front::Nothing),
+            "bounces back"
+        );
+        assert!(!held_under_panel(true, true, Front::GamesInterface));
+        assert!(!held_under_panel(true, false, Front::Panel), "not a game");
+        assert!(!held_under_panel(false, true, Front::Panel), "the desktop");
+    }
+
     #[test]
     fn a_game_comes_back_by_itself_only_over_the_games_interface() {
         assert!(game_may_come_back(true, Front::Nothing));
         assert!(game_may_come_back(true, Front::GamesInterface));
         assert!(
+            !game_may_come_back(true, Front::Panel),
+            "the Quick Access menu, Discord"
+        );
+        assert!(
             !game_may_come_back(true, Front::Other),
-            "the Quick Access menu, Discord, a question of Steam"
+            "a question of Steam"
         );
         assert!(!game_may_come_back(false, Front::Nothing), "the desktop");
         assert!(!game_may_come_back(false, Front::GamesInterface));

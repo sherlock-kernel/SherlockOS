@@ -6,12 +6,13 @@ use sherlock_ui::games::text as t;
 use sherlock_ui::i18n::Tr;
 use sherlock_ui::icon::Icon;
 
-use super::onboarding::{presence_words, service_icon};
+use super::onboarding::service_icon;
 use super::panel::{Choice, End, Lead, Row};
 use crate::app::accounts::{Action, Line, Menu, Page};
 use crate::app::{App, Target};
 use crate::offload::Card;
 use crate::onboarding::{Presence, Service};
+use crate::quick::DiscordState;
 
 type Part<'a> = iced::Element<'a, crate::app::Message>;
 
@@ -95,18 +96,39 @@ impl App {
                 Some(card_words(self.saved.card).get().to_owned()),
                 End::Chevron,
             ),
-            Action::Discord => plain(
-                Lead::Icon(service_icon(Service::Discord)),
-                Service::Discord.name(),
-                self.presence(Service::Discord)
-                    .map(|p| presence_words(p).to_owned()),
-                End::Nothing,
-            ),
+            // The same states as its tile in « Accès rapide » (lot J-49).
+            Action::Discord => {
+                let lead = Lead::Icon(service_icon(Service::Discord));
+                let name = Service::Discord.name();
+                match self.discord_state() {
+                    DiscordState::NoFlatpak => Choice {
+                        line: Some((self.discord_words(), false)),
+                        ..plain(
+                            Lead::Greyed(service_icon(Service::Discord)),
+                            name,
+                            None,
+                            End::Nothing,
+                        )
+                    },
+                    DiscordState::Installing(_) => Choice {
+                        line: Some((self.discord_words(), false)),
+                        ..plain(lead, name, None, End::Nothing)
+                    },
+                    DiscordState::Open => plain(lead, name, Some(self.discord_words()), End::Open),
+                    _ => plain(lead, name, Some(self.discord_words()), End::Nothing),
+                }
+            }
             Action::Steam => plain(
                 Lead::Icon(Icon::Maximize),
                 t::MENU_OPEN_STEAM.get(),
                 None,
                 End::Nothing,
+            ),
+            Action::FirstSteps => plain(
+                Lead::Icon(Icon::Information),
+                t::MENU_FIRST_STEPS.get(),
+                None,
+                End::Chevron,
             ),
             Action::Desktop => plain(
                 Lead::Icon(Icon::Desktop),

@@ -498,36 +498,7 @@ fn captures_of_the_screens() {
 
     // Sherlock asked on a game: his steps, what he found, the fixes.
     let mut app = library();
-    let _ = app.update(Message::Activate(Target::Open(id(2))));
-    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
-    {
-        use games::compat::{Cause, Confidence, Diagnosis, Fix, Kind as Why, Preset, Verdict};
-        let found = Diagnosis {
-            causes: vec![
-                Cause {
-                    kind: Why::VcRuntime,
-                    evidence: vec![
-                        "err:module:import_dll Library MSVCP140.dll (needed by Game.exe) not found"
-                            .into(),
-                    ],
-                    confidence: Confidence::High,
-                },
-                Cause {
-                    kind: Why::Dxvk,
-                    evidence: vec!["err:   DXVK: No adapters found".into()],
-                    confidence: Confidence::Medium,
-                },
-            ],
-            steps: vec![
-                Fix::Redistributable("vcrun2022"),
-                Fix::LaunchOptions(Preset::Wined3d),
-                Fix::SwitchTool("proton_experimental".into()),
-                Fix::RepairPrefix,
-            ],
-            verdict: Verdict::Fixable,
-        };
-        let _ = app.update(Message::Diagnosed(id(2), Box::new(found)));
-    }
+    sherlock_found(&mut app);
     settle(&mut app);
     capture(&app, "sherlock-fixes", BOARD);
     // Halfway through his steps.
@@ -935,6 +906,42 @@ fn captures_of_the_launch() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// Every text of `ui` that « … » shortened (`sherlock_ui::ellipsis`) although it is one of
+/// `known`, the wordings that must show whole: `cut_texts` cannot see these, the text drawn is
+/// the shortened one and it fits its box (issue #977).
+fn elided_texts(ui: &mut Simulator<'_, Message>, known: &[&str]) -> Vec<String> {
+    use iced_test::selector::{Candidate, Selector};
+    use std::sync::{Mutex, PoisonError};
+    struct Elided<'k> {
+        known: &'k [&'k str],
+        found: Arc<Mutex<Vec<String>>>,
+    }
+    impl Selector for Elided<'_> {
+        type Output = ();
+        fn select(&mut self, candidate: Candidate<'_>) -> Option<()> {
+            if let Candidate::Text { content, .. } = candidate
+                && let Some(start) = content.strip_suffix(sherlock_ui::ellipsis::MARK)
+                && !start.is_empty()
+                && !self.known.contains(&content)
+                && let Some(whole) = self.known.iter().find(|k| k.starts_with(start))
+            {
+                let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+                found.push(format!("{content:?} for {whole:?}"));
+            }
+            None
+        }
+        fn description(&self) -> String {
+            String::from("every wording that « … » shortened")
+        }
+    }
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let _ = ui.find(Elided {
+        known,
+        found: found.clone(),
+    });
+    std::mem::take(&mut *found.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
 /// The texts of `app`'s window cut at `size`.
 fn cut_of(app: &App, size: (f32, f32)) -> Vec<String> {
     let settings = Settings {
@@ -1106,8 +1113,9 @@ fn the_home_says_only_what_is_true() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
-/// The onboarding of the game mode (lot J-34), every screen in both themes, at 1080p (laid out
-/// as the interface lays it out there: 1600 by 900 at a scale of 1.2) and at 1280 by 720.
+/// The onboarding of the game mode (lots J-34 and J-50), every screen in both themes, at 1080p
+/// (laid out as the interface lays it out there: 1600 by 900 at a scale of 1.2) and at 1280 by
+/// 720.
 #[test]
 fn captures_of_the_onboarding() {
     use crate::onboarding::{Choice, Onboarding, Presence, Service, Step};
@@ -1129,24 +1137,13 @@ fn captures_of_the_onboarding() {
             };
             let mut app = library();
             app.screen_size = iced::Size::new(screen.0, screen.1);
-            app.full.libraries.push(games::source::Library {
-                path: PathBuf::from("/run/media/jeux"),
-                label: Some("Disque de jeux".into()),
-                space: Some(games::source::Space {
-                    free: 1_650_000_000_000,
-                    total: 2_000_000_000_000,
-                }),
-            });
-            app.onboarding = Some(Onboarding::first(None));
+            app.onboarding = Some(Onboarding::first());
             app.focus = Focus::at(0, 0);
             app.notice = None;
             let _ = app.update(Message::Probed(vec![
                 (Service::Steam, Presence::SignedOut),
                 (Service::Discord, Presence::Absent),
             ]));
-            shot(&mut app, "welcome");
-
-            let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
             assert_eq!(app.focused(), Some(Target::Connect(Service::Steam)));
             shot(&mut app, "accounts");
             // Discord installing from its card: for how long (lot Q-220).
@@ -1232,13 +1229,12 @@ fn captures_of_the_onboarding() {
             );
             shot(&mut app, "controller");
 
+            // « Trois boutons à connaître », in the controller's marks, then as keys.
             let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
-            let _ = app.update(Message::Activate(Target::Place(1)));
-            shot(&mut app, "library");
-
-            let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
-            assert_eq!(app.saved.library, Some(PathBuf::from("/run/media/jeux")));
-            shot(&mut app, "ready");
+            assert_eq!(app.onboarding.as_ref().map(|o| o.step), Some(Step::Buttons));
+            shot(&mut app, "buttons");
+            let _ = app.update(Message::Key(Press::Move(crate::focus::Direction::Down)));
+            shot(&mut app, "buttons-keys");
         }
     }
     color::set_active(Theme::Dark);
@@ -1287,14 +1283,18 @@ fn captures_of_the_menu() {
         t::MENU_SIGN_OUT,
         t::MENU_SIGN_OUT_LINE,
         t::ACCOUNT_STEAM_WHERE,
-        t::INSTALLED_APP,
-        t::INSTALLING,
+        t::OPEN,
         t::HINT_SELECT,
         t::HINT_CLOSE,
     ]
     .iter()
     .map(|w| w.get())
-    .chain(["Watson", "Discord", "1 connectée"])
+    .chain([
+        "Watson",
+        "Discord",
+        "1 connectée",
+        "Installation de Discord",
+    ])
     .collect();
     let mut cut = Vec::new();
     let mut check = |app: &mut App, state: &str, theme: &str, size: &str, laid, shown: &[&str]| {
@@ -1312,6 +1312,12 @@ fn captures_of_the_menu() {
                 .filter(|text| ours.iter().any(|o| text.starts_with(&format!("{o:?}"))))
                 .map(|text| format!("{name}: {text}")),
         );
+        // « Carte graphique » cut as « Carte graphi… » is drawn whole as far as the window goes.
+        cut.extend(
+            elided_texts(&mut ui, &ours)
+                .into_iter()
+                .map(|text| format!("{name}: {text}")),
+        );
     };
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(which);
@@ -1327,11 +1333,14 @@ fn captures_of_the_menu() {
                 (Service::Discord, Presence::Installed),
             ]));
             let _ = app.update(Message::Persona(Some("Watson".into())));
+            // Discord's row says what its tile says (lot J-49).
+            app.discord = crate::quick::DiscordState::Open;
             let shown = [
                 "Watson",
                 "Compte Steam · connecté",
                 "1 connectée",
                 "Automatique",
+                t::OPEN.get(),
             ];
             check(&mut app, "", theme_name, size_name, laid, &shown);
             let _ = app.update(Message::Press(Press::Select));
@@ -1346,13 +1355,77 @@ fn captures_of_the_menu() {
                 (Service::Steam, Presence::SignedOut),
                 (Service::Discord, Presence::Installing),
             ]));
-            let shown = ["Compte Steam · non connecté", "Installation…"];
+            crate::quick::show_progress(Some(40));
+            let shown = [
+                "Compte Steam · non connecté",
+                "Installation de Discord… 40\u{a0}%",
+            ];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
+            crate::quick::show_progress(None);
         }
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// The width `words` take in the panels' body size and `font`, drawn with the interface's fonts
+/// loaded (`ellipsis::width` outside a window measures with another font).
+fn drawn_width(words: &str, font: iced::Font) -> f32 {
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let view: iced::Element<'_, Message> = sherlock_ui::component::ellipsis(words)
+        .font(font)
+        .size(sherlock_ui::games::BODY_SIZE)
+        .into();
+    let mut ui = Simulator::with_size(settings, (1200.0, 100.0), view);
+    ui.find(words).expect("the words are drawn").bounds().width
+}
+
+/// Issue #977: the labels of the half-width cells of « Accès rapide » (Wi-Fi and Bluetooth, the
+/// tools) fit with room to spare, in both languages: the captures draw the interface's own
+/// fonts, so a label that fits to the pixel there is cut by the slightest difference in a
+/// session. The room left is counted from the metrics the cell is built from.
+#[test]
+fn the_half_cells_of_quick_access_keep_room_for_their_labels() {
+    use sherlock_ui::games as look;
+    use sherlock_ui::games::text as t;
+    use sherlock_ui::i18n::{Language, set_thread_language};
+    // The panel, its padding on both sides, and the gap between the two cells.
+    let cell = (look::QUICK_WIDTH - 2.0 * (look::PANEL_PADDING + 4.0) - look::TIGHT) / 2.0;
+    let chrome = 2.0 * look::QUICK_CELL_PADDING + look::QUICK_ICON;
+    let switch = sherlock_ui::metrics::TOGGLE_WIDTH + look::PANEL_ROW_GAP;
+    let mut tight = Vec::new();
+    for language in [Language::French, Language::English] {
+        set_thread_language(Some(language));
+        for (label, with_switch) in [
+            (t::WIFI, true),
+            (t::BLUETOOTH, true),
+            (t::SCREENSHOT, false),
+            (t::DISCORD_INSTALL, false),
+        ] {
+            let label = label.get();
+            let width = drawn_width(label, typography::UI_MEDIUM);
+            let spare = cell
+                - chrome
+                - look::PANEL_ROW_GAP
+                - width
+                - if with_switch { switch } else { 0.0 };
+            if spare < 10.0 {
+                tight.push(format!("{label}: {spare:.1} px to spare"));
+            }
+        }
+    }
+    set_thread_language(None);
+    assert!(
+        tight.is_empty(),
+        "labels too tight in their cell:\n{}",
+        tight.join("\n")
+    );
 }
 
 /// Lot J-46: « Accès rapide » on the panel component, as its board draws it,
@@ -1395,6 +1468,21 @@ fn captures_of_quick_access() {
             cut_texts(&mut ui, laid)
                 .into_iter()
                 .filter(|text| shown.iter().any(|o| text.starts_with(&format!("{o:?}"))))
+                .map(|text| format!("{name}: {text}")),
+        );
+        // « Bluetooth » cut as « Bluetoo… »: every wording of the panel, scrolled out or not.
+        let wordings = [
+            t::WIFI,
+            t::BLUETOOTH,
+            t::VOLUME,
+            t::BRIGHTNESS,
+            t::POWER,
+            t::FPS_LIMIT,
+        ]
+        .map(|w| w.get());
+        cut.extend(
+            elided_texts(&mut ui, &wordings)
+                .into_iter()
                 .map(|text| format!("{name}: {text}")),
         );
     };
@@ -1491,6 +1579,55 @@ fn captures_of_quick_access() {
                 assert!(!shows_in(app.quick_view(), gone, laid), "« {gone} » shown");
             }
 
+            // Discord's tile (lot J-49): open, a green dot, X closes it; then greyed, nothing
+            // to install it with; then installing, how far.
+            let _ = app.update(Message::QuickRead(Box::new(crate::quick::Status {
+                discord: crate::quick::Discord::Flatpak,
+                ..quick_status()
+            })));
+            let discord_before = app.discord;
+            app.discord = crate::quick::DiscordState::Open;
+            if let Some(menu) = &mut app.menu {
+                menu.focus_on(&crate::quick::Item::Discord);
+            }
+            let shown = [t::DISCORD.get(), t::OPEN.get(), t::DISCORD_CLOSE.get()];
+            check(
+                &mut app,
+                "discord-open-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            app.discord = crate::quick::DiscordState::NoFlatpak;
+            let shown = [t::DISCORD.get(), t::DISCORD_NO_FLATPAK.get()];
+            check(
+                &mut app,
+                "discord-no-flatpak-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            app.discord = crate::quick::DiscordState::Absent;
+            app.discord_install = Some(std::time::Instant::now());
+            crate::quick::show_progress(Some(40));
+            let shown = ["Installation de Discord… 40\u{a0}%"];
+            check(
+                &mut app,
+                "discord-installing-",
+                theme_name,
+                size_name,
+                laid,
+                &shown,
+            );
+            crate::quick::show_progress(None);
+            app.discord_install = None;
+            app.discord = discord_before;
+            // The panel opened again, its focus on its first row, as the interface's capture left it.
+            press(&mut app, Press::Back);
+            assert!(app.menu.is_none());
+            press(&mut app, Press::Home);
             // Lot J-47, issue #878: two other windows open in the mode, the first focused. At
             // 720 of height, a desktop's panel (no brightness, no power profiles), so that the
             // list shows whole: the captures run no scroll task.
@@ -1717,19 +1854,17 @@ fn the_desktop_window_shows_the_onboarding_whole() {
 
             // « Comptes » from the header: the onboarding again, then Steam's own window.
             app.screen = Screen::Tab(Tab::Home);
-            app.onboarding = Some(Onboarding::first(None));
+            app.onboarding = Some(Onboarding::first());
             app.focus = Focus::at(0, 0);
             let _ = app.update(Message::Probed(vec![
                 (Service::Steam, Presence::SignedOut),
                 (Service::Discord, Presence::Absent),
             ]));
-            check(&mut app, "welcome");
-            let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
             check(&mut app, "accounts");
             app.connecting = Some((Service::Steam, std::time::Instant::now()));
             check(&mut app, "connect-steam");
             app.connecting = None;
-            for screen in ["controller", "library", "ready"] {
+            for screen in ["controller", "buttons"] {
                 let _ = app.update(Message::Activate(Target::Onboard(Choice::Next)));
                 check(&mut app, screen);
             }
@@ -1939,9 +2074,12 @@ fn a_failed_change_says_its_sentence_in_a_banner() {
 /// « Manettes » (lot J-52), at 1920 × 1080 and 1280 × 720, dark and light: a controller on
 /// Bluetooth with its charge, pressed last (« Utilisée »), one on a cable that charges
 /// (« Sur secteur »), the card « Boutons » in the marks of the one used last; then no
-/// controller. Captures `controllers-<theme>-<size>` and `controllers-none-<theme>-<size>`.
+/// controller; then the pairing page of lot J-52b, and the code its agent asks to confirm.
+/// Captures `controllers-<theme>-<size>`, `controllers-none-`, `controllers-pair-` and
+/// `controllers-code-<theme>-<size>`.
 #[test]
 fn captures_of_the_controllers() {
+    use crate::app::controllers::{Bt, Pick};
     use crate::pad::{Details, Link};
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
     let sizes = [
@@ -2000,6 +2138,7 @@ fn captures_of_the_controllers() {
                 "Boutons",
                 "Accès rapide, même pendant un jeu",
                 "Tester la vibration",
+                "Appairer une manette Bluetooth",
             ] {
                 assert!(shows(&app, words, laid), "{name}: {words}");
             }
@@ -2017,6 +2156,57 @@ fn captures_of_the_controllers() {
             let name = format!("controllers-none-{theme_name}-{size_name}");
             capture(&app, &name, laid);
             assert!(shows(&app, "Aucune manette détectée.", laid), "{name}");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+
+            // Lot J-52b: the pairing page, two controllers found, one pairing; then a code.
+            let _ = app.update(Message::Activate(Target::Pair(Pick::Open)));
+            let device = |n: u32, name: &str| system_services::bluetooth::Device {
+                path: format!("/org/bluez/hci0/dev_{n}"),
+                name: name.into(),
+                kind: system_services::bluetooth::Kind::Gamepad,
+                paired: false,
+                connected: false,
+                battery: None,
+            };
+            let found = system_services::bluetooth::Bluetooth {
+                adapter: "/org/bluez/hci0".into(),
+                powered: true,
+                connected: 0,
+                devices: vec![device(1, "Manette sans fil"), device(2, "Manette du salon")],
+            };
+            let _ = app.update(Message::Bluetooth(Bt::Read(Ok(found))));
+            press(&mut app, Press::Move(Direction::Down));
+            press(&mut app, Press::Select);
+            settle(&mut app);
+            let name = format!("controllers-pair-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            for words in [
+                "Appairer une manette Bluetooth",
+                "Mets la manette en mode appairage.",
+                "Recherche de manettes…",
+                "Appairage…",
+                "Manette du salon",
+            ] {
+                assert!(shows(&app, words, laid), "{name}: {words}");
+            }
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+            let asked = system_services::bluetooth::Asked::Confirm("042042".into());
+            let reply = system_services::bluetooth::Reply::default();
+            let _ = app.update(Message::Bluetooth(Bt::Pairing(
+                system_services::bluetooth::Pairing::Ask(asked, reply),
+            )));
+            settle(&mut app);
+            let name = format!("controllers-code-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            assert!(shows(&app, "Code\u{a0}: 042042", laid), "{name}");
             cut.extend(
                 cut_of(&app, laid)
                     .into_iter()
@@ -2056,4 +2246,245 @@ fn captures_of_the_toast_of_a_capture() {
     }
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
+}
+
+/// Sherlock asked on a game, `Nébuleuse`: what he found in its journal and the fixes he offers.
+fn sherlock_found(app: &mut App) {
+    let _ = app.update(Message::Activate(Target::Open(id(2))));
+    let _ = app.update(Message::Activate(Target::Sherlock(id(2))));
+    use games::compat::{Cause, Confidence, Diagnosis, Fix, Kind as Why, Preset, Verdict};
+    let found = Diagnosis {
+        causes: vec![
+            Cause {
+                kind: Why::VcRuntime,
+                evidence: vec![
+                    "err:module:import_dll Library MSVCP140.dll (needed by Game.exe) not found"
+                        .into(),
+                ],
+                confidence: Confidence::High,
+            },
+            Cause {
+                kind: Why::Dxvk,
+                evidence: vec!["err:   DXVK: No adapters found".into()],
+                confidence: Confidence::Medium,
+            },
+        ],
+        steps: vec![
+            Fix::Redistributable("vcrun2022"),
+            Fix::LaunchOptions(Preset::Wined3d),
+            Fix::SwitchTool("proton_experimental".into()),
+            Fix::RepairPrefix,
+        ],
+        verdict: Verdict::Fixable,
+    };
+    let _ = app.update(Message::Diagnosed(id(2), Box::new(found)));
+}
+
+/// The bounds of the container or scrollable `id` in `app`'s window at `size`, with the bounds
+/// of a scrollable's content.
+fn bounds_of(
+    app: &App,
+    id: &'static str,
+    size: (f32, f32),
+) -> Option<(iced::Rectangle, Option<iced::Rectangle>)> {
+    use iced_test::selector::{Candidate, Selector};
+    type Found = (iced::Rectangle, Option<iced::Rectangle>);
+    struct Part(iced::widget::Id);
+    impl Selector for Part {
+        type Output = Found;
+        fn select(&mut self, candidate: Candidate<'_>) -> Option<Found> {
+            match candidate {
+                Candidate::Container {
+                    id: Some(id),
+                    bounds,
+                    ..
+                } if *id == self.0 => Some((bounds, None)),
+                Candidate::Scrollable {
+                    id: Some(id),
+                    bounds,
+                    content_bounds,
+                    ..
+                } if *id == self.0 => Some((bounds, Some(content_bounds))),
+                _ => None,
+            }
+        }
+        fn description(&self) -> String {
+            format!("the part {:?}", self.0)
+        }
+    }
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    Simulator::with_size(settings, size, app.view())
+        .find(Part(iced::widget::Id::new(id)))
+        .ok()
+}
+
+/// Issue #964: at 1280 by 720 and 1280 by 800, Sherlock's sheet with what he found and his
+/// fixes stays within the screen, every text whole, « Annuler » too once focused. It used to run
+/// below the screen at 1280 by 720, « Annuler » cut. Captures `sherlock-<theme>-<size>`; the dark
+/// 1080p and light 720p ones are the visual references of the board `JeuSherlock` (lot J-54).
+#[test]
+fn sherlocks_sheet_fits_a_small_screen() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut cut = Vec::new();
+    for (which, theme_name, size_name, screen) in [
+        (Theme::Dark, "dark", "1080p", (1920.0, 1080.0)),
+        (Theme::Light, "light", "720p", (1280.0, 720.0)),
+        (Theme::Dark, "dark", "800p", (1280.0, 800.0)),
+    ] {
+        color::set_active(which);
+        let mut app = library();
+        app.screen_size = iced::Size::new(screen.0, screen.1);
+        sherlock_found(&mut app);
+        settle(&mut app);
+        let scale = app.scale_factor();
+        let drawn = (screen.0 / scale, screen.1 / scale);
+        let name = format!("sherlock-{theme_name}-{size_name}");
+        // Its frame keeps the screen's margin, and what it holds fits in it unscrolled.
+        let (frame, _) = bounds_of(&app, crate::app::SHERLOCK_FRAME, drawn).expect("the frame");
+        let top = sherlock_ui::games::TOP - 0.5;
+        assert!(
+            frame.y >= top && frame.y + frame.height <= drawn.1 - top,
+            "{name}: the sheet at {frame:?} on a screen {drawn:?} high"
+        );
+        let (shown, held) = bounds_of(&app, crate::app::SHERLOCK_SHEET, drawn).expect("the sheet");
+        let held = held.expect("a scrollable");
+        assert!(
+            held.height <= shown.height + 0.5,
+            "{name}: {} of its {} shown",
+            shown.height,
+            held.height
+        );
+        capture(&app, &name, drawn);
+        cut.extend(
+            cut_of(&app, drawn)
+                .into_iter()
+                .map(|t| format!("{name}: {t}")),
+        );
+        // Down to « Annuler »: the sheet follows the focus.
+        for _ in 0..8 {
+            if app.focused() == Some(Target::Back) {
+                break;
+            }
+            press(&mut app, Press::Move(Direction::Down));
+        }
+        assert_eq!(app.focused(), Some(Target::Back), "{name}");
+        assert!(shows(&app, "Annuler", drawn), "{name}");
+        cut.extend(
+            cut_of(&app, drawn)
+                .into_iter()
+                .map(|t| format!("{name}, « Annuler » focused: {t}")),
+        );
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot J-45: « Téléchargements » in its three groups (a download under way, one Steam paused
+/// with « Reprendre », a game and an update waiting, a game installed since the start), its
+/// « Annuler » held, then with nothing at all. Captures `downloads-<theme>-<size>` and
+/// `downloads-empty-<theme>-<size>`.
+#[test]
+fn captures_of_the_downloads() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let mut cut = Vec::new();
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            let fake = Fake {
+                games: app.full.games.clone(),
+                page: true,
+                ..Fake::default()
+            };
+            app.sources = Arc::new(vec![Box::new(fake)]);
+            app.install_mark = Some(PathBuf::from("/nonexistent/sherlockos-steam-install"));
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            let paused = Progress {
+                status: Status::Paused,
+                done: 9_800_000_000,
+                total: 31_200_000_000,
+            };
+            let waiting = |total| Progress {
+                status: Status::Queued,
+                done: 0,
+                total,
+            };
+            app.quick.downloads.extend([
+                (id(10), paused),
+                (id(9), waiting(8_200_000_000)),
+                (id(4), waiting(1_400_000_000)),
+            ]);
+            app.queue.clear();
+            app.finished.push((id(3), "21:12".into()));
+            plug(&mut app);
+            let _ = app.update(Message::Activate(Target::Tab(Tab::Downloads)));
+            press(&mut app, Press::Move(Direction::Right));
+            settle(&mut app);
+            assert_eq!(app.focused(), Some(Target::CancelDownload(id(7))));
+            let name = format!("downloads-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            for words in [
+                "EN COURS",
+                "À SUIVRE",
+                "Reprendre",
+                "Maintiens pour annuler",
+                "En attente · 8,2 Go",
+            ] {
+                assert!(shows(&app, words, laid), "{name}: {words}");
+            }
+            assert!(!shows(&app, "Mettre en pause", laid), "no global pause");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+            // Down to the last row: the list follows the focus to « Terminés ».
+            for _ in 0..4 {
+                press(&mut app, Press::Move(Direction::Down));
+            }
+            settle(&mut app);
+            assert_eq!(app.focused(), Some(Target::Play(id(3))));
+            for words in [
+                "TERMINÉS",
+                "Installé à 21:12",
+                "Mise à jour en attente · 1,4 Go",
+            ] {
+                assert!(shows(&app, words, laid), "{name}, at the end: {words}");
+            }
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+
+            app.quick.downloads.clear();
+            app.queue.clear();
+            app.finished.clear();
+            app.focus = Focus::default();
+            settle(&mut app);
+            let name = format!("downloads-empty-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            assert_eq!(app.focused(), Some(Target::Tab(Tab::Library)));
+            assert!(shows(&app, "Ouvrir la bibliothèque", laid), "{name}");
+            cut.extend(
+                cut_of(&app, laid)
+                    .into_iter()
+                    .map(|t| format!("{name}: {t}")),
+            );
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }

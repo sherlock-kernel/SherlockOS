@@ -150,7 +150,8 @@ impl App {
                     Target::Open(id)
                     | Target::Play(id)
                     | Target::Options(id)
-                    | Target::CancelDownload(id),
+                    | Target::CancelDownload(id)
+                    | Target::ResumeIn(id),
                 ),
             ) => id,
             _ => return None,
