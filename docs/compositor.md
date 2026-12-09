@@ -49,6 +49,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/dmabuf.rs` | GPU buffers (`zwp_linux_dmabuf_v1`): global with its default feedback, import through the renderer, refusal of a buffer it cannot draw, size check before smithay's (lot D-06) |
 | `src/focus.rs` | Keyboard target: Wayland surface or X11 window |
 | `src/input.rs` | Keyboard and mouse: click to focus, gestures, snapping, shortcuts, cursor shape |
+| `src/pointer_lock.rs` | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`), lot Q-279: when a constraint holds, the mouse's relative motion |
 | `src/gestures.rs` | Touchpad gestures (lot D-31): three finger swipes for the compositor, the others to the clients (`zwp_pointer_gestures_v1`) |
 | `src/touchpad.rs` | Touchpad setting applied to libinput, read again when it changes (lot D-31) |
 | `src/media_keys.rs` | Media keys of the real session (lot D-35): sound, brightness, players, on a worker thread (see `docs/media-keys.md`) |
@@ -101,6 +102,28 @@ Behavior:
   where something changed). It is not an input: neither the screens nor the inactivity timer
   see it, and it waits during a gesture, a drag, a held button and the views that keep the
   pointer (lock, Mission Control, consent, screenshot).
+- **Pointer lock and confinement (lot Q-279).** A client locks the pointer to its surface or
+  confines it to a region (`zwp_pointer_constraints_v1`), and gets every motion of the mouse
+  as relative motion (`zwp_relative_pointer_manager_v1`), with libinput's accelerated and
+  unaccelerated deltas: what games that look around with the mouse need. Wine's Wayland driver
+  asks for them itself; XWayland asks for them for X11 programs that grab, confine or warp the
+  pointer (a warp is a lock with a cursor position hint). Both globals are offered to every
+  client, XWayland included. Locked, the pointer does not move and the client gets no absolute
+  motion; confined, it is clamped to the nearest point of the region on the surface. A cursor
+  position hint moves the pointer there, kept on the surface: once the lock ends, the pointer
+  is where the client drew its cursor. A constraint is activated only with the pointer inside
+  its region (as smithay's anvil does), and holds only while its window has the pointer and
+  the keyboard (or nothing has the keyboard; an X11 menu holds it for its program's window),
+  without a move, a drag, the lock screen, Mission Control, Sherlock's consent, the projection
+  chooser or a screenshot area. It is deactivated (`unlocked`, `unconfined`) as soon as one of
+  those comes or another window, a panel or the launcher takes the keyboard, and activated
+  again once its window has the pointer and the keyboard back: a persistent one comes back, a
+  oneshot one ends, as the protocol says (`State::refresh_pointer_constraint`, at each turn of
+  the loop, each motion and each new constraint). While a constraint holds, the edges of a
+  covered screen bring nothing out; while a lock holds, a still pointer does not follow what
+  comes under it, shake to find ignores the hints, and a cursor the client hid stays hidden.
+  The windowed backend (`--nested`) only has absolute motion: the pointer moves there, locked
+  or not.
 - The gesture key is Super in a real session (lot D-14), and Alt in nested mode (`--nested`): the
   host session keeps Super for itself (under Plasma, the KWin window actions and the launcher).
   That is niri's convention. The rule lives in `gesture_modifier_held` (`src/input.rs`).
@@ -815,6 +838,38 @@ start, the projection's « laptop » screen, its panel and its bubble all take i
 the internal screen else the first connector the card names: on a desktop with an HDMI and a
 DisplayPort screen, the HDMI one, whichever the user had made the main screen in Control Room.
 
+Lot G-04 gives it to everything else that has to pick a screen:
+
+- **Plugged in first.** At start, and when several screens come at once, the real session plugs
+  the main screen as saved (`projection::main_first`: the internal one, else the one saved at the
+  origin) before the others. Clients see the `wl_output` globals in that order and many take the
+  first for the main one: the lock and login screens show their form on their first surface until
+  the keyboard comes, XWayland lists its outputs in that order, and Wine makes the first one the
+  games' primary monitor.
+- **The bar, the dock and the notifications** (`projection::MAIN_SCREEN_LAYERS`), anchored
+  without a screen of their own, go to the main screen, not to the pointer's (ADR 0025: « the bar
+  and the notifications follow it »; during a presentation, the laptop's: lot D-39b). They follow
+  it: when another screen becomes the main one (« En faire l'écran principal », the main screen
+  unplugged or plugged in again, a projection), `State::follow_main_screen` moves them there,
+  with `wl_surface.leave` and `enter` and a configure at the new size, without closing them
+  (`an anchored surface follows the main screen` in the log). A surface that named its screen
+  stays on it. The launcher, the panels, the volume's pill, snapping and new windows stay on the
+  pointer's screen.
+- **When the pointer is on no screen**, `pointer_output` gives the main screen, not the first in
+  the space; a screen unplugged under the pointer sends it to the centre of the new main screen.
+- **The game mode** places new windows on the main screen whatever the pointer
+  (`State::placement_output`, `mode_switch::placement`): the Games interface, Discord's panel and
+  the games, X11 ones included (their « whole screen » judged against that screen).
+- **The login screen** has no home to read: it reads the copy the last session handed it (see
+  "Saved per screen").
+
+Tests: `tests/main_screen.rs` (the author's desktop, the Apple on HDMI listed first and the Acer
+on DisplayPort saved at the origin: places, pointer, the surfaces' screens, unplugged and plugged
+in again, a bar of the shell that follows the main screen without being closed, the login
+screen's copy read and never written, the handing through a fake `pkexec`),
+`tests/game_mode_screen.rs`, `projection::tests::the_main_screen_is_plugged_in_first`,
+`mode_switch::tests::the_game_mode_places_windows_on_the_main_screen`.
+
 | Backend | Modes | Rotation | Off |
 | --- | --- | --- | --- |
 | Real session | Every mode of the connector | Yes | Yes |
@@ -831,6 +886,23 @@ confirmation keeps the setting that worked. When a screen is plugged in, or at s
 mode, rotation, scale and place are taken again; a screen saved off is lit anyway, so that a
 machine never starts black. The file keeps the 32 screens met last; it is bounded (64 KiB, names
 of 64 characters, sizes, refresh, scale and places checked) and a wrong line is left aside.
+
+**The login screen's copy** (lot G-04). The login screen's compositor runs as greetd's user, who
+cannot read the homes: it laid the screens out in the order the card lists its connectors (the
+Apple screen on HDMI at the origin and main on the author's desktop, the Acer on DisplayPort on its
+right, at its preferred mode). The session now hands its `displays.conf` to the login screen, as
+GDM copies `monitors.xml` for its own: when it starts (if the copy differs) and each time it saves
+the file, it runs `pkexec --disable-internal-agent /usr/lib/sherlockos/sherlockos-login-screens`
+with the text on the helper's standard input, off the event loop (`screens handed to the login
+screen` in the log). The polkit action `org.sherlockos.login-screens` allows the active local
+session without a password and refuses anyone else (never a prompt). The helper, as root, reads
+at most 64 KiB, refuses a NUL byte and any line the compositor does not write, and keeps the text
+in `/var/lib/sherlockos/displays.conf` (root's folder, the file `0644`, replaced atomically).
+Nothing of the home is read as root. The login screen's compositor (`--greeter`, also `--switch`
+and the install key) reads that copy (`State::read_screens`) and never writes it: the screens take
+their places, mode and refresh, the main one is plugged in first and takes the pointer and the
+form. With several users, the copy is the last session's. Without the helper (the
+`sherlockos-greeter` package missing), nothing is handed.
 
 ### Projecting: Super + P (lot D-39)
 
@@ -3005,8 +3077,32 @@ NVIDIA card also renders when it is the only card. Otherwise the integrated chip
 **NVIDIA's own driver only.** The card must be bound to `nvidia`, with `nvidia-drm.modeset=1`.
 Otherwise, whatever the setting, the integrated chip renders and the log says why.
 
-**Falling back.** If the NVIDIA card fails at DRM, GBM, EGL or renderer, it goes back to the
-seat, and the integrated chip renders in the same session.
+**An NVIDIA card alone (lot G-06).** A desktop without an integrated chip always gets a session,
+whatever the setting:
+
+| The NVIDIA card | Renders |
+| --- | --- |
+| On `nvidia`, `modeset=Y` | The card, through NVIDIA's EGL, as above |
+| On nouveau (or another driver of Mesa) | The card, through Mesa (EGL kept to Mesa's). Without nouveau's firmware (`firmware unavailable` in the kernel's log) nouveau cannot accelerate, and Mesa's GBM falls back by itself to `kms_swrast`: the processor draws, the card shows |
+| On `nvidia` without modeset, or no driver yet | The firmware's framebuffer (`simpledrm`, a card of `/sys/class/drm` that is not on PCI, `card::framebuffers`), in software |
+| Nothing at all | No session: the compositor exits, its error naming the cards and `sherlockos-hardware graphics` |
+
+The firmware's framebuffer is never chosen beside a card that can render; when the NVIDIA card
+renders it is its fallback.
+
+**Waiting for the card's driver.** The login screen can start before the driver of the card is
+bound: NVIDIA's modules not in the initramfs, `nvidia-drm` loaded after `nvidia`. When the plan
+would render in software or has nothing to render on, while a graphics card on PCI (class `03`,
+not given to a virtual machine: `vfio-pci`, `pci-stub`) has no DRM card yet (`card::awaited`),
+`card::plan` reads the machine again every 250 ms, for at most 20 s (`card::WAIT`), and only in
+the 90 s after the system started (`/proc/uptime`, `card::WAIT_AFTER_BOOT`). This is before the
+first thread. It then goes on with what it finds. A session on `simpledrm` whose driver arrives
+later loses its card when the driver takes the screen over: the login screen starts again, this
+time on the card.
+
+**Falling back.** If the card that renders fails at DRM, GBM, EGL or renderer, it goes back to
+the seat, and its fallback renders in the same session: the integrated chip, else the firmware's
+framebuffer.
 
 **When the NVIDIA card renders:**
 
@@ -3019,9 +3115,13 @@ seat, and the integrated chip renders in the same session.
 **In the log:**
 
 - `main card setting setting=…`;
-- `the card that renders card=… nvidia=… why=…`;
-- `real session card=… renderer=…`: the GL renderer's name;
-- on a fallback, `the NVIDIA card cannot render, the integrated chip does`.
+- `the card that renders card=… driver=… nvidia=… software=… why=… waited_ms=…`;
+- `real session card=… renderer=…`: the GL renderer's name (`llvmpipe` when the processor
+  draws);
+- on a fallback, `the card cannot render, its fallback does`.
+
+From a text console, `sherlockos-hardware graphics` gathers these lines with the cards, their
+drivers and modules (`docs/hardware.md`).
 
 ### Explicit synchronization and direct scan-out (lot D-15)
 
@@ -3190,7 +3290,8 @@ none, so the X server records them and no X11 window receives them. Only:
   otherwise XWayland already gets it;
 - never while the session is locked, nor on the login screen.
 
-`x11-keys` of `keyboard.conf` says which, read again when the file changes:
+`x11-keys` of `keyboard.conf` says which, read again when the file changes (Control Room's
+Keyboard page writes it, « Touches en arrière-plan », lot J-16b):
 
 | Value | Keys | Mouse |
 | --- | --- | --- |

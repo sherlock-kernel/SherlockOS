@@ -91,6 +91,31 @@ mascot output="":
         fetch "$sha" "saisons/$name" "$(dirname "$output")/seasons/$name"
     done < assets/mascot/seasons.sha256
 
+# Downloads esctest2, the terminal conformance suite Inquiry's test runs (lot L-15b), at the commit of desktop/terminal/tests/conformance/esctest.pin, its SHA-256 checked; it is not in this repository
+esctest output="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    read -r revision sha < <(grep -v '^#' desktop/terminal/tests/conformance/esctest.pin)
+    output={{ quote(output) }}
+    if [[ -z "$output" ]]; then
+        output="${XDG_CACHE_HOME:-$HOME/.cache}/sherlockos/esctest2/$revision"
+    fi
+    if [[ -f "$output/esctest/esctest.py" ]]; then
+        echo "already there: $output"
+        exit 0
+    fi
+    partial=$(mktemp -d)
+    trap 'rm -rf "$partial"' EXIT
+    curl --fail --silent --show-error --location --retry 3 --output "$partial/esctest2.tar.gz" \
+        "https://codeload.github.com/ThomasDickey/esctest2/tar.gz/$revision"
+    echo "$sha  $partial/esctest2.tar.gz" | sha256sum --check --quiet
+    mkdir -p "$partial/tree"
+    tar -xzf "$partial/esctest2.tar.gz" -C "$partial/tree" --strip-components=1
+    mkdir -p "$(dirname "$output")"
+    rm -rf "$output"
+    mv "$partial/tree" "$output"
+    echo "downloaded: $output"
+
 # Generates the cursor themes sherlockos and sherlockos-light from the SVGs of assets/cursors
 cursors output="target/cursors":
     cargo run --release -p cursor-theme --features render -- build assets/cursors {{ quote(output) }}
@@ -300,6 +325,10 @@ test-reuse:
 test-recipe:
     distro/disk/tests/test-recipe.sh
 
+# Tests the kernel command line of the install key's boot menu: a quiet start (docs/image.md)
+test-key-boot:
+    distro/image/tests/test-key-boot.sh
+
 # Tests that the install key draws its installer on an NVIDIA-only machine (issue #985, docs/image.md)
 test-key:
     distro/image/tests/test-key-nvidia.sh
@@ -321,6 +350,7 @@ test-update:
     distro/packages/sherlockos/hardware/tests/test-hardware-offer.sh
     distro/packages/sherlockos/hardware/tests/test-hardware-report.sh
     distro/packages/sherlockos/hardware/tests/test-charge-limit.sh
+    distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     distro/packages/tests/test-installed-set.sh
     distro/packages/sherlockos/containers/tests/test-docker-group.sh
     distro/update/tests/test-pacnew.sh
@@ -357,6 +387,8 @@ check-scripts:
     shellcheck -s bash distro/packages/sherlockos/plymouth/zz-sherlockos-systemd.conf distro/packages/sherlockos/plymouth/zz-sherlockos-kms.conf
     shellcheck -x distro/kernels/build.sh distro/kernels/merge.sh distro/kernels/tests/test-versions.sh distro/packages/sherlockos/hardware/tests/*.sh distro/disk/drivers.sh
     shellcheck -s sh distro/packages/sherlockos/hardware/sherlockos-hardware-packages distro/packages/sherlockos/hardware/sherlockos-hardware-offer distro/packages/sherlockos/hardware/sherlockos-hardware-install distro/packages/sherlockos/hardware/sherlockos-hardware distro/packages/sherlockos/hardware/sherlockos-hardware-notify distro/packages/sherlockos/hardware/sherlockos-charge-limit
+    shellcheck -s sh distro/packages/sherlockos/greeter/sherlockos-login-screens
+    shellcheck -x distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     shellcheck -x distro/packages/sherlockos/containers/sherlockos-docker-group distro/packages/sherlockos/containers/tests/test-docker-group.sh
     shellcheck -x distro/update/sherlockos-pacnew distro/update/tests/test-pacnew.sh
     shellcheck -s sh distro/packages/sherlockos-keyring/sherlockos-keyring.install distro/packages/sherlockos/sherlockos-plymouth.install
@@ -364,6 +396,7 @@ check-scripts:
     shellcheck -x distro/tests/upgrade.sh distro/tests/upgrade/*.sh
     shellcheck -x distro/tests/journey.sh distro/tests/journey/*.sh
     shellcheck -x distro/disk/build.sh distro/disk/sherlockos-install-recipe distro/disk/recipe-files.sh distro/disk/tests/*.sh
+    shellcheck -x distro/image/tests/*.sh
     shellcheck -x distro/packages/sherlockos/installer/sherlockos-installer-update distro/packages/sherlockos/installer/tests/*.sh
     shellcheck -s sh distro/packages/sherlockos/installer/sherlockos-install-auto
     shellcheck -s sh distro/tests/laptop/guest-sleep.sh distro/tests/install/wifi-check.sh

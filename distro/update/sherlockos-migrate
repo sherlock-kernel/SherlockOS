@@ -40,10 +40,12 @@ name_pattern='^[0-9]{4}-[a-z0-9][a-z0-9-]*$'
 time_limit=30m
 
 # Everything said goes to the standard output (the journal of the update service) and to the
-# journal of the migrations, which lives in @log: it survives going back to a snapshot.
+# journal of the migrations, which lives in @log: it survives going back to a snapshot. A journal
+# that cannot be written (`status` run by a user) is left silently: 2>/dev/null comes first, so
+# that the shell's own message about the failed >> is not printed.
 log() {
     printf '%s\n' "$*"
-    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$journal" 2>/dev/null || true
+    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" 2>/dev/null >>"$journal" || true
 }
 fail() {
     log "error: $*" >&2
@@ -164,6 +166,8 @@ case "$1" in
     status) status ;;
     run) run ;;
     baseline)
+        # A new system: its @log is empty, and the journal's folder not made yet (issue #837).
+        mkdir -p "$(dirname "$journal")"
         last="$(if [[ ${#list[@]} -gt 0 ]]; then printf '%s' "${list[-1]%%-*}"; else printf 0000; fi)"
         if [[ -n "$through" && $((10#$through)) -lt $((10#$last)) ]]; then
             mark "$through"

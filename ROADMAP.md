@@ -224,6 +224,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-24k, D-24l, Q-143 | Windows' menus over the bar and the dock and on their own screen; minimize, maximize and close on windows that draw their own title bar | Done (#722, #730, #734) |
 | - | Text input method and accent input beyond dead keys | Open question |
 | J-16 | Key forwarding to XWayland applications: Discord's push to talk over a game, `x11-keys` never/safe/all (ADR 0064, proposed) | In review |
+| J-16b | Control Room: « Touches en arrière-plan » on the keyboard page sets `x11-keys` (stacked on J-16) | In review |
 | - | GlobalShortcuts portal (push-to-talk for Wayland applications) | Planned |
 
 ### Evidence
@@ -410,17 +411,18 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | J-17 | NVIDIA profile: driver settings, power, Proton options, measured before and after | Planned |
 | J-18 | Power: the NVIDIA card sleeps outside games | Planned |
 | J-19 | sched_ext: game mode switches `scx_lavd` on and off when it ends; Arch's `scx-scheds` in the image (ADR 0042) | Done (#522) |
+| Q-279 | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`) for games that look around with the mouse, native Wayland and through XWayland; a held pointer brings neither the dock nor the bar out | In review |
 
 ## J9: Lab
 
 | ID | Item | State |
 | --- | --- | --- |
-| L-10 | Lab app: shell and navigation | Planned |
+| L-10 | Lab app: shell and navigation | In review |
 | L-11 | Containers: list, start, stop, logs | Planned |
 | L-12 | Sandboxes: create, freeze, throw away, network cut | Planned |
 | L-13 | Tools: Rust, Java, Node and Python, a version per project | Planned |
 | L-14 | Project templates | Planned |
-| L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors | Partly done: the prompt, the blocks and Sherlock's help with T-02 (#820); L-15a, the recipes of pnpm, Yarn, Bun, Deno and Cargo, in review (#1005); a standard display test suite (vttest or esctest) remains |
+| L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors; a standard display test suite passes (esctest2, run by the CI: L-15b) | Partly done: the prompt, the blocks and Sherlock's help with T-02 (#820); L-15a, the recipes of pnpm, Yarn, Bun, Deno and Cargo (#1005); L-15b, esctest2 run by the CI against the emulation (#1007); L-15c, Cargo workspace members, `pyproject.toml` (uv, Poetry, PDM, Hatch, Poe), Composer, `deno.jsonc` and scripts in file order, in review (#1006) |
 
 ## J10 and J11: the first public beta (`2027.0.x`), boot and installer
 

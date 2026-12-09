@@ -131,7 +131,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
 | « Barre » | The date before the time, the seconds, the battery's percentage (D-26s) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`) | « Bar », « live (500 ms) » |
 | « Jeu et carte graphique » | The card that draws the desktop (on « Écrans » until D-26s) | `$XDG_CONFIG_HOME/sherlockos/graphics.conf` (`main-card`) | « Compositor », « at the next session (D-40) » |
-| « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
+| « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
 | « Pavé tactile et souris » | Right click: « Appuyer à deux doigts » (default) or « Coin en bas à droite »; tap to click; natural scrolling; speed; off while typing | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | Gestures: three fingers down (« Rien » or « Réduire la fenêtre »), tap and drag, drag lock; the gestures that do not change are listed | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | « Montrer les clics » | `$XDG_CONFIG_HOME/sherlockos/pointer.conf` | « Compositor » |
@@ -179,7 +179,10 @@ comes back after `CONFIRM_DELAY` (15 seconds), as on macOS and Windows. Moving a
 confirmation. In the arrangement, the screens are drawn to scale; a screen dropped goes to the
 nearest place along the edge of another, where it covers none (`arrangement::snap`), and the
 main screen (the one at the origin, with the bar drawn on top) stays at the origin: dragging it
-moves the others. « En faire l'écran principal » moves the origin to the chosen screen. The last
+moves the others. « En faire l'écran principal » moves the origin to the chosen screen: the bar,
+the dock and the notifications go there, the pointer starts there, the game mode opens there,
+and the login screen shows its form there (lot G-04, "Saved per screen" in
+`docs/compositor.md`; on a laptop, its own screen stays the main one). The last
 screen on cannot be switched off. The compositor keeps the setting of each screen under its
 EDID names and gives it back when the screen comes back; it writes it only once a change has
 held for 20 seconds, so that a change never confirmed is not kept. Under `--nested`, a screen
@@ -561,8 +564,8 @@ Sherlock's head is on « Sherlock ».
 ### Containers (D-26s)
 
 « Conteneurs » reads Docker through the Engine API on the system's socket, `/run/docker.sock`
-(group `docker`, #682), with a small HTTP/1.1 client of its own (`src/containers.rs`: one request
-per connection, 5 s for a read, 40 s for a start or a stop, 60 s for the room taken, 8 MiB at
+(group `docker`, #682), with a small HTTP/1.1 client of the workspace (`desktop/docker-engine`,
+shared with the Lab since L-10: one request per connection, 5 s for a read, 40 s for a start or a stop, 60 s for the room taken, 8 MiB at
 most, chunked answers read; the same bounds as sherlockd's containers server), in a task as the
 page opens and every 5 s while it stays open. No `docker` command, no shell.
 
@@ -868,8 +871,22 @@ configuration:
 - the keyboard page: layout, delay and rate written, read back after the application is opened
   again (a restart), a hand-written layout kept, « Celle du système » emptying the key, the
   field to try bounded; the right click offers « Appuyer à deux doigts » first and the corner;
+- « Touches en arrière-plan » (lot J-16b): « Toutes » clicked writes `x11-keys = all` beside
+  the user's lines and says that a password is heard too, « Aucune » writes `never`, the search
+  finds it by « discord » and « appuyer pour parler », a file that cannot be written disables it;
 - captures of every page, dark and light, at 1920 by 1032 (a window maximized on a 1080p
   screen, under the bar) and 520 by 760, in `target/tmp/control-room-*.png`.
+
+**Keys in the background (lot J-16b).** « Touches en arrière-plan », on the keyboard page in a
+card of its own, sets `x11-keys` of `keyboard.conf` (ADR 0064, « Keys for X11 applications » in
+`docs/compositor.md`): the keys Discord and the other X11 applications hear while another window
+is in front, for their push to talk. Three choices: « Aucune » (`never`), « Raccourcis »
+(`safe`, the default: keys that type nothing, keys held with Ctrl, Alt or Super, the mouse's
+side buttons) and « Toutes » (`all`). The help under the name says what the chosen one lets
+through; with « Toutes », that what is typed goes too, a password included, as ADR 0064 asks.
+The compositor reads the file again within 2 seconds, nothing else to reload. Search words:
+« discord », « appuyer pour parler », « push to talk », « micro », « raccourcis globaux », « jeu »,
+« arrière-plan », « x11 ».
 
 **Accessibility (lot D-26p).** « Réduire les animations », « Réduire la transparence » and
 « Augmenter le contraste » (switches), and « Effets visuels » (« Complets », « Réduits », « Aucun »), in the

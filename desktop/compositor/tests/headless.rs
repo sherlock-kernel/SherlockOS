@@ -3072,7 +3072,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let marker = dir.join("started");
         let program = dir.join("control-room");
-        let script = format!("#!/bin/sh\necho started >> '{}'\n", marker.display());
+        // It also writes the Wayland display it was given: a compositor without a socket (this
+        // harness) gives none, never the one of the session the tests run in (lot Q-280).
+        let script = format!(
+            "#!/bin/sh\necho \"started ${{WAYLAND_DISPLAY:-none}} ${{WAYLAND_SOCKET:-none}}\" >> '{}'\n",
+            marker.display()
+        );
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         h.state.set_settings_program(program);
@@ -3089,6 +3094,11 @@ mod tests {
         let comma = comma_key();
         h.shortcut(comma);
         assert_eq!(started(1), 1, "Control Room is started");
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap().trim(),
+            "started none none",
+            "no display of another session"
+        );
         assert!(!h.state.overview_open(), "the gesture key was not alone");
         h.state
             .keyboard_key(Keycode::new(comma), KeyState::Pressed, 9);

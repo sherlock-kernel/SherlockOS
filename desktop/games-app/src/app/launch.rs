@@ -21,6 +21,13 @@ use crate::pad::Press;
 pub const SLOW: Duration = Duration::from_secs(30);
 /// A game that ends this soon after its processes started failed to launch.
 pub const EARLY_END: Duration = Duration::from_secs(15);
+/// After its processes started, when the card a game renders on is read: again while none is
+/// found, as a game may show a launcher or a video before it draws (lot J-43).
+const CARD_READS: [Duration; 3] = [
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+];
 
 /// A launch, from « Jouer » until the game ran `EARLY_END` or failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +171,8 @@ impl App {
         };
         let launch = source.launch(&id);
         let failure = Failure::Launcher(source.name().to_owned());
+        // The card chosen for the game, or in « Menu », given to it alone (issue #874).
+        let card = self.gpu.given(&id, self.saved.card);
         let now = Instant::now();
         if let Some(shown) = &mut self.launch {
             shown.phase = Phase::Starting;
@@ -183,7 +192,7 @@ impl App {
                 if let Err(error) = source.before_launch(&id, &documents) {
                     tracing::warn!(%error, game = id.as_str(), "not ready before the launch");
                 }
-                let started = match source.start_game(&id) {
+                let started = match source.start_game(&id, &card) {
                     Some(started) => started.map_err(|error| error.to_string()),
                     None => launch
                         .map_err(|error| error.to_string())
@@ -252,6 +261,8 @@ impl App {
                 // Steam's last step read is over: a question caught in its log between asking
                 // and its answer (on the laptop, `CreatingProcess`) never stays on the screen.
                 launch.step = None;
+                let id = launch.id.clone();
+                return self.read_card(id);
             }
             Phase::Starting => {
                 // A question or the shaders take the time the user or the launcher needs.
@@ -277,6 +288,45 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    /// Reads the card the game `id` renders on from its processes, `CARD_READS` after they
+    /// started, on a thread of its own: it comes back as `Message::CardSeen`. Nothing to read
+    /// with one card.
+    fn read_card(&self, id: Id) -> Task<Message> {
+        if !self.gpu.choice() {
+            return Task::none();
+        }
+        let sources = self.sources.clone();
+        let (sender, receiver) = iced::futures::channel::oneshot::channel();
+        let game = id.clone();
+        let read = move || {
+            for wait in CARD_READS {
+                std::thread::sleep(wait);
+                let pids = source::source_of(&sources, &id)?.processes(&id);
+                if pids.is_empty() {
+                    return None;
+                }
+                let proc = std::path::Path::new("/proc");
+                let drm = std::path::Path::new("/sys/class/drm");
+                let seen = crate::offload::used(proc, drm, &pids, crate::offload::nvidia_smi);
+                tracing::info!(game = id.as_str(), ?seen, "the card the game renders on");
+                if seen.is_some() {
+                    return seen;
+                }
+            }
+            None
+        };
+        let spawned = std::thread::Builder::new()
+            .name("games-card".into())
+            .spawn(move || sender.send(read()));
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "the card the game renders on is not read");
+            return Task::none();
+        }
+        Task::perform(async move { receiver.await.ok().flatten() }, move |seen| {
+            Message::CardSeen(game.clone(), seen)
+        })
     }
 
     /// The controller and the keys on the launch screen: the cross and A on its buttons, B
