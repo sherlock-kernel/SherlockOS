@@ -915,7 +915,11 @@ frame and its socket as the sign of it open.
 panel component of `view/panel.rs`: it slides in from the right (`PANEL_SLIDE` in
 `PANEL_ENTER`) over the dimmed screen, `QUICK_WIDTH` wide and `QUICK_MARGIN` from the edges, its
 rows 52 high (46 below 800 of height) with a label, a value, a chevron when the row opens a
-second page of the panel, a check on the choice made; its hints at its bottom. A chooses, B goes
+second page of the panel, a check on the choice made; its hints at its bottom. Below 800 of
+height « Menu » is also tighter (lot J-53, `PANEL_GAP_SHORT`, `PANEL_GROUP_GAP_SHORT`,
+`PANEL_PADDING_SHORT`): 4 between its rows instead of 8, 2 above a group's title, 16 of padding
+above and below instead of 24, its texts at their sizes, so that its rows and the sentence under
+« Éteindre » show whole at 1280 by 720; at 1080p it is unchanged. A chooses, B goes
 back one page then closes it, ≡ closes it, a click on the dimmed screen too; the focus goes back
 where it was. « Options », « Accès rapide » and « Trier et filtrer » come to the same panel
 (J-42, J-46, J-39). The services are read every second while it shows.

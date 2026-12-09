@@ -345,6 +345,12 @@ pub const SKELETON_ALPHA: (f32, f32) = (0.05, 0.12);
 pub const PANEL_ROW: f32 = 52.0;
 pub const PANEL_ROW_SHORT: f32 = 46.0;
 pub const PANEL_SHORT: f32 = 800.0;
+/// « Menu » below `PANEL_SHORT` (lot J-53, ten rows and a sentence at 1280 by 720): the gap
+/// between its rows, above a group's title, and its padding above and below, tighter; its rows
+/// and texts keep their sizes.
+pub const PANEL_GAP_SHORT: f32 = 4.0;
+pub const PANEL_GROUP_GAP_SHORT: f32 = 2.0;
+pub const PANEL_PADDING_SHORT: f32 = 16.0;
 pub const PANEL_ROW_RADIUS: f32 = 14.0;
 pub const AVATAR: f32 = 40.0;
 pub const PANEL_SLIDE: f32 = 24.0;
