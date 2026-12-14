@@ -117,6 +117,10 @@ pub enum Message {
     Connectivity(bool),
     /// Flathub's catalog refreshed, or not.
     Refreshed(bool),
+    /// « Ajouter dans Control Room » of a module.
+    OpenModules,
+    /// The applications put forward and the modules, read (lot ST-06b).
+    DiscoverRead(Box<crate::discover::Discover>),
     /// « Retirer » of « Installées »: the sheet open, its plan asked.
     RemoveApp(String),
     /// « Ouvrir Control Room » of « Mises à jour », and whether it started.
@@ -147,6 +151,12 @@ pub struct App {
     pub asked: Option<String>,
     pub settings: Settings,
     pub paths: Paths,
+    /// What « Découvrir » shows above the categories.
+    pub discover: crate::discover::Discover,
+    /// « Découvrir »'s cards: the applications put forward found in the catalog, then the
+    /// latest released, by their place in the shelf.
+    pub featured: Vec<usize>,
+    pub recent: Vec<usize>,
     /// « Mises à jour », once read.
     pub updates: Option<crate::updates::Updates>,
     /// As NetworkManager says; online until it says otherwise.
@@ -176,6 +186,9 @@ impl App {
         let app = Self {
             sheet: None,
             asked: None,
+            discover: Default::default(),
+            featured: Vec::new(),
+            recent: Vec::new(),
             updates: None,
             online: true,
             refreshed: false,
@@ -249,7 +262,12 @@ impl App {
                     Some(id) => self.open_sheet(&id),
                     None => replanned,
                 };
-                return Task::batch([listed, opened, checked, self.read_updates()]);
+                let paths = self.paths.clone();
+                let discover =
+                    Task::perform(async move { crate::discover::read(&paths) }, |read| {
+                        Message::DiscoverRead(Box::new(read))
+                    });
+                return Task::batch([listed, opened, checked, self.read_updates(), discover]);
             }
             Message::Open(section) => {
                 self.section = section;
@@ -359,7 +377,21 @@ impl App {
             }
             Message::OpenUpdates => {
                 self.open_failed = false;
-                return Task::perform(async { crate::shell::open_updates() }, Message::Started);
+                return Task::perform(
+                    async { crate::shell::open_control_room("updates") },
+                    Message::Started,
+                );
+            }
+            Message::OpenModules => {
+                self.open_failed = false;
+                return Task::perform(
+                    async { crate::shell::open_control_room("modules") },
+                    Message::Started,
+                );
+            }
+            Message::DiscoverRead(discover) => {
+                self.discover = *discover;
+                return self.list();
             }
             Message::Started(started) => self.open_failed = !started,
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
@@ -514,6 +546,29 @@ impl App {
         };
         // « Installées » lists them all, with their icons.
         if self.section == Section::Installed && !self.searching() {
+            self.shown = self.results.len();
+        }
+        // « Découvrir »: its cards, whose icons are drawn as any page's.
+        self.featured.clear();
+        self.recent.clear();
+        if let (Section::Discover, false, Some(shelf)) =
+            (self.section, self.searching(), &self.shelf)
+        {
+            let mut featured: Vec<usize> = Vec::new();
+            for id in &self.discover.featured {
+                if let Some(index) = shelf.locate(id).filter(|i| !featured.contains(i)) {
+                    featured.push(index);
+                }
+            }
+            featured.truncate(look::FEATURED);
+            self.recent = shelf
+                .recent(look::FEATURED + featured.len())
+                .into_iter()
+                .filter(|index| !featured.contains(index))
+                .take(look::FEATURED)
+                .collect();
+            self.featured = featured;
+            self.results = [&self.featured[..], &self.recent[..]].concat();
             self.shown = self.results.len();
         }
         self.draw_icons()

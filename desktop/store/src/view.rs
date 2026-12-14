@@ -19,6 +19,7 @@ use crate::app::{App, Message, Section, WindowAction};
 use crate::shelf::{Entry, Scope, Shelf};
 
 mod act;
+mod discover;
 mod pages;
 mod sheet;
 pub use act::problem_words;
@@ -246,28 +247,6 @@ impl App {
 
     /// « Découvrir »: a tile per category that holds an application. The modules and the
     /// project's choices come above them with lot ST-06.
-    fn discover<'a>(&'a self, shelf: &'a Shelf) -> Element<'a, Message> {
-        let tiles = grid(look::TILE_MIN_WIDTH, move || {
-            Category::STORE
-                .into_iter()
-                .map(|c| (c, shelf.count(Scope::Category(c))))
-                .filter(|(_, count)| *count > 0)
-                .map(|(category, count)| category_tile(category, count))
-                .collect()
-        });
-        let mut lines = Column::new().spacing(look::CARD_GAP);
-        if !self.online {
-            lines = lines.push(ui::warning(t::OFFLINE_BANNER.get()));
-        }
-        if shelf.truncated {
-            lines = lines.push(ui::warning(t::TRUNCATED.get()));
-        }
-        if let Some(days) = flathub_age(shelf) {
-            lines = lines.push(ui::description(t::flathub_age(days)));
-        }
-        lines.push(tiles).into()
-    }
-
     /// The cards of the page, « Afficher plus » under them while some are left; `nothing` when
     /// it lists none.
     fn cards_or<'a>(&'a self, shelf: &'a Shelf, nothing: String) -> Element<'a, Message> {
@@ -353,23 +332,32 @@ fn grid<'a>(
     build: impl Fn() -> Vec<Element<'a, Message>> + 'a,
 ) -> Element<'a, Message> {
     iced::widget::responsive(move |size| {
-        let fit = ((size.width + look::CARD_GAP) / (min_width + look::CARD_GAP)).floor();
-        let columns = (fit.max(1.0) as usize).min(look::MAX_COLUMNS);
-        let mut rows = Column::new().spacing(look::CARD_GAP);
-        let mut items = build().into_iter().peekable();
-        while items.peek().is_some() {
-            let mut line = Row::new().spacing(look::CARD_GAP);
-            for _ in 0..columns {
-                line = line.push(match items.next() {
-                    Some(item) => container(item).width(Length::FillPortion(1)).into(),
-                    None => Element::from(space().width(Length::FillPortion(1))),
-                });
-            }
-            rows = rows.push(line);
-        }
-        scroll(rows).into()
+        scroll(rows(columns(size.width, min_width), build())).into()
     })
     .into()
+}
+
+/// How many columns `width` holds of items `min_width` wide, `look::MAX_COLUMNS` at most.
+fn columns(width: f32, min_width: f32) -> usize {
+    let fit = ((width + look::CARD_GAP) / (min_width + look::CARD_GAP)).floor();
+    (fit.max(1.0) as usize).min(look::MAX_COLUMNS)
+}
+
+/// `items` in rows of `columns`; the last row keeps the width of the others.
+fn rows<'a>(columns: usize, items: Vec<Element<'a, Message>>) -> Column<'a, Message> {
+    let mut rows = Column::new().spacing(look::CARD_GAP);
+    let mut items = items.into_iter().peekable();
+    while items.peek().is_some() {
+        let mut line = Row::new().spacing(look::CARD_GAP);
+        for _ in 0..columns {
+            line = line.push(match items.next() {
+                Some(item) => container(item).width(Length::FillPortion(1)).into(),
+                None => Element::from(space().width(Length::FillPortion(1))),
+            });
+        }
+        rows = rows.push(line);
+    }
+    rows
 }
 
 /// Where an application comes from, in words: « Arch Linux · Flathub ».

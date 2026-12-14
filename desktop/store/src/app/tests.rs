@@ -64,6 +64,13 @@ pub(super) fn settle(app: &mut App) {
     let _ = app.update(Message::Drawn(drawn));
 }
 
+/// What « Découvrir »'s task would do: the list and the modules read, their icons drawn.
+pub(super) fn discovered(app: &mut App, system: &System) {
+    let read = crate::discover::read(&system.paths);
+    let _ = app.update(Message::DiscoverRead(Box::new(read)));
+    settle(app);
+}
+
 /// What the sheet's tasks would do: its sandbox read, its screenshots fetched, now.
 pub(super) fn settle_sheet(app: &mut App, system: &System) {
     settle(app);
@@ -141,7 +148,7 @@ fn a_category_shows_its_cards_with_their_sources_and_marks() {
         shows(&app, "Arch Linux · Flathub"),
         "both sources, Arch first"
     );
-    assert!(shows(&app, "Installée"), "GIMP is");
+    assert!(shows(&app, "Sur l'ordinateur"), "GIMP is");
     assert!(
         app.icons["org.gimp.GIMP"].is_some(),
         "GIMP's icon from Flathub's PNG"
@@ -186,6 +193,57 @@ fn the_search_covers_every_application_installed_first() {
     // A section clicked ends the search.
     let _ = app.update(Message::Open(Section::Discover));
     assert!(app.query.is_empty() && !app.searching());
+}
+
+#[test]
+fn discover_puts_forward_the_latest_and_the_modules() {
+    let system = fixture::system("discover");
+    let mut app = loaded(&system);
+    discovered(&mut app, &system);
+    let shelf = app.shelf.as_ref().unwrap();
+    let ids = |indexes: &[usize]| -> Vec<String> {
+        indexes
+            .iter()
+            .map(|&i| shelf.get(i).unwrap().id().to_owned())
+            .collect()
+    };
+    // In featured.conf's order, the one the catalog lacks left out.
+    assert_eq!(
+        ids(&app.featured),
+        [
+            "org.gimp.GIMP",
+            "com.spotify.Client",
+            "org.mozilla.Thunderbird"
+        ]
+    );
+    // Newest first; Zoom's release in 2099 is not one yet.
+    assert_eq!(
+        ids(&app.recent),
+        [
+            "org.signal.Signal",
+            "md.obsidian.Obsidian",
+            "org.blender.Blender"
+        ]
+    );
+    assert!(shows(&app, "À LA UNE") && shows(&app, "NOUVELLES VERSIONS"));
+    assert!(shows(&app, "LES MODULES DE SHERLOCKOS") && shows(&app, "Bureautique"));
+    assert!(
+        simulator(&app).find("WPS Office").is_err(),
+        "an option, offered with its module"
+    );
+    assert!(shows(&app, "Ajouté"));
+    let asked = clicked(&app, "Ajouter dans Control Room");
+    assert!(matches!(asked[..], [Message::OpenModules]), "{asked:?}");
+    // A card put forward opens its sheet.
+    assert!(
+        matches!(&clicked(&app, "Thunderbird")[..], [Message::OpenSheet(id)] if id == "org.mozilla.Thunderbird")
+    );
+    // Without its list nor sherlockos-update, only the latest and the categories.
+    std::fs::remove_file(&system.paths.featured).unwrap();
+    std::fs::remove_file(&system.paths.update).unwrap();
+    discovered(&mut app, &system);
+    assert!(app.featured.is_empty() && app.recent.len() == 3);
+    assert!(simulator(&app).find("Bureautique").is_err());
 }
 
 #[test]
@@ -540,7 +598,7 @@ fn captures_of_the_store() {
     let system = fixture::system("captures");
     let mut pages: Vec<(&str, App)> = vec![("loading", loading(&system))];
     let mut discover = loaded(&system);
-    settle(&mut discover);
+    discovered(&mut discover, &system);
     pages.push(("discover", discover));
     let mut category = loaded(&system);
     let _ = category.update(Message::Open(Section::Category(Category::Internet)));

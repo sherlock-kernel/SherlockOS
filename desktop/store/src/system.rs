@@ -23,6 +23,8 @@ pub struct Paths {
     pub screenshots: Option<PathBuf>,
     /// `sherlockos-update`, whose `app plan` plans an installation or a removal (lot ST-05b).
     pub update: OsString,
+    /// The applications « Découvrir » puts forward (lot ST-06b).
+    pub featured: PathBuf,
     /// The state of `sherlockos-update`'s last run, `plan` beside it (lot ST-06).
     pub update_state: PathBuf,
     /// The state of the last run of `sherlockos-app@`: `/var/lib/sherlockos-update/app`.
@@ -49,6 +51,7 @@ impl Paths {
             settings: config.map(|c| c.join("sherlockos/store.conf")),
             screenshots: cache.map(|c| c.join("sherlockos/store/screenshots")),
             update: OsString::from("/usr/lib/sherlockos/sherlockos-update"),
+            featured: PathBuf::from("/usr/share/sherlockos/store/featured.conf"),
             update_state: PathBuf::from("/var/lib/sherlockos-update/state"),
             app_state: PathBuf::from("/var/lib/sherlockos-update/app"),
             bus: None,
@@ -65,6 +68,7 @@ impl Paths {
             settings: Some(dir.join("config/sherlockos/store.conf")),
             screenshots: Some(dir.join("cache/sherlockos/store/screenshots")),
             update: dir.join("bin/sherlockos-update").into(),
+            featured: dir.join("featured.conf"),
             update_state: dir.join("state/state"),
             app_state: dir.join("state/app"),
             bus: Some(format!("unix:path={}", dir.join("no-bus").display())),

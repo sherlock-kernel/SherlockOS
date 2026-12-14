@@ -41,6 +41,10 @@ pub const NOTICE_MAX_WIDTH: f32 = 560.0;
 /// The sheet (lot ST-05): its icon, the widest its text grows, its screenshots' height and how
 /// many share a row, the gaps between its parts, the width of a detail's label.
 pub const SHEET_ICON: f32 = 64.0;
+/// The cards of each part of « Découvrir »: put forward, latest released (lot ST-06b).
+pub const FEATURED: usize = 8;
+/// The height of a module's tile.
+pub const MODULE_HEIGHT: f32 = 132.0;
 /// The icon of a row of « Installées » (lot ST-06).
 pub const ROW_ICON: f32 = 36.0;
 pub const SHEET_MAX_WIDTH: f32 = 880.0;
@@ -224,6 +228,12 @@ pub mod text {
     pub fn flathub_age(days: u64) -> String {
         crate::t!("store-flathub-age", days = days)
     }
+
+    pub const FEATURED: Tr = Tr("store-featured");
+    pub const RECENT: Tr = Tr("store-recent");
+    pub const MODULES: Tr = Tr("store-modules");
+    pub const MODULE_INSTALLED: Tr = Tr("store-module-installed");
+    pub const MODULE_ADD: Tr = Tr("store-module-add");
 
     /// « Ces dossiers : Musique, Images ».
     pub fn sandbox_folders(folders: &str) -> String {

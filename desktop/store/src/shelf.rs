@@ -153,6 +153,42 @@ impl Shelf {
             })
     }
 
+    /// The `most` latest released applications, newest first (lot ST-06b): by the latest
+    /// release of their sources, none in the future, not SherlockOS's own.
+    pub fn recent(&self, most: usize) -> Vec<usize> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut dated: Vec<(u64, usize)> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                entry
+                    .app
+                    .offers
+                    .iter()
+                    .all(|o| o.component.source != Source::SherlockOs)
+            })
+            .filter_map(|(index, entry)| {
+                let released = entry
+                    .app
+                    .offers
+                    .iter()
+                    .filter_map(|o| o.component.released)
+                    .filter(|when| *when <= now)
+                    .max()?;
+                Some((released, index))
+            })
+            .collect();
+        dated.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        dated
+            .into_iter()
+            .take(most)
+            .map(|(_, index)| index)
+            .collect()
+    }
+
     /// How many applications `scope` holds.
     pub fn count(&self, scope: Scope) -> usize {
         self.entries.iter().filter(|e| scope.holds(e)).count()
