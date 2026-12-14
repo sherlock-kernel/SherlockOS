@@ -4306,6 +4306,7 @@ dependencies = [
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
+ "zbus",
 ]
 
 [[package]]

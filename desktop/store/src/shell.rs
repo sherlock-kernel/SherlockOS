@@ -108,3 +108,23 @@ pub fn open_updates() -> bool {
         }
     }
 }
+
+/// A tick every `app::act::TICK`, while a run is followed: on a thread of its own, which ends
+/// with the subscription.
+pub fn ticks() -> UnboundedReceiver<()> {
+    let (sender, receiver) = mpsc::unbounded();
+    let started = std::thread::Builder::new()
+        .name("store-ticks".into())
+        .spawn(move || {
+            while !sender.is_closed() {
+                std::thread::sleep(crate::app::TICK);
+                if sender.unbounded_send(()).is_err() {
+                    return;
+                }
+            }
+        });
+    if let Err(error) = started {
+        tracing::warn!(%error, "the run will not be followed");
+    }
+    receiver
+}

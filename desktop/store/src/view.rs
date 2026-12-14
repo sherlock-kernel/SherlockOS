@@ -18,7 +18,9 @@ use sherlock_ui::{color, metrics, theme, typography};
 use crate::app::{App, Message, Section, WindowAction};
 use crate::shelf::{Entry, Scope, Shelf};
 
+mod act;
 mod sheet;
+pub use act::problem_words;
 pub use sheet::source_words;
 
 /// The search field's id.
