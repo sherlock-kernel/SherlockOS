@@ -962,9 +962,10 @@ impl State {
             let alone = !mods.ctrl && !mods.shift && !other;
             let gesture_key = crate::mission_control::is_gesture_key(state.nested, sym);
             let pressed = key_state == KeyState::Pressed;
-            // The game mode has no Mission Control (lot J-47).
+            // The game mode has no Mission Control (lot J-47): there the tap opens « Accès
+            // rapide » instead (lot J-55).
             let desktop = !crate::mode_switch::in_game_mode();
-            if !state.is_locked() && !state.greeter && desktop {
+            if !state.is_locked() && !state.greeter {
                 state.overview.key(gesture_key, pressed, alone);
             }
             if key_state == KeyState::Released {
@@ -1097,9 +1098,14 @@ impl State {
         if let Some(Some(shortcut)) = shortcut {
             self.run_shortcut(shortcut);
         }
-        // The gesture key alone opens, or closes, the launcher, as Super + Space does (lot Q-269).
+        // The gesture key alone opens, or closes, the launcher, as Super + Space does (lot Q-269);
+        // in the game mode « Accès rapide », as Super + G and the guide button do (lot J-55).
         if self.overview.take_toggle() && !self.is_locked() {
-            self.start_launcher();
+            if crate::mode_switch::in_game_mode() {
+                self.start_game_mode();
+            } else {
+                self.start_launcher();
+            }
         }
     }
 

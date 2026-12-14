@@ -769,19 +769,19 @@ source's. The table is read from the code (`desktop/games/src/source/*.rs`, the 
 | | Steam | Heroic (Epic, GOG, Amazon) | RSI Launcher (Star Citizen) | Prism Launcher (Minecraft) | Added by hand | Lutris |
 | --- | --- | --- | --- | --- | --- | --- |
 | Library entry | yes, the account's games not installed too | installed games | yes | each instance | yes | installed games |
-| Covers | Steam's cache | Heroic's image cache (the pictures Heroic showed once) | none: a tile with its name (no art of ours may be shipped) | none: a tile with its name | the user's picture | none |
+| Covers | Steam's cache | Heroic's image cache (the pictures Heroic showed once) | none may be shipped (Cloud Imperium's art); **after (G-14e): a cover drawn for it**, a night-blue ground and its name | none may be shipped (Mojang's art); **after: a cover drawn**, grass over earth | the user's picture | **after: a cover drawn**, a ground of its own |
 | Play time, last played | Steam's | Heroic's `timestamp.json` | before: none; **after: counted by the interface** (`played.rs`) | Prism's `instance.cfg` | counted by its own start | Lutris' |
-| Download, install progress | yes, « Téléchargements », its toasts | in Heroic | the helper's progress, its failures (G-08b) | — (Prism downloads at the launch) | — | in Lutris |
+| Download, install progress | yes, « Téléchargements », its toasts | in Heroic; **after (G-14e): followed in « Téléchargements »** from Heroic's logs | the helper's progress, its failures (G-08b) | — (Prism downloads at the launch) | — | in Lutris |
 | Uninstall | yes | before: none; **after: « Ouvrir dans Heroic » in « Options »**, where Heroic removes it | yes, through the helper (G-08b), the game's files kept or not | in Prism | removed from the list (G-10) | in Lutris |
 | Launch screen | Steam's steps, shaders, questions | « le lanceur démarre » while Legendary, gogdl or Nile prepares it | the launcher's question | Prism's start | the start | no step read |
-| Running detection | the reaper, `RunningAppID` | Windows games; before: never a native (Linux) game; **after: a native game by its folder** | `StarCitizen.exe` | Java in the instance's folder | the `SHERLOCKOS_GAME` mark | not read |
-| « Revenir au jeu » | `steam_app_<id>` | before: no; **after: by its processes** | `star-citizen` | before: no; **after: by its processes** | before: no; **after: by its processes** | — (not seen running) |
+| Running detection | the reaper, `RunningAppID` | Windows games; before: never a native (Linux) game; **after: a native game by its folder** | `StarCitizen.exe` | Java in the instance's folder | the `SHERLOCKOS_GAME` mark | before: not read; **after (G-14e): `LUTRIS_GAME_UUID` and `GAME_NAME`** |
+| « Revenir au jeu » | `steam_app_<id>` | before: no; **after: by its processes** | `star-citizen` | before: no; **after: by its processes** | before: no; **after: by its processes** | before: not seen running; **after: by its processes** |
 | Window kept in front in game mode, out of « Fenêtres » | yes | before: no; **after: `HEROIC_APP_NAME`** | yes (Wine's class) | before: no; **after: `INST_ID` and `INST_MC_DIR`** | before: no; **after: `SHERLOCKOS_GAME`** | no |
-| « Quitter le jeu » from the menu | yes | before: no; **after: its processes ended** | before: no; **after: `StarCitizen.exe` ended, the launcher kept** | yes (its Java) | yes | no |
+| « Quitter le jeu » from the menu | yes | before: no; **after: its processes ended** | before: no; **after: `StarCitizen.exe` ended, the launcher kept** | yes (its Java) | yes | before: no; **after: its processes ended** |
 | Graphics card chosen per game (J-43) | yes, in its launch options | no: Heroic, already running, starts the game with its own environment | no: the RSI Launcher starts it | no: Prism starts it | before: given to the program the interface starts, but not offered in « Options »; **after: offered there** | no |
 | Card the game renders on, read back | yes | **after: yes** (its processes) | **after: yes** | **after: yes** | **after: yes** | no |
 | Proton shown | chosen per game | read only (Heroic's setting) | before: nothing; **after: « GE-Proton », read only** | — (Java) | its GE-Proton for a Windows program | no |
-| MangoHud counter | yes | no | no | no | no | no |
+| MangoHud counter | yes | no | no | no | before: no; **after (G-14e): yes**, started by the interface with MangoHud's variables | no |
 | Controller, search, filters | the interface's, the same for every source | same | same | same | same | same |
 | Hidden from the desktop (ADR 0062) | launcher and `steam_app_` windows | launcher | windows by Wine's class | launcher | — | launcher |
 | Sherlock's games server | list, launch, diagnosis, logs | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis, logs | list, launch, diagnosis |
@@ -810,12 +810,38 @@ How the gaps were closed:
 - **Uninstall.** Heroic removes its games itself (its runners keep their own state):
   « Ouvrir dans Heroic » in a game's « Options » opens it there.
 
-Still not as Steam, and why: Heroic's downloads (Heroic has no file to follow them), the card for
-games another launcher starts (the launcher, already running, gives its own environment), the
-MangoHud counter outside Steam (its launch options carry it), Lutris' running game (Lutris
-writes nothing while a game runs), the covers of Star Citizen and Minecraft.
+Lot G-14e closed four more:
+- **Heroic's downloads.** Heroic writes what Legendary, gogdl and Nile print as it comes in each
+  game's log, `$XDG_STATE_HOME/Heroic/logs/games/<appName>_<runner>/install.log` (or
+  `update.log`; the Flatpak's under `~/.var/app/com.heroicgameslauncher.hgl/.local/state`).
+  The source reads the end of a log written to within 30 s: the last `Progress: 12.34`, the last
+  `Downloaded: … MiB` and Legendary's `Download size: … MiB` (the words Heroic itself reads,
+  `onInstallOrUpdateOutput`); gogdl says no size, so the size is what the share and the bytes
+  give. At 100 %, or 30 s without a line (paused, cancelled, Heroic closed: it writes nothing
+  then), the download is no longer followed. A game downloaded for the first time is listed, not
+  installed, while it downloads, named by Heroic's library (`heroic::downloads_in`,
+  `parse_download`).
+- **Covers that may not be shipped.** No art of Star Citizen (Cloud Imperium's) or of Minecraft
+  (Mojang's) is under a licence that lets us ship it, and Lutris gives none: a game without a
+  picture gets a cover drawn for it (`view::generated_cover`, `look::generated_cover`): a deep
+  ground of its own, always the same for the game (Star Citizen's night blue, Minecraft's grass
+  over earth, one of six others by its id), its name large at the bottom on the left, cream, at
+  least 4.5:1 on every ground (`generated_covers_keep_their_ground_and_their_name_reads`; the
+  capture `games-library-generated-<theme>-1080p`).
+- **The MangoHud counter outside Steam.** A game added by hand, started by the interface, gets
+  MangoHud's variables (`MANGOHUD=1`, the frame limit's file), with the card chosen for it over
+  them (before, a card chosen dropped them); its « Compteur de performances » is offered in
+  « Options » and in « Accès rapide ». MangoHud's Vulkan layer draws over Proton's and native
+  Vulkan games; a native OpenGL game shows nothing (MangoHud would have to be preloaded).
+- **Lutris' running game.** Lutris writes no state while a game runs (only `now-playing.txt`, left
+  behind if it crashes), but gives every process it starts for a game `LUTRIS_GAME_UUID` and
+  `GAME_NAME` (`configure_game`): those processes are the game's, matched by name with the last
+  listing, for « Revenir au jeu », « Quitter le jeu » and the card read back.
 
-**Not verified on a machine**: the processes and the marks under Heroic's Flatpak and Prism's,
+Still not as Steam, and why: the card for games another launcher starts (the launcher, already
+running, gives its own environment), the MangoHud counter for those games for the same reason.
+
+**Not verified on a machine**: Heroic's logs of a real download (Legendary's, gogdl's and Nile's words, the Flatpak's state folder), Lutris' marks on a real game's processes, MangoHud's overlay over a game added by hand; the processes and the marks under Heroic's Flatpak and Prism's,
 a native GOG game, `SIGTERM` ending a game under umu; the compositor's matching by processes is
 tested with a real Xwayland window (`tests/game_front.rs`).
 
@@ -1134,7 +1160,7 @@ The map of `docs/design/game-mode-ux.md` (section 4). Buttons are read by their 
 | LB, RB | Shift + Tab, Tab | Previous, next section, at the top level only |
 | LT, RT | Page Up, Page Down | One screen up or down in a grid, never past its first or last line |
 | — | Home, End | The first and the last cover of the grid |
-| ◉ (guide) | Super + G | « Accès rapide » |
+| ◉ (guide) | Super alone (pressed then released with nothing in between), Super + G | « Accès rapide » (the compositor's keys, lot J-55) |
 
 The triggers are read as buttons (`BTN_TL2`, `BTN_TR2`: Nintendo's), as axes (`ABS_Z`,
 `ABS_RZ`: Xbox's driver) or as both (PlayStation's), one press either way; an axis counts as a
@@ -1322,7 +1348,7 @@ handed to Steam, no sheet of ours; two of them in `docs/games/`), written to
 
 ## The Quick Access menu (lots J-29 and J-46)
 
-The guide button of a controller (Xbox, PS, Home) or Super + G opens « Accès rapide », over a
+The guide button of a controller (Xbox, PS, Home), Super alone (lot J-55) or Super + G opens « Accès rapide », over a
 game and in the interface alike: the compositor starts `sherlockos-games --quick-access`, which
 hands the toggle to the running interface through its single-instance service
 (`launcher::service`, socket `sherlockos-games` in `$XDG_RUNTIME_DIR`); the controllers are read
@@ -1334,7 +1360,7 @@ while it is open); it takes the keyboard while it is open only, and closing it g
 focus back. Since lot J-46 it draws the panel of lot J-36 (`view/quick.rs` on `view/panel.rs`),
 as its board in `docs/design/planches`: 440 wide on the right, sliding in, over what runs dimmed a little;
 its title with the controller's charge (and the computer's battery when it has one) and the
-time. B goes back from a second page, then closes it, as the guide button, Super + G and a click
+time. B goes back from a second page, then closes it, as the guide button, Super, Super + G and a click
 on the dimmed part do. Rows are 46 high below 800 of height, where the list scrolls with the
 focus and « Revenir au bureau » stays pinned at the bottom.
 
@@ -1344,7 +1370,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Son » | The default output's volume, by 5 % with left and right; A mutes | `pactl` or `wpctl` (`system-services`) |
 | « Luminosité » | The screen's brightness, by 5 %, never below 5 % | logind |
 | « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
-| « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
+| « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game or a game added by hand (lot G-14e) runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
 | « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; shows or hides its window once open (lot Q-220); absent, installs its Flatpak from Flathub first. Its states are those of « Discord's states » below (lot J-49) | the compositor, `flatpak` |
 | « Fenêtres », only when another window is open in the mode (lot J-47, #878) | One row per window, its title: a browser opened from Steam, a program a game started. A shows it in front with the keyboard (the panel closes, out of its minimized state); X (F2 on a keyboard) asks its application to close it, its row gone at once, back at the next read if the application kept it (a question about unsaved work). Not listed: the interface, the companions (Discord and the RSI Launcher, their rows in « Outils », ADR 0066), a game Steam started, a dialog with a parent | the compositor (`game_windows.rs`): `$XDG_RUNTIME_DIR/sherlockos-game-windows` read, `sherlockos-game-window-request` written |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
@@ -1576,7 +1602,7 @@ at its first step.
 | --- | --- |
 | « Tes comptes » | A card per service: its name (no maker's logo, our generic icons), its state, its action. Steam and Discord; the other services come with their sources, not before (a card without an action was a promise, issue #868) |
 | « Ta manette » | The controller seen last, its charge, « Tester la vibration », and its buttons in its own marks, lit once tried: a button's first press there only lights it (B tried does not leave the step) |
-| « Trois boutons à connaître » | A « Choisir », B « Revenir en arrière », the guide button « Accès rapide : son, Discord, quitter le jeu », in the marks of the controller used last, or « Entrée », « Échap », « Super + G » after the keyboard; « Terminer » |
+| « Trois boutons à connaître » | A « Choisir », B « Revenir en arrière », the guide button « Accès rapide : son, Discord, quitter le jeu », in the marks of the controller used last, or « Entrée », « Échap », « Super » after the keyboard (« Au clavier, c'est la touche Super seule, ou Super + G. », lot J-55); « Terminer » |
 
 Gone with lot J-50: the welcome (its sentence said nothing the first step does not), « Où
 installer tes jeux » (Steam's own install dialog chooses, #884; a `library=` line of an older
@@ -1773,7 +1799,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 | « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
 | « Carte graphique » · the choice | Two cards, the dedicated one with its driver, a Steam game (lot J-43) | Its page: « Automatique » (« Suit le réglage du Menu : carte graphique dédiée. », or the integrated chip when « Menu » says so), « Carte graphique dédiée », « Puce graphique intégrée » (« Consomme moins d'énergie. Moins rapide. »), the one made checked; help « S'applique au prochain lancement. Steam redémarre alors une fois. » |
 | « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
-| « Compteur de performances », a switch | MangoHud installed, a Steam game | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
+| « Compteur de performances », a switch | MangoHud installed, a Steam game or a game added by hand (lot G-14e: the interface starts it with MangoHud's variables) | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
 | « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
 | « Vérifier les fichiers » | Installed, no download under way | `steam://validate/<appid>` |
 | « Ouvrir dans Steam » | The source opens a game's page | Steam's page of the game, in our frame |

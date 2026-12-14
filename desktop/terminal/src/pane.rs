@@ -416,6 +416,12 @@ impl Pane {
         if size == self.size && cell == self.cell {
             return;
         }
+        // The finished blocks are copies: they reflow as the screen does.
+        if size.columns != self.size.columns {
+            for block in &mut self.session.blocks {
+                block.output.reflow(size.columns);
+            }
+        }
         self.size = size;
         self.cell = cell;
         let window = size.window(cell);

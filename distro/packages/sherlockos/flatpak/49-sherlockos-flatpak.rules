@@ -1,0 +1,14 @@
+// Installing or removing a Flatpak of the system asks the administrator's password, kept a few
+// minutes, as pacman does (ADR 0065, docs/store.md). Read before Arch's
+// org.freedesktop.Flatpak.rules, which lets an active member of wheel do it without one: any
+// program of the session could then install an application for every user. Root (the store's
+// unit, sherlockos-update) is not asked; the user installations (flatpak --user) never come here.
+polkit.addRule(function (action, subject) {
+    var asked = ["org.freedesktop.Flatpak.app-install", "org.freedesktop.Flatpak.runtime-install",
+        "org.freedesktop.Flatpak.app-uninstall", "org.freedesktop.Flatpak.runtime-uninstall",
+        "org.freedesktop.Flatpak.modify-repo"];
+    if (asked.indexOf(action.id) >= 0 && subject.user != "root") {
+        return polkit.Result.AUTH_ADMIN_KEEP;
+    }
+    return polkit.Result.NOT_HANDLED;
+});
