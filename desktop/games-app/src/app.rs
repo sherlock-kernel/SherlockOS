@@ -363,8 +363,13 @@ pub enum Message {
     Released(Press),
     /// Text typed on a physical keyboard.
     Typed(String),
-    /// The pointer pressed a button or turned the wheel: the last input (lot J-35).
+    /// The pointer pressed a button: the last input (lot J-35).
     Pointer,
+    /// The wheel turned or the touchpad scrolled: the last input too, and the grid is left
+    /// where it is put (lot J-58).
+    Wheel,
+    /// The grid's scrollable is at this offset, as it says.
+    GridScrolled(f32),
     /// The pointer pressed or let go the confirmation held.
     HoldStart,
     HoldEnd,
@@ -1359,6 +1364,15 @@ impl App {
         )
     }
 
+    fn pointer_used(&mut self) {
+        // Steam's desktop configuration clicks with the controller: its copy left out.
+        let echo = self.last_pad.is_some_and(|(_, at)| at.elapsed() < ECHO);
+        if !echo {
+            self.input
+                .used(Input::Pointer, self.hold.is_some(), Instant::now());
+        }
+    }
+
     /// Moves the grid to where its slide is now.
     fn scroll_grid(&self) -> Task<Message> {
         let offset = iced::widget::scrollable::AbsoluteOffset {
@@ -1451,14 +1465,12 @@ impl App {
                     return self.press(press);
                 }
             }
-            Message::Pointer => {
-                // Steam's desktop configuration clicks with the controller: its copy left out.
-                let echo = self.last_pad.is_some_and(|(_, at)| at.elapsed() < ECHO);
-                if !echo {
-                    self.input
-                        .used(Input::Pointer, self.hold.is_some(), Instant::now());
-                }
+            Message::Pointer => self.pointer_used(),
+            Message::Wheel => {
+                self.pointer_used();
+                self.motion.wheel(self.grid_start());
             }
+            Message::GridScrolled(offset) => self.motion.scrolled(offset),
             Message::Activate(target) => return self.activate(target),
             Message::Picture(id, kind, Some(handle)) => {
                 self.pictures.insert((id, kind), handle);
@@ -3176,9 +3188,8 @@ pub(crate) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                 _ => Some(Message::Typed(String::from(" "))),
             }
         }
-        Event::Mouse(
-            iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::WheelScrolled { .. },
-        ) => Some(Message::Pointer),
+        Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => Some(Message::Pointer),
+        Event::Mouse(iced::mouse::Event::WheelScrolled { .. }) => Some(Message::Wheel),
         Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => match key.as_ref() {
             keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space) => {
                 Some(Message::Released(Press::Select))

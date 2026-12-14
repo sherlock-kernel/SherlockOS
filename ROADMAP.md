@@ -430,12 +430,13 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | J-55 | The Windows key alone (Super, pressed then released with nothing in between) opens « Accès rapide » in the game mode, as the guide button and Super + G do | Done |
 | G-16 | The EA app on GE-Proton through umu, in a prefix of its own: `sherlockos-ea-app` installs it from EA's installer, its Authenticode signature checked; its games from their manifests, launch, the game running, its end; the EA app a companion of the game mode | Done (#1031) |
 | J-56 | The projection test waits for the screens' file to hold the choice instead of reading it 100 ms after its save on another thread (flaky on a slow runner); Steam's card test removes its folder only once the fake clients wrote in it | Done |
+| J-58 | The wheel and the touchpad in the game mode: the focused cover goes with its line instead of staying pinned at the edge, the view stays where they put it until the focus moves and comes back in a slide, the home's lines no longer slide under a sideways swipe | In review |
 | G-17 | Ubisoft Connect on GE-Proton through umu: `sherlockos-ubisoft-connect` from Ubisoft's installer, its signature under Microsoft's pinned root; its games from the prefix's registry, launch by `uplay://launch/<id>/0`; a companion of the game mode | Done (#1037) |
 | G-18 | Battle.net on GE-Proton through umu: `sherlockos-battlenet` from Blizzard's installer, its signature checked; its games from the agent's `product.db`, launch by `Battle.net.exe --exec="launch <code>"`; a companion of the game mode | Done (#1040) |
 | G-19 | The Rockstar Games Launcher on GE-Proton through umu: `sherlockos-rockstar` from Rockstar's installer, its signature checked; its games from the prefix's registry, launch by `Launcher.exe -launchTitleInFolder`; a companion of the game mode known by its mark | Done (#1041) |
 | G-20 | The other stores in the documentation: Amazon covered by Heroic (Nile), itch.io not done (what a source would read), the Xbox app and Microsoft Store and Riot's games (Vanguard) impossible, and why | Done (#1042) |
 | J-59 | « Paramètres » in the game mode, from « Menu » and « Accès rapide »: Wi-Fi (networks, password on the on-screen keyboard with its symbols, forget, details, captive portal), sound (output, microphone), brightness, power (sleep, restart, power off), controllers, system (version, storage) | Done (#1057) |
-| J-60 | The game mode's polkit agent: the Games interface asks polkit's password with the controller and the on-screen keyboard, over a game too; KDE's agent not started in the game mode | In review |
+| J-60 | The game mode's polkit agent: the Games interface asks polkit's password with the controller and the on-screen keyboard, over a game too; KDE's agent not started in the game mode | Done (#1071) |
 | J-61 | « Accès rapide »: the sound output chosen from the volume (X), with Wi-Fi and Bluetooth's switches the quick toggles of the game mode | In review |
 
 ## J9: Lab
@@ -452,6 +453,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
 | Q-282 | Wi-Fi: Enhanced Open (OWE) and its transition mode are open networks, no longer « Entreprise ou WEP » (school hotspots), joined plain open when OWE fails; a captive portal opens its login page in the browser with a notification, and NetworkManager is asked to check again while it holds | Done (#1044) |
 | Q-283 | Steam's menus and dialogs under XWayland stay open: a menu (override-redirect) is never activated by `_NET_ACTIVE_WINDOW`, and the X focus goes from one X11 window to another without `None` between, so a window the application focused itself sees no `FocusOut` | Done (#1045) |
+| Q-286 | A click on a notification takes the user to the application: the notification daemon brings its window forward through the shell protocol (by `desktop-entry`, or its name), or starts it when the click runs no action of its own; the signals go to the sending application alone; the notification centre does the same as the bubble, even once it closed (`Open`); Sherlock's alerts, the updates (Control Room's updates page) and the captive portal (its page again) set a default action | In progress |
 
 ## Store
 
@@ -465,9 +467,9 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | Done (#1039, #1043) |
 | ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Planned |
 | ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Planned |
-| ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Planned |
+| ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Done (#1038) |
 | ST-08 | The CI: the catalog read on the reference disk; an Arch application and a Flatpak from a local test remote installed and removed | Planned |
-| ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Planned |
+| ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Done (ST-09) |
 
 ## The AUR
 

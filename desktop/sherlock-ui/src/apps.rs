@@ -179,6 +179,7 @@ pub mod text {
     /// The right-click menu of an application: pinning to the dock (`dock::text::KEEP`,
     /// `UNPIN`), then showing its desktop file in the file manager.
     pub const SHOW: Tr = Tr("apps-show");
+    pub const UNINSTALL: Tr = Tr("apps-uninstall");
     /// The chips of the categories (lot UI-15), in their order.
     pub const ALL: Tr = Tr("apps-all");
     pub const PRODUCTIVITY: Tr = Tr("apps-productivity");

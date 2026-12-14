@@ -29,6 +29,7 @@ bar-power-off = Éteindre
 bar-portal-title = Connexion requise pour { $network }
 bar-portal-body = Le réseau demande de te connecter. Sa page de connexion s’ouvre dans ton navigateur.
 bar-portal-app = Réseau
+bar-portal-open = Ouvrir la page de connexion
 bar-key-shift = Maj
 bar-key-return = Entrée
 bar-key-delete = Suppr
