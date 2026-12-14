@@ -119,6 +119,7 @@ on the desktop, is still to be checked on the reference laptop.
 | Q-12 | The session's own D-Bus | Done |
 | D-35a, D-35c | Media keys with an on-screen display, simple screenshot | Done |
 | D-35b | XWayland on by default, polkit agent, keyring, file portal | Done |
+| D-55 | Open and save dialogs through the FileChooser portal in every toolkit (GTK 3, Qt), drawn by GTK's backend in the session's theme and language, the portal's color scheme that of the session (`docs/portal.md`) | Done |
 | D-35d | Elastic on-screen display, keyboard backlight | Done |
 | D-25a, D-25b, D-25c | Secure lock: strict `ext-session-lock-v1`, PAM off the UI thread, Sherlock in 3D, rescue mode, lock on inactivity, before sleep and on the lid (ADR 0023) | Done |
 | D-25d | Sherlock's bubble follows the theme | Done |
@@ -249,7 +250,12 @@ on the desktop, is still to be checked on the reference laptop.
 | E-21, E-22 | A press takes an item, the lasso on the background only, Evidence's own log; the sidebar's edge on the window's body | Done (#706, #738) |
 | E-23 | Say why a drag is refused, tests of a drag after a Shift+click | Done (#777) |
 | E-24 | Audit of Evidence against Files, Dolphin, the Finder and the Explorer: drag and drop bugs, missing features, code quality, the plan of lots (`docs/design/evidence-audit.md`) | Done (#1047) |
-| E-25 | Drops and pastes from other applications through the transfer job: taken names asked, progress, stop, undo; a copy across disks; the folder under a drop kept by its path; Ctrl+drop duplicates; « Coller » for another application's files | In review |
+| E-25 | Drops and pastes from other applications through the transfer job: taken names asked, progress, stop, undo; a copy across disks; the folder under a drop kept by its path; Ctrl+drop duplicates; « Coller » for another application's files | Done (#1050) |
+| E-26 | The keys held during a drag choose its action, for every Wayland client: the compositor reads Ctrl (copy), Shift (move), Alt (links in Evidence) | Done (#1052) |
+| E-27 | Drops on the tabs, the path bar and the devices, each lit and springing open; the listing scrolls under files near its edges; the columns lit | Done (#1055) |
+| E-28 | Archives: extract zip, 7z, rar and tar.* here or into a folder (menu, preview button, opening), compress to zip, CP437 names, permissions kept, password sheet, progress and stop, Evidence declared for the archive types | Done (#1063) |
+| E-29 | « Propriétés » (Ctrl+I): kind, size of a folder counted, place, dates, owner; who may read, write and run it, changed at once | Done (#1067) |
+| E-30 | Type-ahead: typing a name on the list goes to the item, case and accents aside, the same letter again to the next | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
@@ -430,11 +436,14 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | J-55 | The Windows key alone (Super, pressed then released with nothing in between) opens « Accès rapide » in the game mode, as the guide button and Super + G do | Done |
 | G-16 | The EA app on GE-Proton through umu, in a prefix of its own: `sherlockos-ea-app` installs it from EA's installer, its Authenticode signature checked; its games from their manifests, launch, the game running, its end; the EA app a companion of the game mode | Done (#1031) |
 | J-56 | The projection test waits for the screens' file to hold the choice instead of reading it 100 ms after its save on another thread (flaky on a slow runner); Steam's card test removes its folder only once the fake clients wrote in it | Done |
+| J-58 | The wheel and the touchpad in the game mode: the focused cover goes with its line instead of staying pinned at the edge, the view stays where they put it until the focus moves and comes back in a slide, the home's lines no longer slide under a sideways swipe | In review |
 | G-17 | Ubisoft Connect on GE-Proton through umu: `sherlockos-ubisoft-connect` from Ubisoft's installer, its signature under Microsoft's pinned root; its games from the prefix's registry, launch by `uplay://launch/<id>/0`; a companion of the game mode | Done (#1037) |
 | G-18 | Battle.net on GE-Proton through umu: `sherlockos-battlenet` from Blizzard's installer, its signature checked; its games from the agent's `product.db`, launch by `Battle.net.exe --exec="launch <code>"`; a companion of the game mode | Done (#1040) |
 | G-19 | The Rockstar Games Launcher on GE-Proton through umu: `sherlockos-rockstar` from Rockstar's installer, its signature checked; its games from the prefix's registry, launch by `Launcher.exe -launchTitleInFolder`; a companion of the game mode known by its mark | Done (#1041) |
 | G-20 | The other stores in the documentation: Amazon covered by Heroic (Nile), itch.io not done (what a source would read), the Xbox app and Microsoft Store and Riot's games (Vanguard) impossible, and why | Done (#1042) |
-| J-59 | « Paramètres » in the game mode, from « Menu » and « Accès rapide »: Wi-Fi (networks, password on the on-screen keyboard with its symbols, forget, details, captive portal), sound (output, microphone), brightness, power (sleep, restart, power off), controllers, system (version, storage) | In review |
+| J-59 | « Paramètres » in the game mode, from « Menu » and « Accès rapide »: Wi-Fi (networks, password on the on-screen keyboard with its symbols, forget, details, captive portal), sound (output, microphone), brightness, power (sleep, restart, power off), controllers, system (version, storage) | Done (#1057) |
+| J-60 | The game mode's polkit agent: the Games interface asks polkit's password with the controller and the on-screen keyboard, over a game too; KDE's agent not started in the game mode | Done (#1071) |
+| J-61 | « Accès rapide »: the sound output chosen from the volume (X), with Wi-Fi and Bluetooth's switches the quick toggles of the game mode | In review |
 
 ## J9: Lab
 
@@ -450,6 +459,8 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
 | Q-282 | Wi-Fi: Enhanced Open (OWE) and its transition mode are open networks, no longer « Entreprise ou WEP » (school hotspots), joined plain open when OWE fails; a captive portal opens its login page in the browser with a notification, and NetworkManager is asked to check again while it holds | Done (#1044) |
 | Q-283 | Steam's menus and dialogs under XWayland stay open: a menu (override-redirect) is never activated by `_NET_ACTIVE_WINDOW`, and the X focus goes from one X11 window to another without `None` between, so a window the application focused itself sees no `FocusOut` | Done (#1045) |
+| Q-284 | Bluetooth: a failed pairing or connection says why (no answer and how to enter pairing mode, AirPods' way for Apple's devices only; refused or wrong code; under way; no profile; keys lost; BlueZ really gone), `Pair` waits 120 s; Apple's « Find My » and Continuity beacons and LE devices not in pairing mode are counted, not offered to pair; in Control Room, the bar and the game mode | In review |
+| Q-286 | A click on a notification takes the user to the application: the notification daemon brings its window forward through the shell protocol (by `desktop-entry`, or its name), or starts it when the click runs no action of its own; the signals go to the sending application alone; the notification centre does the same as the bubble, even once it closed (`Open`); Sherlock's alerts, the updates (Control Room's updates page) and the captive portal (its page again) set a default action | In progress |
 
 ## Store
 
@@ -461,11 +472,23 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | ST-02 | The catalog merged by id and desktop id, the installed state (pacman's local database, `flatpak list`), the cached index | Done (#1035) |
 | ST-03 | `sherlockos-update app plan\|add\|remove`, the unit, its polkit rule and state, the fingerprint; the Flatpak polkit rule of the base | Done (#1034) |
 | ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | Done (#1039, #1043) |
-| ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Planned |
-| ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Planned |
-| ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Planned |
+| ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Done (#1053, #1058) |
+| ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Done (#1064, #1066) |
+| ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Done (#1038) |
 | ST-08 | The CI: the catalog read on the reference disk; an Arch application and a Flatpak from a local test remote installed and removed | Planned |
-| ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Planned |
+| ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Done (#1069) |
+
+## The AUR
+
+The AUR packages the user installed himself, updated after he read what changed (ADR 0067,
+`docs/aur.md`).
+
+| ID | Item | State |
+| --- | --- | --- |
+| AU-01 | ADR 0067; `sherlockos-update aur check` as the user: the RPC a hundred names a request, once a day, offline and 429; the diffs since the installed version, the maintainer and the new hosts; the user timer | Done (#1073) |
+| AU-02 | Control Room's « Mises à jour »: the section « AUR », the diff, the maintainer and its warnings, the confirmation; the notifications | Done (#1076) |
+| AU-03 | `aur plan`, the build in the user's sandbox, the root units of the dependencies and of the install, the polkit rule, the fingerprint | Done (#1074) |
+| AU-04 | The automatic option for the approved packages: the setting, the approvals, the build by a dynamic user | Done (#1077) |
 
 ## J10 and J11: the first public beta (`2027.0.x`), boot and installer
 

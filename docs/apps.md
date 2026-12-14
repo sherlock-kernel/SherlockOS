@@ -197,6 +197,7 @@ lit under it.
 | « Retirer du Dock » | Instead of the first one when it is pinned |
 | « Lancer avec la carte graphique dédiée » | Starts the application through `sherlockos-gpu-run` (`docs/hardware.md`), then the view fades out. Only on a machine with a dedicated graphics card (`sherlock_ui::gpu::dedicated`, read from `/sys/class/drm`); an entry with `PrefersNonDefaultGPU=true` always starts that way (`Apps::start`) |
 | « Afficher dans Evidence » | Opens Evidence on the folder of its desktop file, then the view fades out; disabled when Evidence is not installed |
+| « Désinstaller… » | Opens Supplies, the store, at the application's sheet (`sherlockos-store --app <desktop id>`, lot ST-09): the sheet shows what goes and what stays before the password (`docs/store.md`). Only when Supplies is installed, never on Supplies itself |
 
 Pinning goes through `dock::pins`: the dock's file (`$XDG_CONFIG_HOME/dock/dock.conf`) gets the
 list the dock shows, its defaults included when the file has none, plus or minus the

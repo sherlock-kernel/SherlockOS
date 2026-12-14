@@ -29,6 +29,7 @@ bar-power-off = Shut Down
 bar-portal-title = Sign-in required for { $network }
 bar-portal-body = The network asks you to sign in. Its sign-in page opens in your browser.
 bar-portal-app = Network
+bar-portal-open = Open the sign-in page
 bar-key-shift = Shift
 bar-key-return = Return
 bar-key-delete = Delete

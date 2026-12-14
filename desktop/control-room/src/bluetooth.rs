@@ -11,8 +11,9 @@ use std::time::Duration;
 use iced::Task;
 use iced::futures::stream::{self, BoxStream};
 use iced::futures::{Future, StreamExt};
+use sherlock_ui::control_room::texts as t;
 use system_services::Problem;
-use system_services::bluetooth::{self, Asked, Bluetooth, Pairing, Reply};
+use system_services::bluetooth::{self, Asked, Bluetooth, Device, Kind, Pairing, Reply, Trouble};
 use zbus::Connection;
 
 /// Longest wait for a read, and for an action (polkit may ask the user).
@@ -66,8 +67,8 @@ pub struct State {
     pub renaming: Option<(String, String)>,
     /// The adapter a scan runs on, while the page is open.
     pub scanning: Option<String>,
-    /// The last action refused or failed: said under the switch.
-    pub failure: Option<Problem>,
+    /// The last action refused or failed, and why: said under the switch (`failure`).
+    pub failure: Option<String>,
     /// The pairing under way, stopped when the page is left.
     pub pairing: Option<iced::task::Handle>,
 }
@@ -138,6 +139,36 @@ pub fn changes() -> BoxStream<'static, Msg> {
     })
     .flatten()
     .boxed()
+}
+
+/// What the page says when an action on `device` (none for the switch or the scan) failed
+/// with `problem` (lot Q-284): why, with the device's name.
+pub fn failure(problem: &Problem, device: Option<&Device>) -> String {
+    let trouble = bluetooth::trouble(problem);
+    let key = match trouble {
+        Trouble::NotAllowed => return t::BLUETOOTH_REFUSED.get().to_owned(),
+        Trouble::ServiceDown => return t::BLUETOOTH_FAILED.get().to_owned(),
+        Trouble::NotReady => return t::BT_NOT_READY.get().to_owned(),
+        Trouble::InProgress => return t::BT_IN_PROGRESS.get().to_owned(),
+        Trouble::NoAnswer => match device {
+            Some(d) if d.paired => t::BT_NO_ANSWER,
+            Some(d) if d.apple && d.kind == Kind::Audio => t::BT_NO_ANSWER_APPLE,
+            Some(d) if d.kind == Kind::Audio => t::BT_NO_ANSWER_AUDIO,
+            _ => t::BT_NO_ANSWER_PAIRING,
+        },
+        Trouble::Rejected => t::BT_REJECTED,
+        Trouble::Canceled => t::BT_CANCELED,
+        Trouble::Unavailable => t::BT_UNAVAILABLE,
+        Trouble::KeyMissing => t::BT_KEY_MISSING,
+        Trouble::Gone => t::BT_GONE,
+        Trouble::Other => t::BT_OTHER,
+    };
+    let name = device.map_or("", |d| d.name.as_str());
+    if name.is_empty() {
+        // An action without a device (the switch, the scan).
+        return t::BT_OTHER_PLAIN.get().to_owned();
+    }
+    t::bluetooth_trouble(key, name)
 }
 
 impl State {
@@ -217,12 +248,13 @@ impl State {
             Msg::Device(path) => return self.device_clicked(path),
             Msg::Pairing(event) => return self.pairing(event),
             Msg::Done(done) => {
-                self.busy = None;
+                let busy = self.busy.take();
                 match done {
                     Ok(()) => self.failure = None,
                     Err(problem) => {
-                        tracing::warn!(%problem, "Bluetooth refused");
-                        self.failure = Some(problem);
+                        tracing::warn!(%problem, "a Bluetooth action failed");
+                        let device = busy.as_deref().and_then(|path| self.device(path));
+                        self.failure = Some(failure(&problem, device));
                     }
                 }
                 return read();
@@ -331,6 +363,7 @@ mod tests {
             paired,
             connected,
             battery: Some(80),
+            apple: false,
         };
         State {
             read: Read::Ready(Bluetooth {
@@ -341,8 +374,89 @@ mod tests {
                     device("/dev/1", "Casque", true, true),
                     device("/dev/2", "Enceinte", false, false),
                 ],
+                beacons: Default::default(),
             }),
             ..State::default()
+        }
+    }
+
+    /// Lot Q-284: a failure says why, with the device's name; AirPods are named only for a
+    /// device of Apple's; a dead BlueZ is the only « service ne répond pas ».
+    #[test]
+    fn a_failure_says_why() {
+        let headset = |apple| Device {
+            path: String::from("/dev/9"),
+            name: String::from("AirPods Pro"),
+            kind: Kind::Audio,
+            paired: false,
+            connected: false,
+            battery: None,
+            apple,
+        };
+        let failed = |text: &str| Problem::Failed(text.to_owned());
+        let page_timeout = failed("org.bluez.Error.ConnectionAttemptFailed: Page Timeout");
+        let apple = failure(&page_timeout, Some(&headset(true)));
+        assert_eq!(
+            apple,
+            t::bluetooth_trouble(t::BT_NO_ANSWER_APPLE, "AirPods Pro")
+        );
+        assert!(apple.contains("AirPods Pro"), "{apple}");
+        let other = failure(&page_timeout, Some(&headset(false)));
+        assert_eq!(
+            other,
+            t::bluetooth_trouble(t::BT_NO_ANSWER_AUDIO, "AirPods Pro")
+        );
+        let paired = Device {
+            paired: true,
+            ..headset(true)
+        };
+        let reconnect = failure(&page_timeout, Some(&paired));
+        assert_eq!(
+            reconnect,
+            t::bluetooth_trouble(t::BT_NO_ANSWER, "AirPods Pro")
+        );
+        for (text, key) in [
+            (
+                "org.bluez.Error.AuthenticationFailed: Authentication Failed",
+                t::BT_REJECTED,
+            ),
+            (
+                "org.bluez.Error.Failed: br-connection-profile-unavailable",
+                t::BT_UNAVAILABLE,
+            ),
+            (
+                "org.bluez.Error.Failed: br-connection-key-missing",
+                t::BT_KEY_MISSING,
+            ),
+        ] {
+            let said = failure(&failed(text), Some(&headset(false)));
+            assert_eq!(said, t::bluetooth_trouble(key, "AirPods Pro"), "{text}");
+        }
+        let busy = failure(&failed("org.bluez.Error.InProgress: In Progress"), None);
+        assert_eq!(busy, t::BT_IN_PROGRESS.get());
+        let gone = Problem::Absent(String::from(
+            "org.freedesktop.DBus.Error.ServiceUnknown: The name org.bluez was not provided",
+        ));
+        assert_eq!(
+            failure(&gone, Some(&headset(true))),
+            t::BLUETOOTH_FAILED.get()
+        );
+        let polkit = Problem::Refused(String::from("polkit"));
+        assert_eq!(failure(&polkit, None), t::BLUETOOTH_REFUSED.get());
+        // Every text exists: none is its own key.
+        for key in [
+            t::BT_NO_ANSWER,
+            t::BT_NO_ANSWER_PAIRING,
+            t::BT_NO_ANSWER_AUDIO,
+            t::BT_NO_ANSWER_APPLE,
+            t::BT_REJECTED,
+            t::BT_CANCELED,
+            t::BT_UNAVAILABLE,
+            t::BT_KEY_MISSING,
+            t::BT_GONE,
+            t::BT_OTHER,
+        ] {
+            assert_ne!(t::bluetooth_trouble(key, "X"), key.key());
         }
     }
 

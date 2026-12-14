@@ -44,19 +44,24 @@ check "a key the file lacks is added at the end" \
 kept="$(cat "$SHERLOCKOS_UPDATE_CONF")"
 for refused in mode=sometimes time=24:00 time=3:00 min_battery=101 min_battery=-1 \
     index_url=https://example.org/index.asc releases_url=file:///tmp archive_url=x "mode=auto never" \
-    mode time=; do
+    mode time= aur_auto=maybe aur_auto=YES; do
     check "refused: $refused" not "$settings" "$refused"
 done
 check "a valid pair beside a refused one: nothing written" not "$settings" mode=auto time=99:99
 check "nothing written by any of them" test "$(cat "$SHERLOCKOS_UPDATE_CONF")" == "$kept"
 check "nothing to change: refused" not "$settings"
-check "more than the three keys: refused" not "$settings" mode=auto time=01:00 min_battery=1 mode=auto
+check "more than the four keys: refused" not "$settings" mode=auto time=01:00 min_battery=1 aur_auto=no mode=auto
+# The AUR's automatic updates (ADR 0067): yes or no, and nothing else.
+"$settings" aur_auto=yes >/dev/null
+check "aur_auto written" grep -qx aur_auto=yes "$SHERLOCKOS_UPDATE_CONF"
+"$settings" aur_auto=no >/dev/null
+check "and back, in the same line" test "$(grep -c '^aur_auto=' "$SHERLOCKOS_UPDATE_CONF")" == 1
 
 # What it writes, sherlockos-update reads without a warning (its rules, as root only: read here
 # by the same expressions).
 cp "$here/../update.conf" "$SHERLOCKOS_UPDATE_CONF"
-"$settings" mode=notify time=00:00 min_battery=0 >/dev/null
+"$settings" mode=notify time=00:00 min_battery=0 aur_auto=yes >/dev/null
 check "sherlockos-update's own rules accept every line" \
-    not grep -v -E '^(#.*|$|mode=(auto|notify|never)|time=([01][0-9]|2[0-3]):[0-5][0-9]|min_battery=[0-9]{1,3})$' \
+    not grep -v -E '^(#.*|$|mode=(auto|notify|never)|time=([01][0-9]|2[0-3]):[0-5][0-9]|min_battery=[0-9]{1,3}|aur_auto=(yes|no))$' \
     "$SHERLOCKOS_UPDATE_CONF"
 checks_end

@@ -1,5 +1,8 @@
 # Portal backend: screen sharing (lot D-28d)
 
+The other portals go to the backends named in `sherlockos-portals.conf`: GTK's for most of them,
+the open and save dialogs included (see "Open and save dialogs", at the end).
+
 Discord (Vesktop), Chrome (Meet), Firefox and Teams share a screen or a window through
 `xdg-desktop-portal`. In the SherlockOS session its `ScreenCast` portal goes to our own backend,
 `sherlock-portal` (crate `desktop/portal`, ADR 0028): it asks the user what to share in our
@@ -183,3 +186,45 @@ journalctl --user -b -u xdg-desktop-portal --since -10min; journalctl --user -b 
   needs a choice; labels; thumbnails shrunk into RGBA.
 - Not tested in CI: PipeWire itself (no daemon there) and the bus with `xdg-desktop-portal`;
   see the pull requests for the trial on the machine.
+
+## Open and save dialogs (lot D-55)
+
+**Which dialog.** `sherlock-portal` serves `ScreenCast` only: it has no file chooser.
+`sherlockos-portals.conf` gives `org.freedesktop.impl.portal.FileChooser`, like `Settings` and
+`AppChooser`, to GTK's backend, `xdg-desktop-portal-gtk`. A picker of our own, built on Evidence
+(its sidebar, its views, Sherlock's search), would be a lot of its own: Evidence is being reworked,
+and the portal's protocol (filters, choices, the current folder and name, saving several files)
+asks for a window apart from Evidence's. Until then, the GTK dialog is drawn in our colors.
+
+**Every toolkit goes through the portal.** The session exports:
+
+| Toolkit | How it takes the portal |
+| --- | --- |
+| GTK 3 (`GtkFileChooserNative`), Firefox | `GTK_USE_PORTAL=1`, which the session exports. An application that builds a `GtkFileChooserDialog` itself keeps it |
+| GTK 4 (`GtkFileDialog`) | By default, when the portal is there |
+| Chromium, Chrome, Electron | By default when the portal offers `FileChooser` in recent versions (balenaEtcher 2.1 does); older ones draw GTK's dialog in their own process, with the session's theme |
+| Qt through qt6ct or qt5ct | `standard_dialogs=xdgdesktopportal` in the settings `just install-themes` writes |
+| Qt without our themes | `QT_QPA_PLATFORMTHEME=xdgdesktopportal`, unless the user set another platform theme before the session |
+
+**Theme and language.** The backend is started by the bus, not by the session: before lot D-55 it
+had neither the session's `DCONF_PROFILE` nor its language, read the user's dconf database (Plasma's
+theme, light) and drew a light dialog on a dark desktop. The same backend answers the
+`color-scheme` of the `Settings` portal (`org.freedesktop.appearance`), which Electron, Chromium,
+Firefox and GTK 4 under Wayland read: they too saw Plasma's. The session now hands the bus
+`DCONF_PROFILE` (when our themes are installed) and `LANG`, `LANGUAGE` and the `LC_*` it set, and
+restarts `xdg-desktop-portal-gtk.service` with `xdg-desktop-portal.service`, so that a backend left by
+an earlier session is not kept. `toolkit-theme follow` writes `gtk-theme` and `color-scheme` in
+that database: the dialog follows dark and light, and the portal signals the change to
+applications. On the shared bus, the session takes `DCONF_PROFILE` back from systemd's environment
+when it ends; Plasma's services started meanwhile on that bus read the session's database too.
+
+**Strings left in English.** « Open files read-only » is the backend's own choice
+(`xdg-desktop-portal-gtk` 1.15): its French translation does not have it, it stays English upstream.
+« OS Images » and other filter names are the application's (balenaEtcher's), not ours.
+
+Tests: `cargo test -p portal --test portals_conf` (which backend serves each interface, and
+`sherlock-portal` serving each one given to it); `cargo test -p compositor --test session`
+(`the_portals_draw_the_dialogs_in_the_theme_and_language_of_the_session`, and Qt's platform theme
+left alone when the user set one); `cargo test -p toolkit-theme` (`qt_takes_its_dialogs_from_the_portal`).
+Not checked on a screen: the dialog drawn dark in the session, Qt's dialogs through qt6ct (not
+installed on the machine).

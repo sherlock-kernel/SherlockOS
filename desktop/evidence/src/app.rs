@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 mod drag;
-pub(crate) use drag::place_id;
+pub(crate) use drag::{Place as DropPlace, crumb_id, device_id, place_id, tab_id};
 
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::futures::channel::oneshot;
@@ -36,6 +36,10 @@ use crate::udisks::UDisks;
 use crate::undo::Step as Undoable;
 use sherlock_ui::motion::{self, Animation, Fade};
 
+mod archives;
+mod properties;
+pub use archives::{AskPassword, PASSWORD_FIELD};
+pub use properties::Properties;
 mod network;
 pub use network::{Field, Login};
 mod hint;
@@ -120,6 +124,9 @@ pub struct Config {
     /// The freedesktop cache of thumbnails, `$XDG_CACHE_HOME/thumbnails` (lot E-14); none
     /// keeps them in memory only (tests).
     pub thumbnails: Option<PathBuf>,
+    /// A file given as the argument (`evidence %U`, from another application's « Ouvrir »):
+    /// shown selected in its folder, and an archive extracted beside itself (lot E-28).
+    pub open: Option<PathBuf>,
 }
 
 impl Config {
@@ -142,8 +149,20 @@ impl Config {
             None if start_trash => home.clone(),
             None => args
                 .first()
-                .and_then(|p| std::path::absolute(p).ok())
+                .and_then(|p| {
+                    // A `file://` address, as `%U` gives it, or a path.
+                    let text = p.to_string_lossy();
+                    crate::transfer::path_of(&text).or_else(|| std::path::absolute(p).ok())
+                })
                 .unwrap_or_else(|| home.clone()),
+        };
+        // A file: its folder opens, the file selected.
+        let (start, open) = match start.is_file() {
+            true => (
+                start.parent().map_or_else(|| home.clone(), PathBuf::from),
+                Some(start),
+            ),
+            false => (start, None),
         };
         let user_dirs = places::read_user_dirs(&home);
         let favorites = places::favorites(&home, user_dirs.as_deref());
@@ -170,6 +189,7 @@ impl Config {
                 .map(str::to_lowercase)
                 .collect(),
             locales: locales(),
+            open,
             thumbnails: Some(
                 std::env::var_os("XDG_CACHE_HOME")
                     .map(PathBuf::from)
@@ -201,6 +221,12 @@ pub enum Command {
     OpenTerminal,
     Rename,
     Duplicate,
+    /// Archives (lot E-28): the ones selected extracted beside themselves, or a zip made.
+    ExtractHere,
+    /// « Propriétés » of the item selected (lot E-29).
+    Properties,
+    ExtractFolder,
+    Compress,
     CopyPath,
     Copy,
     Cut,
@@ -525,6 +551,21 @@ pub enum Message {
     LoginRemember(bool),
     LoginSubmit,
     LoginCancel,
+    /// An archive extracted beside itself, or why not (lot E-28): the archive, whether into a
+    /// folder, the outcome.
+    Extracted(PathBuf, bool, archives::Made),
+    /// A zip made of the selection, or why not.
+    Compressed(archives::Made),
+    /// The archive's password sheet: its field, « Extraire », « Annuler ».
+    PasswordInput(String),
+    PasswordSubmit,
+    PasswordCancel,
+    /// The « Propriétés » sheet (lot E-29): a folder's size counted, who may do what, whether
+    /// a file runs, closed.
+    PropertiesCounted(PathBuf, (u64, usize)),
+    SetAccess(crate::properties::Who, crate::properties::Access),
+    SetExecutable(bool),
+    PropertiesClose,
     /// An action on a device is over.
     DeviceDone(DeviceAction, Result<Option<PathBuf>, DeviceError>),
     /// The window's Wayland handles, for drag and drop with the other applications (lot E-03).
@@ -686,6 +727,10 @@ pub struct App {
     /// The copy or move under way, and the paste waiting for a choice on taken names.
     pub(crate) progress: Option<Arc<crate::transfer_job::Progress>>,
     pub(crate) pending_paste: Option<(Vec<PathBuf>, PathBuf, bool, Vec<String>)>,
+    /// The sheet that asks an archive's password (lot E-28).
+    pub(crate) ask_password: Option<AskPassword>,
+    /// The « Propriétés » sheet (lot E-29).
+    pub(crate) properties: Option<Properties>,
     /// The servers of the network, and the folders of those connected, by host.
     pub(crate) servers: Vec<crate::network::Server>,
     pub(crate) mounted: HashMap<String, PathBuf>,
@@ -737,6 +782,8 @@ pub struct App {
     suggest_offset: f32,
     pub(crate) recent: Vec<(PathBuf, String)>,
     pub(crate) search_open: bool,
+    /// What was typed on the list to reach an item by its name, and when (lot E-30).
+    pub(crate) typed: (String, Option<Instant>),
 }
 
 impl App {
@@ -820,6 +867,8 @@ impl App {
             folder_changed: false,
             progress: None,
             pending_paste: None,
+            ask_password: None,
+            properties: None,
             servers: Vec::new(),
             mounted: HashMap::new(),
             login: None,
@@ -851,6 +900,7 @@ impl App {
             suggest_offset: 0.0,
             recent: Vec::new(),
             search_open: false,
+            typed: (String::new(), None),
         };
         app.probe = app.config.measure.clone().map(Probe::new);
         // The preview as it was left (lot E-08): a file of a few bytes, read before the first
@@ -885,7 +935,16 @@ impl App {
         let catalog = app.load_catalog();
         let dnd = app.dnd_early();
         crate::startup::step("application built", built.elapsed());
-        (app, Task::batch([task, devices, catalog, dnd]))
+        // A file given to open: selected, and an archive extracted (lot E-28).
+        let opened = match app.config.open.clone() {
+            Some(file) if crate::archive::is_archive(&file) => app.extract(file, false, None),
+            Some(file) => {
+                app.pending = vec![file];
+                Task::none()
+            }
+            None => Task::none(),
+        };
+        (app, Task::batch([task, devices, catalog, dnd, opened]))
     }
 
     /// Keyboard, pointer and window size.
@@ -1131,6 +1190,9 @@ impl App {
         }
         self.menu_motion = MenuMotion::default();
         self.closing = None;
+        if let Some(over) = &mut self.dnd.over {
+            over.steady = true;
+        }
         if let Some(target) = self.highlight.as_ref().map(Animation::target) {
             self.highlight = Some(Animation::new(motion::PREVIEW_SPRING, target, target, now));
         }
@@ -1638,6 +1700,17 @@ impl App {
             Message::LoginRemember(on) => self.login_remember(on),
             Message::LoginSubmit => return self.login_submit(),
             Message::LoginCancel => self.login = None,
+            Message::Extracted(archive, into_folder, made) => {
+                return self.archive_done(made, Some((archive, into_folder)));
+            }
+            Message::Compressed(made) => return self.archive_done(made, None),
+            Message::PasswordInput(text) => self.password_input(text),
+            Message::PasswordSubmit => return self.password_submit(),
+            Message::PasswordCancel => self.ask_password = None,
+            Message::PropertiesCounted(path, counted) => self.properties_counted(path, counted),
+            Message::SetAccess(who, access) => self.set_access(who, access),
+            Message::SetExecutable(on) => self.set_executable(on),
+            Message::PropertiesClose => self.close_properties(),
             Message::PathInput(text) => return self.path_input(text),
             Message::PathSubmit => return self.path_submit(),
             Message::PathPick(index) => return self.path_pick(index),
@@ -1649,6 +1722,8 @@ impl App {
             Message::Escaped => {
                 self.close_path_edit();
                 self.login = None;
+                self.ask_password = None;
+                self.close_properties();
                 self.folded_menu(false);
             }
             Message::Folded(open) => self.folded_menu(open),
@@ -2057,6 +2132,44 @@ impl App {
 
     /// Moves the cursor from the keyboard, alone or extending the selection from its anchor
     /// (Shift), and keeps the row visible.
+    /// Whether a name is being typed: the last key less than `TYPE_AHEAD_PAUSE` ago.
+    fn typing(&self) -> bool {
+        self.typed
+            .1
+            .is_some_and(|at| at.elapsed() < more::TYPE_AHEAD_PAUSE)
+            && !self.typed.0.is_empty()
+    }
+
+    /// Adds `text` to the name being typed and selects the first item whose name starts with
+    /// it, case and accents aside. The same letter again goes to the next item with it, as in
+    /// the Explorer and Dolphin.
+    fn type_ahead(&mut self, text: &str) -> Task<Message> {
+        if !self.typing() {
+            self.typed.0.clear();
+        }
+        self.typed.0.push_str(text);
+        self.typed.1 = Some(Instant::now());
+        let typed = fold(&self.typed.0);
+        let mut letters = typed.chars();
+        let first = letters.next();
+        let repeated = first.is_some_and(|f| typed.chars().count() > 1 && letters.all(|c| c == f));
+        let names: Vec<String> = self.entries.iter().map(|e| fold(&e.name)).collect();
+        let found = if repeated {
+            // « aaa »: the next item starting with « a », from the one selected.
+            let prefix = first.map(String::from).unwrap_or_default();
+            let from = self.selection.cursor().map_or(0, |c| c + 1);
+            (from..names.len())
+                .chain(0..from)
+                .find(|&i| names[i].starts_with(&prefix))
+        } else {
+            names.iter().position(|n| n.starts_with(&typed))
+        };
+        match found {
+            Some(index) => self.move_cursor(index, false),
+            None => Task::none(),
+        }
+    }
+
     fn move_cursor(&mut self, to: usize, extend: bool) -> Task<Message> {
         if self.entries.is_empty() {
             return Task::none();
@@ -2156,11 +2269,20 @@ impl App {
 
     /// How fast the listing scrolls, in pixels per second, under a lasso held near one of its
     /// edges.
-    fn lasso_speed(&self) -> f32 {
-        if !self.lasso.as_ref().is_some_and(|l| l.dragging) {
+    /// Files hovering near those edges scroll it too, inside the listing only: a folder out of
+    /// sight can be reached (lot E-27).
+    pub(crate) fn lasso_speed(&self) -> f32 {
+        let origin = self.list_origin();
+        let y = if self.lasso.as_ref().is_some_and(|l| l.dragging) {
+            self.pointer.y - origin.y
+        } else if let Some(at) = self.dnd_hover()
+            && at.x >= origin.x
+            && (0.0..=self.list_height()).contains(&(at.y - origin.y))
+        {
+            at.y - origin.y
+        } else {
             return 0.0;
-        }
-        let y = self.pointer.y - self.list_origin().y;
+        };
         let (offset, height) = (self.scroll.0, self.list_height());
         let content = self.content_height();
         let speed = edge_scroll(
@@ -2257,52 +2379,69 @@ impl App {
                 empty,
             ],
             (Location::Trash, false) => vec![empty],
-            (Location::Folder(_), true) => vec![
-                MenuItem::action(
-                    texts::OPEN.get(),
-                    Some(texts::KEY_OPEN.get()),
-                    Command::Open,
-                ),
-                Submenu(Sub::OpenWith),
-                Submenu(Sub::AskSherlock),
-                Separator,
-                MenuItem::action(
-                    texts::COPY.get(),
-                    Some(texts::KEY_COPY.get()),
-                    Command::Copy,
-                ),
-                MenuItem::action(texts::CUT.get(), Some(texts::KEY_CUT.get()), Command::Cut),
-                paste,
-                Separator,
-                MenuItem::action(
-                    texts::RENAME.get(),
-                    Some(texts::KEY_RENAME.get()),
-                    Command::Rename,
-                ),
-                MenuItem::action(
-                    texts::DUPLICATE.get(),
-                    Some(texts::KEY_DUPLICATE.get()),
-                    Command::Duplicate,
-                ),
-                // Not in Evidence yet: shown, greyed.
-                MenuItem::Disabled(more::COMPRESS.get()),
-                MenuItem::action(
-                    texts::COPY_PATH.get(),
-                    Some(texts::KEY_COPY_PATH.get()),
-                    Command::CopyPath,
-                ),
-                MenuItem::Disabled(more::PROPERTIES.get()),
-                Separator,
-                MenuItem::Tags(TagRow::Give),
-                Separator,
-                Action {
-                    label: texts::MOVE_TO_TRASH.get(),
-                    keys: Some(texts::KEY_TRASH.get()),
-                    command: Command::Trash,
-                    danger: true,
-                    checked: false,
-                },
-            ],
+            (Location::Folder(_), true) => {
+                let mut items = vec![
+                    MenuItem::action(
+                        texts::OPEN.get(),
+                        Some(texts::KEY_OPEN.get()),
+                        Command::Open,
+                    ),
+                    Submenu(Sub::OpenWith),
+                    Submenu(Sub::AskSherlock),
+                    Separator,
+                    MenuItem::action(
+                        texts::COPY.get(),
+                        Some(texts::KEY_COPY.get()),
+                        Command::Copy,
+                    ),
+                    MenuItem::action(texts::CUT.get(), Some(texts::KEY_CUT.get()), Command::Cut),
+                    paste,
+                    Separator,
+                    MenuItem::action(
+                        texts::RENAME.get(),
+                        Some(texts::KEY_RENAME.get()),
+                        Command::Rename,
+                    ),
+                    MenuItem::action(
+                        texts::DUPLICATE.get(),
+                        Some(texts::KEY_DUPLICATE.get()),
+                        Command::Duplicate,
+                    ),
+                    MenuItem::action(more::COMPRESS.get(), None, Command::Compress),
+                    MenuItem::action(
+                        texts::COPY_PATH.get(),
+                        Some(texts::KEY_COPY_PATH.get()),
+                        Command::CopyPath,
+                    ),
+                    match self.selection.len() {
+                        1 => MenuItem::action(
+                            more::PROPERTIES.get(),
+                            Some(texts::KEY_PROPERTIES.get()),
+                            Command::Properties,
+                        ),
+                        _ => MenuItem::Disabled(more::PROPERTIES.get()),
+                    },
+                    Separator,
+                    MenuItem::Tags(TagRow::Give),
+                    Separator,
+                    Action {
+                        label: texts::MOVE_TO_TRASH.get(),
+                        keys: Some(texts::KEY_TRASH.get()),
+                        command: Command::Trash,
+                        danger: true,
+                        checked: false,
+                    },
+                ];
+                // Archives (lot E-28): extracted beside themselves, after « Ouvrir avec ».
+                if !self.selected_archives().is_empty() {
+                    let extract = [
+                        MenuItem::action(texts::EXTRACT_HERE.get(), None, Command::ExtractHere),
+                        MenuItem::action(texts::EXTRACT_FOLDER.get(), None, Command::ExtractFolder),
+                    ];
+                    items.splice(2..2, extract);
+                }
+                items
+            }
             (Location::Folder(_), false) => vec![
                 MenuItem::action(
                     texts::NEW_FOLDER.get(),
@@ -2688,6 +2827,17 @@ impl App {
                 _ => Task::none(),
             };
         }
+        // « Propriétés » holds the keyboard while it is open (lot E-29).
+        if self.properties.is_some() {
+            return match key {
+                Key::Named(Named::Escape | Named::Enter) => {
+                    self.close_properties();
+                    Task::none()
+                }
+                Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
+                _ => Task::none(),
+            };
+        }
         if self.chooser.is_some() {
             return match key {
                 Key::Named(Named::Escape) => {
@@ -2760,6 +2910,8 @@ impl App {
             Key::Named(Named::F5) => self.run(Command::Refresh),
             Key::Named(Named::Delete) => self.run(Command::Trash),
             // Space opens the large preview, as Quick Look in the Finder (lot E-12).
+            // A space in the middle of a name being typed is part of it (lot E-30).
+            Key::Named(Named::Space) if self.typing() => self.type_ahead(" "),
             Key::Named(Named::Space) => self.run(Command::QuickLook),
             Key::Named(Named::ContextMenu) => {
                 self.open_menu_at_cursor();
@@ -2823,6 +2975,8 @@ impl App {
                 ("x", _) => self.run(Command::Cut),
                 ("v", _) => self.run(Command::Paste),
                 ("d", _) => self.run(Command::Duplicate),
+                // As in Files and the Finder (Cmd+I).
+                ("i", _) => self.run(Command::Properties),
                 ("n", true) => self.run(Command::NewFolder),
                 ("h", _) => self.run(Command::ToggleHidden),
                 ("a", _) => self.run(Command::SelectAll),
@@ -2844,6 +2998,8 @@ impl App {
             },
             // Typing a path starts the field, as in Nautilus.
             Key::Character(c @ ("/" | "~")) => self.start_path_edit(false, Some(c.to_owned())),
+            // Typing a name goes to the item, as in every file manager (lot E-30).
+            Key::Character(c) if !modifiers.alt() && !modifiers.logo() => self.type_ahead(c),
             _ => Task::none(),
         }
     }
@@ -2875,6 +3031,12 @@ impl App {
             Command::Duplicate if !in_trash && !selected.is_empty() => {
                 let text = texts::copying(selected.len());
                 return self.spawn_step(text, move || made(ops::duplicate(&selected)?));
+            }
+            Command::ExtractHere if !in_trash => return self.extract_selected(false),
+            Command::ExtractFolder if !in_trash => return self.extract_selected(true),
+            Command::Compress if !in_trash => return self.compress_selected(),
+            Command::Properties if !in_trash && selected.len() == 1 => {
+                return self.open_properties();
             }
             Command::ToggleTag(color) => return self.toggle_tag(color),
             // The paths go to Sherlock's panel, written in his field, not sent: he reads them
@@ -3122,6 +3284,17 @@ impl App {
                 .default_for(&mime)
                 .map(|a| a.id.clone())
         });
+        // An archive no other application opens is extracted beside itself, as the Finder does
+        // (lot E-28): Evidence is the handler of the archive types (`evidence.desktop`).
+        let default = default.filter(|id| id != "evidence.desktop");
+        if default.is_none()
+            && let Some(entry) = self.selection.focus().and_then(|i| self.entries.get(i))
+            && entry.kind != Kind::Folder
+            && crate::archive::is_archive(&entry.path)
+        {
+            let archive = entry.path.clone();
+            return self.extract(archive, false, None);
+        }
         if let Some(id) = default {
             return self.open_with_app_once(&id);
         }
@@ -3504,4 +3677,21 @@ pub fn view_label(mode: ViewMode) -> &'static str {
         ViewMode::Columns => more::VIEW_COLUMNS.get(),
         ViewMode::Gallery => more::VIEW_GALLERY.get(),
     }
+}
+
+/// A name as type-ahead compares it: lower case, the accents of French taken off.
+fn fold(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'â' | 'ä' | 'á' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' => 'i',
+            'ô' | 'ö' | 'ó' => 'o',
+            'ù' | 'û' | 'ü' | 'ú' => 'u',
+            'ç' => 'c',
+            'ÿ' => 'y',
+            other => other,
+        })
+        .collect()
 }
