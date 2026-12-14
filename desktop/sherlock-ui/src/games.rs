@@ -198,7 +198,8 @@ pub const FOOTER_HEIGHT: f32 = 32.0;
 /// frame left for a service's own sign-in window, a button tried, the steps' marks, and how
 /// long « Connecté » glows.
 pub const ONBOARD_WIDTH: f32 = 920.0;
-/// The marks' column of « Trois boutons à connaître » (lot J-50): « Super + G » fits.
+/// The marks' column of « Trois boutons à connaître » (lot J-50): « Super + G » fits, « Super »
+/// since lot J-55.
 pub const BUTTONS_MARK: f32 = 96.0;
 pub const SERVICE_HEIGHT: f32 = 96.0;
 pub const SERVICE_ICON: f32 = 28.0;
