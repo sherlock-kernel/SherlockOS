@@ -122,6 +122,44 @@ pub fn link() -> BoxStream<'static, Option<Link>> {
     )
 }
 
+/// What NetworkManager's connectivity check says, live, as `link` (lot Q-282): a captive portal
+/// behind the primary connection opens its login page. `None` while it cannot be read.
+pub fn reach() -> BoxStream<'static, Option<network::Reach>> {
+    follow(
+        |bus| async move { network::reach(&bus).await }.boxed(),
+        || Ok(vec![properties(network::SERVICE, network::PATH)?]),
+    )
+}
+
+/// How often NetworkManager is asked to check the connectivity while a portal holds: on its
+/// own, it checks again up to 5 minutes later, and the login would not show before.
+pub const RECHECK_EVERY: Duration = Duration::from_secs(15);
+/// Checks asked at most for one portal: 10 minutes.
+pub const RECHECKS: usize = 40;
+
+/// Asks NetworkManager to check the connectivity every `RECHECK_EVERY`, `RECHECKS` times at
+/// most, while the bar keeps it (a portal holds). Its answer comes through `reach`: this
+/// stream yields nothing.
+pub fn recheck() -> BoxStream<'static, std::convert::Infallible> {
+    stream::unfold(0, |asked| async move {
+        if asked >= RECHECKS {
+            return None;
+        }
+        crate::bus::pause(RECHECK_EVERY).await;
+        match system::system_for_actions().await {
+            Ok(bus) => {
+                if let Err(problem) = network::check_connectivity(&bus).await {
+                    tracing::debug!(%problem, "the connectivity is not checked again");
+                }
+            }
+            Err(problem) => tracing::debug!(%problem, "no system bus to check the connectivity"),
+        }
+        Some((stream::empty::<std::convert::Infallible>(), asked + 1))
+    })
+    .flatten()
+    .boxed()
+}
+
 /// The Bluetooth radio, live: at start, then on BlueZ's `PropertiesChanged`,
 /// `InterfacesAdded` and `InterfacesRemoved`. `None` without BlueZ or an adapter.
 pub fn bluetooth() -> BoxStream<'static, Option<Radio>> {
