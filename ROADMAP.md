@@ -245,6 +245,8 @@ on the desktop, is still to be checked on the reference laptop.
 | E-19 | Drag and drop everywhere: onto the sidebar, through the document portal | Done (#594) |
 | E-20 to E-20d | SherlockOS's own icons for the file types, places and states; the author's icons in Control Room; Sherlock's application tile and desktop entry | Done (#625, #713, #724, #754) |
 | E-21, E-22 | A press takes an item, the lasso on the background only, Evidence's own log; the sidebar's edge on the window's body | Done (#706, #738) |
+| E-23 | Say why a drag is refused, tests of a drag after a Shift+click | Done (#777) |
+| E-24 | Audit of Evidence against Files, Dolphin, the Finder and the Explorer: drag and drop bugs, missing features, code quality, the plan of lots (`docs/design/evidence-audit.md`) | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
