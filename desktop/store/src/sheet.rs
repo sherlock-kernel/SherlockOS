@@ -3,6 +3,8 @@
 
 use app_catalog::{App, Source};
 
+use crate::apply::{Failure, Step};
+use crate::plan::{Plan, PlanError, Verb};
 use crate::sandbox::Sandbox;
 use crate::screenshots::Drawn;
 use crate::settings::Settings;
@@ -37,6 +39,63 @@ pub struct Sheet {
     pub sandbox: Option<Reading<Sandbox>>,
     /// The screenshots, by their address, in their order.
     pub shots: Vec<(String, Reading<Drawn>)>,
+    /// The plan of the offer shown (lot ST-05b): to install it, or to remove it when it is
+    /// installed. None for what the store never installs nor removes.
+    pub plan: Option<Reading<Result<Plan, PlanError>>>,
+    /// A removed Flatpak's data, `~/.var/app/<id>`, and its size, when there is any.
+    pub data: Option<(std::path::PathBuf, u64)>,
+    /// The box's label, with the data's size.
+    pub data_label: String,
+    /// The removal's box: delete its data too. Unchecked.
+    pub delete_data: bool,
+    /// NetworkManager says the computer is offline.
+    pub offline: bool,
+    pub action: Action,
+}
+
+/// Where the sheet's installation or removal is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Idle,
+    /// « Installer » or « Retirer » clicked: the plan shown under it, to confirm.
+    Asked,
+    /// Confirmed: the unit asked of systemd, polkit asking the password.
+    Starting(Running),
+    /// The unit started: its run followed in the state.
+    Running(Running),
+    /// Over, as the verb says.
+    Done(Verb),
+    Failed(Problem),
+}
+
+/// A run followed: what it is, and the state as it was before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    pub verb: Verb,
+    /// `<source>:<id>`.
+    pub target: String,
+    pub fingerprint: String,
+    pub unit: String,
+    /// When the state was written before: a run of this plan writes it again.
+    pub before: Option<String>,
+    pub step: Option<Step>,
+    /// Reads of the state without a word of this run.
+    pub silent: u32,
+}
+
+/// What went wrong, for the sheet to say it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// polkit said no: the password was not given.
+    Denied,
+    /// The unit could not be asked of systemd.
+    NotStarted,
+    /// The unit never wrote its state.
+    Lost,
+    /// The run failed.
+    Run(Failure),
+    /// Done, but the data could not be deleted.
+    DataKept,
 }
 
 impl Sheet {
@@ -47,6 +106,12 @@ impl Sheet {
             offer: default_offer(app, settings),
             sandbox: None,
             shots: Vec::new(),
+            plan: None,
+            data: None,
+            data_label: String::new(),
+            delete_data: false,
+            offline: false,
+            action: Action::Idle,
         }
     }
 }
@@ -87,5 +152,16 @@ pub fn choices(app: &App) -> Vec<usize> {
         choices
     } else {
         Vec::new()
+    }
+}
+
+/// The verb of the sheet's button for `offer`: remove it when it is installed in the system,
+/// install it otherwise; none for our own programs and a user's own Flatpak (which
+/// `sherlockos-update` does not touch).
+pub fn verb(offer: &app_catalog::Offer) -> Option<Verb> {
+    match (&offer.component.source, offer.installed) {
+        (Source::SherlockOs, _) | (_, Some(app_catalog::Installation::User)) => None,
+        (_, Some(_)) => Some(Verb::Remove),
+        (_, None) => Some(Verb::Add),
     }
 }

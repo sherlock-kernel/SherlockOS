@@ -116,6 +116,87 @@ pub mod text {
     pub const FOLDER_DOCUMENTS: Tr = Tr("store-folder-documents");
     pub const FOLDER_DESKTOP: Tr = Tr("store-folder-desktop");
 
+    pub const INSTALL: Tr = Tr("store-install");
+    pub const REMOVE: Tr = Tr("store-remove");
+    pub const CANCEL: Tr = Tr("store-cancel");
+    pub const VERSION: Tr = Tr("store-version");
+    pub const SIZE: Tr = Tr("store-size");
+    pub const PLANNING: Tr = Tr("store-planning");
+    pub const PLAN_ADDED: Tr = Tr("store-plan-added");
+    pub const PLAN_REMOVED: Tr = Tr("store-plan-removed");
+    pub const PLAN_KEPT: Tr = Tr("store-plan-kept");
+    pub const PLAN_CACHED: Tr = Tr("store-plan-cached");
+    pub const KEPT_HOME: Tr = Tr("store-kept-home");
+    pub const PASSWORD: Tr = Tr("store-password");
+    pub const OFFLINE: Tr = Tr("store-offline");
+    pub const ALREADY_INSTALLED: Tr = Tr("store-already-installed");
+    pub const NOT_INSTALLED: Tr = Tr("store-not-installed");
+    pub const REFUSED_SHERLOCKOS: Tr = Tr("store-refused-sherlockos");
+    pub const REFUSED_PROTECTED: Tr = Tr("store-refused-protected");
+    pub const REFUSED_OUTDATED: Tr = Tr("store-refused-outdated");
+    pub const REFUSED_UNKNOWN: Tr = Tr("store-refused-unknown");
+    pub const PLAN_DATABASES: Tr = Tr("store-plan-databases");
+    pub const PLAN_FAILED: Tr = Tr("store-plan-failed");
+    pub const WAITING_PASSWORD: Tr = Tr("store-waiting-password");
+    pub const STEP_CHECK: Tr = Tr("store-step-check");
+    pub const STEP_INSTALL: Tr = Tr("store-step-install");
+    pub const STEP_REMOVE: Tr = Tr("store-step-remove");
+    pub const STEP_FLATPAK: Tr = Tr("store-step-flatpak");
+    pub const STEP_STARTING: Tr = Tr("store-step-starting");
+    pub const CLOSING_IS_FINE: Tr = Tr("store-closing-is-fine");
+    pub const DONE_ADD: Tr = Tr("store-done-add");
+    pub const DONE_REMOVE: Tr = Tr("store-done-remove");
+    pub const DENIED: Tr = Tr("store-denied");
+    pub const NOT_STARTED: Tr = Tr("store-not-started");
+    pub const LOST: Tr = Tr("store-lost");
+    pub const FAILED_BUSY: Tr = Tr("store-failed-busy");
+    pub const FAILED_REFUSED: Tr = Tr("store-failed-refused");
+    pub const FAILED_SNAPSHOT: Tr = Tr("store-failed-snapshot");
+    pub const FAILED_PACMAN_NO_SNAPSHOT: Tr = Tr("store-failed-pacman-no-snapshot");
+    pub const FAILED_FLATHUB: Tr = Tr("store-failed-flathub");
+    pub const FAILED_COMMIT: Tr = Tr("store-failed-commit");
+    pub const FAILED_REMOVAL: Tr = Tr("store-failed-removal");
+    pub const FAILED_STOPPED: Tr = Tr("store-failed-stopped");
+    pub const DATA_KEPT: Tr = Tr("store-data-kept");
+
+    /// « 233 Mo à télécharger, 1,1 Go sur le disque ».
+    pub fn size_add(download: &str, disk: &str) -> String {
+        crate::t!("store-size-add", download = download, disk = disk)
+    }
+
+    pub fn size_remove(size: &str) -> String {
+        crate::t!("store-size-remove", size = size)
+    }
+
+    pub fn plan_total_add(download: &str, disk: &str) -> String {
+        crate::t!("store-plan-total-add", download = download, disk = disk)
+    }
+
+    pub fn plan_total_remove(size: &str) -> String {
+        crate::t!("store-plan-total-remove", size = size)
+    }
+
+    /// « Ses données, dans ~/.var/app/<id>. »
+    pub fn kept_data(folder: &str) -> String {
+        crate::t!("store-kept-data", folder = folder)
+    }
+
+    pub fn delete_data(size: &str) -> String {
+        crate::t!("store-delete-data", size = size)
+    }
+
+    pub fn refused_module(module: &str) -> String {
+        crate::t!("store-refused-module", module = module)
+    }
+
+    pub fn refused_required(names: &str) -> String {
+        crate::t!("store-refused-required", names = names)
+    }
+
+    pub fn failed_pacman(snapshot: u32) -> String {
+        crate::t!("store-failed-pacman", snapshot = snapshot)
+    }
+
     /// « Ces dossiers : Musique, Images ».
     pub fn sandbox_folders(folders: &str) -> String {
         crate::t!("store-sandbox-folders", folders = folders)

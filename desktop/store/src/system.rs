@@ -21,6 +21,12 @@ pub struct Paths {
     pub settings: Option<PathBuf>,
     /// The screenshots kept: `$XDG_CACHE_HOME/sherlockos/store/screenshots`.
     pub screenshots: Option<PathBuf>,
+    /// `sherlockos-update`, whose `app plan` plans an installation or a removal (lot ST-05b).
+    pub update: OsString,
+    /// The state of the last run of `sherlockos-app@`: `/var/lib/sherlockos-update/app`.
+    pub app_state: PathBuf,
+    /// The bus systemd and NetworkManager are on: the system's when none.
+    pub bus: Option<String>,
 }
 
 impl Paths {
@@ -40,10 +46,14 @@ impl Paths {
             open: OsString::from("xdg-open"),
             settings: config.map(|c| c.join("sherlockos/store.conf")),
             screenshots: cache.map(|c| c.join("sherlockos/store/screenshots")),
+            update: OsString::from("/usr/lib/sherlockos/sherlockos-update"),
+            app_state: PathBuf::from("/var/lib/sherlockos-update/app"),
+            bus: None,
         }
     }
 
-    /// Everything under `dir`, the programs given: for the tests.
+    /// Everything under `dir`, the programs given: for the tests. `sherlockos-update` is
+    /// `dir/bin/sherlockos-update`, and the bus one that is not there: never the system's.
     pub fn under(dir: &Path, flatpak: &Path, curl: &Path) -> Self {
         Self {
             flatpak: flatpak.into(),
@@ -51,6 +61,9 @@ impl Paths {
             open: OsString::from("true"),
             settings: Some(dir.join("config/sherlockos/store.conf")),
             screenshots: Some(dir.join("cache/sherlockos/store/screenshots")),
+            update: dir.join("bin/sherlockos-update").into(),
+            app_state: dir.join("state/app"),
+            bus: Some(format!("unix:path={}", dir.join("no-bus").display())),
         }
     }
 }
