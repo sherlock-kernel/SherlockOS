@@ -53,7 +53,7 @@ const HUES: [[[u8; 3]; 3]; 7] = [
 ];
 
 /// A picture of `width` by `height`: a ground and two discs, with a soft light from the top.
-fn art(n: usize, width: u32, height: u32) -> RgbaImage {
+pub(crate) fn art(n: usize, width: u32, height: u32) -> RgbaImage {
     let [ground, a, b] = HUES[n % HUES.len()];
     let (w, h) = (width as f32, height as f32);
     let discs = [
@@ -75,17 +75,17 @@ fn art(n: usize, width: u32, height: u32) -> RgbaImage {
     })
 }
 
-fn handle(picture: RgbaImage) -> crate::picture::Pic {
+pub(crate) fn handle(picture: RgbaImage) -> crate::picture::Pic {
     crate::picture::Pic::new(picture.width(), picture.height(), picture.into_raw())
 }
 
-fn id(n: u32) -> Id {
+pub(crate) fn id(n: u32) -> Id {
     games::source::steam::id(n)
 }
 
 /// The library of the captures: five games played, one downloading, one queued, the rest to
 /// install.
-fn library() -> App {
+pub(crate) fn library() -> App {
     let now = appearance_config::epoch_now() as u64;
     let games: Vec<Listed> = NAMES
         .iter()
@@ -201,12 +201,12 @@ fn backdrops(app: &mut App) {
 }
 
 /// Everything still: the movements over.
-fn settle(app: &mut App) {
+pub(crate) fn settle(app: &mut App) {
     app.motion.now += Duration::from_secs(5);
 }
 
 /// An Xbox controller plugged in.
-fn plug(app: &mut App) {
+pub(crate) fn plug(app: &mut App) {
     let _ = app.update(Message::Pad(PadEvent::Connected(Controller {
         device: "event7".into(),
         name: "Xbox Wireless Controller".into(),
@@ -216,7 +216,7 @@ fn plug(app: &mut App) {
     })));
 }
 
-fn press(app: &mut App, press: Press) {
+pub(crate) fn press(app: &mut App, press: Press) {
     let _ = app.update(Message::Press(press));
 }
 

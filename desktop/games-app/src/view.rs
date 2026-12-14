@@ -32,6 +32,9 @@ pub use panel::PANEL_LIST;
 pub use quick::QUICK_LIST;
 mod sherlock;
 mod toast;
+mod unwheeled;
+
+use unwheeled::unwheeled;
 
 type Part<'a> = Element<'a, Message>;
 /// A button's style chosen at run time.
@@ -1150,38 +1153,46 @@ impl App {
     }
 }
 
-/// The family of marks of a controller.
 /// The focused cover or tile grown by `scale` over its neighbours, with its glow (lot G-13).
 /// Grown about its centre, it would be cut by the edges of the line or the grid it sits in: it
-/// is moved in just enough to show whole.
+/// is moved in just enough to show whole, by its growth at most (`moved_in`).
 fn grown<'a>(tile: impl Into<Part<'a>>, scale: f32) -> Part<'a> {
     iced::widget::float(tile)
         .scale(scale)
-        .translate(move |bounds, viewport| {
-            let (dx, dy) = (
-                bounds.width * (scale - 1.0) / 2.0,
-                bounds.height * (scale - 1.0) / 2.0,
-            );
-            let inside = |start: f32, length: f32, from: f32, size: f32, d: f32| {
-                let over_start = from - (start - d);
-                let over_end = (start + length + d) - (from + size);
-                if over_start > 0.0 {
-                    over_start
-                } else if over_end > 0.0 {
-                    -over_end
-                } else {
-                    0.0
-                }
-            };
-            iced::Vector::new(
-                inside(bounds.x, bounds.width, viewport.x, viewport.width, dx),
-                inside(bounds.y, bounds.height, viewport.y, viewport.height, dy),
-            )
-        })
+        .translate(move |bounds, viewport| moved_in(bounds, viewport, scale))
         .style(look::glow)
         .into()
 }
 
+/// How far a tile of `bounds` grown by `scale` is moved in to show whole in `viewport`.
+///
+/// Its edge on the view's, by its growth; nearer the middle, by what would be cut. Past the
+/// view's edge, less and less (lot J-58): a tile the wheel or the touchpad scrolls away goes on
+/// with its line, cut as its neighbours are, instead of staying pinned at the edge while the
+/// rest moves. Never more than its growth.
+pub(crate) fn moved_in(
+    bounds: iced::Rectangle,
+    viewport: iced::Rectangle,
+    scale: f32,
+) -> iced::Vector {
+    let (dx, dy) = (
+        bounds.width * (scale - 1.0) / 2.0,
+        bounds.height * (scale - 1.0) / 2.0,
+    );
+    // How far its start is before the view's, its end after the view's: the growth less
+    // that distance either way, or nothing.
+    let inside = |start: f32, length: f32, from: f32, size: f32, d: f32| {
+        let at_start = (d - (from - start).abs()).max(0.0);
+        let at_end = (d - ((start + length) - (from + size)).abs()).max(0.0);
+        if at_start > 0.0 { at_start } else { -at_end }
+    };
+    iced::Vector::new(
+        inside(bounds.x, bounds.width, viewport.x, viewport.width, dx),
+        inside(bounds.y, bounds.height, viewport.y, viewport.height, dy),
+    )
+}
+
+/// The family of marks of a controller.
 fn family(kind: crate::pad::Kind) -> look::Family {
     match kind {
         crate::pad::Kind::Xbox => look::Family::Xbox,

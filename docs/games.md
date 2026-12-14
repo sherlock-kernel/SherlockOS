@@ -1349,6 +1349,18 @@ its Documents' link come from `Source::details`, read with the library.
   `iced::widget::operation::scroll_to`), so that its lines are laid out whole and clipped; the hero
   leaves room once the focus is below the grid's first line, or on it when that line would not
   fit whole under the hero (a small laptop).
+- **The wheel and the touchpad** (lot J-58, as on a console or Steam's Big Picture): they
+  scroll the grid freely, the library's and the home's page alike, and the focus stays on its
+  tile, its ring and its grown copy going with the line. The focused tile grown at the edge of
+  its line is moved in by its growth at most, less and less once the line goes past the edge
+  (`view::moved_in`), so that a scrolled tile is cut as its neighbours are instead of staying
+  pinned while the rest moves (the bug the owner saw). A turn of the wheel stops the slide under
+  way; the next frames leave the grid where the wheel put it. Only a key or the stick moving the
+  focus brings the view back to it, in a slide from where the wheel left the grid (its offset read
+  through `on_scroll`), not a jump. The home's lines of tiles never take the wheel
+  (`view/unwheeled.rs`): a sideways swipe no longer slides a line under its focused tile, and a
+  slanted one scrolls the page. Tests: `wheel.rs`, the simulator scrolled by a notch and by
+  pixels, at 1280 by 720 and 1920 by 1080.
 - **Loading**: until the library is read once, placeholders of the hero, the panel and a line of
   covers breathe between two opacities.
 - **Pictures** are cropped to the box they fill, with their corners rounded, by the interface
