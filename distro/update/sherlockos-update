@@ -7,6 +7,7 @@
 #   sherlockos-update run --now        asked by the user: installs now, whatever the mode and time
 #   sherlockos-update module ...       the modules of ADR 0060: sherlockos-update-modules
 #   sherlockos-update app ...          the store's applications (ADR 0065): sherlockos-update-apps
+#   sherlockos-update aur ...          the AUR packages the user installed (ADR 0067): sherlockos-update-aur
 #
 # Exit status of check: 0 up to date, 10 an update is ready, 20 held back (a kernel without its
 # NVIDIA module), 30 no release followed yet (no index read since the install), 75 busy (another
@@ -24,6 +25,7 @@
 #   SHERLOCKOS_UPDATE_SECURITY  Arch's security advisories, https://security.archlinux.org/all.json
 #   SHERLOCKOS_UPDATE_MODULES   the modules' functions, /usr/lib/sherlockos/sherlockos-update-modules
 #   SHERLOCKOS_UPDATE_APPS      the applications' functions, /usr/lib/sherlockos/sherlockos-update-apps
+#   SHERLOCKOS_UPDATE_AUR       the AUR's functions, /usr/lib/sherlockos/sherlockos-update-aur
 #   SHERLOCKOS_LOCALE_CONF      the system's language, /etc/locale.conf by default
 set -euo pipefail
 umask 022
@@ -79,6 +81,7 @@ declare -A setting=(
     [mode]=auto
     [time]=03:00
     [min_battery]=40
+    [aur_auto]=no
     [index_url]=https://github.com/sherlock-kernel/packages/releases/download/repo-current/sherlockos-index.asc
     [releases_url]=https://github.com/sherlock-kernel/packages/releases/download
     [archive_url]=https://archive.archlinux.org/repos
@@ -110,6 +113,7 @@ valid_setting() {
         mode) [[ "$2" =~ ^(auto|notify|never)$ ]] ;;
         time) [[ "$2" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] ;;
         min_battery) [[ "$2" =~ ^[0-9]{1,3}$ && "$2" -le 100 ]] ;;
+        aur_auto) [[ "$2" =~ ^(yes|no)$ ]] ;;
         index_url | releases_url | archive_url) [[ "$2" =~ ^(https|file)://[A-Za-z0-9._~:/?#@!\$\&\'()*+,\;=%-]+$ ]] ;;
         *) return 1 ;;
     esac
@@ -699,7 +703,7 @@ run() {
     install_plan
 }
 
-[[ $# -ge 1 ]] || { log "usage: sherlockos-update check | run --scheduled | run --now | module ... | app ..."; exit 2; }
+[[ $# -ge 1 ]] || { log "usage: sherlockos-update check | run --scheduled | run --now | module ... | app ... | aur ..."; exit 2; }
 # The modules (ADR 0060): their functions live beside this script, and say who may run what.
 if [[ "$1" == module ]]; then
     # shellcheck source=distro/update/sherlockos-update-modules
@@ -712,6 +716,14 @@ if [[ "$1" == app ]]; then
     # shellcheck source=distro/update/sherlockos-update-apps
     . "${SHERLOCKOS_UPDATE_APPS:-/usr/lib/sherlockos/sherlockos-update-apps}"
     app_main "${@:2}"
+    exit 0
+fi
+# The AUR packages the user installed himself (ADR 0067): checked as the user.
+if [[ "$1" == aur ]]; then
+    # shellcheck source=distro/update/sherlockos-update-aur
+    . "${SHERLOCKOS_UPDATE_AUR:-/usr/lib/sherlockos/sherlockos-update-aur}"
+    # The check's status (10, 69, 75) is its answer: errexit leaves with it.
+    aur_main "${@:2}"
     exit 0
 fi
 [[ "$(id -u)" == 0 ]] || { log "sherlockos-update runs as root"; exit 2; }

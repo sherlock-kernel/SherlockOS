@@ -1,0 +1,13 @@
+# Starts sherlockos-aur-auto.service once a day, after the system's update; a machine off at that
+# time does it at its next start. Nothing happens unless aur_auto=yes (ADR 0067, docs/aur.md).
+[Unit]
+Description=SherlockOS: automatic updates of the approved AUR packages, once a day
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/aur.md
+
+[Timer]
+OnCalendar=*-*-* 05:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

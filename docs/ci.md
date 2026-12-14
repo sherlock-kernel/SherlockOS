@@ -183,7 +183,9 @@ log, and the check is green in a few seconds on GitHub's machines.
   gives Mesa's software Vulkan driver (lavapipe), on which `sherlock-3d` renders the mascot off
   screen (lot D-30). `bubblewrap` gives `bwrap`, which the sandboxes server's tests run
   (`sherlock/sherlockd/tests/sandboxes_server.rs`, lot A-29), the user namespaces that Ubuntu
-  24.04's AppArmor restricts being allowed by `sysctl` first. Any system library added here is also added to the prerequisites of the
+  24.04's AppArmor restricts being allowed by `sysctl` first. `libarchive-tools` gives `bsdtar`,
+  with which Evidence extracts and makes archives (`desktop/evidence/src/archive.rs`, lot E-28):
+  its tests fail without it. Any system library added here is also added to the prerequisites of the
   local machine.
 - **Mascot.** `just mascot` downloads the 3D model of Sherlock (`sherlock.glb`, 1.4 MiB) from
   the public repository `dodolereporter/sherlock`, at the revision and SHA-256 pinned in the
@@ -423,7 +425,7 @@ The first references, 23 pictures (2.9 MB), cover what is used every day and hol
 | Control Room (`desktop/control-room/src/scenarios.rs`) | `control-room-sound-wide-dark`, `control-room-bluetooth-wide-dark`, `control-room-keyboard-narrow-dark`, `control-room-touchpad-wide-dark`, `control-room-sherlock-wide-light` |
 | Evidence (`desktop/evidence/src/scenarios.rs`) | `evidence`, `evidence-light`, `evidence-menu-selection-dark` |
 | Games (`desktop/games-app/src/captures.rs`, lot J-27) | `games-home-dark`, `games-home-light`, `games-grid-dark`, `games-grid-light`, `games-page-dark`, `games-page-light`; since lot J-54, a state of each game mode board instead, listed in `docs/games.md` (« The interface ») |
-| Supplies (`desktop/store/src/app/tests.rs`, lot ST-04) | `store-<page>-dark-1080p` and `store-<page>-light-small` for « Découvrir », a category, a search and « Mises à jour », on fixture catalogs |
+| Supplies (`desktop/store/src/app/tests.rs`, lot ST-04) | `store-<page>-dark-1080p` and `store-<page>-light-small` for « Découvrir », a category, a search, « Mises à jour » and « Installées » (ST-06), a sheet and its plans (ST-05), on fixture catalogs |
 
 **Stability, measured** before choosing them: the five crates' capture tests run twice, a process
 per test as nextest does, wrote 161 captures; 153 were the same bytes. `control-room-search`
@@ -470,7 +472,8 @@ Debian), the compositor libraries (`libxkbcommon-dev`, `libwayland-dev`, `libude
 `libinput-dev`, `libseat-dev`, `libgbm-dev` and `libdrm-dev` on Debian), the `Xwayland` server
 (`xwayland` package on Debian), Mesa's EGL (`libegl-mesa0`, without which the genie test only
 says it has nothing to draw with), `dbus-daemon` (package of the same name), `bwrap` (`bubblewrap`; without it the sandboxes
-server's tests say so and pass) and, for the
+server's tests say so and pass), `bsdtar` (`libarchive-tools` on Debian, `libarchive` on Arch;
+Evidence's archive tests need it) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
 they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it

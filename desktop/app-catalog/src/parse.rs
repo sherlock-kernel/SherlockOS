@@ -99,6 +99,7 @@ enum Tag {
     Keywords,
     Screenshots,
     Screenshot,
+    Releases,
     Custom,
     Description,
     Paragraph,
@@ -260,6 +261,26 @@ fn attribute(element: &BytesStart, key: &str, limit: usize) -> Option<String> {
         .map(|value| value.into_owned())
 }
 
+/// `2026-12-14` (or `2026-12-14T…`) in seconds since 1970, at midnight UTC (Howard Hinnant's
+/// days from civil).
+fn date_seconds(date: &str) -> Option<u64> {
+    let day = date.get(..10)?;
+    let mut parts = day.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from(days * 86_400).ok()
+}
+
 fn number(element: &BytesStart, key: &str, default: u32) -> Option<u32> {
     attribute(element, key, 8).map_or(Some(default), |value| value.parse().ok())
 }
@@ -398,6 +419,17 @@ impl<'a> Parser<'a> {
             (Tag::Screenshot, b"image") => {
                 let (width, height) = (number(element, "width", 0)?, number(element, "height", 0)?);
                 leaf(Leaf::Image(width, height, kind("thumbnail")))
+            }
+            (Tag::Component, b"releases") => Some(Tag::Releases),
+            // Read from its attributes; its children are left out.
+            (Tag::Releases, b"release") => {
+                let when = attribute(element, "timestamp", 20)
+                    .and_then(|t| t.parse::<u64>().ok())
+                    .or_else(|| attribute(element, "date", 32).and_then(|d| date_seconds(&d)));
+                if let Some(when) = when {
+                    component.app.released = component.app.released.max(Some(when));
+                }
+                None
             }
             // Only Flathub's own catalog vouches for Flathub's verification.
             (Tag::Component, b"custom") if *self.options.source == Source::Flathub => {

@@ -9,6 +9,7 @@ pub mod about;
 pub mod app;
 pub mod apps;
 pub mod arrangement;
+pub mod aur;
 pub mod bluetooth;
 pub mod clipboard;
 pub mod containers;

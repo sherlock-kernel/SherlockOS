@@ -269,6 +269,10 @@ mod tests {
         let retired = find(&collection, "org.example.Retired");
         assert_eq!(retired.end_of_life.as_deref(), Some("2026-05-16"));
         assert_eq!(gimp.end_of_life, None);
+        // The latest release, from its timestamp or its date.
+        assert_eq!(gimp.released, Some(1_790_000_000));
+        assert_eq!(retired.released, Some(1_709_251_200), "2024-03-01");
+        assert_eq!(spotify.released, None);
     }
 
     #[test]

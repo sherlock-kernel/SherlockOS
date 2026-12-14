@@ -3,6 +3,7 @@
 //! written with iced 0.14 like the bar and the dock. See `docs/notifications.md`.
 
 pub mod app;
+pub mod bring;
 pub mod core;
 pub mod history;
 pub mod layout;
@@ -78,6 +79,8 @@ pub fn run() -> Result<Outcome, Error> {
     let (sink, inbox) = Inbox::new();
     let dnd = notifications_config::path().map(notifications_config::Follower::new);
     let core = core::Core::new(sink, dnd);
+    // A click takes the user to the application (lot Q-286).
+    core.set_bring(Box::new(bring::in_session));
     let builder = zbus::blocking::connection::Builder::session()?;
     // Kept open for as long as the daemon runs.
     let Some(_bus) = server::start(builder, &core)? else {

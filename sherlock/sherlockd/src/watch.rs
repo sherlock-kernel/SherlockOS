@@ -23,6 +23,9 @@ pub const ACTION: &str = "sherlock";
 /// The keys of the two actions of an error (lot A-32).
 pub const EXPLAIN: &str = "explain";
 pub const REPAIR: &str = "repair";
+/// The click on the bubble itself, or on the alert in the notification centre (lot Q-286):
+/// Sherlock's panel opens with the request, the explanation first when the alert has one.
+pub const DEFAULT: &str = "default";
 /// Longest wait for the launcher's service.
 const LAUNCHER_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -333,6 +336,7 @@ impl Requests {
         match key {
             ACTION | REPAIR => Some(&self.repair),
             EXPLAIN => self.explain.as_deref(),
+            DEFAULT => Some(self.explain.as_deref().unwrap_or(&self.repair)),
             _ => None,
         }
     }
@@ -369,7 +373,7 @@ impl Notifier {
                             else {
                                 continue;
                             };
-                            // Another action (the click on the bubble) leaves it waiting.
+                            // An action of another notification, or unknown, leaves it waiting.
                             let request = waiting.lock().ok().and_then(|mut p| {
                                 let request = p.get(&id)?.of(&key)?.to_owned();
                                 p.remove(&id);
@@ -410,7 +414,9 @@ impl Notifier {
     /// Shows `alert`, with its action; returns its id.
     pub fn show(&self, alert: &Alert) -> zbus::Result<u32> {
         // An error says what it is or has it repaired (lot A-32); the others have one action.
-        let actions = if alert.explain.is_some() {
+        // The click on the bubble too (lot Q-286): no button, the panel opens.
+        let mut actions = vec![DEFAULT.to_owned(), text::TAKE_CARE.to_owned()];
+        actions.extend(if alert.explain.is_some() {
             vec![
                 EXPLAIN.to_owned(),
                 sherlock_ui::t!("sherlock-alert-explain"),
@@ -419,7 +425,7 @@ impl Notifier {
             ]
         } else {
             vec![ACTION.to_owned(), text::TAKE_CARE.to_owned()]
-        };
+        });
         let hints: HashMap<&str, zbus::zvariant::Value<'_>> =
             HashMap::from([("desktop-entry", "sherlock".into())]);
         let id: u32 = self

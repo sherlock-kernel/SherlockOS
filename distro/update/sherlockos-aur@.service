@@ -1,0 +1,21 @@
+# Installs, for one user, the dependencies from the repositories of an AUR update, or the packages
+# his build made (ADR 0067, docs/aur.md): the instance is deps or install, the user, the package
+# base as systemd-escape writes it and the fingerprint of the plan shown, install-dorian-
+# claude\x2ddesktop-0123456789abcdef. Started by Control Room through systemd's D-Bus API, after
+# the administrator's password (50-sherlockos-aur.rules): in the system's service manager, so that
+# closing the window never stops pacman. Nothing is built here: the build is the user's.
+[Unit]
+Description=SherlockOS: AUR update %i
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/aur.md
+Wants=network-online.target
+After=network-online.target time-sync.target
+ConditionPathExists=/etc/pacman.d
+# Never on the install key, which runs from memory.
+ConditionPathExists=!/run/archiso
+
+[Service]
+Type=oneshot
+# %i, the instance as it is: the script reads its escapes itself, and checks them.
+ExecStart=/usr/lib/sherlockos/sherlockos-update aur unit %i
+SyslogIdentifier=sherlockos-aur
+TimeoutStartSec=2h

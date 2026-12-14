@@ -151,8 +151,19 @@ mod tests {
             ("Sherlock", "Un service est en panne")
         );
         assert!(body.contains("cups.service"));
-        // An error says what it is, or has it repaired (lot A-32).
-        assert_eq!(actions, ["explain", "Expliquer", "repair", "Réparer"]);
+        // A click on the bubble opens the panel (lot Q-286); an error says what it is, or has it
+        // repaired (lot A-32).
+        assert_eq!(
+            actions,
+            [
+                "default",
+                "Sherlock peut s'en occuper",
+                "explain",
+                "Expliquer",
+                "repair",
+                "Réparer"
+            ]
+        );
 
         let emit = |member: &str, body: &(u32, &str)| {
             daemon
@@ -160,7 +171,7 @@ mod tests {
                 .unwrap();
         };
         // Another action does nothing; the alert's one asks the launcher, once.
-        emit("ActionInvoked", &(id, "default"));
+        emit("ActionInvoked", &(id, "unknown"));
         emit("ActionInvoked", &(id, "repair"));
         let line = asked.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(line, format!("ask {}\n", alert.request));
@@ -177,11 +188,25 @@ mod tests {
         let line = asked.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(line, format!("ask {}\n", alert.explain.as_ref().unwrap()));
         assert!(alert.explain.as_ref().unwrap().contains("cups.service"));
-        // The other alerts keep their one action.
+        // A click on the bubble of an error asks what it is, never repairs.
+        let clicked = notifier.show(&alert).unwrap();
+        notified.recv_timeout(Duration::from_secs(5)).unwrap();
+        emit("ActionInvoked", &(clicked, "default"));
+        let line = asked.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(line, format!("ask {}\n", alert.explain.as_ref().unwrap()));
+        // The other alerts keep their one action, and the click.
         let battery = watch::updates_alert(2).unwrap();
         let waiting = notifier.show(&battery).unwrap();
         let (_, _, _, _, _, actions, _, _) = notified.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(actions, ["sherlock", "Sherlock peut s'en occuper"]);
+        assert_eq!(
+            actions,
+            [
+                "default",
+                "Sherlock peut s'en occuper",
+                "sherlock",
+                "Sherlock peut s'en occuper"
+            ]
+        );
         emit("ActionInvoked", &(waiting, "explain"));
         assert!(
             asked.recv_timeout(Duration::from_millis(300)).is_err(),

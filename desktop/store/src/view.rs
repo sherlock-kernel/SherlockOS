@@ -18,6 +18,13 @@ use sherlock_ui::{color, metrics, theme, typography};
 use crate::app::{App, Message, Section, WindowAction};
 use crate::shelf::{Entry, Scope, Shelf};
 
+mod act;
+mod discover;
+mod pages;
+mod sheet;
+pub use act::problem_words;
+pub use sheet::source_words;
+
 /// The search field's id.
 pub const SEARCH: &str = "search";
 
@@ -140,11 +147,24 @@ impl App {
                 nav = nav.push(self.nav(Section::Category(category), Some(count)));
             }
         }
-        nav = nav.push(space().height(look::SECTION_GAP));
+        // « Installées » and « Mises à jour » stay at the foot of the column, whatever its
+        // height: the categories scroll above them.
         let installed = self.shelf.as_ref().map(|s| s.count(Scope::Installed));
-        nav = nav.push(self.nav(Section::Installed, installed));
-        nav = nav.push(self.nav(Section::Updates, None));
-        container(column![search, scroll(nav)].spacing(look::SEARCH_GAP))
+        let waiting = self.updates.as_ref().map(|u| {
+            let system = match u.system.outcome {
+                Some(crate::updates::Outcome::Available) => u.system.available as usize,
+                _ => 0,
+            };
+            system + u.flathub.as_ref().map_or(0, Vec::len)
+        });
+        let foot = column![
+            self.nav(Section::Installed, installed),
+            self.nav(Section::Updates, waiting.filter(|n| *n > 0)),
+        ]
+        .spacing(metrics::GAP_TIGHT);
+        let column = column![search, container(scroll(nav)).height(Length::Fill), foot]
+            .spacing(look::SEARCH_GAP);
+        container(column)
             .width(look::SIDEBAR_WIDTH)
             .height(Length::Fill)
             .padding([vertical, horizontal])
@@ -165,9 +185,16 @@ impl App {
         .into()
     }
 
-    /// The page: its title and line, then what it holds.
+    /// The page: its title and line, then what it holds; or the sheet open over it.
     fn page(&self) -> Element<'_, Message> {
         let (vertical, horizontal) = look::PAGE_PADDING;
+        if let Some((entry, sheet)) = self.sheet_app() {
+            return container(self.sheet(entry, sheet))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding([vertical, horizontal])
+                .into();
+        }
         let (title, line, content): (String, String, Element<'_, Message>) = match &self.shelf {
             None => (
                 self.section.label().to_owned(),
@@ -198,12 +225,12 @@ impl App {
                 Section::Installed => (
                     t::INSTALLED.get().to_owned(),
                     t::INSTALLED_LINE.get().to_owned(),
-                    self.cards_or(shelf, t::NOTHING_INSTALLED.get().to_owned()),
+                    self.installed_page(shelf),
                 ),
                 Section::Updates => (
                     t::UPDATES.get().to_owned(),
                     t::UPDATES_LINE.get().to_owned(),
-                    self.updates(),
+                    self.updates_page(shelf),
                 ),
             },
         };
@@ -220,23 +247,6 @@ impl App {
 
     /// « Découvrir »: a tile per category that holds an application. The modules and the
     /// project's choices come above them with lot ST-06.
-    fn discover<'a>(&'a self, shelf: &'a Shelf) -> Element<'a, Message> {
-        let tiles = grid(look::TILE_MIN_WIDTH, move || {
-            Category::STORE
-                .into_iter()
-                .map(|c| (c, shelf.count(Scope::Category(c))))
-                .filter(|(_, count)| *count > 0)
-                .map(|(category, count)| category_tile(category, count))
-                .collect()
-        });
-        match shelf.truncated {
-            true => column![ui::warning(t::TRUNCATED.get()), tiles]
-                .spacing(look::CARD_GAP)
-                .into(),
-            false => tiles,
-        }
-    }
-
     /// The cards of the page, « Afficher plus » under them while some are left; `nothing` when
     /// it lists none.
     fn cards_or<'a>(&'a self, shelf: &'a Shelf, nothing: String) -> Element<'a, Message> {
@@ -263,7 +273,7 @@ impl App {
     }
 
     /// An application: its icon, its name, its summary, its sources in words, and
-    /// « Installée » when it is.
+    /// « Installée » when it is. A click opens its sheet.
     fn card(&self, entry: &Entry) -> Element<'_, Message> {
         let p = color::palette();
         let picture: Element<'_, Message> = match self.icons.get(entry.id()) {
@@ -271,7 +281,7 @@ impl App {
                 .width(look::CARD_ICON)
                 .height(look::CARD_ICON)
                 .into(),
-            _ => initial(entry.name()),
+            _ => initial(entry.name(), look::CARD_ICON),
         };
         let mut foot = row![
             text(sources(entry))
@@ -295,7 +305,7 @@ impl App {
         ]
         .spacing(look::CARD_LINE_GAP)
         .width(Length::Fill);
-        container(
+        button(
             row![picture, texts]
                 .spacing(look::CARD_ICON_GAP)
                 .align_y(Alignment::Start),
@@ -303,28 +313,16 @@ impl App {
         .width(Length::Fill)
         .height(look::CARD_HEIGHT)
         .padding(look::CARD_PADDING)
-        .style(look::card)
+        .style(look::tile)
+        .on_press(Message::OpenSheet(entry.id().to_owned()))
         .into()
     }
+}
 
-    /// « Mises à jour »: updates are whole, in Control Room (ADR 0065). How many wait comes
-    /// with lot ST-06.
-    fn updates(&self) -> Element<'_, Message> {
-        let mut action = column![ui::secondary_button(
-            t::OPEN_CONTROL_ROOM.get(),
-            Some(Message::OpenUpdates)
-        )]
-        .spacing(metrics::GAP_TIGHT);
-        if self.open_failed {
-            action = action
-                .push(ui::description(t::OPEN_FAILED.get()).color(color::palette().salmon_text));
-        }
-        notice(
-            t::UPDATES_NOTICE.get(),
-            t::UPDATES_NOTICE_LINE.get(),
-            Some(action.into()),
-        )
-    }
+/// The age of Flathub's catalog in days, when it is older than a week (ADR 0065, « Offline »).
+fn flathub_age(shelf: &Shelf) -> Option<u64> {
+    let elapsed = shelf.flathub_updated?.elapsed().ok()?;
+    (elapsed > crate::app::OLD_AFTER).then_some(elapsed.as_secs() / 86_400)
 }
 
 /// What `build` makes, in rows: as many columns as `min_width` lets the page hold,
@@ -334,23 +332,32 @@ fn grid<'a>(
     build: impl Fn() -> Vec<Element<'a, Message>> + 'a,
 ) -> Element<'a, Message> {
     iced::widget::responsive(move |size| {
-        let fit = ((size.width + look::CARD_GAP) / (min_width + look::CARD_GAP)).floor();
-        let columns = (fit.max(1.0) as usize).min(look::MAX_COLUMNS);
-        let mut rows = Column::new().spacing(look::CARD_GAP);
-        let mut items = build().into_iter().peekable();
-        while items.peek().is_some() {
-            let mut line = Row::new().spacing(look::CARD_GAP);
-            for _ in 0..columns {
-                line = line.push(match items.next() {
-                    Some(item) => container(item).width(Length::FillPortion(1)).into(),
-                    None => Element::from(space().width(Length::FillPortion(1))),
-                });
-            }
-            rows = rows.push(line);
-        }
-        scroll(rows).into()
+        scroll(rows(columns(size.width, min_width), build())).into()
     })
     .into()
+}
+
+/// How many columns `width` holds of items `min_width` wide, `look::MAX_COLUMNS` at most.
+fn columns(width: f32, min_width: f32) -> usize {
+    let fit = ((width + look::CARD_GAP) / (min_width + look::CARD_GAP)).floor();
+    (fit.max(1.0) as usize).min(look::MAX_COLUMNS)
+}
+
+/// `items` in rows of `columns`; the last row keeps the width of the others.
+fn rows<'a>(columns: usize, items: Vec<Element<'a, Message>>) -> Column<'a, Message> {
+    let mut rows = Column::new().spacing(look::CARD_GAP);
+    let mut items = items.into_iter().peekable();
+    while items.peek().is_some() {
+        let mut line = Row::new().spacing(look::CARD_GAP);
+        for _ in 0..columns {
+            line = line.push(match items.next() {
+                Some(item) => container(item).width(Length::FillPortion(1)).into(),
+                None => Element::from(space().width(Length::FillPortion(1))),
+            });
+        }
+        rows = rows.push(line);
+    }
+    rows
 }
 
 /// Where an application comes from, in words: « Arch Linux · Flathub ».
@@ -388,8 +395,8 @@ fn category_tile<'a>(category: Category, count: usize) -> Element<'a, Message> {
         .into()
 }
 
-/// The initial of an application without an icon, on a tile of its size.
-fn initial<'a>(name: &str) -> Element<'a, Message> {
+/// The initial of an application without an icon, on a tile `side` wide.
+fn initial<'a>(name: &str, side: f32) -> Element<'a, Message> {
     let letter: String = name
         .chars()
         .next()
@@ -398,10 +405,10 @@ fn initial<'a>(name: &str) -> Element<'a, Message> {
     container(
         text(letter)
             .font(typography::UI_SEMIBOLD)
-            .size(look::CARD_ICON * look::LETTER_RATIO)
+            .size(side * look::LETTER_RATIO)
             .color(color::palette().text_secondary),
     )
-    .center(look::CARD_ICON)
+    .center(side)
     .style(look::initial)
     .into()
 }

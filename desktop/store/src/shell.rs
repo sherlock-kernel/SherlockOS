@@ -39,10 +39,15 @@ pub fn lookup() -> icon_theme::Lookup {
     icon_theme::session_lookup(&data, Some(&home), theme.as_deref()).context("Applications")
 }
 
-/// Runs Supplies until its window closes.
-pub fn run() -> Result<(), iced_exwlshell::Error> {
-    let boot = || {
-        let (mut app, task) = App::new(Locations::system(), Some(lookup()));
+/// Runs Supplies until its window closes, on the sheet of `sheet` when given (`--app <id>`).
+pub fn run(sheet: Option<String>) -> Result<(), iced_exwlshell::Error> {
+    let boot = move || {
+        let (mut app, task) = App::new(
+            Locations::system(),
+            Some(lookup()),
+            crate::system::Paths::session(),
+        );
+        app.asked = sheet.clone();
         let open = app.open_window(window());
         (app, Task::batch([open, task]))
     };
@@ -85,9 +90,10 @@ pub fn appearance(path: &PathBuf) -> UnboundedReceiver<Theme> {
 
 /// Opens Control Room's page « Mises à jour » (`control-room --page updates`): whether it
 /// started. Its end is waited for on a thread of its own, so that it leaves no zombie.
-pub fn open_updates() -> bool {
+/// Opens Control Room at `page` (`updates`, `modules`).
+pub fn open_control_room(page: &str) -> bool {
     let started = std::process::Command::new("control-room")
-        .args(["--page", "updates"])
+        .args(["--page", page])
         .stdin(std::process::Stdio::null())
         .spawn();
     match started {
@@ -102,4 +108,24 @@ pub fn open_updates() -> bool {
             false
         }
     }
+}
+
+/// A tick every `app::act::TICK`, while a run is followed: on a thread of its own, which ends
+/// with the subscription.
+pub fn ticks() -> UnboundedReceiver<()> {
+    let (sender, receiver) = mpsc::unbounded();
+    let started = std::thread::Builder::new()
+        .name("store-ticks".into())
+        .spawn(move || {
+            while !sender.is_closed() {
+                std::thread::sleep(crate::app::TICK);
+                if sender.unbounded_send(()).is_err() {
+                    return;
+                }
+            }
+        });
+    if let Err(error) = started {
+        tracing::warn!(%error, "the run will not be followed");
+    }
+    receiver
 }

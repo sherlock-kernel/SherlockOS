@@ -21,7 +21,9 @@ trap 'rm -rf "$root"' EXIT
 install -d "$root/build"
 cp "$repo/distro/packages/sherlockos-update/PKGBUILD" "$repo"/distro/update/sherlockos-update* \
     "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service "$repo"/distro/update/sherlockos-app@.service \
-    "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
+    "$repo"/distro/update/sherlockos-aur-check.service "$repo"/distro/update/sherlockos-aur@.service \
+    "$repo"/distro/update/sherlockos-aur-build@.service "$repo"/distro/update/sherlockos-aur-auto.service \
+    "$repo"/distro/update/sherlockos-aur-autobuild@.service "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
     "$repo"/distro/update/update.{conf,schema.json} "$root/build/"
 # A migration of the test, to see it shipped.
 printf '#!/bin/sh\nexit 0\n' >"$root/build/0001-test"
@@ -37,11 +39,13 @@ done
 for file in /etc/sherlockos/update.conf /usr/share/sherlockos/update.schema.json \
     /usr/share/polkit-1/rules.d/50-sherlockos-update.rules /usr/share/polkit-1/actions/org.sherlockos.update.policy \
     /usr/share/polkit-1/rules.d/50-sherlockos-module.rules /usr/lib/sherlockos/sherlockos-update-modules \
-    /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps; do
+    /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps \
+    /usr/lib/sherlockos/sherlockos-update-aur /usr/share/polkit-1/rules.d/50-sherlockos-aur.rules; do
     check "$file is installed" test -f "$file"
 done
 check "the modules' functions are sourced, not run" test ! -x /usr/lib/sherlockos/sherlockos-update-modules
 check "the applications' too" test ! -x /usr/lib/sherlockos/sherlockos-update-apps
+check "the AUR's too" test ! -x /usr/lib/sherlockos/sherlockos-update-aur
 check "pkexec runs the settings, and nothing else, for the action" grep -q \
     '<annotate key="org.freedesktop.policykit.exec.path">/usr/lib/sherlockos/sherlockos-update-settings</annotate>' \
     /usr/share/polkit-1/actions/org.sherlockos.update.policy
@@ -53,8 +57,32 @@ for unit in sherlockos-update.service sherlockos-update-now.service sherlockos-u
     sherlockos-update.timer; do
     check "systemd accepts $unit" systemd-analyze verify "/usr/lib/systemd/system/$unit"
 done
-# The template of the modules, verified through an instance of it.
+# The AUR's check, in each user's service manager (docs/aur.md).
+check "the AUR's timer is enabled for every user" \
+    test "$(readlink /usr/lib/systemd/user/timers.target.wants/sherlockos-aur-check.timer)" == ../sherlockos-aur-check.timer
+for unit in sherlockos-aur-check.service sherlockos-aur-check.timer; do
+    check "systemd accepts the user's $unit" systemd-analyze verify "/usr/lib/systemd/user/$unit"
+done
+# The AUR's templates, through an instance each (docs/aur.md).
 install -d "$root/units"
+ln -s /usr/lib/systemd/system/sherlockos-aur@.service "$root/units/sherlockos-aur@install-test.service"
+check "systemd accepts sherlockos-aur@install-test.service" \
+    systemd-analyze verify "$root/units/sherlockos-aur@install-test.service"
+ln -s /usr/lib/systemd/user/sherlockos-aur-build@.service "$root/units/sherlockos-aur-build@test.service"
+check "systemd accepts the user's sherlockos-aur-build@test.service" \
+    systemd-analyze verify "$root/units/sherlockos-aur-build@test.service"
+# The automatic option's (aur_auto, docs/aur.md): the timer enabled, the build a dynamic user's.
+check "the automatic AUR timer is enabled by the package" \
+    test "$(readlink /usr/lib/systemd/system/timers.target.wants/sherlockos-aur-auto.timer)" == ../sherlockos-aur-auto.timer
+for unit in sherlockos-aur-auto.service sherlockos-aur-auto.timer; do
+    check "systemd accepts $unit" systemd-analyze verify "/usr/lib/systemd/system/$unit"
+done
+ln -s /usr/lib/systemd/system/sherlockos-aur-autobuild@.service "$root/units/sherlockos-aur-autobuild@test.service"
+check "systemd accepts sherlockos-aur-autobuild@test.service" \
+    systemd-analyze verify "$root/units/sherlockos-aur-autobuild@test.service"
+check "the automatic build is a user of no account" grep -qx DynamicUser=yes /usr/lib/systemd/system/sherlockos-aur-autobuild@.service
+check "the shipped settings leave it off" grep -qx aur_auto=no /etc/sherlockos/update.conf
+# The template of the modules, verified through an instance of it.
 ln -s /usr/lib/systemd/system/sherlockos-module@.service "$root/units/sherlockos-module@add-office.service"
 check "systemd accepts sherlockos-module@add-office.service" \
     systemd-analyze verify "$root/units/sherlockos-module@add-office.service"
@@ -81,6 +109,11 @@ cat >"$root/bin/systemctl" <<'STUB'
 printf '%s\n' "$*" >>"$FAKE_ROOT/systemctl"
 STUB
 chmod +x "$root/bin/"*
+cat >"$root/bin/control-room" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$FAKE_ROOT/control-room"
+STUB
+chmod +x "$root/bin/control-room"
 export PATH="$root/bin:$PATH" FAKE_ROOT="$root"
 notify=/usr/lib/sherlockos/sherlockos-update-notify
 # The user's language as Control Room writes it (lot Q-275): French, then English at the end.
@@ -93,7 +126,13 @@ check "installed: a notification" "$notify" installed 1 12
 check "« SherlockOS est à jour »" grep -qx 'SherlockOS est à jour' "$root/notification"
 # check-language: allow-next-line
 check "one update, singular" grep -qx '1 mise à jour installée.' "$root/notification"
-check "without an action" not grep -q -- --action "$root/notification"
+check "without an action of its own" not grep -q -- '--action=[^d]' "$root/notification"
+# Lot Q-286: a click on it opens Control Room's updates page, its window named for the daemon.
+check "a click on it is its default action" grep -qx -- '--action=default=Ouvrir' "$root/notification"
+check "Control Room's desktop entry" grep -qx -- '--hint=string:desktop-entry:control-room' "$root/notification"
+echo default >"$root/answer"
+check "pacnew: a notification" "$notify" pacnew 2
+check "clicked, Control Room opens on its updates page" grep -qx -- '--page updates' "$root/control-room"
 echo restart >"$root/answer"
 check "restart: a notification" "$notify" restart 3 12
 # check-language: allow-next-line
@@ -106,7 +145,29 @@ check "ready: a notification" "$notify" ready 2
 # check-language: allow-next-line
 check "chosen, « Installer » starts the update now" \
     grep -qx 'start --no-block sherlockos-update-now.service' "$root/systemctl"
+# The AUR's (docs/aur.md): « Voir » opens the updates page.
+cat >"$root/bin/control-room" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$FAKE_ROOT/control-room"
+STUB
+chmod +x "$root/bin/control-room"
+echo show >"$root/answer"
+check "aur: a notification" env SHERLOCKOS_CONTROL_ROOM="$root/bin/control-room" "$notify" aur 2
+# check-language: allow-next-line
+check "« Mises à jour AUR disponibles »" grep -qx 'Mises à jour AUR disponibles' "$root/notification"
+# check-language: allow-next-line
+check "two packages, plural" grep -q "^2 paquets installés depuis l'AUR ont une nouvelle version\." "$root/notification"
+# check-language: allow-next-line
+check "with the action « Voir »" grep -qx -- '--action=show=Voir' "$root/notification"
+for _ in $(seq 1 50); do [[ ! -s "$root/control-room" ]] || break; sleep 0.1; done
+check "chosen, Control Room opens its updates page" grep -qx -- '--page updates' "$root/control-room"
 echo "" >"$root/answer"
+check "aur-updated: a notification" "$notify" aur-updated 1
+# check-language: allow-next-line
+check "« Paquets AUR mis à jour »" grep -qx 'Paquets AUR mis à jour' "$root/notification"
+check "aur-waiting: a notification" "$notify" aur-waiting 2
+# check-language: allow-next-line
+check "two wait, plural" grep -q '^2 mises à jour AUR attendent ta confirmation' "$root/notification"
 check "problems: the snapshot to go back to is named" "$notify" problems 2 41
 # check-language: allow-next-line
 check "in the text" grep -q '(instantané 41)\.$' "$root/notification"
