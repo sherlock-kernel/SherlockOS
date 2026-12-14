@@ -357,7 +357,7 @@ of the column. 1180 × 720 by default; the theme of the appearance file, followe
 | The categories | `Category::STORE`'s, those that hold an application, each with its count: its cards |
 | « Installées » | The applications of the catalog installed from one of their sources (a placeholder for ST-06's page) |
 | « Mises à jour » | Updates are whole, in Control Room (ADR 0065): « Ouvrir Control Room » runs `control-room --page updates`; how many wait comes with ST-06 |
-| A card | The icon (or the initial), the name, the summary, the sources in words (« Arch Linux · Flathub », Arch first), « Installée » in green when it is. 48 cards, then « Afficher plus » for 48 more. A card is not a button yet: the sheet is ST-05's |
+| A card | The icon (or the initial), the name, the summary, the sources in words (« Arch Linux · Flathub », Arch first), « Installée » in green when it is. 48 cards, then « Afficher plus » for 48 more. A click opens its sheet (ST-05) |
 
 The grid takes as many columns as the page holds cards 250 wide, four at most. While the catalog
 loads, the page says « Chargement du catalogue… »; without any catalog, « Aucune application à
@@ -443,6 +443,84 @@ check the loading, the sections and their counts, a category's cards with their 
 icons, the search and its end, « Afficher plus », « Mises à jour », an empty catalog, English; and
 write the captures `store-{loading,discover,category,search,updates}-{dark,light}-{1080p,small}`,
 of which `-dark-1080p` and `-light-small` of the last four are references (`docs/ci.md`).
+
+## The sheet (lot ST-05)
+
+A card clicked, or `sherlockos-store --app <id>`, opens the application's sheet in place of the
+page; « Retour » (the arrow), a section or a search closes it. `--app` takes an AppStream id
+(case ignored) or the desktop id of one of its sources, with or without `.desktop`
+(`Shelf::locate`): the Applications view knows its applications by their entries (ST-09). It
+waits for the catalog; an id the catalog does not have opens nothing.
+
+| Part | What it shows |
+| --- | --- |
+| Head | The icon (or the initial), the name, the developer, « Vérifié par Flathub » when Flathub's catalog says so, the summary |
+| End of life | « Cette application n'est plus maintenue par ses auteurs. » when AppStream gives a `date_eol` |
+| Source | When Arch and Flathub both have it and neither is installed: « Arch Linux » / « Flathub », Arch first (ADR 0065); the choice of Flathub is kept per application. Under it, in words: « Depuis Arch Linux, mis à jour avec le système », « Depuis Flathub, dans un bac à sable », « Pour ton compte seulement » for a user's Flatpak, « Fait partie de SherlockOS » |
+| Screenshots | Below |
+| Description | The catalog's paragraphs and lists, `em` a little heavier, `code` in the code font; data, never markup: no link, no picture. « Le catalogue ne décrit pas cette application. » without one |
+| Details | The source in words; the licence as AppStream writes it, or « Logiciel propriétaire » (`LicenseRef-proprietary`); the developer; the homepage, opened only on a click, by `xdg-open`; for a Flatpak, what its sandbox lets it reach; the switch « Charger les captures d'écran » |
+
+The sheet opens on the offer installed, else on Flathub when the user chose it for this
+application, else on the first that can be installed (Arch before Flathub).
+
+### The sandbox
+
+What a Flatpak may reach is read from its metadata's `[Context]` group: the installed one
+(`<installation>/app/<id>/<arch>/stable/active/metadata`, the system's then the user's), else
+Flathub's, `flatpak remote-info --system --show-metadata flathub <ref>` (as the user, 30 s at
+most, 64 KiB read). It says, one line each: « Internet » or « Pas d'accès à Internet »
+(`shared=network`); « Tous les fichiers de l'ordinateur » (`host`, `host-os`, `host-etc`),
+« Tout ton dossier personnel » (`home`), « Ces dossiers : Téléchargements, Images » (the XDG
+folders by their name, the others as written, 8 at most) or « Seulement les fichiers que tu lui
+ouvres »; « Tous les périphériques : webcam, manettes, clés USB » (`devices=all`); « Le son et le
+micro » (`sockets=pulseaudio`). A negation (`!home`) grants nothing; `xdg-run` is the
+application's own. Flathub out of reach: « Inconnu tant que Flathub n'est pas joignable. », never
+a guess.
+
+### Screenshots
+
+From Flathub's mirror only (`https://dl.flathub.org/media/`, which the catalog already keeps
+alone): an Arch application that Flathub has too shows Flathub's. Four at most, the default one
+first; of each, the smallest image at least 1248 pixels wide, else the largest. Fetched when a
+sheet opens, and only then, by `curl -q` (no `.curlrc`), HTTPS only, no redirection, no cookie,
+no `Referer`, `User-Agent: Mozilla/5.0`, 30 s and 4 MiB each at most. Kept in
+`$XDG_CACHE_HOME/sherlockos/store/screenshots` under their path on the mirror, 64 MiB at most,
+the oldest dropped first; a file that is not a PNG or a JPEG within `sherlock_ui::raster`'s
+bounds (4096 pixels a side) is dropped. Drawn two a row, 220 high.
+
+**The setting**: « Charger les captures d'écran », on by default (the author's answer 5), in the
+sheet's details. Off, nothing is asked of the network for them.
+
+### The settings file
+
+`$XDG_CONFIG_HOME/sherlockos/store.conf` (`~/.config` without it), one `key=value` a line:
+`screenshots=no` when they are off, `flathub=<id>` for each application whose sheet installs from
+Flathub though Arch has it (1,000 at most, 64 KiB read). Written whole, through a file beside it
+renamed.
+
+### The code
+
+| File | What |
+| --- | --- |
+| `sheet.rs` | `Sheet` (the application's id, the offer shown, its sandbox and screenshots as `Reading`), `default_offer`, `choices` |
+| `sandbox.rs` | `parse(metadata) -> Sandbox`, `read(paths, root, home, reference)` |
+| `screenshots.rs` | `chosen(components)`, `file_name(url)`, `fetch(paths, url)`, `prune`, `draw` |
+| `settings.rs` | `Settings::read`, `write`, `choose_flathub` |
+| `system.rs` | `Paths` (`flatpak`, `curl`, the browser, the settings and the cache: `Paths::session()`, `Paths::under(dir, …)` for the tests), `run` (a program with `LC_ALL=C`, bounded in time and bytes) |
+| `view/sheet.rs` | The sheet drawn |
+
+### Tests
+
+`cargo test -p store`: `flatpak` and `curl` are stood in for by scripts (`src/fixture.rs`):
+Flathub answers the metadata of two applications and fails for the others; the mirror holds four
+pictures, and every call to `curl` is written down. The tests open a sheet by its card, by an id
+and by a desktop entry; check Arch first, the choice of Flathub kept across windows, the sandbox
+in words (Flathub's metadata, an installed Flatpak without one, Flathub out of reach), the
+description as data, the licence and Flathub's mark, the screenshots fetched with exactly `curl`'s
+options, then from the cache, never with the setting off; the settings file and its bounds; the
+cache's bound; a run bounded in bytes and time. Captures: `store-sheet-{dark,light}-{1080p,small}`
+(Inkscape from Flathub, its screenshot and sandbox), `-dark-1080p` and `-light-small` references.
 
 ## Sherlock's tools for applications (lot ST-07)
 
