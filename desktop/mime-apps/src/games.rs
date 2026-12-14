@@ -1,17 +1,18 @@
 //! The launchers and the games, which the desktop does not show (ADR 0062): Steam, Heroic,
-//! Lutris and every entry that is a game belong to the game mode. The Applications view, the
+//! Lutris, Prism Launcher and every entry that is a game belong to the game mode. The Applications view, the
 //! launcher's search and the dock all ask this one question.
 
 use std::path::{Path, PathBuf};
 
 /// Desktop file ids of the game launchers, without `.desktop`.
-const LAUNCHERS: [&str; 6] = [
+const LAUNCHERS: [&str; 7] = [
     "steam",
     "com.valvesoftware.Steam",
     "lutris",
     "net.lutris.Lutris",
     "heroic",
     "com.heroicgameslauncher.hgl",
+    "org.prismlauncher.PrismLauncher",
 ];
 
 /// The start of the URLs that start a game in a launcher.
@@ -31,14 +32,17 @@ pub fn is_game_related(id: &str, categories: &[String], exec: &str) -> bool {
 }
 
 /// Whether the windows with this `app_id` (Wayland) or class (X11) are a launcher's or a
-/// game's, which no icon of the dock shows (ADR 0062): a launcher's id, `steamwebhelper`, or
-/// `steam_app_<id>`, the class Proton gives a game.
+/// game's, which no icon of the dock shows (ADR 0062): a launcher's id, `steamwebhelper`,
+/// `steam_app_<id>`, the class Proton gives a game, or the classes Wine gives the RSI Launcher
+/// and Star Citizen after their programs (lot G-08).
 pub fn is_game_window(app_id: &str) -> bool {
     let lower = app_id.to_ascii_lowercase();
     let id = lower.strip_suffix(".desktop").unwrap_or(&lower);
     LAUNCHERS.iter().any(|l| l.eq_ignore_ascii_case(id))
         || id == "steamwebhelper"
         || id.starts_with("steam_app_")
+        || id == "rsi launcher.exe"
+        || id == "starcitizen.exe"
 }
 
 /// Program that starts another on the dedicated card (`desktop/gpu-run`).
@@ -71,6 +75,9 @@ mod tests {
             "steam_app_220",
             "lutris",
             "heroic",
+            "org.prismlauncher.PrismLauncher",
+            "rsi launcher.exe",
+            "StarCitizen.exe",
         ] {
             assert!(is_game_window(id), "{id}");
         }
@@ -110,6 +117,7 @@ mod tests {
             "net.lutris.Lutris",
             "heroic",
             "com.heroicgameslauncher.hgl.desktop",
+            "org.prismlauncher.PrismLauncher.desktop",
         ] {
             assert!(related(id, &["Network"], "launcher"), "{id}");
         }

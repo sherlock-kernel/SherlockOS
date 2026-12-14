@@ -40,7 +40,6 @@ pub fn fix(key: &str) -> Option<Tr> {
         "redist-vcrun2022" => Tr("games-compat-fix-redist-vcrun2022"),
         "redist-dotnet48" => Tr("games-compat-fix-redist-dotnet48"),
         "redist-d3dcompiler-47" => Tr("games-compat-fix-redist-d3dcompiler-47"),
-        "protontricks" => Tr("games-compat-fix-protontricks"),
         "shader-cache" => Tr("games-compat-fix-shader-cache"),
         "prefix" => Tr("games-compat-fix-prefix"),
         "documents" => Tr("games-compat-fix-documents"),
@@ -53,8 +52,30 @@ pub fn verdict(key: &str) -> Option<Tr> {
     Some(match key {
         "fixable" => Tr("games-compat-verdict-fixable"),
         "outside" => Tr("games-compat-verdict-outside"),
+        "no-fix" => Tr("games-compat-verdict-no-fix"),
         "blocked" => Tr("games-compat-verdict-blocked"),
+        "no-journal" => Tr("games-compat-verdict-no-journal"),
         "unknown" => Tr("games-compat-verdict-unknown"),
         _ => return None,
     })
+}
+
+/// The words of Sherlock's sheet in the Games interface (lot J-51).
+pub mod text {
+    use crate::i18n::Tr;
+
+    pub const UNDOABLE: Tr = Tr("games-compat-undoable");
+    pub const KEPT_ASIDE: Tr = Tr("games-compat-kept-aside");
+    pub const FINAL: Tr = Tr("games-compat-final");
+    pub const RUNNING: Tr = Tr("games-compat-running");
+    pub const UNDOING: Tr = Tr("games-compat-undoing");
+    pub const DONE: Tr = Tr("games-compat-done");
+    pub const FAILED: Tr = Tr("games-compat-failed");
+    pub const FAILED_PARTLY: Tr = Tr("games-compat-failed-partly");
+    pub const UNDO: Tr = Tr("games-compat-undo");
+    pub const UNDONE: Tr = Tr("games-compat-undone");
+    pub const UNDO_FAILED: Tr = Tr("games-compat-undo-failed");
+    pub const APPLY: Tr = Tr("games-compat-apply");
+    pub const JOURNAL: Tr = Tr("games-compat-journal");
+    pub const JOURNAL_EMPTY: Tr = Tr("games-compat-journal-empty");
 }

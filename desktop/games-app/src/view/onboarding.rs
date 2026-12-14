@@ -72,8 +72,8 @@ impl App {
         .padding(Padding {
             top: look::TOP + rise,
             bottom: look::TOP,
-            left: look::MARGIN,
-            right: look::MARGIN,
+            left: self.margin(),
+            right: self.margin(),
         });
         let mut layers = stack![
             container(Space::new().width(Length::Fill).height(Length::Fill)).style(look::screen),
@@ -467,7 +467,7 @@ impl App {
     fn guide_mark<'a>(&self) -> Part<'a> {
         if !self.input.now.marks() {
             return container(
-                label(t::CAP_GUIDE.get(), typography::SMALL_SIZE)
+                label(t::CAP_GUIDE.get(), look::GLYPH_SIZE)
                     .font(typography::UI_SEMIBOLD)
                     .wrapping(text::Wrapping::None),
             )

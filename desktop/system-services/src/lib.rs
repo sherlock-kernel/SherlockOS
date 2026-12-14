@@ -18,6 +18,7 @@ pub mod bluetooth;
 pub mod bus;
 pub mod journal;
 pub mod keyboard;
+pub mod machine;
 pub mod mpris;
 pub mod names;
 pub mod network;

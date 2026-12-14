@@ -1,0 +1,22 @@
+{
+  "games": [
+    {
+      "app_name": "1207658924",
+      "art_cover": "https://images.gog-statics.com/2f3c6d8a.jpg",
+      "art_square": "https://images.gog-statics.com/2f3c6d8a_glx_vertical_cover.jpg",
+      "art_logo": "",
+      "art_background": "https://images.gog-statics.com/9b1e4c77.jpg",
+      "is_installed": true,
+      "runner": "gog",
+      "title": "GWENT: The Witcher Card Game"
+    },
+    {
+      "app_name": "1453375253",
+      "art_cover": "https://images.gog-statics.com/5d0f7d.jpg",
+      "art_square": "fallback",
+      "is_installed": true,
+      "runner": "gog",
+      "title": "Stardew Valley"
+    }
+  ]
+}

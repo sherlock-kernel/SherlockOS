@@ -65,6 +65,19 @@ EOF
 	fi
 fi
 
+# The Wi-Fi joined on the network page is carried into the installed system (issue #832). The
+# bench has no Wi-Fi card: a made-up network is saved on the key as the page saves one, through
+# NetworkManager, and the installed system's boot checks it is there, root's only
+# (distro/tests/install/wifi-check.sh). It never connects: no card, and no such network.
+if nmcli connection add type wifi con-name sherlockos-bench-wifi ssid sherlockos-bench-wifi \
+	wifi-sec.key-mgmt wpa-psk wifi-sec.psk bench-made-up-passphrase \
+	>/run/sherlockos-bench-wifi.log 2>&1; then
+	say 'sherlockos-install: a made-up Wi-Fi network is saved on the key'
+else
+	show /run/sherlockos-bench-wifi.log
+	say 'sherlockos-install: the made-up Wi-Fi network could not be saved on the key'
+fi
+
 say 'sherlockos-install: a plan is given, the installation starts'
 if /usr/lib/sherlockos/sherlockos-install run "$plan" >"$events" 2>&1; then
 	tail -n 20 "$events" >/run/sherlockos-install.tail 2>&1

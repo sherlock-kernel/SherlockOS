@@ -19,7 +19,7 @@ just uninstall-themes    # takes them away and puts the backups back
 | --- | --- |
 | `~/.local/share/themes/SherlockOS-{dark,light}/gtk-3.0/gtk.css` | GTK 3, when the session sets `gtk-theme` |
 | `~/.local/share/themes/SherlockOS-{dark,light}/gtk-4.0/gtk.css` | GTK 4 without libadwaita, the same way |
-| `~/.local/share/color-schemes/SherlockOS{Dark,Light}.colors` | KDE: listed among the color schemes as « SherlockOS sombre » and « SherlockOS clair », applied nowhere |
+| `~/.local/share/color-schemes/SherlockOS{Dark,Light}.colors` | KDE: listed among the color schemes as « SherlockOS sombre » and « SherlockOS clair » (« SherlockOS Dark » and « SherlockOS Light » in English, `Name[en]`), applied nowhere |
 | `~/.local/share/sherlockos/themes/qt5ct/{dark,light}.conf` | qt5ct, palette of 21 roles |
 | `~/.local/share/sherlockos/themes/qt6ct/{dark,light}.conf` | qt6ct, palette of 22 roles (`Accent` included) |
 | `~/.config/qt5ct/qt5ct.conf`, `~/.config/qt6ct/qt6ct.conf` | qt5ct and qt6ct: the palette, the Fusion style |

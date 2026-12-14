@@ -14,9 +14,31 @@ The `sherlockos-game-scheduler` package (in the module Gaming, `docs/modules.md`
 | `sherlockos-game-scheduler.service` | Runs `/usr/bin/scx_lavd` (Arch's `scx-scheds`). While it runs, sched_ext schedules with lavd; when it stops, the kernel takes the scheduling back by itself |
 | `50-sherlockos-game-scheduler.rules` (polkit) | The user of the active local session may start and stop this unit, without a password; nothing else is opened by it |
 
-Game mode (J-16) will start the unit through systemd's D-Bus API (`StartUnit`, then `StopUnit`
-when it ends), as the user of the session: polkit's rule lets it through. By hand:
-`systemctl start sherlockos-game-scheduler` and `cat /sys/kernel/sched_ext/root/ops` (`lavd`).
+By hand: `systemctl start sherlockos-game-scheduler` and `cat /sys/kernel/sched_ext/root/ops`
+(`lavd`).
+
+## When it runs
+
+Only while a game runs in game mode (issue #875). The Games interface (`desktop/games-app`,
+`scheduler.rs`) starts the unit when it sees a game start, with the power profile and the
+paused containers (`surroundings.rs`), and stops it when the game ends. It runs
+`systemctl --no-ask-password start|stop sherlockos-game-scheduler.service` as the user of the
+session: polkit's rule lets it through, nothing runs as root, no password is asked.
+
+- **A game runs** while Steam's `registry.vdf` names it in `RunningAppID` and Steam's client or
+  the game's `reaper` is alive: a client that dies during a game leaves `RunningAppID` behind,
+  and its end is the game's end.
+- **Started** only when the kernel has sched_ext (`/sys/kernel/sched_ext`), no scheduler is
+  loaded through it (`state` says `disabled`), `/usr/bin/scx_lavd` is installed and the unit is
+  not running already. Otherwise nothing is started and the reason goes to the journal, never
+  on screen: `journalctl -t sherlockos-game-scheduler`.
+- **Stopped** only when the interface started it: it writes `$XDG_RUNTIME_DIR/sherlockos-game-scheduler`
+  before starting it. A scheduler started by hand is left alone.
+- **The interface dies during a game**: the session starts it again. With the game still
+  running, the mark says the scheduler is its own, stopped at the game's end; with the game
+  over, it is stopped at the interface's first look.
+- **The mode ends** (switch to the desktop, logout, the compositor stops): the session script
+  (`sherlockos-session`) stops the unit if the mark is there, whatever became of the interface.
 
 Rather than `scx_loader` (Arch's `scx-tools`), which manages every scheduler behind a single
 polkit action that cannot tell them apart, the unit lets polkit allow `scx_lavd` alone.

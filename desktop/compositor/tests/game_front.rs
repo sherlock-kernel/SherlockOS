@@ -474,6 +474,23 @@ mod tests {
         // No request, nothing happens.
         h.state.game_front_tick(&runtime);
 
+        // Lot G-14: a game of another launcher is asked for by its processes. The fake game is
+        // this test's own X client: its process is this one.
+        commands.send(Command::Iconify).unwrap();
+        h.run_until("the game minimized once more", |s| s.is_minimized(&game));
+        thread::sleep(game_front::BOUNCE_DELAY * 2);
+        h.settle();
+        assert!(h.state.is_minimized(&game));
+        std::fs::write(&request, "pid 999999999\nexe other.exe\n").unwrap();
+        h.state.game_front_tick(&runtime);
+        h.settle();
+        assert!(h.state.is_minimized(&game), "another game's processes");
+        std::fs::write(&request, format!("pid {}\n", std::process::id())).unwrap();
+        h.state.game_front_tick(&runtime);
+        h.run_until("the game brought back by its processes", |s| {
+            playing(s, &game, &seen, &x)
+        });
+
         // Issue #976: the Quick Access menu opens over the game and takes the keyboard; the game
         // minimizes itself, as Wine does when it loses the keyboard. It stays on the screen under
         // the menu, without the keyboard, and is told normal again so that it draws (Proton draws

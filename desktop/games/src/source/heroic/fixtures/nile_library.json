@@ -1,0 +1,12 @@
+{
+  "library": [
+    {
+      "app_name": "amzn1.adg.product.5c6b1bc4-3d5e-4c43-9b8e-0e0d5b84c9e1",
+      "art_cover": "https://images-na.ssl-images-amazon.com/images/I/fallout3-cover.jpg",
+      "art_square": "https://images-na.ssl-images-amazon.com/images/I/fallout3-square.jpg",
+      "is_installed": true,
+      "runner": "nile",
+      "title": "Fallout 3: Game of the Year Edition"
+    }
+  ]
+}

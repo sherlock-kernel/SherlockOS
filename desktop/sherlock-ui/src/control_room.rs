@@ -544,6 +544,15 @@ pub mod texts {
     pub const TRY_KEYS_PLACEHOLDER: Tr = Tr("cr-try-keys-placeholder");
     pub const SHORTCUTS: Tr = Tr("cr-shortcuts");
     pub const SHORTCUTS_HELP: Tr = Tr("cr-shortcuts-help");
+    /// The keys X11 applications (Discord's push to talk) hear behind another window (lot
+    /// J-16b, `x11-keys` of `keyboard.conf`): the setting, its three choices, what each does.
+    pub const X11_KEYS: Tr = Tr("cr-x11-keys");
+    pub const X11_KEYS_NEVER: Tr = Tr("cr-x11-keys-never");
+    pub const X11_KEYS_SAFE: Tr = Tr("cr-x11-keys-safe");
+    pub const X11_KEYS_ALL: Tr = Tr("cr-x11-keys-all");
+    pub const X11_KEYS_NEVER_HELP: Tr = Tr("cr-x11-keys-never-help");
+    pub const X11_KEYS_SAFE_HELP: Tr = Tr("cr-x11-keys-safe-help");
+    pub const X11_KEYS_ALL_HELP: Tr = Tr("cr-x11-keys-all-help");
 
     /// The shortcuts of the desktop, as the compositor takes them: the keys, what they do.
     pub const SHORTCUT_LIST: [(Tr, Tr); 16] = [
@@ -972,6 +981,7 @@ pub mod texts {
     pub const KEYBOARD_WORDS: Tr = Tr("cr-keyboard-words");
     pub const REPEAT_WORDS: Tr = Tr("cr-repeat-words");
     pub const SHORTCUT_WORDS: Tr = Tr("cr-shortcut-words");
+    pub const X11_KEYS_WORDS: Tr = Tr("cr-x11-keys-words");
     pub const GESTURE_WORDS: Tr = Tr("cr-gesture-words");
     pub const CLIPBOARD_WORDS: Tr = Tr("cr-clipboard-words");
     pub const MOTION_WORDS: Tr = Tr("cr-motion-words");

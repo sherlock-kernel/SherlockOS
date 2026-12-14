@@ -208,8 +208,11 @@ nothing; a screen not known yet counts as uncovered.
   puts the anchored surfaces of the top layer before every window, fullscreen ones included,
   for drawing and for the pointer: the band takes the pointer over a fullscreen window
   (`tests/shell.rs` of the compositor). A button held in that window keeps the pointer there,
-  as any drag does; the compositor offers no pointer lock nor confinement
-  (`zwp_pointer_constraints_v1`) yet, so no client can keep the pointer from the edge. Its input region reaches the screen
+  as any drag does. A fullscreen game that locks the pointer (`zwp_pointer_constraints_v1`,
+  lot Q-279) keeps it from the edge: locked, the pointer does not move, and the compositor
+  brings nothing out at the edge while a client locks or confines it, even if the client's
+  cursor position hint puts it against the edge; confined, it stays on the game's surface and
+  never reaches the band. Its input region reaches the screen
   edge, the gap of 8 included: the pointer that brought it back, resting against the edge,
   keeps it.
 - **The pointer leaves it.** It hides again `dock::HIDE_DELAY` (300 ms) later, unless the

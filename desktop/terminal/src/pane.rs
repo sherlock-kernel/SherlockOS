@@ -5,7 +5,7 @@
 //! color, the size) are written back on the reading thread, without waiting for the window.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +15,7 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::tty;
-use alacritty_terminal::vte::ansi;
+use alacritty_terminal::vte::ansi::{self, Rgb};
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use sherlock_ui::terminal as look;
 
@@ -95,7 +95,22 @@ pub struct Listener {
     /// Where answers go: set once the reading thread exists.
     writer: Arc<std::sync::OnceLock<Writer>>,
     size: Arc<FairMutex<WindowSize>>,
+    /// The answers asked for while the engine parses, in order: a color is read from the grid's
+    /// colors, which only the parsing thread can look at (`answer_pending`).
+    answers: Arc<std::sync::Mutex<VecDeque<Answer>>>,
 }
+
+/// An answer to a program, waiting for the end of the bytes being parsed.
+enum Answer {
+    Text(String),
+    /// OSC 4, 10, 11, 12: the color, as the program set it or the theme draws it.
+    Color(usize, ColorFormat),
+}
+
+type ColorFormat = Arc<dyn Fn(Rgb) -> String + Sync + Send + 'static>;
+
+/// More answers than this waiting, and the program is not reading them: the oldest go.
+const MAX_ANSWERS: usize = 256;
 
 impl Listener {
     pub(crate) fn note(&self, note: Note) {
@@ -104,9 +119,34 @@ impl Listener {
         }
     }
 
-    fn answer(&self, text: String) {
-        if let Some(writer) = self.writer.get() {
-            writer.send(Input::Bytes(Cow::Owned(text.into_bytes())));
+    fn queue(&self, answer: Answer) {
+        let mut answers = self
+            .answers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if answers.len() >= MAX_ANSWERS {
+            answers.pop_front();
+        }
+        answers.push_back(answer);
+    }
+
+    /// Writes the answers asked for so far, in order, the colors read from `term`: after each
+    /// parse, by the thread that holds the grid's lock.
+    pub(crate) fn answer_pending<T>(&self, term: &Term<T>) {
+        let answers: Vec<Answer> = self
+            .answers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain(..)
+            .collect();
+        for answer in answers {
+            let text = match answer {
+                Answer::Text(text) => text,
+                Answer::Color(index, format) => format(colors::requested(term.colors(), index)),
+            };
+            if let Some(writer) = self.writer.get() {
+                writer.send(Input::Bytes(Cow::Owned(text.into_bytes())));
+            }
         }
     }
 }
@@ -127,14 +167,11 @@ impl EventListener for Listener {
             }
             // A program never reads the clipboard: OSC 52 only copies (`term::Osc52`).
             Event::ClipboardLoad(..) => {}
-            Event::ColorRequest(index, format) => {
-                let tint = colors::requested(index);
-                self.answer(format(tint));
-            }
-            Event::PtyWrite(text) => self.answer(text),
+            Event::ColorRequest(index, format) => self.queue(Answer::Color(index, format)),
+            Event::PtyWrite(text) => self.queue(Answer::Text(text)),
             Event::TextAreaSizeRequest(format) => {
                 let size = *self.size.lock();
-                self.answer(format(size));
+                self.queue(Answer::Text(format(size)));
             }
             Event::Bell => self.note(Note::Bell),
             // After `ChildExit` when the child gave its code.
@@ -158,6 +195,9 @@ pub struct Launch {
     pub command: Vec<String>,
     pub directory: Option<PathBuf>,
     pub inside: Option<Inside>,
+    /// Answer the read-back requests of the conformance suite (DECRQCRA, XTREPORTSGR), and only
+    /// for it (`sequences`).
+    pub read_back: bool,
 }
 
 /// A terminal and its shell.
@@ -218,6 +258,7 @@ impl Pane {
             waking: Arc::new(AtomicBool::new(false)),
             writer: Arc::new(std::sync::OnceLock::new()),
             size: Arc::new(FairMutex::new(size.window(cell))),
+            answers: Arc::default(),
         };
         let term = Term::new(config(), &size, listener.clone());
         Self {
@@ -282,7 +323,12 @@ impl Pane {
         };
         let pty = tty::new(&options, size.window(cell), id)?;
         pane.pid = Some(pty.child().id());
-        let writer = crate::reader::spawn(pty, Arc::clone(&pane.term), pane.listener.clone())?;
+        let writer = crate::reader::spawn(
+            pty,
+            Arc::clone(&pane.term),
+            pane.listener.clone(),
+            launch.read_back,
+        )?;
         let _ = pane.listener.writer.set(writer.clone());
         pane.writer = Some(writer);
         Ok(pane)
@@ -291,7 +337,9 @@ impl Pane {
     /// Writes into the grid as if the shell had: for the tests and the messages of the pane.
     pub fn feed(&self, bytes: &[u8]) {
         let mut parser: ansi::Processor = ansi::Processor::new();
-        parser.advance(&mut *self.term.lock(), bytes);
+        let mut term = self.term.lock();
+        parser.advance(&mut *term, bytes);
+        self.listener.answer_pending(&term);
     }
 
     /// `feed`, the shell's marks followed as the reading thread follows them: for the tests,
@@ -310,6 +358,7 @@ impl Pane {
             tracker.mark(mark, &mut term, &self.listener);
         }
         parser.advance(&mut *term, &bytes[from..]);
+        self.listener.answer_pending(&term);
     }
 
     /// The notes a detached pane sent, oldest first.

@@ -5,8 +5,10 @@
 //! read in the loop without blocking. `activation` decides.
 //!
 //! The same connection keeps `WM_STATE` true to what the user sees (issue #916): smithay 0.7
-//! writes it only at map and unmap, so a window minimized by the compositor stayed `NormalState`
-//! and Wine never learnt it was iconic, nor restored (ICCCM 4.1.3.1, 4.1.4). It also hands
+//! writes it only at map, so a window minimized by the compositor stayed `NormalState` and Wine
+//! never learnt it was iconic, nor restored (ICCCM 4.1.3.1, 4.1.4). Nor did smithay write
+//! `WithdrawnState` when an application unmaps its window (lot Q-277): Wine waits for it before
+//! mapping the window again, and its window stayed gone for good. It also hands
 //! `WM_TAKE_FOCUS` with a real server time to the X11 window that gets the keyboard: smithay
 //! sends `CurrentTime`, and Wine's globally active windows (`input` false in `WM_HINTS`) set
 //! their focus from that message. The time comes from a property touched on a window of this
@@ -41,8 +43,25 @@ use crate::State;
 const PER_TURN: usize = 64;
 
 /// ICCCM 4.1.3.1: the states of `WM_STATE`.
-const NORMAL_STATE: u32 = 1;
-const ICONIC_STATE: u32 = 3;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WmState {
+    /// Unmapped by its application: neither shown nor iconic.
+    Withdrawn,
+    Normal,
+    Iconic,
+}
+
+impl WmState {
+    /// The property's value: the state, then the icon window (none).
+    pub(crate) fn property(self) -> [u32; 2] {
+        let state = match self {
+            Self::Withdrawn => 0,
+            Self::Normal => 1,
+            Self::Iconic => 3,
+        };
+        [state, x11rb::NONE]
+    }
+}
 
 /// The connection that hears the requests, writes `WM_STATE` and hands `WM_TAKE_FOCUS`.
 pub(crate) struct Listener {
@@ -117,15 +136,15 @@ impl Listener {
         })
     }
 
-    /// Writes `WM_STATE` of `window`: iconic, or normal.
-    fn set_wm_state(&self, window: XWindow, iconic: bool) -> Result<(), ConnectionError> {
-        let state = if iconic { ICONIC_STATE } else { NORMAL_STATE };
+    /// Writes `WM_STATE` of `window`. A window already destroyed makes an error that comes
+    /// back as an event, which `requests` skips.
+    fn set_wm_state(&self, window: XWindow, state: WmState) -> Result<(), ConnectionError> {
         self.conn.change_property32(
             PropMode::REPLACE,
             window,
             self.wm_state,
             self.wm_state,
-            &[state, x11rb::NONE],
+            &state.property(),
         )?;
         self.conn.flush()
     }
@@ -245,10 +264,35 @@ impl State {
     /// Keeps `WM_STATE` of `surface` true to what is shown: iconic while minimized, normal once
     /// back (ICCCM 4.1.4; issue #916).
     pub(crate) fn x11_wm_state(&self, surface: &X11Surface, iconic: bool) {
+        let state = if iconic {
+            WmState::Iconic
+        } else {
+            WmState::Normal
+        };
+        self.write_wm_state(surface, state);
+    }
+
+    /// The application unmapped its managed window: `WithdrawnState`, as ICCCM 4.1.4 asks of the
+    /// window manager (lot Q-277). Wine waits for it before it maps the window again, to change
+    /// its style or size or to bring it back from the tray. smithay 0.7 does not write it: its
+    /// `X11Surface::set_mapped(false)` writes `IconicState`, and only while the window has its
+    /// frame, which smithay has destroyed before `XwmHandler::unmapped_window` is called.
+    pub(crate) fn x11_withdrawn(&self, surface: &X11Surface) {
+        if surface.is_override_redirect() {
+            return;
+        }
+        self.write_wm_state(surface, WmState::Withdrawn);
+    }
+
+    fn write_wm_state(&self, surface: &X11Surface, state: WmState) {
         let Some(listener) = &self.activation.x11 else {
+            tracing::debug!(
+                ?state,
+                "WM_STATE of the X11 window not written: no connection"
+            );
             return;
         };
-        if let Err(err) = listener.set_wm_state(surface.window_id(), iconic) {
+        if let Err(err) = listener.set_wm_state(surface.window_id(), state) {
             tracing::warn!("WM_STATE of the X11 window not written: {err}");
         }
     }
@@ -271,5 +315,18 @@ impl State {
         if let Err(err) = listener.take_focus(surface.window_id(), time) {
             tracing::debug!("WM_TAKE_FOCUS not handed: {err}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WmState;
+
+    /// ICCCM 4.1.3.1: WithdrawnState 0, NormalState 1, IconicState 3, then the icon window.
+    #[test]
+    fn wm_state_values_are_those_of_the_icccm() {
+        assert_eq!(WmState::Withdrawn.property(), [0, 0]);
+        assert_eq!(WmState::Normal.property(), [1, 0]);
+        assert_eq!(WmState::Iconic.property(), [3, 0]);
     }
 }

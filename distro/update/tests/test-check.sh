@@ -94,4 +94,32 @@ touch /var/lib/pacman/db.lck
 check "while pacman runs: busy" test "$(status)" == 75
 rm /var/lib/pacman/db.lck
 rm -rf "$other"
+
+# As a system the installer wrote from a signed index (sherlockos-install-recipe --release-server
+# --release-serial): the folder of that serial names its release, the serial is recorded.
+release repo-2026.01.05-1 sherlockos-hello-1.1 linux-1.1 nvidia-open-1.1
+index repo-2026.01.05-1
+installed="$serial"
+rm -rf /etc/pacman.d/sherlockos-mirrors.d
+install -d "/etc/pacman.d/sherlockos-mirrors.d/$installed"
+printf '# The release this system was installed from.\nServer = file://%s/repo-2026.01.05-1\n' "$download" \
+    >"/etc/pacman.d/sherlockos-mirrors.d/$installed/sherlockos"
+# shellcheck disable=SC2016 # $repo and $arch are pacman's variables.
+printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$snapshot_date" \
+    >"/etc/pacman.d/sherlockos-mirrors.d/$installed/arch"
+ln -sfn "sherlockos-mirrors.d/$installed" /etc/pacman.d/sherlockos-mirrors
+printf '%s\n' "$installed" >/var/lib/sherlockos-update/serial
+check "installed from an index: its release is planned against" test "$(status)" == 10
+check "  the installer's folder stays" grep -q '^# The release this system was installed from' \
+    /etc/pacman.d/sherlockos-mirrors/sherlockos
+check "  the serial stays" test "$(cat /var/lib/sherlockos-update/serial)" == "$installed"
+serial=$((installed - 3))
+index repo-2026.01.01-1
+check "an index older than the one installed from is ignored" test "$(status)" == 10
+check "  and the release installed stays" test "$(server)" == repo-2026.01.05-1
+serial="$installed"
+index repo-2026.01.04-1
+check "a newer index: an update is ready" test "$(status)" == 10
+check "  its release is followed" test "$(server)" == repo-2026.01.04-1
+check "  the installer's folder is gone" test ! -e "/etc/pacman.d/sherlockos-mirrors.d/$installed"
 checks_end

@@ -133,7 +133,8 @@ pub mod top_bar {
 }
 
 /// Names of the color themes given to GTK, Qt and KDE applications, as their theme pickers
-/// show them.
+/// show them. Their files hold every language at once (`Name`, then `Name[en]`), so these are
+/// not Fluent messages: French, then English (lot Q-275, as the cursors' in `cursor`).
 pub mod toolkit_theme {
     /// The dark variant.
     pub const DARK: &str = "SherlockOS sombre";
@@ -141,6 +142,12 @@ pub mod toolkit_theme {
     pub const LIGHT: &str = "SherlockOS clair";
     /// The description of the GTK theme.
     pub const COMMENT: &str = "Couleurs du bureau SherlockOS";
+    /// The dark variant, in English.
+    pub const DARK_EN: &str = "SherlockOS Dark";
+    /// The light variant, in English.
+    pub const LIGHT_EN: &str = "SherlockOS Light";
+    /// The description of the GTK theme, in English.
+    pub const COMMENT_EN: &str = "SherlockOS desktop colors";
 }
 
 #[cfg(test)]

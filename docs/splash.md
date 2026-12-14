@@ -205,7 +205,13 @@ began again.
 `/etc/mkinitcpio.conf.d/zz-sherlockos-kms.conf` (package `sherlockos-plymouth`) puts the driver of
 the screen's card in `MODULES`: the one bound, when the initramfs is built, to the card with a
 panel connector (`eDP`, `LVDS`), else to the firmware's card (`boot_vga`), among `amdgpu`, `i915`,
-`xe`, `nouveau` and `radeon`. A module of `MODULES` is loaded by `systemd-modules-load` (or by the
+`xe`, `nouveau` and `radeon`. An NVIDIA card (vendor `10de`) is not judged by the driver
+bound then (lot G-01): right after `pacman -S nvidia-open`, nouveau still drives it, and naming it
+loaded it before NVIDIA's module at the next start ("No such device"). nouveau is named only when
+the kernel the initramfs is for has no NVIDIA module (`$_d_kmoduledir`) and no `modprobe.d` file
+blacklists it; otherwise nothing. `90-sherlockos-nvidia-initramfs.hook` builds every initramfs
+again when `nvidia-open`, `nvidia-open-lts` or `nvidia-utils` is installed or removed: Arch's hook
+follows the kernels only, and the initramfs kept nouveau without nvidia-utils' blacklist. A module of `MODULES` is loaded by `systemd-modules-load` (or by the
 busybox init of `linux-lts`) at the very start, and the install hook `sherlockos-ask-password`
 orders `plymouth-start.service` after `systemd-modules-load.service`: plymouth starts on the real
 driver, and the splash is not taken over. Only a machine's own initramfs (the one with

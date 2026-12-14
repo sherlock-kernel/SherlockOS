@@ -193,13 +193,15 @@ pub fn stylesheet(base: &str, theme: Theme) -> String {
     out
 }
 
-/// `index.theme` of a theme folder.
+/// `index.theme` of a theme folder: its name and description in French, then in English.
 pub fn index(theme: Theme) -> String {
     let folder = crate::gtk_theme_name(theme);
     let shown = crate::shown_name(theme);
+    let shown_en = crate::shown_name_en(theme);
     let comment = sherlock_ui::strings::toolkit_theme::COMMENT;
+    let comment_en = sherlock_ui::strings::toolkit_theme::COMMENT_EN;
     format!(
-        "[Desktop Entry]\nType=X-GNOME-Metatheme\nName={shown}\nComment={comment}\n\n\
-         [X-GNOME-Metatheme]\nGtkTheme={folder}\n"
+        "[Desktop Entry]\nType=X-GNOME-Metatheme\nName={shown}\nName[en]={shown_en}\n\
+         Comment={comment}\nComment[en]={comment_en}\n\n[X-GNOME-Metatheme]\nGtkTheme={folder}\n"
     )
 }

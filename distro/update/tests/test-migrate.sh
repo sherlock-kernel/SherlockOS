@@ -65,10 +65,22 @@ printf '#!/bin/sh\n' >"$SHERLOCKOS_MIGRATIONS/README.md"
 chmod 755 "$SHERLOCKOS_MIGRATIONS/README.md"
 check "a file that is not a migration is ignored" test "$("$migrate" status 2>/dev/null)" == applied=0012
 check "and said" grep -q 'README.md is not a migration: ignored' "$root/log/migrations.log"
+# warned: what the standard error holds beside the warnings about those two files.
+warned() {
+    "$@" 2>&1 >/dev/null | grep -v ' is not a migration: ignored$' || true
+}
+check "a journal that cannot be written: nothing more on the standard error" \
+    test -z "$(SHERLOCKOS_MIGRATE_LOG="$root/none/migrations.log" warned "$migrate" status)"
 
 rm -f "$root/state/migration"
+# A new system: an empty @log, without the journal's folder (issue #837).
+rm -rf "$root/log"
 check "a new system: baseline marks every migration applied" "$migrate" baseline
 check "up to the last one" test "$(cat "$root/state/migration")" == 0012
+check "  the journal's folder made: the baseline is in the journal" \
+    grep -q ' migrations: a new system, every one marked applied, up to 0012$' "$root/log/migrations.log"
+rm -rf "$root/log"
+check "  and nothing more on the standard error" test -z "$(warned "$migrate" baseline)"
 check "and nothing is pending" test "$("$migrate" status 2>/dev/null)" == applied=0012
 
 rm -f "$root/state/migration"

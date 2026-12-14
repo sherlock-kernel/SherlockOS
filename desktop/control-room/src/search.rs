@@ -262,7 +262,7 @@ impl Page {
             Self::Bluetooth => Icon::Bluetooth,
             Self::Network => Icon::Network,
             Self::Energy => Icon::Battery,
-            Self::Fans => Icon::Restart,
+            Self::Fans => Icon::Fan,
             Self::Appearance => Icon::Image,
             Self::Dock => Icon::Dock,
             // The author's sixth lot (lot E-20d): a screen with its bar, the circular arrow.
@@ -347,6 +347,7 @@ pub enum Setting {
     Layout,
     RepeatDelay,
     RepeatRate,
+    X11Keys,
     Shortcuts,
     InterfaceLanguage,
     Region,
@@ -428,7 +429,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 139] = [
+    pub const ALL: [Self; 140] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -482,6 +483,7 @@ impl Setting {
         Self::Layout,
         Self::RepeatDelay,
         Self::RepeatRate,
+        Self::X11Keys,
         Self::Shortcuts,
         Self::InterfaceLanguage,
         Self::Region,
@@ -635,6 +637,7 @@ impl Setting {
             Self::Layout => (Keyboard, t::LAYOUT.get(), t::KEYBOARD_WORDS.get()),
             Self::RepeatDelay => (Keyboard, t::REPEAT_DELAY.get(), t::REPEAT_WORDS.get()),
             Self::RepeatRate => (Keyboard, t::REPEAT_RATE.get(), t::REPEAT_WORDS.get()),
+            Self::X11Keys => (Keyboard, t::X11_KEYS.get(), t::X11_KEYS_WORDS.get()),
             Self::Shortcuts => (Keyboard, t::SHORTCUTS.get(), t::SHORTCUT_WORDS.get()),
             Self::InterfaceLanguage => (
                 Language,
@@ -1005,6 +1008,19 @@ mod tests {
             let title = section.title();
             assert_eq!(title.is_none(), section == Section::Last, "{section:?}");
             assert!(title.is_none_or(|t| !t.is_empty()));
+        }
+    }
+
+    /// Lot Q-275: each page has its own icon, and none borrows an action's (the fans had the
+    /// restart arrow, as round as the updates' one).
+    #[test]
+    fn every_page_has_an_icon_of_its_own() {
+        for (i, page) in Page::ALL.iter().enumerate() {
+            let icon = page.icon();
+            assert_ne!(icon, Icon::Restart, "{page:?}");
+            for other in &Page::ALL[..i] {
+                assert_ne!(other.icon(), icon, "{page:?} and {other:?}");
+            }
         }
     }
 

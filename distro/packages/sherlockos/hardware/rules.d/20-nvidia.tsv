@@ -1,7 +1,10 @@
 # NVIDIA's graphics cards by generation (PCI vendor 10de, display class 03: not the card's sound
 # chip, class 04). NVIDIA's open modules drive Turing and later, whose device IDs start at 1e00; an
 # older card (Kepler, Maxwell, Pascal, Volta) stays on the kernel's nouveau, which needs only its
-# firmware. Both kernels of the kernel set get the modules (ADR 0042, docs/kernels.md). The
+# firmware. nouveau's firmware (linux-firmware-nvidia) is also a dependency of sherlockos-hardware
+# since lot G-06, for any card on nouveau when NVIDIA's modules are missing: its rule below stays
+# for a system that predates it, and for Control Room's graphics page. Both kernels of the kernel
+# set get the modules (ADR 0042, docs/kernels.md). The
 # generations below are the ranges of the device IDs, each as NVIDIA's PCI ID list gives them.
 #
 # match	packages	reason	options

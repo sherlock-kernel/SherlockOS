@@ -14,6 +14,7 @@ use sherlock_ui::typography;
 use super::{Part, Style, fraction, label, muted, overline, title, when};
 use crate::app::page::EARLY_END;
 use crate::app::{App, Message, Picture, Tab, Target};
+use crate::offload::Card;
 
 /// How a state or a fact reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +113,13 @@ impl App {
             block = block.push(sherlock_ui::component::progress_bar(done));
             block = block.push(muted(self.progress_line(id), look::META_SIZE));
         }
+        // An install that failed: why, and where its log is (lot G-08b).
+        if let Some(Status::Failed(fault)) = self.progress(id).map(|p| p.status) {
+            block = block.push(muted(super::fault_words(fault).get(), look::BODY_SIZE));
+            if let Some(log) = self.install_log_line(id) {
+                block = block.push(muted(log, look::META_SIZE));
+            }
+        }
         block.into()
     }
 
@@ -142,6 +150,7 @@ impl App {
             Some(Status::Validating) => (t::PAGE_VERIFYING.get().to_owned(), Tone::Plain),
             Some(Status::Uninstalling) => (t::UNINSTALLING.get().to_owned(), Tone::Plain),
             Some(Status::Damaged) => (t::PAGE_FILES_MISSING.get().to_owned(), Tone::Warning),
+            Some(Status::Failed(_)) => (t::INSTALL_FAILED.get().to_owned(), Tone::Warning),
             None if self.quick.running.as_ref() == Some(id) => {
                 (t::PAGE_RUNNING.get().to_owned(), Tone::Fine)
             }
@@ -194,7 +203,7 @@ impl App {
             .width(Length::Fill);
         let facts = [
             (t::PAGE_SYSTEM, self.system_fact(&game.id)),
-            (t::MENU_CARD, self.card_fact()),
+            (t::MENU_CARD, self.card_fact(&game.id)),
             (t::PAGE_PLACE, self.place_fact(game)),
             (t::PAGE_LAST_LAUNCH, self.launch_fact(game)),
         ];
@@ -242,18 +251,22 @@ impl App {
         Some((words, Tone::Plain))
     }
 
-    /// The card the game starts on, with two cards only: the dedicated one when its variables
-    /// are given to the games, the integrated one otherwise.
-    /// TODO(J-43): the card chosen for the game, read back after a launch.
-    fn card_fact(&self) -> Option<(String, Tone)> {
+    /// The card of the game, with two cards only: the one it was seen rendering on after its
+    /// launch, otherwise the one it starts on (its choice, or « Menu »'s); the integrated chip
+    /// when the dedicated card has no driver (lot J-43).
+    fn card_fact(&self, id: &Id) -> Option<(String, Tone)> {
         let dedicated = self.cards.1?;
-        let words = if self.dedicated {
-            sherlock_ui::t!("games-page-dedicated", vendor = dedicated)
-        } else {
-            match self.cards.0 {
-                Some(vendor) => sherlock_ui::t!("games-page-integrated", vendor = vendor),
-                None => t::MENU_CARD_INTEGRATED.get().to_owned(),
+        let card = match self.gpu.seen.get(id) {
+            Some(seen) => *seen,
+            None if self.dedicated => self.gpu.planned(id, self.saved.card),
+            None => Card::Integrated,
+        };
+        let words = match (card, self.cards.0) {
+            (Card::Integrated, Some(vendor)) => {
+                sherlock_ui::t!("games-page-integrated", vendor = vendor)
             }
+            (Card::Integrated, None) => t::MENU_CARD_INTEGRATED.get().to_owned(),
+            _ => sherlock_ui::t!("games-page-dedicated", vendor = dedicated),
         };
         Some((words, Tone::Plain))
     }
@@ -317,6 +330,7 @@ impl App {
             Target::Play(id) => self.play_label(id),
             Target::Install(_) => t::INSTALL,
             Target::ResumeIn(_) => t::CONTINUE,
+            Target::Reinstall(_) => t::RETRY,
             Target::CancelDownload(_) => t::CANCEL,
             Target::Verify(_) => t::VERIFY,
             Target::Sherlock(_) => t::ASK_SHERLOCK,
@@ -353,7 +367,7 @@ impl App {
         }
         let words = self.words(&target).unwrap_or_default();
         let (style, big): (Style, bool) = match &target {
-            Target::Play(_) | Target::Install(_) | Target::ResumeIn(_) => {
+            Target::Play(_) | Target::Install(_) | Target::ResumeIn(_) | Target::Reinstall(_) => {
                 (Box::new(look::play(focused)), true)
             }
             Target::CancelDownload(_) => (Box::new(look::danger(focused)), false),

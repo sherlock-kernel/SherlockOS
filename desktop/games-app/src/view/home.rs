@@ -23,7 +23,7 @@ impl App {
 
     /// How many tiles of a shelf show whole across the page; the next one peeks.
     pub fn tiles_shown(&self) -> usize {
-        let across = self.logical().width - 2.0 * look::MARGIN + look::GRID_GAP;
+        let across = self.logical().width - 2.0 * self.margin() + look::GRID_GAP;
         ((across / (look::TILE.0 + look::GRID_GAP)).floor() as usize).max(1)
     }
 
@@ -107,7 +107,7 @@ impl App {
             words = words.push(muted(line, look::BODY_SIZE));
         }
         words = words.push(buttons);
-        let width = self.logical().width - 2.0 * look::MARGIN;
+        let width = self.logical().width - 2.0 * self.margin();
         let picture: Part<'a> = match self.handle(&game.id, Picture::Hero) {
             Some(pic) => self
                 .fill(pic, width, self.hero_height(), look::PANEL_RADIUS)
@@ -206,14 +206,21 @@ impl App {
     /// launchers (ADR 0062, amended by lot J-32); `start` is the row of the first one, `room`
     /// the height they have. The focused shelf slides to keep its tile in view.
     fn shelves_part(&self, start: usize, room: f32) -> Part<'_> {
+        // The room above a line for its focused tile to grow (lot G-13), taken from the gap
+        // under the title: the line keeps its height.
         fn titled<'a>(name: &str, line: Part<'a>) -> Part<'a> {
+            let lift = look::tile_lift();
             column![
                 container(title(name.to_owned(), look::SECTION_TITLE_SIZE))
                     .height(look::GRID_TITLE - look::SMALL_GAP)
                     .align_y(Alignment::Center),
-                across(line),
+                across(
+                    container(line)
+                        .padding(iced::Padding::ZERO.top(lift))
+                        .into()
+                ),
             ]
-            .spacing(look::SMALL_GAP)
+            .spacing(look::SMALL_GAP - lift)
             .into()
         }
         let shown = self.tiles_shown();
@@ -253,6 +260,7 @@ impl App {
                     .map(|(column, (key, name))| {
                         let target = Target::Launcher(key);
                         let focused = self.focus.row == line && self.focus.column == column;
+                        let (name, note) = self.launcher_words(key, name);
                         button(
                             row![
                                 sherlock_ui::component::icon(
@@ -262,7 +270,7 @@ impl App {
                                 ),
                                 column![
                                     label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                                    muted(t::OPEN_LAUNCHER.get(), look::META_SIZE),
+                                    muted(note, look::META_SIZE),
                                 ]
                                 .spacing(2),
                             ]
@@ -290,6 +298,13 @@ impl App {
             .width(Length::Fill)
             .height(room)
             .into()
+    }
+
+    /// Whether the install of `key`'s game through its launcher failed (lot G-08b).
+    pub(crate) fn launcher_failed(&self, key: &str) -> bool {
+        self.quick.downloads.iter().any(|(id, p)| {
+            id.source() == key && matches!(p.status, games::source::Status::Failed(_))
+        })
     }
 
     /// A wide tile: the game's header picture, its name, when it was played.
@@ -320,6 +335,13 @@ impl App {
             .height(height)
             .on_press(Message::Activate(Target::Open(game.id.clone())))
             .style(look::cover(focused));
+        // Focused, it grows over its neighbours with a glow, as the library's covers.
+        let scale = self.motion.focus_scale();
+        let picture: Part<'a> = if focused && scale > 1.0 && self.motion.entered() >= 1.0 {
+            super::grown(picture, scale)
+        } else {
+            picture.into()
+        };
         let mut words = column![
             sherlock_ui::component::ellipsis(game.name.as_str())
                 .size(look::NAME_SIZE)

@@ -4,7 +4,13 @@
 //! names in `displays.conf`, once it has held for `SAVE_AFTER`, and taken again when the
 //! screen comes back. `wlr-output-management` (`output_management.rs`) is how clients ask.
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    ffi::OsString,
+    io::Write as _,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 use desktop_config::displays::{self as file, Identity};
 use smithay::{
@@ -36,6 +42,41 @@ pub struct Displays {
     pub(crate) off: Vec<Screen>,
     driver: Option<Driver>,
     save: Option<RegistrationToken>,
+    /// Where the login screen's copy goes, in a session (lot G-04).
+    login: Option<Handed>,
+}
+
+/// How the session hands its screens to the login screen (lot G-04): `pkexec helper`, the text
+/// of `displays.conf` on the helper's standard input; the helper checks it and writes it as root
+/// to `desktop_config::displays::LOGIN_SCREEN_COPY`, which greetd's user can read.
+#[derive(Debug, Clone)]
+pub struct LoginCopy {
+    pub pkexec: OsString,
+    pub helper: PathBuf,
+    /// The copy as it is, read to hand nothing that is already there.
+    pub copy: PathBuf,
+}
+
+impl LoginCopy {
+    /// The installed helper (`sherlockos-greeter` package), `None` when it is not there.
+    pub fn installed() -> Option<Self> {
+        let helper = PathBuf::from(LOGIN_HELPER);
+        helper.exists().then(|| Self {
+            pkexec: OsString::from("pkexec"),
+            helper,
+            copy: PathBuf::from(file::LOGIN_SCREEN_COPY),
+        })
+    }
+}
+
+/// The helper that writes the login screen's copy, as named in its polkit action
+/// (`org.sherlockos.login-screens`).
+pub const LOGIN_HELPER: &str = "/usr/lib/sherlockos/sherlockos-login-screens";
+
+/// What a session last handed to the login screen, or found there.
+struct Handed {
+    target: LoginCopy,
+    text: Option<String>,
 }
 
 impl Displays {
@@ -144,6 +185,52 @@ impl State {
             }
         }
         self.displays.file = path;
+    }
+
+    /// Reads the saved settings of the screens from `path` without ever writing there: the
+    /// login screen's compositor and the copy the last session left it (lot G-04).
+    pub fn read_screens(&mut self, path: &Path) {
+        self.remember_screens(Some(path.to_path_buf()));
+        self.displays.file = None;
+    }
+
+    /// Hands `displays.conf` to the login screen through `login` from now on: now if the copy
+    /// differs from the file, then each time the file is saved (lot G-04).
+    pub fn hand_screens_to_login_screen(&mut self, login: LoginCopy) {
+        let found = mime_apps::read_bounded(&login.copy, file::MAX_BYTES).ok();
+        let mine = self
+            .displays
+            .file
+            .as_ref()
+            .and_then(|path| mime_apps::read_bounded(path, file::MAX_BYTES).ok());
+        self.displays.login = Some(Handed {
+            target: login,
+            text: found,
+        });
+        if let Some(text) = mine {
+            self.hand_to_login_screen(text);
+        }
+    }
+
+    /// Gives `text` to the login screen's copy, off the event loop, unless it is already there.
+    fn hand_to_login_screen(&mut self, text: String) {
+        let Some(handed) = self.displays.login.as_mut() else {
+            return;
+        };
+        if handed.text.as_deref() == Some(text.as_str()) {
+            return;
+        }
+        handed.text = Some(text.clone());
+        let target = handed.target.clone();
+        let spawned = std::thread::Builder::new()
+            .name("login screens".into())
+            .spawn(move || match hand(&target, &text) {
+                Ok(()) => tracing::info!("screens handed to the login screen"),
+                Err(err) => tracing::warn!("screens not handed to the login screen: {err}"),
+            });
+        if let Err(err) = spawned {
+            tracing::warn!("handing the screens to the login screen: {err}");
+        }
     }
 
     /// The real session changes its screens through `driver`.
@@ -428,6 +515,7 @@ impl State {
             self.displays.saved.put(record);
         }
         let text = self.displays.saved.to_text();
+        self.hand_to_login_screen(text.clone());
         let written = std::thread::Builder::new()
             .name("displays.conf".into())
             .spawn(move || {
@@ -439,6 +527,30 @@ impl State {
             tracing::warn!("saving the screens: {err}");
         }
     }
+}
+
+/// Runs `pkexec helper` with `text` on its standard input. Never asks a password: the polkit
+/// action allows the active session and refuses anyone else.
+fn hand(target: &LoginCopy, text: &str) -> Result<(), String> {
+    let mut child = Command::new(&target.pkexec)
+        .arg("--disable-internal-agent")
+        .arg(&target.helper)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", target.pkexec.to_string_lossy()))?;
+    if let Some(mut input) = child.stdin.take() {
+        // A helper that left early says why below.
+        let _ = input.write_all(text.as_bytes());
+    }
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    let said: String = said.trim().chars().take(300).collect();
+    Err(format!("{} {said}", output.status))
 }
 
 #[cfg(test)]

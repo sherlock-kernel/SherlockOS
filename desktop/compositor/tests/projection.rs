@@ -204,10 +204,15 @@ mod tests {
     fn notifications_stay_on_the_laptops_screen_while_presenting() {
         let mut h = Harness::start("presenting");
         let names = |o: Option<Output>| o.map(|o| o.name());
-        // The pointer on the projector: a new surface goes there, presenting or not.
+        // The pointer on the projector: the launcher goes there, the notifications stay on the
+        // main screen, presenting or not (lot G-04).
         h.state.pointer_motion((2500.0, 500.0).into(), 1);
         assert_eq!(
             names(h.state.screen_for_layer("notifications")).as_deref(),
+            Some("virtual-1")
+        );
+        assert_eq!(
+            names(h.state.screen_for_layer("launcher")).as_deref(),
             Some("virtual-2")
         );
         h.state.project(Projection::Extend, false);

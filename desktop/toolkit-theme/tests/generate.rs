@@ -333,18 +333,28 @@ fn switching_the_qt_palette_keeps_the_other_settings() {
 #[test]
 fn the_shown_names_are_those_of_sherlock_ui() {
     use sherlock_ui::strings::toolkit_theme as names;
-    for (theme, shown) in [(Theme::Dark, names::DARK), (Theme::Light, names::LIGHT)] {
+    for (theme, shown, shown_en) in [
+        (Theme::Dark, names::DARK, names::DARK_EN),
+        (Theme::Light, names::LIGHT, names::LIGHT_EN),
+    ] {
         let index = gtk::index(theme);
         assert!(index.contains(&format!("\nName={shown}\n")), "{index}");
         assert!(index.contains(&format!("\nComment={}\n", names::COMMENT)));
+        // Lot Q-275: a picker in English names it in English.
+        assert!(
+            index.contains(&format!("\nName[en]={shown_en}\n")),
+            "{index}"
+        );
+        assert!(index.contains(&format!("\nComment[en]={}\n", names::COMMENT_EN)));
         assert!(index.contains(&format!(
             "\nGtkTheme={}\n",
             toolkit_theme::gtk_theme_name(theme)
         )));
         let kde = qt::kde_colors(theme);
         assert!(kde.contains(&format!("\nName={shown}\n")), "{kde}");
+        assert!(kde.contains(&format!("\nName[en]={shown_en}\n")), "{kde}");
         for line in index.lines().chain(kde.lines()) {
-            if line.starts_with("Name=") || line.starts_with("Comment=") {
+            if line.starts_with("Name") || line.starts_with("Comment") {
                 assert!(!line.contains("SherlockOS-"), "the technical name: {line}");
             }
         }

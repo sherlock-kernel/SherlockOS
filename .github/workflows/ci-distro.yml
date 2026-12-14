@@ -129,6 +129,12 @@ jobs:
       - name: just test-recipe
         run: just test-recipe
 
+      - name: just test-key-boot
+        run: just test-key-boot
+
+      - name: just test-key
+        run: just test-key
+
       - name: just test-update
         run: just test-update
 

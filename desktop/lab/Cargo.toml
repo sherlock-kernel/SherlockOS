@@ -1,0 +1,40 @@
+[package]
+name = "lab"
+description = "The Lab, the development environment of the desktop: sandboxes, containers, project templates (J9)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-lab"
+path = "src/main.rs"
+
+[dependencies]
+# Shell toolkit (ADR 0014): `thread-pool` runs Docker's requests off the interface thread. The
+# version Control Room pins.
+iced = { version = "=0.14.0", default-features = false, features = ["thread-pool"] }
+# Wayland runtime (ADR 0029): an `xdg_toplevel` window, as Sherlock's application. Same version.
+iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
+sherlock-ui = { path = "../sherlock-ui" }
+# Docker's API on its socket, the client Control Room shares (workspace crate, ADR 0034).
+docker-engine = { path = "../docker-engine" }
+# The theme of the appearance file, followed live (workspace crate).
+appearance-config = { path = "../appearance-config" }
+# The portal's folder chooser of the project templates (lot L-14), on the session bus: the
+# version and features Control Room and the games app pin.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+[dev-dependencies]
+# The captures and the window's tests: iced's headless simulator, the version the other
+# programs pin.
+iced_test = "=0.14.0"
+
+[lints]
+workspace = true

@@ -1,0 +1,44 @@
+#!/bin/sh
+# Keeps the arrangement of the screens for the login screen (lot G-04), as root through pkexec
+# (polkit action org.sherlockos.login-screens). The login screen's compositor runs as greetd's
+# user, who cannot read the homes: without a copy, it laid the screens out in the order the card
+# lists its connectors, the main screen wherever that put it. The session's compositor runs this
+# helper with its displays.conf on the standard input when it starts and each time it saves it;
+# the text is checked line by line against what the compositor writes, then kept in
+# /var/lib/sherlockos/displays.conf, readable by everyone (it names the screens, as their EDID in
+# /sys already does). Nothing of the home is read here. SHERLOCKOS_STATE stands for
+# /var/lib/sherlockos in its test (pkexec clears the environment).
+#
+#   sherlockos-login-screens < displays.conf
+set -eu
+state=${SHERLOCKOS_STATE:-/var/lib/sherlockos}
+max=65536
+
+fail() {
+	echo "sherlockos-login-screens: $*" >&2
+	exit 2
+}
+
+umask 022
+mkdir -p "$state"
+tmp=$(mktemp "$state/.displays.conf.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+head -c $((max + 1)) >"$tmp"
+size=$(wc -c <"$tmp")
+[ "$size" -le "$max" ] || fail "more than $max bytes"
+[ "$size" -gt 0 ] || fail "nothing read"
+[ "$(tr -d '\000' <"$tmp" | wc -c)" -eq "$size" ] || fail "a NUL byte"
+# Every line is one the compositor writes (desktop_config::displays::Config::to_text).
+name='[^[:cntrl:]]{0,256}'
+lines="#$name|\[screen\]|(make|model|serial) = $name"
+lines="$lines|mode = [0-9]{1,5}x[0-9]{1,5}@[0-9]{1,4}(\.[0-9]{1,3})?"
+lines="$lines|scale = [0-9](\.[0-9]{1,17})?|position = -?[0-9]{1,6},-?[0-9]{1,6}"
+lines="$lines|transform = (normal|90|180|270|flipped|flipped-90|flipped-180|flipped-270)"
+lines="$lines|enabled = (true|false)|projection = (laptop|duplicate|extend|second)|"
+if LC_ALL=C grep -a -v -x -E "$lines" "$tmp" >/dev/null; then
+	fail "a line that is not the compositor's"
+fi
+grep -q -x '\[screen\]' "$tmp" || fail "no screen"
+chmod 0644 "$tmp"
+mv -f "$tmp" "$state/displays.conf"
+trap - EXIT

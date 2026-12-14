@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use crate::{
     disks::{self, Kind},
+    keylog,
     plan::{Layout, Plan, Shrink},
     source::{self, Index, Source},
     steps::{self, Payload, Step, Table, WindowsState},
@@ -39,6 +40,8 @@ pub struct Paths {
     pub work: PathBuf,
     /// The drivers' packages and their lists, made by `distro/disk/drivers.sh` (lot S-23b).
     pub drivers: PathBuf,
+    /// The key's NetworkManager connections: the Wi-Fi joined on the network page is among them.
+    pub connections: PathBuf,
 }
 
 impl Default for Paths {
@@ -52,6 +55,7 @@ impl Default for Paths {
             recipe: PathBuf::from(source::RECIPE),
             recipe_data: PathBuf::from(source::RECIPE_DATA),
             work: PathBuf::from("/run/sherlockos-install/network"),
+            connections: PathBuf::from(steps::NETWORK_CONNECTIONS),
         }
     }
 }
@@ -379,6 +383,7 @@ impl Runner<'_> {
                     self.recipe(state)?;
                 }
                 self.configure()?;
+                self.wifi();
                 if state.luks.is_some() {
                     self.configure_luks(state)?;
                 }
@@ -412,6 +417,7 @@ impl Runner<'_> {
             Step::Finish => {
                 let copy = self.target("/var/log/sherlockos-install.log");
                 self.note("== the journal ends here, copied into the installed system");
+                self.keep_key_journal();
                 fs::copy(&self.paths.journal, &copy).map_err(io_error(copy.display()))?;
                 self.stop_keyring_agents();
                 self.command("sync", &[])?;
@@ -423,6 +429,20 @@ impl Runner<'_> {
                 }
                 Ok(())
             }
+        }
+    }
+
+    /// Writes the key's own journal beside the installation's (issue #838), root only. A failure
+    /// is said in the journal and stops nothing.
+    fn keep_key_journal(&mut self) {
+        let dir = self.target(keylog::TARGET_DIR);
+        let (from, name) = keylog::STATE;
+        self.note(&format!(
+            "> {} (the key's journal, root only)",
+            keylog::TARGET_DIR
+        ));
+        for note in keylog::save(&dir, keylog::COMMANDS, (Path::new(from), name)) {
+            self.note(&note);
         }
     }
 
@@ -1078,7 +1098,12 @@ impl Runner<'_> {
 
     /// The disk's packages, and those of this machine's hardware (NVIDIA's modules), from the
     /// index's release and Arch's archive at its date, in one transaction of `pacstrap`; the
-    /// recipe's initramfs settings put first. The packages downloaded are not kept.
+    /// recipe's initramfs settings put first. When the key's system cannot tell what the machine
+    /// needs, or names nothing, the installed system is asked in its turn (`arch-chroot` binds
+    /// `/sys`), and what it names comes in a second `pacstrap` from the same signed configuration:
+    /// on a desktop of the beta, the key named nothing and an RTX 3060 Ti was left without
+    /// NVIDIA's modules. Never a reason to stop: the journal says what the graphics have. The
+    /// packages downloaded are not kept.
     fn install_packages(&mut self) -> Result<(), RunError> {
         let target = self.paths.target.display().to_string();
         let files = self.paths.recipe_data.join("files").display().to_string();
@@ -1088,21 +1113,135 @@ impl Runner<'_> {
         let list = fs::read_to_string(&list_path).map_err(io_error(list_path.display()))?;
         let mut packages = source::package_list(&list);
         // The packages this machine needs beyond the common ones (docs/hardware.md).
-        if let Ok((true, said)) = self.ask("sherlockos-hardware-packages", &[]) {
-            packages.extend(source::package_list(&said));
+        self.note_display_devices();
+        let live = self.hardware_packages(false);
+        if let Some(named) = &live {
+            packages.extend(named.iter().cloned());
         }
         let conf = self.work("pacman.conf").display().to_string();
         let mut args = vec!["-C", conf.as_str(), "-G", "-M", target.as_str()];
         args.extend(packages.iter().map(String::as_str));
         let cache = self.target("/var/cache/pacman/pkg");
         self.pacstrap(&args, &cache)?;
+        let named = match live {
+            Some(named) if !named.is_empty() => Some(named),
+            _ => self.hardware_after_pacstrap(&conf, &target, &cache),
+        };
         // The packages' files, about 1.6 GiB: the cache of the installed system starts empty.
         if let Ok(entries) = fs::read_dir(&cache) {
             for entry in entries.flatten() {
                 let _ = fs::remove_file(entry.path());
             }
         }
+        let installed = self.installed_packages();
+        self.note(&steps::graphics_report(named.as_deref(), &installed));
         Ok(())
+    }
+
+    /// The installed system asked what the machine needs, once pacstrap put
+    /// `sherlockos-hardware-packages` in it; what it names and is not installed comes in a second
+    /// `pacstrap`. A failure is said in the journal, never an error.
+    fn hardware_after_pacstrap(
+        &mut self,
+        conf: &str,
+        target: &str,
+        cache: &Path,
+    ) -> Option<Vec<String>> {
+        self.note("the key's system named no hardware package: the installed system is asked");
+        let named = self.hardware_packages(true)?;
+        let missing = steps::not_installed(&named, &self.installed_packages());
+        if missing.is_empty() {
+            return Some(named);
+        }
+        let mut args = vec!["-C", conf, "-G", "-M", target];
+        args.extend(missing.iter().map(String::as_str));
+        if let Err(err) = self.pacstrap(&args, cache) {
+            self.note(&format!(
+                "!! the hardware packages are not installed: {err}"
+            ));
+        }
+        Some(named)
+    }
+
+    /// What `sherlockos-hardware-packages` names for this machine, run on the key or in the
+    /// installed system; `None` when it cannot say, the reason written in the journal.
+    fn hardware_packages(&mut self, installed: bool) -> Option<Vec<String>> {
+        let (said, place) = if installed {
+            (
+                self.chroot(&["sherlockos-hardware-packages"]),
+                "the installed system",
+            )
+        } else {
+            (
+                self.command("sherlockos-hardware-packages", &[]),
+                "the key's system",
+            )
+        };
+        match said {
+            Ok(said) => {
+                let named = steps::hardware_packages(&said);
+                if named.is_empty() {
+                    self.note(&format!(
+                        "sherlockos-hardware-packages names no package in {place}"
+                    ));
+                } else {
+                    self.note(&format!(
+                        "sherlockos-hardware-packages names in {place}: {}",
+                        named.join(" ")
+                    ));
+                }
+                Some(named)
+            }
+            Err(err) => {
+                self.note(&format!(
+                    "!! sherlockos-hardware-packages failed in {place}: {err}"
+                ));
+                None
+            }
+        }
+    }
+
+    /// The machine's display controllers (PCI class 03), as the kernel lists them: what the
+    /// hardware packages are chosen from, in the journal.
+    fn note_display_devices(&mut self) {
+        let mut found = Vec::new();
+        if let Ok(entries) = fs::read_dir("/sys/bus/pci/devices") {
+            for entry in entries.flatten() {
+                let read = |name: &str| {
+                    fs::read_to_string(entry.path().join(name))
+                        .map(|t| t.trim().trim_start_matches("0x").to_owned())
+                        .unwrap_or_default()
+                };
+                if read("class").starts_with("03") {
+                    found.push(format!("{}:{}", read("vendor"), read("device")));
+                }
+            }
+        }
+        found.sort();
+        let found = if found.is_empty() {
+            "none found".to_owned()
+        } else {
+            found.join(" ")
+        };
+        self.note(&format!("display controllers: {found}"));
+    }
+
+    /// The names of the packages installed in the target, from pacman's local database.
+    fn installed_packages(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.target("/var/lib/pacman/local"))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                    .filter_map(|e| {
+                        steps::local_package_name(&e.file_name().to_string_lossy())
+                            .map(str::to_owned)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
     }
 
     /// Runs pacstrap, its progress read from what pacman says and from the bytes in its cache.
@@ -1111,7 +1250,7 @@ impl Runner<'_> {
         self.note(&format!("$ {shown}"));
         let mut child = Command::new("pacstrap")
             .args(args)
-            .env("LC_ALL", "C")
+            .envs(source::PACSTRAP_ENV)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1191,13 +1330,25 @@ impl Runner<'_> {
             .unwrap_or_default()
             .trim()
             .to_owned();
-        let mut args = vec![
-            "--files",
-            files.as_str(),
-            "configure",
-            target.as_str(),
-            index.arch_snapshot.as_str(),
-        ];
+        let source = Source::load(&self.paths.source_conf).map_err(RunError::Refused)?;
+        let mut args = vec!["--files", files.as_str()];
+        // The release installed from, named in the system's mirrorlist with the index's serial:
+        // pacman has a server from the first start, even offline (docs/updates.md).
+        let server = source::release_server(&source, &index);
+        match &server {
+            Some(server) => args.extend([
+                "--release-server",
+                server.as_str(),
+                "--release-serial",
+                index.serial.as_str(),
+            ]),
+            None => self.note(&format!(
+                "the release server {} is not one the installed system reads: [sherlockos] names \
+                 none until sherlockos-update reads an index",
+                source.releases_url
+            )),
+        }
+        args.extend(["configure", target.as_str(), index.arch_snapshot.as_str()]);
         if through.len() == 4 && through.chars().all(|c| c.is_ascii_digit()) {
             args.push(through.as_str());
         }
@@ -1264,17 +1415,46 @@ impl Runner<'_> {
         Ok(())
     }
 
+    /// The Wi-Fi joined on the key, carried into the installed system, so that it starts on that
+    /// network (issue #832). Never a reason to stop: without it, the system asks for the network
+    /// at its first session. Neither the network's name (a profile's file is named after it) nor
+    /// its password goes to the journal.
+    fn wifi(&mut self) {
+        let to = self.target(steps::NETWORK_CONNECTIONS);
+        match carry_wifi(&self.paths.connections, &to) {
+            Ok(0) => self.note("no Wi-Fi network joined on the key"),
+            Ok(count) => self.note(&format!(
+                "> {}: {count} Wi-Fi profile(s) joined on the key, root's only (0600)",
+                steps::NETWORK_CONNECTIONS
+            )),
+            Err(err) => self.note(&format!(
+                "!! the Wi-Fi joined on the key is not carried over: {}",
+                err.kind()
+            )),
+        }
+    }
+
     /// What `sherlockos-hardware-packages` names for this machine, installed from the key's
     /// packages, put in the system's cache as if downloaded. A machine that needs nothing (QEMU, a
     /// machine without an NVIDIA card or a known maker) gets nothing. Never a reason to stop: a
     /// system without them starts on its other chip, and proposes them at its first session.
     fn drivers(&mut self) -> Result<(), RunError> {
-        let named = self
-            .command("sherlockos-hardware-packages", &[])
-            .unwrap_or_else(|err| {
-                self.note(&format!("!! the machine's drivers are not known: {err}"));
-                String::new()
-            });
+        self.note_display_devices();
+        let known = match self.hardware_packages(false) {
+            Some(named) if !named.is_empty() => Some(named),
+            _ => {
+                self.note("the key's system named no driver: the installed system is asked");
+                self.hardware_packages(true)
+            }
+        };
+        let result = self.install_drivers(known.as_deref().unwrap_or_default());
+        let installed = self.installed_packages();
+        self.note(&steps::graphics_report(known.as_deref(), &installed));
+        result
+    }
+
+    fn install_drivers(&mut self, named: &[String]) -> Result<(), RunError> {
+        let named = named.join("\n");
         let folder = self.paths.drivers.clone();
         let lists = |package: &str| fs::read_to_string(folder.join(format!("{package}.list"))).ok();
         let (files, missing) = steps::driver_files(&named, lists);
@@ -1426,6 +1606,60 @@ impl Runner<'_> {
 
 /// Whether a file exists, its path read without case as FAT does (Windows writes `EFI/Microsoft`,
 /// others `EFI/microsoft`).
+/// Copies the Wi-Fi profiles NetworkManager keeps on the key, in `from`, into the installed
+/// system's folder `to` (issue #832); returns how many. Only regular `.nmconnection` files of
+/// `MAX_CONNECTION_BYTES` at most that `steps::carried_connection` takes, each copied byte for
+/// byte as NetworkManager keeps it: root's, 0600 from its creation, in a folder 0700. A key
+/// without the folder has joined nothing.
+pub fn carry_wifi(from: &Path, to: &Path) -> io::Result<usize> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let entries = match fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(err) => return Err(err),
+    };
+    let mut profiles = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let keyfile = name
+            .to_str()
+            .is_some_and(|n| n.ends_with(".nmconnection") && !n.starts_with('.'));
+        // The entry's own type: a link is not followed.
+        if !keyfile || !entry.file_type()?.is_file() {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        File::open(entry.path())?
+            .take(steps::MAX_CONNECTION_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        let carried = bytes.len() <= steps::MAX_CONNECTION_BYTES
+            && std::str::from_utf8(&bytes).is_ok_and(steps::carried_connection);
+        if carried {
+            profiles.push((name, bytes));
+        }
+    }
+    if profiles.is_empty() {
+        return Ok(0);
+    }
+    fs::create_dir_all(to)?;
+    fs::set_permissions(to, fs::Permissions::from_mode(0o700))?;
+    for (name, bytes) in &profiles {
+        let path = to.join(name);
+        // Made anew with its mode: never a file or a link already there, never readable by all.
+        let _ = fs::remove_file(&path);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        // Whatever the umask: 0600, as NetworkManager writes it.
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(bytes)?;
+    }
+    Ok(profiles.len())
+}
+
 fn find_ignoring_case(path: &Path) -> bool {
     if path.exists() {
         return true;
@@ -1483,4 +1717,87 @@ fn wait_for(path: &Path) -> Result<(), RunError> {
         "{} did not appear",
         path.display()
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use super::*;
+
+    /// A Wi-Fi profile as NetworkManager writes it once the network page joined a WPA2 network
+    /// (made-up name and password).
+    const JOINED: &str = "[connection]\nid=Example Network\nuuid=00000000-0000-4000-8000-000000000001\n\
+        type=wifi\n\n[wifi]\nmode=infrastructure\nssid=Example Network\n\n[wifi-security]\n\
+        key-mgmt=wpa-psk\npsk=not-a-real-passphrase\n\n[ipv4]\nmethod=auto\n";
+
+    /// Issue #832: the key's folder holds the network joined on the network page, the wired
+    /// profile of the key's machine, an enterprise network, a link and a stray file; the
+    /// installed system gets the joined network alone, byte for byte, root's only.
+    #[test]
+    fn the_wifi_joined_on_the_key_is_carried_root_only() {
+        let root = std::env::temp_dir().join(format!("install-engine-wifi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let key = root.join("key/etc/NetworkManager/system-connections");
+        let target = root.join("target/etc/NetworkManager/system-connections");
+        fs::create_dir_all(&key).unwrap();
+        fs::write(key.join("Example Network.nmconnection"), JOINED).unwrap();
+        fs::write(
+            key.join("Wired connection 1.nmconnection"),
+            "[connection]\nid=Wired connection 1\ntype=ethernet\n",
+        )
+        .unwrap();
+        fs::write(
+            key.join("Example Campus.nmconnection"),
+            "[connection]\ntype=wifi\n[802-1x]\neap=peap;\nca-cert=/root/ca.pem\n",
+        )
+        .unwrap();
+        symlink(
+            key.join("Example Network.nmconnection"),
+            key.join("Link.nmconnection"),
+        )
+        .unwrap();
+        fs::write(key.join("notes.txt"), JOINED).unwrap();
+
+        assert_eq!(carry_wifi(&key, &target).unwrap(), 1);
+        let mut names: Vec<_> = fs::read_dir(&target)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Example Network.nmconnection"]);
+        let copied = target.join("Example Network.nmconnection");
+        assert_eq!(fs::read_to_string(&copied).unwrap(), JOINED);
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&copied), 0o600);
+        assert_eq!(mode(&target), 0o700);
+
+        // Installed again over it: the same file, still 0600.
+        fs::set_permissions(&copied, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(carry_wifi(&key, &target).unwrap(), 1);
+        assert_eq!(mode(&copied), 0o600);
+
+        // A key that joined nothing, or has no folder: nothing written.
+        let none = root.join("none");
+        assert_eq!(carry_wifi(&root.join("absent"), &none).unwrap(), 0);
+        assert!(!none.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_wifi_profiles_are_carried() {
+        assert!(steps::carried_connection(JOINED));
+        assert!(steps::carried_connection(
+            "[connection]\ntype=802-11-wireless\n[802-11-wireless]\nssid=Example\n"
+        ));
+        assert!(!steps::carried_connection(
+            "[connection]\ntype=ethernet\n[wifi]\nssid=Example\n"
+        ));
+        assert!(!steps::carried_connection(
+            "[connection]\ntype=wifi\n[802-1x]\neap=ttls;\n"
+        ));
+        // The type of another section is not the connection's.
+        assert!(!steps::carried_connection("[vpn]\ntype=wifi\n"));
+        assert!(!steps::carried_connection(""));
+    }
 }

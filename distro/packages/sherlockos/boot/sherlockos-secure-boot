@@ -103,10 +103,14 @@ good() {
 
 # Every file GRUB reads: its folder on the EFI partition but the environment block (read with
 # --skip-sig) and the signatures, and the kernels and initramfs of /boot (snapshots copy their
-# signatures with them).
+# signatures with them). Not the copies writers keep while they write, which GRUB never reads:
+# grub-btrfs moves its menu to grub-btrfs.cfg.bkp while it writes the new one, then removes it;
+# listed in that moment, it was gone when signed, and the hourly snapshot's `sign` failed
+# ("grub-btrfs.cfg.bkp: no such file", lot G-07).
 signed_files() {
     if [[ -d "$esp/grub" ]]; then
-        find "$esp/grub" -type f ! -name '*.sig' ! -name grubenv ! -name '*.new' ! -name '*.old'
+        find "$esp/grub" -type f ! -name '*.sig' ! -name grubenv ! -name '*.new' ! -name '*.old' \
+            ! -name '*.bkp' ! -name '*.tmp' ! -name '*~'
     fi
     find "$boot" -maxdepth 1 -type f \( -name 'vmlinuz-*' -o -name 'initramfs-*.img' \) ! -name '*.sig' 2>/dev/null
 }
@@ -147,6 +151,8 @@ sign_all() {
         [[ -f "$file" && "$file" != *.sig ]] && sbctl_sign "$file"
     done
     while IFS= read -r file; do
+        # Removed since it was listed: its writer replaced it, and signs what it wrote.
+        [[ -f "$file" ]] || continue
         good "$file" && continue
         sign_file "$file"
         count=$((count + 1))

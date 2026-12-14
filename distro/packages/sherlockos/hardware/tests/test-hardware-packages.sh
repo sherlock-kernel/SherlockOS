@@ -6,6 +6,7 @@
 # never anything for another NVIDIA device (its sound chip); Broadcom's wl to the cards only it
 # runs, Marvell's firmware to Marvell's Wi-Fi on PCI or USB (lot S-32). `--all` names each of them
 # (the key carries them for the installer, lot S-23b), `--missing` only those not installed.
+# Lot G-06: nouveau's firmware is also a dependency of sherlockos-hardware, checked last.
 # Lot H-10 (ADR 0063): the rules are data (rules.d/*.tsv), so the tests also try each way of
 # matching (a range, a mask, DMI globs, an ACPI and a WMI device), the proposals the key does not
 # carry (OpenRGB for a USB keyboard, Framework's tool), a rule giving way to another, and the
@@ -225,4 +226,15 @@ PACMAN
 chmod +x "$root/bin/pacman"
 PATH="$root/bin:$PATH" OPTION=--missing expect reference nvidia-open nvidia-open-lts
 PATH="$root/bin:$PATH" OPTION=--missing expect qemu
+# Lot G-06: nouveau's firmware comes with sherlockos-hardware itself, on the key (image/build.sh
+# takes its linux-firmware-* dependencies) and on every system, so that a card from Turing on still
+# shows a picture on nouveau when NVIDIA's modules are missing. Its depends, as the PKGBUILD lists
+# them.
+pkgbuild="$here/../../PKGBUILD"
+depends="$(sed -n '/^package_sherlockos-hardware()/,/^}/p' "$pkgbuild" | sed -n '/depends=(/,/)/p' | tr -s ' \n' ' ')"
+for firmware in linux-firmware-nvidia linux-firmware-amdgpu linux-firmware-intel; do
+    [[ "$depends" == *" $firmware "* ]] ||
+        { printf 'test-hardware-packages: sherlockos-hardware does not depend on %s\n' "$firmware" >&2; exit 1; }
+done
+printf 'test-hardware-packages: sherlockos-hardware brings nouveau'"'"'s firmware\n'
 printf 'test-hardware-packages: passed\n'

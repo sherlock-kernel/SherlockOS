@@ -7,7 +7,7 @@
 //! controller's hints at the bottom.
 
 use games::source::{Health, Id, Listed, Runtime, Status};
-use iced::widget::{Space, button, column, container, image, pin, row, scrollable, stack, text};
+use iced::widget::{Space, button, column, container, image, pin, row, stack, text};
 use iced::{Alignment, ContentFit, Element, Length, Padding};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::theme::palette;
@@ -19,6 +19,7 @@ mod controllers;
 mod downloads;
 mod home;
 mod launch;
+mod leave;
 pub(crate) mod library;
 mod menu;
 mod notice;
@@ -27,7 +28,9 @@ mod options;
 mod page;
 mod panel;
 mod quick;
+pub use panel::PANEL_LIST;
 pub use quick::QUICK_LIST;
+mod sherlock;
 mod toast;
 
 type Part<'a> = Element<'a, Message>;
@@ -140,8 +143,8 @@ impl App {
             .padding(Padding {
                 top: look::TOP + rise,
                 bottom: look::TOP,
-                left: look::MARGIN,
-                right: look::MARGIN,
+                left: self.margin(),
+                right: self.margin(),
             });
         let mut layers = stack![
             container(Space::new().width(Length::Fill).height(Length::Fill)).style(look::screen),
@@ -155,8 +158,8 @@ impl App {
             layers = layers.push(container(banner).padding(Padding {
                 top: look::TOP + look::TAB_HEIGHT + look::SMALL_GAP + rise,
                 bottom: 0.0,
-                left: look::MARGIN,
-                right: look::MARGIN,
+                left: self.margin(),
+                right: self.margin(),
             }));
         }
         if entered < 1.0 {
@@ -184,6 +187,10 @@ impl App {
         // The toast, above the hints (lot J-40).
         if let Some(toast) = self.toast_part(look::TOP + look::FOOTER_HEIGHT + look::TOAST_LIFT) {
             layers = layers.push(toast);
+        }
+        // Over « Accès rapide » when it is open, in its own surface.
+        if let Some(leave) = self.leave.as_ref().filter(|_| self.menu.is_none()) {
+            layers = layers.push(self.leave_layer(leave));
         }
         layers.into()
     }
@@ -245,7 +252,7 @@ impl App {
             column![
                 Space::new().height(Length::Fill),
                 container(line)
-                    .padding([0.0, look::MARGIN])
+                    .padding([0.0, self.margin()])
                     .width(Length::Fill)
                     .height(height)
                     .align_y(Alignment::Center)
@@ -539,6 +546,7 @@ impl App {
                 Status::Validating => t::VALIDATING.get().to_owned(),
                 Status::Uninstalling => t::UNINSTALLING.get().to_owned(),
                 Status::Damaged => t::DAMAGED.get().to_owned(),
+                Status::Failed(fault) => fault_words(fault).get().to_owned(),
             };
         }
         match self.game(id) {
@@ -617,6 +625,17 @@ impl App {
             ));
         }
         line.into()
+    }
+
+    /// Where the log of `id`'s failed install is, the home written `~` (lot G-08b).
+    pub(crate) fn install_log_line(&self, id: &Id) -> Option<String> {
+        let path = self.source(id)?.install_log(id)?;
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let shown = match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+            Some(rest) => format!("~/{}", rest.display()),
+            None => path.display().to_string(),
+        };
+        Some(sherlock_ui::t!("games-failed-log", path = shown))
     }
 
     /// The tool chosen for the game, the source's default otherwise.
@@ -746,133 +765,14 @@ impl App {
         Some((words.spacing(6), room))
     }
 
-    /// Sherlock's « Rendre compatible »: his steps one after the other, then what he found, the
-    /// verdict, and the fixes to choose; an anti-cheat that refuses Linux leaves no fix.
-    fn sherlock_sheet<'a>(&'a self, name: &str) -> Part<'a> {
-        let Some((_, found, since)) = &self.diagnosis else {
-            return Space::new().into();
-        };
-        let elapsed = self.motion.now.saturating_duration_since(*since);
-        let steps = [t::STEP_LOG, t::STEP_TOOL, t::STEP_ANTICHEAT, t::STEP_PREFIX];
-        let shown = (elapsed.as_millis() / look::STEP_EVERY.as_millis().max(1)) as usize + 1;
-        let done = found.is_some() && elapsed >= look::STEPS_SHOWN;
-        // Its frame within the screen (issue #964). On a screen too short for it whole, the
-        // steps, all done, give their room to what he found and the fixes.
-        let room = self.logical().height - 2.0 * look::TOP;
-        let short = room < look::SHERLOCK_SHEET_HEIGHT;
-        let listed = match (done, short) {
-            (true, true) => 0,
-            (true, false) => steps.len(),
-            _ => shown,
-        };
-        let mut lines = column![].spacing(look::TIGHT);
-        for (i, step) in steps.iter().enumerate().take(listed) {
-            let last = i + 1 == shown.min(steps.len());
-            let mark: Part<'a> = if done || !last {
-                sherlock_ui::component::icon(
-                    sherlock_ui::icon::Icon::Check,
-                    look::QUICK_ICON,
-                    sherlock_ui::color::palette().accent,
-                )
-                .into()
-            } else {
-                sherlock_ui::component::spinner(look::QUICK_ICON)
-            };
-            lines = lines.push(
-                row![mark, muted(step.get(), look::BODY_SIZE)]
-                    .spacing(look::TIGHT + 2.0)
-                    .align_y(Alignment::Center),
-            );
-        }
-        let mut parts = column![title(
-            sherlock_ui::t!("games-sherlock-looks", game = name),
-            look::SECTION_TITLE_SIZE
-        )]
-        .spacing(look::SMALL_GAP);
-        if listed > 0 {
-            parts = parts.push(lines);
-        }
-        if let (true, Some(found)) = (done, found) {
-            for cause in &found.causes {
-                let words =
-                    sherlock_ui::games_compat::cause(cause.kind.key()).map_or("", |t| t.get());
-                let mut block = column![
-                    row![
-                        sherlock_ui::component::icon(
-                            sherlock_ui::icon::Icon::Warning,
-                            look::QUICK_ICON,
-                            sherlock_ui::color::palette().amber,
-                        ),
-                        label(words, look::BODY_SIZE).font(typography::UI_MEDIUM),
-                    ]
-                    .spacing(look::TIGHT + 2.0)
-                    .align_y(Alignment::Center)
-                ]
-                .spacing(4);
-                if let Some(evidence) = cause.evidence.first() {
-                    block = block.push(
-                        container(
-                            sherlock_ui::component::ellipsis(evidence.as_str())
-                                .font(typography::CODE)
-                                .size(typography::CODE_SIZE)
-                                .width(Length::Fill),
-                        )
-                        .padding([look::TIGHT - 2.0, look::TIGHT + 2.0])
-                        .style(look::field),
-                    );
-                }
-                parts = parts.push(block);
-            }
-            let verdict =
-                sherlock_ui::games_compat::verdict(found.verdict.key()).map_or("", |t| t.get());
-            parts = parts.push(
-                container(label(verdict, look::SHERLOCK_SIZE))
-                    .padding([look::TIGHT + 2.0, look::SMALL_GAP])
-                    .width(Length::Fill)
-                    .style(look::sherlock),
-            );
-            for (i, fix) in found.steps.iter().enumerate() {
-                let target = Target::Fix(i);
-                let focused = self.is_focused(&target);
-                let words = sherlock_ui::games_compat::fix(fix.key()).map_or("", |t| t.get());
-                if fix.level() == games::compat::Level::Destructive {
-                    parts = parts.push(self.held_confirm(focused));
-                    continue;
-                }
-                parts = parts.push(
-                    button(label(words, look::BODY_SIZE))
-                        .padding(look::CHOICE_PADDING)
-                        .width(Length::Fill)
-                        .on_press(Message::Activate(target))
-                        .style(look::choice(false, focused)),
-                );
-            }
-        }
-        let back = Target::Back;
-        let back_focused = self.is_focused(&back);
-        parts = parts.push(
-            button(label(t::CANCEL.get(), look::BODY_SIZE))
-                .padding(look::CHOICE_PADDING)
-                .width(Length::Fill)
-                .on_press(Message::Activate(back))
-                .style(look::action(back_focused)),
-        );
-        container(scrollable(parts).id(crate::app::SHERLOCK_SHEET).direction(
-            scrollable::Direction::Vertical(scrollable::Scrollbar::hidden()),
-        ))
-        .id(crate::app::SHERLOCK_FRAME)
-        .padding(look::SHEET_PADDING)
-        .width(look::SHEET_WIDTH)
-        .max_height(look::SHERLOCK_SHEET_HEIGHT.min(room))
-        .style(look::sheet)
-        .into()
-    }
-
     fn sheet_choice<'a>(&self, target: Target) -> Part<'a> {
         let focused = self.is_focused(&target);
         let content: Part<'a> = match &target {
             Target::Confirm if self.sheet == Some(Sheet::Uninstall) => {
-                return self.held_confirm(focused);
+                return self.held_confirm(Some(target.clone()), focused, t::HOLD_UNINSTALL);
+            }
+            Target::ConfirmAll => {
+                return self.held_confirm(Some(target.clone()), focused, t::HOLD_UNINSTALL_ALL);
             }
             Target::Confirm if self.sheet == Some(Sheet::Install) => {
                 let unseen = matches!(&self.screen, Screen::Game(id)
@@ -1018,7 +918,7 @@ impl App {
     ) -> Part<'a> {
         if !input.marks() {
             return container(
-                label(look::key_cap(button).get(), typography::SMALL_SIZE)
+                label(look::key_cap(button).get(), look::GLYPH_SIZE)
                     .font(typography::UI_SEMIBOLD)
                     .wrapping(text::Wrapping::None),
             )
@@ -1039,7 +939,7 @@ impl App {
                     })
                     .into()
             }
-            (look::Face::Letters(letters), None) => label(letters, typography::SMALL_SIZE)
+            (look::Face::Letters(letters), None) => label(letters, look::GLYPH_SIZE)
                 .font(typography::UI_SEMIBOLD)
                 .wrapping(text::Wrapping::None)
                 .into(),
@@ -1075,7 +975,12 @@ impl App {
         let hints = self.hint_bar(
             self.hints()
                 .into_iter()
-                .filter(|_| self.account_menu.is_none() && self.options.is_none())
+                .filter(|_| {
+                    // Sherlock's sheet draws its own (lot J-51).
+                    self.account_menu.is_none()
+                        && self.options.is_none()
+                        && self.sheet != Some(Sheet::Sherlock)
+                })
                 .map(|h| (h.button, h.words.get())),
         );
         let mut line = row![hints]
@@ -1090,12 +995,18 @@ impl App {
 
     /// A destructive confirmation: held with the controller, the keyboard or the pointer, its
     /// frame filling as it is held.
-    fn held_confirm<'a>(&self, focused: bool) -> Part<'a> {
-        let words = match self.sheet {
-            Some(Sheet::Sherlock) => t::HOLD_PREFIX,
-            _ => t::HOLD_UNINSTALL,
+    /// `target`, when given, is the choice of a sheet that may hold two: only the one held fills
+    /// (lot G-08b).
+    fn held_confirm<'a>(
+        &self,
+        target: Option<Target>,
+        focused: bool,
+        words: sherlock_ui::i18n::Tr,
+    ) -> Part<'a> {
+        let held = match &target {
+            Some(target) if self.focused().as_ref() != Some(target) => 0.0,
+            _ => self.held(),
         };
-        let held = self.held();
         let fill: Part<'a> = if held > 0.0 {
             let share = (held * 1000.0) as u16;
             row![
@@ -1131,7 +1042,11 @@ impl App {
                 .clip(true)
                 .style(look::held(focused)),
         )
-        .on_press(Message::HoldStart)
+        .on_press(if target == Some(Target::ConfirmAll) {
+            Message::Activate(Target::ConfirmAll)
+        } else {
+            Message::HoldStart
+        })
         .on_release(Message::HoldEnd)
         .into()
     }
@@ -1214,6 +1129,37 @@ impl App {
 }
 
 /// The family of marks of a controller.
+/// The focused cover or tile grown by `scale` over its neighbours, with its glow (lot G-13).
+/// Grown about its centre, it would be cut by the edges of the line or the grid it sits in: it
+/// is moved in just enough to show whole.
+fn grown<'a>(tile: impl Into<Part<'a>>, scale: f32) -> Part<'a> {
+    iced::widget::float(tile)
+        .scale(scale)
+        .translate(move |bounds, viewport| {
+            let (dx, dy) = (
+                bounds.width * (scale - 1.0) / 2.0,
+                bounds.height * (scale - 1.0) / 2.0,
+            );
+            let inside = |start: f32, length: f32, from: f32, size: f32, d: f32| {
+                let over_start = from - (start - d);
+                let over_end = (start + length + d) - (from + size);
+                if over_start > 0.0 {
+                    over_start
+                } else if over_end > 0.0 {
+                    -over_end
+                } else {
+                    0.0
+                }
+            };
+            iced::Vector::new(
+                inside(bounds.x, bounds.width, viewport.x, viewport.width, dx),
+                inside(bounds.y, bounds.height, viewport.y, viewport.height, dy),
+            )
+        })
+        .style(look::glow)
+        .into()
+}
+
 fn family(kind: crate::pad::Kind) -> look::Family {
     match kind {
         crate::pad::Kind::Xbox => look::Family::Xbox,
@@ -1232,6 +1178,22 @@ fn back_icon<'a>() -> Part<'a> {
 }
 
 /// The share of a download done.
+/// Why an install failed, in plain words (lot G-08b).
+pub(crate) fn fault_words(fault: games::source::Fault) -> sherlock_ui::i18n::Tr {
+    use games::source::Fault;
+    match fault {
+        Fault::Space => t::FAILED_SPACE,
+        Fault::Download => t::FAILED_DOWNLOAD,
+        Fault::Checksum => t::FAILED_CHECKSUM,
+        Fault::Prepare => t::FAILED_PREPARE,
+        Fault::Installer => t::FAILED_INSTALLER,
+        Fault::Missing => t::FAILED_MISSING,
+        Fault::Busy => t::FAILED_BUSY,
+        Fault::Interrupted => t::FAILED_INTERRUPTED,
+        Fault::Other => t::FAILED_OTHER,
+    }
+}
+
 fn fraction(progress: games::source::Progress) -> Option<f32> {
     (progress.total > 0).then(|| progress.done as f32 / progress.total as f32)
 }

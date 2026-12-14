@@ -8,6 +8,7 @@ use std::process::ExitCode;
 mod app;
 #[cfg(test)]
 mod captures;
+mod chooser;
 mod favorites;
 mod focus;
 mod input;
@@ -19,8 +20,10 @@ mod osk;
 mod pad;
 mod picture;
 mod quick;
+mod scheduler;
 mod shell;
 mod surroundings;
+mod tray;
 mod view;
 
 fn main() -> ExitCode {

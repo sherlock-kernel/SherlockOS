@@ -51,13 +51,17 @@ pub const SHAPE_CHANGE: Duration = Duration::from_millis(120);
 pub const SHAPE_FROM_OPACITY: f32 = 0.3;
 pub const SHAPE_FROM_SCALE: f32 = 0.8;
 
-/// Shake to find: so many changes of direction within `SHAKE_WINDOW`, each move longer than
-/// `SHAKE_STEP` logical pixels, make the cursor `SHAKE_SCALE` times larger. It stays so until
-/// `SHAKE_HOLD` after the last shake, then comes back with a bounce. Both ways take
-/// `SHAKE_TRANSITION`.
+/// Shake to find: the pointer turns back `SHAKE_TURNS` times within `SHAKE_WINDOW`, each run
+/// between two turns at least `SHAKE_AMPLITUDE` logical pixels long along one axis (a diagonal
+/// shake counts on either), and its path over the window at least `SHAKE_WANDER` times as long
+/// as the distance it went: a shake goes nowhere. Then the cursor grows `SHAKE_SCALE` times. It
+/// stays so until `SHAKE_HOLD` after the last turn, then comes back with a bounce. Both ways
+/// take `SHAKE_TRANSITION`. Nothing counts while a button is held: a slider dragged back and
+/// forth is no shake (lot Q-276).
 pub const SHAKE_WINDOW: Duration = Duration::from_millis(700);
-pub const SHAKE_STEP: f64 = 6.0;
-pub const SHAKE_TURNS: usize = 4;
+pub const SHAKE_AMPLITUDE: f64 = 40.0;
+pub const SHAKE_TURNS: usize = 3;
+pub const SHAKE_WANDER: f64 = 3.0;
 pub const SHAKE_SCALE: f32 = 2.6;
 pub const SHAKE_HOLD: Duration = Duration::from_secs(1);
 pub const SHAKE_TRANSITION: Duration = Duration::from_millis(240);

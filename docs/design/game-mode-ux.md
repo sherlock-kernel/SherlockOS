@@ -158,8 +158,8 @@ Steam's virtual controller does not count beside a real one (#882).
 
 ### Focus
 
-- One part has the focus at any time. Its ring is 3 px of the accent (`games::RING`). A cover
-  also grows to 107 %.
+- One part has the focus at any time. Its ring is 4 px of the accent (`games::RING`). A cover
+  or a tile of the home also grows to 108 %, on a spring (lot G-13, `game-mode-console.md`).
 - A screen opens with the focus on its main action: « Jouer » on the home and on a page, the
   first row of a panel, the safest button of a confirmation (« Annuler », « Rester »).
 - Going back gives the focus to the part that was left: the same cover, the same row.

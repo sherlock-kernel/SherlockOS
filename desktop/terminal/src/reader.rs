@@ -19,8 +19,9 @@ use alacritty_terminal::vte::ansi;
 use polling::{Event as Interest, Events, PollMode, Poller};
 
 use crate::blocks::Tracker;
-use crate::marks::Scanner;
+use crate::marks::{Mark, Scanner};
 use crate::pane::Listener;
+use crate::sequences::{self, Sequence};
 
 /// The keys alacritty's pseudo-terminal registers its two sources under.
 const PTY: usize = 0;
@@ -54,11 +55,13 @@ impl Writer {
     }
 }
 
-/// Starts the thread on `pty`, parsing into `term`.
+/// Starts the thread on `pty`, parsing into `term`; with `read_back`, it answers DECRQCRA and
+/// XTREPORTSGR (`sequences`), for the conformance suite only.
 pub fn spawn(
     mut pty: tty::Pty,
     term: Arc<FairMutex<Term<Listener>>>,
     listener: Listener,
+    read_back: bool,
 ) -> std::io::Result<Writer> {
     let poller = Arc::new(Poller::new()?);
     // SAFETY: the pseudo-terminal and its signal pipe stay alive in the thread below until it
@@ -77,6 +80,7 @@ pub fn spawn(
         listener,
         parser: ansi::Processor::new(),
         scanner: Scanner::default(),
+        sequences: sequences::Scanner::new(read_back),
         tracker: Tracker::default(),
         pending: VecDeque::new(),
         written: 0,
@@ -87,6 +91,12 @@ pub fn spawn(
     Ok(writer)
 }
 
+/// What the thread stops at in the bytes it reads.
+enum Found {
+    Mark(Mark),
+    Sequence(Sequence),
+}
+
 struct Thread {
     pty: tty::Pty,
     poller: Arc<Poller>,
@@ -95,6 +105,7 @@ struct Thread {
     listener: Listener,
     parser: ansi::Processor,
     scanner: Scanner,
+    sequences: sequences::Scanner,
     tracker: Tracker,
     /// What waits to be written, and how much of the first is.
     pending: VecDeque<Cow<'static, [u8]>>,
@@ -125,7 +136,10 @@ impl Thread {
                 break;
             }
             if events.is_empty() && timeout.is_some() {
-                self.parser.stop_sync(&mut *self.term.lock());
+                let mut term = self.term.lock();
+                self.parser.stop_sync(&mut *term);
+                self.listener.answer_pending(&term);
+                drop(term);
                 self.listener.send_event(Event::Wakeup);
             }
             if !self.drain() {
@@ -208,15 +222,45 @@ impl Thread {
                 Err(error) => return Err(error),
             };
             let bytes = &buffer[..count];
-            let marks = self.scanner.scan(bytes);
+            let mut found: Vec<(usize, Found)> = self
+                .scanner
+                .scan(bytes)
+                .into_iter()
+                .map(|(end, mark)| (end, Found::Mark(mark)))
+                .collect();
+            let sequences = self.sequences.scan(bytes);
+            if !sequences.is_empty() {
+                found.extend(
+                    sequences
+                        .into_iter()
+                        .map(|(end, sequence)| (end, Found::Sequence(sequence))),
+                );
+                found.sort_by_key(|(end, _)| *end);
+            }
             let mut term = self.term.lock();
             let mut from = 0;
-            for (end, mark) in marks {
-                self.parser.advance(&mut *term, &bytes[from..end]);
+            for (end, found) in found {
+                if matches!(&found, Found::Sequence(s) if s.replaces_the_engine()) {
+                    // Done here instead: the engine's parser drops it before its last byte.
+                    self.parser
+                        .advance(&mut *term, &bytes[from..(end - 1).max(from)]);
+                    self.parser.advance(&mut *term, &[sequences::CANCEL]);
+                } else {
+                    self.parser.advance(&mut *term, &bytes[from..end]);
+                }
                 from = end;
-                self.tracker.mark(mark, &mut term, &self.listener);
+                match found {
+                    Found::Mark(mark) => self.tracker.mark(mark, &mut term, &self.listener),
+                    Found::Sequence(sequence) => {
+                        // Through the listener, after the answers asked for before it.
+                        if let Some(answer) = sequence.apply(&mut term) {
+                            self.listener.send_event(Event::PtyWrite(answer));
+                        }
+                    }
+                }
             }
             self.parser.advance(&mut *term, &bytes[from..]);
+            self.listener.answer_pending(&term);
             drop(term);
             parsed += count;
             if parsed >= LOCKED_READ {

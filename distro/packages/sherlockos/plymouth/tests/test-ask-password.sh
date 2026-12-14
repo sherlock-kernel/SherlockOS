@@ -89,16 +89,22 @@ check "a question is asked once per run" test "$(wc -l <"$root/plymouth.log")" -
 # /sys/class/drm: a card is a folder with a `device/driver` link and its connectors.
 drm="$root/drm"
 install -d "$root/drivers"
-card() { # card <name> <driver> <boot_vga> [connector]
+card() { # card <name> <driver> <boot_vga> [connector]; an nvidia or nouveau card has vendor 10de
     install -d "$drm/$1/device"
     install -d "$root/drivers/$2"
     ln -sfn "$root/drivers/$2" "$drm/$1/device/driver"
     printf '%s\n' "$3" >"$drm/$1/device/boot_vga"
+    case "$2" in nvidia | nouveau) printf '0x10de\n' >"$drm/$1/device/vendor" ;; esac
     [[ -z ${4:-} ]] || install -d "$drm/$1/$1-$4"
 }
+# The kernel's modules folder ($_d_kmoduledir of mkinitcpio) and the modprobe.d folders.
+kmoduledir="$root/modules/7.3.6-arch1-1"
+modprobe="$root/modprobe.d"
+install -d "$kmoduledir/kernel" "$modprobe"
 modules() { # modules <hooks> [MODULES]
     # shellcheck disable=SC2016 # expanded by the inner bash.
-    SHERLOCKOS_DRM_SYSFS="$drm" bash -c 'HOOKS=('"$1"'); MODULES=('"${2:-}"'); for f in "$@" "$@"; do . "$f"; done; printf "%s " "${MODULES[@]}"' \
+    SHERLOCKOS_DRM_SYSFS="$drm" SHERLOCKOS_MODPROBE_DIRS="$modprobe" _d_kmoduledir="$kmoduledir" \
+        bash -c 'HOOKS=('"$1"'); MODULES=('"${2:-}"'); for f in "$@" "$@"; do . "$f"; done; printf "%s " "${MODULES[@]}"' \
         sh "$plymouth_dir/zz-sherlockos-kms.conf"
 }
 machine='base systemd keyboard autodetect modconf kms block filesystems'
@@ -114,7 +120,9 @@ check "the key's archiso: nothing" test -z "$(modules "$machine archiso" | tr -d
 rm -rf "$drm"
 card card0 simple-framebuffer 0
 card card1 nvidia 1 DP-1
+printf 'blacklist nouveau\n' >"$modprobe/nvidia-utils.conf"
 check "the NVIDIA modules never" test -z "$(modules "$machine" | tr -d ' ')"
+rm -f "$modprobe/nvidia-utils.conf"
 rm -rf "$drm"
 card card0 i915 1
 check "no panel connector: the firmware's card, i915" test "$(modules "$machine")" == "i915 "
@@ -122,8 +130,38 @@ rm -rf "$drm"
 card card0 xe 0 eDP-1
 card card1 nouveau 1
 check "the panel before boot_vga, xe" test "$(modules "$machine")" == "xe "
+# A desktop with its NVIDIA card alone (lot G-01): nouveau only while no NVIDIA module is there
+# for this kernel and nothing blacklists it, whatever drives the card when the initramfs is built.
+rm -rf "$drm"
+card card1 nouveau 1 DP-1
+check "NVIDIA desktop on nouveau, no NVIDIA module: nouveau" test "$(modules "$machine")" == "nouveau "
+install -d "$kmoduledir/extramodules"
+: >"$kmoduledir/extramodules/nvidia.ko.zst"
+check "nouveau still bound, nvidia-open just installed: nothing" test -z "$(modules "$machine" | tr -d ' ')"
+rm -rf "$drm"
+card card1 nvidia 1 DP-1
+check "NVIDIA's driver bound, its module there: nothing" test -z "$(modules "$machine" | tr -d ' ')"
+rm -f "$kmoduledir/extramodules/nvidia.ko.zst"
+card card1 nouveau 1 DP-1
+printf 'blacklist nouveau\n' >"$modprobe/nvidia-utils.conf"
+check "nouveau blacklisted (nvidia-utils), this kernel without the module: nothing" \
+    test -z "$(modules "$machine" | tr -d ' ')"
+rm -f "$modprobe/nvidia-utils.conf"
+printf '# blacklist nouveau\n' >"$modprobe/other.conf"
+check "a blacklist in a comment counts for nothing" test "$(modules "$machine")" == "nouveau "
+rm -f "$modprobe/other.conf"
 rm -rf "$drm"
 check "no card (a container): nothing" test -z "$(modules "$machine" | tr -d ' ')"
+
+# The initramfs built again when NVIDIA's driver comes or goes (lot G-01), before the hooks that
+# sign it.
+hook="$plymouth_dir/90-sherlockos-nvidia-initramfs.hook"
+for target in nvidia-open nvidia-open-lts nvidia-utils; do
+    check "the initramfs hook follows $target" grep -qx "Target = $target" "$hook"
+done
+check "...on install and removal" bash -c "grep -qx 'Operation = Install' '$hook' && grep -qx 'Operation = Remove' '$hook'"
+check "...builds every preset" grep -qx 'Exec = /usr/bin/mkinitcpio -P' "$hook"
+check "...before sbctl's and our signing hooks" test "$(printf '%s\n' zz-sbctl.hook zz-sherlockos-secure-boot.hook "${hook##*/}" | LC_ALL=C sort | head -n 1)" == "${hook##*/}"
 
 # plymouth starts after the modules are loaded.
 check "plymouth-start waits for systemd-modules-load" grep -q 'content After=systemd-modules-load.service' "$root/calls"

@@ -1,0 +1,5 @@
+# {{name}}
+
+```sh
+cargo run
+```

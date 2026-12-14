@@ -64,10 +64,17 @@ impl State {
     ) -> Result<(), Error> {
         ensure_x11_unix_dir().map_err(Error::Xwayland)?;
         // Smithay starts Xwayland with an empty environment: it gets what keeps it off the
-        // NVIDIA card (`mesa`).
+        // NVIDIA card (`mesa`), unless that card renders the session: there, without NVIDIA's
+        // GBM backend, glamor finds llvmpipe only and every X11 window is drawn by the
+        // processor (lot G-03).
         let var = |key: &str| std::env::var_os(key);
-        let env = mesa::xwayland_env(var, mesa::backends_without_nvidia(var));
-        tracing::debug!(?env, "Xwayland environment");
+        let gbm = mesa::xwayland_gbm(self.x_nvidia_renders, var);
+        let env = mesa::xwayland_env(var, gbm);
+        tracing::info!(
+            nvidia_renders = self.x_nvidia_renders,
+            ?env,
+            "Xwayland environment"
+        );
         let spawn = |display: Option<u32>| {
             XWayland::spawn(
                 &self.display_handle,
@@ -103,6 +110,7 @@ impl State {
                             Ok(xwm) => {
                                 tracing::info!(display = display_number, "XWayland ready");
                                 state.xwm = Some(xwm);
+                                state.x11_keys.set_xwayland(Some(client.clone()));
                                 state.x_display = Some(display_number);
                                 state.connect_xdnd(display_number);
                                 state.listen_x11_activation(display_number);
@@ -147,6 +155,13 @@ impl State {
         self.x_first_display = Some(first);
     }
 
+    /// The NVIDIA card renders the session (lot D-40): XWayland keeps NVIDIA's GBM backend, the
+    /// only one its glamor can draw with on that card (lot G-03). Set by `udev::init` once the
+    /// card is open, before XWayland starts.
+    pub fn set_xwayland_on_nvidia(&mut self, nvidia_renders: bool) {
+        self.x_nvidia_renders = nvidia_renders;
+    }
+
     /// Stops XWayland: it exits, and its lock and its socket (`/tmp/.X11-unix/X<N>`) go away.
     /// To call when quitting: the X11Wm source keeps a handle to the loop, which is therefore
     /// never freed, nor XWayland with it.
@@ -154,6 +169,7 @@ impl State {
         if let Some(token) = self.xwayland.take() {
             self.loop_handle.remove(token);
         }
+        self.x11_keys.set_xwayland(None);
         self.disconnect_xdnd();
     }
 }
@@ -241,11 +257,14 @@ impl XwmHandler for State {
             tracing::warn!("mapping the X11 window: {err}");
             return;
         }
+        // Discord's push to talk hears some keys while it is not in front (lot J-16).
+        self.x11_keys.note_window(&surface);
         // Mapped asking to start iconic (Wine's minimized window): iconic for X until it shows,
         // normal then (`x11_window_shown`), so that the client sees the change (issue #916).
-        if starts_iconic(&surface) {
-            self.x11_wm_state(&surface, true);
-        }
+        // Otherwise normal, written again on the compositor's own connection: smithay wrote it
+        // on its own, and the `WithdrawnState` of the last unmap went on ours (lot Q-277). Two
+        // connections are not ordered between them; on one, the last state written wins.
+        self.x11_wm_state(&surface, starts_iconic(&surface));
         // Steam's install dialog the Games interface asked for is answered unseen
         // (`steam_install.rs`).
         if self.accept_steam_install(&surface) {
@@ -324,7 +343,16 @@ impl XwmHandler for State {
         self.join_active_workspace(&window);
     }
 
+    /// The application unmapped its window (`XUnmapWindow`, or the synthetic `UnmapNotify` of
+    /// `XWithdrawWindow`): it leaves the space with its closing animation, and a managed window
+    /// is `WithdrawnState` for X (ICCCM 4.1.4, lot Q-277). Wine unmaps its window to change its
+    /// style or size, or to hide it in the tray, and maps it again only once it reads that
+    /// state: without it the window never came back. `X11Surface::set_mapped(false)` is not the
+    /// way: smithay has already destroyed the frame, so it does nothing, and it would write
+    /// `IconicState`, which is the compositor's minimize, not the application's withdrawal.
     fn unmapped_window(&mut self, _xwm: XwmId, surface: X11Surface) {
+        // A window of Steam kept out of the space leaves that list when it unmaps (issue #971).
+        self.steam_hidden.retain(|s| *s != surface);
         if let Some(window) = self.x11_window(&surface) {
             let focused = self.focused_window().as_ref() == Some(&window);
             self.start_closing(&window);
@@ -333,14 +361,12 @@ impl XwmHandler for State {
                 self.focus(self.top_window());
             }
         }
-        if !surface.is_override_redirect()
-            && let Err(err) = surface.set_mapped(false)
-        {
-            tracing::warn!("unmapping the X11 window: {err}");
-        }
+        self.x11_withdrawn(&surface);
     }
 
-    fn destroyed_window(&mut self, _xwm: XwmId, _surface: X11Surface) {}
+    fn destroyed_window(&mut self, _xwm: XwmId, surface: X11Surface) {
+        self.steam_hidden.retain(|s| *s != surface);
+    }
 
     /// A floating window takes the size it asks for, but not the place: the compositor places
     /// it. Maximized, snapped or fullscreen, it keeps its own size.
@@ -573,7 +599,7 @@ impl State {
         // A window asking for its whole screen, or already fullscreen through its
         // `_NET_WM_STATE` (a game's borderless window): fullscreen, not clamped to the work area.
         let screen = self
-            .pointer_output()
+            .placement_output()
             .and_then(|o| self.space.output_geometry(&o));
         let asks_screen = screen.is_some_and(|screen| covers(size, screen));
         let mut fullscreen = surface.is_fullscreen() || asks_screen;

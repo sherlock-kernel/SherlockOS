@@ -721,6 +721,95 @@ mod tests {
         assert_eq!(h.state.focused_window(), window, "with the keyboard");
     }
 
+    /// A companion (ADR 0066): hiding Discord leaves the other windows alone, and showing it
+    /// brings back a window minimized too, raised, with the keyboard; the state file says it.
+    #[test]
+    fn a_companion_minimized_comes_back_and_its_stand_is_written() {
+        use compositor::game_panel::{Companion, Request, STATE_FILE, Stand};
+        let mut h = Harness::start();
+        let _other = h.show_window();
+        let shown = h.show_window();
+        shown.toplevel.set_app_id("com.discordapp.Discord".into());
+        shown.surface.commit();
+        h.run_until("its app id", |_, s| s.panel_stand() == Stand::Shown);
+        assert_eq!(
+            h.state.companion_stand(Companion::RsiLauncher),
+            Stand::Closed
+        );
+
+        h.state.companion_request(Companion::Discord, Request::Hide);
+        assert_eq!(
+            h.state.space.elements().count(),
+            1,
+            "the other window stays"
+        );
+        assert_eq!(h.state.panel_stand(), Stand::Hidden);
+        h.state.companion_request(Companion::Discord, Request::Show);
+        assert_eq!(h.state.space.elements().count(), 2);
+
+        // Outside the game mode a minimize is a minimize: it counts as hidden all the same.
+        let discord = h.state.focused_window().expect("Discord has the keyboard");
+        h.state.minimize(&discord);
+        assert_eq!(h.state.panel_stand(), Stand::Hidden);
+        let dir = std::env::temp_dir().join(format!("headless-companions-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        h.state.game_panel_tick(&dir);
+        let text = std::fs::read_to_string(dir.join(STATE_FILE)).unwrap();
+        assert_eq!(text, "discord hidden\n");
+
+        std::fs::write(
+            dir.join(compositor::game_panel::REQUEST_FILE),
+            "show discord",
+        )
+        .unwrap();
+        h.state.game_panel_tick(&dir);
+        assert!(
+            !h.state.is_minimized(&discord),
+            "back from its minimized state"
+        );
+        assert_eq!(h.state.focused_window(), Some(discord), "with the keyboard");
+        let text = std::fs::read_to_string(dir.join(STATE_FILE)).unwrap();
+        assert_eq!(text, "discord shown\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The other windows of the game mode (lot J-47, issue #878): listed with their titles,
+    /// Discord's not, minimized one shown again with the keyboard, then closed by its
+    /// application at the Games interface's request.
+    #[test]
+    fn the_game_mode_s_other_windows_are_listed_shown_and_closed() {
+        use compositor::game_windows::Request;
+        let mut h = Harness::start();
+        let shown = h.show_window();
+        shown.toplevel.set_title("Aide de Nébuleuse".into());
+        shown.surface.commit();
+        h.run_until("its title", |_, s| !s.other_windows_text().is_empty());
+        let text = h.state.other_windows_text();
+        let (id, title) = text.trim_end().split_once('\t').unwrap();
+        assert_eq!(title, "Aide de Nébuleuse");
+        let id: u32 = id.parse().unwrap();
+
+        let window = h.state.space.elements().next().cloned().unwrap();
+        h.state.minimize(&window);
+        h.state.focus(None);
+        assert!(h.state.is_minimized(&window));
+        assert_eq!(h.state.other_windows().len(), 1, "minimized, still listed");
+        assert!(h.state.other_window_request(Request::Show(id)));
+        assert!(!h.state.is_minimized(&window));
+        assert_eq!(h.state.focused_window(), Some(window), "with the keyboard");
+
+        assert!(
+            !h.state.other_window_request(Request::Close(id + 1)),
+            "no such window"
+        );
+        assert!(h.state.other_window_request(Request::Close(id)));
+        h.run_until("asked to close", |c, _| c.closed);
+
+        shown.toplevel.set_app_id("com.discordapp.Discord".into());
+        shown.surface.commit();
+        h.run_until("Discord's", |_, s| s.other_windows().is_empty());
+    }
+
     #[test]
     fn a_client_creates_a_window_and_receives_its_configure() {
         let mut h = Harness::start();
@@ -3072,7 +3161,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let marker = dir.join("started");
         let program = dir.join("control-room");
-        let script = format!("#!/bin/sh\necho started >> '{}'\n", marker.display());
+        // It also writes the Wayland display it was given: a compositor without a socket (this
+        // harness) gives none, never the one of the session the tests run in (lot Q-280).
+        let script = format!(
+            "#!/bin/sh\necho \"started ${{WAYLAND_DISPLAY:-none}} ${{WAYLAND_SOCKET:-none}}\" >> '{}'\n",
+            marker.display()
+        );
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         h.state.set_settings_program(program);
@@ -3089,6 +3183,11 @@ mod tests {
         let comma = comma_key();
         h.shortcut(comma);
         assert_eq!(started(1), 1, "Control Room is started");
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap().trim(),
+            "started none none",
+            "no display of another session"
+        );
         assert!(!h.state.overview_open(), "the gesture key was not alone");
         h.state
             .keyboard_key(Keycode::new(comma), KeyState::Pressed, 9);
@@ -3312,11 +3411,20 @@ mod tests {
         assert_eq!(h.state.space.elements().last(), Some(&low));
         assert!(has_keyboard(&h, &low));
         let (scale, shadow) = lift(&h, &low, at(0));
-        assert!(scale < 0.975 && shadow < 0.7, "{scale} {shadow}");
+        assert!(
+            scale <= motion::RAISE_SCALE + 1e-3 && shadow <= motion::RAISE_SHADOW + 1e-3,
+            "{scale} {shadow}"
+        );
         assert!(animating(&h, at(0)));
         // Halfway: the raised one grows, the other one is at its furthest step back.
         let (scale, shadow) = lift(&h, &low, at(100));
-        assert!(scale > 0.975 && scale < 1.0 && shadow > 0.7 && shadow < 1.0);
+        assert!(
+            scale > motion::RAISE_SCALE + 1e-4
+                && scale < 1.0
+                && shadow > motion::RAISE_SHADOW
+                && shadow < 1.0,
+            "{scale} {shadow}"
+        );
         let (back, _) = lift(&h, &high, at(100));
         assert!((back - motion::RECEDE_SCALE).abs() < 1e-3, "{back}");
         // Then both at rest, and no frame.
@@ -5531,6 +5639,72 @@ mod tests {
             "dragging an icon"
         );
         h.state.pointer_button(BTN_LEFT, ButtonState::Released, 8);
+    }
+
+    /// Lot Q-276: a client hides the pointer over a playing video. Chromium gives a null
+    /// cursor; Firefox (GTK 3) a cursor surface without a buffer; XWayland, for an X11
+    /// program's invisible cursor, a fully transparent image. Each one hides the pointer, at
+    /// once and while it does not move; a real image shows the arrow, as before.
+    #[test]
+    fn a_client_hides_the_pointer_over_a_video() {
+        let mut h = Harness::start();
+        let shown = h.show_window();
+        let qh = h.queue.handle();
+        let registry = h.conn.display().get_registry(&qh, ());
+        h.run_until("the globals", |c, _| {
+            c.globals.iter().any(|g| g.1 == "wl_compositor")
+        });
+        let compositor: WlCompositor = h.bind(&registry);
+        let pointer = shown.seat.get_pointer(&qh, ());
+        h.run_until("the pointer", |_, _| true);
+        h.state.pointer_motion((0.0, 0.0).into(), 0);
+        h.run_until("the corner", |_, _| true);
+        h.client.enter_serial = None;
+        h.state.pointer_motion((400.0, 300.0).into(), 1);
+        h.run_until("the entry", |c, _| c.enter_serial.is_some());
+        let serial = h.client.enter_serial.unwrap();
+        assert_eq!(h.state.cursor_icon(), Some(CursorIcon::Default));
+
+        // A null cursor: hidden, and a frame is asked for without any move or commit.
+        let epoch = h.state.redraw_epoch();
+        pointer.set_cursor(serial, None, 0, 0);
+        h.run_until("the null cursor", |_, s| s.cursor_icon().is_none());
+        assert_ne!(
+            h.state.redraw_epoch(),
+            epoch,
+            "a frame for the hidden pointer"
+        );
+        // Still hidden while it does not move, and after a move within the window.
+        h.run_until("a while", |_, _| true);
+        assert_eq!(h.state.cursor_icon(), None);
+        h.state.pointer_motion((402.0, 301.0).into(), 2);
+        h.run_until("the motion", |_, _| true);
+        assert_eq!(h.state.cursor_icon(), None);
+
+        // A cursor surface without a buffer (GTK 3's blank cursor).
+        let image = compositor.create_surface(&qh, ());
+        pointer.set_cursor(serial, Some(&image), 0, 0);
+        image.commit();
+        h.run_until("the empty cursor surface", |_, _| true);
+        h.run_until("the empty cursor surface", |_, _| true);
+        assert_eq!(h.state.cursor_icon(), None, "no buffer");
+
+        // A fully transparent image (XWayland's invisible cursor), then a real one.
+        let file = shm_file(16 * 16 * 4);
+        let pool = shown.shm.create_pool(file.as_fd(), 16 * 16 * 4, &qh, ());
+        let blank = pool.create_buffer(0, 16, 16, 64, Format::Argb8888, &qh, ());
+        image.attach(Some(&blank), 0, 0);
+        image.commit();
+        h.run_until("the transparent image", |_, _| true);
+        h.run_until("the transparent image", |_, _| true);
+        assert_eq!(h.state.cursor_icon(), None, "a transparent image");
+        let mut drawn = file.try_clone().unwrap();
+        drawn.write_all(&[0xFF; 16 * 16 * 4]).unwrap();
+        let visible = pool.create_buffer(0, 16, 16, 64, Format::Argb8888, &qh, ());
+        image.attach(Some(&visible), 0, 0);
+        image.commit();
+        h.run_until("the image", |_, s| s.cursor_icon().is_some());
+        assert_eq!(h.state.cursor_icon(), Some(CursorIcon::Default));
     }
 
     /// Lot D-15: a fullscreen window alone in front of its screen is offered for direct

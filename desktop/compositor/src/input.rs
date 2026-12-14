@@ -9,8 +9,8 @@ use sherlock_ui::window as ui;
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, Switch, SwitchState,
-        SwitchToggleEvent,
+        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        Switch, SwitchState, SwitchToggleEvent,
     },
     desktop::{Window, WindowSurfaceType},
     input::{
@@ -184,6 +184,31 @@ enum Shortcut {
 }
 
 impl Shortcut {
+    /// Whether the shortcut acts in the game mode (lot J-47, issue #878): the session's keys,
+    /// the lock's, Super + G (« Accès rapide »), the media keys, Print Screen, Sherlock's
+    /// consent. The desktop's go to the game instead: the launcher, Control Room, the
+    /// clipboard, the applications, Mission Control, the workspaces, the snaps, the
+    /// projection and the screenshot tool, which opened desktop windows the mode cannot show.
+    fn acts_in_game_mode(self) -> bool {
+        !matches!(
+            self,
+            Self::Workspace(_)
+                | Self::SendToWorkspace(_)
+                | Self::NeighborWorkspace(_)
+                | Self::ToggleMaximized
+                | Self::Snap(_)
+                | Self::Restore
+                | Self::ToggleOverview
+                | Self::AppExpose
+                | Self::Projection
+                | Self::Launcher
+                | Self::Settings
+                | Self::ClipboardHistory
+                | Self::Applications
+                | Self::ScreenshotTool
+        )
+    }
+
     /// Keys of the session, which never reach a client. xkb turns Ctrl + Alt + Fn into
     /// `XF86Switch_VT_n`.
     fn for_session(nested: bool, m: &ModifiersState, sym: Keysym) -> Option<Self> {
@@ -684,7 +709,9 @@ impl State {
 
     /// Cursor shape, `None` to hide it. During a gesture and over the grab band, the compositor
     /// chooses it. Over a client, the client does, if it names it (cursor shape protocol); if it
-    /// draws its cursor itself, the arrow.
+    /// draws its cursor itself, the arrow, unless its image shows nothing: hidden then, as with
+    /// a null cursor (a browser over a playing video, an X11 program's invisible cursor, lot
+    /// Q-276).
     pub fn cursor_icon(&self) -> Option<CursorIcon> {
         if self.picking_area() {
             return self.tool_cursor();
@@ -716,6 +743,11 @@ impl State {
             return match (self.lock_hit(location), &self.cursor_status) {
                 (Some(_), CursorImageStatus::Named(icon)) => Some(*icon),
                 (Some(_), CursorImageStatus::Hidden) => None,
+                (Some(_), CursorImageStatus::Surface(image))
+                    if crate::cursor::shows_nothing(image) =>
+                {
+                    None
+                }
                 _ => Some(CursorIcon::Default),
             };
         }
@@ -725,6 +757,11 @@ impl State {
                 Some(*icon)
             }
             (Some(Hit::Surface(..) | Hit::Layer(..)), CursorImageStatus::Hidden) => None,
+            (Some(Hit::Surface(..) | Hit::Layer(..)), CursorImageStatus::Surface(image))
+                if crate::cursor::shows_nothing(image) =>
+            {
+                None
+            }
             _ => Some(CursorIcon::Default),
         }
     }
@@ -734,6 +771,11 @@ impl State {
     /// there, it is a Super + click, which asks Sherlock about what is under the pointer
     /// (cursor boards); dragged, it becomes the move of the window.
     pub fn cursor_shape(&self) -> Option<crate::cursor::Shape> {
+        // Locked, the client's choice holds wherever the pointer is: hidden stays hidden
+        // (lot Q-279).
+        if self.pointer_locked() && matches!(self.cursor_status, CursorImageStatus::Hidden) {
+            return None;
+        }
         let sherlock = self.gesture.as_ref().is_some_and(|g| {
             matches!(g.source, GestureSource::Modifier)
                 && g.edges.is_none()
@@ -911,14 +953,18 @@ impl State {
                 .and_then(|f| WaylandFocus::wl_surface(&f).map(|s| s.into_owned()));
             self.note_press(serial, focus.as_ref());
         }
+        let mut x11_key = None;
         let shortcut = keyboard.input(self, key, key_state, serial, time, |state, mods, sym| {
             let sym = sym.modified_sym();
+            x11_key = Some(crate::x11_keys::Key::of(sym, mods));
             // The gesture key pressed and released alone toggles the launcher (lot Q-269).
             let other = if state.nested { mods.logo } else { mods.alt };
             let alone = !mods.ctrl && !mods.shift && !other;
             let gesture_key = crate::mission_control::is_gesture_key(state.nested, sym);
             let pressed = key_state == KeyState::Pressed;
-            if !state.is_locked() && !state.greeter {
+            // The game mode has no Mission Control (lot J-47).
+            let desktop = !crate::mode_switch::in_game_mode();
+            if !state.is_locked() && !state.greeter && desktop {
                 state.overview.key(gesture_key, pressed, alone);
             }
             if key_state == KeyState::Released {
@@ -1027,19 +1073,27 @@ impl State {
                 .or(screenshot.map(Shortcut::Screenshot))
                 .or(tool)
                 .or_else(|| Shortcut::for_applications(mods, sym))
-                .or_else(|| Shortcut::for_mission_control(mods, sym));
+                .or_else(|| Shortcut::for_mission_control(mods, sym))
+                .filter(|s| desktop || s.acts_in_game_mode());
             if let Some(shortcut) = shortcut {
                 state.intercepted_keys.push(key);
                 return FilterResult::Intercept(Some(shortcut));
             }
             match Shortcut::for_key(sym) {
-                Some(shortcut) if gesture_modifier_alone(state.nested, mods) => {
+                Some(shortcut)
+                    if gesture_modifier_alone(state.nested, mods)
+                        && (desktop || shortcut.acts_in_game_mode()) =>
+                {
                     state.intercepted_keys.push(key);
                     FilterResult::Intercept(Some(shortcut))
                 }
                 _ => FilterResult::Forward,
             }
         });
+        // Discord's push to talk under XWayland hears it too, when it is not in front (lot J-16).
+        if let Some(x11_key) = x11_key {
+            self.forward_key_to_x11(key, key_state, time, x11_key);
+        }
         if let Some(Some(shortcut)) = shortcut {
             self.run_shortcut(shortcut);
         }
@@ -1209,6 +1263,16 @@ impl State {
                 };
                 self.pointer_motion(pos, event.time_msec());
             }
+            // The mouse and the touchpad: relative motion, then the pointer by that step,
+            // unless a client holds it (lot Q-279).
+            InputEvent::PointerMotion { event } => {
+                self.pointer_relative_motion(
+                    event.delta(),
+                    event.delta_unaccel(),
+                    event.time(),
+                    event.time_msec(),
+                );
+            }
             InputEvent::PointerButton { event } => {
                 self.pointer_button(event.button_code(), event.state(), event.time_msec());
             }
@@ -1353,6 +1417,8 @@ impl State {
         {
             self.set_keyboard_focus(None);
         }
+        // Inside the region of a constraint that may hold: it starts (lot Q-279).
+        self.refresh_pointer_constraint();
     }
 
     /// A still pointer follows what is under it (lot Q-35): a window that opens, closes,
@@ -1375,7 +1441,10 @@ impl State {
             || self.projection_open()
             || self.picking_area()
             || self.overview_open()
-            || self.over_thumbnail(location);
+            || self.over_thumbnail(location)
+            // Locked, the pointer is the client's: what comes under its place does not take it
+            // (lot Q-279).
+            || self.pointer_locked();
         if keeps {
             return;
         }
@@ -1411,6 +1480,8 @@ impl State {
         else {
             return;
         };
+        // A side button is push to talk's too, for Discord under XWayland (lot J-16).
+        self.forward_button_to_x11(button, state, time);
         let location = pointer.current_location();
         let serial = SERIAL_COUNTER.next_serial();
         let event = ButtonEvent {
@@ -1653,6 +1724,49 @@ mod tests {
             Shortcut::for_key(Keysym::g),
             Some(Shortcut::GameMode)
         ));
+    }
+
+    #[test]
+    fn only_the_lock_s_and_the_mode_s_shortcuts_act_in_the_game_mode() {
+        let kept = |sym| Shortcut::for_key(sym).is_some_and(Shortcut::acts_in_game_mode);
+        assert!(kept(Keysym::l), "the lock");
+        assert!(kept(Keysym::g), "« Accès rapide »");
+        for desktop in [
+            Keysym::space,
+            Keysym::comma,
+            Keysym::v,
+            Keysym::p,
+            Keysym::Tab,
+            Keysym::Up,
+            Keysym::Left,
+        ] {
+            assert!(!kept(desktop), "{desktop:?}");
+        }
+        let none = mods(false, false);
+        let f4 = Shortcut::for_applications(&none, Keysym::F4).unwrap();
+        assert!(!f4.acts_in_game_mode(), "F4 goes to the game");
+        let ctrl = ModifiersState {
+            ctrl: true,
+            ..ModifiersState::default()
+        };
+        let up = Shortcut::for_mission_control(&ctrl, Keysym::Up).unwrap();
+        assert!(!up.acts_in_game_mode(), "Ctrl + Up goes to the game");
+        let ctrl_alt = mods(true, true);
+        let quit = Shortcut::for_session(false, &ctrl_alt, Keysym::BackSpace).unwrap();
+        assert!(quit.acts_in_game_mode());
+        let off = Shortcut::screen_off(
+            false,
+            &ModifiersState {
+                logo: true,
+                shift: true,
+                ..none
+            },
+            Keysym::Escape,
+        );
+        assert!(
+            off.is_some_and(Shortcut::acts_in_game_mode),
+            "the lock, screens off"
+        );
     }
 
     #[test]

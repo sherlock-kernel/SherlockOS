@@ -44,14 +44,19 @@ use smithay::{
 
 use crate::{State, focus::KeyboardFocus, input::Hit, window_data};
 
+/// Marks a bar, a dock or a notifications' surface that the compositor put on the main screen
+/// (`MAIN_SCREEN_LAYERS`): it follows that screen (`State::follow_main_screen`).
+struct FollowsMainScreen;
+
 impl WlrLayerShellHandler for State {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
         &mut self.layer_shell_state
     }
 
-    /// A surface without a screen of its own goes to the one under the pointer (the
-    /// notifications to the laptop's during a presentation, lot D-39b). It is placed
-    /// at its first commit, when its anchors and size are known.
+    /// A surface without a screen of its own goes to the one `screen_for_layer` gives: the
+    /// main screen for the bar, the dock and the notifications, which then follow it (lot
+    /// G-04), the one under the pointer for the others. It is placed at its first commit, when
+    /// its anchors and size are known.
     fn new_layer_surface(
         &mut self,
         surface: WlrLayerSurface,
@@ -59,17 +64,22 @@ impl WlrLayerShellHandler for State {
         _layer: Layer,
         namespace: String,
     ) {
-        let Some(output) = output
-            .as_ref()
-            .and_then(Output::from_resource)
+        let output_named = output.as_ref().and_then(Output::from_resource);
+        let Some(output) = output_named
+            .clone()
             .or_else(|| self.screen_for_layer(&namespace))
         else {
             surface.send_close();
             return;
         };
         tracing::debug!(namespace, output = output.name(), "anchored surface");
-        let mapped =
-            layer_map_for_output(&output).map_layer(&LayerSurface::new(surface, namespace));
+        let follows = output_named.is_none()
+            && crate::projection::MAIN_SCREEN_LAYERS.contains(&namespace.as_str());
+        let layer = LayerSurface::new(surface, namespace);
+        if follows {
+            layer.user_data().insert_if_missing(|| FollowsMainScreen);
+        }
+        let mapped = layer_map_for_output(&output).map_layer(&layer);
         if let Err(err) = mapped {
             tracing::warn!("anchored surface refused: {err}");
         }
@@ -212,6 +222,77 @@ impl State {
         {
             self.focus(self.focused_window().or_else(|| self.top_window()));
         }
+        true
+    }
+
+    /// The bar, the dock and the notifications placed on the main screen go to the new main
+    /// screen when another one becomes it (lot G-04): the main one plugged in again, « En faire
+    /// l'écran principal » in Control Room, the main one switched off. Moved, not closed: the
+    /// client is told its new screen (`wl_surface.enter`) and its new size, and draws again.
+    /// Those that named their screen stay on it.
+    pub(crate) fn follow_main_screen(&mut self) {
+        let Some(main) = self.main_screen() else {
+            return;
+        };
+        let others: Vec<Output> = self
+            .space
+            .outputs()
+            .filter(|o| **o != main)
+            .cloned()
+            .collect();
+        let mut left = Vec::new();
+        for output in others {
+            if self.move_following_layers(&output, &main) {
+                left.push(output);
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
+        self.reflow(&main);
+        for output in left {
+            self.reflow(&output);
+        }
+        self.queue_redraw();
+    }
+
+    /// Moves the surfaces that follow the main screen from `from` to `to`, those waiting for
+    /// their next commit too; whether one moved.
+    pub(crate) fn move_following_layers(&mut self, from: &Output, to: &Output) -> bool {
+        let follows = |layer: &LayerSurface| layer.user_data().get::<FollowsMainScreen>().is_some();
+        for (layer, output) in &mut self.unmapped_layers {
+            if follows(layer) && output == from {
+                *output = to.clone();
+            }
+        }
+        let mut map = layer_map_for_output(from);
+        let moving: Vec<LayerSurface> = map.layers().filter(|l| follows(l)).cloned().collect();
+        for layer in &moving {
+            map.unmap_layer(layer);
+        }
+        drop(map);
+        if moving.is_empty() {
+            return false;
+        }
+        let mut map = layer_map_for_output(to);
+        for layer in moving {
+            tracing::info!(
+                namespace = layer.namespace(),
+                from = from.name(),
+                to = to.name(),
+                "an anchored surface follows the main screen"
+            );
+            if let Err(err) = map.map_layer(&layer) {
+                tracing::warn!("anchored surface: {err}");
+                continue;
+            }
+            // Before its first content, its next commit configures it (`layer_commit`).
+            let shown = layer.user_data().get::<Cell<bool>>().is_some_and(Cell::get);
+            if shown {
+                layer.layer_surface().send_pending_configure();
+            }
+        }
+        map.arrange();
         true
     }
 

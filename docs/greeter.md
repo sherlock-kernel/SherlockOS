@@ -31,7 +31,7 @@ Sherlock's moods, the machine buttons and the pieces of the view from the `lock`
 
 - **Every screen** has an overlay surface of its own (layer-shell, one per screen, the keyboard
   taken): the picture of the lock, the date and the large time.
-- **The screen of the pointer** (the first one at start) also shows, from the top (going to
+- **The screen of the pointer** (the main one at start: lot G-04) also shows, from the top (going to
   another screen, the form fades out and fades in there, rising, as on the lock screen, with
   `lock::moving`, lot Q-62; the compositor gives the keyboard to that screen's surface, lot Q-61):
   - Sherlock in 3D in his bubble, **the only avatar** (lot D-24d, as on macOS), which follows
@@ -63,6 +63,16 @@ Sherlock's moods, the machine buttons and the pieces of the view from the `lock`
     fades to black, then the command (lot D-25i);
   - in the bottom right corner, the network, the keyboard layout and the battery, discreet
     (`lock::status`, read on a thread, bounded; `greeter-status-1366x768`).
+- **The screens as in the last session** (lot G-04): the login screen's compositor runs as
+  greetd's user, who cannot read `~/.config/sherlockos/displays.conf`, so it laid the screens out
+  in the order the card lists them, the main screen wherever that put it (the Apple screen on
+  HDMI on the author's desktop, his Acer on DisplayPort at its right). Each session hands its file
+  to `sherlockos-login-screens` through `pkexec` (polkit action `org.sherlockos.login-screens`,
+  the active session only, no password); the helper checks every line and keeps it in
+  `/var/lib/sherlockos/displays.conf`, readable by everyone, which this compositor reads and
+  never writes: places, modes and refresh, the main screen plugged in first, where the pointer and
+  the form start ("Saved per screen" in `docs/compositor.md`). Until a session has handed it once
+  (the first boot, or the first login after this update), the screens keep the card's order.
 - **Sizes follow the screen** (`lock::screen::fit`): tried on 1366 × 768 and 1920 × 1080.
 
 
@@ -132,7 +142,12 @@ as `sherlockos-greeter`, each line with the priority of its level:
 ```sh
 journalctl -b -t sherlockos-greeter        # this boot
 journalctl -b -1 -t sherlockos-greeter     # the boot before
+sherlockos-hardware graphics               # the cards, their drivers, what to do (docs/hardware.md)
 ```
+
+When the login screen does not show (a black screen, or it flickers as it starts again), log in
+on a text console (Ctrl + Alt + F3) and run `sherlockos-hardware graphics`: it says the card the
+compositor chose or why there was none, and what to read next.
 
 Run by hand outside the login screen (in a terminal, `2> file`), both keep their standard
 error. Besides its start (version, renderer, users and sessions), the greeter says each surface
