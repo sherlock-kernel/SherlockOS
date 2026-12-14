@@ -679,8 +679,31 @@ pub mod sherlock {
         }
     }
 
-    /// A line of the journal: the tool's name in the sentence of its decision (« A lu : x »,
-    /// « x, avec ton accord », « x : refusé »), and whether the call then failed.
+    /// What a line of the journal says was done (lot A-35): the consent window's sentence for
+    /// `tool` with its `arguments` (« Relancer front-next »), its values as they came; the
+    /// tool's name only for a tool that has no sentence.
+    pub fn journal_action(tool: &str, arguments: &str) -> String {
+        let Some(template) = crate::consent_steps::template(tool) else {
+            return tool.to_owned();
+        };
+        // Arguments cut by the journal's bound no longer parse: the name, not « ? » values.
+        let parsed = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(arguments);
+        if parsed.is_err() && !template.values.is_empty() {
+            return tool.to_owned();
+        }
+        crate::consent_steps::describe(tool, arguments)
+            .segments
+            .into_iter()
+            .map(|segment| match segment {
+                crate::consent_steps::Segment::Words(words)
+                | crate::consent_steps::Segment::Value(words) => words,
+            })
+            .collect()
+    }
+
+    /// A line of the journal: what was done (`journal_action`) in the sentence of its decision
+    /// (« Lecture : x », « x, avec ton accord », « x : refusé »), and whether the call then
+    /// failed.
     pub fn journal_line(decision: &str, read: bool, tool: &str, failed: bool) -> String {
         let line = match decision {
             "granted" if read => crate::t!("launcher-sherlock-journal-read", tool = tool),
@@ -693,6 +716,29 @@ pub mod sherlock {
             crate::t!("launcher-sherlock-journal-error", line = line)
         } else {
             line
+        }
+    }
+
+    #[cfg(test)]
+    mod journal_tests {
+        #[test]
+        fn a_journal_line_says_what_was_done_not_the_tool() {
+            crate::i18n::set_language(crate::i18n::Language::French);
+            let action = super::journal_action(
+                "mcp__conteneurs__redemarrer_conteneur",
+                r#"{"conteneur":"front-next"}"#,
+            );
+            assert_eq!(action, "Redémarrer le conteneur front-next");
+            assert_eq!(
+                super::journal_line("granted", false, &action, false),
+                "Redémarrer le conteneur front-next, avec ton accord"
+            );
+            // Cut arguments, or a tool without a sentence: its name.
+            assert_eq!(
+                super::journal_action("redemarrer_conteneur", r#"{"conten"#),
+                "redemarrer_conteneur"
+            );
+            assert_eq!(super::journal_action("list", "{}"), "list");
         }
     }
 }

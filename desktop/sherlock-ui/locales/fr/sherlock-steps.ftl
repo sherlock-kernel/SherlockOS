@@ -4,6 +4,7 @@
 
 ## The state of a line, when its icon is not enough.
 sherlock-steps-waiting = Attend ton accord
+sherlock-steps-waiting-line = La fenêtre du système te demande ton accord. Sherlock ne peut ni la voir ni y répondre.
 sherlock-steps-refused = Refusée
 sherlock-steps-failed = Action impossible
 sherlock-steps-stopped = Interrompue

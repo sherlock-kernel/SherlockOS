@@ -27,6 +27,9 @@ pub struct Entry {
     pub level: String,
     pub decision: String,
     pub outcome: Option<String>,
+    /// The call's arguments as the broker journaled them (JSON, cut to 2 KiB): what the
+    /// journal's line says was done (lot A-35). Empty when the line has none.
+    pub arguments: String,
 }
 
 /// The journal of the user: `$XDG_STATE_HOME/sherlock/journal.jsonl`, or under `~/.local/state`.
@@ -77,6 +80,11 @@ pub fn read(path: &Path) -> Vec<Entry> {
                 level: field("level").unwrap_or_default(),
                 decision,
                 outcome: None,
+                arguments: match value.get("arguments") {
+                    Some(Value::String(text)) => text.clone(),
+                    Some(other) => other.to_string(),
+                    None => String::new(),
+                },
             });
         } else if let Some(outcome) = field("outcome") {
             // The last decision of that call, in its session: the numbers start again with each.

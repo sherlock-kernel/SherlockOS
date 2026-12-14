@@ -26,10 +26,10 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 
 | Part | What it shows |
 | --- | --- |
-| The list, on the left (260) | « Nouvelle conversation » in green, the search, « Projets » (each with how many conversations it holds), then the conversations, the most recent first under their day (« Aujourd'hui », « Hier », « Cette semaine », « Plus tôt »; not while a search ranks them). Each row has its title, semibold when open on the green of the entry open, and a quiet second line: the line a search found, else its time today or yesterday and « lanceur » when it came from there. Hover and press fade in, as in every navigation; a hairline parts the list from the conversation (lot A-31c). Empty: « Aucune conversation pour l'instant. » |
+| The list, on the left (260) | « Nouvelle conversation » in green, the search, « Projets » (each with how many conversations it holds), then the conversations, the most recent first under their day (« Aujourd'hui », « Hier », « Cette semaine », « Plus tôt »; not while a search ranks them). Each row has its title, semibold when open on the green of the entry open, and a quiet second line: the line a search found, else its time today or yesterday and « lanceur » when it came from there. Hover and press fade in, as in every navigation; a hairline parts the list from the conversation (lot A-31c). Empty: « Aucune conversation. Écris à Sherlock pour en commencer une. » |
 | The conversation, on the right | Its header: the title in Space Grotesk, its project or « lanceur » under it, then its place, « Journal », « Renommer », « Supprimer », over a hairline. The requests in a soft accent bubble on the right (a request holding a code fence, such as Inquiry's, shows it as a code block with « Copier »); under each, Sherlock's mark (his logo and name), the stream of his steps, his texts, the answer, or why there is none. 760 wide at most, centered, scrolled to its end |
-| Nothing open | « Demande à Sherlock » and its line, as on the Sherlock board |
-| The field, at the bottom | « Ta demande »; Enter or « Envoyer » sends it, in the conversation open or in a new one made for it. While a request runs, « Arrêter » takes the place of « Envoyer » |
+| Nothing open | His head, « Demande à Sherlock » and its line, four requests to start from, the keys (lot A-38) |
+| The field, at the bottom | « Ta demande », several lines (lot A-34); « Entrée » or « Envoyer » sends it, in the conversation open or in a new one made for it, « Maj + Entrée » goes to the line. While a request runs, « Arrêter » takes the place of « Envoyer » and the field stays writable |
 
 - **The words as they are written**: the `delta` events of a request (lot A-28c) show at the end
   of the conversation while a text is written; the text takes their place once it ends.
@@ -42,10 +42,63 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
   « Interrompu avant la fin. ».
 - **What went wrong** shows under the field: the service not found, three requests already
   running, a conversation too long, or written by a newer version.
-- Ctrl + N opens a new conversation.
+- Ctrl + N opens a new conversation; the other keys are in « Summoning and the window ».
 
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
+
+## The conversation view (lot A-34)
+
+The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field first. Now:
+
+- **The field takes several lines and stays writable while Sherlock answers.** It is a text
+  editor in the composer's card, without a box of its own: « Entrée » sends, « Maj + Entrée » goes to the
+  line, it grows up to 168 px then scrolls. While a request runs only sending waits: the next
+  question can be written, and « Arrêter » stays beside it. The field empties of the request
+  accepted only if it still holds it: what was written meanwhile is never lost.
+- **Under each answer**, quiet buttons: « Copier la réponse » (his texts, one paragraph each,
+  never his steps; `Thread::answer_after`), and under the last one, once it ended or failed,
+  « Réessayer », which sends the last request again with the conversation's files.
+- **His mark** is his head, as in the launcher, not the colour logo that read as a spinner.
+- **A code block** has a header: its language (« Code » without one) and « Copier »; no empty
+  band above the code. Headings in his words stay a step above the text (19, 17, 15.5 px; in
+  the launcher 1.2, 1.1 and 1 times its size), never as large as the window's titles.
+- **Attached files** sit in the composer's card, above the field; the composer is lifted as a
+  card in a window, not as a menu.
+- Inquiry's panel draws the same conversation without the buttons under the answers
+  (`view::thread`); the application uses `view::thread_with`.
+
+## Summoning and the window (lot A-36)
+
+- **The field has the keyboard** when the window opens, when it is shown again (a second
+  start hands it `show`), on « Nouvelle conversation » and on each conversation chosen.
+- **Keys**: Ctrl + N a new conversation; Ctrl + K or Ctrl + F the search of the list; Ctrl + L
+  the field; Ctrl + Maj + C copies the last answer; « Échap » closes one thing at a time, the one
+  over the others first (the new name, the question of a deletion, the journal, the list on a
+  narrow window), then stops the request running. Ctrl + C stays the field's.
+- **A narrow window** (under 860 wide, `sherlock_app::FOLD_WIDTH`) folds the list away: a
+  button at the left of the title bar (« Afficher les conversations ») shows it over the
+  conversation, on a veil whose click closes it; a conversation chosen closes it too. The
+  project's dropdown leaves the header there. The window learns its size from iced's resize
+  events.
+
+## Errors and empty states (lot A-38)
+
+- **Nothing open**: his head (64 px), « Demande à Sherlock » and what he does, then four
+  requests to start from (« Pourquoi mon ordinateur est-il lent ? », « Libère de la place sur le
+  disque », « Prépare tout pour jouer avec Steam », « Explique la dernière erreur du système »):
+  a click puts one in the field, focused, to send or to change; nothing is sent. Under them, the
+  keys. The empty list says « Aucune conversation. Écris à Sherlock pour en commencer une. ».
+- **A failure** is a soft amber card with its warning, in the conversation, with the button
+  that fixes it when one does: « Réglages réseau » offline (`control-room --page network`),
+  « Ouvrir Claude Code » when it is not logged in (`sherlockos-terminal -e claude`: the user logs
+  in, Sherlock never does it in their place), « Comment l'installer » when it is missing (its
+  setup page, as a link). « Réessayer » (lot A-34) is under the last. A request stopped or
+  interrupted stays a quiet line. Each program starts in a systemd scope of its own, never
+  through a shell (`outside::Fix`).
+- **The notice under the field** (the service not found, three requests running, a
+  conversation too long or newer) has its warning and a button that closes it; the service's
+  absence goes by itself once the list is read again.
 
 ## The steps as a stream (lot A-31)
 
@@ -142,6 +195,19 @@ interface thread (`sherlock_conversations::journal`, the launcher's reading move
 shared, 256 KiB, 60 lines), again at each decision of the broker while it is shown. A
 conversation deleted leaves its lines: the journal is the record of what Sherlock did.
 
+Since lot A-35 a line says what was done in the consent window's words, from the arguments the
+broker journaled (`journal_action`): « Redémarrer le conteneur front-next, avec ton accord »,
+« Lecture : Lire ~/notes.txt ». The tool's name stays only for a tool without a sentence, or
+arguments the journal's bound (2 KiB) cut. The launcher's panel says the same.
+
+## Consent cards (lot A-35)
+
+The consent stays the compositor's window, which Sherlock can neither see nor click (ADR 0031):
+no surface of his answers it. What the stream shows is where the question is. A line that waits
+(« Attend ton accord », amber) says under its sentence « La fenêtre du système te demande ton
+accord. Sherlock ne peut ni la voir ni y répondre. », in the application, the launcher's panel
+and Inquiry (`sherlock_ui::sherlock::steps`).
+
 ## Search, rename, delete (lot A-28d3)
 
 - **« Rechercher »**, under « Nouvelle conversation »: each change of the field asks the
@@ -235,7 +301,16 @@ following the broker, a lost request said, only the texts the answer repeats dro
 fake `sherlockd`: a conversation followed whole; the field sent once, waiting while a request
 runs, the service's word said. `tests/window.rs`, drawn without a screen: the welcome; a request
 running with its plan, its steps and its words, « Arrêter », then « Arrêté. ». Captures:
-`target/tmp/sherlock-app-empty` and `sherlock-app-running`. With A-28d2: `outside` (only the web and mail open); the Markdown
+`target/tmp/sherlock-app-empty` and `sherlock-app-running`. Since lot A-34 each capture is
+written twice, dark at 1100 by 720 (`<name>-dark-wide`) and light at 820 by 600
+(`<name>-light-narrow`); `empty`, `running`, `markdown`, `answered` and `attached` are visual
+references (`desktop/visual-check/references`). With A-34: the field written while he answers,
+on two lines, kept when an earlier request is accepted; « Réessayer » handing the last request;
+« Copier la réponse » under each answer, « Réessayer » under the last once ended. With A-36:
+the keys, « Échap » closing one thing at a time then stopping, the list folded on a narrow
+window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-38: a suggestion
+put in the field and not sent; the failures' buttons and their commands; the notice closed,
+and gone by itself once the service answers; capture `sherlock-app-failed`. With A-28d2: `outside` (only the web and mail open); the Markdown
 of an answer and of words being written, parsed once, the code block's « Copier »; capture
 `sherlock-app-markdown`. With A-28d3: the list searched through a real service (only the
 answer to the query typed counts, the field emptied brings the list back), the conversation

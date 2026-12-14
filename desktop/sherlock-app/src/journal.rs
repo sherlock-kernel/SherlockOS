@@ -10,7 +10,7 @@ pub fn line(entry: &Entry) -> String {
     sherlock_ui::launcher::sherlock::journal_line(
         &entry.decision,
         entry.level == "lecture",
-        &entry.tool,
+        &sherlock_ui::launcher::sherlock::journal_action(&entry.tool, &entry.arguments),
         matches!(entry.outcome.as_deref(), Some("error" | "failed")),
     )
 }

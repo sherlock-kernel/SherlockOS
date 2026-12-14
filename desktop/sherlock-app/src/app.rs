@@ -33,8 +33,12 @@ pub enum Message {
     New,
     /// An event of the conversation open.
     Event(Value),
+    /// The field's text set whole, and a key or a click in it (lot A-34: several lines).
     Compose(String),
+    Edit(iced::widget::text_editor::Action),
     Send,
+    /// The last request sent again, as it was (lot A-34).
+    Retry,
     /// A conversation made for the first request, the request with it.
     Created(Result<Summary, String>, String),
     Asked(Result<(), String>, String),
@@ -69,6 +73,31 @@ pub enum Message {
     JournalAll(bool),
     /// A frame, while a part of the conversation comes in (lot A-31).
     Frame(std::time::Instant),
+    /// The window's new size: below `FOLD_WIDTH` the list folds away (lot A-36).
+    Resized(iced::Size),
+    /// The list shown or hidden on a narrow window.
+    Sidebar,
+    /// The keys of the window (lot A-36).
+    Key(Shortcut),
+    /// A suggestion of the welcome put in the field; the notice under the field closed; a
+    /// failure's button (lot A-38).
+    Suggest(String),
+    Dismiss,
+    Fix(crate::outside::Fix),
+}
+
+/// What a key of the window does (lot A-36).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    /// « Échap »: closes what is open over the conversation (the new name, the question of a
+    /// deletion, the journal, the list on a narrow window), else stops the request.
+    Escape,
+    /// Ctrl + K or Ctrl + F: the search of the list.
+    Search,
+    /// Ctrl + L: the field.
+    Field,
+    /// Ctrl + Maj + C: the last answer copied.
+    CopyLast,
 }
 
 /// The application.
@@ -79,6 +108,9 @@ pub struct App {
     pub thread: Thread,
     generation: u64,
     pub composer: String,
+    /// The field itself, which writes `composer` (lot A-34): several lines, writable while
+    /// Sherlock answers.
+    pub field: iced::widget::text_editor::Content,
     /// A request handed to the service, not accepted yet.
     pub sending: bool,
     /// What went wrong last, under the field.
@@ -108,6 +140,10 @@ pub struct App {
     /// conversation open was opened: it fades in (lot A-31).
     pub now: std::time::Duration,
     pub opened: Option<std::time::Duration>,
+    /// The window's width, and the list shown over the conversation when it is narrow
+    /// (lot A-36).
+    pub width: f32,
+    pub sidebar: bool,
 }
 
 /// The service's word for a failure.
@@ -138,6 +174,7 @@ impl App {
             thread: Thread::default(),
             generation: 0,
             composer: String::new(),
+            field: iced::widget::text_editor::Content::new(),
             sending: false,
             notice: None,
             query: String::new(),
@@ -155,6 +192,8 @@ impl App {
             main: None,
             now: std::time::Duration::ZERO,
             opened: None,
+            width: sherlock_ui::sherlock_app::WINDOW.0,
+            sidebar: false,
         };
         let opened = match asked {
             Some(Asked::Open(id)) => app.update(Message::Open(id)),
@@ -163,7 +202,9 @@ impl App {
         };
         let listed = app_list(&app);
         let projects = app.list_projects();
-        (app, Task::batch([listed, projects, opened]))
+        // The field has the keyboard from the start (lot A-36).
+        let focus = iced::widget::operation::focus(crate::view::FIELD);
+        (app, Task::batch([listed, projects, opened, focus]))
     }
 
     /// Opens the window on Wayland (`shell::run`).
@@ -207,7 +248,13 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Listed(Ok(list)) => self.list = list,
+            Message::Listed(Ok(list)) => {
+                self.list = list;
+                // The service answers again: its absence is no longer news (lot A-38).
+                if self.notice == Some(t::NO_SERVICE) {
+                    self.notice = None;
+                }
+            }
             Message::Listed(Err(why)) => self.notice = Some(notice(&why)),
             Message::Open(id) => {
                 self.settings = None;
@@ -222,6 +269,9 @@ impl App {
                     self.now = clock();
                     self.opened = Some(self.now);
                 }
+                // A conversation chosen in the folded list closes it; the field has the keys.
+                self.sidebar = false;
+                return iced::widget::operation::focus(crate::view::FIELD);
             }
             Message::New => {
                 self.settings = None;
@@ -231,6 +281,8 @@ impl App {
                 self.open = None;
                 self.thread = Thread::default();
                 self.notice = None;
+                self.sidebar = false;
+                return iced::widget::operation::focus(crate::view::FIELD);
             }
             Message::Event(event) => {
                 // Only what comes live comes in; the stored events show at once.
@@ -260,8 +312,16 @@ impl App {
                 };
                 return Task::batch([journal, list]);
             }
-            Message::Compose(text) => self.composer = text,
+            Message::Compose(text) => {
+                self.field = iced::widget::text_editor::Content::with_text(&text);
+                self.composer = text;
+            }
+            Message::Edit(action) => {
+                self.field.perform(action);
+                self.composer = self.field.text();
+            }
             Message::Send => return self.send(),
+            Message::Retry => return self.retry(),
             Message::Created(Ok(summary), text) => {
                 let Some(id) = Id::parse(&summary.id) else {
                     return Task::none();
@@ -274,10 +334,13 @@ impl App {
                 self.sending = false;
                 self.notice = Some(notice(&why));
             }
-            Message::Asked(Ok(()), _) => {
+            Message::Asked(Ok(()), sent) => {
                 self.sending = false;
                 self.notice = None;
-                self.composer.clear();
+                // The field empties of the request sent, not of what was written since.
+                if self.composer.trim() == sent {
+                    let _ = self.update(Message::Compose(String::new()));
+                }
             }
             Message::Stop => {
                 if let Some(id) = self.open.clone() {
@@ -343,7 +406,23 @@ impl App {
             Message::Copy(text) => crate::outside::copy(&text),
             Message::Instance(Asked::Open(id)) => return self.update(Message::Open(id)),
             Message::Instance(Asked::New) => return self.update(Message::New),
-            Message::Instance(Asked::Show) => {}
+            Message::Instance(Asked::Show) => {
+                return iced::widget::operation::focus(crate::view::FIELD);
+            }
+            // The list shown stays so when the window widens then narrows again.
+            Message::Resized(size) => self.width = size.width,
+            Message::Sidebar => self.sidebar = !self.sidebar,
+            Message::Key(key) => return self.shortcut(key),
+            Message::Suggest(text) => {
+                let _ = self.update(Message::Compose(text));
+                // At the end of the words, to send or to finish.
+                self.field.perform(iced::widget::text_editor::Action::Move(
+                    iced::widget::text_editor::Motion::DocumentEnd,
+                ));
+                return iced::widget::operation::focus(crate::view::FIELD);
+            }
+            Message::Dismiss => self.notice = None,
+            Message::Fix(fix) => fix.open(),
             Message::Instance(Asked::Attach(path)) => {
                 let path = path.display().to_string();
                 if !self.attached.contains(&path)
@@ -409,6 +488,60 @@ impl App {
         }
     }
 
+    /// Whether the window is too narrow for the list beside the conversation (lot A-36).
+    pub fn narrow(&self) -> bool {
+        self.width < sherlock_ui::sherlock_app::FOLD_WIDTH
+    }
+
+    /// A key of the window (lot A-36).
+    fn shortcut(&mut self, key: Shortcut) -> Task<Message> {
+        match key {
+            Shortcut::Escape => {
+                // One thing at a time, the one over the others first.
+                let closed = self.renaming.take().is_some()
+                    || std::mem::take(&mut self.confirm_delete)
+                    || self.journal.take().is_some()
+                    || (self.narrow() && std::mem::take(&mut self.sidebar));
+                match !closed && self.thread.running {
+                    true => self.update(Message::Stop),
+                    false => Task::none(),
+                }
+            }
+            Shortcut::Search => {
+                if self.narrow() {
+                    self.sidebar = true;
+                }
+                iced::widget::operation::focus(crate::view::SEARCH)
+            }
+            Shortcut::Field => iced::widget::operation::focus(crate::view::FIELD),
+            Shortcut::CopyLast => {
+                let last = self
+                    .thread
+                    .parts
+                    .iter()
+                    .rposition(|part| matches!(part, crate::thread::Part::Request(_)));
+                if let Some(from) = last {
+                    let answer = self.thread.answer_after(from);
+                    if !answer.is_empty() {
+                        crate::outside::copy(&answer);
+                    }
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Sends the last request again, with the files of the conversation (« Réessayer »).
+    fn retry(&mut self) -> Task<Message> {
+        if self.sending || self.thread.running {
+            return Task::none();
+        }
+        let (Some(id), Some(text)) = (self.open.clone(), self.thread.last_request()) else {
+            return Task::none();
+        };
+        self.ask(id, text.to_owned())
+    }
+
     fn ask(&mut self, id: Id, text: String) -> Task<Message> {
         self.sending = true;
         let asked = text.clone();
@@ -433,10 +566,8 @@ impl App {
             _ => Subscription::none(),
         };
         let keys = event::listen_with(|event, _, _| match event {
-            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
-                if modifiers.command() && key.as_ref() == keyboard::Key::Character("n") =>
-            {
-                Some(Message::New)
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                shortcut(&key, modifiers)
             }
             Event::Window(window::Event::CloseRequested) => {
                 Some(Message::Window(WindowAction::Close))
@@ -455,8 +586,31 @@ impl App {
             frames,
             keys,
             Subscription::run(instance::asked).map(Message::Instance),
+            window::resize_events().map(|(_, size)| Message::Resized(size)),
             window::close_events().map(Message::WindowClosed),
         ])
+    }
+}
+
+/// What `key` with `modifiers` does in the window, if anything (lot A-36): Ctrl + N, Ctrl + K
+/// or F, Ctrl + L, Ctrl + Maj + C, « Échap ».
+pub fn shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Message> {
+    use keyboard::key::Named;
+    if *key == keyboard::Key::Named(Named::Escape) {
+        return Some(Message::Key(Shortcut::Escape));
+    }
+    if !modifiers.command() {
+        return None;
+    }
+    let keyboard::Key::Character(c) = key.as_ref() else {
+        return None;
+    };
+    match (c.to_lowercase().as_str(), modifiers.shift()) {
+        ("n", false) => Some(Message::New),
+        ("k" | "f", false) => Some(Message::Key(Shortcut::Search)),
+        ("l", false) => Some(Message::Key(Shortcut::Field)),
+        ("c", true) => Some(Message::Key(Shortcut::CopyLast)),
+        _ => None,
     }
 }
 

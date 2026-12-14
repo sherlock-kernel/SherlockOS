@@ -27,7 +27,28 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        let body = row![self.sidebar(), self.conversation()].height(Length::Fill);
+        // On a narrow window the list folds away; shown, it lies over the conversation, and
+        // a click beside it closes it (lot A-36).
+        let body: Element<'_, Message> = match (self.narrow(), self.sidebar) {
+            (false, _) => row![self.sidebar(), self.conversation()]
+                .height(Length::Fill)
+                .into(),
+            (true, false) => self.conversation(),
+            (true, true) => iced::widget::stack![
+                self.conversation(),
+                row![
+                    self.sidebar(),
+                    mouse_area(
+                        container(Space::new())
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .style(theme::scrim)
+                    )
+                    .on_press(Message::Sidebar),
+                ],
+            ]
+            .into(),
+        };
         container(column![self.title_bar(), body])
             .width(Length::Fill)
             .height(Length::Fill)
@@ -52,15 +73,28 @@ impl App {
                 Message::Window(WindowAction::Close),
             ],
         );
-        let line = row![
-            badge,
-            ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
-            ui::ellipsis(title.unwrap_or_default()).color(color::palette().text_tertiary),
-            space::horizontal(),
-            controls,
-        ]
-        .spacing(metrics::GAP_ICON)
-        .align_y(Alignment::Center);
+        let mut line = iced::widget::Row::new();
+        if self.narrow() {
+            line = line.push(ui::toolbar_button(
+                sherlock_ui::icon::Icon::Sidebar,
+                t::SHOW_LIST.get(),
+                Some(Message::Sidebar),
+            ));
+        }
+        let line = line
+            .push(
+                row![
+                    badge,
+                    ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
+                    ui::ellipsis(title.unwrap_or_default()).color(color::palette().text_tertiary),
+                    space::horizontal(),
+                    controls,
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            )
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
         let (left, right) = metrics::TITLE_BAR_PADDING;
         let bar = container(line)
             .width(Length::Fill)
@@ -193,13 +227,13 @@ impl App {
             .into(),
             None => row![
                 self.heading(title),
-                // Into a project, or out of any (lot A-28g).
-                ui::dropdown(
+                // Into a project, or out of any (lot A-28g); not on a narrow window.
+                (!self.narrow()).then(|| ui::dropdown(
                     self.places(),
                     self.place(),
                     |place| Message::Project(Edit::Move(place)),
                     look::PLACE_WIDTH,
-                ),
+                )),
                 // The journal of the conversation, or of everything (lot A-28e).
                 ui::chip(
                     steps::JOURNAL.get(),
@@ -274,19 +308,11 @@ impl App {
                 .align_x(Alignment::Center);
                 container(welcome).center(Length::Fill).into()
             } else if self.open.is_none() {
-                let welcome = column![
-                    text(t::WELCOME.get())
-                        .font(typography::TITLE)
-                        .size(look::WELCOME_SIZE),
-                    ui::description(t::WELCOME_LINE.get()),
-                ]
-                .spacing(metrics::GAP_TIGHT)
-                .align_x(Alignment::Center);
-                container(welcome).center(Length::Fill).into()
+                self.welcome()
             } else if self.journal.is_some() {
                 self.journal_view()
             } else {
-                let parts = thread(&self.thread, self.now);
+                let parts = thread_with(&self.thread, self.now, true);
                 let parts = container(parts)
                     .max_width(look::THREAD_MAX_WIDTH)
                     .padding(look::THREAD_PADDING);
@@ -313,41 +339,72 @@ impl App {
             .into()
     }
 
-    /// The field, and « Envoyer » or « Arrêter »; what went wrong under it.
+    /// The field, and « Envoyer » or « Arrêter »; what went wrong under it. The field takes
+    /// several lines (« Entrée » sends, « Maj + Entrée » goes to the line) and stays writable while
+    /// Sherlock answers: only sending waits (lot A-34). The files attached sit in its card.
     fn composer(&self) -> Element<'_, Message> {
         let waiting = self.thread.running || self.sending;
-        let mut field = ui::text_field(t::FIELD.get(), &self.composer, None)
+        let line = typography::UI_SIZE * typography::LINE_HEIGHT;
+        let vertical = ((metrics::FIELD_HEIGHT - line) / 2.0).max(0.0);
+        let field = iced::widget::text_editor(&self.field)
             .id(FIELD)
-            .size(look::TEXT_SIZE);
-        if !waiting {
-            field = field.on_input(Message::Compose).on_submit(Message::Send);
-        }
+            .placeholder(t::FIELD.get())
+            .on_action(Message::Edit)
+            .key_binding(enter_sends)
+            .size(look::TEXT_SIZE)
+            .font(typography::UI)
+            .height(Length::Shrink)
+            .max_height(look::COMPOSER_MAX_HEIGHT)
+            .padding([vertical, metrics::FIELD_PADDING])
+            .style(look::composer_editor);
         let action: Element<'_, Message> = if self.thread.running {
             ui::secondary_button(t::STOP.get(), Some(Message::Stop)).into()
         } else {
             let send = (!self.composer.trim().is_empty() && !waiting).then_some(Message::Send);
             ui::primary_button(t::SEND.get(), send).into()
         };
+        // A single line beside the button's middle; several, the button at their foot.
+        let several = self.composer.contains('\n');
         let line = row![field, action]
             .spacing(metrics::GAP_ICON)
-            .align_y(Alignment::Center);
-        let card = container(line)
-            .padding(look::REQUEST_PADDING)
+            .align_y(match several {
+                true => Alignment::End,
+                false => Alignment::Center,
+            });
+        let mut inside = Column::new().spacing(metrics::GAP_TIGHT);
+        if !self.attached.is_empty() {
+            inside = inside.push(self.attachments());
+        }
+        let card = container(inside.push(line))
+            .padding(look::REQUEST_PADDING / 2.0)
             .width(Length::Fill)
             .style(look::composer);
-        // Raised above the conversation.
+        // Lifted a little above the conversation, as a card in a window.
         let card = sherlock_ui::surface::shadowed(
             card,
             look::COMPOSER_RADIUS,
-            sherlock_ui::surface::Elevation::Menu,
+            sherlock_ui::surface::Elevation::Card,
         );
-        let mut under = Column::new().spacing(metrics::GAP_TIGHT);
-        if !self.attached.is_empty() {
-            under = under.push(self.attachments());
-        }
-        let mut under = under.push(card);
+        let mut under = Column::new().spacing(metrics::GAP_TIGHT).push(card);
+        // What went wrong, with a button that closes it (lot A-38).
         if let Some(notice) = self.notice {
-            under = under.push(ui::description(notice.get()));
+            under = under.push(
+                row![
+                    ui::icon(
+                        sherlock_ui::icon::Icon::Warning,
+                        metrics::ICON_SIZE_SMALL,
+                        color::palette().amber_text
+                    ),
+                    ui::description(notice.get()).width(Length::Fill),
+                    ui::icon_button(
+                        sherlock_ui::icon::Icon::Close,
+                        t::DISMISS.get(),
+                        Some(Message::Dismiss)
+                    ),
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            );
         }
         container(container(under).max_width(look::THREAD_MAX_WIDTH))
             .center_x(Length::Fill)
@@ -356,7 +413,58 @@ impl App {
     }
 }
 
+/// « Entrée » sends the field, « Maj + Entrée » goes to the line; every other key as in any
+/// field.
+fn enter_sends(
+    press: iced::widget::text_editor::KeyPress,
+) -> Option<iced::widget::text_editor::Binding<Message>> {
+    use iced::keyboard::{Key, key::Named};
+    use iced::widget::text_editor::{Binding, Status};
+    let focused = matches!(press.status, Status::Focused { .. });
+    if focused && press.key == Key::Named(Named::Enter) && !press.modifiers.shift() {
+        return Some(Binding::Custom(Message::Send));
+    }
+    Binding::from_key_press(press)
+}
+
 impl App {
+    /// Nothing open (lot A-38): his head, « Demande à Sherlock » and what he does, four
+    /// requests to start from (a click puts one in the field, to send or to change), and the
+    /// keys.
+    fn welcome(&self) -> Element<'_, Message> {
+        let head = AppIcon::Sherlock.at(look::WELCOME_HEAD, 1.0);
+        let mut suggestions = iced::widget::Row::new().spacing(metrics::GAP_TIGHT);
+        for suggestion in t::SUGGESTIONS {
+            let said = suggestion.get();
+            suggestions = suggestions.push(ui::secondary_button(
+                said,
+                Some(Message::Suggest(said.to_owned())),
+            ));
+        }
+        let welcome = column![
+            svg(svg::Handle::from_memory(head.as_bytes()))
+                .width(look::WELCOME_HEAD)
+                .height(look::WELCOME_HEAD),
+            text(t::WELCOME.get())
+                .font(typography::TITLE)
+                .size(look::WELCOME_SIZE),
+            ui::description(t::WELCOME_LINE.get()).align_x(Alignment::Center),
+            Space::new().height(metrics::GAP_TIGHT),
+            suggestions
+                .wrap()
+                .vertical_spacing(metrics::GAP_TIGHT)
+                .align_x(Alignment::Center),
+            Space::new().height(metrics::GAP_TIGHT),
+            text(t::WELCOME_KEYS.get())
+                .size(typography::SMALL_SIZE)
+                .color(color::palette().text_tertiary),
+        ]
+        .spacing(metrics::GAP_TIGHT)
+        .max_width(look::WELCOME_WIDTH)
+        .align_x(Alignment::Center);
+        container(welcome).center(Length::Fill).into()
+    }
+
     /// The files attached to the next request (lot A-28f): each by its name, with a button
     /// that takes it off, and the line that says Sherlock reads them.
     fn attachments(&self) -> Element<'_, Message> {
@@ -378,7 +486,7 @@ impl App {
             chips = chips.push(
                 container(chip)
                     .padding([0.0, metrics::NAV_ITEM_PADDING])
-                    .style(theme::card),
+                    .style(theme::inset),
             );
         }
         column![chips.wrap(), ui::description(t::ATTACHED.get())]
@@ -388,9 +496,19 @@ impl App {
 }
 
 /// The parts of a conversation, in order: each request on the right; under it, Sherlock's
-/// mark, the stream of his steps and his words. What came live comes in (lot A-31). Also
-/// Inquiry's panel of Sherlock (lot T-01).
+/// mark, the stream of his steps and his words. What came live comes in (lot A-31). Inquiry's
+/// panel of Sherlock (lot T-01) shows it without the actions under the answers.
 pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message> {
+    thread_with(thread, now, false)
+}
+
+/// The conversation, and with `actions` under each answer « Copier la réponse », and
+/// « Réessayer » under the last one once it ended (lot A-34).
+pub fn thread_with(
+    thread: &Thread,
+    now: std::time::Duration,
+    actions: bool,
+) -> Element<'_, Message> {
     let p = color::palette();
     let words = |said: &str| {
         text(said.to_owned())
@@ -399,7 +517,16 @@ pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message>
     };
     let mut parts = Column::new().spacing(look::PART_GAP).width(Length::Fill);
     let mut marked = false;
+    // The place of the request whose answer is shown.
+    let mut asked: Option<usize> = None;
     for (place, part) in thread.parts.iter().enumerate() {
+        if matches!(part, Part::Request(_)) {
+            if actions && let Some(row) = asked.and_then(|from| answer_actions(thread, from, false))
+            {
+                parts = parts.push(row);
+            }
+            asked = Some(place);
+        }
         let born = thread.born.get(&place).copied();
         let t = stream::arrived(born, now);
         // Sherlock's mark, once above what he says after a request.
@@ -423,7 +550,7 @@ pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message>
                 None => words(said).into(),
             },
             Part::Steps(steps) => stream::view(steps, now),
-            Part::Failed(failure) => words(failure_text(*failure)).color(p.text_secondary).into(),
+            Part::Failed(failure) => failure_card(*failure, actions),
         };
         parts = parts.push(
             sherlock_ui::animated::reveal(shown)
@@ -455,13 +582,110 @@ pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message>
             .align_y(Alignment::Center),
         );
     }
+    if actions
+        && !thread.running
+        && let Some(row) = asked.and_then(|from| answer_actions(thread, from, true))
+    {
+        parts = parts.push(row);
+    }
     parts.into()
+}
+
+/// The quiet buttons under the answer to the request at `parts[from]`: « Copier la réponse »
+/// when Sherlock said something, « Réessayer » under the `last` one.
+fn answer_actions(thread: &Thread, from: usize, last: bool) -> Option<Element<'_, Message>> {
+    let answer = thread.answer_after(from);
+    let mut row = iced::widget::Row::new()
+        .spacing(metrics::GAP_TIGHT)
+        .align_y(Alignment::Center);
+    let mut any = false;
+    if !answer.is_empty() {
+        row = row.push(action(t::COPY_ANSWER.get(), Message::Copy(answer)));
+        any = true;
+    }
+    if last {
+        row = row.push(action(t::RETRY.get(), Message::Retry));
+        any = true;
+    }
+    // Pulled up to the words it acts on.
+    any.then(|| {
+        container(row)
+            .padding(Padding {
+                top: -look::PART_GAP + look::ACTION_GAP,
+                ..Padding::ZERO
+            })
+            .into()
+    })
+}
+
+/// A quiet button under an answer: its words only, veiled on hover.
+fn action(label: &'static str, message: Message) -> Element<'static, Message> {
+    iced::widget::button(
+        text(label)
+            .size(look::ACTION_SIZE)
+            .color(color::palette().text_secondary),
+    )
+    .padding([2.0, look::ACTION_PADDING])
+    .on_press(message)
+    .style(theme::toolbar_button)
+    .into()
+}
+
+/// Why a request has no answer (lot A-38): stopped or interrupted, a quiet line; anything
+/// else a soft amber card with its warning, and with `actions` the button that fixes it when
+/// one does (the network's settings, Claude Code opened to log in, its installation page).
+fn failure_card(failure: Failure, actions: bool) -> Element<'static, Message> {
+    let p = color::palette();
+    let said = text(failure_text(failure))
+        .size(look::TEXT_SIZE)
+        .wrapping(text::Wrapping::WordOrGlyph);
+    if matches!(failure, Failure::Stopped | Failure::Interrupted) {
+        return said.color(p.text_secondary).into();
+    }
+    let fix = match failure {
+        Failure::Offline => Some((t::FIX_NETWORK, crate::outside::Fix::Network)),
+        Failure::NotLoggedIn => Some((t::FIX_LOGIN, crate::outside::Fix::Login)),
+        Failure::NotInstalled => Some((t::FIX_INSTALL, crate::outside::Fix::Install)),
+        _ => None,
+    };
+    let mut inside = column![
+        row![
+            ui::icon(
+                sherlock_ui::icon::Icon::Warning,
+                metrics::ICON_SIZE,
+                p.amber_text
+            ),
+            said.width(Length::Fill),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Start)
+    ]
+    .spacing(metrics::GAP_TIGHT);
+    if actions && let Some((label, fix)) = fix {
+        inside = inside.push(
+            container(ui::secondary_button(label.get(), Some(Message::Fix(fix)))).padding(
+                Padding {
+                    left: metrics::ICON_SIZE + metrics::GAP_ICON,
+                    ..Padding::ZERO
+                },
+            ),
+        );
+    }
+    container(inside)
+        .padding(look::FAILURE_PADDING)
+        .width(Length::Fill)
+        .style(look::failure)
+        .into()
 }
 
 /// Sherlock's mark above his words: his logo and his name.
 fn mark() -> Element<'static, Message> {
+    // His head, as the launcher shows it (lot A-34): the colour logo read as a spinner.
+    let head = AppIcon::Sherlock.at(look::MARK_SIZE, 1.0);
     row![
-        ui::logo(sherlock_ui::logo::Logo::Color, look::MARK_SIZE),
+        svg(svg::Handle::from_memory(head.as_bytes()))
+            .width(look::MARK_SIZE)
+            .height(look::MARK_SIZE),
         text(t::APP_NAME.get())
             .font(typography::UI_SEMIBOLD)
             .size(typography::SMALL_SIZE)
