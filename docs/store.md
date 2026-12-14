@@ -2,7 +2,7 @@
 
 Supplies, SherlockOS's store, lists the applications one can install, installs them, removes
 them and shows the updates waiting (ADR 0065). It is built in lots ST-01 to ST-09: this page says
-what each one brings, as it lands. Lot ST-01 is the catalog: what the store and Sherlock will read;
+what each one brings, as it lands. Lots ST-01 and ST-02 are the catalog: what the store and Sherlock will read;
 lot ST-03 the one path that installs and removes an application. The window and Sherlock's tools
 come with the next lots (below).
 
@@ -109,7 +109,7 @@ checked (no `/`, no `..`), so an icon cannot point outside its folder.
 locations: `arch_catalogs(root)`, `flathub_system_catalog(root, arch)`,
 `flathub_user_catalog(home, arch)`, `metainfo_dir(root)`, `flatpak_arch()`; `read_metainfo(path,
 &Bounds, locale)` for one metainfo file; `parse_collection` for XML already in hand. Which
-metainfo files are ours is ST-02's.
+metainfo files are ours is ST-02's (below).
 
 ### Tests
 
@@ -122,6 +122,66 @@ metainfo files; every bound, gzip and plain files, a gzip bomb, the locations un
 root. The catalogs were also read once, by hand, from Arch's 20261017 `extra` and Flathub's file
 of 14 December 2026 (1,390 and 3,399 applications; under 0.3 s each in a release build); the CI
 reads only the fixtures.
+
+## One application, one sheet: the merged catalog (ST-02)
+
+`load_catalog(&Locations, &Bounds, locale) -> Catalog` gives the store's applications, read from
+every catalog, merged, and marked installed or not. It is blocking: the window calls it off its
+interface thread.
+
+### Merged
+
+`merge(components) -> Vec<App>`: a component joins the application whose AppStream id is its id
+(case ignored); otherwise one whose desktop id is its own, each compared with and without
+`.desktop` (Arch's legacy ids are desktop ids: `krita.desktop`); otherwise it starts one. An `App`
+holds its `offers`, one per source at most, in the order SherlockOS, Arch, Flathub: `app.main()`
+is the sheet's text (Arch's over Flathub's, ADR 0065), `app.offer(&source)` one source's,
+`App::target(&offer)` the `<source>:<id>` `sherlockos-update app` takes (`arch:<package>`,
+`flathub:<app id>`; none for our own programs). A second component of a source the application
+already has is left out: the same application in two of Arch's repositories, or in the system's
+and the user's Flathub catalogs (the system's kept). The applications come sorted by name, case
+and accents ignored.
+
+**Our programs** are the metainfo files of `/usr/share/metainfo` whose id starts with
+`org.sherlockos.` (256 files at most): the other files there are Arch's packages', already in
+Arch's catalog. A Flathub component without a reference (`<bundle>`) is left out: it cannot be
+installed.
+
+### Installed
+
+`Installed::read(root, home)`, never cached, read at each load, the way `pacman -Q` and
+`flatpak list` read it, without running either:
+
+| Source | Installed when | `Installation` |
+| --- | --- | --- |
+| SherlockOS | Always: its metainfo file is there | `System` |
+| Arch | Its package is in pacman's local database: `/var/lib/pacman/local/*/desc`, the name after `%NAME%` (4 KiB read per package, 50,000 packages at most, names checked as Arch writes them) | `System` |
+| Flathub | Its reference is deployed: `<installation>/app/<id>/<arch>/<branch>/active`, the system's installation (`/var/lib/flatpak`) first, then the user's (`~/.local/share/flatpak`) | `System`, or `User`: « Pour ton compte seulement » |
+
+`app.installed()` is the first offer installed, in the sources' order.
+
+### The cached index
+
+The merged applications are kept in `$XDG_CACHE_HOME/sherlockos/store/index.json` (`~/.cache`
+without it), with a key: the index's format, the locale, the bounds, and each catalog's and of our
+metainfo files' size and time of modification (or its absence). A load reads the index when its
+key is the same, and the catalogs otherwise, then writes the index again (to a file beside it,
+renamed: never half of one). An index over 256 MiB, malformed or of another key is read again
+from the catalogs; one that cannot be written is not an error. `Catalog` says whether it came from
+the cache (`from_cache`), whether a bound cut a catalog (`truncated`), the catalogs that could not
+be read (`errors`; a missing one is not an error: Flathub's before its first refresh), and when
+the system's Flathub catalog was last written (`flathub_updated`: its age is shown past a week,
+ST-06).
+
+### Tests
+
+`cargo test -p app-catalog --test index`: a temporary root laid out as a system (Arch's and
+Flathub's fixtures gzipped, one of our metainfo files and an Arch package's, pacman's local
+database with a name that is not one, a Flatpak in the user's installation): GIMP on one sheet,
+Arch first, its two targets; Krita once; our program with no target; what is installed and where,
+the system's Flatpak before the user's; the index written, read, read again for another locale,
+other bounds, a refreshed Flathub catalog, a broken file; the installed state read with the cache;
+missing and broken catalogs; the merge by desktop id, case ignored, one offer per source.
 
 ## Installing and removing an application (lot ST-03)
 
@@ -281,7 +341,6 @@ the user's installation (`flatpak remote-add --user`).
 
 | Lot | What |
 | --- | --- |
-| ST-02 | The catalog merged by id and desktop id, the installed state (pacman's local database, `flatpak list`), the cached index |
 | ST-04 | The window: sections, search, categories, cards; `supplies.desktop` |
 | ST-05 | The sheet: description, source, licence, sandbox, the plan before the password, screenshots from Flathub's mirror |
 | ST-06 | « Mises à jour » and « Installées », offline, the modules on the home page |
