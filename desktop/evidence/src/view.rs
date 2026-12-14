@@ -216,6 +216,9 @@ impl App {
         if let Some(login) = &self.login {
             layers.push(self.login_sheet(login));
         }
+        if let Some(ask) = &self.ask_password {
+            layers.push(self.password_sheet(ask));
+        }
         if let Some((_, _, _, names)) = &self.pending_paste {
             layers.push(self.taken_dialog(names));
         }
@@ -958,8 +961,12 @@ impl App {
                 } else {
                     body
                 };
+                // An archive's first button extracts it beside itself (lot E-28).
+                let archive = !in_trash && crate::archive::is_archive(&entry.path);
                 let action = if in_trash {
                     ui::primary_block(t::RESTORE.get(), Some(Message::Run(Command::Restore)))
+                } else if archive {
+                    ui::primary_block(t::EXTRACT.get(), Some(Message::Run(Command::ExtractHere)))
                 } else {
                     ui::primary_block(t::OPEN.get(), Some(Message::Run(Command::Open)))
                 };
@@ -1140,6 +1147,40 @@ impl App {
             .padding([more::TAB_PADDING, metrics::TOOLBAR_PADDING])
             .clip(true);
         column![reveal(bar).opacity(level), ui::divider()].into()
+    }
+
+    /// The sheet that asks an archive's password (lot E-28), as the server's.
+    fn password_sheet<'a>(&'a self, ask: &'a crate::app::AskPassword) -> Element<'a, Message> {
+        let name = ask
+            .archive
+            .file_name()
+            .map(|n| crate::pathbar::visible(&n.to_string_lossy()).into_owned())
+            .unwrap_or_default();
+        let detail = if ask.wrong {
+            ui::description(t::ARCHIVE_PASSWORD_WRONG).color(color::palette().salmon_text)
+        } else {
+            ui::description(t::ARCHIVE_PASSWORD_DETAIL)
+        };
+        let card = column![
+            ui::body(t::archive_password_title(&name))
+                .font(typography::UI_SEMIBOLD)
+                .size(typography::CARD_TITLE_SIZE),
+            detail,
+            ui::text_field(t::ARCHIVE_PASSWORD.get(), &ask.password, None)
+                .id(crate::app::PASSWORD_FIELD)
+                .secure(true)
+                .on_input(Message::PasswordInput)
+                .on_submit(Message::PasswordSubmit),
+            row![
+                space::horizontal(),
+                ui::secondary_button(t::CANCEL.get(), Some(Message::PasswordCancel)),
+                ui::primary_button(t::EXTRACT.get(), Some(Message::PasswordSubmit)),
+            ]
+            .spacing(metrics::BUTTON_STACK_GAP),
+        ]
+        .spacing(metrics::PREVIEW_GAP);
+        let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
+        opaque(container(panel).center(Length::Fill).style(theme::scrim))
     }
 
     /// The sheet that asks a server's name and password (lot E-07b), fading in.

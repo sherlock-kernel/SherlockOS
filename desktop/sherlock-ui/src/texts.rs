@@ -156,6 +156,27 @@ pub mod evidence {
     pub const LOGIN_PASSWORD: Tr = Tr("evidence-login-password");
     pub const LOGIN_REMEMBER: Tr = Tr("evidence-login-remember");
     pub const LOGIN_CONNECT: Tr = Tr("evidence-login-connect");
+    /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
+    pub const EXTRACT: Tr = Tr("evidence-extract");
+    pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");
+    pub const EXTRACT_FOLDER: Tr = Tr("evidence-extract-folder");
+    pub fn extracting(name: &str) -> String {
+        crate::t!("evidence-extracting", name = name)
+    }
+    pub fn compressing(count: usize) -> String {
+        crate::t!("evidence-compressing", items = super::items(count))
+    }
+    pub const ARCHIVE_NAME: Tr = Tr("evidence-archive-name");
+    pub const ARCHIVE_TOOL_MISSING: Tr = Tr("evidence-archive-tool-missing");
+    pub fn archive_unreadable(reason: &str) -> String {
+        crate::t!("evidence-archive-unreadable", reason = reason)
+    }
+    pub fn archive_password_title(name: &str) -> String {
+        crate::t!("evidence-archive-password-title", name = name)
+    }
+    pub const ARCHIVE_PASSWORD_DETAIL: Tr = Tr("evidence-archive-password-detail");
+    pub const ARCHIVE_PASSWORD_WRONG: Tr = Tr("evidence-archive-password-wrong");
+    pub const ARCHIVE_PASSWORD: Tr = Tr("evidence-archive-password");
     /// The search's tokens (lot E-15): their names, their choices, where it looks.
     pub const FILTER_KIND: Tr = Tr("evidence-filter-kind");
     pub const FILTER_TAG: Tr = Tr("evidence-filter-tag");
