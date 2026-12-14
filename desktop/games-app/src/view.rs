@@ -30,6 +30,8 @@ mod panel;
 mod quick;
 pub use panel::PANEL_LIST;
 pub use quick::QUICK_LIST;
+mod settings;
+pub use settings::SETTINGS_LIST;
 mod sherlock;
 mod toast;
 
@@ -209,6 +211,14 @@ impl App {
         // The toast, above the hints (lot J-40).
         if let Some(toast) = self.toast_part(look::TOP + look::FOOTER_HEIGHT + look::TOAST_LIFT) {
             layers = layers.push(toast);
+        }
+        // « Paramètres » opened from « Menu » (lot J-59).
+        if let Some(page) = self
+            .settings
+            .as_ref()
+            .filter(|s| s.from == crate::settings::Origin::Menu)
+        {
+            layers = layers.push(self.settings_layer(page));
         }
         // Over « Accès rapide » when it is open, in its own surface.
         if let Some(leave) = self.leave.as_ref().filter(|_| self.menu.is_none()) {
@@ -1111,10 +1121,14 @@ impl App {
                 let target = Target::Key(r, c);
                 let focused = keyboard.focus == crate::focus::Focus::at(r, c);
                 let (words, portion): (String, u16) = match key {
+                    crate::osk::Key::Char(ch) if keyboard.symbols && r < 4 => {
+                        (crate::osk::symbol(*ch).to_string(), 1)
+                    }
                     crate::osk::Key::Char(ch) if keyboard.upper => {
                         (ch.to_uppercase().to_string(), 1)
                     }
                     crate::osk::Key::Char(ch) => (ch.to_string(), 1),
+                    crate::osk::Key::Shift if keyboard.symbols => ("#+=".to_owned(), 1),
                     crate::osk::Key::Shift => ("⇧".to_owned(), 1),
                     crate::osk::Key::Backspace => ("⌫".to_owned(), 1),
                     crate::osk::Key::Space => (t::KEY_SPACE.get().to_owned(), 4),
@@ -1122,7 +1136,9 @@ impl App {
                 };
                 let style: Style = match key {
                     crate::osk::Key::Done => Box::new(look::play(focused)),
-                    crate::osk::Key::Shift if keyboard.upper => Box::new(look::tab(true, focused)),
+                    crate::osk::Key::Shift if keyboard.upper || keyboard.symbols => {
+                        Box::new(look::tab(true, focused))
+                    }
                     _ => Box::new(look::key(focused)),
                 };
                 button(

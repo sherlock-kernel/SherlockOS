@@ -21,6 +21,7 @@ mod pad;
 mod picture;
 mod quick;
 mod scheduler;
+mod settings;
 mod shell;
 mod surroundings;
 mod tray;

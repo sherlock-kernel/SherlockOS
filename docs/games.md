@@ -1402,6 +1402,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; shows or hides its window once open (lot Q-220); absent, installs its Flatpak from Flathub first. Its states are those of « Discord's states » below (lot J-49) | the compositor, `flatpak` |
 | « Fenêtres », only when another window is open in the mode (lot J-47, #878) | One row per window, its title: a browser opened from Steam, a program a game started. A shows it in front with the keyboard (the panel closes, out of its minimized state); X (F2 on a keyboard) asks its application to close it, its row gone at once, back at the next read if the application kept it (a question about unsaved work). Not listed: the interface, the companions (Discord and the RSI Launcher, their rows in « Outils », ADR 0066), a game Steam started, a dialog with a parent | the compositor (`game_windows.rs`): `$XDG_RUNTIME_DIR/sherlockos-game-windows` read, `sherlockos-game-window-request` written |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
+| « Paramètres » (lot J-59) | The settings of the game mode (below), shown in this surface, over a game too; B gives the panel back. Under the networks of « Wi-Fi », « Plus de réglages » opens them on the Wi-Fi | `crate::settings` |
 | « Revenir au bureau » | `sherlockos-mode desktop`, after « Revenir au bureau ? » when something would be lost (below) | the session |
 
 Removed by lot J-46 (design 6.8): « Terminal » (a terminal over a game, driven by a controller,
@@ -1647,8 +1648,8 @@ onboarding before the library, driven by the controller like the rest: three ste
 `docs/design/game-mode-ux.md` 6.1), each with « Plus tard », which skips it; B goes back one
 step, and out from the first one. It shows by itself only once: leaving it, done or skipped,
 writes `done=1` to `$XDG_STATE_HOME/sherlockos/games-onboarding` (`~/.local/state` by default),
-with the card chosen in « Menu » (`card=`, below). « Premiers pas », in « Menu », opens it again
-at its first step.
+with the card chosen in « Menu » (`card=`, below). « Premiers pas », in « Paramètres », « Système »
+(lot J-59; « Menu » before), opens it again at its first step.
 
 | Step | What it shows |
 | --- | --- |
@@ -1729,7 +1730,7 @@ where it was. « Options », « Accès rapide » and « Trier et filtrer » come
 | « Carte graphique », with two cards only | « Automatique », « Carte graphique dédiée » or « Puce graphique intégrée » | Its page: the three choices, the one made checked; the choice is kept in the state file (`card=`) and is the card of every game without its own (lot J-43) |
 | « Discord » | « Non installé », « Installé », « Ouvert » (green dot), « Installation de Discord… 40 % », greyed « Flatpak n'est pas installé sur l'ordinateur. » (lot J-49) | Installs it, opens it, shows or hides its window, as « Accès rapide » does; nothing while it installs or without flatpak |
 | « Ouvrir Steam », with Steam a source | | Steam's own interface in our frame (ADR 0062) |
-| « Premiers pas » | | The first start's three steps again (lot J-50) |
+| « Paramètres » (lot J-59) | | The settings of the game mode (below), over the interface; B on its sections opens « Menu » again on this row |
 | « Revenir au bureau » | | « Revenir au bureau ? » when something would be lost (below), then in the session `sherlockos-mode desktop`, otherwise the window closes |
 | « Mettre en veille » (lot J-53) | | At once: logind's `Suspend`, the menu closing (below) |
 | « Éteindre » (lot J-53) | | Held `HOLD` (1.2 s) like « Quitter le jeu », salmon filling the row; a press does nothing. With a game running, « Le jeu en cours sera fermé. » under it, and « Les téléchargements s'arrêtent. » with downloads under way |
@@ -1792,6 +1793,68 @@ from it, its account menu reached with Steam Input's pointer, the change of acco
 (Steam restarts on the new account, which the library reads at its next full reading); a real
 suspend and power off from the game mode (the lock showing at wake-up, the games' processes
 ended by logind's power off), on a machine with one session and with two.
+
+## « Paramètres »: the settings of the game mode (lot J-59)
+
+A console never sends its player to a desktop to join a network or pair a headset. « Paramètres »
+holds what the PS5's, the Xbox's and the Steam Deck's settings hold, as far as it works reliably
+from a controller (`src/settings.rs`, `src/app/settings.rs`, `src/view/settings.rs`, texts in
+`locales/<lang>/games-settings.ftl`). It opens from « Menu » (group « Ordinateur ») over the
+interface, and from « Accès rapide » in that surface, over a game too: the page then covers the
+game until B gives the panel back.
+
+Two panes, as the Steam Deck's: the sections on the left, the one shown in cream; the rows of the
+section on the right, drawn as the panels' rows (`view/panel.rs`, G-13's sizes), a value on the
+right, a chevron when a row opens a page under it. Up and down move in a pane (in the sections,
+the section shown follows), right or A enters the rows, left or B goes back to the sections; B
+there closes the page. LB and RB change the section from anywhere. Hints at the bottom: A
+(« Choisir », « Maintenir » on a row held), B (« Retour », « Fermer » on the sections), LB RB
+« Sections ». The page is read every second while it shows (`settings::read`, off the interface
+thread); a row keeps the focus when the list moves (a network list read again).
+
+| Section | Rows | Through |
+| --- | --- | --- |
+| « Wi-Fi », with a Wi-Fi device | The switch; « Se connecter au réseau » while a captive portal holds the network (below); « Réseaux »: each network with its signal and what it asks (« Connecté · 5 GHz », « Enregistré », « Sécurisé », « Ouvert », « Entreprise »). A joins an open network (an Enhanced Open one too, lot Q-282) or a saved one at once; a WPA one asks its password on the on-screen keyboard, asked again when the network refuses it; an enterprise or WEP network says « … demande un identifiant d'entreprise. Rejoins-le une fois depuis le bureau, dans Control Room ; il sera ensuite rejoint d'ici. » (its form needs certificates and identities a controller cannot type reliably). A on the network joined opens its page: signal, security, band, IP address, gateway, « Oublier ce réseau » | `system_services::network` (`read`, `join`, `forget`, `details`, `reach`) |
+| « Son » | « Volume » (left and right by 5 %, A mutes and unmutes), « Sortie audio » (its page: the speakers, the HDMI output of a television, a Bluetooth headset, as PipeWire lists them; the streams playing move with the choice), « Microphone » (its switch), « Volume du microphone », « Entrée audio » | `system_services::audio::Pactl` (`set_default_moving`, as Control Room) |
+| « Affichage », with a backlight | « Luminosité » by 5 %, never below 5 %; « La définition et la fréquence de l'écran se règlent depuis le bureau. » | logind (`backlight`) |
+| « Énergie » | The battery (« 76 %, en charge ») on a laptop; « Mode d'énergie » (its page, power-profiles-daemon); « Mettre en veille » at once, through the lock (lot J-53); « Redémarrer » and « Éteindre » held 1.2 s; a row logind answers « na » or « no » for is not shown; « Le jeu en cours sera fermé. » while a game runs | `system_services::machine` (`Suspend`, `Reboot`, `PowerOff`, not interactive) |
+| « Manettes » | Each controller plugged in, how it is joined and its charge; A makes it vibrate half a second, to tell which one it is; « Appairer une manette Bluetooth » opens the pairing page of « Manettes » (lot J-52b) | `pad::rumble`, `app/controllers.rs` |
+| « Système » | « Premiers pas » from « Menu » (the first start's steps again, lot J-50: moved here so that « Menu » still fits a 720p screen); « Version » (`PRETTY_NAME` of `os-release`), « Noyau », « Nom de l'ordinateur », « Langue »; « Stockage »: the system's file system and the home's when it is another one, free and whole, a bar of the share used | `statvfs`, `/proc/sys/kernel` |
+
+**The on-screen keyboard's symbols** (lot J-59): a Wi-Fi password holds `!`, `@`, `.`, `_`. ⇧ once
+types one capital, twice shows the symbols on the letters and digits (`osk::SYMBOLS`, its key reads
+« #+= »), which stay until ⇧ again; the last row types itself. The library's search keyboard is
+the same one.
+
+**A captive portal in the game mode** (lot Q-282 for the desktop). The game mode runs no bar and
+no notification daemon: the page itself says it. While NetworkManager's check says a portal
+holds the primary connection (`network::reach`), the Wi-Fi's rows start with « Se connecter au
+réseau » and its line « Maison demande de se connecter sur sa page. »; A opens the page
+(NetworkManager's check address, which the portal answers with its login page) with `xdg-open`,
+in the default browser: a window of the game mode, which the compositor shows in front and
+« Fenêtres » of « Accès rapide » brings back (lot J-47). The page closes so that the window
+shows; « La page de connexion s'ouvre dans le navigateur. » in a toast. A browser that does not
+start says « Impossible d'ouvrir la page de connexion du réseau. Réessaie depuis les Paramètres. »
+
+**Left out, and why.** The resolution, refresh rate and scale of a television: the compositor
+offers them through `wlr-output-management` with Control Room's 15-second confirmation, and a
+wrong mode on a television with no way back from the sofa is worse than going to the desktop
+once; the row says where it is set. Changing the language: it takes a new session to apply.
+Bluetooth, the polkit agent and the updates come with the next lots.
+
+Tests: `settings.rs` (the sections the machine has, the panes and LB RB, a network joined by
+what it asks, the focus kept when the list moves, the output chosen on its page, the power rows
+and the hold, `os-release` and the disks), `osk.rs` (the symbols),
+`the_settings_open_from_the_menu_and_from_quick_access` (`app/tests.rs`),
+`system-services/tests/network.rs` (`details` against a fake NetworkManager on a private bus) and
+`tests/machine.rs` (`Reboot`, never interactive). Captures (`captures_of_the_settings`):
+`games-settings-<state>-<theme>-<1080p|720p>`, the states `wifi`, `password`, `network`,
+`sound`, `power`, `system` and `quick` (from « Accès rapide » over a game); references:
+`games-settings-wifi-dark-1080p`, `games-settings-wifi-light-720p`,
+`games-settings-password-dark-1080p`, `games-settings-power-light-720p`,
+`games-settings-system-dark-1080p`, `games-settings-quick-light-720p`. **Not verified on a
+machine**: a real network joined and forgotten from the page, a portal's page in the browser
+over the game mode, the output moved to a television's HDMI, the restart.
 
 ## A game's page (lot J-41)
 
