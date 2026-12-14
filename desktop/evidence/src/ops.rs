@@ -420,6 +420,19 @@ pub fn move_into(sources: &[PathBuf], dest: &Path) -> Result<Report> {
     Ok(report)
 }
 
+/// Makes in `dest` a symbolic link to each source, under its name, or « nom (copie) » when the
+/// name is taken: a drop with Alt (lot E-26). The links point to the absolute paths.
+pub fn link_into(sources: &[PathBuf], dest: &Path) -> Result<Report> {
+    let mut report = Report::default();
+    for source in sources {
+        let is_dir = fs::metadata(source).is_ok_and(|m| m.is_dir());
+        let target = dest.join(free_name(dest, file_name(source)?, is_dir));
+        std::os::unix::fs::symlink(source, &target)?;
+        report.paths.push(target);
+    }
+    Ok(report)
+}
+
 /// Renames an item within its folder. Returns its new path.
 pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf> {
     validate_name(new_name)?;

@@ -4,6 +4,7 @@ mod about;
 mod accessibility;
 mod appearance;
 mod apps;
+mod aur;
 mod bar;
 mod bluetooth;
 mod clipboard;

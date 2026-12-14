@@ -441,6 +441,10 @@ pub mod evidence {
     pub fn moving(count: usize) -> String {
         crate::t!("evidence-moving", items = super::items(count))
     }
+    /// Links made by a drop with Alt (lot E-26).
+    pub fn linking(count: usize) -> String {
+        crate::t!("evidence-linking", items = super::items(count))
+    }
     pub fn trashed(count: usize) -> String {
         crate::t!("evidence-trashed", count = count)
     }

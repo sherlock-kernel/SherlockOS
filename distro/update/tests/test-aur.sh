@@ -208,6 +208,10 @@ bsdtar --zstd -cf "$PKGDEST/$pkgname-$pkgver-$pkgrel-x86_64.pkg.tar.zst" -C "$wo
 rm -rf "$work"
 echo "==> Finished making: $pkgname"
 STUB
+cat >"$root/bin/notify" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE/notified"
+STUB
 chmod 755 "$root"/bin/*
 : >"$root/foreign"
 : >"$root/native"
@@ -223,7 +227,17 @@ check_aur() {
     runuser -u builder -- env PATH="$root/bin:$PATH" FAKE="$root" HOME="$home" \
         SHERLOCKOS_UPDATE_AUR="$repo/distro/update/sherlockos-update-aur" SHERLOCKOS_UPDATE_STATE="$root/system" \
         SHERLOCKOS_AUR_RPC="http://127.0.0.1:$port/rpc/v5/info" SHERLOCKOS_AUR_GIT="file://$root/git" \
+        SHERLOCKOS_UPDATE_NOTIFY="$root/bin/notify" \
         "$repo/distro/update/sherlockos-update" aur check "$@" >"$root/out" 2>&1 || status=$?
+}
+# notified: the notifications sent, once the one in the background is written.
+notified() {
+    local _
+    for _ in $(seq 1 50); do
+        [[ ! -s "$root/notified" ]] || break
+        sleep 0.1
+    done
+    cat "$root/notified" 2>/dev/null || true
 }
 state="$home/.local/state/sherlockos/aur"
 cache="$home/.cache/sherlockos/aur"
@@ -287,6 +301,17 @@ check_aur --now
 check "the user, before 10 minutes: not asked" test "$status" == 75
 check "no request for either" test "$(requests)" == 1
 check "the list stays" line package claude-desktop
+check "the user's own check notifies nothing" test -z "$(notified)"
+
+# The timer's check: a notification, once for the same list.
+age
+check_aur --scheduled
+check "the timer finds the update" test "$status" == 10
+check "and notifies it" test "$(notified)" == "aur 1"
+age
+check_aur --scheduled
+sleep 1
+check "not again for the same list" test "$(notified)" == "aur 1"
 
 # A hundred names a request.
 for i in $(seq 1 150); do printf 'local%03d 1.0-1\n' "$i"; done >>"$root/foreign"
