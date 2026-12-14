@@ -427,6 +427,22 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | L-14b | Project templates with a database: Spring Boot and PostgreSQL, Node.js and PostgreSQL (`compose.yaml`, `Makefile`) | Done (#1008) |
 | L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors; a standard display test suite passes (esctest2, run by the CI: L-15b) | Done: the prompt, the blocks and Sherlock's help with T-02 (#820); L-15a, the recipes of pnpm, Yarn, Bun, Deno and Cargo (#1005); L-15b, esctest2 run by the CI against the emulation (#1007); L-15c, Cargo workspace members, `pyproject.toml` (uv, Poetry, PDM, Hatch, Poe), Composer, `deno.jsonc` and scripts in file order (#1006) |
 
+## Store
+
+Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.md`), for beta 4.
+
+| ID | Item | State |
+| --- | --- | --- |
+| ST-01 | `desktop/app-catalog`: AppStream collections parsed with bounds, `desktop-application` only, fixtures of Arch and Flathub; `archlinux-appstream-data` in `sherlockos-base` | Done (#1033) |
+| ST-02 | The catalog merged by id and desktop id, the installed state (pacman's local database, `flatpak list`), the cached index | Planned |
+| ST-03 | `sherlockos-update app plan\|add\|remove`, the unit, its polkit rule and state, the fingerprint; the Flatpak polkit rule of the base | Planned |
+| ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | Planned |
+| ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Planned |
+| ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Planned |
+| ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Planned |
+| ST-08 | The CI: the catalog read on the reference disk; an Arch application and a Flatpak from a local test remote installed and removed | Planned |
+| ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Planned |
+
 ## J10 and J11: the first public beta (`2027.0.x`), boot and installer
 
 | ID | Item | State |
