@@ -177,6 +177,19 @@ interface thread (`sherlock_conversations::journal`, the launcher's reading move
 shared, 256 KiB, 60 lines), again at each decision of the broker while it is shown. A
 conversation deleted leaves its lines: the journal is the record of what Sherlock did.
 
+Since lot A-35 a line says what was done in the consent window's words, from the arguments the
+broker journaled (`journal_action`): « Redémarrer le conteneur front-next, avec ton accord »,
+« Lecture : Lire ~/notes.txt ». The tool's name stays only for a tool without a sentence, or
+arguments the journal's bound (2 KiB) cut. The launcher's panel says the same.
+
+## Consent cards (lot A-35)
+
+The consent stays the compositor's window, which Sherlock can neither see nor click (ADR 0031):
+no surface of his answers it. What the stream shows is where the question is. A line that waits
+(« Attend ton accord », amber) says under its sentence « La fenêtre du système te demande ton
+accord. Sherlock ne peut ni la voir ni y répondre. », in the application, the launcher's panel
+and Inquiry (`sherlock_ui::sherlock::steps`).
+
 ## Search, rename, delete (lot A-28d3)
 
 - **« Rechercher »**, under « Nouvelle conversation »: each change of the field asks the

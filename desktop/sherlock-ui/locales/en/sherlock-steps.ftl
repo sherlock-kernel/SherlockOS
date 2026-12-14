@@ -4,6 +4,7 @@
 
 ## The state of a line, when its icon is not enough.
 sherlock-steps-waiting = Waiting for your permission
+sherlock-steps-waiting-line = The system's own window asks for your permission. Sherlock can neither see it nor answer it.
 sherlock-steps-refused = Refused
 sherlock-steps-failed = Action failed
 sherlock-steps-stopped = Interrupted

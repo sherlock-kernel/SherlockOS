@@ -507,8 +507,9 @@ are `desktop/sherlock-ui/locales/{fr,en}/launcher.ftl` (`launcher-…` keys); `l
 
 - The words that find a system command are a message per language, separated by spaces: the
   French list keeps the English words it already had (`logout`, `shutdown`).
-- The journal's lines are whole sentences around the tool's name
-  (`sherlock::journal_line`), and their time follows the region's clock (« 21:46 », "9:46 PM").
+- The journal's lines are whole sentences around what was done, the consent window's
+  sentence for the call, or the tool's name when it has none (`sherlock::journal_line`,
+  `journal_action`, lot A-35), and their time follows the region's clock (« 21:46 », "9:46 PM").
 - The calculator writes its result with the separator of the query, the region's when the
   query has none.
 - The names of applications come from their `.desktop` files, in the session's locale, as before.

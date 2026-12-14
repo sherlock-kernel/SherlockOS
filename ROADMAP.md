@@ -365,7 +365,7 @@ Code and Docker.
 | A-28 | Sherlock's application: conversations kept and searched, attached files, projects, the hand-over from the launcher (ADR 0058, accepted) | Done (A-28a to A-28f, #704 to #733) |
 | A-33 | Sherlock's interface audited against the assistants people know, its problems ranked (`docs/design/sherlock-audit.md`) | Done |
 | A-34 | The conversation view: a composer that stays writable while Sherlock answers, multi-line; his head as his mark; « Copier » and « Réessayer » under an answer; code blocks with their language | Done |
-| A-35 | Consent cards: the step that waits says where the question is; sentences instead of tools' names in the stream and the journal | Planned |
+| A-35 | Consent cards: the step that waits says where the question is; sentences instead of tools' names in the stream and the journal | Done |
 | A-36 | Summoning and the window: the field focused, « Échap », Ctrl+K, the list folded on a narrow window | Done |
 | A-37 | History: pin, rename and delete from the list, a quieter header | Planned |
 | A-38 | Errors and empty states: failures with their action, a welcome with suggestions | Planned |

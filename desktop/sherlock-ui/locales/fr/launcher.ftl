@@ -62,7 +62,8 @@ launcher-sherlock-this-conversation = Cette conversation
 launcher-sherlock-everything = Tout
 launcher-sherlock-journal-empty = Le journal est vide.
 launcher-sherlock-continue = Continuer dans Sherlock
-# The lines of the journal: $tool is the name of the tool Sherlock called.
+# The lines of the journal: $tool is what Sherlock did, the consent window's sentence for the
+# call (lot A-35), or the tool's name when it has none.
 launcher-sherlock-journal-read = Lecture : { $tool }
 launcher-sherlock-journal-consented = { $tool }, avec ton accord
 launcher-sherlock-journal-refused = { $tool } : refusé
