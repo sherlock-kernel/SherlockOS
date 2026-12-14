@@ -2375,9 +2375,9 @@ mod tests {
         let name = h.shell.client.globals.iter().find(|g| g.1 == MANAGER);
         let (id, _, version) = name.unwrap().clone();
         assert_eq!(
-            version, 10,
+            version, 11,
             "version 4: App Expose, 5: attention, 6: kill, 7: keyboard layouts, 8: GTK menus, \
-             9: window previews, 10: previews_shown"
+             9: window previews, 10: previews_shown, 11: identity"
         );
         let _manager: SherlockShellManagerV1 =
             h.shell.registry.bind(id, 2, &h.shell.queue.handle(), ());
@@ -2394,6 +2394,8 @@ mod tests {
         let window = &h.shell.client.toplevels[0].1;
         assert_eq!(window.title, "Kate");
         assert_eq!(window.menu, menu("", ""));
+        // Nor of the identity of a window (version 11, lot D-74).
+        assert_eq!(window.identity, None);
     }
 
     /// A menu of the dock, 200 × 120, as iced_exwlshell opens one: an `xdg_popup` of the
