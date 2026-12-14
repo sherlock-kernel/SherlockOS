@@ -24,7 +24,7 @@ type Part<'a> = Element<'a, Message>;
 pub const QUICK_LIST: &str = "games-quick-list";
 
 /// The words of a power profile.
-fn profile_words(profile: system_services::power::Profile) -> Tr {
+pub(super) fn profile_words(profile: system_services::power::Profile) -> Tr {
     use system_services::power::Profile;
     match profile {
         Profile::Saver => t::POWER_SAVER,
@@ -59,6 +59,18 @@ impl App {
         let Some(menu) = &self.menu else {
             return Space::new().into();
         };
+        // « Paramètres » opened from here: the whole surface, over a game too (lot J-59).
+        if let Some(page) = self
+            .settings
+            .as_ref()
+            .filter(|s| s.from == crate::settings::Origin::Quick)
+        {
+            let layer = self.settings_layer(page);
+            return match &self.leave {
+                Some(leave) => stack![layer, self.leave_layer(leave)].into(),
+                None => layer,
+            };
+        }
         let heading = match menu.page {
             Page::Main => t::QUICK_TITLE.get().to_owned(),
             Page::Networks => t::WIFI.get().to_owned(),
@@ -463,6 +475,18 @@ impl App {
                     End::Nothing,
                 )
             }
+            Item::Settings(None) => choice(
+                Lead::Icon(Icon::Gauge),
+                sherlock_ui::games_settings::text::TITLE.get(),
+                None,
+                End::Chevron,
+            ),
+            Item::Settings(Some(_)) => choice(
+                Lead::Icon(Icon::Gauge),
+                sherlock_ui::games_settings::text::MORE.get(),
+                None,
+                End::Chevron,
+            ),
             Item::Desktop => choice(
                 Lead::Icon(Icon::Desktop),
                 t::BACK_TO_DESKTOP.get(),

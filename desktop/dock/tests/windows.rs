@@ -209,19 +209,22 @@ fn the_windows_are_read_and_acted_on() {
     let mut watcher = Wlr::with_connection(fake.connections.remove(0)).expect("manager bound");
     let windows = watcher.read().expect("read");
     assert!(windows.controllable);
-    assert_eq!(windows.of(|id| id == "org.example.terminal"), (1, true));
-    assert_eq!(windows.of(|id| id == "ExampleBrowser"), (1, false));
+    assert_eq!(
+        windows.of(|w| w.app_id == "org.example.terminal"),
+        (1, true)
+    );
+    assert_eq!(windows.of(|w| w.app_id == "ExampleBrowser"), (1, false));
 
     // The clicks of the dock: the browser, open behind, is brought forward; the terminal, in
     // front, is minimized. Each request goes on a connection of its own.
-    let browser = windows::click(&windows.owned(|id| id == "ExampleBrowser"), true);
-    let id = windows.owned(|id| id == "ExampleBrowser")[0].id;
+    let browser = windows::click(&windows.owned(|w| w.app_id == "ExampleBrowser"), true);
+    let id = windows.owned(|w| w.app_id == "ExampleBrowser")[0].id;
     assert_eq!(browser, windows::Click::Bring(vec![id]));
     let sent = windows::act(fake.connections.remove(0), Request::Activate, &|id| {
         id == "ExampleBrowser"
     });
     assert_eq!(sent.expect("activated"), 1);
-    let terminal = windows::click(&windows.owned(|id| id == "org.example.terminal"), true);
+    let terminal = windows::click(&windows.owned(|w| w.app_id == "org.example.terminal"), true);
     assert_eq!(terminal, windows::Click::Minimize);
     let sent = windows::act(fake.connections.remove(0), Request::Minimize, &|id| {
         id == "org.example.terminal"
@@ -236,7 +239,10 @@ fn the_windows_are_read_and_acted_on() {
     assert!(watcher.wait(), "a change came");
     let windows = watcher.read().expect("read");
     assert_eq!(windows.list.len(), 1);
-    assert_eq!(windows.of(|id| id == "org.example.terminal"), (0, false));
+    assert_eq!(
+        windows.of(|w| w.app_id == "org.example.terminal"),
+        (0, false)
+    );
     assert_eq!(
         fake.requests.lock().map(|c| c.clone()).unwrap_or_default(),
         [
