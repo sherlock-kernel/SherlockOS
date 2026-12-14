@@ -9,6 +9,9 @@ use crate::i18n::Tr;
 /// Default size of the window, and its smallest.
 pub const WINDOW: (f32, f32) = (1100.0, 720.0);
 pub const MIN_WINDOW: (f32, f32) = (560.0, 420.0);
+/// Below this width the list of the conversations folds away, a button of the title bar
+/// shows it over the conversation (lot A-36).
+pub const FOLD_WIDTH: f32 = 860.0;
 /// Width of the list of the conversations.
 pub const SIDEBAR_WIDTH: f32 = 260.0;
 /// Widest the conversation grows: its lines stay readable on a wide window.
@@ -87,6 +90,8 @@ pub mod text {
     pub const MINIMIZE: Tr = Tr("sherlock-app-minimize");
     pub const MAXIMIZE: Tr = Tr("sherlock-app-maximize");
     pub const CLOSE: Tr = Tr("sherlock-app-close");
+    /// The button of the title bar that shows the list on a narrow window (lot A-36).
+    pub const SHOW_LIST: Tr = Tr("sherlock-app-show-list");
     /// The button of a code block (lot A-28d2).
     pub const COPY: Tr = Tr("sherlock-app-copy");
     /// Under an answer (lot A-34): its words copied, the request sent again; a code block

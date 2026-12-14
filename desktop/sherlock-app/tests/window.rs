@@ -38,7 +38,7 @@ mod tests {
     /// Writes the window's captures to `target/tmp/<name>-<theme>-<size>-tiny-skia.png`:
     /// dark at the window's first size, light at a narrow one (lot A-34); still, what comes in
     /// at rest (« Réduire les animations »). The theme is the process's: one capture at a time.
-    fn capture(app: &App, name: &str) {
+    fn capture(app: &mut App, name: &str) {
         static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         sherlock_ui::motion::set_reduced(true);
@@ -47,6 +47,8 @@ mod tests {
             ("light-narrow", sherlock_ui::color::Theme::Light, NARROW),
         ] {
             sherlock_ui::color::set_active(theme);
+            // The window's size as the compositor would tell it: the list folds when narrow.
+            let _ = app.update(Message::Resized(iced::Size::new(size.0, size.1)));
             let name = format!("{name}-{theme_name}");
             let mut ui = Simulator::with_size(sherlock_app::settings(), size, app.view());
             let snapshot = ui.snapshot(&theme::theme()).unwrap();
@@ -58,6 +60,8 @@ mod tests {
             );
         }
         sherlock_ui::color::set_active(sherlock_ui::color::Theme::Dark);
+        let (width, height) = look::WINDOW;
+        let _ = app.update(Message::Resized(iced::Size::new(width, height)));
     }
 
     /// The narrow window of the captures: a laptop's half screen.
@@ -80,13 +84,87 @@ mod tests {
         ui.find(what).is_ok()
     }
 
+    /// Lot A-36: the keys of the window; Échap closes one thing at a time, then stops; on a
+    /// narrow window the list folds behind a button of the title bar.
+    #[test]
+    fn the_keys_close_one_thing_at_a_time_and_the_list_folds_when_narrow() {
+        use iced::keyboard::{Key, Modifiers, key::Named};
+        use sherlock_app::app::{Shortcut, shortcut};
+        let ctrl = Modifiers::CTRL;
+        let key = |c: &str| Key::Character(c.into());
+        assert!(matches!(shortcut(&key("n"), ctrl), Some(Message::New)));
+        assert!(matches!(
+            shortcut(&key("k"), ctrl),
+            Some(Message::Key(Shortcut::Search))
+        ));
+        assert!(matches!(
+            shortcut(&key("f"), ctrl),
+            Some(Message::Key(Shortcut::Search))
+        ));
+        assert!(matches!(
+            shortcut(&key("l"), ctrl),
+            Some(Message::Key(Shortcut::Field))
+        ));
+        assert!(matches!(
+            shortcut(&key("C"), ctrl | Modifiers::SHIFT),
+            Some(Message::Key(Shortcut::CopyLast))
+        ));
+        assert!(
+            shortcut(&key("c"), ctrl).is_none(),
+            "Ctrl + C stays the field's"
+        );
+        assert!(shortcut(&key("k"), Modifiers::empty()).is_none());
+        assert!(matches!(
+            shortcut(&Key::Named(Named::Escape), Modifiers::empty()),
+            Some(Message::Key(Shortcut::Escape))
+        ));
+
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let _ = app.update(Message::Event(json!({"event": "request", "text": "x"})));
+        let _ = app.update(Message::Rename);
+        let _ = app.update(Message::Journal);
+        let _ = app.update(Message::Key(Shortcut::Escape));
+        assert!(
+            app.renaming.is_none() && app.journal.is_some(),
+            "the new name first"
+        );
+        let _ = app.update(Message::Key(Shortcut::Escape));
+        assert!(
+            app.journal.is_none() && app.thread.running,
+            "then the journal"
+        );
+
+        assert!(!app.narrow());
+        let _ = app.update(Message::Resized(iced::Size::new(700.0, 600.0)));
+        assert!(app.narrow());
+        assert!(!found_at(&app, "Nouveau projet", (700.0, 600.0)), "folded");
+        let _ = app.update(Message::Key(Shortcut::Search));
+        assert!(app.sidebar, "Ctrl + K shows the list to search it");
+        assert!(found_at(&app, "Nouveau projet", (700.0, 600.0)));
+        capture(&mut app, "sherlock-app-list-folded");
+        let _ = app.update(Message::Resized(iced::Size::new(700.0, 600.0)));
+        let _ = app.update(Message::Key(Shortcut::Search));
+        let _ = app.update(Message::Key(Shortcut::Escape));
+        assert!(!app.sidebar, "Échap folds it again");
+        let _ = app.update(Message::New);
+        assert!(!app.sidebar);
+        let _ = app.update(Message::Resized(iced::Size::new(1100.0, 720.0)));
+        assert!(!app.narrow());
+    }
+
+    fn found_at(app: &App, what: &str, size: (f32, f32)) -> bool {
+        let mut ui = Simulator::with_size(sherlock_app::settings(), size, app.view());
+        ui.find(what).is_ok()
+    }
+
     #[test]
     fn with_nothing_open_sherlock_welcomes() {
-        let (app, _) = App::new(None, None);
+        let (mut app, _) = App::new(None, None);
         assert!(found(&app, "Demande à Sherlock"));
         assert!(found(&app, "Aucune conversation."));
         assert!(found(&app, "Nouvelle conversation"));
-        capture(&app, "sherlock-app-empty");
+        capture(&mut app, "sherlock-app-empty");
     }
 
     #[test]
@@ -129,7 +207,7 @@ mod tests {
             assert!(found(&app, shown), "{shown}");
         }
         assert!(said(&app, "Il me faut ton accord pour "));
-        capture(&app, "sherlock-app-running");
+        capture(&mut app, "sherlock-app-running");
         let _ = app.update(Message::Event(json!({"event": "stopped"})));
         assert!(found(&app, "Réponse arrêtée.") && found(&app, "Envoyer"));
     }
@@ -168,13 +246,13 @@ mod tests {
             !app.thread.writing_rendered.items().is_empty(),
             "written as it comes"
         );
-        capture(&app, "sherlock-app-markdown");
+        capture(&mut app, "sherlock-app-markdown");
         // Ended, the last request can be sent again.
         let _ = app.update(Message::Event(
             json!({"event": "answer", "text": "Relancée."}),
         ));
         assert!(found(&app, "Réessayer"));
-        capture(&app, "sherlock-app-answered");
+        capture(&mut app, "sherlock-app-answered");
         assert!(!sherlock_app::outside::openable("file:///etc/passwd"));
     }
 
@@ -187,7 +265,7 @@ mod tests {
         let asked = "Explique cette erreur.\n\n```sh\nmake test\n```\n\n```\nerror: boom\n```";
         let _ = app.update(Message::Event(json!({"event": "request", "text": asked})));
         assert!(found(&app, "Copier"), "the request's code blocks");
-        capture(&app, "sherlock-app-request-fences");
+        capture(&mut app, "sherlock-app-request-fences");
     }
 
     /// Lot A-28d3: the list searched, its excerpt; the conversation open renamed and deleted,
@@ -219,7 +297,7 @@ mod tests {
         assert_eq!(app.hits.as_ref().map(Vec::len), Some(1));
         assert!(found_text(&app, "Installe Steam"));
         assert!(!found_text(&app, "Le réseau est lent"));
-        capture(&app, "sherlock-app-search");
+        capture(&mut app, "sherlock-app-search");
         let _ = app.update(Message::Search(String::new()));
         assert!(app.hits.is_none() && found_text(&app, "Le réseau est lent"));
         let id = Id::parse(&app.list[0].id).unwrap();
@@ -267,7 +345,7 @@ mod tests {
             &app,
             "Ces fichiers sont envoyés à Sherlock avec ta demande."
         ));
-        capture(&app, "sherlock-app-attached");
+        capture(&mut app, "sherlock-app-attached");
         let _ = app.update(Message::Remove(0));
         assert_eq!(app.attached, ["/home/camille/plan.md"]);
         for n in 0..6 {
@@ -324,7 +402,7 @@ mod tests {
         assert!(found(&app, "Toutes les conversations"));
         assert!(found(&app, "Réglages du projet"));
         assert!(!found(&app, "Quelle heure à Tokyo ?"));
-        capture(&app, "sherlock-app-project");
+        capture(&mut app, "sherlock-app-project");
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("app-project-window");
         let _ = std::fs::remove_dir_all(&dir);
         app.root = Some(dir.clone());
@@ -334,7 +412,7 @@ mod tests {
         assert!(found(&app, "MÉMOIRE DU PROJET"));
         assert!(found(&app, "Le site se déploie le vendredi."));
         assert!(found(&app, "Supprimer le projet"));
-        capture(&app, "sherlock-app-project-settings");
+        capture(&mut app, "sherlock-app-project-settings");
         let _ = app.update(Message::Project(Edit::Delete));
         assert!(found(&app, "Les garder hors projet"));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -376,7 +454,7 @@ mod tests {
         assert!(found(&app, "Lecture : lire_fichier"));
         assert!(found(&app, "redemarrer_conteneur, avec ton accord"));
         assert!(!found(&app, "vider_corbeille : refusé"));
-        capture(&app, "sherlock-app-journal");
+        capture(&mut app, "sherlock-app-journal");
         let _ = app.update(Message::JournalAll(true));
         assert!(found(&app, "vider_corbeille : refusé"));
         // Shown again, the conversation comes back.

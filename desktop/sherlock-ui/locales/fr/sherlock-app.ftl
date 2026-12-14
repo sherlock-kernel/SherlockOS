@@ -21,6 +21,7 @@ sherlock-app-newer = Cette conversation vient d'une version plus récente. Elle 
 sherlock-app-minimize = Réduire
 sherlock-app-maximize = Agrandir
 sherlock-app-close = Fermer
+sherlock-app-show-list = Afficher les conversations
 sherlock-app-copy = Copier
 sherlock-app-copy-answer = Copier la réponse
 sherlock-app-retry = Réessayer

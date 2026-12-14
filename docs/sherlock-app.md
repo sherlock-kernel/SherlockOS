@@ -42,7 +42,7 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
   « Interrompu avant la fin. ».
 - **What went wrong** shows under the field: the service not found, three requests already
   running, a conversation too long, or written by a newer version.
-- Ctrl + N opens a new conversation.
+- Ctrl + N opens a new conversation; the other keys are in « Summoning and the window ».
 
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
@@ -67,6 +67,20 @@ The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field 
   card in a window, not as a menu.
 - Inquiry's panel draws the same conversation without the buttons under the answers
   (`view::thread`); the application uses `view::thread_with`.
+
+## Summoning and the window (lot A-36)
+
+- **The field has the keyboard** when the window opens, when it is shown again (a second
+  start hands it `show`), on « Nouvelle conversation » and on each conversation chosen.
+- **Keys**: Ctrl + N a new conversation; Ctrl + K or Ctrl + F the search of the list; Ctrl + L
+  the field; Ctrl + Maj + C copies the last answer; « Échap » closes one thing at a time, the one
+  over the others first (the new name, the question of a deletion, the journal, the list on a
+  narrow window), then stops the request running. Ctrl + C stays the field's.
+- **A narrow window** (under 860 wide, `sherlock_app::FOLD_WIDTH`) folds the list away: a
+  button at the left of the title bar (« Afficher les conversations ») shows it over the
+  conversation, on a veil whose click closes it; a conversation chosen closes it too. The
+  project's dropdown leaves the header there. The window learns its size from iced's resize
+  events.
 
 ## The steps as a stream (lot A-31)
 
@@ -261,7 +275,9 @@ written twice, dark at 1100 by 720 (`<name>-dark-wide`) and light at 820 by 600
 (`<name>-light-narrow`); `empty`, `running`, `markdown`, `answered` and `attached` are visual
 references (`desktop/visual-check/references`). With A-34: the field written while he answers,
 on two lines, kept when an earlier request is accepted; « Réessayer » handing the last request;
-« Copier la réponse » under each answer, « Réessayer » under the last once ended. With A-28d2: `outside` (only the web and mail open); the Markdown
+« Copier la réponse » under each answer, « Réessayer » under the last once ended. With A-36:
+the keys, « Échap » closing one thing at a time then stopping, the list folded on a narrow
+window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-28d2: `outside` (only the web and mail open); the Markdown
 of an answer and of words being written, parsed once, the code block's « Copier »; capture
 `sherlock-app-markdown`. With A-28d3: the list searched through a real service (only the
 answer to the query typed counts, the field emptied brings the list back), the conversation

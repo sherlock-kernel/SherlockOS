@@ -27,7 +27,28 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        let body = row![self.sidebar(), self.conversation()].height(Length::Fill);
+        // On a narrow window the list folds away; shown, it lies over the conversation, and
+        // a click beside it closes it (lot A-36).
+        let body: Element<'_, Message> = match (self.narrow(), self.sidebar) {
+            (false, _) => row![self.sidebar(), self.conversation()]
+                .height(Length::Fill)
+                .into(),
+            (true, false) => self.conversation(),
+            (true, true) => iced::widget::stack![
+                self.conversation(),
+                row![
+                    self.sidebar(),
+                    mouse_area(
+                        container(Space::new())
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .style(theme::scrim)
+                    )
+                    .on_press(Message::Sidebar),
+                ],
+            ]
+            .into(),
+        };
         container(column![self.title_bar(), body])
             .width(Length::Fill)
             .height(Length::Fill)
@@ -52,15 +73,28 @@ impl App {
                 Message::Window(WindowAction::Close),
             ],
         );
-        let line = row![
-            badge,
-            ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
-            ui::ellipsis(title.unwrap_or_default()).color(color::palette().text_tertiary),
-            space::horizontal(),
-            controls,
-        ]
-        .spacing(metrics::GAP_ICON)
-        .align_y(Alignment::Center);
+        let mut line = iced::widget::Row::new();
+        if self.narrow() {
+            line = line.push(ui::toolbar_button(
+                sherlock_ui::icon::Icon::Sidebar,
+                t::SHOW_LIST.get(),
+                Some(Message::Sidebar),
+            ));
+        }
+        let line = line
+            .push(
+                row![
+                    badge,
+                    ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
+                    ui::ellipsis(title.unwrap_or_default()).color(color::palette().text_tertiary),
+                    space::horizontal(),
+                    controls,
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            )
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
         let (left, right) = metrics::TITLE_BAR_PADDING;
         let bar = container(line)
             .width(Length::Fill)
@@ -193,13 +227,13 @@ impl App {
             .into(),
             None => row![
                 self.heading(title),
-                // Into a project, or out of any (lot A-28g).
-                ui::dropdown(
+                // Into a project, or out of any (lot A-28g); not on a narrow window.
+                (!self.narrow()).then(|| ui::dropdown(
                     self.places(),
                     self.place(),
                     |place| Message::Project(Edit::Move(place)),
                     look::PLACE_WIDTH,
-                ),
+                )),
                 // The journal of the conversation, or of everything (lot A-28e).
                 ui::chip(
                     steps::JOURNAL.get(),
