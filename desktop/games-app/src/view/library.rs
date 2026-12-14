@@ -11,7 +11,7 @@ use iced::{Alignment, Length};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::typography;
 
-use super::{Part, fraction, label, muted, title};
+use super::{Part, fraction, label, muted};
 use crate::app::library::{BAR_HEIGHT, Filter};
 use crate::app::{App, Message, Picture, Target};
 
@@ -261,12 +261,7 @@ impl App {
                     1.0
                 })
                 .into(),
-            None => {
-                container(title(game.name.as_str(), look::NAME_SIZE).align_x(Alignment::Center))
-                    .center(Length::Fill)
-                    .padding(look::SMALL_GAP)
-                    .into()
-            }
+            None => super::generated_cover(&game.id, game.name.as_str(), look::SECTION_TITLE_SIZE),
         };
         let mut layers = stack![picture];
         if let Some((done, paused)) = state.bar {

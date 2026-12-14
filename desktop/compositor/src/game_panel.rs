@@ -12,7 +12,9 @@
 //! of the game mode (`mode_switch.rs`). Hidden, a window is out of the space: it draws nothing and
 //! takes no input, but its application runs on, a call with it. The compositor writes where each
 //! companion stands in `$XDG_RUNTIME_DIR/sherlockos-companions`, a line each while it has a
-//! window: `discord shown`, `rsi-launcher hidden`.
+//! window: `discord shown`, `rsi-launcher hidden`, `ea shown`. The Windows launchers on Proton
+//! (the EA app, lot G-16) are companions as the RSI Launcher is, by the classes Wine gives
+//! their programs' windows.
 
 use std::io::Read as _;
 use std::path::Path;
@@ -43,16 +45,51 @@ pub enum Companion {
     Discord,
     /// Star Citizen's launcher (lot G-08), an ordinary window over the Games interface.
     RsiLauncher,
+    /// The EA app on Proton (lot G-16), the same.
+    EaApp,
+    /// Ubisoft Connect on Proton (lot G-17), the same.
+    UbisoftConnect,
 }
 
+/// Ubisoft Connect's programs, as Wine names their X11 windows
+/// (`games::source::wine::ubisoft`).
+const UBISOFT_CONNECT: [&str; 7] = [
+    "ubisoftconnect.exe",
+    "upc.exe",
+    "uplaywebcore.exe",
+    "ubisoftgamelauncher.exe",
+    "ubisoftgamelauncher64.exe",
+    "uplayservice.exe",
+    "uplaycrashreporter.exe",
+];
+
+/// The EA app's programs, as Wine names their X11 windows (`games::source::wine::ea`).
+const EA_APP: [&str; 8] = [
+    "ealauncher.exe",
+    "eadesktop.exe",
+    "eabackgroundservice.exe",
+    "ealocalhostsvc.exe",
+    "eaconnect_microsoft.exe",
+    "qtwebengineprocess.exe",
+    "link2ea.exe",
+    "igoproxy64.exe",
+];
+
 impl Companion {
-    pub const ALL: [Self; 2] = [Self::Discord, Self::RsiLauncher];
+    pub const ALL: [Self; 4] = [
+        Self::Discord,
+        Self::RsiLauncher,
+        Self::EaApp,
+        Self::UbisoftConnect,
+    ];
 
     /// Its word in the request and state files.
     pub fn key(self) -> &'static str {
         match self {
             Self::Discord => "discord",
             Self::RsiLauncher => "rsi-launcher",
+            Self::EaApp => "ea",
+            Self::UbisoftConnect => "ubisoft",
         }
     }
 
@@ -60,6 +97,8 @@ impl Companion {
         match self {
             Self::Discord => &NAMES,
             Self::RsiLauncher => &[crate::game_front::RSI_LAUNCHER],
+            Self::EaApp => &EA_APP,
+            Self::UbisoftConnect => &UBISOFT_CONNECT,
         }
     }
 
@@ -486,6 +525,18 @@ mod tests {
         assert_eq!(
             Companion::of(["Rsi Launcher.exe", ""]),
             Some(Companion::RsiLauncher)
+        );
+        assert_eq!(
+            Companion::of(["eadesktop.exe", "EADesktop.exe"]),
+            Some(Companion::EaApp)
+        );
+        assert_eq!(
+            Companion::of(["upc.exe", "upc.exe"]),
+            Some(Companion::UbisoftConnect)
+        );
+        assert_eq!(
+            Request::parse("show ea"),
+            Some((Request::Show, Companion::EaApp))
         );
     }
 }

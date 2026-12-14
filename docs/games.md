@@ -167,6 +167,8 @@ a launcher installed later shows at the next reading.
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>`, `heroic:nile:<appName>` | Its installed games (Epic through Legendary, GOG, Amazon through Nile), play time, covers from its cache, launch through Heroic, the game running; Heroic installed by `sherlockos-heroic` (lot G-11, below) |
 | Prism Launcher | `source/prism.rs` | `prism:<instance>` | Its Minecraft instances, last launch and play time, launch, the game running, its end |
 | RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
+| EA app | `source/wine.rs`, `source/wine/ea.rs` | `ea:<game>` | The EA app installed by `sherlockos-ea-app` on GE-Proton and its progress, its installed games, launch, the game running, its end (lot G-16, below) |
+| Ubisoft Connect | `source/wine.rs`, `source/wine/ubisoft.rs` | `ubisoft:<game>-<id>` | Ubisoft Connect installed by `sherlockos-ubisoft-connect`, its installed games from the prefix's registry, launch by `uplay://launch/<id>/0`, the game running, its end (lot G-17, below) |
 | Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
@@ -174,7 +176,9 @@ whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-
 starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
 (Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
 to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
-`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last), so that
+`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `ea`,
+`ubisoft` and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
+digit, never `..`), so that
 no id reaches a launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
@@ -194,8 +198,9 @@ server empties it and adds the compositor's activation token).
    folders are concerned; what it prints or writes is data, never a command.
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
-Planned next, each as a module: installs and removals of Heroic's games from our interface,
-Battle.net through Lutris. A game added by hand has its source since lot G-10, Star Citizen its own
+Planned next, each as a module: installs and removals of Heroic's games from our interface;
+Ubisoft Connect, Battle.net and the Rockstar Games Launcher as Windows launchers on Proton, as
+the EA app is since lot G-16. A game added by hand has its source since lot G-10, Star Citizen its own
 since lot G-08: the Star Citizen Linux Users Group's way is not Lutris' (below).
 
 ### Prism Launcher (lot G-09)
@@ -451,19 +456,158 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
 
 ### EA app, Ubisoft Connect, Battle.net
 
-Not done in this lot; what exists today (Heroic 2.22.4, Lutris 0.5.23):
+Since lot G-16 the EA app is a launcher of its own on GE-Proton (below), as Ubisoft Connect,
+Battle.net and the Rockstar Games Launcher are to be. What Heroic and Lutris do for them stays
+true (Heroic 2.22.4, Lutris 0.5.23):
 
 - **Through Heroic**: an Epic game published by EA or Ubisoft starts through the EA app or
   Ubisoft Connect, which Legendary installs in the game's prefix (`--origin`, `--ubisoft` of
   `legendary launch`): it runs on the same GE-Proton. Heroic has no EA, Ubisoft or Battle.net
-  store; their launchers alone can be added as « sideloaded » Windows programs, which Heroic
-  does not support for them.
-- **Through Lutris**: Lutris has services for Battle.net, the EA app and Ubisoft Connect (their
-  libraries, their installers from lutris.net), and its Wine runner now runs GE-Proton through
-  umu. It is the recommended way for those three: Lutris is already a source here
-  (`lutris:<slug>`), and Battle.net through Lutris is planned (above).
+  store.
+- **Through Lutris**: Lutris has services for Battle.net, the EA app and Ubisoft Connect; a game
+  Lutris installed is Lutris' (`lutris:<slug>`).
 - **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
   prefix; nothing to add.
+
+## The Windows launchers on Proton (lots G-16 and G-17)
+
+Every game of SherlockOS runs on Proton. The launchers that only exist for Windows run on
+GE-Proton through umu, each in a prefix of its own, as the RSI Launcher does (lot G-08): one
+helper per launcher, one source of games for all of them (`source/wine.rs`), each launcher a
+`Launcher` that names its programs and reads its games (`source/wine/<launcher>.rs`).
+
+- **The helper** `sherlockos-<launcher>` (`distro/packages/sherlockos/gaming`, in `/usr/bin` with
+  the module Gaming; what they share in `/usr/lib/sherlockos/gaming/wine-launcher.sh`):
+  `install`, `open` (install when missing, then the launcher), `launch [-- ARG…]` (the launcher
+  with its own arguments: an address it opens, its command line), `run -- EXE [ARG…]` (a
+  program of the prefix, a game: an absolute path inside the prefix's `drive_c`, a link out of
+  it refused), `status`, each with `--prefix`. The prefix is `~/Games/<launcher>`, marked
+  `.sherlockos-proton`. umu downloads GE-Proton and Steam's runtime the first time, about 1 GB,
+  GE-Proton's against the checksum of its release.
+- **The installer** is the publisher's, from its own address, downloaded into
+  `~/.cache/sherlockos/<key>`. The publishers give no checksum of it: its **Authenticode
+  signature** is checked instead, as Windows checks it before running it, by
+  `sherlockos-authenticode` (Python's standard library and the `openssl` command): the program's
+  digest is the one the signature holds, the signer's signature over its attributes verifies,
+  its certificate is for code signing and chains to a root of the system's bundle (or to a root
+  pinned by its SHA-256, which the signature carries), and its organization is the publisher's.
+  A certificate expired since is checked at the time of the signature's timestamp, read but its
+  own signature not checked. A program not signed by the publisher is removed, not run, and the
+  install fails with `checksum`. Checked against the real installers on 2026-12-14: the EA app's
+  is signed by « Electronic Arts, Inc. » (DigiCert's chain, in the system's bundle); Ubisoft
+  Connect's by « UBISOFT ENTERTAINMENT INC. » through Microsoft's code signing service, whose
+  root, « Microsoft Identity Verification Root Certificate Authority 2020 », is not in Mozilla's
+  bundle: pinned by its SHA-256 (`5367f20c…2e1270`, the certificate Microsoft's PKI repository
+  serves). Its certificate lives three days: it is checked at its timestamp's time
+  (2025-09-08 for the installer of that day).
+- **umu**: `GAMEID` and `STORE` are set (the EA app: `umu-ea`, `ea`; Ubisoft Connect:
+  `umu-ubisoftconnect`, `ubisoft`). umu's database
+  (`Open-Wine-Components/umu-database`, `umu-database.csv`, read on 2026-12-14) has no entry for
+  the launchers themselves: no `umu-ea`, `umu-ubisoftconnect`, `umu-battlenet` nor `umu-rockstar`;
+  its only Rockstar rows are GTA V's and Red Dead Redemption 2's own (`umu-271590`,
+  `umu-1174180`, « Standalone Rockstar installer »), for the game started alone. protonfixes
+  then runs no fix but its store's defaults (`gamefixes-ea`, empty; `gamefixes-ubisoft` holds
+  fixes of some games by their own umu id, which a launcher's GAMEID never is). The fixes of a game are
+  umu's for the program umu starts: a game the launcher starts gets the launcher's, so
+  per-game fixes do not apply here, as under Lutris. What GE-Proton itself does for the launchers
+  (its Wine knows several of them by their programs) applies.
+- **The state** for « Lanceurs », as Heroic's: `~/.local/share/sherlockos/games/<key>-install`
+  (`running <pid> <done> <total>`, the installer's bytes; the installer's own run counts as
+  done), its log beside it (`<key>-install.log`); `failed <reason>` when it failed (`space`,
+  `download`, `checksum`, `prepare`, `installer`, `missing`, `other`). The tile says « Installer,
+  puis ouvrir », « Installation… 40 % », then « Ouvrir tel quel »; a failed install shows as not
+  installed, the next one writes over it.
+- **The installer's run**: with Proton's verb `run`, in the background; the helper waits until
+  the launcher's program is in the prefix, then lets the installer go on at most `SETTLE`
+  seconds: some installers start the launcher at their end and never return.
+- **The mark**: `launch` and `run` give the program `SHERLOCKOS_LAUNCHER=<key>`, which Wine hands
+  down to every program the launcher starts. A process of the user with it whose Windows
+  program (its command line, `C:\…` or `Z:\<prefix>\drive_c\…`) is in a game's folder is that
+  game: « Revenir au jeu » (its processes, lot G-14), the card it renders on, « Quitter le jeu »
+  (`SIGTERM` to its programs, the launcher kept), the play time SherlockOS counts
+  (`played.rs`). Processes with the mark and no game yet: « le lanceur démarre »
+  (`Starting::Launcher`). For the compositor, a window whose process has the mark is a game's
+  (kept on the screen in the game mode, out of « Fenêtres »), unless it is one of the launcher's
+  own programs: those are a **companion** (ADR 0066): closing hides it in the game mode, and its
+  row in « Accès rapide » (« EA app », « Ouvert », « Masqué » or « En arrière-plan ») brings it
+  back. The dock of the desktop never shows the launcher's windows (`mime_apps::games`). The
+  launcher's output goes to `<prefix>/sherlockos-launch.log`.
+
+### EA app (lot G-16)
+
+- **`sherlockos-ea-app`**, prefix `~/Games/ea-app`. The installer:
+  `https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe`
+  (the address of the EA app's site, and Lutris'), signed by « Electronic Arts, Inc. », run with
+  `EAX_LAUNCH_CLIENT=0` (Lutris' way: no client at its end). The EA app is then
+  `drive_c/Program Files/Electronic Arts/EA Desktop/EA Desktop/EALauncher.exe`; when it lands
+  in a folder named after its version (`EA Desktop/<version>/EA Desktop`) it is moved there,
+  as Lutris does. No winetricks: Proton has the fonts and the runtime the EA app needs.
+- **Its games** (`source/wine/ea.rs`): each folder of `drive_c/Program Files/EA Games` (the EA
+  app's default) with a manifest `__Installer/installerdata.xml` (EA's « DiP » manifest, which
+  Origin wrote and the EA app still does): its title (`<gameTitle locale="fr_FR">`, else
+  `en_US`, else the first; `<localeInfo><title>` in Origin's older manifests), its program
+  (`<runtime><launcher><filePath>`, `[<registry key>]` then a path in the game's folder, a trial
+  left out; a path out of the folder is refused). The id is the folder's name made a slug
+  (`ea:the-sims-4`).
+- **« Jouer »** runs the game's program in the prefix (`run`): EA's games hand over to the EA app
+  themselves for the account and their DRM. `origin2://game/launch?offerIds=<offer>` would ask
+  the EA app, but the offer's id is only in the EA app's own list, which it keeps encrypted
+  (`ProgramData/EA Desktop/…/IS`), and on EA's servers. A game whose program is not found opens
+  the EA app. « Options » › « Ouvrir dans EA app » opens it too: installing, updating and
+  removing games stay there.
+- **The companion**: `ea`, by the classes of the EA app's programs (`eadesktop.exe`,
+  `ealauncher.exe`, `eabackgroundservice.exe`, `ealocalhostsvc.exe`, `eaconnect_microsoft.exe`,
+  `qtwebengineprocess.exe`, `link2ea.exe`, `igoproxy64.exe`); its tray item is looked for by
+  « ea app ».
+- **Tests**: `cargo test -p games` (`source/wine.rs`: ids, paths, the mark, the processes, the
+  launch of each kind; `source/wine/ea.rs`: a manifest of DiP 4 and one of DiP 2, hostile
+  paths, the library), `cargo test -p games-app` (a launcher's row in « Accès rapide »),
+  `cargo test -p compositor` (the companion, the mark),
+  `distro/packages/sherlockos/gaming/tests/test-wine-launchers.sh` (`just test-update`: the
+  helper with umu-run, curl and df stood in for: the first `open`, the next one, a game run,
+  programs out of the prefix refused, an installer not signed, too little room; then
+  `sherlockos-authenticode` against a program signed in the test by a CA of its own:
+  accepted, then refused changed, by another signer, under a root not trusted).
+- **Not verified on a machine** (nothing of the EA app was installed for this lot): the EA
+  app's install and start under GE-Proton through umu, the classes of its windows, the
+  manifests of today's games (written from the format as it is known, not read from a real
+  install), a game started by its program
+  handing over to the EA app, the mark handed down by Wine to the games the EA app starts, its
+  tray item's name. **Not done**: games installed elsewhere than `Program Files/EA Games`,
+  covers, sizes, installing or removing games from our interface, uninstalling the EA app.
+
+### Ubisoft Connect (lot G-17)
+
+- **`sherlockos-ubisoft-connect`**, prefix `~/Games/ubisoft-connect`. The installer:
+  `https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe` (the
+  address of Ubisoft Connect's site, and Lutris'), signed by « UBISOFT ENTERTAINMENT INC. »
+  under Microsoft's pinned root (above), run silently (`/S`). Before it, Ubisoft Connect's
+  settings (`drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/settings.yaml`) turn its
+  overlay off, as Lutris writes them, unless the file is there: its overlay hooks the games'
+  rendering. Ubisoft Connect is then `drive_c/Program Files (x86)/Ubisoft/Ubisoft Game
+  Launcher/UbisoftConnect.exe`.
+- **Its games** (`source/wine/ubisoft.rs`, `source/wine/registry.rs`): the keys
+  `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>` of the prefix's
+  `system.reg` (Wine's text format, its escapes read, string values only), `<id>` Ubisoft's
+  number of the game, `InstallDir` its folder (`C:/…`, or `Z:\…` inside the prefix; another
+  drive is left out). A folder that is not there is left out. The name is the folder's
+  (Ubisoft's titles are in its configuration cache, a format of its own, not read), the id the
+  name made a slug and the number (`ubisoft:trackmania-5595`).
+- **« Jouer »** hands Ubisoft Connect `uplay://launch/<id>/0` (`launch -- uplay://…`), as its own
+  shortcuts do: the one running gets it, else it starts with it; it signs the account in,
+  updates the game and starts it. « Ouvrir dans Ubisoft Connect » opens it.
+- **The companion**: `ubisoft`, by the classes of its programs (`ubisoftconnect.exe`, `upc.exe`,
+  `uplaywebcore.exe`, `ubisoftgamelauncher.exe`, `ubisoftgamelauncher64.exe`,
+  `uplayservice.exe`, `uplaycrashreporter.exe`); its tray item is looked for by « ubisoft ».
+- **Tests**: `source/wine/registry.rs` (keys, escapes, Windows paths), `source/wine/ubisoft.rs`
+  (the library from a `system.reg`, hostile keys and other drives left out, the address), and
+  `test-wine-launchers.sh` (the silent installer, the signer and the pinned root asked, the
+  overlay's settings, the user's kept, the address handed over).
+- **Not verified on a machine**: Ubisoft Connect's install and start under GE-Proton, the
+  classes of its windows, a real `system.reg` of it (the key and `InstallDir` are the ones
+  Playnite's Ubisoft integration reads), `uplay://` handed to it on its command line
+  while it runs and while it does not, its tray item's name. **Not done**: games' real titles,
+  covers, sizes, installing or removing games from our interface.
 
 ## Games added by hand (lot G-10)
 
@@ -551,19 +695,19 @@ source's. The table is read from the code (`desktop/games/src/source/*.rs`, the 
 | | Steam | Heroic (Epic, GOG, Amazon) | RSI Launcher (Star Citizen) | Prism Launcher (Minecraft) | Added by hand | Lutris |
 | --- | --- | --- | --- | --- | --- | --- |
 | Library entry | yes, the account's games not installed too | installed games | yes | each instance | yes | installed games |
-| Covers | Steam's cache | Heroic's image cache (the pictures Heroic showed once) | none: a tile with its name (no art of ours may be shipped) | none: a tile with its name | the user's picture | none |
+| Covers | Steam's cache | Heroic's image cache (the pictures Heroic showed once) | none may be shipped (Cloud Imperium's art); **after (G-14e): a cover drawn for it**, a night-blue ground and its name | none may be shipped (Mojang's art); **after: a cover drawn**, grass over earth | the user's picture | **after: a cover drawn**, a ground of its own |
 | Play time, last played | Steam's | Heroic's `timestamp.json` | before: none; **after: counted by the interface** (`played.rs`) | Prism's `instance.cfg` | counted by its own start | Lutris' |
-| Download, install progress | yes, « Téléchargements », its toasts | in Heroic | the helper's progress, its failures (G-08b) | — (Prism downloads at the launch) | — | in Lutris |
+| Download, install progress | yes, « Téléchargements », its toasts | in Heroic; **after (G-14e): followed in « Téléchargements »** from Heroic's logs | the helper's progress, its failures (G-08b) | — (Prism downloads at the launch) | — | in Lutris |
 | Uninstall | yes | before: none; **after: « Ouvrir dans Heroic » in « Options »**, where Heroic removes it | yes, through the helper (G-08b), the game's files kept or not | in Prism | removed from the list (G-10) | in Lutris |
 | Launch screen | Steam's steps, shaders, questions | « le lanceur démarre » while Legendary, gogdl or Nile prepares it | the launcher's question | Prism's start | the start | no step read |
-| Running detection | the reaper, `RunningAppID` | Windows games; before: never a native (Linux) game; **after: a native game by its folder** | `StarCitizen.exe` | Java in the instance's folder | the `SHERLOCKOS_GAME` mark | not read |
-| « Revenir au jeu » | `steam_app_<id>` | before: no; **after: by its processes** | `star-citizen` | before: no; **after: by its processes** | before: no; **after: by its processes** | — (not seen running) |
+| Running detection | the reaper, `RunningAppID` | Windows games; before: never a native (Linux) game; **after: a native game by its folder** | `StarCitizen.exe` | Java in the instance's folder | the `SHERLOCKOS_GAME` mark | before: not read; **after (G-14e): `LUTRIS_GAME_UUID` and `GAME_NAME`** |
+| « Revenir au jeu » | `steam_app_<id>` | before: no; **after: by its processes** | `star-citizen` | before: no; **after: by its processes** | before: no; **after: by its processes** | before: not seen running; **after: by its processes** |
 | Window kept in front in game mode, out of « Fenêtres » | yes | before: no; **after: `HEROIC_APP_NAME`** | yes (Wine's class) | before: no; **after: `INST_ID` and `INST_MC_DIR`** | before: no; **after: `SHERLOCKOS_GAME`** | no |
-| « Quitter le jeu » from the menu | yes | before: no; **after: its processes ended** | before: no; **after: `StarCitizen.exe` ended, the launcher kept** | yes (its Java) | yes | no |
+| « Quitter le jeu » from the menu | yes | before: no; **after: its processes ended** | before: no; **after: `StarCitizen.exe` ended, the launcher kept** | yes (its Java) | yes | before: no; **after: its processes ended** |
 | Graphics card chosen per game (J-43) | yes, in its launch options | no: Heroic, already running, starts the game with its own environment | no: the RSI Launcher starts it | no: Prism starts it | before: given to the program the interface starts, but not offered in « Options »; **after: offered there** | no |
 | Card the game renders on, read back | yes | **after: yes** (its processes) | **after: yes** | **after: yes** | **after: yes** | no |
 | Proton shown | chosen per game | read only (Heroic's setting) | before: nothing; **after: « GE-Proton », read only** | — (Java) | its GE-Proton for a Windows program | no |
-| MangoHud counter | yes | no | no | no | no | no |
+| MangoHud counter | yes | no | no | no | before: no; **after (G-14e): yes**, started by the interface with MangoHud's variables | no |
 | Controller, search, filters | the interface's, the same for every source | same | same | same | same | same |
 | Hidden from the desktop (ADR 0062) | launcher and `steam_app_` windows | launcher | windows by Wine's class | launcher | — | launcher |
 | Sherlock's games server | list, launch, diagnosis, logs | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis | list, launch, diagnosis, logs | list, launch, diagnosis |
@@ -592,12 +736,38 @@ How the gaps were closed:
 - **Uninstall.** Heroic removes its games itself (its runners keep their own state):
   « Ouvrir dans Heroic » in a game's « Options » opens it there.
 
-Still not as Steam, and why: Heroic's downloads (Heroic has no file to follow them), the card for
-games another launcher starts (the launcher, already running, gives its own environment), the
-MangoHud counter outside Steam (its launch options carry it), Lutris' running game (Lutris
-writes nothing while a game runs), the covers of Star Citizen and Minecraft.
+Lot G-14e closed four more:
+- **Heroic's downloads.** Heroic writes what Legendary, gogdl and Nile print as it comes in each
+  game's log, `$XDG_STATE_HOME/Heroic/logs/games/<appName>_<runner>/install.log` (or
+  `update.log`; the Flatpak's under `~/.var/app/com.heroicgameslauncher.hgl/.local/state`).
+  The source reads the end of a log written to within 30 s: the last `Progress: 12.34`, the last
+  `Downloaded: … MiB` and Legendary's `Download size: … MiB` (the words Heroic itself reads,
+  `onInstallOrUpdateOutput`); gogdl says no size, so the size is what the share and the bytes
+  give. At 100 %, or 30 s without a line (paused, cancelled, Heroic closed: it writes nothing
+  then), the download is no longer followed. A game downloaded for the first time is listed, not
+  installed, while it downloads, named by Heroic's library (`heroic::downloads_in`,
+  `parse_download`).
+- **Covers that may not be shipped.** No art of Star Citizen (Cloud Imperium's) or of Minecraft
+  (Mojang's) is under a licence that lets us ship it, and Lutris gives none: a game without a
+  picture gets a cover drawn for it (`view::generated_cover`, `look::generated_cover`): a deep
+  ground of its own, always the same for the game (Star Citizen's night blue, Minecraft's grass
+  over earth, one of six others by its id), its name large at the bottom on the left, cream, at
+  least 4.5:1 on every ground (`generated_covers_keep_their_ground_and_their_name_reads`; the
+  capture `games-library-generated-<theme>-1080p`).
+- **The MangoHud counter outside Steam.** A game added by hand, started by the interface, gets
+  MangoHud's variables (`MANGOHUD=1`, the frame limit's file), with the card chosen for it over
+  them (before, a card chosen dropped them); its « Compteur de performances » is offered in
+  « Options » and in « Accès rapide ». MangoHud's Vulkan layer draws over Proton's and native
+  Vulkan games; a native OpenGL game shows nothing (MangoHud would have to be preloaded).
+- **Lutris' running game.** Lutris writes no state while a game runs (only `now-playing.txt`, left
+  behind if it crashes), but gives every process it starts for a game `LUTRIS_GAME_UUID` and
+  `GAME_NAME` (`configure_game`): those processes are the game's, matched by name with the last
+  listing, for « Revenir au jeu », « Quitter le jeu » and the card read back.
 
-**Not verified on a machine**: the processes and the marks under Heroic's Flatpak and Prism's,
+Still not as Steam, and why: the card for games another launcher starts (the launcher, already
+running, gives its own environment), the MangoHud counter for those games for the same reason.
+
+**Not verified on a machine**: Heroic's logs of a real download (Legendary's, gogdl's and Nile's words, the Flatpak's state folder), Lutris' marks on a real game's processes, MangoHud's overlay over a game added by hand; the processes and the marks under Heroic's Flatpak and Prism's,
 a native GOG game, `SIGTERM` ending a game under umu; the compositor's matching by processes is
 tested with a real Xwayland window (`tests/game_front.rs`).
 
@@ -1126,7 +1296,7 @@ focus and « Revenir au bureau » stays pinned at the bottom.
 | « Son » | The default output's volume, by 5 % with left and right; A mutes | `pactl` or `wpctl` (`system-services`) |
 | « Luminosité » | The screen's brightness, by 5 %, never below 5 % | logind |
 | « Wi-Fi », « Bluetooth » | Side by side, each with its switch. A on « Wi-Fi » turns it on; on, it opens its page: the switch first (A turns it off), then the networks around, a secured one asking its password on the on-screen keyboard | NetworkManager, BlueZ |
-| « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
+| « Performances » | « Limite d'images » (« Aucune », 30, 40, 60, 90, 120 par seconde, at once in the game running), only with MangoHud; « Énergie » (« Économie », « Équilibré », « Performance »). Left and right change them; A opens their page of choices, on the one chosen. « Compteur de performances », only while a Steam game or a game added by hand (lot G-14e) runs and with MangoHud: the switch of its « Options » (lot J-42), MangoHud's overlay shown or hidden at once | MangoHud, power-profiles-daemon |
 | « Outils » | « Capture »: the panel closes, then a screenshot of the screen, as Print Screen. « Discord »: opens Discord over the game; shows or hides its window once open (lot Q-220); absent, installs its Flatpak from Flathub first. Its states are those of « Discord's states » below (lot J-49) | the compositor, `flatpak` |
 | « Fenêtres », only when another window is open in the mode (lot J-47, #878) | One row per window, its title: a browser opened from Steam, a program a game started. A shows it in front with the keyboard (the panel closes, out of its minimized state); X (F2 on a keyboard) asks its application to close it, its row gone at once, back at the next read if the application kept it (a question about unsaved work). Not listed: the interface, the companions (Discord and the RSI Launcher, their rows in « Outils », ADR 0066), a game Steam started, a dialog with a parent | the compositor (`game_windows.rs`): `$XDG_RUNTIME_DIR/sherlockos-game-windows` read, `sherlockos-game-window-request` written |
 | One line, only when true | « 3 conteneurs sont en pause pendant le jeu. »: the containers `surroundings` paused for the game (lot J-25) | `docker` |
@@ -1555,7 +1725,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 | « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
 | « Carte graphique » · the choice | Two cards, the dedicated one with its driver, a Steam game (lot J-43) | Its page: « Automatique » (« Suit le réglage du Menu : carte graphique dédiée. », or the integrated chip when « Menu » says so), « Carte graphique dédiée », « Puce graphique intégrée » (« Consomme moins d'énergie. Moins rapide. »), the one made checked; help « S'applique au prochain lancement. Steam redémarre alors une fois. » |
 | « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
-| « Compteur de performances », a switch | MangoHud installed, a Steam game | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
+| « Compteur de performances », a switch | MangoHud installed, a Steam game or a game added by hand (lot G-14e: the interface starts it with MangoHud's variables) | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
 | « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
 | « Vérifier les fichiers » | Installed, no download under way | `steam://validate/<appid>` |
 | « Ouvrir dans Steam » | The source opens a game's page | Steam's page of the game, in our frame |

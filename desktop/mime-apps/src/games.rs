@@ -31,10 +31,19 @@ pub fn is_game_related(id: &str, categories: &[String], exec: &str) -> bool {
             .any(|word| URLS.iter().any(|url| word.starts_with(url)))
 }
 
+/// The classes Wine gives the windows of the Windows launchers on Proton, after their programs:
+/// the EA app's (lot G-16), Ubisoft Connect's (lot G-17).
+const WINDOWS_LAUNCHERS: [&str; 4] = [
+    "ealauncher.exe",
+    "eadesktop.exe",
+    "ubisoftconnect.exe",
+    "upc.exe",
+];
+
 /// Whether the windows with this `app_id` (Wayland) or class (X11) are a launcher's or a
 /// game's, which no icon of the dock shows (ADR 0062): a launcher's id, `steamwebhelper`,
 /// `steam_app_<id>`, the class Proton gives a game, or the classes Wine gives the RSI Launcher
-/// and Star Citizen after their programs (lot G-08).
+/// and Star Citizen (lot G-08) and the Windows launchers on Proton after their programs.
 pub fn is_game_window(app_id: &str) -> bool {
     let lower = app_id.to_ascii_lowercase();
     let id = lower.strip_suffix(".desktop").unwrap_or(&lower);
@@ -43,6 +52,7 @@ pub fn is_game_window(app_id: &str) -> bool {
         || id.starts_with("steam_app_")
         || id == "rsi launcher.exe"
         || id == "starcitizen.exe"
+        || WINDOWS_LAUNCHERS.contains(&id)
 }
 
 /// Program that starts another on the dedicated card (`desktop/gpu-run`).
@@ -78,6 +88,9 @@ mod tests {
             "org.prismlauncher.PrismLauncher",
             "rsi launcher.exe",
             "StarCitizen.exe",
+            "EADesktop.exe",
+            "ealauncher.exe",
+            "UbisoftConnect.exe",
         ] {
             assert!(is_game_window(id), "{id}");
         }

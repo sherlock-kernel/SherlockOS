@@ -2100,16 +2100,21 @@ fn companions_are_quit_in_words_and_brought_back() {
 
     let _ = app.update(Message::Press(Press::Home));
     let status = Status {
-        rsi_launcher: Some(Panel::Hidden),
+        launchers: vec![(crate::quick::COMPANIONS[0], Panel::Hidden)],
         ..Status::default()
     };
     let _ = app.update(Message::QuickRead(Box::new(status)));
-    app.menu.as_mut().unwrap().focus_on(&Item::RsiLauncher);
+    app.menu
+        .as_mut()
+        .unwrap()
+        .focus_on(&Item::Launcher(crate::quick::RSI_LAUNCHER_KEY));
     assert!(
         app.quick_hints()
             .contains(&(look::Button::South, t::HINT_OPEN))
     );
-    let _ = app.update(Message::QuickItem(Item::RsiLauncher));
+    let _ = app.update(Message::QuickItem(Item::Launcher(
+        crate::quick::RSI_LAUNCHER_KEY,
+    )));
     assert!(app.menu.is_none(), "the menu closes");
     let asked = std::fs::read_to_string(dir.join(crate::quick::COMPANION_REQUEST_FILE));
     assert_eq!(asked.unwrap(), "show rsi-launcher\n");
