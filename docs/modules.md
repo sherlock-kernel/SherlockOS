@@ -9,7 +9,7 @@ Control Room's and Sherlock's come with the next lots (below).
 
 | Package | Holds | Installed |
 | --- | --- | --- |
-| `sherlockos-base` | The system, the desktop, Evidence, Control Room, Sherlock, the graphics stack, the sound, the portals, the fonts, Firefox, Flatpak with Flathub (`docs/packages.md`) | Always |
+| `sherlockos-base` | The system, the desktop, Evidence, Control Room, Sherlock, the graphics stack, the sound, the portals, the fonts, Firefox, Flatpak with Flathub, Arch's AppStream catalog for the store (`docs/packages.md`, `docs/store.md`) | Always |
 | `sherlockos-module-office` | GNOME Text Editor, Papers, Loupe, mpv, CUPS (its socket enabled by a link of the package), `libreoffice-fresh` and its French interface | Checked by default |
 | `sherlockos-module-gaming` | Steam (Proton comes through Steam), the 32-bit Mesa and Vulkan drivers (`lib32-mesa`, `lib32-vulkan-radeon`, `-intel`, `-swrast`), `lib32-pipewire`, `sherlockos-game-scheduler`, MangoHud, `umu-launcher` (a Windows game added by hand, on GE-Proton, lot G-10); `sherlockos-star-citizen` (the RSI Launcher, lot G-08) with what winetricks needs (`cabextract`, `unzip`, `perl`), `sherlockos-heroic` (Heroic's Flatpak for the user and GE-Proton as its default, lot G-11, with `python` and `tar`), `sherlockos-ea-app` (the EA app on GE-Proton, lot G-16, its installer's Authenticode signature checked by `/usr/lib/sherlockos/gaming/sherlockos-authenticode`), `sherlockos-ubisoft-connect` (Ubisoft Connect, lot G-17), `sherlockos-battlenet` (Battle.net, lot G-18), and `vm.max_map_count = 16777216` | Checked on a machine with a dedicated card |
 | `sherlockos-module-development` | `sherlockos-containers` (Docker, Compose, Buildx, the administrators in `docker`, `docs/containers.md`), `sherlockos-lab` (the Lab, `docs/lab.md`), `git`, `base-devel`, `rustup` and `mise` (the Lab's tools) | Unchecked |
@@ -54,7 +54,13 @@ It takes the updates' lock: one transaction at a time.
   the Steam library.
 - **WPS Office** (`office-wps`), an option of Office: `flatpak install --system` from Flathub once
   Office is there (added first if not), removed alone or with Office. Proprietary, not tested by
-  the CI.
+  the CI. The store's path refuses it (`refused=module`): it comes and goes as an option.
+
+One application at a time takes the same path, extended (ADR 0065, lot ST-03):
+`sherlockos-update app plan|add|remove`, the unit `sherlockos-app@.service`, its rule
+`50-sherlockos-app.rules` and its state `/var/lib/sherlockos-update/app` (`docs/store.md`). It
+refuses what a module requires, saying which module. System Flatpaks ask the administrator's
+password since then, the module's unit runs as root and is not asked twice.
 
 `/var/lib/sherlockos-update/module`, one `key=value` per line, for Control Room: `changed`,
 `action` (`add`, `remove`), `id`, `result` (`running`, `done`, `failed`), `step` (`check`,

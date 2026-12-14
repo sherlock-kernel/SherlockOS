@@ -2272,6 +2272,32 @@ fn captures_of_the_library() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// Lot G-14e: games without a picture we may show (Star Citizen's, Minecraft's, Lutris') get a
+/// cover drawn for them: a deep ground of their own, their name at the bottom on the left.
+#[test]
+fn captures_of_generated_covers() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        let mut app = library();
+        app.screen_size = iced::Size::new(1920.0, 1080.0);
+        app.notice = None;
+        for n in 1..=4 {
+            for kind in [Picture::Cover, Picture::Header, Picture::Hero] {
+                app.pictures.remove(&(id(n), kind));
+            }
+        }
+        plug(&mut app);
+        press(&mut app, Press::Next);
+        settle(&mut app);
+        let name = format!("library-generated-{theme_name}-1080p");
+        capture(&app, &name, (1600.0, 900.0));
+        assert!(shows(&app, "Les Rives d'Ambre", (1600.0, 900.0)), "{name}");
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
 /// The words and marks of the hint bar that the window cuts.
 fn hints_cut(app: &App, name: &str, size: (f32, f32)) -> Vec<String> {
     let ours: Vec<String> = app

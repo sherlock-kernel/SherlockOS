@@ -94,7 +94,10 @@ impl Styled {
             return None;
         }
         let (fg, bg) = crate::colors::cell(colors, changed, cell.fg, cell.bg, cell.flags);
-        let mut text = String::from(cell.c);
+        // The grid keeps a TAB in the cell where it started, for the copy: it is room, not a
+        // glyph (the font has none, and its shaper would move what follows).
+        let c = if cell.c == '\t' { ' ' } else { cell.c };
+        let mut text = String::from(c);
         if let Some(extra) = cell.zerowidth() {
             text.extend(extra);
         }
@@ -750,5 +753,110 @@ mod tests {
         assert_eq!(face(Flags::BOLD).weight, typography::CODE_BOLD.weight);
         assert_eq!(face(Flags::empty()).weight, typography::CODE.weight);
         assert_eq!(face(Flags::ITALIC | Flags::BOLD).style, font::Style::Italic);
+    }
+}
+
+/// Lot Q-281: a TAB moves to the next stop, and its cell is room, not a glyph.
+#[cfg(test)]
+mod tabs {
+    use alacritty_terminal::grid::Dimensions;
+    use alacritty_terminal::index::Line;
+
+    use super::*;
+    use crate::pane::Pane;
+
+    fn fed(columns: usize, text: &str) -> Pane {
+        let pane = Pane::detached(1, GridSize { columns, lines: 6 }, (8.0, 18.0));
+        pane.feed(text.as_bytes());
+        pane
+    }
+
+    /// The drawn text of `line`, a cell a character, and the cursor's column.
+    fn drawn(pane: &Pane, line: i32) -> (String, usize) {
+        let term = pane.term.lock();
+        let row = styled_row(&term.grid()[Line(line)], look::colors());
+        let mut text = String::new();
+        for cell in &row {
+            while text.chars().count() < cell.column {
+                text.push('·');
+            }
+            text.push_str(&cell.text);
+        }
+        (text, term.grid().cursor.point.column.0)
+    }
+
+    #[test]
+    fn a_tab_reaches_the_next_multiple_of_eight_and_draws_no_glyph() {
+        let pane = fed(40, "a\tb");
+        let (text, _) = drawn(&pane, 0);
+        assert_eq!(&text[..9], "a       b", "{text:?}");
+        assert!(!text.contains('\t'), "{text:?}");
+        // From a stop, to the next one; past the last, the last column.
+        let pane = fed(20, "\t\t\tx");
+        assert_eq!(drawn(&pane, 0).0.find('x'), Some(19));
+        let pane = fed(40, "12345678\t");
+        assert_eq!(drawn(&pane, 0).1, 16);
+    }
+
+    #[test]
+    fn printf_a_tab_b_puts_b_at_column_eight() {
+        // What `printf 'a\tb'` writes.
+        let pane = fed(80, "a\x09b");
+        let term = pane.term.lock();
+        assert_eq!(term.grid()[Line(0)][Column(8)].c, 'b');
+        assert_eq!(term.grid().cursor.point.column.0, 9);
+    }
+
+    #[test]
+    fn the_stops_set_cleared_and_crossed_by_sequences() {
+        // HTS at 3 (ESC H), then HT from 0 stops there.
+        let pane = fed(40, "abc\x1bH\rx\ty");
+        assert_eq!(drawn(&pane, 0).0.find('y'), Some(3));
+        // TBC 3 clears them all: a tab goes to the last column.
+        let pane = fed(40, "\x1b[3g\tz");
+        assert_eq!(drawn(&pane, 0).0.find('z'), Some(39));
+        // CHT 2 (CSI I) crosses two stops; CBT 2 (CSI Z) goes back two, from 17 to 8.
+        let pane = fed(40, "\x1b[2Ic\x1b[2Zd");
+        let (text, _) = drawn(&pane, 0);
+        assert_eq!(text.find('c'), Some(16), "{text:?}");
+        assert_eq!(text.find('d'), Some(8), "{text:?}");
+    }
+
+    #[test]
+    fn ls_columns_are_aligned_on_the_stops() {
+        // GNU ls on a terminal: names padded with tabs to columns of 16 here.
+        let pane = fed(
+            48,
+            "cargo-target\tclaude.tar.gz\twt-G-08\r\npkg\t\tscripts\t\twt-lot\r\n",
+        );
+        for (line, starts) in [(0, [0, 16, 32]), (1, [0, 16, 32])] {
+            let (text, _) = drawn(&pane, line);
+            let words: Vec<usize> = text
+                .char_indices()
+                .filter(|&(i, c)| c != ' ' && (i == 0 || text.as_bytes()[i - 1] == b' '))
+                .map(|(i, _)| i)
+                .collect();
+            assert_eq!(words, starts, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_longer_than_the_width_wraps() {
+        let pane = fed(10, "0123456789abcde\r\n");
+        let term = pane.term.lock();
+        assert_eq!(term.columns(), 10);
+        assert!(
+            term.grid()[Line(0)][Column(9)]
+                .flags
+                .contains(Flags::WRAPLINE)
+        );
+        assert_eq!(term.grid()[Line(1)][Column(0)].c, 'a');
+        assert_eq!(term.grid()[Line(1)][Column(4)].c, 'e');
+        drop(term);
+        // Without autowrap (DECAWM off), the last column is overwritten instead.
+        let pane = fed(10, "\x1b[?7l0123456789abcde");
+        let term = pane.term.lock();
+        assert_eq!(term.grid()[Line(0)][Column(9)].c, 'e');
+        assert!(term.grid()[Line(1)].is_clear());
     }
 }
