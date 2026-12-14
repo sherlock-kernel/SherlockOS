@@ -61,9 +61,19 @@ impl KeyboardTarget<State> for KeyboardFocus {
         }
     }
 
+    /// smithay sets the X focus to `None` when an X11 window loses the keyboard. From one X11
+    /// window to another that takes it with `SetInputFocus`, that step is skipped (lot Q-283):
+    /// the new window gets the X focus straight away. A window the application focused itself
+    /// (Steam's dialog, as it shows it) otherwise saw a `FocusOut` then a `FocusIn`, and a menu
+    /// or a dialog that closes when it loses the focus closed.
     fn leave(&self, seat: &Seat<State>, data: &mut State, serial: Serial) {
         match self {
             Self::Wayland(surface) => KeyboardTarget::leave(surface, seat, data, serial),
+            Self::X11(surface) if data.x11_handover && takes_focus_input(surface) => {
+                if let Some(surface) = surface.wl_surface() {
+                    KeyboardTarget::leave(&surface, seat, data, serial);
+                }
+            }
             Self::X11(surface) => KeyboardTarget::leave(surface, seat, data, serial),
         }
     }
@@ -101,4 +111,14 @@ impl KeyboardTarget<State> for KeyboardFocus {
             Self::X11(surface) => KeyboardTarget::modifiers(surface, seat, data, modifiers, serial),
         }
     }
+}
+
+/// Whether `surface` takes the keyboard by `SetInputFocus` (ICCCM 4.1.7: its `WM_HINTS` input
+/// field set or absent): smithay then sets the X focus on it when it gets the keyboard, and it
+/// had its Wayland surface entered.
+pub(crate) fn takes_focus_input(surface: &X11Surface) -> bool {
+    surface
+        .hints()
+        .and_then(|hints| hints.input)
+        .unwrap_or(true)
 }

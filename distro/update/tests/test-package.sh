@@ -21,7 +21,7 @@ trap 'rm -rf "$root"' EXIT
 install -d "$root/build"
 cp "$repo/distro/packages/sherlockos-update/PKGBUILD" "$repo"/distro/update/sherlockos-update* \
     "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service "$repo"/distro/update/sherlockos-app@.service \
-    "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
+    "$repo"/distro/update/sherlockos-aur-check.service "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
     "$repo"/distro/update/update.{conf,schema.json} "$root/build/"
 # A migration of the test, to see it shipped.
 printf '#!/bin/sh\nexit 0\n' >"$root/build/0001-test"
@@ -37,11 +37,13 @@ done
 for file in /etc/sherlockos/update.conf /usr/share/sherlockos/update.schema.json \
     /usr/share/polkit-1/rules.d/50-sherlockos-update.rules /usr/share/polkit-1/actions/org.sherlockos.update.policy \
     /usr/share/polkit-1/rules.d/50-sherlockos-module.rules /usr/lib/sherlockos/sherlockos-update-modules \
-    /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps; do
+    /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps \
+    /usr/lib/sherlockos/sherlockos-update-aur; do
     check "$file is installed" test -f "$file"
 done
 check "the modules' functions are sourced, not run" test ! -x /usr/lib/sherlockos/sherlockos-update-modules
 check "the applications' too" test ! -x /usr/lib/sherlockos/sherlockos-update-apps
+check "the AUR's too" test ! -x /usr/lib/sherlockos/sherlockos-update-aur
 check "pkexec runs the settings, and nothing else, for the action" grep -q \
     '<annotate key="org.freedesktop.policykit.exec.path">/usr/lib/sherlockos/sherlockos-update-settings</annotate>' \
     /usr/share/polkit-1/actions/org.sherlockos.update.policy
@@ -52,6 +54,12 @@ check "the timer is enabled by the package" \
 for unit in sherlockos-update.service sherlockos-update-now.service sherlockos-update-check.service \
     sherlockos-update.timer; do
     check "systemd accepts $unit" systemd-analyze verify "/usr/lib/systemd/system/$unit"
+done
+# The AUR's check, in each user's service manager (docs/aur.md).
+check "the AUR's timer is enabled for every user" \
+    test "$(readlink /usr/lib/systemd/user/timers.target.wants/sherlockos-aur-check.timer)" == ../sherlockos-aur-check.timer
+for unit in sherlockos-aur-check.service sherlockos-aur-check.timer; do
+    check "systemd accepts the user's $unit" systemd-analyze verify "/usr/lib/systemd/user/$unit"
 done
 # The template of the modules, verified through an instance of it.
 install -d "$root/units"
@@ -81,6 +89,11 @@ cat >"$root/bin/systemctl" <<'STUB'
 printf '%s\n' "$*" >>"$FAKE_ROOT/systemctl"
 STUB
 chmod +x "$root/bin/"*
+cat >"$root/bin/control-room" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$FAKE_ROOT/control-room"
+STUB
+chmod +x "$root/bin/control-room"
 export PATH="$root/bin:$PATH" FAKE_ROOT="$root"
 notify=/usr/lib/sherlockos/sherlockos-update-notify
 # The user's language as Control Room writes it (lot Q-275): French, then English at the end.
@@ -93,7 +106,13 @@ check "installed: a notification" "$notify" installed 1 12
 check "« SherlockOS est à jour »" grep -qx 'SherlockOS est à jour' "$root/notification"
 # check-language: allow-next-line
 check "one update, singular" grep -qx '1 mise à jour installée.' "$root/notification"
-check "without an action" not grep -q -- --action "$root/notification"
+check "without an action of its own" not grep -q -- '--action=[^d]' "$root/notification"
+# Lot Q-286: a click on it opens Control Room's updates page, its window named for the daemon.
+check "a click on it is its default action" grep -qx -- '--action=default=Ouvrir' "$root/notification"
+check "Control Room's desktop entry" grep -qx -- '--hint=string:desktop-entry:control-room' "$root/notification"
+echo default >"$root/answer"
+check "pacnew: a notification" "$notify" pacnew 2
+check "clicked, Control Room opens on its updates page" grep -qx -- '--page updates' "$root/control-room"
 echo restart >"$root/answer"
 check "restart: a notification" "$notify" restart 3 12
 # check-language: allow-next-line

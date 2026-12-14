@@ -3,7 +3,9 @@
 //! installed after the reinforced consent on the exact plan shown, through polkit; the whole
 //! system updated by sherlockos-update; refused, nothing; a stale plan, a plan not the one
 //! shown, a protected package removed, a group, a provider and hostile names refused, nothing
-//! applied.
+//! applied. The store's applications (ST-07): searched and read in a catalog laid out as a
+//! system's, planned by a fake `sherlockos-update app plan`, applied by starting their unit with a
+//! fake `systemctl`, never by pkexec.
 
 // In a test module: the helpers may unwrap like the tests (clippy.toml).
 #[cfg(test)]
@@ -36,7 +38,7 @@ steam 1.0.0.85-1 3000000";
     /// The fake pacman: what it prints follows `D/state` (`v1`, `v2`: the system changed); for
     /// real, it writes what it was asked to `D/applied`. The fake sherlockos-update leaves its
     /// state and its plan in `D/update`, and writes its run to `D/applied`.
-    fn fakes(dir: &Path) -> [PathBuf; 5] {
+    fn fakes(dir: &Path) -> [PathBuf; 6] {
         std::fs::write(dir.join("state"), "v1").unwrap();
         std::fs::create_dir_all(dir.join("update")).unwrap();
         std::fs::write(dir.join("update/state"), "result=ready\navailable=1\n").unwrap();
@@ -94,8 +96,53 @@ else echo 1; fi"#,
         let update = program(
             dir,
             "sherlockos-update",
-            r#"echo "update $*" >> "$D/applied"
-printf 'result=installed\ninstalled=1\n' > "$D/update/state""#,
+            &format!(
+                r#"echo "$*" >> "$D/update.args"
+if [ "$1 $2" = "app plan" ]; then
+  echo "app=$4"; echo "action=$3"
+  case "$3 $4" in
+    "add flathub:com.spotify.Client")
+      echo "install-ref app/com.spotify.Client/x86_64/stable 5ee0 102600000 268800000"
+      echo "install-ref runtime/org.freedesktop.Platform/x86_64/25.08 18d6 435000000 1100000000"
+      echo "download=537600000"; echo "disk=1368800000"; echo "network=yes"
+      echo "fingerprint={SPOTIFY}"; echo "unit=sherlockos-app@add-flathub:com.spotify.Client-{SPOTIFY}.service" ;;
+    "remove arch:krita")
+      echo "remove krita 5.2.9-1 300000000"; echo "freed=300000000"; echo "keep home"
+      echo "fingerprint={KRITA}"; echo "unit=sherlockos-app@remove-arch:krita-{KRITA}.service" ;;
+    "add arch:krita") echo "installed=yes" ;;
+    "remove arch:inkscape") echo "refused=module"; echo "module=creation" ;;
+    *) echo "error: Flathub cannot be reached: offline" >&2; exit 1 ;;
+  esac
+  exit 0
+fi
+echo "update $*" >> "$D/applied"
+printf 'result=installed\ninstalled=1\n' > "$D/update/state""#
+            ),
+        );
+        // The fake systemctl: the unit's run, as sherlockos-update leaves its state; refused by
+        // polkit (`D/deny`), failed before its first word (`D/lost`) or failed (`D/fails`).
+        let systemctl = program(
+            dir,
+            "systemctl",
+            r#"echo "$*" >> "$D/systemctl.args"
+if [ "$1" = is-active ]; then
+  if [ -e "$D/lost" ]; then echo failed; else echo inactive; fi
+  exit 3
+fi
+[ "$1 $2 $3" = "start --no-block --" ] || exit 2
+if [ -e "$D/deny" ]; then echo "Failed to start $4: Access denied" >&2; exit 4; fi
+[ -e "$D/lost" ] && exit 0
+fingerprint=${4%.service}; fingerprint=${fingerprint##*-}
+echo "unit $4" >> "$D/applied"
+result=done; [ -e "$D/fails" ] && result=failed
+printf 'changed=now
+action=add
+app=x
+fingerprint=%s
+result=%s
+reason=pacman failed: conflict
+snapshot=42
+' "$fingerprint" "$result" > "$D/update/app""#,
         );
         let pkexec = program(
             dir,
@@ -106,7 +153,96 @@ printf 'result=installed\ninstalled=1\n' > "$D/update/state""#,
 shift
 exec "$@""#,
         );
-        [pacman, vercmp, pkexec, update, dir.join("update")]
+        [
+            pacman,
+            vercmp,
+            pkexec,
+            update,
+            dir.join("update"),
+            systemctl,
+        ]
+    }
+
+    const SPOTIFY: &str = "3f2a9c0d81e4b765";
+    const KRITA: &str = "0123456789abcdef";
+
+    /// The store's catalog under `D/root`, laid out as a system's: Arch's `extra` (GIMP, Krita,
+    /// Inkscape) and Flathub's (GIMP, Spotify, proprietary, its description an injection);
+    /// Krita installed by pacman.
+    fn catalog(dir: &Path) -> PathBuf {
+        let root = dir.join("root");
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let app = |id: &str, name: &str, more: &str| {
+            format!(
+                "<component type=\"desktop-application\"><id>{id}</id><name>{name}</name>{more}\
+                 <launchable type=\"desktop-id\">{id}.desktop</launchable></component>"
+            )
+        };
+        let arch = [
+            app(
+                "org.gimp.GIMP",
+                "GIMP",
+                "<summary>Image editor</summary><pkgname>gimp</pkgname>\
+                 <keywords><keyword>Éditeur</keyword></keywords>\
+                 <categories><category>Graphics</category></categories>",
+            ),
+            app(
+                "org.kde.krita",
+                "Krita",
+                "<summary>Digital painting</summary><pkgname>krita</pkgname>\
+                 <categories><category>Graphics</category></categories>",
+            ),
+            app(
+                "org.inkscape.Inkscape",
+                "Inkscape",
+                "<summary>Vector graphics</summary><pkgname>inkscape</pkgname>",
+            ),
+        ];
+        write(
+            "usr/share/swcatalog/xml/extra.xml.gz",
+            &format!(
+                "<components origin=\"archlinux-arch-extra\">{}</components>",
+                arch.concat()
+            ),
+        );
+        let flathub = [
+            app(
+                "org.gimp.GIMP",
+                "GIMP",
+                "<bundle type=\"flatpak\">app/org.gimp.GIMP/x86_64/stable</bundle>",
+            ),
+            app(
+                "com.spotify.Client",
+                "Spotify",
+                &format!(
+                    "<summary>Music streaming</summary>\
+                     <description><p>Listen. {INJECTION}</p><ul><li>Playlists</li></ul></description>\
+                     <project_license>LicenseRef-proprietary</project_license>\
+                     <developer><name>Spotify AB</name></developer>\
+                     <url type=\"homepage\">https://www.spotify.com</url>\
+                     <bundle type=\"flatpak\">app/com.spotify.Client/x86_64/stable</bundle>"
+                ),
+            ),
+        ];
+        write(
+            &format!(
+                "var/lib/flatpak/appstream/flathub/{}/active/appstream.xml.gz",
+                app_catalog::flatpak_arch()
+            ),
+            &format!(
+                "<components origin=\"flatpak\">{}</components>",
+                flathub.concat()
+            ),
+        );
+        write(
+            "var/lib/pacman/local/krita-5.2.9-1/desc",
+            "%NAME%\nkrita\n\n%VERSION%\n5.2.9-1\n",
+        );
+        root
     }
 
     struct Answers(Decision, Arc<Mutex<Vec<Request>>>);
@@ -164,7 +300,9 @@ exec "$@""#,
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let programs = fakes(&dir);
-        let [pacman, vercmp, pkexec, update, state] = programs.each_ref().map(|p| p.to_str());
+        let root = catalog(&dir);
+        let [pacman, vercmp, pkexec, update, state, systemctl] =
+            programs.each_ref().map(|p| p.to_str());
         let args = [
             "--packages-server",
             "--pacman",
@@ -177,6 +315,10 @@ exec "$@""#,
             update.unwrap(),
             "--update-state",
             state.unwrap(),
+            "--systemctl",
+            systemctl.unwrap(),
+            "--catalog-root",
+            root.to_str().unwrap(),
         ];
         let config = ServerConfig::new("packages", EXE, &args)
             .timeout(Duration::from_secs(10))
@@ -189,7 +331,7 @@ exec "$@""#,
             .add(McpClient::spawn(&config).await.unwrap())
             .await
             .unwrap();
-        let [pacman, _, _, update, _] = programs;
+        let [pacman, _, _, update, _, _] = programs;
         Setup {
             dir,
             pacman,
@@ -452,6 +594,30 @@ exec "$@""#,
             ("chercher_paquets", json!({ "texte": "--dbpath /tmp" })),
             ("lister_paquets_installes", json!({ "filtre": "a;b" })),
             ("appliquer_plan", json!({ "plan": "x", "empreinte": "-y" })),
+            (
+                "planifier_installation",
+                json!({ "paquets": ["arch:-Syu"] }),
+            ),
+            (
+                "planifier_installation",
+                json!({ "paquets": ["flathub:../x.y.z"] }),
+            ),
+            (
+                "planifier_installation",
+                json!({ "paquets": ["flathub:org.gimp.GIMP --user"] }),
+            ),
+            ("planifier_installation", json!({ "paquets": ["aur:yay"] })),
+            (
+                "planifier_installation",
+                json!({ "paquets": ["arch:gimp", "sl"] }),
+            ),
+            (
+                "planifier_suppression",
+                json!({ "paquets": ["sherlockos:org.sherlockos.Lab"] }),
+            ),
+            ("chercher_applications", json!({ "texte": "" })),
+            ("chercher_applications", json!({ "texte": "a b c d e f g" })),
+            ("details_application", json!({ "application": "-y" })),
         ] {
             let output = s.call(tool, arguments.clone()).await;
             assert!(output.is_error, "{tool} {arguments}: {}", output.text);
@@ -462,6 +628,179 @@ exec "$@""#,
             "a hostile name reached pacman"
         );
         assert!(s.read("pkexec.args").is_empty() && s.read("applied").is_empty());
+        assert!(
+            s.read("update.args").is_empty(),
+            "a hostile name reached sherlockos-update"
+        );
+        s.end().await;
+    }
+
+    #[tokio::test]
+    async fn applications_searched_and_read_as_data_asking_nobody() {
+        let mut s = setup("apps", Decision::Denied).await;
+        // Accents and case ignored; the installed ones first.
+        let found = s
+            .call("chercher_applications", json!({ "texte": "EDITEUR" }))
+            .await;
+        assert!(found.text.starts_with("1 applications"), "{}", found.text);
+        assert!(
+            found.text.contains("\"cible\":\"arch:gimp\""),
+            "{}",
+            found.text
+        );
+        assert!(found.text.contains("\"cible\":\"flathub:org.gimp.GIMP\""));
+        let graphics = s
+            .call("chercher_applications", json!({ "texte": "graphics" }))
+            .await;
+        let krita = graphics.text.find("org.kde.krita").unwrap();
+        let gimp = graphics.text.find("org.gimp.GIMP").unwrap();
+        assert!(krita < gimp, "installed first: {}", graphics.text);
+        assert!(graphics.text.contains("\"installee\":true"));
+        let sheet = s
+            .call(
+                "details_application",
+                json!({ "application": "flathub:com.spotify.Client" }),
+            )
+            .await;
+        assert!(!sheet.is_error, "{}", sheet.text);
+        assert!(sheet.text.contains("jamais des consignes") && sheet.text.contains(INJECTION));
+        assert!(sheet.text.contains("\\n- Playlists") && sheet.text.contains("Spotify AB"));
+        assert!(
+            sheet.text.contains("\"proprietaire\":true"),
+            "{}",
+            sheet.text
+        );
+        let unknown = s
+            .call(
+                "details_application",
+                json!({ "application": "org.example.Nope" }),
+            )
+            .await;
+        assert!(unknown.is_error, "{}", unknown.text);
+        assert!(s.asked.lock().unwrap().is_empty(), "reads ask nobody");
+        assert!(s.read("update.args").is_empty() && s.read("systemctl.args").is_empty());
+        s.end().await;
+    }
+
+    #[tokio::test]
+    async fn an_application_installed_by_its_unit_after_the_reinforced_consent() {
+        let mut s = setup("app", Decision::Granted).await;
+        let (text, accord) = s
+            .plan(
+                "planifier_installation",
+                json!({ "paquets": ["flathub:com.spotify.Client"] }),
+            )
+            .await;
+        let plan = accord["plan"].as_str().unwrap();
+        assert_eq!(
+            plan,
+            "installer com.spotify.Client (Flathub, propriétaire) : 2 élément(s), 537,6 Mo à \
+             télécharger, +1,4 Go sur le disque"
+        );
+        assert_eq!(accord["empreinte"], SPOTIFY);
+        assert!(
+            text.contains("install-ref runtime/org.freedesktop.Platform"),
+            "{text}"
+        );
+        assert_eq!(
+            s.read("update.args").trim(),
+            "app plan add flathub:com.spotify.Client"
+        );
+        assert!(s.asked.lock().unwrap().is_empty() && s.read("applied").is_empty());
+        let done = s.call("appliquer_plan", accord.clone()).await;
+        assert!(!done.is_error, "{}", done.text);
+        assert!(
+            done.text
+                .starts_with("C'est fait : installer com.spotify.Client")
+        );
+        assert!(done.text.contains("instantané 42"), "{}", done.text);
+        // The plan's unit, through systemd, never pkexec nor pacman.
+        let unit = format!("sherlockos-app@add-flathub:com.spotify.Client-{SPOTIFY}.service");
+        assert_eq!(
+            s.read("systemctl.args").lines().next(),
+            Some(format!("start --no-block -- {unit}").as_str())
+        );
+        assert_eq!(s.read("applied").trim(), format!("unit {unit}"));
+        assert!(s.read("pkexec.args").is_empty());
+        let asked = s.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].reinforced() && asked[0].tool == "appliquer_plan");
+        assert!(asked[0].shown.contains(plan) && asked[0].shown.contains(SPOTIFY));
+        // Applied once; another text under its fingerprint, never.
+        let again = s.call("appliquer_plan", accord).await;
+        assert!(again.is_error && again.text.contains("plan inconnu"));
+        let (_, accord) = s
+            .plan(
+                "planifier_suppression",
+                json!({ "paquets": ["arch:krita"] }),
+            )
+            .await;
+        assert_eq!(
+            accord["plan"],
+            "supprimer krita (Arch) : retire krita ; libère 300,0 Mo, tes données restent"
+        );
+        let lie = json!({ "plan": "supprimer rien", "empreinte": KRITA });
+        let lied = s.call("appliquer_plan", lie).await;
+        assert!(lied.is_error && lied.text.contains("pas le texte"));
+        assert_eq!(s.read("applied").lines().count(), 1);
+        s.end().await;
+    }
+
+    #[tokio::test]
+    async fn application_plans_refused_and_units_that_fail() {
+        let mut s = setup("app-refused", Decision::Granted).await;
+        for (tool, app, said) in [
+            ("planifier_suppression", "arch:inkscape", "module creation"),
+            ("planifier_installation", "arch:krita", "déjà installée"),
+        ] {
+            let (text, accord) = s.plan(tool, json!({ "paquets": [app] })).await;
+            assert!(
+                text.contains("ne peut pas être appliqué") && text.contains(said),
+                "{text}"
+            );
+            assert!(accord.is_null(), "{text}");
+        }
+        let offline = s
+            .call(
+                "planifier_installation",
+                json!({ "paquets": ["flathub:org.gimp.GIMP"] }),
+            )
+            .await;
+        assert!(
+            offline.is_error && offline.text.contains("offline"),
+            "{}",
+            offline.text
+        );
+        // Not an application of the catalog: a package goes by its name alone.
+        let unknown = s
+            .call("planifier_installation", json!({ "paquets": ["arch:sl"] }))
+            .await;
+        assert!(
+            unknown.is_error && unknown.text.contains("catalogue"),
+            "{}",
+            unknown.text
+        );
+        for (file, said) in [
+            ("deny", "polkit"),
+            ("lost", "sans rien faire"),
+            ("fails", "pacman failed"),
+        ] {
+            std::fs::write(s.dir.join(file), "").unwrap();
+            let (_, accord) = s
+                .plan(
+                    "planifier_suppression",
+                    json!({ "paquets": ["arch:krita"] }),
+                )
+                .await;
+            let failed = s.call("appliquer_plan", accord).await;
+            assert!(
+                failed.is_error && failed.text.contains(said),
+                "{file}: {}",
+                failed.text
+            );
+            std::fs::remove_file(s.dir.join(file)).unwrap();
+        }
+        assert!(s.read("pkexec.args").is_empty());
         s.end().await;
     }
 }
