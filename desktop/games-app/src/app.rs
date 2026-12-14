@@ -400,6 +400,8 @@ pub enum Message {
     SettingsItem(crate::settings::Item),
     SettingsAdjust(crate::settings::Item, bool),
     SettingsSection(crate::settings::Section),
+    /// What the session's polkit agent says (lot J-60).
+    Polkit(system_services::agent::Event),
     /// The capture of « Accès rapide » taken by the compositor, or not (lot J-40).
     Captured(bool),
     /// Sherlock's diagnosis of a game, and the end of its journal.
@@ -534,6 +536,8 @@ pub struct App {
     pub quick_places: Option<quick::Places>,
     /// « Paramètres », while it shows (lot J-59).
     pub settings: Option<crate::settings::Settings>,
+    /// The password polkit asks for, while it shows (lot J-60).
+    pub auth: Option<polkit::Auth>,
     /// Sherlock asked about a game, while his sheet shows (lot J-51).
     pub sherlock: Option<sherlock::Case>,
     /// The facts of the page's game, read as it opened.
@@ -730,6 +734,7 @@ impl App {
             quick_keyboard: None,
             quick_places: None,
             settings: None,
+            auth: None,
             service: None,
             sherlock: None,
             facts: None,
@@ -1583,6 +1588,11 @@ impl App {
             Message::Typed(text) => {
                 self.input
                     .used(Input::Keyboard, self.hold.is_some(), Instant::now());
+                if let Some(auth) = self.auth.as_mut().filter(|a| !a.checking) {
+                    auth.keyboard.onscreen = false;
+                    auth.keyboard.type_text(&text);
+                    return Task::none();
+                }
                 return self.search_typed(&text);
             }
             Message::Leave(answer) => return self.answer_leave(Some(answer)),
@@ -1702,6 +1712,7 @@ impl App {
                     page.point_section(section);
                 }
             }
+            Message::Polkit(event) => return self.polkit(event),
             Message::Joined(network, result) => {
                 use system_services::network::Outcome;
                 let said = match result {
@@ -1931,6 +1942,9 @@ impl App {
     }
 
     fn press(&mut self, press: Press) -> Task<Message> {
+        if self.auth.is_some() {
+            return self.auth_press(press);
+        }
         if press == Press::Home {
             return self.toggle_quick_to_game();
         }
@@ -3126,6 +3140,12 @@ impl App {
             } else {
                 Subscription::none()
             },
+            // The session's polkit agent: the game mode's only (lot J-60).
+            if self.session {
+                Subscription::run(polkit::questions)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
@@ -3329,6 +3349,7 @@ pub(crate) mod library;
 pub(crate) mod notices;
 pub(crate) mod options;
 pub(crate) mod page;
+pub(crate) mod polkit;
 pub(crate) mod settings;
 pub(crate) mod sherlock;
 pub(crate) mod steps;

@@ -2676,7 +2676,8 @@ Two session entries start the same script. `sherlockos.desktop` (« SherlockOS �
 mode`) runs `sherlockos-session --game`: the compositor starts `sherlockos-games --session` alone,
 our full-screen Games interface, started again when it stops. No bar, dock, notification daemon,
 launcher, applications view, companion, Sherlock watchers, `sherlock-conversations` nor
-autostart; the polkit agent, the portals, the bus and the keyring stay. The programs read the mode
+autostart; the portals, the bus and the keyring stay, and the Games interface is the polkit agent
+(lot J-60, `docs/games.md`): KDE's is not started. The programs read the mode
 in `SHERLOCKOS_MODE` (`game` or `desktop`). `sherlockos-games` comes with lot J-24: without it
 the script logs `sherlockos-games is not installed` and starts the desktop instead.
 
@@ -2967,7 +2968,7 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   the list (paths, or names looked for in `PATH`). Without any, the log says
   `session: warning: no polkit agent installed`, and polkit refuses what needs a password. The
   agent registers with polkit for this login session only: the Plasma session beside it keeps
-  its own.
+  its own. Not in the game mode, whose Games interface is the agent (lot J-60).
 - **Keyring.** Applications keep their passwords through the Secret Service on the session bus.
   `gnome-keyring-daemon --start --components=secrets` starts before the compositor, on the bus
   of the session, and the variables it prints (`GNOME_KEYRING_CONTROL`…) are exported to the

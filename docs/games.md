@@ -1768,9 +1768,9 @@ The card chosen is given to the games by lot J-43 (« The graphics card of a gam
 « Revoir la présentation » went: signing in later is the account row.
 
 **« Mettre en veille » and « Éteindre » (lot J-53, decision 4, rule 9).** `system-services::machine`
-calls `org.freedesktop.login1.Manager.Suspend` or `PowerOff` with `interactive` false (the game
-mode has no polkit agent: what polkit would ask a password for, other people's sessions open, is
-refused and said: « Impossible de mettre l'ordinateur en veille… » or « …d'éteindre… », in the
+calls `org.freedesktop.login1.Manager.Suspend` or `PowerOff` with `interactive` false (what
+polkit would ask a password for, other people's sessions open, is refused rather than asked, and
+said: « Impossible de mettre l'ordinateur en veille… » or « …d'éteindre… », in the
 journal too). **Sleep goes through the lock:** the interface does not lock, it asks logind, whose
 `PrepareForSleep(true)` the compositor (the same one in both modes) answers by locking the session
 and darkening the screens before it releases its delay inhibitor (`compositor/src/triggers.rs`,
@@ -1852,7 +1852,9 @@ start says « Impossible d'ouvrir la page de connexion du réseau. Réessaie de
 offers them through `wlr-output-management` with Control Room's 15-second confirmation, and a
 wrong mode on a television with no way back from the sofa is worse than going to the desktop
 once; the row says where it is set. Changing the language: it takes a new session to apply.
-Bluetooth, the polkit agent and the updates come with the next lots.
+The updates of the system are left to Control Room for now: their state is read by Control
+Room's `updates.rs`, which would have to move to a shared crate first rather than be copied.
+Bluetooth comes with a later lot.
 
 Tests: `settings.rs` (the sections the machine has, the panes and LB RB, a network joined by
 what it asks, the focus kept when the list moves, the output chosen on its page, the power rows
@@ -1867,6 +1869,32 @@ and the hold, `os-release` and the disks), `osk.rs` (the symbols),
 `games-settings-system-dark-1080p`, `games-settings-quick-light-720p`. **Not verified on a
 machine**: a real network joined and forgotten from the page, a portal's page in the browser
 over the game mode, the output moved to a television's HDMI, the restart.
+
+## The password polkit asks for, in the game mode (lot J-60)
+
+KDE's polkit dialog needs a keyboard and a pointer, and shows behind a game. In the game mode the
+Games interface started by the session (`--session`) is the session's polkit agent itself
+(`system_services::agent`, `src/app/polkit.rs`, `src/view/auth.rs`); the session no longer starts
+KDE's there (`sherlockos-session`). It registers with polkit for its logind session
+(`XDG_SESSION_ID`, subject `unix-session`); when another agent holds the session already, it
+leaves it to that one and says so in the journal. A question shows as a page of its own over the
+interface: « Mot de passe demandé », polkit's message (in the session's language when the action
+has a translation), « Pour le compte : joueur », the field and the on-screen keyboard. With a game
+or another window in front, the surface of « Accès rapide » opens for it and closes once it is
+over. A types, ≡ or « OK » sends, B cancels; a physical keyboard types and Enter sends. The
+password goes to polkit's helper (`polkit-agent-helper-1`, through `admin::answer`, as Control
+Room's own agent), never checked by the interface; a wrong one is asked again with « Mot de passe
+incorrect. Réessaie. », three times at most (`agent::TRIES`). polkit taking the question back
+(the program gave up) closes the page.
+
+Tests: `system-services/tests/agent.rs` (against a fake polkit on a private bus and a fake
+helper: registered for the session, a second agent refused, a wrong password asked again, the
+right one accepted, cancelled by the user and by polkit, the helper never run then),
+`polkit_s_password_is_typed_with_the_controller` (`app/tests.rs`),
+`the_game_mode_starts_only_the_games_interface` (`compositor/tests/session.rs`: KDE's agent not
+started in the game mode). Captures: `captures_of_polkit_s_password`, `games-polkit-<theme>-<size>`
+and `games-polkit-again-<theme>-<size>` (over a game). **Not verified on a machine**: a real
+polkit asking (`pkexec`, an update, NetworkManager's system connection), PAM's answer.
 
 ## A game's page (lot J-41)
 

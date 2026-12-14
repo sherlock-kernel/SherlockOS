@@ -24,7 +24,7 @@
 #
 # Two modes (ADR 0062, lot J-23): the desktop, and the game mode, started with `--game` (the
 # session entry sherlockos-game.desktop), which runs only `sherlockos-games --session`, our
-# full-screen Games interface, with the polkit agent and the services of the bus: no bar, dock,
+# full-screen Games interface, which is the polkit agent, and the services of the bus: no bar, dock,
 # launcher, applications view, companion, notification daemon, Sherlock watchers nor autostart.
 # The programs read the mode in SHERLOCKOS_MODE (`game` or `desktop`). Without `sherlockos-games`
 # installed, the game mode falls back on the desktop. The compositor runs in a loop:
@@ -351,8 +351,10 @@ keep "$0/sherlockos-apps" --resident &
 [ -x "$0/sherlock-conversations" ] && keep "$0/sherlock-conversations" --serve &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
-# gnome-keyring-daemon (lot D-35b).
-[ -n "${SHERLOCKOS_POLKIT_AGENT:-}" ] && keep "$SHERLOCKOS_POLKIT_AGENT" &
+# gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its
+# question is answered with a controller and its on-screen keyboard (lot J-60).
+[ "${SHERLOCKOS_MODE:-desktop}" != game ] && [ -n "${SHERLOCKOS_POLKIT_AGENT:-}" ] &&
+	keep "$SHERLOCKOS_POLKIT_AGENT" &
 [ "${SHERLOCKOS_KEYRING:-}" = kwalletd6 ] && kwalletd6 &
 # The X11 tray proxy, once the bar had a second to serve the watcher it registers icons with.
 [ "${SHERLOCKOS_MODE:-desktop}" != game ] && [ -n "${SHERLOCKOS_XEMBED_PROXY:-}" ] && [ -n "${DISPLAY:-}" ] &&
