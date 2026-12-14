@@ -253,6 +253,9 @@ pub struct State {
     touchpad: touchpad::Touchpad,
     /// Keyboard layout and repeat of `keyboard.conf` (lot D-26c).
     keyboard_setting: keyboard::KeyboardSetting,
+    /// While the keyboard goes to an X11 window that takes it by `SetInputFocus`: the window
+    /// that loses it leaves the X focus as it is (lot Q-283, `focus.rs`).
+    pub(crate) x11_handover: bool,
     /// Show the clicks: the setting and the rings of the last clicks (lot C-01).
     clicks: clicks::Clicks,
     /// Drag and drop: the icon, Escape, the bridge to X11 (lot D-29c).
@@ -514,6 +517,7 @@ impl State {
             _pointer_lock: pointer_lock::PointerLock::new(&dh),
             touchpad: touchpad::Touchpad::default(),
             keyboard_setting: keyboard::KeyboardSetting::default(),
+            x11_handover: false,
             clicks: clicks::Clicks::default(),
             dnd: dnd::Dnd::default(),
             cursor_status: CursorImageStatus::default_named(),
@@ -790,7 +794,13 @@ impl State {
                 .or(target.filter(|_| !self.consent_shown()))
         };
         let unset = target.is_none();
+        // From an X11 window to another, the X focus goes straight to the new one (lot Q-283).
+        self.x11_handover = matches!(
+            &target,
+            Some(KeyboardFocus::X11(surface)) if focus::takes_focus_input(surface)
+        );
         keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
+        self.x11_handover = false;
         if unset {
             // smithay calls `focus_changed` for a new focus only: the client that had the
             // keyboard would otherwise keep being offered the selections (lot D-29).
