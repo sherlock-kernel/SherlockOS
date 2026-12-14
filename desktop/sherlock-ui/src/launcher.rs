@@ -701,6 +701,24 @@ pub mod sherlock {
             .collect()
     }
 
+    /// A line of the journal: what was done (`journal_action`) in the sentence of its decision
+    /// (« Lecture : x », « x, avec ton accord », « x : refusé »), and whether the call then
+    /// failed.
+    pub fn journal_line(decision: &str, read: bool, tool: &str, failed: bool) -> String {
+        let line = match decision {
+            "granted" if read => crate::t!("launcher-sherlock-journal-read", tool = tool),
+            "granted" => crate::t!("launcher-sherlock-journal-consented", tool = tool),
+            "timed-out" => crate::t!("launcher-sherlock-journal-timed-out", tool = tool),
+            "unavailable" => crate::t!("launcher-sherlock-journal-nobody", tool = tool),
+            _ => crate::t!("launcher-sherlock-journal-refused", tool = tool),
+        };
+        if failed {
+            crate::t!("launcher-sherlock-journal-error", line = line)
+        } else {
+            line
+        }
+    }
+
     #[cfg(test)]
     mod journal_tests {
         #[test]
@@ -721,24 +739,6 @@ pub mod sherlock {
                 "redemarrer_conteneur"
             );
             assert_eq!(super::journal_action("list", "{}"), "list");
-        }
-    }
-
-    /// A line of the journal: what was done (`journal_action`) in the sentence of its decision
-    /// (« Lecture : x », « x, avec ton accord », « x : refusé »), and whether the call then
-    /// failed.
-    pub fn journal_line(decision: &str, read: bool, tool: &str, failed: bool) -> String {
-        let line = match decision {
-            "granted" if read => crate::t!("launcher-sherlock-journal-read", tool = tool),
-            "granted" => crate::t!("launcher-sherlock-journal-consented", tool = tool),
-            "timed-out" => crate::t!("launcher-sherlock-journal-timed-out", tool = tool),
-            "unavailable" => crate::t!("launcher-sherlock-journal-nobody", tool = tool),
-            _ => crate::t!("launcher-sherlock-journal-refused", tool = tool),
-        };
-        if failed {
-            crate::t!("launcher-sherlock-journal-error", line = line)
-        } else {
-            line
         }
     }
 }
