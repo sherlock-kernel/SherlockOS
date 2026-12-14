@@ -198,7 +198,7 @@ One pull request per lot, each with its tests, merged when green.
 | E-25 | Drops and pastes from other applications through the transfer job (taken names, progress, stop, undo); the drop target kept by path; undo after « Ignorer »; copy by default across file systems; Ctrl+drop in the same folder duplicates; « Coller » for the session's clipboard | D1, D2, D4, D5, D9, D13 |
 | E-26 | Shift moves, Alt makes links; the compositor chooses the action from the keys held (Ctrl copy, Shift move), so that drags from other applications follow them | D3 |
 | E-27 | Feedback and more targets: the sidebar's places lit, columns and gallery lit, autoscroll at the edges, tabs and breadcrumb take drops and spring | D6, D7, D8 |
-| E-28 | Properties with permissions | |
-| E-29 | Compress and extract | |
+| E-28 | Compress and extract, brought forward by the owner's report: no « Décompresser », a zip opened nothing | |
+| E-29 | Properties with permissions | |
 | E-30 | Type-ahead | |
 | later | Operations queue (D14), server by address, own favourites, batch rename, D10, D11, D12, D15, D16, then the refactors of section 3 | |
