@@ -198,7 +198,8 @@ is a slice of the host window: its resolution cannot change and it cannot turn.
 **Network (lot D-26n).** The « Réseau » page switches the Wi-Fi on or off, lists the networks
 around (read again every 5 seconds while the page is open, « Rechercher » asks for a new scan),
 and joins one: an open network at once; a protected one through its saved connection, else
-with the password asked under it; a network flagged WEP or 802.1X (WPA2 or WPA3 Enterprise, as
+with the password asked under it (an Enhanced Open network, OWE, is an open one, lot Q-282: see
+the bar's documentation); a network flagged WEP or 802.1X (WPA2 or WPA3 Enterprise, as
 eduroam) with a form: WEP and its key, or « Entreprise » with PEAP or TTLS (MSCHAPv2 inside),
 the identity, the password and the domain the server's certificate must name. « Autre
 réseau… » joins a hidden network by its name. « Oublier » deletes the saved connection of the
