@@ -494,3 +494,107 @@ fn fix_games_runs_before_a_launch() {
     );
     assert!(!mark.exists(), "only for Heroic's games");
 }
+
+const MIB: u64 = 1024 * 1024;
+
+/// Lot G-14e: a download's progress from what Legendary and gogdl print, as Heroic reads it.
+#[test]
+fn a_download_s_progress_from_legendary_s_and_gogdl_s_words() {
+    let legendary = "[cli] INFO: Install size: 1234.56 MiB\n\
+                     [cli] INFO: Download size: 1000.00 MiB\n\
+                     [DLManager] INFO: = Progress: 10.00% (100/1000), Running for 00:00:05, ETA: 00:01:00\n\
+                     [DLManager] INFO:  - Downloaded: 100.00 MiB, Written: 110.00 MiB\n\
+                     [DLManager] INFO: = Progress: 25.00% (250/1000), Running for 00:00:10, ETA: 00:00:40\n\
+                     [DLManager] INFO:  - Downloaded: 250.00 MiB, Written: 260.00 MiB\n";
+    assert_eq!(parse_download(legendary), Some((250 * MIB, 1000 * MIB)));
+    // gogdl says no size: the percentage and the bytes give it.
+    let gogdl = "[PROGRESS] INFO: = Progress: 40.00 400/1000, Running for: 00:00:10, ETA: 00:00:15\n\
+                 [PROGRESS] INFO: = Downloaded: 200.00 MiB, Written: 210.00 MiB\n";
+    assert_eq!(parse_download(gogdl), Some((200 * MIB, 500 * MIB)));
+    // The share alone.
+    assert_eq!(parse_download("= Progress: 12.50 "), Some((1250, 10_000)));
+    assert_eq!(
+        parse_download("= Progress: 100.00% (1000/1000)"),
+        None,
+        "done"
+    );
+    assert_eq!(parse_download("[cli] INFO: Download size: 10 MiB"), None);
+    assert_eq!(
+        log_game("Fortnite_legendary").as_deref(),
+        Some("legendary:Fortnite")
+    );
+    assert_eq!(log_game("my_game_gog").as_deref(), Some("gog:my_game"));
+    assert_eq!(log_game("Fortnite_steam"), None);
+}
+
+/// Lot G-14e: Heroic's logs followed while they are written; a game downloaded for the first
+/// time listed, not installed, named by Heroic's library; a log quiet for 30 s is not followed.
+#[test]
+fn heroic_s_downloads_from_its_logs() {
+    let (home, places) = Home::new("downloads");
+    home.heroic(".config/heroic");
+    let logs = ".local/state/Heroic/logs/games";
+    // GWENT is installed in the fixtures: an update. Hades is new.
+    home.file(
+        &format!("{logs}/1207658924_gog/update.log"),
+        "[PROGRESS] INFO: = Progress: 50.00 5/10, ETA: 00:00:01\n= Downloaded: 50.00 MiB\n",
+    );
+    home.file(
+        &format!("{logs}/Hades_legendary/install.log"),
+        "Download size: 400.00 MiB\n= Progress: 25.00% (1/4)\n - Downloaded: 100.00 MiB\n",
+    );
+    let old = home.file(
+        &format!("{logs}/Fortnite_legendary/install.log"),
+        "Download size: 400.00 MiB\n= Progress: 25.00% (1/4)\n - Downloaded: 100.00 MiB\n",
+    );
+    let long_ago = SystemTime::now() - std::time::Duration::from_secs(120);
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+    let heroic = Heroic::find(&places).unwrap();
+    let hades = Id::new(KEY, "legendary:Hades");
+    let gwent = Id::new(KEY, "gog:1207658924");
+    assert_eq!(
+        heroic.downloads(),
+        [
+            (
+                gwent.clone(),
+                Progress {
+                    status: Status::Downloading,
+                    done: 50 * MIB,
+                    total: 100 * MIB
+                }
+            ),
+            (
+                hades.clone(),
+                Progress {
+                    status: Status::Downloading,
+                    done: 100 * MIB,
+                    total: 400 * MIB
+                }
+            ),
+        ]
+    );
+    assert_eq!(heroic.progress(&hades).map(|p| p.done), Some(100 * MIB));
+    let games = heroic.games();
+    let new = games.iter().find(|g| g.id == hades).unwrap();
+    assert_eq!((new.name.as_str(), new.installed), ("Hades", false));
+    assert_eq!(
+        games.iter().filter(|g| g.id == gwent).count(),
+        1,
+        "listed once"
+    );
+    assert!(games.iter().find(|g| g.id == gwent).unwrap().installed);
+    // Done: the game leaves the downloads, and the list until Heroic writes it installed.
+    let before = heroic.stamp();
+    home.file(
+        &format!("{logs}/Hades_legendary/install.log"),
+        "= Progress: 100.00% (4/4)\n",
+    );
+    assert_eq!(heroic.progress(&hades), None);
+    assert_ne!(heroic.stamp(), before);
+    assert!(!heroic.games().iter().any(|g| g.id == hades));
+}

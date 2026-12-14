@@ -414,7 +414,9 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | Q-279 | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`) for games that look around with the mouse, native Wayland and through XWayland; a held pointer brings neither the dock nor the bar out | In review |
 | G-11 | Heroic Games Launcher (Epic, GOG, Amazon) as a launcher and a source of games: its Flatpak installed by « Lanceurs », GE-Proton through umu as its default, its library, covers, launch and the game running | In review |
 | G-12b | Tray icons in the game mode: the Games interface serves the `StatusNotifierWatcher` (shared with the bar), the icons in « Accès rapide », `Activate`, their menus as pages, `ContextMenu` (ADR 0066) | Done |
+| G-14e | Every source as Steam, the rest: Heroic's downloads followed from its logs, covers drawn for the games whose art may not be shipped (Star Citizen, Minecraft, Lutris'), the MangoHud counter for the games added by hand, Lutris' running game by its processes | Done |
 | J-55 | The Windows key alone (Super, pressed then released with nothing in between) opens « Accès rapide » in the game mode, as the guide button and Super + G do | Done |
+| G-16 | The EA app on GE-Proton through umu, in a prefix of its own: `sherlockos-ea-app` installs it from EA's installer, its Authenticode signature checked; its games from their manifests, launch, the game running, its end; the EA app a companion of the game mode | In review |
 | J-56 | The projection test waits for the screens' file to hold the choice instead of reading it 100 ms after its save on another thread (flaky on a slow runner); Steam's card test removes its folder only once the fake clients wrote in it | Done |
 
 ## J9: Lab
@@ -428,6 +430,7 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | L-14 | Project templates | Done (#1002) |
 | L-14b | Project templates with a database: Spring Boot and PostgreSQL, Node.js and PostgreSQL (`compose.yaml`, `Makefile`) | Done (#1008) |
 | L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors; a standard display test suite passes (esctest2, run by the CI: L-15b) | Done: the prompt, the blocks and Sherlock's help with T-02 (#820); L-15a, the recipes of pnpm, Yarn, Bun, Deno and Cargo (#1005); L-15b, esctest2 run by the CI against the emulation (#1007); L-15c, Cargo workspace members, `pyproject.toml` (uv, Poetry, PDM, Hatch, Poe), Composer, `deno.jsonc` and scripts in file order (#1006) |
+| Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | In review |
 
 ## Store
 
@@ -437,7 +440,7 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | --- | --- | --- |
 | ST-01 | `desktop/app-catalog`: AppStream collections parsed with bounds, `desktop-application` only, fixtures of Arch and Flathub; `archlinux-appstream-data` in `sherlockos-base` | Done (#1033) |
 | ST-02 | The catalog merged by id and desktop id, the installed state (pacman's local database, `flatpak list`), the cached index | Planned |
-| ST-03 | `sherlockos-update app plan\|add\|remove`, the unit, its polkit rule and state, the fingerprint; the Flatpak polkit rule of the base | Planned |
+| ST-03 | `sherlockos-update app plan\|add\|remove`, the unit, its polkit rule and state, the fingerprint; the Flatpak polkit rule of the base | Done (#1034) |
 | ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | Planned |
 | ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Planned |
 | ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Planned |

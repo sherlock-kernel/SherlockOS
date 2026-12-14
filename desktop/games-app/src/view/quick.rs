@@ -406,15 +406,19 @@ impl App {
                 }
             }
             // A companion that runs (ADR 0066): where its window is, A brings it back.
-            Item::RsiLauncher => {
-                let value = match s.rsi_launcher.unwrap_or_default() {
+            Item::Launcher(key) => {
+                let Some((companion, panel)) = s.launchers.iter().find(|(c, _)| c.key == *key)
+                else {
+                    return Space::new().into();
+                };
+                let value = match panel {
                     Panel::Shown => t::OPEN,
                     Panel::Hidden => t::COMPANION_HIDDEN,
                     Panel::Closed => t::COMPANION_BACKGROUND,
                 };
                 choice(
                     Lead::Icon(Icon::Maximize),
-                    "RSI Launcher",
+                    companion.name,
                     Some(value.get().to_owned()),
                     End::Open,
                 )
@@ -544,7 +548,7 @@ impl App {
             vec![(South, t::HINT_DONE), (East, t::HINT_CLOSE)]
         } else if self.holding_needed() {
             vec![(South, t::HINT_HOLD), (East, back)]
-        } else if self.menu.as_ref().and_then(|m| m.focused()) == Some(Item::RsiLauncher) {
+        } else if let Some(Item::Launcher(_)) = self.menu.as_ref().and_then(|m| m.focused()) {
             vec![(South, t::HINT_OPEN), (East, back)]
         } else if self.closes_discord() {
             vec![

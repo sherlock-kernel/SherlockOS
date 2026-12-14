@@ -312,12 +312,7 @@ impl App {
         let (width, height) = look::TILE;
         let picture: Part<'a> = match self.handle(&game.id, Picture::Header) {
             Some(pic) => self.fill(pic, width, height, look::COVER_RADIUS).into(),
-            None => {
-                container(title(game.name.as_str(), look::NAME_SIZE).align_x(Alignment::Center))
-                    .center(Length::Fill)
-                    .padding(look::SMALL_GAP)
-                    .into()
-            }
+            None => super::generated_cover(&game.id, game.name.as_str(), look::SECTION_TITLE_SIZE),
         };
         let picture: Part<'a> = if focused {
             stack![

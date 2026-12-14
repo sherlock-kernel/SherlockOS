@@ -1,0 +1,521 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154 # state is sherlockos-update's.
+# The applications of the store (ADR 0065, docs/store.md), installed and removed one at a time:
+# sourced by sherlockos-update for its `app` command, whose functions it uses (the lock, the
+# snapshots, the system's language). The modules' path (sherlockos-update-modules), for one
+# application of Arch Linux or of Flathub.
+#
+#   sherlockos-update app plan add|remove APP         what would change, as any user, nothing done
+#   sherlockos-update app add|remove APP FINGERPRINT  as root: what sherlockos-app@.service runs
+#   sherlockos-update app unit INSTANCE               the same, from the unit's instance name
+#
+# APP is arch:<package>, a package of core, extra or multilib on the system's own databases (never
+# refreshed: the system's date), or flathub:<app id>, app/<id>/<arch>/stable of the system's
+# flathub remote. The plan ends with its fingerprint and the unit that applies it; the unit makes
+# the plan again under the updates' lock and applies it only when the fingerprint is the same.
+# The progress and the result go to $state/app, one key=value per line, for every client.
+#
+# Environment variables, for the tests only:
+#   SHERLOCKOS_MODULES          the modules' descriptions, /usr/share/sherlockos/modules by default
+
+app_modules="${SHERLOCKOS_MODULES:-/usr/share/sherlockos/modules}"
+# A package's name as Arch writes them, never an option nor a pattern; a Flatpak application's id
+# (three elements at least, a dash in the last one only); a Flatpak reference; a commit.
+app_package_pattern='^[a-z0-9][a-z0-9@._+-]{0,127}$'
+app_flatpak_pattern='^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+\.[A-Za-z_][A-Za-z0-9_-]*$'
+app_ref_pattern='^(app|runtime)/[A-Za-z_][A-Za-z0-9_.-]{0,254}/[A-Za-z0-9_]{1,32}/[A-Za-z0-9_.-]{1,64}$'
+app_commit_pattern='^[0-9a-f]{64}$'
+app_fingerprint_pattern='^[0-9a-f]{16}$'
+# A unit's instance: the verb, the application escaped as systemd-escape does, the fingerprint.
+app_instance_pattern='^(add|remove)-(([A-Za-z0-9:_.]|\\x[0-9a-f]{2})+)-([0-9a-f]{16})$'
+# The protected packages of ADR 0057 (sherlockd's PROTECTED), with every package `base` requires.
+app_protected='^(base|filesystem|glibc|pacman|systemd|linux|linux-lts|grub|polkit|sherlockos-update|sherlockos-keyring)$'
+# Lines of a plan at most, extensions of a Flatpak at most, bytes read of each output.
+app_most_lines=2000
+app_most_extensions=20
+app_most_bytes=1048576
+
+# app_parse APP: app_source and app_id, or a refusal. The unit's name, whatever the id, stays
+# under systemd's 255 characters: sherlockos-app@remove-<escaped>-<16 digits>.service.
+app_parse() {
+    case "$1" in
+        arch:*)
+            app_source=arch
+            app_id="${1#arch:}"
+            [[ "$app_id" =~ $app_package_pattern ]] || return 1
+            ;;
+        flathub:*)
+            app_source=flathub
+            app_id="${1#flathub:}"
+            [[ ${#app_id} -le 255 && "$app_id" =~ $app_flatpak_pattern ]] || return 1
+            ;;
+        *) return 1 ;;
+    esac
+    [[ $(app_unit remove 0000000000000000 | wc -c) -le 255 ]]
+}
+
+# systemd-escape's rules: letters, digits, « : », « _ » and a dot not first kept, any other byte
+# \xNN. The names are checked first: ASCII only.
+app_escape() {
+    local text="$1" out="" c i
+    for ((i = 0; i < ${#text}; i++)); do
+        c="${text:i:1}"
+        if [[ "$c" =~ [A-Za-z0-9:_] || ("$c" == . && $i -gt 0) ]]; then
+            out+="$c"
+        else
+            out+="$(printf '\\x%02x' "'$c")"
+        fi
+    done
+    printf '%s' "$out"
+}
+# app_unit VERB FINGERPRINT: the unit that applies the plan.
+app_unit() {
+    printf 'sherlockos-app@%s-%s-%s.service' "$1" "$(app_escape "$app_source:$app_id")" "$2"
+}
+
+# The value of the field KEY of `pacman -Qi` or `-Si` read on stdin, its continued lines joined.
+app_field() {
+    awk -v key="$1" '
+        index($0, key) == 1 && /^[^:]+ : / { sub(/^[^:]+ : /, ""); value = value (value == "" ? "" : " ") $0; on = 1; next }
+        on && /^ / { sub(/^ +/, ""); value = value " " $0; next }
+        { on = 0 }
+        END { print value }'
+}
+# Sizes as pacman (« 2.50 MiB ») or flatpak (« 102.6 MB », « 512 bytes ») print them, in bytes;
+# one per line on stdin.
+app_bytes() {
+    awk '{
+        n = $1 + 0; u = $2
+        if (u == "KiB") n *= 1024; else if (u == "MiB") n *= 1048576; else if (u == "GiB") n *= 1073741824
+        else if (u == "kB") n *= 1000; else if (u == "MB") n *= 1000000; else if (u == "GB") n *= 1000000000
+        printf "%d\n", n
+    }'
+}
+app_sum() {
+    awk '{ s += $1 } END { printf "%d\n", s }'
+}
+# The module whose meta-package is among the arguments, or whose option is the Flatpak $1 when
+# called with --flatpak.
+app_module_of() {
+    local file id value
+    for file in "$app_modules"/*.conf; do
+        [[ -f "$file" ]] || continue
+        id="$(basename "$file" .conf)"
+        if [[ "${1:-}" == --flatpak ]]; then
+            value="$(sed -n 's/^flatpak=//p' "$file" | tail -n 1)"
+            [[ -n "$value" && "$value" == "$2" ]] && { printf '%s\n' "$id"; return 0; }
+        else
+            value="$(sed -n 's/^package=//p' "$file" | tail -n 1)"
+            [[ -n "$value" && " $* " == *" $value "* ]] && { printf '%s\n' "$id"; return 0; }
+        fi
+    done
+    return 1
+}
+
+# The plan of an Arch package's installation, on the system's databases: pacman's transaction
+# (-S --needed --print, never -y), the sizes downloaded and installed. A package the system
+# already has that would come in another version is a partial upgrade: refused.
+app_arch_add() {
+    local name="$app_id" repo printed line names=() targets=() newer disk download
+    if pacman -Q -- "$name" >/dev/null 2>&1; then
+        printf 'installed=yes\n'
+        return 0
+    fi
+    # -Si reads a name as it is: never a group nor a provider of another name.
+    repo="$(pacman -Si -- "$name" 2>/dev/null | head -c "$app_most_bytes" | app_field Repository | awk '{ print $1 }' || true)"
+    case "$repo" in
+        core | extra | multilib) ;;
+        sherlockos) printf 'refused=sherlockos\n'; return 0 ;;
+        *)
+            if ! pacman -Sl core >/dev/null 2>&1; then
+                printf 'error: the package databases are not synced\n' >&2
+                return 1
+            fi
+            printf 'refused=unknown\n'
+            return 0
+            ;;
+    esac
+    printf 'repository=%s\n' "$repo"
+    printed="$(pacman -S --needed --noconfirm --print --print-format '%r %n %v %s' -- "$repo/$name" |
+        head -n "$app_most_lines")" || return 1
+    while read -r line; do
+        [[ -n "$line" && "$line" != "there is nothing to do" ]] || continue
+        if [[ ! "$line" =~ ^([a-z0-9_-]+)\ ([a-z0-9][a-z0-9@._+-]*)\ ([A-Za-z0-9._+:~-]+)\ ([0-9]+)$ ]]; then
+            printf 'error: pacman printed what is not a package: %s\n' "${line:0:120}" >&2
+            return 1
+        fi
+        names+=("${BASH_REMATCH[2]}")
+        targets+=("${BASH_REMATCH[1]}/${BASH_REMATCH[2]}")
+        printf 'install %s %s %s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
+    done <<<"$printed" >"$app_tmp/install"
+    [[ " ${names[*]} " == *" $name "* ]] || { printf 'refused=unknown\n'; return 0; }
+    newer="$(pacman -Q -- "${names[@]}" 2>/dev/null | awk '{ print $1 }' | tr '\n' ' ' || true)"
+    if [[ -n "${newer// /}" ]]; then
+        printf 'refused=outdated\nnewer=%s\n' "${newer% }"
+        return 0
+    fi
+    cat "$app_tmp/install"
+    download="$(awk '{ print $4 }' "$app_tmp/install" | app_sum)"
+    disk="$(pacman -Si -- "${targets[@]}" 2>/dev/null | head -c "$app_most_bytes" |
+        sed -n 's/^Installed Size *: //p' | app_bytes | app_sum || true)"
+    printf 'download=%s\ndisk=%s\n' "$download" "$disk"
+    # pacman counts what its cache already holds as nothing to download.
+    if [[ "$download" -gt 0 ]]; then printf 'network=yes\n'; else printf 'network=no\n'; fi
+}
+
+# The plan of an Arch package's removal: refused for a package of SherlockOS, a protected one, one
+# the base, a module or another package requires; otherwise pacman's -Rs, never -c nor -n.
+app_arch_remove() {
+    local name="$app_id" by=() module printed line freed
+    if ! pacman -Q -- "$name" >/dev/null 2>&1; then
+        printf 'installed=no\n'
+        return 0
+    fi
+    if pacman -Si -- "sherlockos/$name" >/dev/null 2>&1; then
+        printf 'refused=sherlockos\n'
+        return 0
+    fi
+    read -ra by <<<"$(pacman -Qi -- "$name" 2>/dev/null | head -c "$app_most_bytes" | app_field 'Required By')"
+    [[ "${by[*]}" != None ]] || by=()
+    if [[ "$name" =~ $app_protected || " ${by[*]} " == *" base "* ]]; then
+        printf 'refused=protected\n'
+        return 0
+    fi
+    if [[ " ${by[*]} " == *" sherlockos-base "* ]]; then
+        printf 'refused=base\n'
+        return 0
+    fi
+    if module="$(app_module_of "${by[@]}")"; then
+        printf 'refused=module\nmodule=%s\n' "$module"
+        return 0
+    fi
+    if [[ ${#by[@]} -gt 0 ]]; then
+        printf 'refused=required\nrequired-by=%s\n' "${by[*]:0:10}"
+        return 0
+    fi
+    printed="$(pacman -Rs --noconfirm --print --print-format '%n %v %s' -- "$name" | head -n "$app_most_lines")" ||
+        return 1
+    while read -r line; do
+        [[ -n "$line" ]] || continue
+        if [[ ! "$line" =~ ^([a-z0-9][a-z0-9@._+-]*)\ ([A-Za-z0-9._+:~-]+)\ ([0-9]+)$ ]]; then
+            printf 'error: pacman printed what is not a package: %s\n' "${line:0:120}" >&2
+            return 1
+        fi
+        printf 'remove %s %s %s\n' "${BASH_REMATCH[@]:1:3}"
+        if [[ "${BASH_REMATCH[1]}" =~ $app_protected ]]; then
+            printf 'refused=protected\n' >"$app_tmp/protected"
+        fi
+    done <<<"$printed" >"$app_tmp/remove"
+    if [[ -f "$app_tmp/protected" ]]; then
+        cat "$app_tmp/protected"
+        return 0
+    fi
+    cat "$app_tmp/remove"
+    freed="$(awk '{ print $4 }' "$app_tmp/remove" | app_sum)"
+    printf 'freed=%s\nkeep home\nnetwork=no\n' "$freed"
+}
+
+# The reference of the application on this machine's architecture.
+app_ref() {
+    printf 'app/%s/%s/stable' "$app_id" "$(flatpak --default-arch)"
+}
+# app_remote_ref REF: `install-ref REF COMMIT DOWNLOAD INSTALLED` as Flathub says it, its runtime
+# in $app_tmp/runtime and its metadata in $app_tmp/metadata. Status 3 when Flathub has no REF.
+app_remote_ref() {
+    local ref="$1" info commit download installed runtime
+    if ! info="$(timeout 2m flatpak remote-info --system flathub "$ref" 2>"$app_tmp/error" | head -c 65536)"; then
+        if grep -qiE 'no entry|nothing matches|not found' "$app_tmp/error"; then
+            return 3
+        fi
+        printf 'error: Flathub cannot be reached: %s\n' "$(head -c 200 "$app_tmp/error" | tr '\n' ' ')" >&2
+        return 1
+    fi
+    commit="$(sed -n 's/^ *Commit: *//p' <<<"$info" | head -n 1)"
+    download="$(sed -n -E 's/^ *Download( Size)?: *//p' <<<"$info" | head -n 1 | app_bytes)"
+    installed="$(sed -n -E 's/^ *Installed( Size)?: *//p' <<<"$info" | head -n 1 | app_bytes)"
+    runtime="$(sed -n 's/^ *Runtime: *//p' <<<"$info" | head -n 1)"
+    if [[ ! "$commit" =~ $app_commit_pattern || -z "$download" || -z "$installed" ]]; then
+        printf 'error: flatpak remote-info said what cannot be read for %s\n' "$ref" >&2
+        return 1
+    fi
+    printf '%s\n' "$runtime" >"$app_tmp/runtime"
+    timeout 2m flatpak remote-info --system -m flathub "$ref" 2>/dev/null | head -c 65536 >"$app_tmp/metadata" || true
+    printf 'install-ref %s %s %s %s\n' "$ref" "$commit" "$download" "$installed"
+}
+# The extensions the metadata on stdin downloads with its owner, `name/branch` each: not those
+# marked no-autodownload, nor the folders of extensions (subdirectories), nor the conditional
+# ones (download-if): flatpak finds those by itself.
+app_extensions() {
+    awk -v branch="$1" '
+        function emit() { if (name != "" && auto) print name "/" (version == "" ? branch : version) }
+        /^\[Extension / { emit(); name = substr($0, 12, length($0) - 12); auto = 1; version = ""; next }
+        /^\[/ { emit(); name = ""; next }
+        name == "" { next }
+        /^no-autodownload=true$/ || /^subdirectories=true$/ || /^download-if=/ { auto = 0 }
+        /^version=/ { version = substr($0, 9) }
+        /^versions=/ { split(substr($0, 10), v, ";"); version = v[1] }
+        END { emit() }'
+}
+
+# The plan of a Flathub application's installation: its reference, its commit, the runtime and the
+# extensions it pulls that the system does not have, with Flathub's sizes. It needs Flathub.
+app_flathub_add() {
+    local ref status=0 runtime extension extensions=() line count=0 owner
+    ref="$(app_ref)"
+    if flatpak info --system "$ref" >/dev/null 2>&1; then
+        printf 'installed=yes\n'
+        return 0
+    fi
+    app_remote_ref "$ref" >"$app_tmp/refs" || status=$?
+    [[ "$status" != 3 ]] || { printf 'refused=unknown\n'; return 0; }
+    [[ "$status" == 0 ]] || return 1
+    runtime="$(cat "$app_tmp/runtime")"
+    mapfile -t extensions < <(app_extensions stable <"$app_tmp/metadata")
+    if [[ -n "$runtime" ]]; then
+        [[ "runtime/$runtime" =~ $app_ref_pattern ]] || { printf 'error: a runtime that cannot be read\n' >&2; return 1; }
+        if ! flatpak info --system "runtime/$runtime" >/dev/null 2>&1; then
+            app_remote_ref "runtime/$runtime" >>"$app_tmp/refs" || return 1
+            owner="${runtime##*/}"
+            mapfile -t -O "${#extensions[@]}" extensions < <(app_extensions "$owner" <"$app_tmp/metadata")
+        fi
+    fi
+    for extension in "${extensions[@]}"; do
+        [[ $((count += 1)) -le "$app_most_extensions" ]] || break
+        line="runtime/${extension%/*}/$(flatpak --default-arch)/${extension##*/}"
+        [[ "$line" =~ $app_ref_pattern ]] || continue
+        flatpak info --system "$line" >/dev/null 2>&1 && continue
+        grep -q "^install-ref $line " "$app_tmp/refs" && continue
+        status=0
+        app_remote_ref "$line" >>"$app_tmp/refs" || status=$?
+        [[ "$status" == 0 || "$status" == 3 ]] || return 1
+    done
+    cat "$app_tmp/refs"
+    printf 'download=%s\ndisk=%s\nnetwork=yes\n' "$(awk '{ print $4 }' "$app_tmp/refs" | app_sum)" \
+        "$(awk '{ print $5 }' "$app_tmp/refs" | app_sum)"
+}
+
+# The plan of a Flathub application's removal: its reference, and its runtime when no other
+# application of the system uses it (`flatpak uninstall --unused` takes it after). The data in
+# each home stays.
+app_flathub_remove() {
+    local ref commit size runtime
+    ref="$(app_ref)"
+    if ! flatpak info --system "$ref" >/dev/null 2>&1; then
+        printf 'installed=no\n'
+        return 0
+    fi
+    # A remote the user added himself is left alone (ADR 0065).
+    [[ "$(flatpak info --system -o "$ref" 2>/dev/null)" == flathub ]] || { printf 'refused=unknown\n'; return 0; }
+    for ref in "$ref" "runtime/$(flatpak info --system --show-runtime "$ref" 2>/dev/null)"; do
+        [[ "$ref" =~ $app_ref_pattern ]] || continue
+        if [[ "$ref" == runtime/* ]] &&
+            flatpak list --system --app --columns=application,runtime 2>/dev/null | head -c "$app_most_bytes" |
+            awk -v id="$app_id" -v rt="${ref#runtime/}" '$1 != id && $2 == rt { found = 1 } END { exit !found }'; then
+            continue
+        fi
+        commit="$(flatpak info --system -c "$ref" 2>/dev/null)"
+        size="$(flatpak info --system -s "$ref" 2>/dev/null | head -n 1 | app_bytes)"
+        [[ "$commit" =~ $app_commit_pattern ]] || { printf 'error: no commit for %s\n' "$ref" >&2; return 1; }
+        printf 'remove-ref %s %s %s\n' "$ref" "$commit" "${size:-0}"
+    done >"$app_tmp/refs"
+    cat "$app_tmp/refs"
+    printf 'freed=%s\nkeep ~/.var/app/%s\nnetwork=no\n' "$(awk '{ print $4 }' "$app_tmp/refs" | app_sum)" "$app_id"
+}
+
+# app_plan VERB: the plan, then its fingerprint and its unit when it can be applied. The
+# fingerprint, as ADR 0038's: SHA-256 of what the plan does (the packages and their versions, the
+# references and their commits), 16 hexadecimal digits; not of the sizes, which pacman's cache
+# changes, nor of the network.
+app_plan() {
+    local verb="$1" body fingerprint module status=0
+    app_tmp="$(mktemp -d)"
+    body="$(
+        printf 'app=%s:%s\naction=%s\n' "$app_source" "$app_id" "$verb"
+        # An option of a module (WPS Office) comes and goes with Control Room's « Modules ».
+        if [[ "$app_source" == flathub ]] && module="$(app_module_of --flatpak "$app_id")"; then
+            printf 'refused=module\nmodule=%s\n' "$module"
+            exit 0
+        fi
+        "app_${app_source}_$verb"
+    )" || status=$?
+    rm -rf "$app_tmp"
+    [[ "$status" == 0 ]] || return 1
+    printf '%s\n' "$body"
+    ! grep -qE '^(installed|refused)=' <<<"$body" || return 0
+    fingerprint="$(app_essence <<<"$body" | sha256sum | cut -c 1-16)"
+    printf 'fingerprint=%s\nunit=%s\n' "$fingerprint" "$(app_unit "$verb" "$fingerprint")"
+}
+# What a plan does, without its sizes.
+app_essence() {
+    awk '/^(network|download|disk|freed)=/ { next }
+        $1 ~ /^(install|remove|install-ref|remove-ref)$/ { print $1, $2, $3; next }
+        { print }'
+}
+
+# $state/app, replaced whole: what is asked, where it is, how it ended.
+app_action=""
+app_name=""
+app_fingerprint=""
+app_step=""
+app_done=no
+app_record() {
+    mkdir -p "$state"
+    {
+        printf 'changed=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf 'action=%s\napp=%s\nfingerprint=%s\n' "$app_action" "$app_name" "$app_fingerprint"
+        printf '%s\n' "$@"
+    } >"$state/app.new"
+    mv -f "$state/app.new" "$state/app"
+}
+app_fail() {
+    app_record result=failed "reason=$*" ${app_snapshot:+"snapshot=$app_snapshot"}
+    app_done=yes
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
+# A run that stops elsewhere (the lock taken, a fail of sherlockos-update) is said failed too.
+app_exit() {
+    [[ -n "$app_name" && "$app_done" == no ]] || return 0
+    if [[ "$app_step" == lock ]]; then
+        app_record result=failed "reason=busy: another update or pacman is running"
+    else
+        app_record result=failed "reason=stopped, see journalctl -u 'sherlockos-app@*'"
+    fi
+}
+
+# Snapshots need snapper and its configuration of the root.
+app_snapper() {
+    command -v snapper >/dev/null && snapper --no-dbus -c root list >/dev/null 2>&1
+}
+# app_says ENGLISH FRENCH: the snapshot's description in the system's language, with the name.
+app_says() {
+    system_says "$1 $app_id" "$2 $app_id"
+}
+
+# app_apply VERB FINGERPRINT: the plan made again under the lock, applied when it is the one shown.
+app_snapshot=""
+app_apply() {
+    local verb="$1" given="$2" plan fingerprint repo ref commit got
+    app_record result=running step=check
+    app_step=lock
+    take_lock
+    app_step=check
+    plan="$(app_plan "$verb")" || app_fail "the plan cannot be made again: nothing changed"
+    if grep -qE '^installed=' <<<"$plan"; then
+        app_record result=done "$(grep -E '^installed=' <<<"$plan")"
+        app_done=yes
+        return 0
+    fi
+    if grep -q '^refused=' <<<"$plan"; then
+        app_fail "refused: $(sed -n 's/^refused=//p' <<<"$plan"): nothing changed"
+    fi
+    fingerprint="$(sed -n 's/^fingerprint=//p' <<<"$plan")"
+    [[ "$fingerprint" == "$given" ]] || app_fail "the plan changed since it was shown: nothing changed, plan again"
+    app_snapper || app_fail "no snapshot can be taken (snapper, configuration root): nothing changed"
+    case "$app_source:$verb" in
+        arch:add)
+            repo="$(sed -n 's/^repository=//p' <<<"$plan")"
+            # check-language: allow-next-line
+            app_snapshot="$(snapshot --type pre --description "$(app_says "Before installing" "Avant l'installation de")")" ||
+                app_fail "the snapshot before failed: nothing changed"
+            app_record result=running step=install "snapshot=$app_snapshot"
+            SNAP_PAC_SKIP=y pacman -S --needed --noconfirm -- "$repo/$app_id" ||
+                app_fail "pacman failed: the system can go back to snapshot $app_snapshot"
+            # check-language: allow-next-line
+            snapshot --type post --pre-number "$app_snapshot" --description "$(app_says "After installing" "Après l'installation de")" \
+                >/dev/null || log "warning: the snapshot after failed"
+            ;;
+        arch:remove)
+            # check-language: allow-next-line
+            app_snapshot="$(snapshot --type pre --description "$(app_says "Before removing" "Avant la suppression de")")" ||
+                app_fail "the snapshot before failed: nothing changed"
+            app_record result=running step=remove "snapshot=$app_snapshot"
+            SNAP_PAC_SKIP=y pacman -Rs --noconfirm -- "$app_id" ||
+                app_fail "pacman failed: nothing removed, see snapshot $app_snapshot"
+            # check-language: allow-next-line
+            snapshot --type post --pre-number "$app_snapshot" --description "$(app_says "After removing" "Après la suppression de")" \
+                >/dev/null || log "warning: the snapshot after failed"
+            ;;
+        flathub:add)
+            ref="$(app_ref)"
+            commit="$(awk -v ref="$ref" '$1 == "install-ref" && $2 == ref { print $3 }' <<<"$plan")"
+            # check-language: allow-next-line
+            app_snapshot="$(snapshot --type single --description "$(app_says "Before installing" "Avant l'installation de")")" ||
+                app_fail "the snapshot before failed: nothing changed"
+            app_record result=running step=flatpak "snapshot=$app_snapshot"
+            timeout 1h flatpak install --system --noninteractive flathub "$ref" ||
+                app_fail "$ref could not be installed from Flathub"
+            got="$(flatpak info --system -c "$ref" 2>/dev/null || true)"
+            if [[ "$got" != "$commit" ]]; then
+                flatpak uninstall --system --noninteractive "$ref" || true
+                flatpak uninstall --system --unused --noninteractive || true
+                app_fail "Flathub gave another commit than the one planned ($got): removed, plan again"
+            fi
+            ;;
+        flathub:remove)
+            ref="$(app_ref)"
+            # check-language: allow-next-line
+            app_snapshot="$(snapshot --type single --description "$(app_says "Before removing" "Avant la suppression de")")" ||
+                app_fail "the snapshot before failed: nothing changed"
+            app_record result=running step=flatpak "snapshot=$app_snapshot"
+            flatpak uninstall --system --noninteractive "$ref" || app_fail "$ref could not be removed"
+            flatpak uninstall --system --unused --noninteractive || log "warning: the runtimes left unused stay"
+            ;;
+    esac
+    app_record result=done "snapshot=$app_snapshot"
+    app_done=yes
+    log "app $app_source:$app_id: $verb done"
+}
+
+app_usage() {
+    log "usage: sherlockos-update app plan add|remove APP | add|remove APP FINGERPRINT | unit INSTANCE"
+    log "APP: arch:<package> or flathub:<application id>"
+    exit 2
+}
+app_refuse() {
+    log "not an application of Arch Linux or Flathub (arch:<package>, flathub:<application id>)"
+    exit 2
+}
+
+# The unit's instance, VERB-ESCAPED-FINGERPRINT: the escaped name has no dash of its own, and is
+# the exact escape of a valid name.
+app_instance() {
+    local escaped name
+    [[ "$1" =~ $app_instance_pattern ]] || return 1
+    app_verb="${BASH_REMATCH[1]}"
+    escaped="${BASH_REMATCH[2]}"
+    app_given="${BASH_REMATCH[4]}"
+    name="$(printf '%b' "$escaped")"
+    app_parse "$name" || return 1
+    [[ "$(app_escape "$name")" == "$escaped" ]]
+}
+
+app_main() {
+    case "${1:-}" in
+        plan)
+            [[ $# -eq 3 && "$2" =~ ^(add|remove)$ ]] || app_usage
+            app_parse "$3" || app_refuse
+            app_plan "$2"
+            return
+            ;;
+        add | remove)
+            [[ $# -eq 3 ]] || app_usage
+            app_verb="$1"
+            app_parse "$2" || app_refuse
+            app_given="$3"
+            ;;
+        unit)
+            [[ $# -eq 2 ]] || app_usage
+            app_instance "$2" || app_refuse
+            ;;
+        *) app_usage ;;
+    esac
+    [[ "$app_given" =~ $app_fingerprint_pattern ]] || app_usage
+    [[ "$(id -u)" == 0 ]] || { log "sherlockos-update app $app_verb runs as root"; exit 2; }
+    mkdir -p "$state"
+    app_action="$app_verb"
+    app_name="$app_source:$app_id"
+    app_fingerprint="$app_given"
+    trap app_exit EXIT
+    app_apply "$app_verb" "$app_given"
+}

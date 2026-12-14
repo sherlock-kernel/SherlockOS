@@ -354,6 +354,7 @@ test-update:
     distro/packages/tests/test-installed-set.sh
     distro/packages/sherlockos/containers/tests/test-docker-group.sh
     distro/packages/sherlockos/gaming/tests/test-heroic.sh
+    distro/packages/sherlockos/gaming/tests/test-wine-launchers.sh
     distro/update/tests/test-pacnew.sh
     distro/arch/container.sh distro/update/tests/test-check.sh
     distro/arch/container.sh distro/update/tests/test-run.sh
@@ -366,6 +367,7 @@ test-update:
     distro/update/tests/test-migration-containers.sh
     distro/update/tests/test-migration-modules.sh
     distro/update/tests/test-modules.sh
+    distro/update/tests/test-apps.sh
     distro/update/tests/test-settings.sh
     distro/update/tests/test-migration-multilib.sh
     distro/update/tests/test-migration-multilib-database.sh
@@ -376,7 +378,7 @@ test-update:
 # Checks the scripts of the publication, of the updates and of the CI's machines with shellcheck (docs/publishing.md, docs/ci.md)
 check-scripts:
     shellcheck -x .github/scripts/changes.sh .github/scripts/ci-host.sh
-    shellcheck -x distro/packages/check-modules.sh distro/packages/check-published.sh distro/packages/publish.sh distro/packages/reuse.sh distro/packages/sign.sh distro/packages/release.sh distro/packages/build-any.sh distro/packages/tests/*.sh distro/packages/tests/fake-gh distro/packages/sherlockos-keyring/PKGBUILD distro/update/sherlockos-update distro/update/sherlockos-update-notify distro/update/sherlockos-update-settings distro/update/advance-arch-snapshot.sh distro/update/check-migrations.sh distro/update/tests/*.sh distro/packages/sherlockos-update/PKGBUILD distro/update/sherlockos-migrate distro/update/sherlockos-update-modules
+    shellcheck -x distro/packages/check-modules.sh distro/packages/check-published.sh distro/packages/publish.sh distro/packages/reuse.sh distro/packages/sign.sh distro/packages/release.sh distro/packages/build-any.sh distro/packages/tests/*.sh distro/packages/tests/fake-gh distro/packages/sherlockos-keyring/PKGBUILD distro/update/sherlockos-update distro/update/sherlockos-update-notify distro/update/sherlockos-update-settings distro/update/advance-arch-snapshot.sh distro/update/check-migrations.sh distro/update/tests/*.sh distro/packages/sherlockos-update/PKGBUILD distro/update/sherlockos-migrate distro/update/sherlockos-update-modules distro/update/sherlockos-update-apps
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-grub-install distro/packages/sherlockos/boot/tests/test-grub-install.sh distro/image/tests/test-key-nvidia.sh
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-secure-boot distro/packages/sherlockos/boot/sherlockos-secure-boot.post distro/packages/sherlockos/boot/tests/test-secure-boot.sh distro/tests/secure-boot.sh distro/tests/tpm.sh
     shellcheck -x distro/packages/sherlockos/plymouth/tests/test-crypt-prompt.sh distro/packages/sherlockos/plymouth/crypt-prompt.install
@@ -392,6 +394,7 @@ check-scripts:
     shellcheck -x distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     shellcheck -x distro/packages/sherlockos/containers/sherlockos-docker-group distro/packages/sherlockos/containers/tests/test-docker-group.sh
     shellcheck -x distro/packages/sherlockos/gaming/sherlockos-heroic distro/packages/sherlockos/gaming/tests/test-heroic.sh
+    shellcheck -x -P SCRIPTDIR distro/packages/sherlockos/gaming/sherlockos-ea-app distro/packages/sherlockos/gaming/wine-launcher.sh distro/packages/sherlockos/gaming/tests/test-wine-launchers.sh
     shellcheck -x distro/update/sherlockos-pacnew distro/update/tests/test-pacnew.sh
     shellcheck -s sh distro/packages/sherlockos-keyring/sherlockos-keyring.install distro/packages/sherlockos/sherlockos-plymouth.install
     shellcheck distro/update/migrations/[0-9]*

@@ -16,7 +16,11 @@
 //! - `store_cache/{legendary,gog,nile}_library.json`: the titles and the art's addresses;
 //! - `images-cache/<sha256 of an address>`: the pictures Heroic showed once;
 //! - `store/timestamp.json`: the last start and the minutes played, by app name;
-//! - `GamesConfig/<appName>.json`: a game's own settings (its Wine or Proton).
+//! - `GamesConfig/<appName>.json`: a game's own settings (its Wine or Proton);
+//! - under its state folder (`~/.local/state/Heroic/logs`, the Flatpak's under
+//!   `~/.var/app/com.heroicgameslauncher.hgl/.local/state`), `games/<appName>_<runner>/install.log`
+//!   and `update.log`: what Legendary, gogdl or Nile print while they download, written as it
+//!   comes (`callRunner`'s log writers), read for the download's progress (lot G-14e).
 
 use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt as _;
@@ -28,7 +32,7 @@ use serde_json::Value;
 
 use super::{
     Capabilities, Details, Error, Id, Install, LastPlayed, Launch, LauncherState, Listed, Places,
-    Played, Runtime, Source, Starting,
+    Played, Progress, Runtime, Source, Starting, Status,
 };
 
 pub const KEY: &str = "heroic";
@@ -51,6 +55,14 @@ const FIX_GAMES_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 const MAX_GAMES: usize = 10_000;
 /// What Heroic adds to an Epic picture's address for its cards (`getImageFormatting`).
 const EPIC_RESIZE: &str = "?h=400&resize=1&w=300";
+
+/// A download's log not written to for so long is not followed any more: the download ended,
+/// was paused or Heroic was closed (Heroic writes nothing when it stops one).
+const DOWNLOAD_QUIET: std::time::Duration = std::time::Duration::from_secs(30);
+/// Bytes read at the end of a download's log: its last progress lines.
+const LOG_TAIL: u64 = 64 * 1024;
+/// Download logs looked at, at most.
+const MAX_LOGS: usize = 1000;
 
 /// The stores Heroic installs from, by the runner that names them.
 const RUNNERS: [&str; 3] = ["legendary", "gog", "nile"];
@@ -102,6 +114,100 @@ pub fn parse_state(text: &str) -> Option<Installing> {
         done: done.min(total),
         total,
     })
+}
+
+/// Where a download stands, from the end of its log: the last `Progress: 12.34`, the last
+/// `Downloaded: 1234.56 MiB`, and Legendary's `Download size: 7353.66 MiB` (Heroic reads the
+/// same words, `onInstallOrUpdateOutput`). The size in all is Legendary's, else what the
+/// percentage and the bytes downloaded give. `None` without a percentage, or at 100 %.
+pub fn parse_download(text: &str) -> Option<(u64, u64)> {
+    let last = |word: &str| {
+        text.rmatch_indices(word).find_map(|(at, _)| {
+            let rest = &text[at + word.len()..];
+            let number: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            number
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite() && *n >= 0.0)
+        })
+    };
+    const MIB: f64 = 1024.0 * 1024.0;
+    let percent = last("Progress: ")?;
+    if percent >= 100.0 {
+        return None;
+    }
+    let done = last("Downloaded: ").map(|m| m * MIB);
+    let size = last("Download size: ")
+        .map(|m| m * MIB)
+        .filter(|s| *s > 0.0);
+    let (done, total) = match (done, size) {
+        (Some(done), Some(total)) => (done, total),
+        (Some(done), None) if percent > 0.5 => (done, done * 100.0 / percent),
+        (_, Some(total)) => (total * percent / 100.0, total),
+        // Neither: the share alone, on a scale of its own.
+        _ => (percent * 100.0, 10_000.0),
+    };
+    let total = total.max(1.0) as u64;
+    Some(((done as u64).min(total), total))
+}
+
+/// The id after `heroic:` of a game's log folder, `<appName>_<runner>`: the runner after the
+/// last `_` (app names may hold one).
+fn log_game(folder: &str) -> Option<String> {
+    let (app, runner) = folder.rsplit_once('_')?;
+    let local = format!("{runner}:{app}");
+    (RUNNERS.contains(&runner) && valid(&local)).then_some(local)
+}
+
+/// The downloads under way, from the logs in `logs` (Heroic's `logs` folder): a game's
+/// `install.log` or `update.log` written within `DOWNLOAD_QUIET` of `now` and not at 100 %.
+pub fn downloads_in(logs: &Path, now: SystemTime) -> Vec<(String, u64, u64)> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir(logs.join("games")) else {
+        return found;
+    };
+    for entry in entries.take(MAX_LOGS).flatten() {
+        let Some(local) = log_game(&entry.file_name().to_string_lossy()) else {
+            continue;
+        };
+        let fresh = ["install.log", "update.log"]
+            .iter()
+            .map(|name| entry.path().join(name))
+            .filter_map(|path| {
+                let meta = std::fs::symlink_metadata(&path).ok()?;
+                let modified = meta.modified().ok()?;
+                let age = now.duration_since(modified).unwrap_or_default();
+                (meta.is_file() && age <= DOWNLOAD_QUIET).then_some((modified, path, meta.len()))
+            })
+            .max_by_key(|(modified, _, _)| *modified);
+        let Some((_, path, len)) = fresh else {
+            continue;
+        };
+        let mut tail = Vec::new();
+        let read = std::fs::File::open(&path).and_then(|mut file| {
+            file.seek(SeekFrom::Start(len.saturating_sub(LOG_TAIL)))?;
+            file.take(LOG_TAIL).read_to_end(&mut tail)
+        });
+        if read.is_err() {
+            continue;
+        }
+        // Legendary says the size once, near the start: looked for there too.
+        let mut text = String::from_utf8_lossy(&tail).into_owned();
+        if len > LOG_TAIL
+            && let Some(head) = bytes(&path, LOG_TAIL)
+        {
+            text.insert_str(0, &String::from_utf8_lossy(&head));
+        }
+        if let Some((done, total)) = parse_download(&text) {
+            found.push((local, done, total));
+        }
+    }
+    found.sort();
+    found
 }
 
 /// A regular file's bytes, up to `max`, never through a link.
@@ -491,6 +597,8 @@ pub struct Heroic {
     places: Places,
     /// Its configuration folder.
     config: PathBuf,
+    /// Its logs folder, where the downloads are followed (lot G-14e).
+    logs: PathBuf,
     install: Install,
     helper: Option<PathBuf>,
     cached: Arc<Mutex<Option<Cached>>>,
@@ -515,9 +623,18 @@ impl Heroic {
         } else {
             return None;
         };
+        let state = match install {
+            Install::Native => places.home.join(".local/state"),
+            Install::Flatpak => places
+                .home
+                .join(".var/app")
+                .join(FLATPAK)
+                .join(".local/state"),
+        };
         Some(Self {
             places: places.clone(),
             config,
+            logs: state.join("Heroic/logs"),
             install,
             helper,
             cached: Arc::default(),
@@ -615,12 +732,65 @@ impl Source for Heroic {
     }
 
     fn games(&self) -> Vec<Listed> {
-        listed(
+        let library = self.library();
+        let mut games = listed(
             &installed(&self.config),
-            &self.library(),
+            &library,
             &self.config,
             self.install,
-        )
+        );
+        // A game Heroic installs for the first time: listed, not installed, while it downloads
+        // (lot G-14e), named as Heroic's library names it.
+        for (id, progress) in self.downloads() {
+            if games.iter().any(|g| g.id == id) {
+                continue;
+            }
+            let Some((runner, app)) = Self::split(&id) else {
+                continue;
+            };
+            let runner = RUNNERS
+                .iter()
+                .find(|r| **r == runner)
+                .copied()
+                .unwrap_or("");
+            let name = library
+                .get(&(runner, app.to_owned()))
+                .and_then(|i| i.title.clone())
+                .unwrap_or_else(|| app.to_owned());
+            games.push(Listed {
+                id: id.clone(),
+                name,
+                installed: false,
+                size: Some(progress.total),
+                last_played: None,
+                playtime: None,
+                install: self.install,
+            });
+        }
+        games
+    }
+
+    /// The downloads Legendary, gogdl or Nile print in Heroic's logs (lot G-14e).
+    fn downloads(&self) -> Vec<(Id, Progress)> {
+        downloads_in(&self.logs, SystemTime::now())
+            .into_iter()
+            .map(|(local, done, total)| {
+                let progress = Progress {
+                    status: Status::Downloading,
+                    done,
+                    total,
+                };
+                (Id::new(KEY, &local), progress)
+            })
+            .collect()
+    }
+
+    fn progress(&self, id: &Id) -> Option<Progress> {
+        Self::split(id)?;
+        self.downloads()
+            .into_iter()
+            .find(|(d, _)| d == id)
+            .map(|(_, p)| p)
     }
 
     /// The three installed lists' dates: a game installed or removed in Heroic shows at once.
@@ -634,6 +804,10 @@ impl Source for Heroic {
         ] {
             let meta = std::fs::metadata(self.config.join(path)).ok();
             meta.map(|m| (m.len(), m.modified().ok())).hash(&mut hasher);
+        }
+        // A first download starting or ending lists, or unlists, its game (lot G-14e).
+        for (local, _, _) in downloads_in(&self.logs, SystemTime::now()) {
+            local.hash(&mut hasher);
         }
         Some(hasher.finish())
     }

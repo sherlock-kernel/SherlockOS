@@ -2738,7 +2738,9 @@ the application running on (`hid_instead`); the mode has no dock nor tray to bri
 `show rsi-launcher` and `hide rsi-launcher` do for the RSI Launcher what the requests above do
 for Discord, the launcher shown again where it was; `show` also brings a minimized window back
 and raises a window already shown, with the keyboard. The state file has a line per companion
-with a window (`rsi-launcher hidden`), a minimized one counting as hidden. A window the
+with a window (`rsi-launcher hidden`), a minimized one counting as hidden. The Windows
+launchers on Proton are companions the same way (lot G-16): the EA app, `ea`, by the classes
+Wine gives its programs' windows (`eadesktop.exe`, `ealauncher.exe` and its helpers'). A window the
 application itself hid (its own cross, its tray) is not the compositor's to map: the Games
 interface brings it back (`docs/games.md`). On the desktop nothing changes. Tests:
 `closing_a_companion_in_the_game_mode_hides_it`, `the_stand_follows_the_windows_and_its_file`
@@ -2761,7 +2763,9 @@ parents up, from `/proc/<pid>/stat`), else one Wine names after one of the progr
 is a game's for the rules below (`is_game`) by its name (`steam_app_<id>`, Star Citizen's) or by
 its process's environment, read once per window: `SteamAppId` (Steam), `HEROIC_APP_NAME`
 (Heroic), `SHERLOCKOS_GAME` (a game added by hand), `INST_ID` with `INST_MC_DIR` (Prism
-Launcher's Minecraft), which the launchers hand down to every process of a game. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
+Launcher's Minecraft), `SHERLOCKOS_LAUNCHER` (a program of a Windows launcher's prefix, lot
+G-16), which the launchers hand down to every process of a game; a companion's window never is
+a game's, so the EA app's own windows, which carry `SHERLOCKOS_LAUNCHER` too, stay companions. The game's own request to come back (`WM_CHANGE_STATE` to `NormalState`,
 `_NET_ACTIVE_WINDOW` from an application) is obeyed in the game mode while the Games interface
 or nothing has the keyboard (`game_may_come_back`); a layer surface with the keyboard (the Quick
 Access menu) keeps it, and on the desktop the rule of lot Q-52 stands.

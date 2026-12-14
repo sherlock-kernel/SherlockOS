@@ -401,6 +401,32 @@ pub const MESSAGE_GAP: f32 = 16.0;
 pub const MESSAGE_BUTTON_GAP: f32 = 10.0;
 pub const MESSAGE_BUTTONS_LIFT: f32 = 14.0;
 
+/// The name's color on a generated cover (lot G-14e).
+pub const GENERATED_INK: Color = Color::rgb(0xF4, 0xEE, 0xE2);
+/// The two colors, top and bottom, of the ground of a generated cover, by the game's id
+/// (`source:local`).
+pub fn cover_grounds(id: &str) -> (Color, Color) {
+    const GROUNDS: [(Color, Color); 6] = [
+        (Color::rgb(0x1D, 0x2B, 0x53), Color::rgb(0x0E, 0x14, 0x2A)),
+        (Color::rgb(0x4A, 0x1E, 0x3F), Color::rgb(0x1F, 0x0D, 0x1E)),
+        (Color::rgb(0x14, 0x45, 0x4A), Color::rgb(0x08, 0x1E, 0x22)),
+        (Color::rgb(0x55, 0x2E, 0x14), Color::rgb(0x24, 0x12, 0x08)),
+        (Color::rgb(0x2E, 0x2A, 0x5C), Color::rgb(0x12, 0x10, 0x2B)),
+        (Color::rgb(0x23, 0x46, 0x2B), Color::rgb(0x0D, 0x1E, 0x12)),
+    ];
+    if id == "rsi:star-citizen" {
+        return (Color::rgb(0x1B, 0x3A, 0x63), Color::rgb(0x05, 0x09, 0x16));
+    }
+    if id.starts_with("prism:") {
+        return (Color::rgb(0x3E, 0x7A, 0x2E), Color::rgb(0x4A, 0x33, 0x1C));
+    }
+    // FNV-1a: the same ground for the same game, from one start to the next.
+    let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    GROUNDS[(hash % GROUNDS.len() as u64) as usize]
+}
+
 /// The styles, for the programs that draw with iced.
 #[cfg(feature = "iced")]
 mod style {
@@ -533,6 +559,25 @@ mod style {
         container::Style {
             background: Some(Background::Gradient(Gradient::Linear(gradient))),
             ..container::Style::default()
+        }
+    }
+
+    /// The ground of a cover drawn for a game without a picture we may show (lot G-14e): Star
+    /// Citizen's night of space, Minecraft's grass over its earth, and for any other game one of
+    /// a few deep grounds chosen by its id, always the same for it. Dark in both themes: the
+    /// name drawn on it is cream.
+    pub fn generated_cover(id: &str) -> impl Fn(&Theme) -> container::Style + use<> {
+        let (top, bottom) = cover_grounds(id);
+        move |_| {
+            let gradient = Linear::new(Radians(std::f32::consts::PI * 0.85))
+                .add_stop(0.0, top.into())
+                .add_stop(1.0, bottom.into());
+            container::Style {
+                background: Some(Background::Gradient(Gradient::Linear(gradient))),
+                text_color: Some(GENERATED_INK.into()),
+                border: border::rounded(COVER_RADIUS),
+                ..container::Style::default()
+            }
         }
     }
 
@@ -1536,6 +1581,51 @@ pub fn duration(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lot G-14e: a generated cover's ground is the same for a game every time, Star Citizen's
+    /// and Minecraft's their own, and the name reads on every ground.
+    #[test]
+    fn generated_covers_keep_their_ground_and_their_name_reads() {
+        assert_eq!(
+            cover_grounds("lutris:celeste"),
+            cover_grounds("lutris:celeste")
+        );
+        assert_ne!(
+            cover_grounds("rsi:star-citizen"),
+            cover_grounds("lutris:celeste")
+        );
+        assert_eq!(cover_grounds("prism:a"), cover_grounds("prism:b"));
+        let luminance = |c: Color| {
+            let lin = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.040_45 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        };
+        let ink = luminance(GENERATED_INK);
+        for id in [
+            "rsi:star-citizen",
+            "prism:x",
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+        ] {
+            let (top, bottom) = cover_grounds(id);
+            for ground in [top, bottom] {
+                let contrast = (ink + 0.05) / (luminance(ground) + 0.05);
+                assert!(contrast >= 4.5, "{id}: {contrast}");
+            }
+        }
+    }
 
     #[test]
     fn every_family_marks_its_buttons() {
