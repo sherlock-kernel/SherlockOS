@@ -286,6 +286,41 @@ mod tests {
         }
     }
 
+    /// AirPods heard only by their « Find My » advertisement (lot Q-284): a random address,
+    /// Apple's data of kind 0x12, the name BlueZ kept in its cache.
+    struct FindMy;
+
+    #[zbus::interface(name = "org.bluez.Device1")]
+    impl FindMy {
+        #[zbus(property)]
+        fn name(&self) -> String {
+            String::from("AirPods Pro")
+        }
+
+        #[zbus(property)]
+        fn alias(&self) -> String {
+            String::from("AirPods Pro")
+        }
+
+        #[zbus(property)]
+        fn address_type(&self) -> String {
+            String::from("random")
+        }
+
+        #[zbus(property)]
+        fn paired(&self) -> bool {
+            false
+        }
+
+        #[zbus(property)]
+        fn manufacturer_data(&self) -> std::collections::HashMap<u16, zbus::zvariant::OwnedValue> {
+            let mut data = vec![0x12u8, 0x19, 0x10];
+            data.extend([0xA5; 24]);
+            let value = zbus::zvariant::OwnedValue::try_from(zbus::zvariant::Value::from(data));
+            std::collections::HashMap::from([(bluetooth::APPLE, value.unwrap())])
+        }
+    }
+
     struct Battery(u8);
 
     #[zbus::interface(name = "org.bluez.Battery1")]
@@ -302,6 +337,7 @@ mod tests {
     const KEYBOARD: &str = "/org/bluez/hci0/dev_03";
     const WATCH: &str = "/org/bluez/hci0/dev_04";
     const NAMELESS: &str = "/org/bluez/hci0/dev_05";
+    const FIND_MY: &str = "/org/bluez/hci0/dev_06";
 
     /// BlueZ with one adapter: « Casque » paired and connected at 80 %, « Souris » paired,
     /// « Clavier » and « Montre » found (the watch never answers), and an unnamed device.
@@ -332,6 +368,8 @@ mod tests {
             .serve_at(WATCH, watch)
             .unwrap()
             .serve_at(NAMELESS, Nameless)
+            .unwrap()
+            .serve_at(FIND_MY, FindMy)
             .unwrap()
             .build()
             .unwrap();
@@ -373,8 +411,16 @@ mod tests {
         bluez(&mut bus, &state);
         let read = read(&bus.connect());
         let names: Vec<_> = read.devices.iter().map(|d| d.name.as_str()).collect();
-        // Connected, then paired, then found; the unnamed device is not shown.
+        // Connected, then paired, then found; the unnamed device is not shown, nor the beacon
+        // of AirPods (lot Q-284), counted as Apple's.
         assert_eq!(names, ["Casque", "Souris", "Clavier", "Montre"]);
+        assert_eq!(
+            read.beacons,
+            bluetooth::Beacons {
+                count: 1,
+                apple: true
+            }
+        );
         let headset = device(&read, HEADSET);
         assert_eq!((headset.kind, headset.connected), (Kind::Audio, true));
         assert_eq!(headset.battery, Some(80));
@@ -443,7 +489,15 @@ mod tests {
         let start = Instant::now();
         let (asked, result) = pair(&bus.connect(), WATCH, true);
         assert!(asked.is_empty());
-        assert!(result.is_err(), "{result:?}");
+        // Lot Q-284: the device did not answer, BlueZ did: not « the service does not answer »,
+        // and the pairing left is cancelled.
+        let problem = result.unwrap_err();
+        assert_eq!(
+            bluetooth::trouble(&problem),
+            bluetooth::Trouble::NoAnswer,
+            "{problem:?}"
+        );
+        wait(&state, "the pairing cancelled", |s| s.cancelled == [WATCH]);
         assert!(
             start.elapsed() < Duration::from_secs(5),
             "{:?}",
@@ -600,5 +654,11 @@ mod tests {
         assert!(matches!(read, Err(Problem::Absent(_))), "{read:?}");
         let result = zbus::block_on(bluetooth::connect(&bus.connect(), HEADSET));
         assert!(matches!(result, Err(Problem::Absent(_))), "{result:?}");
+        // Lot Q-284: only then does the service « not answer ».
+        let problem = result.unwrap_err();
+        assert_eq!(
+            bluetooth::trouble(&problem),
+            bluetooth::Trouble::ServiceDown
+        );
     }
 }

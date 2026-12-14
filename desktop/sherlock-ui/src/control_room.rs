@@ -266,6 +266,46 @@ pub mod texts {
     pub const DEVICE_NAME: Tr = Tr("cr-device-name");
     pub const BLUETOOTH_REFUSED: Tr = Tr("cr-bluetooth-refused");
     pub const BLUETOOTH_FAILED: Tr = Tr("cr-bluetooth-failed");
+    // Why an action failed, said with the device's name (lot Q-284): `bluetooth_trouble`.
+    pub const BT_NO_ANSWER: Tr = Tr("cr-bt-no-answer");
+    pub const BT_NO_ANSWER_PAIRING: Tr = Tr("cr-bt-no-answer-pairing");
+    pub const BT_NO_ANSWER_AUDIO: Tr = Tr("cr-bt-no-answer-audio");
+    pub const BT_NO_ANSWER_APPLE: Tr = Tr("cr-bt-no-answer-apple");
+    pub const BT_REJECTED: Tr = Tr("cr-bt-rejected");
+    pub const BT_CANCELED: Tr = Tr("cr-bt-canceled");
+    pub const BT_IN_PROGRESS: Tr = Tr("cr-bt-in-progress");
+    pub const BT_UNAVAILABLE: Tr = Tr("cr-bt-unavailable");
+    pub const BT_KEY_MISSING: Tr = Tr("cr-bt-key-missing");
+    pub const BT_NOT_READY: Tr = Tr("cr-bt-not-ready");
+    pub const BT_GONE: Tr = Tr("cr-bt-gone");
+    pub const BT_OTHER: Tr = Tr("cr-bt-other");
+    pub const BT_OTHER_PLAIN: Tr = Tr("cr-bt-other-plain");
+    // The beacons a scan heard, left out of the list (lot Q-284).
+    pub const BEACONS_APPLE: Tr = Tr("cr-beacons-apple");
+
+    /// What a failed Bluetooth action says: `trouble`, one of the `BT_…` texts, with the name of
+    /// the device.
+    pub fn bluetooth_trouble(trouble: Tr, name: &str) -> String {
+        match trouble {
+            BT_NO_ANSWER => crate::t!("cr-bt-no-answer", name = name),
+            BT_NO_ANSWER_PAIRING => crate::t!("cr-bt-no-answer-pairing", name = name),
+            BT_NO_ANSWER_AUDIO => crate::t!("cr-bt-no-answer-audio", name = name),
+            BT_NO_ANSWER_APPLE => crate::t!("cr-bt-no-answer-apple", name = name),
+            BT_REJECTED => crate::t!("cr-bt-rejected", name = name),
+            BT_CANCELED => crate::t!("cr-bt-canceled", name = name),
+            BT_UNAVAILABLE => crate::t!("cr-bt-unavailable", name = name),
+            BT_KEY_MISSING => crate::t!("cr-bt-key-missing", name = name),
+            BT_GONE => crate::t!("cr-bt-gone", name = name),
+            BT_OTHER => crate::t!("cr-bt-other", name = name),
+            // The texts without a name.
+            other => other.get().to_owned(),
+        }
+    }
+
+    /// The beacons left out of the devices nearby.
+    pub fn beacons(count: usize) -> String {
+        crate::t!("cr-beacons", count = count)
+    }
     pub const SOUND: Tr = Tr("cr-sound");
     pub const SOUND_ABOUT: Tr = Tr("cr-sound-about");
     pub const LOCK: Tr = Tr("cr-lock");

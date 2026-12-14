@@ -281,6 +281,29 @@ The page follows what BlueZ announces (`bluetooth::changes`): another program co
 device, a battery level, a device found. `control-room --page bluetooth` opens it, as the
 bar's « Réglages Bluetooth… » does.
 
+**Why an action failed, and beacons (lot Q-284).** A failure says why, from BlueZ's error
+(`bluetooth::trouble`), with the device's name: no answer (`Page Timeout`,
+`ConnectionAttemptFailed`, `br-connection-page-timeout`, `le-connection-abort-by-local`, or a
+call left unanswered while BlueZ still answers a ping): « Pas de réponse de … », with how to
+put it in pairing mode, AirPods' way (case open, the button at the back held until the light
+flashes white) only for a device of Apple's (`ManufacturerData` 0x004C or `Modalias`
+`bluetooth:v004C`); refused or a wrong code; cancelled; already under way; no usable profile
+(`br-connection-profile-unavailable`: for audio, PipeWire's BlueZ plugin is not running); the
+device lost its keys (forget, then pair again); the adapter not ready; the device gone. Only
+BlueZ absent from the bus, or a call that timed out while BlueZ itself no longer answers,
+says « Le service Bluetooth ne répond pas ». `Pair` has twice the limit of the actions
+(120 s, more than D-Bus's 25 s); `AlreadyExists` goes on to trust and connect, and
+`AlreadyConnected` is done.
+
+A scan hears beacons that are not devices to pair: Apple's Continuity and « Find My »
+advertisements (kinds 0x02 to 0x12, from a random address, or « Find My » from any),
+LE devices whose flags say they are not discoverable, and, without flags, LE devices from a
+random address that offer no service and no appearance. A device paired, trusted or
+connected, or heard by a classic inquiry (it has a `Class`), never is one. They are counted
+under « Appareils à proximité » (« 1 balise masquée… »), with, when one is Apple's, how to put
+AirPods in pairing mode: they then show as a classic device, named, with an audio class.
+BlueZ does not say whether an advertisement is connectable, so that is not a criterion.
+
 ### Dock (D-26l)
 
 « Dock » gathers what `dock.conf` holds besides the pinned applications: the four settings that
@@ -944,6 +967,11 @@ pairing; and the narrow window, light:
 
 ![Bluetooth](control-room/bluetooth-wide-dark.png)
 ![Bluetooth, pairing](control-room/bluetooth-pairing-wide-dark.png)
+
+The report of lot Q-284: nothing paired, only AirPods' « Find My » heard, and a pairing that
+got no answer:
+
+![Bluetooth, beacons](control-room/bluetooth-beacons-wide-dark.png)
 ![Bluetooth, narrow, light](control-room/bluetooth-narrow-light.png)
 
 Search: the part of each name that matched, in green:

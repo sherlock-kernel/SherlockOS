@@ -701,6 +701,7 @@ fn captures_of_the_bluetooth_page() {
         paired,
         connected,
         battery,
+        apple: false,
     };
     let read = Bluetooth {
         adapter: String::from("/org/bluez/hci0"),
@@ -732,6 +733,7 @@ fn captures_of_the_bluetooth_page() {
                 None,
             ),
         ],
+        beacons: Default::default(),
     };
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         let _theme = in_theme(which);
@@ -766,6 +768,32 @@ fn captures_of_the_bluetooth_page() {
             let asked = Asked::Confirm(String::from("123456"));
             app.bluetooth.asked = Some((asked, Reply::new(sender)));
             let path = capture(&app, "bluetooth-pairing-wide-dark", SIZES[0].0);
+            assert!(path.exists());
+            // Lot Q-284, the report: nothing paired, the scan hears only AirPods' « Find My »,
+            // left out of the list; the pairing of AirPods that did not answer says why.
+            app.bluetooth.asked = None;
+            app.bluetooth.busy = None;
+            let airpods = device("/dev/4", "AirPods Pro", Kind::Audio, false, false, None);
+            let airpods = Device {
+                apple: true,
+                ..airpods
+            };
+            let problem = system_services::Problem::Failed(String::from(
+                "org.bluez.Error.ConnectionAttemptFailed: Page Timeout",
+            ));
+            app.bluetooth.failure = Some(crate::bluetooth::failure(&problem, Some(&airpods)));
+            let beacons = Bluetooth {
+                connected: 0,
+                devices: Vec::new(),
+                beacons: system_services::bluetooth::Beacons {
+                    count: 1,
+                    apple: true,
+                },
+                ..read.clone()
+            };
+            let _ = app.update(Message::Bluetooth(Msg::Read(Ok(beacons))));
+            app.settle();
+            let path = capture(&app, "bluetooth-beacons-wide-dark", SIZES[0].0);
             assert!(path.exists());
         }
         // Leaving the page stops the scan and what was under way.

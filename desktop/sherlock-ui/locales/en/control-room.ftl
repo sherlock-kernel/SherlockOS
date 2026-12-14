@@ -38,6 +38,24 @@ cr-ok = OK
 cr-device-name = Device name
 cr-bluetooth-refused = The system refused the Bluetooth operation.
 cr-bluetooth-failed = The Bluetooth service isn't responding. Try again in a moment.
+cr-bt-no-answer = No answer from { $name }. Check that it is on and in range, then try again.
+cr-bt-no-answer-pairing = No answer from { $name }. Put the device in pairing mode and try again.
+cr-bt-no-answer-audio = No answer from { $name }. Put the device in pairing mode (often: hold its pairing button until a light flashes) and try again.
+cr-bt-no-answer-apple = No answer from { $name }. Put the device in pairing mode (for AirPods: case open, hold the button on the back until the light flashes white) and try again.
+cr-bt-rejected = { $name } refused the pairing, or the code did not match. Try again and check the code on both devices.
+cr-bt-canceled = Pairing with { $name } cancelled.
+cr-bt-in-progress = A connection or a pairing is already under way. Wait a few seconds and try again.
+cr-bt-unavailable = { $name } offers no service usable here. For a headset or earbuds, the system sound (PipeWire) must be running.
+cr-bt-key-missing = { $name } no longer knows this computer. Forget it here, then pair it again.
+cr-bt-not-ready = The Bluetooth adapter is not ready. Try again in a moment.
+cr-bt-gone = { $name } is no longer in range. Bring it closer, then try again.
+cr-bt-other = The Bluetooth operation with { $name } failed. Try again.
+cr-bt-other-plain = The Bluetooth operation failed. Try again.
+cr-beacons-apple = AirPods to pair? Open the case and hold the button on the back until the light flashes white: they then show here.
+cr-beacons = { $count ->
+    [one] { $count } beacon hidden: a device that announces itself, like Apple's “Find My”, but cannot be paired as such.
+   *[other] { $count } beacons hidden: devices that announce themselves, like Apple's “Find My”, but cannot be paired as such.
+}
 cr-sound = Sound
 cr-sound-about = Output, input and volume.
 cr-lock = Lock
