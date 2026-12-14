@@ -96,6 +96,54 @@ mod tests {
         assert!(app.open.is_none() && !app.thread.running);
     }
 
+    /// Lot A-34: the field stays writable while Sherlock answers; what was written meanwhile
+    /// survives the request sent; « Réessayer » sends the last request again; « Copier la
+    /// réponse » takes his words, not his steps.
+    #[test]
+    fn the_field_is_written_while_he_answers_and_the_last_request_is_retried() {
+        use iced::widget::text_editor::{Action, Edit};
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let _ = app.update(Message::Event(
+            json!({"event": "request", "text": "Où en est front-next ?"}),
+        ));
+        assert!(app.thread.running);
+        for c in "Et la base".chars() {
+            let _ = app.update(Message::Edit(Action::Edit(Edit::Insert(c))));
+        }
+        let _ = app.update(Message::Edit(Action::Edit(Edit::Enter)));
+        let _ = app.update(Message::Edit(Action::Edit(Edit::Insert('?'))));
+        assert_eq!(
+            app.composer, "Et la base\n?",
+            "written while he answers, on two lines"
+        );
+        let _ = app.update(Message::Send);
+        assert!(!app.sending, "sending waits for the end of the answer");
+        // A request sent earlier, accepted: the draft stays.
+        let _ = app.update(Message::Asked(Ok(()), "Où en est front-next ?".into()));
+        assert_eq!(app.composer, "Et la base\n?");
+        for event in [
+            json!({"event": "plan", "steps": [{"title": "Regarder", "tool": "lister"}]}),
+            json!({"event": "text", "text": "Je regarde."}),
+            json!({"event": "answer", "text": "Il tourne."}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(!app.thread.running);
+        assert_eq!(app.thread.answer_after(0), "Je regarde.\n\nIl tourne.");
+        assert_eq!(app.thread.last_request(), Some("Où en est front-next ?"));
+        // Without a service, « Réessayer » is handed and refused: the service's word is said.
+        let task = app.update(Message::Retry);
+        assert!(app.sending, "the last request handed again");
+        drop(task);
+        let _ = app.update(Message::Asked(
+            Err("io".into()),
+            "Où en est front-next ?".into(),
+        ));
+        assert!(!app.sending && app.notice == Some(notice("io")));
+        assert_eq!(app.composer, "Et la base\n?", "the draft never lost");
+    }
+
     /// Lot A-28g: a project made from its settings, chosen in the list (only its
     /// conversations shown), its memory's facts read and forgotten, a conversation moved in.
     #[test]

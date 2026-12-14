@@ -33,8 +33,12 @@ pub enum Message {
     New,
     /// An event of the conversation open.
     Event(Value),
+    /// The field's text set whole, and a key or a click in it (lot A-34: several lines).
     Compose(String),
+    Edit(iced::widget::text_editor::Action),
     Send,
+    /// The last request sent again, as it was (lot A-34).
+    Retry,
     /// A conversation made for the first request, the request with it.
     Created(Result<Summary, String>, String),
     Asked(Result<(), String>, String),
@@ -79,6 +83,9 @@ pub struct App {
     pub thread: Thread,
     generation: u64,
     pub composer: String,
+    /// The field itself, which writes `composer` (lot A-34): several lines, writable while
+    /// Sherlock answers.
+    pub field: iced::widget::text_editor::Content,
     /// A request handed to the service, not accepted yet.
     pub sending: bool,
     /// What went wrong last, under the field.
@@ -138,6 +145,7 @@ impl App {
             thread: Thread::default(),
             generation: 0,
             composer: String::new(),
+            field: iced::widget::text_editor::Content::new(),
             sending: false,
             notice: None,
             query: String::new(),
@@ -260,8 +268,16 @@ impl App {
                 };
                 return Task::batch([journal, list]);
             }
-            Message::Compose(text) => self.composer = text,
+            Message::Compose(text) => {
+                self.field = iced::widget::text_editor::Content::with_text(&text);
+                self.composer = text;
+            }
+            Message::Edit(action) => {
+                self.field.perform(action);
+                self.composer = self.field.text();
+            }
             Message::Send => return self.send(),
+            Message::Retry => return self.retry(),
             Message::Created(Ok(summary), text) => {
                 let Some(id) = Id::parse(&summary.id) else {
                     return Task::none();
@@ -274,10 +290,13 @@ impl App {
                 self.sending = false;
                 self.notice = Some(notice(&why));
             }
-            Message::Asked(Ok(()), _) => {
+            Message::Asked(Ok(()), sent) => {
                 self.sending = false;
                 self.notice = None;
-                self.composer.clear();
+                // The field empties of the request sent, not of what was written since.
+                if self.composer.trim() == sent {
+                    let _ = self.update(Message::Compose(String::new()));
+                }
             }
             Message::Stop => {
                 if let Some(id) = self.open.clone() {
@@ -407,6 +426,17 @@ impl App {
                 move |made| Message::Created(made, text.clone()),
             ),
         }
+    }
+
+    /// Sends the last request again, with the files of the conversation (« Réessayer »).
+    fn retry(&mut self) -> Task<Message> {
+        if self.sending || self.thread.running {
+            return Task::none();
+        }
+        let (Some(id), Some(text)) = (self.open.clone(), self.thread.last_request()) else {
+            return Task::none();
+        };
+        self.ask(id, text.to_owned())
     }
 
     fn ask(&mut self, id: Id, text: String) -> Task<Message> {
