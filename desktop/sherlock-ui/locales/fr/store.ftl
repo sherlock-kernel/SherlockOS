@@ -27,7 +27,7 @@ store-empty-line = Les catalogues d'Arch Linux et de Flathub sont introuvables. 
 store-truncated = Une partie du catalogue n'est pas affichée. Il dépasse la taille que Supplies lit.
 # The cards.
 store-more = Afficher plus
-store-installed-mark = Installée
+store-installed-mark = Sur l'ordinateur
 store-source-sherlockos = SherlockOS
 store-source-arch = Arch Linux
 store-source-flathub = Flathub
@@ -154,3 +154,9 @@ store-updates-waiting = { $count ->
    *[other] { $count } mises à jour attendent.
 }
 store-flathub-age = Le catalogue de Flathub a { $days } jours : il se met à jour avec le système, ou à l'ouverture de Supplies quand l'ordinateur est en ligne.
+# « Découvrir » (lot ST-06b).
+store-featured = À la une
+store-recent = Nouvelles versions
+store-modules = Les modules de SherlockOS
+store-module-installed = Ajouté
+store-module-add = Ajouter dans Control Room

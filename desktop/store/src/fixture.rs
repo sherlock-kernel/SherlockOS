@@ -2,7 +2,7 @@
 //! Flathub's catalogs of `tests/fixtures`, Flathub's icons (made-up discs), GIMP and Thunderbird
 //! installed by pacman, Spotify in the system's Flatpak installation, and a hicolor theme that
 //! holds the icons of the two packages installed, as their packages would. `flatpak` and `curl`
-//! are stood in for (lot ST-05): `flatpak remote-info --show-metadata` answers the metadata of
+//! are stood in for (lot ST-05), and `sherlockos-update module list` (ST-06b): `flatpak remote-info --show-metadata` answers the metadata of
 //! `flathub/<id>` and fails for any other (Flathub out of reach), `remote-ls --updates` answers
 //! `flathub-updates` or fails, `update --appstream` succeeds, each call written to `flatpak.log`; `curl` copies the picture of
 //! `mirror/<name>` (`screenshots::file_name`) and fails for any other, each call written to
@@ -201,6 +201,19 @@ pub fn system(name: &str) -> System {
         ),
     );
     let paths = Paths::under(&dir, &flatpak, &curl);
+    // What « Découvrir » puts forward (an id the catalog lacks among them), and the modules as
+    // `sherlockos-update module list` says them (lot ST-06b).
+    std::fs::write(
+        &paths.featured,
+        "# Put forward\norg.gimp.GIMP\norg.example.Missing\ncom.spotify.Client\norg.mozilla.Thunderbird\n",
+    )
+    .unwrap();
+    script(
+        Path::new(&paths.update),
+        "[ \"$1 $2\" = \"module list\" ] || exit 2\n\
+         printf 'office installed\\noffice-wps absent option-of=office\\ngaming absent\\n\
+         development absent\\ncreation absent\\n'\n",
+    );
     let locations = Locations {
         root,
         home: Some(dir.join("home")),

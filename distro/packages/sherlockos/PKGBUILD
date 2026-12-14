@@ -578,6 +578,8 @@ package_sherlockos-store() {
   install -d "$pkgdir/usr/bin"
   ln -s ../lib/sherlockos/sherlockos-store "$pkgdir/usr/bin/sherlockos-store"
   install -Dm644 desktop/store/supplies.desktop "$pkgdir/usr/share/applications/supplies.desktop"
+  # What the home page puts forward (lot ST-06b).
+  install -Dm644 distro/store/featured.conf "$pkgdir/usr/share/sherlockos/store/featured.conf"
 }
 
 package_sherlockos-module-creation() {

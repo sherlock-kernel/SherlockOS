@@ -353,11 +353,11 @@ of the column. 1180 × 720 by default; the theme of the appearance file, followe
 | Part | What it shows |
 | --- | --- |
 | Search field | « Rechercher une application »: a search over every application, whatever the section; its results under « Résultats pour « … » », the installed first. A section clicked ends it |
-| « Découvrir » | A tile per category that holds an application (its glyph, name and count), which opens it. The modules and `featured.conf` come above them with ST-06. A line says when a catalog was cut short by a bound |
+| « Découvrir » | « À la une », « Nouvelles versions », « Les modules de SherlockOS » (ST-06b, below), then a tile per category that holds an application (its glyph, name and count), which opens it. A line says when a catalog was cut short by a bound |
 | The categories | `Category::STORE`'s, those that hold an application, each with its count: its cards |
 | « Installées » | The applications of the catalog installed, by where they come from (ST-06, below) |
 | « Mises à jour » | What waits, read from `sherlockos-update`'s state; updates stay whole, in Control Room (ST-06, below) |
-| A card | The icon (or the initial), the name, the summary, the sources in words (« Arch Linux · Flathub », Arch first), « Installée » in green when it is. 48 cards, then « Afficher plus » for 48 more. A click opens its sheet (ST-05) |
+| A card | The icon (or the initial), the name, the summary, the sources in words (« Arch Linux · Flathub », Arch first), « Sur l'ordinateur » in green when it is (a wording that agrees with any name, ST-06b). 48 cards, then « Afficher plus » for 48 more. A click opens its sheet (ST-05) |
 
 The grid takes as many columns as the page holds cards 250 wide, four at most. While the catalog
 loads, the page says « Chargement du catalogue… »; without any catalog, « Aucune application à
@@ -619,11 +619,25 @@ pages). Tests (`app/tests.rs`): `updates_say_what_waits_and_stay_control_rooms`,
 `store-{installed,updates}-{dark,light}-{1080p,small}`. Not exercised here: the real polkit rule
 for `--appstream`, a real Flathub.
 
+## « Découvrir » (lot ST-06b)
+
+One scroll, its parts in this order, each hidden when empty:
+
+| Part | What it shows |
+| --- | --- |
+| « À la une » | The applications of `distro/store/featured.conf` (installed at `/usr/share/sherlockos/store/featured.conf`), in its order: one AppStream id per line, `#` comments, 16 KiB and 24 ids at most; an id the catalog lacks is left out (found as `--app` finds one). 8 cards at most. Chosen by hand: no statistics (ADR 0065) |
+| « Nouvelles versions » | The 8 applications with the latest release (`<release timestamp>` or `date`, read by app-catalog as `Component::released`; a date in the future is left out; SherlockOS's own are not listed), those already « À la une » left out. AppStream has no popularity: there is no « Populaires » |
+| « Les modules de SherlockOS » | Each module of ADR 0060 as `sherlockos-update module list` says it (10 s, 16 KiB; the options, WPS Office, are offered with their module in Control Room): its name, what it brings, « Ajouté » or « Ajouter dans Control Room », which runs `control-room --page modules`. Hidden when `sherlockos-update` does not answer |
+| « Catégories » | The tiles of ST-04 |
+
+Code: `discover.rs` (the list, the modules), `Shelf::recent`, `view/discover.rs`. Test
+`discover_puts_forward_the_latest_and_the_modules` (a fake `sherlockos-update` in `fixture.rs`).
+The sizes of the modules stay in Control Room, which asks their plan.
+
 ## Coming
 
 | Lot | What |
 | --- | --- |
-| ST-06b | The modules and `featured.conf` on « Découvrir », recent applications |
 | ST-07 | Sherlock's tools: `chercher_applications`, `details_application`, the plans of an application |
 | ST-08 | The CI: the catalog on the reference disk, an Arch application and a Flatpak installed and removed |
 | ST-09 | « Désinstaller… » in the Applications view, installed games in the Games app |

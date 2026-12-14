@@ -90,9 +90,10 @@ pub fn appearance(path: &PathBuf) -> UnboundedReceiver<Theme> {
 
 /// Opens Control Room's page « Mises à jour » (`control-room --page updates`): whether it
 /// started. Its end is waited for on a thread of its own, so that it leaves no zombie.
-pub fn open_updates() -> bool {
+/// Opens Control Room at `page` (`updates`, `modules`).
+pub fn open_control_room(page: &str) -> bool {
     let started = std::process::Command::new("control-room")
-        .args(["--page", "updates"])
+        .args(["--page", page])
         .stdin(std::process::Stdio::null())
         .spawn();
     match started {

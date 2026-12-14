@@ -152,3 +152,9 @@ store-updates-waiting = { $count ->
    *[other] { $count } updates are waiting.
 }
 store-flathub-age = Flathub's catalog is { $days } days old: it is updated with the system, or when Supplies opens while the computer is online.
+# « Découvrir » (lot ST-06b).
+store-featured = Featured
+store-recent = New versions
+store-modules = SherlockOS modules
+store-module-installed = Added
+store-module-add = Add in Control Room

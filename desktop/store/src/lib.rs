@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod apply;
+pub mod discover;
 pub mod icons;
 pub mod plan;
 pub mod sandbox;
