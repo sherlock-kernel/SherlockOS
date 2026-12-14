@@ -782,6 +782,8 @@ pub struct App {
     suggest_offset: f32,
     pub(crate) recent: Vec<(PathBuf, String)>,
     pub(crate) search_open: bool,
+    /// What was typed on the list to reach an item by its name, and when (lot E-30).
+    pub(crate) typed: (String, Option<Instant>),
 }
 
 impl App {
@@ -898,6 +900,7 @@ impl App {
             suggest_offset: 0.0,
             recent: Vec::new(),
             search_open: false,
+            typed: (String::new(), None),
         };
         app.probe = app.config.measure.clone().map(Probe::new);
         // The preview as it was left (lot E-08): a file of a few bytes, read before the first
@@ -2129,6 +2132,44 @@ impl App {
 
     /// Moves the cursor from the keyboard, alone or extending the selection from its anchor
     /// (Shift), and keeps the row visible.
+    /// Whether a name is being typed: the last key less than `TYPE_AHEAD_PAUSE` ago.
+    fn typing(&self) -> bool {
+        self.typed
+            .1
+            .is_some_and(|at| at.elapsed() < more::TYPE_AHEAD_PAUSE)
+            && !self.typed.0.is_empty()
+    }
+
+    /// Adds `text` to the name being typed and selects the first item whose name starts with
+    /// it, case and accents aside. The same letter again goes to the next item with it, as in
+    /// the Explorer and Dolphin.
+    fn type_ahead(&mut self, text: &str) -> Task<Message> {
+        if !self.typing() {
+            self.typed.0.clear();
+        }
+        self.typed.0.push_str(text);
+        self.typed.1 = Some(Instant::now());
+        let typed = fold(&self.typed.0);
+        let mut letters = typed.chars();
+        let first = letters.next();
+        let repeated = first.is_some_and(|f| typed.chars().count() > 1 && letters.all(|c| c == f));
+        let names: Vec<String> = self.entries.iter().map(|e| fold(&e.name)).collect();
+        let found = if repeated {
+            // « aaa »: the next item starting with « a », from the one selected.
+            let prefix = first.map(String::from).unwrap_or_default();
+            let from = self.selection.cursor().map_or(0, |c| c + 1);
+            (from..names.len())
+                .chain(0..from)
+                .find(|&i| names[i].starts_with(&prefix))
+        } else {
+            names.iter().position(|n| n.starts_with(&typed))
+        };
+        match found {
+            Some(index) => self.move_cursor(index, false),
+            None => Task::none(),
+        }
+    }
+
     fn move_cursor(&mut self, to: usize, extend: bool) -> Task<Message> {
         if self.entries.is_empty() {
             return Task::none();
@@ -2869,6 +2910,8 @@ impl App {
             Key::Named(Named::F5) => self.run(Command::Refresh),
             Key::Named(Named::Delete) => self.run(Command::Trash),
             // Space opens the large preview, as Quick Look in the Finder (lot E-12).
+            // A space in the middle of a name being typed is part of it (lot E-30).
+            Key::Named(Named::Space) if self.typing() => self.type_ahead(" "),
             Key::Named(Named::Space) => self.run(Command::QuickLook),
             Key::Named(Named::ContextMenu) => {
                 self.open_menu_at_cursor();
@@ -2955,6 +2998,8 @@ impl App {
             },
             // Typing a path starts the field, as in Nautilus.
             Key::Character(c @ ("/" | "~")) => self.start_path_edit(false, Some(c.to_owned())),
+            // Typing a name goes to the item, as in every file manager (lot E-30).
+            Key::Character(c) if !modifiers.alt() && !modifiers.logo() => self.type_ahead(c),
             _ => Task::none(),
         }
     }
@@ -3632,4 +3677,21 @@ pub fn view_label(mode: ViewMode) -> &'static str {
         ViewMode::Columns => more::VIEW_COLUMNS.get(),
         ViewMode::Gallery => more::VIEW_GALLERY.get(),
     }
+}
+
+/// A name as type-ahead compares it: lower case, the accents of French taken off.
+fn fold(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'â' | 'ä' | 'á' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' => 'i',
+            'ô' | 'ö' | 'ó' => 'o',
+            'ù' | 'û' | 'ü' | 'ú' => 'u',
+            'ç' => 'c',
+            'ÿ' => 'y',
+            other => other,
+        })
+        .collect()
 }
