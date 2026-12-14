@@ -10,6 +10,8 @@
 #   sherlockos-update aur build BASE      as the user, in sherlockos-aur-build@.service's sandbox
 #   sherlockos-update aur unit INSTANCE   as root: what sherlockos-aur@.service runs, the
 #                                         dependencies (deps-…) or the install (install-…)
+#   sherlockos-update aur auto            as root: the automatic option, when aur_auto=yes
+#   sherlockos-update aur autobuild BASE  as sherlockos-aur-autobuild@.service's dynamic user
 #
 # Nothing here runs a recipe: only the .SRCINFO, which is text, is read. The check writes, as the
 # user, $XDG_STATE_HOME/sherlockos/aur/state (the list) and seen (the first maintainer seen of
@@ -801,8 +803,177 @@ aur_unit_install() {
     log "AUR $aur_run_base: installed for $aur_run_user"
 }
 
+# ---------------------------------------------------------------------------------------------
+# The automatic option (AU-04, ADR 0067): aur_auto=yes in update.conf. Root, once a day
+# (sherlockos-aur-auto.timer), asks the AUR for the bases the user approved (an update he
+# confirmed, $state/aur/approved), fetches their recipes itself, and updates a base only when its
+# maintainer is the approved one, the AUR does not flag it, its sources' hosts are approved ones
+# and it needs nothing the system lacks. The build is sherlockos-aur-autobuild@BASE.service's, a
+# dynamic user of no account in the same sandbox; the install the confirmed one's. What waits for
+# the user is written to $state/aur/automatic, with why.
+aur_auto_cache="${SHERLOCKOS_AUR_AUTO_CACHE:-/var/cache/sherlockos-aur-auto}"
+aur_auto_lines=()
+aur_auto_wait() {
+    aur_auto_lines+=("waiting base=$1 version=$2 reason=$3")
+    log "AUR $1 $2: not updated automatically ($3)"
+}
+
+# aur_auto_base BASE VERSION MAINTAINER HOSTS: one base, in a subshell (a failure ends it, not the
+# run). Status 0 updated, 3 waiting (said on stdout as reason=…), 1 failed.
+aur_auto_base() {
+    local base="$1" version="$2" maintainer="$3" approved_hosts="$4" tip srcinfo arch name names=() specs=()
+    local host body fingerprint dir out status foreign
+    foreign="$(pacman -Qqm 2>/dev/null || true)"
+    aur_cache="$state/aur/auto"
+    install -d -m 755 "$aur_cache"
+    dir="$(aur_dir "$base")"
+    tip="$(aur_git_fetch "$base")" && [[ "$tip" =~ $aur_commit_pattern ]] || { echo recipe; return 3; }
+    chmod -R a+rX "$dir"
+    srcinfo="$(git -C "$dir/git" show "$tip:.SRCINFO" 2>/dev/null | head -c "$aur_most_file" || true)"
+    [[ "$(aur_srcinfo_version <<<"$srcinfo")" == "$version" ]] || { echo recipe; return 3; }
+    arch="$(aur_srcinfo_values arch <<<"$srcinfo" | grep -xE 'any|x86_64' | sort | head -n 1 || true)"
+    [[ -n "$arch" ]] || { echo recipe; return 3; }
+    while read -r host; do
+        [[ -z "$host" || ",$approved_hosts," == *",$host,"* ]] || { echo hosts; return 3; }
+    done < <(aur_srcinfo_hosts <<<"$srcinfo")
+    mapfile -t specs < <(aur_srcinfo_values '(make|check)?depends(_x86_64)?' <<<"$srcinfo" | sort -u | head -n 200)
+    # Nothing new: every dependency is already satisfied, by the repositories or the AUR.
+    if [[ ${#specs[@]} -gt 0 && -n "$(pacman -T -- "${specs[@]}" 2>/dev/null || true)" ]]; then
+        echo dependencies
+        return 3
+    fi
+    if ! command -v makepkg >/dev/null || ! command -v fakeroot >/dev/null; then
+        echo dependencies
+        return 3
+    fi
+    while read -r name; do
+        [[ "$name" =~ $aur_name_pattern ]] || continue
+        if grep -qxF -- "$name" <<<"$foreign"; then names+=("$name"); fi
+    done < <(awk -F ' = ' '$1 == "pkgname" { print $2 }' <<<"$srcinfo")
+    [[ ${#names[@]} -gt 0 && ${#names[@]} -le 20 ]] || { echo recipe; return 3; }
+    body="$(
+        printf 'base=%s\ncommit=%s\nmaintainer=%s\nversion=%s\n' "$base" "$tip" "$maintainer" "$version"
+        for name in "${names[@]}"; do printf 'package %s %s %s\n' "$name" "$version" "$arch"; done
+        aur_srcinfo_hosts <<<"$srcinfo" | grep -E "$aur_host_pattern" | head -n 20 | sed 's/^/host /' || true
+        aur_srcinfo_values validpgpkeys <<<"$srcinfo" | grep -E "$aur_key_pattern" | head -n 20 | sed 's/^/key /' || true
+    )"
+    fingerprint="$(aur_essence <<<"$body" | aur_sum)"
+    printf '%s\nfingerprint=%s\n' "$body" "$fingerprint" >"$dir/plan"
+    chmod 644 "$dir/plan"
+
+    # The build, by a user of no account.
+    out="$aur_auto_cache/$base"
+    status=0
+    systemctl start "sherlockos-aur-autobuild@$(aur_escape "$base").service" >&2 || status=$?
+    [[ "$status" == 0 && "$(sed -n 's/^result=//p' "$out/status" 2>/dev/null)" == built &&
+        "$(sed -n 's/^fingerprint=//p' "$out/status" 2>/dev/null)" == "$fingerprint" ]] || { echo build; return 3; }
+
+    # The install, as a confirmed one's: checked against the plan, between two snapshots.
+    (
+        aur_run_action=auto
+        aur_run_user=auto
+        aur_run_base="$base"
+        aur_run_fingerprint="$fingerprint"
+        aur_dir_root="$out"
+        aur_uid="$(stat -c %u "$out/out")"
+        [[ "$aur_uid" != 0 ]] || aur_fail "the build's folder is root's"
+        trap aur_run_exit EXIT
+        aur_tmp="$(mktemp -d)"
+        aur_record result=running step=check
+        aur_run_step=check
+        aur_unit_install "$(cat "$dir/plan")"
+    ) >&2 || { echo install; return 3; }
+    return 0
+}
+
+aur_auto() {
+    local now names=() foreign json code results="" i query name base new maintainer outofdate
+    local line approved_maintainer approved_hosts reason updated=0 waiting=0 mark
+    local -A installed=() approved=() hosts=() done_bases=()
+    [[ "$(id -u)" == 0 ]] || { log "sherlockos-update aur auto runs as root"; exit 2; }
+    read_settings
+    [[ "${setting[aur_auto]:-no}" == yes ]] || { log "AUR: the automatic option is off"; return 0; }
+    while read -r base maintainer line; do
+        [[ "$base" =~ $aur_name_pattern && "$maintainer" =~ $aur_login_pattern ]] || continue
+        approved[$base]="$maintainer"
+        hosts[$base]="${line//-/}"
+    done < <(head -n 1000 "$state/aur/approved" 2>/dev/null || true)
+    [[ ${#approved[@]} -gt 0 ]] || { log "AUR: nothing approved yet"; return 0; }
+    take_lock
+    now="$(aur_now)"
+    foreign="$(pacman -Qm 2>/dev/null | head -n 5000 || true)"
+    while read -r name new; do
+        [[ "$name" =~ $aur_name_pattern && "$new" =~ $aur_version_pattern ]] || continue
+        installed[$name]="$new"
+        names+=("$name")
+    done <<<"$foreign"
+    [[ ${#names[@]} -gt 0 ]] || return 0
+    json="$(mktemp)"
+    for ((i = 0; i < ${#names[@]} && i < aur_batch * aur_most_requests; i += aur_batch)); do
+        query="$(printf '&arg[]=%s' "${names[@]:i:aur_batch}" | sed 's/+/%2B/g; s/@/%40/g; s/\[/%5B/g; s/\]/%5D/g')"
+        code="$(aur_fetch "$aur_rpc?${query#&}" "$json")"
+        if [[ "$code" != 200 ]] || ! jq -e '.version == 5 and .type == "multiinfo"' "$json" >/dev/null 2>&1; then
+            rm -f "$json"
+            log "AUR: the AUR answered $code: nothing updated automatically"
+            return 69
+        fi
+        results+="$(jq -r '.results[] | [.Name, .PackageBase, .Version, (.Maintainer // "-"), (.OutOfDate // 0)]
+            | map(tostring) | @tsv' "$json" 2>/dev/null | head -n "$aur_batch")"$'\n'
+    done
+    rm -f "$json"
+    while IFS=$'\t' read -r name base new maintainer outofdate; do
+        [[ "$name" =~ $aur_name_pattern && -n "${installed[$name]:-}" && "$base" =~ $aur_name_pattern &&
+            "$new" =~ $aur_version_pattern && -n "${approved[$base]:-}" && -z "${done_bases[$base]:-}" ]] || continue
+        [[ "$(vercmp "$new" "${installed[$name]}")" -gt 0 ]] || continue
+        # shellcheck disable=SC2034 # read above, by its key.
+        done_bases[$base]=1
+        approved_maintainer="${approved[$base]}"
+        approved_hosts="${hosts[$base]}"
+        if [[ "$maintainer" != "$approved_maintainer" ]]; then
+            aur_auto_wait "$base" "$new" maintainer
+        elif [[ "$outofdate" != 0 ]]; then
+            aur_auto_wait "$base" "$new" flagged
+        elif reason="$(aur_auto_base "$base" "$new" "$maintainer" "$approved_hosts")"; then
+            aur_auto_lines+=("updated base=$base version=$new")
+            log "AUR $base: updated automatically to $new"
+        else
+            aur_auto_wait "$base" "$new" "${reason:-install}"
+        fi
+    done <<<"$results"
+    mkdir -p "$state/aur"
+    {
+        printf 'checked=%s\n' "$(aur_stamp "$now")"
+        [[ ${#aur_auto_lines[@]} -eq 0 ]] || printf '%s\n' "${aur_auto_lines[@]}"
+    } >"$state/aur/automatic.new"
+    mv -f "$state/aur/automatic.new" "$state/aur/automatic"
+    updated="$(grep -c '^updated ' "$state/aur/automatic" || true)"
+    waiting="$(grep -c '^waiting ' "$state/aur/automatic" || true)"
+    [[ "$updated" == 0 ]] || notify_users aur-updated "$updated"
+    # What waits is said once per list.
+    mark="$(grep '^waiting ' "$state/aur/automatic" | sha256sum | cut -c 1-16)"
+    if [[ "$waiting" != 0 && "$(cat "$state/aur/auto-notified" 2>/dev/null)" != "$mark" ]]; then
+        printf '%s\n' "$mark" >"$state/aur/auto-notified"
+        notify_users aur-waiting "$waiting"
+    fi
+    return 0
+}
+
+# aur_autobuild BASE: as sherlockos-aur-autobuild@BASE's dynamic user: root's plan and recipe
+# (bound read only) copied into its cache, then the same build as the user's.
+aur_autobuild() {
+    local base="$1" recipe="${SHERLOCKOS_AUR_RECIPE:-/run/sherlockos-aur-recipe}" dir
+    [[ "$(id -u)" != 0 ]] || { log "the AUR is never built as root"; exit 2; }
+    aur_cache="${CACHE_DIRECTORY:?no cache directory}"
+    dir="$(aur_dir "$base")"
+    rm -rf "${dir:?}"
+    mkdir -p "$dir"
+    cp -- "$recipe/plan" "$dir/plan"
+    cp -R -- "$recipe/git" "$dir/git"
+    aur_build "$base"
+}
+
 aur_usage() {
-    log "usage: sherlockos-update aur check [--now|--scheduled] | plan BASE | build BASE | unit INSTANCE"
+    log "usage: sherlockos-update aur check [--now|--scheduled] | plan BASE | build BASE | unit INSTANCE | auto | autobuild BASE"
     exit 2
 }
 
@@ -812,9 +983,15 @@ aur_main() {
             [[ $# -le 2 && "${2:---scheduled}" =~ ^--(now|scheduled)$ ]] || aur_usage
             aur_check "${2:---scheduled}" || return "$?"
             ;;
-        plan | build)
+        plan | build | autobuild)
             [[ $# -eq 2 && "$2" =~ $aur_name_pattern ]] || aur_usage
             "aur_$1" "$2"
+            ;;
+        auto)
+            [[ $# -eq 1 ]] || aur_usage
+            # shellcheck source=distro/update/sherlockos-update-apps
+            . "${SHERLOCKOS_UPDATE_APPS:-/usr/lib/sherlockos/sherlockos-update-apps}"
+            aur_auto || return "$?"
             ;;
         unit)
             [[ $# -eq 2 ]] || aur_usage

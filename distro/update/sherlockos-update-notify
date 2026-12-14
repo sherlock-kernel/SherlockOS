@@ -4,9 +4,9 @@
 # (docs/updates.md). Its texts are interface text, in the user's language (lot Q-275: French or
 # English).
 #
-#   sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware|aur [COUNT] [SNAPSHOT]
+#   sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware|aur|aur-updated|aur-waiting [COUNT] [SNAPSHOT]
 #
-# aur is sent by the user's own AUR check (`sherlockos-update aur check`, docs/aur.md); its
+# aur is sent by the user's own AUR check; aur-updated and aur-waiting by root's automatic run (`sherlockos-update aur check`, docs/aur.md); its
 # action opens the updates page of Control Room.
 #
 # The restart action restarts the computer (logind lets the user of the active session do it);
@@ -143,6 +143,26 @@ case "$kind" in
         action=(--action=show="$(say Show Voir)")
         urgency=low
         ;;
+    aur-updated)
+        # check-language: allow-next-line
+        title="$(say "AUR packages updated" "Paquets AUR mis à jour")"
+        # check-language: allow-next-line
+        body="$(say "$count package$en_plural from the AUR updated automatically, as you approved." "$count paquet$plural de l'AUR mis à jour automatiquement, comme tu l'as approuvé.")"
+        urgency=low
+        ;;
+    aur-waiting)
+        # check-language: allow-next-line
+        title="$(say "AUR updates wait for you" "Des mises à jour AUR t'attendent")"
+        verb=attend
+        [[ -z "$plural" ]] || verb=attendent
+        en_verb=waits
+        [[ -z "$en_plural" ]] || en_verb="wait"
+        # check-language: allow-next-line
+        body="$(say "$count AUR update$en_plural $en_verb for you: something changed since you approved it. Read the changes before you update." "$count mise$plural à jour AUR $verb ta confirmation : quelque chose a changé depuis ton approbation. Lis les changements avant de mettre à jour.")"
+        # check-language: allow-next-line
+        action=(--action=show="$(say Show Voir)")
+        urgency=low
+        ;;
     held)
         # check-language: allow-next-line
         title="$(say "Update on hold" "Mise à jour en attente")"
@@ -151,7 +171,7 @@ case "$kind" in
         urgency=low
         ;;
     *)
-        printf 'usage: sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware|aur [COUNT] [SNAPSHOT]\n' >&2
+        printf 'usage: sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware|aur|aur-updated|aur-waiting [COUNT] [SNAPSHOT]\n' >&2
         exit 2
         ;;
 esac

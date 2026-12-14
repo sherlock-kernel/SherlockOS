@@ -179,6 +179,41 @@ timer's check (never the user's own `--now`) notifies a list it has not notified
 `control-room --page updates`; the list's fingerprint (names and versions) is kept in
 `notified` beside the state.
 
+## The automatic option: `aur_auto=yes`
+
+Off as shipped. Control Room's toggle « Mettre à jour automatiquement les paquets AUR déjà
+approuvés » writes `aur_auto` in `/etc/sherlockos/update.conf` through
+`pkexec sherlockos-update-settings` (the administrator's password), and says beside it what it gives
+up: the changes are no longer read first, a maintainer who turns bad is not stopped.
+
+`sherlockos-aur-auto.timer` (root, 05:00 and up to an hour later, caught up at the next start)
+runs `sherlockos-update aur auto`, which stops at once while the option is off. On, it takes the
+updates' lock, asks the AUR itself for the foreign packages (the same batched request as the
+check), and for each base of `/var/lib/sherlockos-update/aur/approved` with a newer version:
+
+| Condition | Otherwise, `reason=` |
+| --- | --- |
+| The maintainer is the approved one | `maintainer` |
+| The AUR does not flag it out of date | `flagged` |
+| Its recipe, fetched by root into `/var/lib/sherlockos-update/aur/auto/<base>`, gives that version for this machine | `recipe` |
+| The hosts of its sources are all approved ones | `hosts` |
+| `pacman -T` finds every dependency already satisfied (nothing new from the repositories nor the AUR), and base-devel is there | `dependencies` |
+| `sherlockos-aur-autobuild@<base>` built it | `build` |
+| The install, the same as a confirmed one's (`.PKGINFO` against the plan, snapshots, `pacman -U`) | `install` |
+
+The build is `sherlockos-aur-autobuild@<base>.service`: `DynamicUser=yes`, a user of no account,
+never root nor the user, with root's plan and recipe bound read only
+(`/run/sherlockos-aur-recipe`), copied into its own cache `/var/cache/sherlockos-aur-auto/<base>`,
+then the same `makepkg --cleanbuild` as the user's build, in the same sandbox (no home, the system
+read only, no device, no new privileges). Root reads the packages from there, copies and checks
+them, installs them as for the user (`action=auto` in `run`).
+
+`/var/lib/sherlockos-update/aur/automatic`: `checked=`, then `updated base= version=` and
+`waiting base= version= reason=` lines. Control Room says a waiting update's reason under it
+(« Pas mis à jour automatiquement : son mainteneur a changé. »). The users of the active sessions
+are told: `sherlockos-update-notify aur-updated <count>` (« Paquets AUR mis à jour »), and
+`aur-waiting <count>` (« Des mises à jour AUR t'attendent », with « Voir ») once per list.
+
 ## What the AUR learns
 
 Once a day at most, the names of the foreign packages of the machine, from its address, with

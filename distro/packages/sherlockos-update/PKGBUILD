@@ -43,6 +43,9 @@ source=(
   sherlockos-aur-check.timer
   sherlockos-aur@.service
   sherlockos-aur-build@.service
+  sherlockos-aur-auto.service
+  sherlockos-aur-auto.timer
+  sherlockos-aur-autobuild@.service
   50-sherlockos-aur.rules
   50-sherlockos-update.rules
   50-sherlockos-module.rules
@@ -52,7 +55,7 @@ source=(
   update.schema.json
   "${_migrations[@]}"
 )
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP)
 for _file in "${_migrations[@]}"; do
   sha256sums+=(SKIP)
 done
@@ -86,6 +89,11 @@ package() {
     sherlockos-aur-build@.service
   # The install of an AUR update the user built and confirmed: root's unit, the password.
   install -D -m 644 -t "$pkgdir/usr/lib/systemd/system" sherlockos-aur@.service
+  # The automatic option (aur_auto=yes): root's daily run, the dynamic user's build. The timer is
+  # always enabled; the run stops at once while the option is off.
+  install -D -m 644 -t "$pkgdir/usr/lib/systemd/system" sherlockos-aur-auto.service sherlockos-aur-auto.timer \
+    sherlockos-aur-autobuild@.service
+  ln -s ../sherlockos-aur-auto.timer "$pkgdir/usr/lib/systemd/system/timers.target.wants/"
   install -D -m 644 50-sherlockos-aur.rules "$pkgdir/usr/share/polkit-1/rules.d/50-sherlockos-aur.rules"
   install -d "$pkgdir/usr/lib/systemd/user/timers.target.wants"
   ln -s ../sherlockos-aur-check.timer "$pkgdir/usr/lib/systemd/user/timers.target.wants/"
