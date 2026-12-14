@@ -90,7 +90,8 @@ The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field 
   star is in the accent while it is pinned; its tooltip says « Épingler la conversation » or
   « Retirer des conversations épinglées ».
 - **The list** shows the pinned ones first, under « Épinglées », then the others by day; a
-  search ranks them all as it finds them.
+  search ranks them all as it finds them. « Projets » is above the conversations once there is
+  a project, under them until then.
 - Tests: `the_pinned_conversations_come_first_and_the_header_is_quiet` (the order, the header
   without « Renommer » nor « Supprimer », the title that renames), the store's rebuild with a
   pin; capture `sherlock-app-pinned`.

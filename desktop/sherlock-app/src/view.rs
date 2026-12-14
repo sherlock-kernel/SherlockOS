@@ -129,7 +129,11 @@ impl App {
         );
         let shown = self.shown();
         let mut list = Column::new().spacing(look::ROW_GAP);
-        list = list.push(self.projects_section());
+        // « Projets » first once there is one; until then under the conversations (lot A-37).
+        let projects_first = !self.projects.is_empty();
+        if projects_first {
+            list = list.push(self.projects_section());
+        }
         let section = self
             .picked()
             .map_or_else(|| t::CONVERSATIONS.get().to_owned(), |p| p.name.clone());
@@ -193,6 +197,10 @@ impl App {
                 active,
                 id.map(Message::Open),
             ));
+        }
+        if !projects_first {
+            list = list.push(Space::new().height(look::DAY_PADDING));
+            list = list.push(self.projects_section());
         }
         let list = sherlock_ui::scroll::scroll(list).height(Length::Fill);
         let side = column![new, search, list]
