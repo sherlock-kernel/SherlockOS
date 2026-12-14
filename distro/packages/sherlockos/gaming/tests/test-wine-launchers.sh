@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Tests the helpers of the Windows launchers on Proton (lots G-16 to G-18, docs/games.md) in a
+# Tests the helpers of the Windows launchers on Proton (lots G-16 to G-19, docs/games.md) in a
 # home of their own, umu-run, curl and df stood in for: the first « open » downloads the
 # installer, checks its signature, prepares the prefix, runs the installer and opens the
 # launcher with its mark; an installer not signed is not run; `run` refuses a program outside
 # the prefix; Ubisoft Connect's overlay set off before its installer, the user's settings kept;
-# Battle.net's web views without the card, its DLL override, a game by its command line.
+# Battle.net's web views without the card, its DLL override, a game by its command line; the
+# Rockstar Games Launcher's game by its folder.
 # Then sherlockos-authenticode against a program signed here by a certificate authority of the
 # test's: accepted, then refused once changed, by another signer, or under another root.
 # `just test-update`, and the `scripts` job of the CI.
@@ -180,6 +181,24 @@ echo MZ >"$client"
 "$battlenet" run -- "$client" '--exec=launch WTCG' >/dev/null 2>&1 || fail "Hearthstone through Battle.net"
 grep -q "^umu-run $client --exec=launch WTCG | .* MARK=battlenet " "$FAKE_CALLS" ||
     fail "Battle.net not asked for Hearthstone"
+
+# The Rockstar Games Launcher: Rockstar's installer, its signer; a game by the launcher's own
+# command line.
+rockstar="$gaming/sherlockos-rockstar"
+prefix="$HOME/Games/rockstar"
+export FAKE_INSTALLS_TO="drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe"
+printf 'MZ signed by Rockstar\n' >"$root/www/Rockstar-Games-Launcher.exe"
+: >"$FAKE_CALLS"
+"$rockstar" open >"$root/log" 2>&1 || { cat "$root/log" >&2; fail "Rockstar's first open failed"; }
+grep -q '^curl https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe$' "$FAKE_CALLS" ||
+    fail "Rockstar's installer not downloaded from Rockstar"
+grep -q '^authenticode --signer Rockstar Games, Inc.$' "$FAKE_CALLS" || fail "Rockstar's signer not asked"
+grep -q "^umu-run $prefix/$FAKE_INSTALLS_TO | GAMEID=umu-rockstar STORE=none .* MARK=rockstar " "$FAKE_CALLS" ||
+    fail "the Rockstar Games Launcher not opened"
+"$rockstar" run -- "$prefix/$FAKE_INSTALLS_TO" -launchTitleInFolder 'C:\Program Files\Rockstar Games\Grand Theft Auto V' >/dev/null 2>&1 ||
+    fail "GTA V through the launcher"
+grep -qF "umu-run $prefix/$FAKE_INSTALLS_TO -launchTitleInFolder C:\Program Files\Rockstar Games\Grand Theft Auto V |" "$FAKE_CALLS" ||
+    fail "the launcher not asked for GTA V"
 
 # sherlockos-authenticode against a program signed here: a certificate authority, a publisher's
 # certificate for code signing, a PE file signed by it as Authenticode signs one (CMS form).

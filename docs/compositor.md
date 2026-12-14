@@ -2736,10 +2736,14 @@ the application running on (`hid_instead`); the mode has no dock nor tray to bri
 for Discord, the launcher shown again where it was; `show` also brings a minimized window back
 and raises a window already shown, with the keyboard. The state file has a line per companion
 with a window (`rsi-launcher hidden`), a minimized one counting as hidden. The Windows
-launchers on Proton are companions the same way (lots G-16 to G-18): the EA app, `ea`,
-Ubisoft Connect, `ubisoft`, and Battle.net, `battlenet`, by the classes Wine gives their
-programs' windows (`eadesktop.exe`, `ealauncher.exe`, `ubisoftconnect.exe`, `upc.exe`,
-`battle.net.exe` and their helpers'). A window the
+launchers on Proton are companions the same way (lots G-16 to G-19): the EA app, `ea`,
+Ubisoft Connect, `ubisoft`, Battle.net, `battlenet`, and the Rockstar Games Launcher,
+`rockstar`, by the classes Wine gives their programs' windows (`eadesktop.exe`,
+`ealauncher.exe`, `ubisoftconnect.exe`, `upc.exe`, `battle.net.exe`, `launcher.exe` and their
+helpers'). `launcher.exe` is many launchers' name: a window of it is Rockstar's only when its
+process carries `SHERLOCKOS_LAUNCHER=rockstar`, the mark its helper gives (read once per window,
+`launcher_mark`); the « Fenêtres » list, the close and the game check ask the window, not its
+names alone (`companion_of`). A window the
 application itself hid (its own cross, its tray) is not the compositor's to map: the Games
 interface brings it back (`docs/games.md`). On the desktop nothing changes. Tests:
 `closing_a_companion_in_the_game_mode_hides_it`, `the_stand_follows_the_windows_and_its_file`
