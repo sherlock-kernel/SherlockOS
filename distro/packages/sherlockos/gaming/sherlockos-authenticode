@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""sherlockos-authenticode: checks the Authenticode signature of a Windows program before the
+helpers of the launchers run it (lot G-16, docs/games.md).
+
+    sherlockos-authenticode FILE --signer NAME [--signer NAME...] [--root SHA256...]
+                            [--ca-file PEM]
+
+Exit 0 when all of these hold, 1 otherwise, the reason on standard error:
+
+- the program's Authenticode digest (the PE file without its checksum, its certificate table's
+  entry and the table) is the one the signature holds (SpcIndirectDataContent);
+- that content's digest is the signer's messageDigest attribute, and the signer's signature over
+  its attributes verifies with its certificate's key (openssl);
+- the signer's certificate is for code signing and chains, through the certificates the
+  signature carries, to a root of the system's bundle (`openssl verify`), or to a root the
+  signature carries whose SHA-256 is given with --root; a certificate expired since is checked
+  at the time of the signature's timestamp (read, its own signature not checked);
+- its subject's organization (O) is one of the NAMEs given: the publisher's.
+
+The publishers of the launchers give no checksum of their installers; their Authenticode
+signature is what Windows checks before running them, and what is checked here. Standard
+library only, and the `openssl` command.
+"""
+
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+CA_FILE = "/etc/ssl/certs/ca-certificates.crt"
+# The longest program read, in bytes: the installers are a few hundred MB.
+MAX_FILE = 2 << 30
+
+OID_SIGNED_DATA = "1.2.840.113549.1.7.2"
+OID_SPC_INDIRECT = "1.3.6.1.4.1.311.2.1.4"
+OID_MESSAGE_DIGEST = "1.2.840.113549.1.9.4"
+OID_ORGANIZATION = "2.5.4.10"
+OID_CODE_SIGNING = "1.3.6.1.5.5.7.3.3"
+OID_EXT_KEY_USAGE = "2.5.29.37"
+OID_TIMESTAMP_TOKEN = "1.3.6.1.4.1.311.3.3.1"
+OID_COUNTER_SIGNATURE = "1.2.840.113549.1.9.6"
+OID_SIGNING_TIME = "1.2.840.113549.1.9.5"
+DIGESTS = {
+    "1.3.14.3.2.26": "sha1",
+    "2.16.840.1.101.3.4.2.1": "sha256",
+    "2.16.840.1.101.3.4.2.2": "sha384",
+    "2.16.840.1.101.3.4.2.3": "sha512",
+}
+
+
+class Refused(Exception):
+    """Why the program is not trusted."""
+
+
+class Node:
+    """A DER element: its tag, its whole bytes, and its content's."""
+
+    def __init__(self, tag, whole, content):
+        self.tag = tag
+        self.whole = whole
+        self.content = content
+
+    def children(self):
+        out, at = [], 0
+        while at < len(self.content):
+            node, at = parse(self.content, at)
+            out.append(node)
+        return out
+
+
+def parse(data, at=0):
+    """The DER element at `at` of `data`, and where the next one starts."""
+    if at + 2 > len(data):
+        raise Refused("a truncated signature")
+    start, tag = at, data[at]
+    if tag & 0x1F == 0x1F:
+        raise Refused("a signature with a tag it should not have")
+    length = data[at + 1]
+    at += 2
+    if length & 0x80:
+        count = length & 0x7F
+        if count == 0 or count > 4 or at + count > len(data):
+            raise Refused("a signature with a length it should not have")
+        length = int.from_bytes(data[at : at + count], "big")
+        at += count
+    end = at + length
+    if end > len(data):
+        raise Refused("a truncated signature")
+    return Node(tag, data[start:end], data[at:end]), end
+
+
+def oid(node):
+    """The dotted text of an OBJECT IDENTIFIER."""
+    if node.tag != 0x06 or not node.content:
+        raise Refused("an object identifier expected")
+    first = node.content[0]
+    parts, value = [str(min(first // 40, 2)), str(first - 40 * min(first // 40, 2))], 0
+    for byte in node.content[1:]:
+        value = (value << 7) | (byte & 0x7F)
+        if not byte & 0x80:
+            parts.append(str(value))
+            value = 0
+    return ".".join(parts)
+
+
+def pe_digest(data, algorithm):
+    """The Authenticode digest of the PE file `data`, and its certificate table's bytes."""
+    if data[:2] != b"MZ" or len(data) < 0x40:
+        raise Refused("not a Windows program")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe : pe + 4] != b"PE\0\0":
+        raise Refused("not a Windows program")
+    optional = pe + 24
+    magic = struct.unpack_from("<H", data, optional)[0]
+    if magic == 0x10B:
+        directories = optional + 96
+    elif magic == 0x20B:
+        directories = optional + 112
+    else:
+        raise Refused("not a Windows program")
+    checksum = optional + 64
+    entry = directories + 4 * 8
+    if entry + 8 > len(data):
+        raise Refused("not a Windows program")
+    table, size = struct.unpack_from("<II", data, entry)
+    if table == 0 or size < 8 or table + size > len(data) or table < entry + 8:
+        raise Refused("not signed")
+    digest = hashlib.new(algorithm)
+    digest.update(data[:checksum])
+    digest.update(data[checksum + 4 : entry])
+    digest.update(data[entry + 8 : table])
+    digest.update(data[table + size :])
+    return digest.digest(), data[table : table + size]
+
+
+def signed_data(table):
+    """The SignedData of the first PKCS#7 certificate of the certificate table."""
+    length, _revision, kind = struct.unpack_from("<IHH", table, 0)
+    if kind != 0x0002 or length < 8 or length > len(table):
+        raise Refused("not an Authenticode signature")
+    info, _ = parse(table[8:length])
+    parts = info.children()
+    if len(parts) < 2 or oid(parts[0]) != OID_SIGNED_DATA or parts[1].tag != 0xA0:
+        raise Refused("not an Authenticode signature")
+    return parts[1].children()[0]
+
+
+def by_tag(nodes, tag):
+    return [n for n in nodes if n.tag == tag]
+
+
+def certificate_parts(cert):
+    """Of a certificate: its issuer, its serial, its subject, its extensions."""
+    tbs = cert.children()[0].children()
+    if tbs and tbs[0].tag == 0xA0:
+        tbs = tbs[1:]
+    serial, issuer, subject = tbs[0], tbs[2], tbs[4]
+    extensions = next((n for n in tbs if n.tag == 0xA3), None)
+    return issuer.whole, serial.content, subject, extensions
+
+
+def organizations(subject):
+    names = []
+    for rdn in subject.children():
+        for pair in rdn.children():
+            kids = pair.children()
+            if len(kids) == 2 and oid(kids[0]) == OID_ORGANIZATION:
+                names.append(kids[1].content.decode("utf-8", "replace"))
+    return names
+
+
+def for_code_signing(extensions):
+    """Whether a certificate's extended key usage allows code signing (or it has none)."""
+    if extensions is None:
+        return True
+    for extension in extensions.children()[0].children():
+        kids = extension.children()
+        if oid(kids[0]) == OID_EXT_KEY_USAGE:
+            usages, _ = parse(kids[-1].content)
+            return OID_CODE_SIGNING in [oid(u) for u in usages.children()]
+    return True
+
+
+def pem(der):
+    import base64
+
+    text = base64.encodebytes(der).decode().replace("\n", "")
+    lines = [text[i : i + 64] for i in range(0, len(text), 64)]
+    return "-----BEGIN CERTIFICATE-----\n" + "\n".join(lines) + "\n-----END CERTIFICATE-----\n"
+
+
+def openssl(*args):
+    return subprocess.run(
+        ["openssl", *args], capture_output=True, text=True, check=False
+    )
+
+
+def der_time(node):
+    """Seconds since 1970 of a UTCTime or a GeneralizedTime, as openssl's -attime wants them."""
+    import calendar
+    import time
+
+    text = node.content.decode("ascii", "replace").rstrip("Z").split(".")[0]
+    if node.tag == 0x17:
+        text = ("19" if int(text[:2]) >= 50 else "20") + text
+    elif node.tag != 0x18:
+        return None
+    return str(calendar.timegm(time.strptime(text, "%Y%m%d%H%M%S")))
+
+
+def signing_time(unsigned):
+    """The time of the signature's timestamp, if it has one: the genTime of an RFC 3161 token,
+    or the signingTime of a countersignature. Read only: the timestamp's own signature is not
+    checked."""
+    if unsigned is None:
+        return None
+    for attribute in unsigned.children():
+        kids = attribute.children()
+        kind, value = oid(kids[0]), kids[1].children()[0]
+        if kind == OID_TIMESTAMP_TOKEN:
+            signed = value.children()[1].children()[0].children()
+            econtent = signed[2].children()[1].children()[0]
+            tst_info = parse(econtent.content)[0].children()
+            return der_time(tst_info[4])
+        if kind == OID_COUNTER_SIGNATURE:
+            for attr in by_tag(value.children(), 0xA0)[0].children():
+                parts = attr.children()
+                if oid(parts[0]) == OID_SIGNING_TIME:
+                    return der_time(parts[1].children()[0])
+    return None
+
+
+def check(path, signers, ca_file, roots=()):
+    if os.path.getsize(path) > MAX_FILE:
+        raise Refused("too large")
+    with open(path, "rb") as file:
+        data = file.read()
+    signed = signed_data(pe_digest(data, "sha256")[1]).children()
+    content = signed[2].children()
+    if oid(content[0]) != OID_SPC_INDIRECT or content[1].tag != 0xA0:
+        raise Refused("not an Authenticode signature")
+    indirect = content[1].children()[0]
+    # PKCS#7 puts the SpcIndirectDataContent there and digests its content; CMS wraps it in an
+    # OCTET STRING and digests the string's content.
+    if indirect.tag == 0x04:
+        digested, indirect = indirect.content, parse(indirect.content)[0]
+    else:
+        digested = indirect.content
+    digest_info = indirect.children()[1].children()
+    algorithm = DIGESTS.get(oid(digest_info[0].children()[0]))
+    if algorithm is None:
+        raise Refused("an unknown digest")
+    if pe_digest(data, algorithm)[0] != digest_info[1].content:
+        raise Refused("the program does not match its signature: changed since it was signed")
+
+    certificates = by_tag(signed, 0xA0)
+    certificates = certificates[0].children() if certificates else []
+    signer_infos = signed[-1].children()
+    if len(signer_infos) != 1:
+        raise Refused("one signer expected")
+    info = signer_infos[0].children()
+    issuer_serial = info[1].children()
+    signer_algorithm = DIGESTS.get(oid(info[2].children()[0]))
+    attributes = info[3]
+    if attributes.tag != 0xA0 or signer_algorithm is None:
+        raise Refused("a signer without attributes")
+    signature = info[5]
+    unsigned = info[6] if len(info) > 6 and info[6].tag == 0xA1 else None
+    message_digest = None
+    for attribute in attributes.children():
+        kids = attribute.children()
+        if oid(kids[0]) == OID_MESSAGE_DIGEST:
+            message_digest = kids[1].children()[0].content
+    if message_digest != hashlib.new(signer_algorithm, digested).digest():
+        raise Refused("the signature's content does not match its signer")
+
+    leaf = None
+    for cert in certificates:
+        issuer, serial, subject, extensions = certificate_parts(cert)
+        if issuer == issuer_serial[0].whole and serial == issuer_serial[1].content:
+            leaf = (cert, subject, extensions)
+    if leaf is None:
+        raise Refused("the signer's certificate is missing")
+    cert, subject, extensions = leaf
+    found = organizations(subject)
+    if not any(name in signers for name in found):
+        raise Refused(f"signed by {found or 'nobody named'}, not by {signers}")
+    if not for_code_signing(extensions):
+        raise Refused("the signer's certificate is not for code signing")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        leaf_pem = os.path.join(tmp, "leaf.pem")
+        chain_pem = os.path.join(tmp, "chain.pem")
+        key_pem = os.path.join(tmp, "key.pem")
+        attrs_der = os.path.join(tmp, "attributes.der")
+        sig_bin = os.path.join(tmp, "signature.bin")
+        with open(leaf_pem, "w") as out:
+            out.write(pem(cert.whole))
+        with open(chain_pem, "w") as out:
+            out.write("".join(pem(c.whole) for c in certificates))
+        # The signature is over the attributes as a SET OF, not as their [0] IMPLICIT.
+        with open(attrs_der, "wb") as out:
+            out.write(b"\x31" + attributes.whole[1:])
+        with open(sig_bin, "wb") as out:
+            out.write(signature.content)
+        key = openssl("x509", "-in", leaf_pem, "-pubkey", "-noout", "-out", key_pem)
+        if key.returncode != 0:
+            raise Refused("the signer's certificate is not read")
+        verified = openssl(
+            "dgst", f"-{signer_algorithm}", "-verify", key_pem, "-signature", sig_bin, attrs_der
+        )
+        if verified.returncode != 0:
+            raise Refused("the signer's signature does not verify")
+        # A root pinned by its SHA-256 (one Mozilla's bundle leaves out: Microsoft's code
+        # signing service), carried by the signature itself, trusted beside the bundle.
+        trusted = ca_file
+        pinned = [c for c in certificates if hashlib.sha256(c.whole).hexdigest() in roots]
+        if pinned:
+            trusted = os.path.join(tmp, "trusted.pem")
+            with open(ca_file) as bundle, open(trusted, "w") as out:
+                out.write(bundle.read())
+                out.write("".join(pem(c.whole) for c in pinned))
+        chain = ["verify", "-CAfile", trusted, "-untrusted", chain_pem, "-purpose", "any"]
+        result = openssl(*chain, leaf_pem)
+        if result.returncode != 0 and "expired" in result.stdout + result.stderr:
+            # A certificate expired since: valid when the timestamp says it signed.
+            at = signing_time(unsigned)
+            if at is not None:
+                result = openssl(*chain, "-attime", at, leaf_pem)
+        if result.returncode != 0:
+            said = (result.stderr or result.stdout).strip().splitlines()
+            raise Refused(
+                "the signer's certificate does not chain to a trusted root"
+                + (f" ({said[0]})" if said else "")
+            )
+    return found
+
+
+def main(argv):
+    path, signers, ca_file, roots = None, [], CA_FILE, []
+    args = iter(argv)
+    for arg in args:
+        if arg == "--signer":
+            signers.append(next(args, ""))
+        elif arg == "--root":
+            roots.append(next(args, "").replace(":", "").lower())
+        elif arg == "--ca-file":
+            ca_file = next(args, "")
+        elif path is None and not arg.startswith("-"):
+            path = arg
+        else:
+            print(f"sherlockos-authenticode: unknown argument: {arg}", file=sys.stderr)
+            return 2
+    if path is None or not signers or not all(signers):
+        print(
+            "usage: sherlockos-authenticode FILE --signer NAME [--signer NAME...]"
+            " [--root SHA256...] [--ca-file PEM]",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        found = check(path, signers, ca_file, roots)
+    except (Refused, IndexError, struct.error, OSError, ValueError) as error:
+        print(f"sherlockos-authenticode: {path}: {error or 'not understood'}", file=sys.stderr)
+        return 1
+    print(f"signed by {found[0]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

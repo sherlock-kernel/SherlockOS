@@ -217,7 +217,9 @@ pub fn environ_names_game(appid: u32, environ: &[u8]) -> bool {
 
 /// Whether a process environment was given to a game by its launcher: `SteamAppId` set, not 0
 /// (Steam); `HEROIC_APP_NAME` (Heroic); `SHERLOCKOS_GAME` (a game added by hand, lot G-10);
-/// `INST_ID` and `INST_MC_DIR` (Prism Launcher's Minecraft, lot G-09).
+/// `INST_ID` and `INST_MC_DIR` (Prism Launcher's Minecraft, lot G-09); `SHERLOCKOS_LAUNCHER`
+/// (a program of a Windows launcher's prefix, lot G-16: the launcher's own windows are
+/// companions, which `is_game` leaves out).
 pub fn environ_names_a_game(environ: &[u8]) -> bool {
     let set = |var: &[u8], name: &[u8]| {
         var.strip_prefix(name)
@@ -231,6 +233,7 @@ pub fn environ_names_a_game(environ: &[u8]) -> bool {
             .is_some_and(|id| !id.is_empty() && id != b"0")
             || set(var, b"HEROIC_APP_NAME")
             || set(var, b"SHERLOCKOS_GAME")
+            || set(var, b"SHERLOCKOS_LAUNCHER")
         {
             return true;
         }
@@ -298,16 +301,19 @@ fn process_of_game(pid: u32, appid: u32) -> bool {
 struct GameWindow(bool);
 
 /// Whether `window` is a game's: by its X11 names, else by its process's environment
-/// (`environ_names_a_game`), read once.
+/// (`environ_names_a_game`), read once; a companion's window never is.
 pub(crate) fn is_game(window: &Window) -> bool {
     let Some(surface) = window.x11_surface() else {
         return false;
     };
-    names_a_game([surface.class().as_str(), surface.instance().as_str()])
-        || window
-            .user_data()
-            .get_or_insert(|| GameWindow(started_for_a_game(surface)))
-            .0
+    let names = [surface.class(), surface.instance()];
+    let names = names.iter().map(String::as_str);
+    names_a_game(names.clone())
+        || crate::game_panel::Companion::of(names).is_none()
+            && window
+                .user_data()
+                .get_or_insert(|| GameWindow(started_for_a_game(surface)))
+                .0
 }
 
 /// Whether the process of the X11 window `surface` was started by a launcher for a game.
@@ -690,6 +696,8 @@ mod tests {
             b"HEROIC_APP_NAME=Fortnite\0HEROIC_APP_RUNNER=legendary\0"
         ));
         assert!(environ_names_a_game(b"SHERLOCKOS_GAME=manual:celeste\0"));
+        assert!(environ_names_a_game(b"SHERLOCKOS_LAUNCHER=ea\0"));
+        assert!(!environ_names_a_game(b"SHERLOCKOS_LAUNCHER=\0"));
         assert!(environ_names_a_game(
             b"INST_ID=1.20.1\0INST_MC_DIR=/h/i/1.20.1/minecraft\0"
         ));

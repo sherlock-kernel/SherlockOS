@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# sherlockos-ea-app: installs the EA app (Electronic Arts: Battlefield, EA SPORTS FC, Apex
+# Legends, The Sims) in a Proton prefix of its own, ~/Games/ea-app, and starts it there, or one
+# of its games (lot G-16, docs/games.md). GE-Proton through umu, as every game of SherlockOS.
+#
+#   sherlockos-ea-app install|open|status [--prefix DIR]
+#   sherlockos-ea-app launch [--prefix DIR] [-- ARG...]
+#   sherlockos-ea-app run [--prefix DIR] -- EXE [ARG...]
+#
+# The installer is EA's own (origin-a.akamaihd.net, the address the EA app's site and Lutris
+# download it from), checked against its Authenticode signature by « Electronic Arts, Inc. »:
+# EA publishes no checksum. It runs with EAX_LAUNCH_CLIENT=0 (no client at its end, Lutris'
+# way); the EA app sometimes lands in a folder named after its version, moved to its usual place
+# afterwards, as Lutris does. What the commands do: wine-launcher.sh.
+set -euo pipefail
+shopt -s nullglob
+
+readonly NAME=sherlockos-ea-app
+readonly KEY=ea
+readonly TITLE="EA app"
+readonly PREFIX_NAME=ea-app
+# umu's database has no id for the EA app itself (2026-12-14): no fix of umu's applies, and
+# protonfixes reads the store's folder of EA (empty today).
+readonly GAMEID=umu-ea
+readonly STORE=ea
+readonly INSTALLER_URL=https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe
+readonly INSTALLER_FILE=EAappInstaller.exe
+readonly INSTALLER_ARGS=(EAX_LAUNCH_CLIENT=0)
+readonly SIGNERS=("Electronic Arts, Inc.")
+readonly ROOTS=()
+readonly EA_DIR="drive_c/Program Files/Electronic Arts/EA Desktop"
+readonly LAUNCHER_EXE="$EA_DIR/EA Desktop/EALauncher.exe"
+readonly SETTLE=300
+readonly MIN_FREE_GIB=10
+
+# The EA app installed in a folder of its version (EA Desktop/<version>/EA Desktop): moved to
+# EA Desktop/EA Desktop, where the launch looks for it.
+after_installer() {
+    local found
+    [[ -f $prefix/$LAUNCHER_EXE ]] && return 0
+    for found in "$prefix/$EA_DIR"/*/"EA Desktop/EALauncher.exe"; do
+        say "the EA app is in $(dirname -- "$found"): moved to its usual place"
+        rm -rf -- "${prefix:?}/$EA_DIR/EA Desktop"
+        mv -- "$(dirname -- "$found")" "$prefix/$EA_DIR/EA Desktop"
+        # Its version's folder, left empty.
+        rmdir -- "$(dirname -- "$(dirname -- "$found")")" 2>/dev/null || true
+        return 0
+    done
+}
+
+# shellcheck source=wine-launcher.sh
+source "${SHERLOCKOS_GAMING_LIB:-/usr/lib/sherlockos/gaming}/wine-launcher.sh"
+main "$@"
