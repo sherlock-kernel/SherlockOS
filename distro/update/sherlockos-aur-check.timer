@@ -1,0 +1,14 @@
+# Starts sherlockos-aur-check.service in each user's service manager, ten minutes after the start
+# then every hour: the script asks the AUR only when its last answer is 20 hours old, and tries
+# again an hour after a failure (ADR 0067, docs/aur.md).
+[Unit]
+Description=AUR packages of SherlockOS, checked once a day
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/aur.md
+
+[Timer]
+OnStartupSec=10min
+OnUnitInactiveSec=1h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
