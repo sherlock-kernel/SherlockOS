@@ -19,6 +19,7 @@ use crate::app::{App, Message, Section, WindowAction};
 use crate::shelf::{Entry, Scope, Shelf};
 
 mod act;
+mod pages;
 mod sheet;
 pub use act::problem_words;
 pub use sheet::source_words;
@@ -145,11 +146,24 @@ impl App {
                 nav = nav.push(self.nav(Section::Category(category), Some(count)));
             }
         }
-        nav = nav.push(space().height(look::SECTION_GAP));
+        // « Installées » and « Mises à jour » stay at the foot of the column, whatever its
+        // height: the categories scroll above them.
         let installed = self.shelf.as_ref().map(|s| s.count(Scope::Installed));
-        nav = nav.push(self.nav(Section::Installed, installed));
-        nav = nav.push(self.nav(Section::Updates, None));
-        container(column![search, scroll(nav)].spacing(look::SEARCH_GAP))
+        let waiting = self.updates.as_ref().map(|u| {
+            let system = match u.system.outcome {
+                Some(crate::updates::Outcome::Available) => u.system.available as usize,
+                _ => 0,
+            };
+            system + u.flathub.as_ref().map_or(0, Vec::len)
+        });
+        let foot = column![
+            self.nav(Section::Installed, installed),
+            self.nav(Section::Updates, waiting.filter(|n| *n > 0)),
+        ]
+        .spacing(metrics::GAP_TIGHT);
+        let column = column![search, container(scroll(nav)).height(Length::Fill), foot]
+            .spacing(look::SEARCH_GAP);
+        container(column)
             .width(look::SIDEBAR_WIDTH)
             .height(Length::Fill)
             .padding([vertical, horizontal])
@@ -210,12 +224,12 @@ impl App {
                 Section::Installed => (
                     t::INSTALLED.get().to_owned(),
                     t::INSTALLED_LINE.get().to_owned(),
-                    self.cards_or(shelf, t::NOTHING_INSTALLED.get().to_owned()),
+                    self.installed_page(shelf),
                 ),
                 Section::Updates => (
                     t::UPDATES.get().to_owned(),
                     t::UPDATES_LINE.get().to_owned(),
-                    self.updates(),
+                    self.updates_page(shelf),
                 ),
             },
         };
@@ -241,12 +255,17 @@ impl App {
                 .map(|(category, count)| category_tile(category, count))
                 .collect()
         });
-        match shelf.truncated {
-            true => column![ui::warning(t::TRUNCATED.get()), tiles]
-                .spacing(look::CARD_GAP)
-                .into(),
-            false => tiles,
+        let mut lines = Column::new().spacing(look::CARD_GAP);
+        if !self.online {
+            lines = lines.push(ui::warning(t::OFFLINE_BANNER.get()));
         }
+        if shelf.truncated {
+            lines = lines.push(ui::warning(t::TRUNCATED.get()));
+        }
+        if let Some(days) = flathub_age(shelf) {
+            lines = lines.push(ui::description(t::flathub_age(days)));
+        }
+        lines.push(tiles).into()
     }
 
     /// The cards of the page, « Afficher plus » under them while some are left; `nothing` when
@@ -319,25 +338,12 @@ impl App {
         .on_press(Message::OpenSheet(entry.id().to_owned()))
         .into()
     }
+}
 
-    /// « Mises à jour »: updates are whole, in Control Room (ADR 0065). How many wait comes
-    /// with lot ST-06.
-    fn updates(&self) -> Element<'_, Message> {
-        let mut action = column![ui::secondary_button(
-            t::OPEN_CONTROL_ROOM.get(),
-            Some(Message::OpenUpdates)
-        )]
-        .spacing(metrics::GAP_TIGHT);
-        if self.open_failed {
-            action = action
-                .push(ui::description(t::OPEN_FAILED.get()).color(color::palette().salmon_text));
-        }
-        notice(
-            t::UPDATES_NOTICE.get(),
-            t::UPDATES_NOTICE_LINE.get(),
-            Some(action.into()),
-        )
-    }
+/// The age of Flathub's catalog in days, when it is older than a week (ADR 0065, « Offline »).
+fn flathub_age(shelf: &Shelf) -> Option<u64> {
+    let elapsed = shelf.flathub_updated?.elapsed().ok()?;
+    (elapsed > crate::app::OLD_AFTER).then_some(elapsed.as_secs() / 86_400)
 }
 
 /// What `build` makes, in rows: as many columns as `min_width` lets the page hold,

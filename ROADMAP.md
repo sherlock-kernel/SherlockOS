@@ -470,7 +470,7 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | ST-03 | `sherlockos-update app plan\|add\|remove`, the unit, its polkit rule and state, the fingerprint; the Flatpak polkit rule of the base | Done (#1034) |
 | ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | Done (#1039, #1043) |
 | ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Done (#1053, #1058) |
-| ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Planned |
+| ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | In progress (ST-06a: the two pages, offline, the column's foot) |
 | ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Done (#1038) |
 | ST-08 | The CI: the catalog read on the reference disk; an Arch application and a Flatpak from a local test remote installed and removed | Planned |
 | ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Done (#1069) |
