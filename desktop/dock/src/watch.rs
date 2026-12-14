@@ -44,6 +44,63 @@ pub fn games(path: PathBuf) -> impl Stream<Item = bool> {
     })
 }
 
+/// How long the changes to the applications' folders settle before they are read again: a
+/// package or a Flatpak writes several files.
+const APPLICATIONS_SETTLE: Duration = Duration::from_millis(400);
+
+/// The installed applications read again each time a `<dir>/applications` folder of
+/// `data_dirs` changes (lot D-74): an application installed while the session runs has its
+/// name, its icon and its windows in the dock at once. A folder that does not exist yet (the
+/// first Flatpak's) is waited for. One thread per data folder; they stop when the stream is
+/// dropped.
+pub fn applications(data_dirs: Vec<PathBuf>) -> impl Stream<Item = Box<crate::entry::Catalog>> {
+    let (sender, receiver) = mpsc::unbounded();
+    for dir in &data_dirs {
+        let folder = dir.join("applications");
+        let (all, sender) = (data_dirs.clone(), sender.clone());
+        let spawned = std::thread::Builder::new()
+            .name(String::from("watch-applications"))
+            .spawn(move || {
+                if let Err(error) = follow_applications(&folder, &all, &sender) {
+                    tracing::warn!(%error, folder = %folder.display(), "cannot watch the applications");
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::error!(%error, "cannot start the applications watcher");
+        }
+    }
+    receiver
+}
+
+/// Reads the applications of `all` each time `folder` changes, until the receiver is dropped.
+fn follow_applications(
+    folder: &Path,
+    all: &[PathBuf],
+    sender: &mpsc::UnboundedSender<Box<crate::entry::Catalog>>,
+) -> io::Result<()> {
+    let send = || {
+        let catalog = crate::entry::Catalog::load(all);
+        tracing::info!(folder = %folder.display(), count = catalog.entries.len(), "applications read again");
+        sender.unbounded_send(Box::new(catalog)).is_ok()
+    };
+    // Already there at startup: read by the dock itself. Made later: its applications are new.
+    let mut made = !folder.exists();
+    loop {
+        wait_for_dir(folder)?;
+        let watcher = Inotify::new(folder)?;
+        if made && !send() {
+            return Ok(());
+        }
+        made = true;
+        while watcher.wait_any()? {
+            std::thread::sleep(APPLICATIONS_SETTLE);
+            if !send() {
+                return Ok(());
+            }
+        }
+    }
+}
+
 /// What `read` gives of the file at `path`, at the start then each time it changes.
 fn watch_with<T: PartialEq + Clone + Send + 'static>(
     path: PathBuf,

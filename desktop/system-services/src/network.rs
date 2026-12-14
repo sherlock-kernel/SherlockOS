@@ -329,6 +329,58 @@ pub async fn enable(bus: &Connection, on: bool) -> Result<()> {
     .await
 }
 
+/// `org.freedesktop.NetworkManager.IP4Config`.
+const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
+
+/// What the Wi-Fi device says of the network it is on: its address, its gateway, its band
+/// (the game mode's « Paramètres », lot J-59). A part NetworkManager does not give is `None`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Details {
+    /// The first IPv4 address and its prefix: `192.168.1.20/24`.
+    pub address: Option<String>,
+    pub gateway: Option<String>,
+    /// The access point's frequency, in MHz: 2.4, 5 or 6 GHz.
+    pub frequency: Option<u32>,
+}
+
+/// The details of the network `device` is on; all `None` while it is on none.
+pub async fn details(bus: &Connection, device: &str) -> Result<Details> {
+    let mut found = Details::default();
+    let point: OwnedObjectPath = get(bus, SERVICE, device, WIRELESS, "ActiveAccessPoint").await?;
+    if point.as_str() != ANY_POINT {
+        found.frequency = get::<u32>(bus, SERVICE, point.as_str(), ACCESS_POINT, "Frequency")
+            .await
+            .ok()
+            .filter(|f| *f > 0);
+    }
+    let config: OwnedObjectPath = get(bus, SERVICE, device, DEVICE, "Ip4Config").await?;
+    if config.as_str() == ANY_POINT {
+        return Ok(found);
+    }
+    let addresses: Vec<HashMap<String, OwnedValue>> =
+        get(bus, SERVICE, config.as_str(), IP4, "AddressData")
+            .await
+            .unwrap_or_default();
+    found.address = addresses.first().and_then(|data| {
+        let address = data.get("address")?.try_clone().ok()?;
+        let address = String::try_from(address).ok()?;
+        let prefix = data
+            .get("prefix")
+            .and_then(|p| p.try_clone().ok())
+            .and_then(|p| u32::try_from(p).ok());
+        Some(match prefix {
+            Some(prefix) => format!("{}/{prefix}", crate::names::shown(&address)),
+            None => crate::names::shown(&address),
+        })
+    });
+    found.gateway = get::<String>(bus, SERVICE, config.as_str(), IP4, "Gateway")
+        .await
+        .ok()
+        .map(|g| crate::names::shown(&g))
+        .filter(|g| !g.is_empty());
+    Ok(found)
+}
+
 /// Asks the device for a new scan; the networks change afterwards.
 pub async fn scan(bus: &Connection, device: &str) -> Result<()> {
     let options: HashMap<&str, Value<'_>> = HashMap::new();

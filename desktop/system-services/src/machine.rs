@@ -24,6 +24,8 @@ pub enum Machine {
     /// Suspend to memory: the session locks first.
     Sleep,
     PowerOff,
+    /// Restart, from the game mode's « Paramètres » (lot J-59).
+    Reboot,
 }
 
 impl Machine {
@@ -32,6 +34,7 @@ impl Machine {
         match self {
             Self::Sleep => "Suspend",
             Self::PowerOff => "PowerOff",
+            Self::Reboot => "Reboot",
         }
     }
 
@@ -40,6 +43,7 @@ impl Machine {
         match self {
             Self::Sleep => "CanSuspend",
             Self::PowerOff => "CanPowerOff",
+            Self::Reboot => "CanReboot",
         }
     }
 }

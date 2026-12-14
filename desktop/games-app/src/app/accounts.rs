@@ -40,6 +40,8 @@ pub enum Action {
     AddName,
     AddCover,
     AddConfirm,
+    /// « Paramètres » of the game mode (lot J-59): Wi-Fi, sound, power, the system.
+    Settings,
     /// « Revenir au bureau ».
     Desktop,
     /// « Mettre en veille »: at once, through the lock (lot J-53).
@@ -191,11 +193,12 @@ impl App {
                 if self.steam_launcher().is_some() {
                     lines.push(Line::Item(Action::Steam, true));
                 }
-                lines.push(Line::Item(Action::FirstSteps, true));
+                // « Premiers pas » is in « Paramètres », « Système » (lot J-59).
                 if self.places.is_some() {
                     lines.push(Line::Item(Action::AddGame, true));
                 }
                 lines.push(Line::Group(t::MENU_COMPUTER));
+                lines.push(Line::Item(Action::Settings, true));
                 lines.push(Line::Item(Action::Desktop, true));
                 let (sleep, power_off) = self
                     .account_menu
@@ -332,11 +335,15 @@ impl App {
                 let launch = self.steam_launcher();
                 self.open_launcher(games::source::steam::KEY, launch)
             }
+            Action::Settings => {
+                self.account_menu = None;
+                self.open_settings(crate::settings::Origin::Menu, None)
+            }
             // Asked first when something would be lost (lot J-48), the menu closed on leaving.
             Action::Desktop => self.ask_desktop(),
             Action::Sleep => {
                 let _ = self.close_accounts();
-                self.machine(Machine::Sleep, Failure::Sleep)
+                self.machine_now(Machine::Sleep, Failure::Sleep)
             }
             Action::AddGame => {
                 if let Some(menu) = &mut self.account_menu {
@@ -362,12 +369,12 @@ impl App {
     /// Powers off, after the hold of « Éteindre »: the menu closes, logind is asked.
     pub(super) fn power_off(&mut self) -> Task<Message> {
         let _ = self.close_accounts();
-        self.machine(Machine::PowerOff, Failure::PowerOff)
+        self.machine_now(Machine::PowerOff, Failure::PowerOff)
     }
 
     /// Asks logind for `machine` off the interface thread. Sleep goes through the lock: the
     /// compositor locks the session on logind's `PrepareForSleep` (rule 9). A refusal is said.
-    fn machine(&self, machine: Machine, failure: Failure) -> Task<Message> {
+    pub(super) fn machine_now(&self, machine: Machine, failure: Failure) -> Task<Message> {
         Task::perform(
             async move {
                 let bus = system_services::bus::system_for_actions().await?;
