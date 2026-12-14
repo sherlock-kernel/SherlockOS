@@ -350,7 +350,7 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   « Fichiers cachés » (checked when shown), « Trier par » (name, modified, size, kind, git; the
   checked one again reverses the order, like a column header), « Vue » (« Liste » checked).
   « Coller » is greyed while nothing is copied. **Greyed because Evidence cannot do it yet**:
-  « Compresser », « Propriétés », and the « Grille » and « Colonnes » views.
+  « Propriétés » and the « Grille » and « Colonnes » views.
   The keyboard passes over greyed entries. A submenu opens on the left when the window has no
   room on the right, and moves up to stay inside; the menu stays inside the window. A right
   click while the menu is open opens it again on the row or background under the pointer
@@ -639,6 +639,40 @@ of the protocol removes its cause.
 - **Security.** What comes from another application is read off the interface thread, 4 MiB
   and 10,000 files at most, each piece awaited 5 s at most; only local `file://` addresses are
   kept, absolute and without `..` (`src/transfer.rs`).
+
+## Archives (lot E-28)
+
+Evidence extracts zip, 7z, rar, tar and its compressions (gz, bz2, xz, zst, lz4, lzma, lz), and
+compresses a selection to a zip (`src/archive.rs`, `src/app/archives.rs`). The work is
+libarchive's `bsdtar`, which pacman already needs and the `sherlockos-evidence` package names.
+
+- **Where.** Right click on archives: « Extraire ici » and « Extraire dans un dossier »
+  after « Ouvrir avec ». The preview panel's first button is « Extraire » on an archive.
+  « Compresser », after « Dupliquer », makes `name.zip` (one item) or `Archive.zip` (several) beside
+  the selection.
+- **Opening an archive** (double click, Enter, « Ouvrir ») extracts it beside itself, unless
+  the user chose another application for the type. `evidence.desktop` declares the archive
+  types, so that an archive opened from another application (a browser's download) comes to
+  Evidence: its folder opens and the archive is extracted. Before this lot no application of
+  the system declared `application/zip`: opening a zip did nothing.
+- **Result.** A single item at the archive's top level comes out under its own name (a zip
+  holding one AppImage gives the AppImage); several come out in a folder named after the
+  archive (`Etcher-linux-x64-2.1.12/`). A taken name gets « (copie) ». Ctrl+Z puts what came
+  out in the trash.
+- **Safety.** `bsdtar` writes into a hidden folder of its own beside the archive, then the
+  result is renamed into place without replacing anything: stopped (« Arrêter » in the status
+  bar) or failed, the hidden folder is removed and nothing half-written is left. It refuses
+  absolute names, `..` and writes through links, as it does by default. It runs with no input
+  and no terminal: asked a password it cannot read, it gives up instead of waiting.
+- **Permissions** are kept: an executable stays executable.
+- **Names.** A zip made on Windows names its files in CP437 without the UTF-8 flag: when the
+  listing shows bytes that are not UTF-8, the names are read as CP437 (« cafés.txt » and not
+  « caf\202s.txt »).
+- **Password.** An encrypted zip (ZipCrypto or AES) opens a sheet that asks for the password; a
+  wrong one asks again, with « Mot de passe incorrect. ». The password is passed to `bsdtar` on
+  its command line and kept nowhere.
+- **Progress.** The entries are counted first (`bsdtar -t`), then each one extracted advances the
+  status bar's progress.
 
 ## Keyboard
 

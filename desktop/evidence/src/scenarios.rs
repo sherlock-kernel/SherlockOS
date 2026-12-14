@@ -48,6 +48,7 @@ impl Bench {
             desktops: Vec::new(),
             locales: Vec::new(),
             thumbnails: None,
+            open: None,
         };
         let (mut app, task) = App::new(config);
         drain(&mut app, task);
@@ -440,6 +441,7 @@ fn window_renders_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -655,6 +657,7 @@ fn frame_cost() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -743,6 +746,7 @@ fn devices_mount_open_unmount_and_eject_through_their_source() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -836,6 +840,7 @@ fn open_with_lists_installed_applications_and_remembers_a_default() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -1360,7 +1365,7 @@ fn the_menu_offers_what_fits_its_target() {
         "-Coller",
         "Renommer",
         "Dupliquer",
-        "-Compresser",
+        "Compresser",
         "Copier le chemin",
         "-Propriétés",
         "Étiquettes",
@@ -1741,6 +1746,7 @@ fn a_silent_bus_never_delays_the_first_view() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let start = Instant::now();
     let (mut app, task) = App::new(config);
@@ -1810,6 +1816,7 @@ fn bench_with_apps(name: &str, names: &[String]) -> Bench {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -2520,6 +2527,73 @@ fn space_opens_the_large_preview() {
     assert!(!bench.app.looking);
 }
 
+/// Lot E-28: « Compresser » makes a zip of the selection; on an archive, the menu offers
+/// « Extraire ici » and « Extraire dans un dossier » and Open extracts it beside itself, undone
+/// by Ctrl+Z; a zip with a password asks for it, again when it is wrong. Captures of the
+/// password's sheet, dark and light, at 1366 × 768 and 720 × 460:
+/// `target/tmp/evidence-archive-password-{dark,light}-{1366,720}`.
+#[test]
+fn archives_are_extracted_compressed_and_ask_their_password() {
+    use crate::app::Command;
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("archives");
+    bench.select("a.txt");
+    bench.send(Message::Run(Command::Compress));
+    let zip = bench.path("projet/a.txt.zip");
+    assert!(zip.exists(), "{:?}", bench.names());
+
+    bench.select("a.txt.zip");
+    let labels = menu_labels(&bench.app.menu_items(true));
+    let at = |label: &str| labels.iter().position(|l| l == label);
+    assert_eq!(at(t::EXTRACT_HERE.get()), Some(2), "{labels:?}");
+    assert_eq!(at(t::EXTRACT_FOLDER.get()), Some(3));
+    assert!(at(sherlock_ui::evidence::COMPRESS.get()).is_some());
+
+    // Opened, it comes out beside itself; Ctrl+Z puts what came out in the trash.
+    fs::remove_file(bench.path("projet/a.txt")).expect("remove");
+    bench.send(Message::Run(Command::Open));
+    assert_eq!(read(&bench.path("projet/a.txt")), "contenu de a");
+    bench.ctrl("z");
+    assert!(!bench.path("projet/a.txt").exists());
+
+    // A zip with a password.
+    fs::write(bench.path("projet/secret.txt"), "chut").expect("write");
+    let status = std::process::Command::new("bsdtar")
+        .args(["--format", "zip", "--options", "zip:encryption=zipcrypt"])
+        .args(["--passphrase", "sesame", "-cf", "coffre.zip", "secret.txt"])
+        .current_dir(bench.path("projet"))
+        .status()
+        .expect("bsdtar");
+    assert!(status.success());
+    fs::remove_file(bench.path("projet/secret.txt")).expect("remove");
+    bench.press(Named::F5);
+    bench.select("coffre.zip");
+    bench.send(Message::Run(Command::ExtractHere));
+    assert!(bench.app.ask_password.as_ref().is_some_and(|a| !a.wrong));
+    bench.send(Message::PasswordInput("faux".into()));
+    bench.send(Message::PasswordSubmit);
+    assert!(
+        bench.app.ask_password.as_ref().is_some_and(|a| a.wrong),
+        "asked again"
+    );
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-archive-password-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    bench.send(Message::PasswordInput("sesame".into()));
+    bench.send(Message::PasswordSubmit);
+    assert!(bench.app.ask_password.is_none());
+    assert_eq!(read(&bench.path("projet/secret.txt")), "chut");
+}
+
 /// A paste onto names already taken asks first: replace (the old one to the trash), keep both,
 /// skip, or call it off (lot E-11).
 #[test]
@@ -2837,6 +2911,7 @@ fn views_bench(name: &str, count: usize) -> Bench {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -2935,6 +3010,7 @@ fn the_grid_renders_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3053,6 +3129,7 @@ fn the_columns_render_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3151,6 +3228,7 @@ fn the_gallery_renders_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3263,6 +3341,7 @@ fn the_unfolded_list_renders_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3319,6 +3398,7 @@ fn the_grid_shows_the_thumbnails_of_what_is_in_sight() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: Some(cache.clone()),
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
