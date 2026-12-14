@@ -27,6 +27,12 @@
       "default": 40,
       "x-control-room": true
     },
+    "aur_auto": {
+      "description": "yes updates by themselves the AUR packages the user already updated in Control Room, when their maintainer, their sources' hosts and their dependencies have not changed and the AUR does not flag them; built by a dynamic user of no account (ADR 0067, docs/aur.md). no: every AUR update waits for the user.",
+      "enum": ["yes", "no"],
+      "default": "no",
+      "x-control-room": true
+    },
     "index_url": {
       "description": "Address of the signed index that names the release of the repository (ADR 0045). https, or file for the tests.",
       "type": "string",
