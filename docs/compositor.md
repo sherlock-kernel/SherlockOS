@@ -1280,6 +1280,17 @@ a notification, a second launch. `State::request_activation` (`activation.rs`) d
   client's, the window asks for attention, until it gets the keyboard. `tests/xwayland.rs`:
   `WM_CHANGE_STATE` and `_NET_ACTIVE_WINDOW` from the application ask for attention, a pager's
   activates.
+- **A click on a notification** (lot Q-286). The bubbles are a layer surface of the shell
+  socket that never takes the keyboard: a press on them is still a press given to their client,
+  and the token it asks with that serial is granted. Handed to an application whose window is
+  behind the one that has the keyboard, it raises that window to the top and gives it the
+  keyboard; `sherlock_shell_toplevel_v1.activate`, which the notification daemon now sends
+  itself before the application hears of the click (`docs/notifications.md`, « A click takes
+  the user to the application »), does the same for an application that never uses the token.
+  Nothing changed in `activation.rs`: the owner's « the click does not go to the application »
+  came from the applications that do not use the token, and from the daemon, which did nothing
+  else. `tests/shell.rs`,
+  `a_click_on_a_notification_brings_its_application_forward_though_it_is_not_focused`.
 
 ## Drag and drop (lot D-29c)
 
