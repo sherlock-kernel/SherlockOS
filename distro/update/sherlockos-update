@@ -6,6 +6,7 @@
 #   sherlockos-update run --scheduled  from the timer: at the time of the settings, as their mode says
 #   sherlockos-update run --now        asked by the user: installs now, whatever the mode and time
 #   sherlockos-update module ...       the modules of ADR 0060: sherlockos-update-modules
+#   sherlockos-update app ...          the store's applications (ADR 0065): sherlockos-update-apps
 #
 # Exit status of check: 0 up to date, 10 an update is ready, 20 held back (a kernel without its
 # NVIDIA module), 30 no release followed yet (no index read since the install), 75 busy (another
@@ -22,6 +23,7 @@
 #   SHERLOCKOS_UPDATE_PACNEW    the .pacnew handler, /usr/lib/sherlockos/sherlockos-pacnew
 #   SHERLOCKOS_UPDATE_SECURITY  Arch's security advisories, https://security.archlinux.org/all.json
 #   SHERLOCKOS_UPDATE_MODULES   the modules' functions, /usr/lib/sherlockos/sherlockos-update-modules
+#   SHERLOCKOS_UPDATE_APPS      the applications' functions, /usr/lib/sherlockos/sherlockos-update-apps
 #   SHERLOCKOS_LOCALE_CONF      the system's language, /etc/locale.conf by default
 set -euo pipefail
 umask 022
@@ -697,12 +699,19 @@ run() {
     install_plan
 }
 
-[[ $# -ge 1 ]] || { log "usage: sherlockos-update check | run --scheduled | run --now | module ..."; exit 2; }
+[[ $# -ge 1 ]] || { log "usage: sherlockos-update check | run --scheduled | run --now | module ... | app ..."; exit 2; }
 # The modules (ADR 0060): their functions live beside this script, and say who may run what.
 if [[ "$1" == module ]]; then
     # shellcheck source=distro/update/sherlockos-update-modules
     . "${SHERLOCKOS_UPDATE_MODULES:-/usr/lib/sherlockos/sherlockos-update-modules}"
     module_main "${@:2}"
+    exit 0
+fi
+# The store's applications (ADR 0065), the same way.
+if [[ "$1" == app ]]; then
+    # shellcheck source=distro/update/sherlockos-update-apps
+    . "${SHERLOCKOS_UPDATE_APPS:-/usr/lib/sherlockos/sherlockos-update-apps}"
+    app_main "${@:2}"
     exit 0
 fi
 [[ "$(id -u)" == 0 ]] || { log "sherlockos-update runs as root"; exit 2; }

@@ -38,6 +38,12 @@ shell-protocol = { path = "../shell-protocol", features = ["client"] }
 appearance-config = { path = "../appearance-config" }
 # The covers, decoded and scaled down: the version and features the Applications view pins.
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+# The notification area of the game mode (lot G-12b): its watcher and what an item is, shared
+# with the bar; the items' icons by their name in the user's icon theme, found in the XDG data
+# folders (workspace crates).
+status-notifier = { path = "../status-notifier" }
+icon-theme = { path = "../icon-theme" }
+mime-apps = { path = "../mime-apps" }
 # `EVIOCGABS`, the range of a controller's stick: the version the workspace pins.
 libc = "=0.2.191"
 tracing = "=0.1.44"

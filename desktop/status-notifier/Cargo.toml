@@ -1,0 +1,21 @@
+[package]
+name = "status-notifier"
+description = "The notification area's protocol (StatusNotifierItem): the watcher and what an item is, shared by the bar and the Games interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The session bus: the version and features the bar and the Games interface pin.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The watcher waits for its object to listen before it takes its name (lot Q-59b; workspace
+# crate).
+system-services = { path = "../system-services" }
+# The stream of the applications that leave the bus: the version iced already pulls.
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+tracing = "=0.1.44"
+
+[lints]
+workspace = true

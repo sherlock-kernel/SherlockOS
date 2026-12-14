@@ -32,25 +32,123 @@ pub struct Captured {
     pub truncated: bool,
 }
 
+/// Where a TAB stops: every 8 columns, as the grid sets them.
+const TAB_STOP: usize = 8;
+
+/// The text of `row` from column `from` to `to`, both included: a TAB once, without the room
+/// it crossed, as alacritty copies it.
+pub fn row_text(row: &Row<Cell>, from: usize, to: usize) -> String {
+    let mut text = String::new();
+    let mut column = from;
+    while column <= to && column < row.len() {
+        let cell = &row[Column(column)];
+        column += 1;
+        if cell
+            .flags
+            .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+        {
+            continue;
+        }
+        text.push(cell.c);
+        if let Some(extra) = cell.zerowidth() {
+            text.extend(extra);
+        }
+        if cell.c == '\t' {
+            while !column.is_multiple_of(TAB_STOP)
+                && column < row.len()
+                && row[Column(column)].c == ' '
+            {
+                column += 1;
+            }
+        }
+    }
+    text
+}
+
+/// `rows` laid out again on `columns`: the wrapped rows of a line joined, then cut where the
+/// grid would wrap them, as a terminal reflows its screen when it is resized.
+pub fn reflow(rows: &[Row<Cell>], columns: usize) -> Vec<Row<Cell>> {
+    let columns = columns.max(2);
+    if rows.iter().all(|row| row.len() == columns) {
+        return rows.to_vec();
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    let mut line: Vec<Cell> = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let wrapped = row
+            .last()
+            .is_some_and(|cell| cell.flags.contains(Flags::WRAPLINE));
+        for column in 0..row.len() {
+            let mut cell = row[Column(column)].clone();
+            cell.flags
+                .remove(Flags::WRAPLINE | Flags::LEADING_WIDE_CHAR_SPACER);
+            // The spacer a wide character left at the end of a row: not part of the line.
+            if row[Column(column)]
+                .flags
+                .contains(Flags::LEADING_WIDE_CHAR_SPACER)
+            {
+                continue;
+            }
+            line.push(cell);
+        }
+        if !wrapped || index + 1 == rows.len() {
+            out.extend(cut(std::mem::take(&mut line), columns));
+        }
+    }
+    out
+}
+
+/// One line of cells cut into rows of `columns`, its trailing blank cells dropped.
+fn cut(mut line: Vec<Cell>, columns: usize) -> Vec<Row<Cell>> {
+    let blank = Cell::default();
+    while line.last().is_some_and(|cell| *cell == blank) {
+        line.pop();
+    }
+    let mut rows = Vec::new();
+    let mut row: Vec<Cell> = Vec::with_capacity(columns);
+    let mut cells = line.into_iter().peekable();
+    while let Some(cell) = cells.next() {
+        let wide = cell.flags.contains(Flags::WIDE_CHAR);
+        let width = if wide { 2 } else { 1 };
+        if row.len() + width > columns {
+            // A wide character that does not fit the last column goes to the next row.
+            if row.len() < columns {
+                let mut spacer = Cell::default();
+                spacer.flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
+                row.push(spacer);
+            }
+            rows.push(finish(std::mem::take(&mut row), columns, true));
+        }
+        row.push(cell);
+        if wide && let Some(next) = cells.next_if(|c| c.flags.contains(Flags::WIDE_CHAR_SPACER)) {
+            row.push(next);
+        }
+    }
+    rows.push(finish(row, columns, false));
+    rows
+}
+
+/// A row of `columns` from `cells`, blank after them, marked as going on when `wrapped`.
+fn finish(mut cells: Vec<Cell>, columns: usize, wrapped: bool) -> Row<Cell> {
+    let occupied = cells.len();
+    cells.resize_with(columns, Cell::default);
+    if wrapped && let Some(last) = cells.last_mut() {
+        last.flags.insert(Flags::WRAPLINE);
+    }
+    Row::from_vec(cells, occupied)
+}
+
 impl Captured {
+    /// The rows laid out again on `columns` (`reflow`).
+    pub fn reflow(&mut self, columns: usize) {
+        self.rows = reflow(&self.rows, columns);
+    }
+
     /// The text of the rows, the wrapped ones joined, without trailing spaces.
     pub fn text(&self) -> String {
         let mut out = String::new();
         for row in &self.rows {
-            let mut line = String::new();
-            for column in 0..row.len() {
-                let cell = &row[Column(column)];
-                if cell
-                    .flags
-                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-                {
-                    continue;
-                }
-                line.push(cell.c);
-                if let Some(extra) = cell.zerowidth() {
-                    line.extend(extra);
-                }
-            }
+            let line = row_text(row, 0, row.len().saturating_sub(1));
             out.push_str(line.trim_end());
             let wrapped = row
                 .last()
@@ -522,5 +620,54 @@ mod tests {
         );
         let term = pane.term.lock();
         assert!(term.grid()[Line(0)].is_clear());
+    }
+
+    /// The rows of `text` fed to a pane `columns` wide, as a block copies them.
+    fn rows(columns: usize, text: &str) -> Captured {
+        let pane = Pane::detached(1, GridSize { columns, lines: 8 }, (8.0, 18.0));
+        pane.feed(text.as_bytes());
+        let term = pane.term.lock();
+        let mut rows: Vec<Row<Cell>> = (0..8).map(|l| term.grid()[Line(l)].clone()).collect();
+        while rows.last().is_some_and(Row::is_clear) {
+            rows.pop();
+        }
+        Captured {
+            rows,
+            truncated: false,
+        }
+    }
+
+    /// Lot Q-281: a TAB is copied once, without the room it crossed.
+    #[test]
+    fn a_tab_is_copied_as_a_tab() {
+        let captured = rows(40, "a\tb\r\ncargo-target\t\tsrc\r\n");
+        assert_eq!(captured.text(), "a\tb\ncargo-target\t\tsrc");
+        assert_eq!(row_text(&captured.rows[1], 2, 24), "rgo-target\t\ts");
+    }
+
+    /// Lot Q-281: a finished block reflows with the screen, narrower then wider, losing
+    /// nothing; a wide character that does not fit goes to the next row.
+    #[test]
+    fn a_block_reflows_as_the_screen() {
+        let mut captured = rows(20, "0123456789abcdefghijKLMNO\r\nshort\r\n\r\nend\r\n");
+        assert_eq!(captured.len(), 5);
+        let text = captured.text();
+        captured.reflow(8);
+        assert_eq!(captured.len(), 7);
+        assert!(captured.rows.iter().all(|row| row.len() == 8));
+        assert_eq!(captured.text(), text);
+        assert_eq!(row_text(&captured.rows[3], 0, 7), "O       ");
+        captured.reflow(40);
+        assert_eq!(captured.len(), 4);
+        assert_eq!(captured.text(), text);
+        let mut wide = rows(10, "abcdefgh\u{6f22}\u{5b57}\r\n");
+        wide.reflow(9);
+        assert_eq!(wide.text(), "abcdefgh\u{6f22}\u{5b57}");
+        assert!(
+            wide.rows[0][Column(8)]
+                .flags
+                .contains(Flags::LEADING_WIDE_CHAR_SPACER)
+        );
+        assert_eq!(wide.rows[1][Column(0)].c, '\u{6f22}');
     }
 }

@@ -2,6 +2,9 @@
 //! mode cannot show (Super + Space started the launcher on the reference laptop). They now go
 //! to the game; the lock's and Super + G still act.
 //!
+//! Lot J-55: Super alone, pressed then released with nothing in between, opens « Accès rapide »
+//! as Super + G does (the launcher on the desktop, lot Q-269).
+//!
 //! Its own test binary: it runs the compositor in the game mode (`SHERLOCKOS_MODE=game`), set
 //! before any thread starts.
 
@@ -23,6 +26,7 @@ mod tests {
     const KEY_COMMA: u32 = 51 + 8;
     const KEY_F4: u32 = 62 + 8;
     const KEY_L: u32 = 38 + 8;
+    const KEY_G: u32 = 34 + 8;
 
     /// A program that writes its name in `dir` when it starts.
     fn program(dir: &Path, name: &str) -> PathBuf {
@@ -50,6 +54,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("game-mode-keys-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        // The Games interface, `sherlockos-games` in `SHERLOCKOS_BIN`: each start writes its
+        // arguments, one line, outside `dir` so that `started` does not see it.
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let asked = std::env::temp_dir().join(format!("game-mode-asked-{}", std::process::id()));
+        let _ = std::fs::remove_file(&asked);
+        let games = bin.join("sherlockos-games");
+        let script = format!("#!/bin/sh\necho \"$@\" >> '{}'\n", asked.display());
+        std::fs::write(&games, script).unwrap();
+        std::fs::set_permissions(&games, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: as above, before any thread.
+        unsafe { std::env::set_var("SHERLOCKOS_BIN", &bin) };
 
         let mut event_loop = EventLoop::try_new().unwrap();
         let mut state = State::new(&event_loop).unwrap();
@@ -82,9 +98,11 @@ mod tests {
         keys(&mut state, &[KEY_SUPER, KEY_SPACE]);
         keys(&mut state, &[KEY_F4]);
         keys(&mut state, &[KEY_SUPER, KEY_COMMA]);
-        // The gesture key alone: Mission Control on the desktop.
+        // The gesture key alone: the launcher on the desktop, « Accès rapide » here (lot J-55).
         keys(&mut state, &[KEY_SUPER]);
         assert!(!state.overview_open(), "no Mission Control");
+        // Super + G as well: one start each, Super + G's G makes its Super not alone.
+        keys(&mut state, &[KEY_SUPER, KEY_G]);
 
         // A started program would have written its mark by now.
         let until = Instant::now() + Duration::from_secs(2);
@@ -94,6 +112,13 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(started(&dir), Vec::<String>::new(), "nothing started");
+        let asked_for = std::fs::read_to_string(&asked).unwrap_or_default();
+        assert_eq!(
+            asked_for.lines().collect::<Vec<_>>(),
+            ["--quick-access", "--quick-access"],
+            "Super alone and Super + G open « Accès rapide », once each"
+        );
+        let _ = std::fs::remove_file(&asked);
 
         keys(&mut state, &[KEY_SUPER, KEY_L]);
         assert!(state.is_locked(), "Super + L still locks");
