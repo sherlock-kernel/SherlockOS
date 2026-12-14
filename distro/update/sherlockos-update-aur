@@ -827,7 +827,10 @@ aur_auto_base() {
     aur_cache="$state/aur/auto"
     install -d -m 755 "$aur_cache"
     dir="$(aur_dir "$base")"
-    tip="$(aur_git_fetch "$base")" && [[ "$tip" =~ $aur_commit_pattern ]] || { echo recipe; return 3; }
+    if ! tip="$(aur_git_fetch "$base")" || ! [[ "$tip" =~ $aur_commit_pattern ]]; then
+        echo recipe
+        return 3
+    fi
     chmod -R a+rX "$dir"
     srcinfo="$(git -C "$dir/git" show "$tip:.SRCINFO" 2>/dev/null | head -c "$aur_most_file" || true)"
     [[ "$(aur_srcinfo_version <<<"$srcinfo")" == "$version" ]] || { echo recipe; return 3; }
