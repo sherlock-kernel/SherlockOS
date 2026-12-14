@@ -189,6 +189,8 @@ pub mod text {
     pub const UTILITIES: Tr = Tr("apps-utilities");
     pub const SYSTEM: Tr = Tr("apps-system");
     pub const OTHER: Tr = Tr("apps-other");
+    /// The store's only (`categories::Category::Games`, lot ST-04).
+    pub const GAMES: Tr = Tr("apps-games");
 }
 
 #[cfg(feature = "iced")]

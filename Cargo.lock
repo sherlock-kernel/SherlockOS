@@ -122,6 +122,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-search"
+version = "2027.0.0"
+
+[[package]]
 name = "appearance-config"
 version = "2027.0.0"
 dependencies = [
@@ -2450,6 +2454,7 @@ dependencies = [
 name = "launcher"
 version = "2027.0.0"
 dependencies = [
+ "app-search",
  "appearance-config",
  "desktop-config",
  "dock",
@@ -4270,6 +4275,18 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "store"
+version = "2027.0.0"
+dependencies = [
+ "app-catalog",
+ "app-search",
+ "iced",
+ "icon-theme",
+ "image",
+ "sherlock-ui",
+]
 
 [[package]]
 name = "strict-num"
