@@ -39,6 +39,18 @@ fn path_icon<'a>(path: &str, size: f32, stroke: f32, tint: color::Color) -> Elem
     .into()
 }
 
+/// The width of a pane's cells in `width` of room: the prompt's line, the narrowest, when the
+/// pane shows blocks, so that the blocks, the running command and the prompt draw every column
+/// the shell is told; the classic grid's otherwise. A program on the other screen keeps the
+/// blocks' width: entering and leaving it does not resize.
+pub fn cells_width(width: f32, blocks: bool) -> f32 {
+    if blocks {
+        width - look::BLOCKS_INSET
+    } else {
+        width - 2.0 * look::GRID_INSET
+    }
+}
+
 /// A small text of the interface.
 fn small<'a>(content: impl text::IntoFragment<'a>, tint: color::Color) -> text::Text<'a> {
     text(content)
@@ -373,7 +385,7 @@ impl App {
         responsive(move |room| {
             let cell = grid::cell_size(font_size);
             let size = GridSize::fitting(
-                room.width - 2.0 * look::GRID_INSET,
+                cells_width(room.width, pane.session.integrated),
                 room.height - 2.0 * look::PADDING,
                 cell,
             );
