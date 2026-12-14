@@ -61,6 +61,9 @@ pub enum Item {
     MenuEntry(usize),
     /// Another window of the game mode, by its place in « Fenêtres » (lot J-47).
     Window(usize),
+    /// « Paramètres » (lot J-59), on a section's rows when it names one (« Plus de réglages »
+    /// under the networks).
+    Settings(Option<crate::settings::Section>),
     Desktop,
 }
 
@@ -257,6 +260,8 @@ pub enum Ask {
     CloseDiscord,
     /// Brings a launcher back (ADR 0066): its word in `COMPANIONS`.
     Launcher(&'static str),
+    /// « Paramètres » shown in the panel's surface (lot J-59).
+    Settings(Option<crate::settings::Section>),
     /// A on an icon of the notification area: `Activate`, by its key (lot G-12b).
     TrayActivate(String),
     /// X on an icon, or A on one that is only a menu: its menu read, by its place.
@@ -281,6 +286,7 @@ impl Quick {
             Page::Networks => {
                 let mut rows = vec![vec![Item::Wifi]];
                 rows.extend((0..self.networks().len()).map(|i| vec![Item::Network(i)]));
+                rows.push(vec![Item::Settings(Some(crate::settings::Section::Wifi))]);
                 return rows;
             }
             Page::Fps => return FPS.iter().map(|f| vec![Item::Rate(*f)]).collect(),
@@ -334,6 +340,7 @@ impl Quick {
         // The icons of the notification area (lot G-12b).
         rows.extend((0..self.status.tray.len()).map(|i| vec![Item::Tray(i)]));
         rows.extend((0..self.status.windows.len()).map(|i| vec![Item::Window(i)]));
+        rows.push(vec![Item::Settings(None)]);
         rows.push(vec![Item::Desktop]);
         rows
     }
@@ -535,6 +542,7 @@ impl Quick {
                 .windows
                 .get(i)
                 .map_or(Ask::Nothing, |w| Ask::ShowWindow(w.id)),
+            Some(Item::Settings(section)) => Ask::Settings(section),
             Some(Item::Desktop) => Ask::Desktop,
             Some(Item::Brightness) | None => Ask::Nothing,
         }
@@ -1162,6 +1170,9 @@ fn last_line(text: &str) -> Option<String> {
     Some(bounded)
 }
 
+/// Opens a page with the default browser: the login page of a captive portal (lot J-59).
+pub const BROWSER: &str = "xdg-open";
+
 /// The file that asks the compositor for a screenshot of the screen, in the runtime folder.
 pub const SCREENSHOT_FILE: &str = "sherlockos-screenshot-request";
 
@@ -1553,7 +1564,8 @@ mod tests {
             .unwrap();
         assert_eq!(rows[at - 1], [Item::Screenshot, Item::Discord]);
         assert_eq!(rows[at + 1], [Item::Launcher("ea")]);
-        assert_eq!(rows[at + 2], [Item::Desktop]);
+        assert_eq!(rows[at + 2], [Item::Settings(None)]);
+        assert_eq!(rows[at + 3], [Item::Desktop]);
         quick.focus_on(&Item::Launcher("ea"));
         assert_eq!(quick.select(), Ask::Launcher("ea"));
     }
@@ -1669,13 +1681,14 @@ mod tests {
                 vec![Item::Power],
                 vec![Item::Counter],
                 vec![Item::Screenshot, Item::Discord],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop],
             ]
         );
         assert_eq!(quick.focused(), Some(Item::Resume), "the game first");
         assert_eq!(quick.select(), Ask::Close, "« Revenir au jeu »");
         quick.game = false;
-        assert_eq!(quick.rows().len(), 7, "no strip, no counter");
+        assert_eq!(quick.rows().len(), 8, "no strip, no counter");
         assert_eq!(quick.rows().last().unwrap(), &[Item::Desktop]);
         quick.status.brightness = None;
         quick.status.power = None;
@@ -1686,6 +1699,7 @@ mod tests {
                 vec![Item::Volume],
                 vec![Item::Wifi, Item::Bluetooth],
                 vec![Item::Screenshot, Item::Discord],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop],
             ],
             "no brightness on a desktop, no daemon, no MangoHud"
@@ -1733,10 +1747,11 @@ mod tests {
         };
         let rows = quick.rows();
         assert_eq!(
-            rows[rows.len() - 3..],
+            rows[rows.len() - 4..],
             [
                 vec![Item::Window(0)],
                 vec![Item::Window(1)],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop]
             ],
             "after « Outils », before the last row"
@@ -1745,7 +1760,7 @@ mod tests {
         assert_eq!(quick.select(), Ask::ShowWindow(12));
         assert_eq!(quick.close_window(), Ask::CloseWindow(12));
         assert_eq!(quick.status.windows.len(), 1, "its row gone at once");
-        assert_eq!(quick.focused(), Some(Item::Desktop));
+        assert_eq!(quick.focused(), Some(Item::Settings(None)));
         assert_eq!(
             quick.close_window(),
             Ask::Nothing,
@@ -1796,6 +1811,8 @@ mod tests {
         assert_eq!(quick.focused(), Some(Item::Discord));
         assert_eq!(quick.select(), Ask::Discord);
         quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Settings(None));
+        quick.moved(Direction::Down);
         assert_eq!(quick.select(), Ask::Desktop);
         quick.focus = Focus::at(0, 1);
         assert_eq!(quick.select(), Ask::HoldQuit, "never at a press");
@@ -1839,7 +1856,11 @@ mod tests {
         quick.focus_on(&Item::Wifi);
         assert_eq!(quick.select(), Ask::Nothing);
         assert_eq!(quick.page, Page::Networks);
-        assert_eq!(quick.rows().len(), 3, "the switch, two networks");
+        assert_eq!(
+            quick.rows().len(),
+            4,
+            "the switch, two networks, « Plus de réglages »"
+        );
         quick.moved(Direction::Down);
         assert_eq!(quick.select(), Ask::Nothing, "the one connected");
         quick.moved(Direction::Down);
@@ -1847,6 +1868,12 @@ mod tests {
             panic!("a password is asked");
         };
         assert_eq!(network.ssid, "Voisin");
+        // Under the networks, the Wi-Fi's page of « Paramètres » (lot J-59).
+        quick.moved(Direction::Down);
+        assert_eq!(
+            quick.select(),
+            Ask::Settings(Some(crate::settings::Section::Wifi))
+        );
         quick.focus = Focus::default();
         assert_eq!(
             quick.select(),
