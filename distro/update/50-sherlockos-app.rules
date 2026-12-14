@@ -1,0 +1,15 @@
+// Installing or removing an application of the store (ADR 0065) changes the software of every
+// user: the user of the active local session may start sherlockos-app@<verb>-<application>-
+// <fingerprint>.service with the administrator's password, kept a few minutes, and nothing else
+// of it: no other verb, no other name of the unit (docs/store.md).
+polkit.addRule(function (action, subject) {
+    if (action.id != "org.freedesktop.systemd1.manage-units" ||
+        String(action.lookup("unit")).indexOf("sherlockos-app@") != 0) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (/^sherlockos-app@(add|remove)-(arch|flathub):([A-Za-z0-9_.]|\\x(2b|2d|40))+-[0-9a-f]{16}\.service$/.test(action.lookup("unit")) &&
+        action.lookup("verb") == "start" && subject.local && subject.active) {
+        return polkit.Result.AUTH_ADMIN_KEEP;
+    }
+    return polkit.Result.NO;
+});

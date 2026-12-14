@@ -54,7 +54,13 @@ It takes the updates' lock: one transaction at a time.
   the Steam library.
 - **WPS Office** (`office-wps`), an option of Office: `flatpak install --system` from Flathub once
   Office is there (added first if not), removed alone or with Office. Proprietary, not tested by
-  the CI.
+  the CI. The store's path refuses it (`refused=module`): it comes and goes as an option.
+
+One application at a time takes the same path, extended (ADR 0065, lot ST-03):
+`sherlockos-update app plan|add|remove`, the unit `sherlockos-app@.service`, its rule
+`50-sherlockos-app.rules` and its state `/var/lib/sherlockos-update/app` (`docs/store.md`). It
+refuses what a module requires, saying which module. System Flatpaks ask the administrator's
+password since then, the module's unit runs as root and is not asked twice.
 
 `/var/lib/sherlockos-update/module`, one `key=value` per line, for Control Room: `changed`,
 `action` (`add`, `remove`), `id`, `result` (`running`, `done`, `failed`), `step` (`check`,
