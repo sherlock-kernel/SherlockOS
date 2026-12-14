@@ -1,17 +1,18 @@
 //! `org.kde.StatusNotifierWatcher` on the session bus (lot D-45): where applications register
-//! their item, and hosts (the bar) learn of them. Without it, libappindicator, Electron and Qt
+//! their item, and hosts (the bar on the desktop, the Games interface in the game mode since lot
+//! G-12b) learn of them. Without it, libappindicator, Electron and Qt
 //! fall back on the X11 tray, or show nothing.
 //!
 //! As the registrar of the global menu, it answers every call at once and asks for its name
 //! without queueing and without replacing: on a bus where another watcher answers (Plasma's
-//! `kded6`), the bar leaves it alone and registers there as a host instead (`host`).
+//! `kded6`), the host leaves it alone and registers there as a host instead.
 //!
 //! Only `org.kde.StatusNotifierWatcher` is served: libappindicator, libayatana-appindicator,
 //! Electron, Qt and KDE all look for it, none for `org.freedesktop.StatusNotifierWatcher`.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use iced::futures::StreamExt;
+use futures_util::StreamExt;
 use zbus::Connection;
 use zbus::fdo::{self, DBusProxy, RequestNameFlags, RequestNameReply};
 use zbus::message::Header;
@@ -19,7 +20,7 @@ use zbus::names::BusName;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::ObjectPath;
 
-use super::{MAX_ITEMS, address, key};
+use crate::{MAX_ITEMS, address, key};
 
 /// The well-known name, and the interface.
 pub const NAME: &str = "org.kde.StatusNotifierWatcher";
@@ -118,7 +119,7 @@ impl Watcher {
         self.lock().items.clone()
     }
 
-    /// The bar is a host itself: applications that ask see one at once, and do not fall back on
+    /// The program that serves it is a host itself: applications that ask see one at once, and do not fall back on
     /// the X11 tray.
     #[zbus(property)]
     fn is_status_notifier_host_registered(&self) -> bool {
@@ -170,7 +171,7 @@ pub async fn serve(bus: &Connection) -> zbus::Result<bool> {
         Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {}
         Ok(RequestNameReply::Exists | RequestNameReply::InQueue) | Err(zbus::Error::NameTaken) => {
             bus.object_server().remove::<Watcher, _>(PATH).await?;
-            tracing::info!("another watcher owns {NAME}: the bar registers there as a host");
+            tracing::info!("another watcher owns {NAME}: registered there as a host");
             return Ok(false);
         }
         Err(error) => return Err(error),

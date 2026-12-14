@@ -28,6 +28,8 @@ pub(super) enum Lead {
     /// A row that cannot do anything here (Discord without flatpak, lot J-49): its icon and its
     /// label greyed.
     Greyed(Icon),
+    /// The icon an application gave its item of the notification area (lot G-12b).
+    Picture(crate::tray::Icon),
     Nothing,
 }
 
@@ -280,6 +282,18 @@ impl App {
             Lead::Greyed(icon) => {
                 Some(sherlock_ui::component::icon(icon, look::QUICK_ICON, p.text_secondary).into())
             }
+            Lead::Picture(crate::tray::Icon::Pixels(handle)) => Some(
+                iced::widget::image(handle)
+                    .width(look::QUICK_ICON)
+                    .height(look::QUICK_ICON)
+                    .into(),
+            ),
+            Lead::Picture(crate::tray::Icon::Drawing(handle)) => Some(
+                iced::widget::svg(handle)
+                    .width(look::QUICK_ICON)
+                    .height(look::QUICK_ICON)
+                    .into(),
+            ),
             Lead::Initial(initial) => Some(
                 container(label(initial, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
                     .center(look::AVATAR)

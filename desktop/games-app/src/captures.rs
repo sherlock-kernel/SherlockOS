@@ -292,6 +292,7 @@ fn quick_status() -> crate::quick::Status {
         discord: crate::quick::Discord::Absent,
         launchers: Vec::new(),
         windows: Vec::new(),
+        tray: Vec::new(),
     }
 }
 

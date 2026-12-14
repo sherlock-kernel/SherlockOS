@@ -32,6 +32,9 @@ icon-theme = { path = "../icon-theme" }
 # The bar's settings file, read and written as the key files of the desktop (workspace crate,
 # lot D-45a: the icons of the notification area kept in the bar).
 dock-config = { path = "../dock-config" }
+# The notification area's watcher and what an item is, shared with the Games interface
+# (workspace crate, lot G-12b).
+status-notifier = { path = "../status-notifier" }
 # Do not disturb, the notification daemon's file (workspace crate).
 notifications-config = { path = "../notifications-config" }
 # prctl(PR_SET_PDEATHSIG) and kill(2): the monitoring commands must die with the bar.

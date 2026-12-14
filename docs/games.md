@@ -168,6 +168,7 @@ a launcher installed later shows at the next reading.
 | Prism Launcher | `source/prism.rs` | `prism:<instance>` | Its Minecraft instances, last launch and play time, launch, the game running, its end |
 | RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
 | EA app | `source/wine.rs`, `source/wine/ea.rs` | `ea:<game>` | The EA app installed by `sherlockos-ea-app` on GE-Proton and its progress, its installed games, launch, the game running, its end (lot G-16, below) |
+| Ubisoft Connect | `source/wine.rs`, `source/wine/ubisoft.rs` | `ubisoft:<game>-<id>` | Ubisoft Connect installed by `sherlockos-ubisoft-connect`, its installed games from the prefix's registry, launch by `uplay://launch/<id>/0`, the game running, its end (lot G-17, below) |
 | Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
@@ -175,8 +176,8 @@ whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-
 starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
 (Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
 to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
-`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `ea`
-and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
+`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `ea`,
+`ubisoft` and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
 digit, never `..`), so that
 no id reaches a launcher as an option, a path or another kind of URL.
 
@@ -468,7 +469,7 @@ true (Heroic 2.22.4, Lutris 0.5.23):
 - **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
   prefix; nothing to add.
 
-## The Windows launchers on Proton (lot G-16)
+## The Windows launchers on Proton (lots G-16 and G-17)
 
 Every game of SherlockOS runs on Proton. The launchers that only exist for Windows run on
 GE-Proton through umu, each in a prefix of its own, as the RSI Launcher does (lot G-08): one
@@ -493,13 +494,20 @@ helper per launcher, one source of games for all of them (`source/wine.rs`), eac
   A certificate expired since is checked at the time of the signature's timestamp, read but its
   own signature not checked. A program not signed by the publisher is removed, not run, and the
   install fails with `checksum`. Checked against the real installers on 2026-12-14: the EA app's
-  is signed by « Electronic Arts, Inc. » (DigiCert's chain, in the system's bundle).
-- **umu**: `GAMEID` and `STORE` are set (the EA app: `umu-ea`, `ea`). umu's database
+  is signed by « Electronic Arts, Inc. » (DigiCert's chain, in the system's bundle); Ubisoft
+  Connect's by « UBISOFT ENTERTAINMENT INC. » through Microsoft's code signing service, whose
+  root, « Microsoft Identity Verification Root Certificate Authority 2020 », is not in Mozilla's
+  bundle: pinned by its SHA-256 (`5367f20c…2e1270`, the certificate Microsoft's PKI repository
+  serves). Its certificate lives three days: it is checked at its timestamp's time
+  (2025-09-08 for the installer of that day).
+- **umu**: `GAMEID` and `STORE` are set (the EA app: `umu-ea`, `ea`; Ubisoft Connect:
+  `umu-ubisoftconnect`, `ubisoft`). umu's database
   (`Open-Wine-Components/umu-database`, `umu-database.csv`, read on 2026-12-14) has no entry for
   the launchers themselves: no `umu-ea`, `umu-ubisoftconnect`, `umu-battlenet` nor `umu-rockstar`;
   its only Rockstar rows are GTA V's and Red Dead Redemption 2's own (`umu-271590`,
   `umu-1174180`, « Standalone Rockstar installer »), for the game started alone. protonfixes
-  then runs no fix but its store's defaults (`gamefixes-ea`, empty). The fixes of a game are
+  then runs no fix but its store's defaults (`gamefixes-ea`, empty; `gamefixes-ubisoft` holds
+  fixes of some games by their own umu id, which a launcher's GAMEID never is). The fixes of a game are
   umu's for the program umu starts: a game the launcher starts gets the launcher's, so
   per-game fixes do not apply here, as under Lutris. What GE-Proton itself does for the launchers
   (its Wine knows several of them by their programs) applies.
@@ -567,6 +575,39 @@ helper per launcher, one source of games for all of them (`source/wine.rs`), eac
   handing over to the EA app, the mark handed down by Wine to the games the EA app starts, its
   tray item's name. **Not done**: games installed elsewhere than `Program Files/EA Games`,
   covers, sizes, installing or removing games from our interface, uninstalling the EA app.
+
+### Ubisoft Connect (lot G-17)
+
+- **`sherlockos-ubisoft-connect`**, prefix `~/Games/ubisoft-connect`. The installer:
+  `https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe` (the
+  address of Ubisoft Connect's site, and Lutris'), signed by « UBISOFT ENTERTAINMENT INC. »
+  under Microsoft's pinned root (above), run silently (`/S`). Before it, Ubisoft Connect's
+  settings (`drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/settings.yaml`) turn its
+  overlay off, as Lutris writes them, unless the file is there: its overlay hooks the games'
+  rendering. Ubisoft Connect is then `drive_c/Program Files (x86)/Ubisoft/Ubisoft Game
+  Launcher/UbisoftConnect.exe`.
+- **Its games** (`source/wine/ubisoft.rs`, `source/wine/registry.rs`): the keys
+  `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>` of the prefix's
+  `system.reg` (Wine's text format, its escapes read, string values only), `<id>` Ubisoft's
+  number of the game, `InstallDir` its folder (`C:/…`, or `Z:\…` inside the prefix; another
+  drive is left out). A folder that is not there is left out. The name is the folder's
+  (Ubisoft's titles are in its configuration cache, a format of its own, not read), the id the
+  name made a slug and the number (`ubisoft:trackmania-5595`).
+- **« Jouer »** hands Ubisoft Connect `uplay://launch/<id>/0` (`launch -- uplay://…`), as its own
+  shortcuts do: the one running gets it, else it starts with it; it signs the account in,
+  updates the game and starts it. « Ouvrir dans Ubisoft Connect » opens it.
+- **The companion**: `ubisoft`, by the classes of its programs (`ubisoftconnect.exe`, `upc.exe`,
+  `uplaywebcore.exe`, `ubisoftgamelauncher.exe`, `ubisoftgamelauncher64.exe`,
+  `uplayservice.exe`, `uplaycrashreporter.exe`); its tray item is looked for by « ubisoft ».
+- **Tests**: `source/wine/registry.rs` (keys, escapes, Windows paths), `source/wine/ubisoft.rs`
+  (the library from a `system.reg`, hostile keys and other drives left out, the address), and
+  `test-wine-launchers.sh` (the silent installer, the signer and the pinned root asked, the
+  overlay's settings, the user's kept, the address handed over).
+- **Not verified on a machine**: Ubisoft Connect's install and start under GE-Proton, the
+  classes of its windows, a real `system.reg` of it (the key and `InstallDir` are the ones
+  Playnite's Ubisoft integration reads), `uplay://` handed to it on its command line
+  while it runs and while it does not, its tray item's name. **Not done**: games' real titles,
+  covers, sizes, installing or removing games from our interface.
 
 ## Games added by hand (lot G-10)
 
@@ -1338,8 +1379,8 @@ counter's switch shown at once by MangoHud under Proton.
   with where its window is: « Ouvert » (a green dot), « Masqué », « En arrière-plan » (running
   without a window, in its tray). A, « Ouvrir », brings it back: a hidden or minimized window
   through the compositor (`show rsi-launcher`); without a window, its tray item's `Activate`
-  when a `StatusNotifierWatcher` answers (`tray.rs`; none does in the game mode until lot
-  G-12b), else the launcher started again (`Source::launcher`), which brings the one running in
+  when a `StatusNotifierWatcher` answers (`tray.rs`; the interface serves one in the game mode
+  since lot G-12b, below), else the launcher started again (`Source::launcher`), which brings the one running in
   front. Discord's tile does the same when Discord runs without a window: its tray item, else
   `flatpak run` (or `discord`) again, which Discord's single instance turns into its window.
   **Discord started again**: in the game mode's session, when Discord's process (`Discord`,
@@ -1351,6 +1392,30 @@ counter's switch shown at once by MangoHud under Proton.
   (`app/tests.rs`), the tray's addresses (`tray.rs`). **Not verified on a machine**: Discord and
   the RSI Launcher hidden by the cross then shown again, Discord's single instance showing its
   window on a second `flatpak run`, the RSI Launcher's under Wine, a tray item's names.
+
+- **The notification area** (ADR 0066, lot G-12b): the game mode's session has no bar, so the
+  interface started with `--session` serves `org.kde.StatusNotifierWatcher` on the session bus
+  itself (`tray::serve`, a thread of its own; the watcher of the crate `status-notifier`, moved
+  out of the bar and shared with it), and is its host. Where another watcher answers already it
+  is left alone and its items are read. Each read of « Accès rapide » reads the items registered
+  (`tray::items`): every one that is not `Passive`, after the companions, under « Zone de
+  notification », its name (its title, else its tooltip's, else its id) and its icon (its name
+  in `IconThemePath`, then in the icon theme, else its pixels; its attention icon while it needs
+  attention). A, « Ouvrir », sends `Activate`, what a click on its icon does, and closes the
+  panel for the window the application shows (Discord's, the RSI Launcher's under Wine); X,
+  « Menu », reads its `com.canonical.dbusmenu` menu (`AboutToShow`, then `GetLayout` one level)
+  and opens it as a page of the panel titled with its name: its entries, a check mark or radio
+  choice as a choice, a chevron on one that opens a menu of its own (a level more, titled with
+  the entry; B goes back a level, then to the first page), one that is disabled shown and not
+  chosen; A on an entry sends `Event` « clicked » and closes the panel. An item without a menu
+  on the bus gets `ContextMenu`, for the application to show its own. An item that is only a
+  menu (`ItemIsMenu`) opens it on A too. Every call has a 1.5 s limit and runs off the
+  interface thread. Tests: `the_notification_area_s_icons_and_their_menus` (`quick.rs`),
+  `an_item_is_read_activated_and_its_menu_used` (`tray.rs`, on a private bus with its own
+  `dbus-daemon`: the watcher served, an item read with its pixels, a passive one left out,
+  `Activate`, the menu read, an entry clicked). **Not verified on a machine**: Discord's and
+  Wine's real items and menus in the game mode, an application that registers before the
+  interface took the name (libappindicator and Electron register again when it appears).
 
 **Not verified on a machine** (the reference laptop was not used): Steam's client also opens
 its own overlay on the guide button when Steam Input handles the controller; MangoHud reading

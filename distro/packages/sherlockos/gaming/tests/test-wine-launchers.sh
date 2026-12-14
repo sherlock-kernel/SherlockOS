@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Tests the helpers of the Windows launchers on Proton (lot G-16, docs/games.md) in a home of
-# their own, umu-run, curl and df stood in for: the first « open » downloads the installer,
-# checks its signature, prepares the prefix, runs the installer and opens the launcher with its
-# mark; an installer not signed is not run; `run` refuses a program outside the prefix. Then
-# sherlockos-authenticode against a program signed here by a certificate authority of the
+# Tests the helpers of the Windows launchers on Proton (lots G-16 and G-17, docs/games.md) in a
+# home of their own, umu-run, curl and df stood in for: the first « open » downloads the
+# installer, checks its signature, prepares the prefix, runs the installer and opens the
+# launcher with its mark; an installer not signed is not run; `run` refuses a program outside
+# the prefix; Ubisoft Connect's overlay set off before its installer, the user's settings kept.
+# Then sherlockos-authenticode against a program signed here by a certificate authority of the
 # test's: accepted, then refused once changed, by another signer, or under another root.
 # `just test-update`, and the `scripts` job of the CI.
 set -euo pipefail
@@ -24,7 +25,9 @@ lib="$root/lib"
 mkdir -p "$lib" "$root/bin" "$root/www"
 cp "$gaming/wine-launcher.sh" "$lib/"
 cat >"$lib/sherlockos-authenticode" <<'STUB'
-import sys
+import os, sys
+with open(os.environ["FAKE_CALLS"], "a") as calls:
+    print("authenticode", *sys.argv[2:], file=calls)
 with open(sys.argv[1], "rb") as file:
     sys.exit(0 if file.read(9) == b"MZ signed" else 1)
 STUB
@@ -130,6 +133,33 @@ rm -rf "$HOME"
 if FAKE_FREE=3 "$ea" install >/dev/null 2>&1; then fail "installed without room"; fi
 [[ $("$ea" status) == "failed space" ]] || fail "status without room"
 ! grep -q '^curl' "$FAKE_CALLS" || fail "downloaded without room"
+
+# Ubisoft Connect: its installer silent, signed by Ubisoft under Microsoft's root, pinned; its
+# overlay off before it runs, unless the user's settings are there.
+ubisoft="$gaming/sherlockos-ubisoft-connect"
+prefix="$HOME/Games/ubisoft-connect"
+export FAKE_INSTALLS_TO="drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe"
+printf 'MZ signed by Ubisoft\n' >"$root/www/UbisoftConnectInstaller.exe"
+: >"$FAKE_CALLS"
+"$ubisoft" open >"$root/log" 2>&1 || { cat "$root/log" >&2; fail "Ubisoft Connect's first open failed"; }
+grep -q '^curl https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe$' "$FAKE_CALLS" ||
+    fail "Ubisoft's installer not downloaded from Ubisoft"
+grep -q '^authenticode --signer UBISOFT ENTERTAINMENT INC. --root 5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270$' "$FAKE_CALLS" ||
+    fail "Ubisoft's signer or Microsoft's root not asked"
+grep -q "^umu-run $HOME/.cache/sherlockos/ubisoft/UbisoftConnectInstaller.exe /S | GAMEID=umu-ubisoftconnect STORE=ubisoft " "$FAKE_CALLS" ||
+    fail "Ubisoft's installer not run silently"
+grep -q '^  enabled: false$' "$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/settings.yaml" ||
+    fail "the overlay not turned off"
+grep -q "^umu-run $prefix/$FAKE_INSTALLS_TO | .* MARK=ubisoft$" "$FAKE_CALLS" || fail "Ubisoft Connect not opened"
+"$ubisoft" launch -- uplay://launch/5595/0 >/dev/null 2>&1 || fail "a game's address"
+grep -q "^umu-run $prefix/$FAKE_INSTALLS_TO uplay://launch/5595/0 |" "$FAKE_CALLS" ||
+    fail "the address not handed to Ubisoft Connect"
+rm -rf "$prefix"
+mkdir -p "$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher"
+echo 'mine: true' >"$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/settings.yaml"
+"$ubisoft" install >/dev/null 2>&1 || fail "Ubisoft Connect's second install failed"
+[[ $(cat "$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/settings.yaml") == "mine: true" ]] ||
+    fail "the user's settings changed"
 
 # sherlockos-authenticode against a program signed here: a certificate authority, a publisher's
 # certificate for code signing, a PE file signed by it as Authenticode signs one (CMS form).

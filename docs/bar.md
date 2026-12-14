@@ -515,9 +515,10 @@ are ours (application icons, line icons as symbolic ones, a round pixmap): no ot
 
 | Module | Role |
 | --- | --- |
-| `tray/watcher.rs` | `org.kde.StatusNotifierWatcher`, served by the bar |
+| `status-notifier/src/watcher.rs` | `org.kde.StatusNotifierWatcher`, served by the bar (by the Games interface in the game mode, lot G-12b) |
 | `tray/host.rs` | The host: reads the items and follows them, a stream of `Event` |
-| `tray/mod.rs` | An item, its properties, its pixmaps, what a click asks of it (`Request`) |
+| `status-notifier/src/lib.rs` | An item's properties, its pixmaps, its address (the crate `status-notifier`, shared with the Games interface since lot G-12b) |
+| `tray/mod.rs` | An item as the bar shows it, what a click asks of it (`Request`) |
 | `tray/icon.rs` | Where its icon is found |
 | `app/tray.rs` | The chevron, the popup, the clicks, the breath, an icon's menu |
 | `app/pins.rs` | Icons kept in the bar: the drag, the drop, their view (D-45a) |
