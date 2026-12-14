@@ -363,7 +363,7 @@ Code and Docker.
 | A-36 | Summoning and the window: the field focused, « Échap », Ctrl+K, the list folded on a narrow window | Done |
 | A-37 | History: pin, rename and delete from the list, a quieter header | Done |
 | A-38 | Errors and empty states: failures with their action, a welcome with suggestions | Done |
-| A-39 | Polish and wording across Sherlock's surfaces | Planned |
+| A-39 | Polish and wording across Sherlock's surfaces | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base
