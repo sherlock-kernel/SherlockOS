@@ -615,6 +615,13 @@ of the protocol removes its cause.
   (`Report::moved`); the sources zipped with the paths made shifted every pair after a skipped
   one. « Coller » in the menu of the background is offered when the session's clipboard holds
   files of another application (`dnd::Event::Clipboard`), as Ctrl+V already pasted them.
+  The keys (lot E-26, D3): over Evidence's own drag, Ctrl copies, Shift moves, Alt or
+  Ctrl+Shift make links (`ops::link_into`, symbolic links to the absolute paths, « nom (copie) »
+  when the name is taken, undone by Ctrl+Z); during another application's drag, which keeps the
+  keyboard, the compositor reads the same keys and chooses the action (`docs/compositor.md`,
+  "Drag and drop"): Evidence offers and takes `copy`, `move` and `ask`, `ask` being its links,
+  and says what it takes again at each motion so that a key pressed on the way counts. Before,
+  Ctrl+drag from Dolphin or Files into Evidence moved.
 - **The clipboard.** Ctrl + C and Ctrl + X also put the files on the session's clipboard
   (`copy` or `cut` in `x-special/gnome-copied-files`, `text/uri-list`, the paths as text).
   Ctrl + V reads the session's clipboard first: files copied in Dolphin, Nautilus or another

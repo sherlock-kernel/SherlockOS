@@ -2020,6 +2020,29 @@ fn a_drop_asks_for_taken_names_is_undone_and_keeps_its_folder() {
     assert!(!bench.path("projet/0-avant/b.txt").exists());
 }
 
+/// Lot E-26: a drop with Alt makes links to the files, undone by Ctrl+Z (the link to the
+/// trash, the file untouched).
+#[test]
+fn a_drop_with_alt_makes_links() {
+    use crate::dnd::{Action, Event};
+    let mut bench = Bench::new("drop-link");
+    let outside = bench.path("note.txt");
+    fs::write(&outside, "une note").expect("write");
+    let (x, y) = row_point(1);
+    bench.send(Message::Dnd(Event::Over(x, y)));
+    bench.send(Message::Dnd(Event::Dropped(
+        x,
+        y,
+        Action::Link,
+        vec![outside.clone()],
+    )));
+    let link = bench.path("projet/note.txt");
+    assert_eq!(fs::read_link(&link).expect("a link"), outside);
+    bench.ctrl("z");
+    assert!(fs::symlink_metadata(&link).is_err(), "the link went");
+    assert_eq!(read(&outside), "une note");
+}
+
 /// Lot E-25: files copied in another application make « Coller » available in the menu of the
 /// background, as Ctrl+V already pastes them.
 #[test]
