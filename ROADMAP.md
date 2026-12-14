@@ -184,6 +184,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-21n, D-21o | Files dropped on the dock; a click on Sherlock asks the resident launcher | Done (#601, #719) |
 | D-50, D-50b | Previews of an application's windows above its icon, when the pointer rests on it | Done (#690, #725) |
 | D-51, D-52 | The dock reachable over the launcher; a click on the downloads stack opens it, the next folds it back | Done (#689, #692) |
+| D-74 | Each window under its application: its sandbox, its names, its scope, its program (`sherlock_shell_v1` version 11 gives the process); applications installed during the session read at once; an open application without entry kept in the dock through an entry made for it | In review |
 | D-21j, D-21k, D-21k2a to D-21k2d | The trash and the downloads stack at the end of the dock, as macOS's: menu, stack icon, fan, grid or list, drag out of the stack | Done |
 | D-21l, D-21m | Icons shrink when they do not fit, a click on Sherlock opens the launcher | Done |
 | Q-60, Q-69, Q-73 | The dock's saver, theme icons for the trash and the stack, the downloads as a fan whatever their count | Done |
@@ -247,7 +248,8 @@ on the desktop, is still to be checked on the reference laptop.
 | E-20 to E-20d | SherlockOS's own icons for the file types, places and states; the author's icons in Control Room; Sherlock's application tile and desktop entry | Done (#625, #713, #724, #754) |
 | E-21, E-22 | A press takes an item, the lasso on the background only, Evidence's own log; the sidebar's edge on the window's body | Done (#706, #738) |
 | E-23 | Say why a drag is refused, tests of a drag after a Shift+click | Done (#777) |
-| E-24 | Audit of Evidence against Files, Dolphin, the Finder and the Explorer: drag and drop bugs, missing features, code quality, the plan of lots (`docs/design/evidence-audit.md`) | In review |
+| E-24 | Audit of Evidence against Files, Dolphin, the Finder and the Explorer: drag and drop bugs, missing features, code quality, the plan of lots (`docs/design/evidence-audit.md`) | Done (#1047) |
+| E-25 | Drops and pastes from other applications through the transfer job: taken names asked, progress, stop, undo; a copy across disks; the folder under a drop kept by its path; Ctrl+drop duplicates; « Coller » for another application's files | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
@@ -432,6 +434,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | G-18 | Battle.net on GE-Proton through umu: `sherlockos-battlenet` from Blizzard's installer, its signature checked; its games from the agent's `product.db`, launch by `Battle.net.exe --exec="launch <code>"`; a companion of the game mode | Done (#1040) |
 | G-19 | The Rockstar Games Launcher on GE-Proton through umu: `sherlockos-rockstar` from Rockstar's installer, its signature checked; its games from the prefix's registry, launch by `Launcher.exe -launchTitleInFolder`; a companion of the game mode known by its mark | Done (#1041) |
 | G-20 | The other stores in the documentation: Amazon covered by Heroic (Nile), itch.io not done (what a source would read), the Xbox app and Microsoft Store and Riot's games (Vanguard) impossible, and why | Done (#1042) |
+| J-59 | « Paramètres » in the game mode, from « Menu » and « Accès rapide »: Wi-Fi (networks, password on the on-screen keyboard with its symbols, forget, details, captive portal), sound (output, microphone), brightness, power (sleep, restart, power off), controllers, system (version, storage) | In review |
 
 ## J9: Lab
 
@@ -471,7 +474,7 @@ The AUR packages the user installed himself, updated after he read what changed 
 
 | ID | Item | State |
 | --- | --- | --- |
-| AU-01 | ADR 0067; `sherlockos-update aur check` as the user: the RPC a hundred names a request, once a day, offline and 429; the diffs since the installed version, the maintainer and the new hosts; the user timer | In review |
+| AU-01 | ADR 0067; `sherlockos-update aur check` as the user: the RPC a hundred names a request, once a day, offline and 429; the diffs since the installed version, the maintainer and the new hosts; the user timer | Done (#1073) |
 | AU-02 | Control Room's « Mises à jour »: the section « AUR », the diff, the maintainer and its warnings, the confirmation; the notifications | Planned |
 | AU-03 | `aur plan`, the build in the user's sandbox, the root units of the dependencies and of the install, the polkit rule, the fingerprint | In review |
 | AU-04 | The automatic option for the approved packages: the setting, the approvals, the build by a dynamic user | Planned |

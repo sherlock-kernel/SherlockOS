@@ -118,6 +118,9 @@ pub enum Event {
     DragEnded(bool),
     /// The files of the clipboard (`None`: none).
     Pasted(Option<(Mode, Vec<PathBuf>)>),
+    /// The session's clipboard changed: whether it holds files, which « Coller » may paste
+    /// (lot E-25).
+    Clipboard(bool),
 }
 
 /// The thread, for the interface.
@@ -975,11 +978,15 @@ impl Dispatch<WlDataDevice, ()> for Worker {
         match event {
             wl_data_device::Event::DataOffer { id } => worker.offers.push((id, Vec::new())),
             wl_data_device::Event::Selection { id } => {
+                let files = id
+                    .as_ref()
+                    .is_some_and(|offer| worker.chosen(offer).is_some());
                 if let Some(old) = std::mem::replace(&mut worker.selection, id)
                     && worker.over.as_ref().is_none_or(|o| o.offer != old)
                 {
                     worker.forget(&old);
                 }
+                worker.send(Event::Clipboard(files));
             }
             wl_data_device::Event::Enter {
                 serial, x, y, id, ..

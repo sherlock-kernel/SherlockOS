@@ -97,6 +97,8 @@ pub enum Message {
     Config(Box<DockConfig>),
     /// `games.conf` read: whether the games and their launchers have icons (issue #944).
     Games(bool),
+    /// The installed applications, read again after a change in their folders (lot D-74).
+    Catalog(Box<crate::entry::Catalog>),
     /// The icons looked up again, off the interface thread, for the icon theme of the file.
     Icons(Option<String>, Box<IconLookup>),
     Key(Key),
@@ -166,6 +168,8 @@ pub struct Dock {
     /// The games and their launchers have icons: `games.conf` (issue #944), followed live.
     pub games: bool,
     pub(crate) sources: Sources,
+    /// The application of each window, over `sources.catalog` (lot D-74).
+    pub identities: crate::identity::Identities,
     glyphs: HashMap<String, Glyph>,
     /// The icons of the kinds of the stack's items in the icon theme, by name, for its fan (lot
     /// Q-73); `None`: the theme has none, the glyph of the kind is drawn.
@@ -274,6 +278,7 @@ impl Dock {
             pinned: sources.pinned.clone(),
             sherlock: sources.config.sherlock,
             games: false,
+            identities: crate::identity::Identities::new(&sources.catalog),
             sources,
             glyphs: HashMap::new(),
             fan_icons: HashMap::new(),
@@ -365,7 +370,8 @@ impl Dock {
         let (Some(recorder), Some(windows)) = (&self.session, &self.windows) else {
             return;
         };
-        let open = |item: &Item| windows.list.iter().any(|w| item.owns(&w.app_id));
+        let ids = &self.identities;
+        let open = |item: &Item| windows.list.iter().any(|w| item.owns(w, ids));
         let apps = self.items.iter().filter(|item| open(item));
         recorder.record(
             apps.filter_map(|i| i.entry().map(|e| e.id.clone()))
@@ -535,8 +541,9 @@ impl Dock {
             .zip(&placed)
             .map(|(item, (_, output, rectangle))| {
                 let item = item.clone();
+                let identities = self.identities.clone();
                 Place {
-                    owns: Box::new(move |app_id| item.owns(app_id)),
+                    owns: Box::new(move |window| item.owns(window, &identities)),
                     output: output.clone(),
                     rectangle: *rectangle,
                 }
@@ -570,6 +577,7 @@ impl Dock {
                     (s.folder.as_path(), s.name.as_str(), pile)
                 }),
             catalog: &self.sources.catalog,
+            identities: &self.identities,
             games: self.games,
             lookup: &self.sources.lookup,
             icon_size,
@@ -739,6 +747,15 @@ impl Dock {
                     .map(Message::Games)
             },
         );
+        // Applications installed while the session runs (lot D-74); not in tests, which have
+        // no configuration file.
+        let applications = match &self.sources.config_path {
+            Some(_) => Subscription::run_with(self.sources.data_dirs.clone(), |dirs| {
+                crate::watch::applications(dirs.clone())
+            })
+            .map(Message::Catalog),
+            None => Subscription::none(),
+        };
         let appearance = match appearance_config::path() {
             Some(path) => Subscription::run_with(path, |path| appearance(path)).map(Message::Theme),
             None => Subscription::none(),
@@ -789,6 +806,7 @@ impl Dock {
             keyboard::listen().filter_map(on_key),
             config,
             games,
+            applications,
             frames,
             sherlock_ui::raster::drawn().map(|()| Message::IconDrawn),
             trash,
@@ -982,6 +1000,7 @@ impl Dock {
                 return self.refresh(self.geometry);
             }
             Message::Games(_) => {}
+            Message::Catalog(catalog) => return self.catalog_changed(*catalog),
             Message::Icons(theme, lookup) => {
                 // A lookup for a theme the file no longer names came late: the newer one comes.
                 if theme == self.sources.config.icon_theme {
@@ -1049,6 +1068,16 @@ impl Dock {
         self.sources.config = config;
         let refreshed = self.refresh(previous);
         Task::batch([refreshed, self.follow_windows(), icons])
+    }
+
+    /// The installed applications changed (lot D-74): their entries, the application of each
+    /// window and the icons are found again, and the windows placed again.
+    pub fn catalog_changed(&mut self, catalog: crate::entry::Catalog) -> Task<Message> {
+        self.identities = self.identities.renewed(&catalog);
+        self.sources.catalog = catalog;
+        self.glyphs.clear();
+        self.placed.clear();
+        self.refresh(self.geometry)
     }
 
     /// Looks the icons up for the icon theme `named` by the file (the GTK one without), on a
@@ -1291,7 +1320,7 @@ impl Dock {
             if self.calling.contains(&window.id) {
                 continue;
             }
-            let item = self.items.iter().find(|i| i.owns(&window.app_id));
+            let item = self.items.iter().find(|i| i.owns(window, &self.identities));
             if let Some(target) = item.map(|i| i.target())
                 && !self.calls.iter().any(|c| c.0 == target)
             {
@@ -1305,7 +1334,7 @@ impl Dock {
             let Some(item) = self.items.iter().find(|i| i.target() == launch.target) else {
                 continue;
             };
-            let owned = windows.owned(|app_id| item.owns(app_id));
+            let owned = windows.owned(|w| item.owns(w, &self.identities));
             let recent = owned.last().map_or(0, |w| w.recency);
             if launch.windows(owned.len(), recent, now) {
                 tracing::info!(app = item.name, "window came: the bounce stops");
@@ -1726,7 +1755,7 @@ impl Dock {
     pub fn open_windows(&self, index: usize) -> Option<(usize, bool)> {
         let windows = self.windows.as_ref()?;
         let item = self.items.get(index)?;
-        Some(windows.of(|app_id| item.owns(app_id)))
+        Some(windows.of(|w| item.owns(w, &self.identities)))
     }
 
     pub fn abilities(&self, index: usize) -> Abilities {
@@ -1735,7 +1764,14 @@ impl Dock {
         let pinned = item.is_some_and(|i| i.pinned);
         Abilities {
             launch: entry.is_some_and(|e| e.exec.is_some()),
-            keep: !pinned && entry.is_some(),
+            // Without an entry, one is made from its window's process (lot D-74).
+            // A launcher or a game is kept only while they show on the desktop: pinned, it
+            // would be hidden at once (ADR 0062, issue #944).
+            keep: !pinned
+                && entry.is_none_or(|e| self.games || !e.is_game_related())
+                && (entry.is_some()
+                    || (matches!(item.map(|i| &i.kind), Some(Kind::Window(_)))
+                        && self.windows_of(index).iter().any(|w| w.pid.is_some()))),
             unpin: pinned && item.and_then(Item::pin_id).is_some(),
             act: item.is_some_and(|i| i.entry().is_some() || matches!(i.kind, Kind::Window(_)))
                 && self.controllable(),
@@ -1763,7 +1799,7 @@ impl Dock {
         let item = self.items.get(index);
         let count = item
             .zip(windows)
-            .map_or(0, |(item, w)| w.of(|a| item.owns(a)).0);
+            .map_or(0, |(item, w)| w.of(|a| item.owns(a, &self.identities)).0);
         count >= 2
     }
 
@@ -1797,7 +1833,7 @@ impl Dock {
         };
         let item = &self.items[index];
         let ids: Vec<u64> = (windows.list.iter())
-            .filter(|w| item.owns(&w.app_id))
+            .filter(|w| item.owns(w, &self.identities))
             .map(|w| w.id)
             .collect();
         // From the keyboard, the icon at rest; under the pointer, magnified as it is drawn.
@@ -1881,7 +1917,7 @@ impl Dock {
             return Vec::new();
         };
         windows
-            .owned(|app_id| item.owns(app_id))
+            .owned(|w| item.owns(w, &self.identities))
             .into_iter()
             .cloned()
             .collect()
@@ -2022,9 +2058,11 @@ impl Dock {
         let Some(item) = self.items.get(index).cloned() else {
             return;
         };
-        self.sources
-            .control
-            .send(request, Box::new(move |app_id| item.owns(app_id)));
+        let identities = self.identities.clone();
+        self.sources.control.send(
+            request,
+            Box::new(move |window| item.owns(window, &identities)),
+        );
     }
 
     /// Starts `what` for icon `index`, which bounces until a window of the application comes.
@@ -2072,7 +2110,7 @@ impl Dock {
             None => start(None),
         }
         let before = self.windows.as_ref().map(|w| {
-            let owned = w.owned(|a| item.owns(a));
+            let owned = w.owned(|a| item.owns(a, &self.identities));
             (owned.len(), owned.last().map_or(0, |w| w.recency))
         });
         self.launches.retain(|l| l.target != target);
@@ -2540,6 +2578,9 @@ impl Dock {
 
     /// Adds the open application of icon `index` to the pinned list, at its end.
     pub fn keep(&mut self, index: usize) -> Task<Message> {
+        if let Some(Kind::Window(_)) = self.items.get(index).map(|i| &i.kind) {
+            return self.keep_window(index);
+        }
         let Some(id) = self
             .items
             .get(index)
@@ -2551,6 +2592,64 @@ impl Dock {
         };
         tracing::info!(app = id, "pinned");
         self.list_sherlock();
+        self.pinned.push(id);
+        self.save_pinned()
+    }
+
+    /// What a desktop entry made for the open application of icon `index` holds, which no
+    /// entry owns (lot D-74): its id and text, from the command line of its window's process,
+    /// its name and its class. `None` without a process to read.
+    pub fn entry_for_window(&self, index: usize) -> Option<(String, String)> {
+        let item = self.items.get(index)?;
+        let Kind::Window(app_id) = &item.kind else {
+            return None;
+        };
+        let windows = self.windows_of(index);
+        let (window, process) = windows
+            .iter()
+            .find_map(|w| Some((w, self.identities.process(w)?)))?;
+        let class = if app_id.is_empty() {
+            &window.instance
+        } else {
+            app_id
+        };
+        // Its class as a theme's icon name, when the theme has one.
+        let icon = [class.to_lowercase(), class.clone()]
+            .into_iter()
+            .find(|name| !name.is_empty() && self.sources.lookup.find(name, 64).is_some());
+        let text =
+            mime_apps::identity::entry_for_window(&item.name, class, icon.as_deref(), &process)?;
+        Some((mime_apps::identity::pinned_id(&item.name), text))
+    }
+
+    /// « Garder dans le Dock » on an open application without desktop entry (lot D-74): as
+    /// GNOME does, an entry is made for it in the user's applications folder, hidden from the
+    /// menus, and pinned; its windows are its own by their class.
+    fn keep_window(&mut self, index: usize) -> Task<Message> {
+        let Some((id, text)) = self.entry_for_window(index) else {
+            tracing::warn!("no process to make a desktop entry from");
+            return Task::none();
+        };
+        let Some(folder) = self
+            .sources
+            .data_dirs
+            .first()
+            .map(|d| d.join("applications"))
+        else {
+            return Task::none();
+        };
+        let file = folder.join(format!("{id}.desktop"));
+        let written = std::fs::create_dir_all(&folder)
+            .and_then(|()| mime_apps::write_atomically(&file, &text));
+        if let Err(error) = written {
+            tracing::warn!(%error, file = %file.display(), "cannot write the desktop entry");
+            return Task::none();
+        }
+        tracing::info!(app = id, file = %file.display(), "desktop entry made, pinned");
+        let catalog = crate::entry::Catalog::load(&self.sources.data_dirs);
+        let _ = self.catalog_changed(catalog);
+        self.list_sherlock();
+        self.pinned.retain(|p| *p != id);
         self.pinned.push(id);
         self.save_pinned()
     }
