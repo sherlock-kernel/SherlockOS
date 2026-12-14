@@ -37,6 +37,9 @@ pub const WORD_SIZE: f32 = 11.5;
 pub const WAITING_TINT: f32 = 0.10;
 /// The pill of a line that waits.
 pub const PILL_RADIUS: f32 = 10.0;
+/// The sentence under a line that waits: its size, and its room under the line (lot A-35).
+pub const NOTE_SIZE: f32 = 12.0;
+pub const NOTE_PADDING: f32 = 8.0;
 /// The block of the lines: its padding, the gap between lines, its radius, a waiting line's.
 pub const BLOCK_PADDING: f32 = 4.0;
 pub const LINE_GAP: f32 = 1.0;
@@ -48,6 +51,9 @@ pub mod text {
     use crate::i18n::Tr;
 
     pub const WAITING: Tr = Tr("sherlock-steps-waiting");
+    /// Under a line that waits (lot A-35): where the question is, and that Sherlock cannot
+    /// answer it.
+    pub const WAITING_LINE: Tr = Tr("sherlock-steps-waiting-line");
     pub const REFUSED: Tr = Tr("sherlock-steps-refused");
     pub const FAILED: Tr = Tr("sherlock-steps-failed");
     pub const STOPPED: Tr = Tr("sherlock-steps-stopped");
@@ -353,11 +359,33 @@ mod view {
                 shown = shown.push(text(word).size(super::WORD_SIZE).color(word_tint));
             }
         }
-        container(shown)
+        let shown = container(shown)
             .height(super::LINE_HEIGHT)
+            .width(Length::Fill)
+            .align_y(Alignment::Center);
+        // A line that waits says where the question is (lot A-35): the system's own window,
+        // which Sherlock can neither see nor answer. Aligned under the sentence.
+        let content: Element<'a, M> = match state {
+            State::Waiting => iced::widget::column![
+                shown,
+                container(
+                    text(super::text::WAITING_LINE.get())
+                        .size(super::NOTE_SIZE)
+                        .color(p.text_secondary)
+                        .wrapping(text::Wrapping::WordOrGlyph),
+                )
+                .padding(iced::Padding {
+                    left: super::MARK_BOX + metrics::GAP_ICON,
+                    bottom: super::NOTE_PADDING,
+                    ..iced::Padding::ZERO
+                }),
+            ]
+            .into(),
+            _ => shown.into(),
+        };
+        container(content)
             .padding([0.0, super::LINE_PADDING])
             .width(Length::Fill)
-            .align_y(Alignment::Center)
             .style(move |theme| waiting(theme, state == State::Waiting))
             .into()
     }

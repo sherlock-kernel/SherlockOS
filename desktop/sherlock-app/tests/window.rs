@@ -108,6 +108,7 @@ mod tests {
         for shown in [
             "Arrêter",
             "Attend ton accord",
+            "La fenêtre du système te demande ton accord. Sherlock ne peut ni la voir ni y répondre.",
             "Vérifier les paquets",
             "Installer Steam",
             "Je relance front-next",
@@ -326,8 +327,10 @@ mod tests {
         let path = dir.join("journal.jsonl");
         let lines = [
             json!({"time": 10, "id": 1, "tool": "lire_fichier", "level": "lecture",
+                   "arguments": "{\"chemin\":\"~/notes.txt\"}",
                    "decision": "granted", "session": id.as_str()}),
             json!({"time": 20, "id": 2, "tool": "redemarrer_conteneur", "level": "action",
+                   "arguments": "{\"conteneur\":\"front-next\"}",
                    "decision": "granted", "session": id.as_str()}),
             json!({"time": 30, "id": 1, "tool": "vider_corbeille", "level": "destructif",
                    "decision": "denied", "session": "another"}),
@@ -348,8 +351,12 @@ mod tests {
             &app,
             "TOUTES LES ACTIONS DE SHERLOCK SONT ENREGISTRÉES."
         ));
-        assert!(found(&app, "Lecture : lire_fichier"));
-        assert!(found(&app, "redemarrer_conteneur, avec ton accord"));
+        // What was done, in the consent window's words (lot A-35), not the tools' names.
+        assert!(found(&app, "Lecture : Lire ~/notes.txt"));
+        assert!(found(
+            &app,
+            "Redémarrer le conteneur front-next, avec ton accord"
+        ));
         assert!(!found(&app, "vider_corbeille : refusé"));
         capture(&app, "sherlock-app-journal");
         let _ = app.update(Message::JournalAll(true));
