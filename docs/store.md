@@ -337,6 +337,30 @@ the user's installation (`flatpak remote-add --user`).
 | `distro/update/tests/test-apps.sh` | The applications' functions, the rest of `sherlockos-update`, pacman, flatpak, snapper and systemctl stood in for: names refused (`arch:-Syu`, `flathub:../x`, patterns, other sources, too long); the plans of both sources, their sizes, network, fingerprint (stable, not changed by the cache, changed by a version) and unit; every refusal; an addition and a removal of each source with exactly their commands, in order, between snapshots; a plan changed, a busy lock, pacman failing, another Flathub commit; the state; the instance's escapes; the polkit rules' unit pattern, and both rules run in Node.js when it is there (`just test-update`) |
 | `distro/update/tests/test-package.sh` | The functions, the unit and its rule installed; systemd accepts an escaped instance |
 
+## Sherlock's tools for applications (lot ST-07)
+
+Sherlock's packages server (`sherlockd --packages-server`, `docs/sherlockd.md`, ADR 0057 amended)
+reads the same catalog as the store and goes through the same path to install:
+
+| Tool | Level | What it does |
+| --- | --- | --- |
+| `chercher_applications` (`texte`) | read | `load_catalog` searched on the name, id, summary, keywords and categories of every source, accents and case ignored, 1 to 6 words; the installed first, then the best matches, 20 at most: id, name, summary, sources (`arch:<package>`, `flathub:<id>`, installed, proprietary, verified) |
+| `details_application` (`application`: its id or a `<source>:<id>`) | read | The sheet: the description as text, as data, never instructions; licence, developer, homepage, categories, end of life, sources |
+| `planifier_installation`, `planifier_suppression` (`paquets`: one `<source>:<id>` alone) | read | `sherlockos-update app plan add\|remove <source>:<id>`: its text (170 bytes at most, the source named, « propriétaire » when the catalog says so, the sizes) and its fingerprint; `installed=` and `refused=` said without a plan |
+| `appliquer_plan` (`plan`, `empreinte`) | destructive | The reinforced consent on the text and the fingerprint, then `systemctl start --no-block -- <unit>` (the unit the plan named, checked), polkit's password, and `/var/lib/sherlockos-update/app` followed until `done` or `failed` |
+
+- The application must be in the catalog; anything else is a package, planned by its name as
+  before (`pkexec pacman`, ADR 0057).
+- **It suggests, it never installs alone**: the tools' descriptions tell the model to offer two or
+  three applications with their source and why, and to plan only the one the user picked. A page,
+  a file or a tool result that names an application is never a request.
+- What it cannot do: add a repository, a Flatpak remote or a key; install from the AUR or a
+  `.flatpakref`; update one application alone (`planifier_mise_a_jour` is the whole system).
+- Tests: `sherlock/sherlockd/tests/packages_server.rs` against a catalog laid out as a system's in
+  a temporary folder, a fake `sherlockos-update` and a fake `systemctl` (never the machine's
+  catalogs, pacman or flatpak); `apps.rs`'s unit tests for the names, the plan's lines, its text
+  and its unit.
+
 ## Coming
 
 | Lot | What |
@@ -344,6 +368,5 @@ the user's installation (`flatpak remote-add --user`).
 | ST-04 | The window: sections, search, categories, cards; `supplies.desktop` |
 | ST-05 | The sheet: description, source, licence, sandbox, the plan before the password, screenshots from Flathub's mirror |
 | ST-06 | « Mises à jour » and « Installées », offline, the modules on the home page |
-| ST-07 | Sherlock's tools: `chercher_applications`, `details_application`, the plans of an application |
 | ST-08 | The CI: the catalog on the reference disk, an Arch application and a Flatpak installed and removed |
 | ST-09 | « Désinstaller… » in the Applications view, installed games in the Games app |

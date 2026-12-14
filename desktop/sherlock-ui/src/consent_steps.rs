@@ -147,6 +147,8 @@ pub const TEMPLATES: &[Template] = &[
     t("lister_paquets_installes", Family::Package, &[]),
     t("chercher_paquets", Family::Package, &["texte"]),
     t("details_paquet", Family::Package, &["paquet"]),
+    t("chercher_applications", Family::Package, &["texte"]),
+    t("details_application", Family::Package, &["application"]),
     t("mises_a_jour_disponibles", Family::Package, &[]),
     t("planifier_installation", Family::Package, &["paquets"]),
     t("planifier_suppression", Family::Package, &["paquets"]),

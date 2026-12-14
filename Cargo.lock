@@ -3928,6 +3928,7 @@ name = "sherlockd"
 version = "2027.0.0"
 dependencies = [
  "anyhow",
+ "app-catalog",
  "appearance-config",
  "desktop-config",
  "games",

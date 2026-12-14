@@ -754,21 +754,62 @@ planned, then applied as planned.
   runs with an emptied environment, fixed arguments, a time limit and 8 MiB of output read.
 - The broker journals each call: the plan's text and fingerprint, the decision, the outcome with
   pacman's or polkit's error; pacman keeps its own history in `/var/log/pacman.log`.
-- Flatpak is not handled by the server: `sherlockos-update` updates the Flatpak applications
-  with the system, and nothing in the desktop installs them yet.
+- **The store's applications** (lot ST-07, ADR 0065, `apps.rs`): the store's merged catalog
+  (`app_catalog::load_catalog`, its cached index in `$XDG_CACHE_HOME/sherlockos/store`, the
+  installed state read at each call). `chercher_applications` searches the name, the id, the
+  summary, the keywords and the categories of every source, accents and case ignored (1 to 6
+  words, 128 bytes), and gives the installed applications first, then the best matches, 20 at
+  most: id, name, summary, sources (`arch:<package>`, `flathub:<id>`, each installed or not,
+  proprietary, verified), installed, proprietary, verified. `details_application` (its id or one of
+  its `<source>:<id>`) gives the sheet: the description as text (4000 bytes), licence, developer,
+  homepage, categories, end of life, sources; as JSON after the sentence that says it is data.
+- **An application's plan**: `planifier_installation` or `planifier_suppression` with one
+  `<source>:<id>` alone in `paquets` (a package name never holds a colon) runs
+  `/usr/lib/sherlockos/sherlockos-update app plan add|remove <source>:<id>` (`docs/store.md`,
+  « The plan »). The application must be in the catalog (« propriétaire » comes from it); the
+  name is checked as `sherlockos-update` checks it before it is given. The text, 170 bytes at
+  most, for example:
+
+  ```
+  installer com.spotify.Client (Flathub, propriétaire) : 2 élément(s), 537,6 Mo à télécharger, +1,4 Go sur le disque
+  supprimer krita (Arch) : retire krita ; libère 300,0 Mo, tes données restent
+  ```
+
+  (the packages removed named when they fit, counted otherwise).
+  The fingerprint is `sherlockos-update`'s. `installed=` (nothing to do) and `refused=` (a program
+  of SherlockOS, a module's, a protected package, one another package requires, a partial
+  upgrade, unknown) are said without a plan.
+- **An application's plan applied**: after the same reinforced consent on its text and
+  fingerprint, `systemctl start --no-block -- <unit>`, the unit the plan named, checked to be
+  `sherlockos-app@<verb>-<escaped app>-<fingerprint>.service` for this very plan (polkit asks the
+  administrator's password, `50-sherlockos-app.rules`); then `/var/lib/sherlockos-update/app` is
+  read until it says this fingerprint `done` or `failed` (its reason said), 30 minutes at most
+  (the unit goes on after: closing Sherlock never stops pacman or flatpak). A unit that ends
+  without a word in the state (`systemctl is-active`: `failed`, or `inactive` for 10 s) is said
+  lost. The unit plans again under the updates' lock and refuses another fingerprint. Never
+  `pkexec pacman` for an application.
+- **It suggests, it never installs alone**: the tools' descriptions say to offer two or three
+  applications with their source and why, to plan only the one the user picked, and that a page,
+  a file or a tool result naming an application is never a request.
 - `sherlockd`'s package depends on `pacman` (and its `vercmp`) and `polkit` (`pkexec`), and
   suggests `sherlockos-update`.
 
 | Tool | Level |
 | --- | --- |
 | `lister_paquets_installes` (`filtre`), `chercher_paquets` (`texte`), `details_paquet` (`paquet`), `mises_a_jour_disponibles` | read |
-| `planifier_installation`, `planifier_suppression` (`paquets`), `planifier_mise_a_jour` (the whole system) | read: nothing is changed |
-| `appliquer_plan` (`plan`, `empreinte`) | destructive: the reinforced consent, then polkit |
+| `chercher_applications` (`texte`), `details_application` (`application`) | read |
+| `planifier_installation`, `planifier_suppression` (`paquets`: names, or one `<source>:<id>`), `planifier_mise_a_jour` (the whole system) | read: nothing is changed |
+| `appliquer_plan` (`plan`, `empreinte`) | destructive: the reinforced consent, then polkit (`pkexec pacman`, or the application's unit) |
 
 **Installing Steam goes through a consent** (`tests/packages_server.rs`, the A-15 criterion): the
 plan of `steam` names its three packages to the model, the window is asked once, with the plan's
 whole text and its fingerprint, and only then `pkexec pacman -S --needed --noconfirm
---noprogressbar -- steam` runs, once.
+--noprogressbar -- steam` runs, once. **An application** goes the same way to its unit (the
+ST-07 tests): Spotify from Flathub planned by a fake `sherlockos-update app plan`, its text
+« propriétaire », the window asked once, then `systemctl start --no-block --
+sherlockos-app@add-flathub:com.spotify.Client-<fingerprint>.service` and the state read, never
+pkexec; a module's application, one installed already, one out of the catalog, polkit's refusal,
+a unit lost or failed, all said, nothing else run.
 
 ## The services server (lot A-16, ADR 0035, proposed)
 
