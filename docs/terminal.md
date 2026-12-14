@@ -262,6 +262,15 @@ two neighbours share their edge exactly: no seam, no doubled line (lot T-02). Bo
 JetBrains Mono's own faces, bundled with the program (`typography::CODE_FACES`). Bold draws the first eight colors in their bright version, as xterm. The cursor
 is a green block, hollow in a pane without the keyboard; it never blinks (identity rules).
 
+Tabs and widths (lot Q-281). The engine moves a TAB to the next stop (every 8 columns; HTS, TBC,
+CHT and CBT set, clear and cross them) and keeps the `\t` in the cell where it started, for the
+copy: it is drawn as room, never as a glyph, so `ls`'s columns stand on their stops. A copy
+gives one TAB, without the room it crossed. A pane that shows blocks tells the shell the
+columns of its narrowest line, the prompt's (`look::BLOCKS_INSET`): the blocks, the running
+command and the prompt draw them all at every width, and the other screen keeps that width
+(vim does not resize the shell). A line longer than them wraps (DECAWM), and the finished
+blocks, copies of the grid, reflow with it when the window is resized.
+
 The reading thread (`reader.rs`, after alacritty's own loop) changes the grid under a lock and tells the window through a channel, one
 wake-up waiting at most: a flood of output costs a frame, not a message per read. The answers the
 programs ask for (cursor position, colors, size) are written back on the reading thread.
@@ -360,10 +369,12 @@ colors and styles, wide characters, a selection, the search, tabs, split panes, 
 tabs' names read back from the pixels at 1920 × 1080 and 980 × 620 in both themes (a tab in the
 home folder by its name, not `~`), the cross of the tab under the pointer and of the active one
 (drawn, clicked, gone when the pointer leaves), a Cargo project's commands read from a real
-folder (1920 × 1080 and 980 × 620), Sherlock's panel, a real bash making its blocks).
+folder (1920 × 1080 and 980 × 620), Sherlock's panel, a real bash making its blocks, the columns
+the shell is told drawn whole by the blocks and the prompt at four widths, `ls`'s columns padded
+with tabs). The tab stops, a wrapped line and a block's reflow are unit tests (`paint.rs`, `blocks.rs`).
 The sequences Inquiry handles itself (`sequences.rs`), and esctest2 against the reading thread
 and the engine (`tests/conformance.rs`, above).
-Four captures are visual references (`desktop/visual-check/references/terminal-*.png`).
+Five captures are visual references (`desktop/visual-check/references/terminal-*.png`), `ls`'s tabs among them.
 
 ## Not yet
 

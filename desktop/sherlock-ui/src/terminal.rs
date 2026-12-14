@@ -72,6 +72,12 @@ pub const BLOCK_ROW_GAP: f32 = 6.0;
 /// What the grid of a pane loses on each side to the blocks around it: the column's padding,
 /// the block's and its border. The live grid and the blocks share their columns.
 pub const GRID_INSET: f32 = BODY_PADDING.0 + BLOCK_PADDING.1 + 1.0;
+/// The width a pane that shows blocks loses around its cells, both sides: the prompt's, the
+/// narrowest of the column (its padding, the chevron and its gap before the typed line). The
+/// blocks, the running command and the prompt all draw the columns the shell is told (Q-281).
+pub const BLOCKS_INSET: f32 =
+    2.0 * (BODY_PADDING.0 + PROMPT_PADDING) + CHEVRON + crate::metrics::GAP_ICON;
+const _: () = assert!(BLOCKS_INSET >= 2.0 * GRID_INSET);
 /// The segments of a header and of the prompt: height, padding, radius, icon, text size.
 pub const PILL_HEIGHT: f32 = 24.0;
 pub const PILL_PADDING: f32 = 10.0;
