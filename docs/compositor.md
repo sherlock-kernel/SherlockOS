@@ -1449,6 +1449,11 @@ glamor need it as well.
   included. The log names the node and its kernel driver (read from sysfs), the number of pairs
   and the formats: `linux-dmabuf offered node=/dev/dri/renderD128 driver="amdgpu" formats=358`;
   each pair is logged at the `debug` level (`RUST_LOG=info,compositor::winit=debug`).
+- **A dedicated card beside it** (a hybrid laptop's NVIDIA card, lot G-21): no tranche of its
+  own. The main device being another chip's tells its driver to copy each frame into a buffer
+  the chip that renders can read (PRIME); `LINEAR` is among the formats announced. It is what
+  Mutter and KWin offer; what was read, and why Petit Planet stayed white on the RTX anyway, is
+  in `docs/games.md`, « Hybrid machines » (ADR 0068).
 - **Import.** Each buffer a client creates goes through the renderer first (`import_dmabuf`,
   which makes an EGL image of it). Imported, it is drawn like any other surface: clipped to the
   rounded rectangle by `clip.frag`, external textures (YUV formats) included. Refused, the

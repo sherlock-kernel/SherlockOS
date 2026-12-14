@@ -82,7 +82,10 @@ impl App {
             Action::ChooseCard(card) => {
                 // « Automatique » says what it follows: the card of « Menu ».
                 let line = match card {
-                    Card::Automatic if self.saved.card == Card::Integrated => {
+                    Card::Automatic
+                        if Card::Automatic.resolve(self.saved.card, self.gpu.automatic(id))
+                            == Card::Integrated =>
+                    {
                         Some(t::OPTIONS_CARD_AUTO_INTEGRATED)
                     }
                     Card::Automatic => Some(t::OPTIONS_CARD_AUTO_DEDICATED),

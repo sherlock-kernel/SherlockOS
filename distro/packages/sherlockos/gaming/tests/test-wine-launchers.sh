@@ -57,12 +57,23 @@ STUB
 cat >"$root/bin/umu-run" <<'STUB'
 #!/usr/bin/env bash
 echo "umu-run $* | GAMEID=$GAMEID STORE=$STORE PROTONPATH=$PROTONPATH VERB=${PROTON_VERB:-} MARK=${SHERLOCKOS_LAUNCHER:-} DLL=$WINEDLLOVERRIDES" >>"$FAKE_CALLS"
+echo "card DXVK=${DXVK_FILTER_DEVICE_NAME:-} SELECT=${MESA_VK_DEVICE_SELECT:-} PRIME=${__NV_PRIME_RENDER_OFFLOAD:-}" >>"$FAKE_CALLS"
 case $1 in
 reg) exit 0 ;;
 */sherlockos/*/*.exe)
     mkdir -p "$(dirname "$WINEPREFIX/$FAKE_INSTALLS_TO")"
     echo MZ >"$WINEPREFIX/$FAKE_INSTALLS_TO"
     ;;
+esac
+STUB
+# sherlockos-gpu-run --game: one card (nothing) unless $FAKE_CARDS: the reference laptop's.
+cat >"$root/bin/sherlockos-gpu-run" <<'STUB'
+#!/usr/bin/env bash
+echo "gpu-run $*" >>"$FAKE_CALLS"
+[[ -n ${FAKE_CARDS:-} ]] || exit 0
+case $2 in
+integrated | auto) printf '%s\n' MESA_VK_DEVICE_SELECT=1002:1636 DXVK_FILTER_DEVICE_NAME=RADV ;;
+dedicated) printf '%s\n' __NV_PRIME_RENDER_OFFLOAD=1 MESA_VK_DEVICE_SELECT=10de:2560 DXVK_FILTER_DEVICE_NAME=NVIDIA ;;
 esac
 STUB
 cat >"$root/bin/df" <<'STUB'
@@ -119,6 +130,26 @@ done
 "$ea" launch -- 'origin2://game/launch?offerIds=1' >/dev/null 2>&1 || fail "launch with an address"
 grep -q "^umu-run $prefix/$launcher origin2://game/launch?offerIds=1 |" "$FAKE_CALLS" ||
     fail "the address not handed to the EA app"
+
+grep -q '^card DXVK= SELECT= PRIME=$' "$FAKE_CALLS" || fail "a card given on a machine with one"
+
+# Two cards (lot G-21): the EA app and its games see one, « Menu »'s, « Automatique » the AMD
+# chip; a card the user set is kept.
+export FAKE_CARDS=1
+: >"$FAKE_CALLS"
+"$ea" launch >/dev/null 2>&1 || fail "launch with two cards"
+grep -q '^gpu-run --game auto$' "$FAKE_CALLS" || fail "« Automatique » not asked"
+grep -q '^card DXVK=RADV SELECT=1002:1636 PRIME=$' "$FAKE_CALLS" || fail "the AMD chip not given"
+mkdir -p "$HOME/.local/state/sherlockos"
+printf 'done=1\ncard=dedicated\n' >"$HOME/.local/state/sherlockos/games-onboarding"
+: >"$FAKE_CALLS"
+"$ea" run -- "$game" >/dev/null 2>&1 || fail "run with « Menu »'s card"
+grep -q '^card DXVK=NVIDIA SELECT=10de:2560 PRIME=1$' "$FAKE_CALLS" || fail "« Menu »'s card not given"
+: >"$FAKE_CALLS"
+DXVK_FILTER_DEVICE_NAME=Intel "$ea" launch >/dev/null 2>&1 || fail "launch with the user's card"
+grep -q '^card DXVK=Intel SELECT= PRIME=$' "$FAKE_CALLS" || fail "the user's card replaced"
+rm -f "$HOME/.local/state/sherlockos/games-onboarding"
+unset FAKE_CARDS
 
 # An installer not signed by EA: not run, the install failed with its reason.
 rm -rf "$HOME"

@@ -140,8 +140,34 @@ fetch_installer() {
     progress "$have" "$((total > 0 ? total : have))"
 }
 
+# The graphics card of the launcher and of the games it starts, on a machine with a dedicated
+# card (lot G-21, ADR 0068): the card of the Games interface's « Menu » (`card=` of
+# $XDG_STATE_HOME/sherlockos/games-onboarding), « Automatique » otherwise (the integrated chip
+# beside an NVIDIA card), its variables from `sherlockos-gpu-run --game`. That card alone is
+# visible to DXVK: with two, a Chromium launcher (the EA app, Ubisoft Connect, Battle.net, the
+# Rockstar Games Launcher) whose surface Wine refuses once tries every adapter again, without end,
+# and stays white. Variables of a card already set (the user's) are left as they are.
+card_env() {
+    local menu=auto state_home line variable
+    command -v sherlockos-gpu-run >/dev/null || return 0
+    for variable in DXVK_FILTER_DEVICE_NAME VKD3D_FILTER_DEVICE_NAME MESA_VK_DEVICE_SELECT \
+        __NV_PRIME_RENDER_OFFLOAD DRI_PRIME; do
+        if [[ -n $(printenv -- "$variable") ]]; then return 0; fi
+    done
+    state_home=$(xdg "${XDG_STATE_HOME:-}" "$HOME/.local/state")
+    while IFS= read -r line; do
+        case $line in
+        card=dedicated | card=integrated) menu=${line#card=} ;;
+        esac
+    done < <(cat -- "$state_home/sherlockos/games-onboarding" 2>/dev/null || true)
+    while IFS= read -r line; do
+        [[ $line =~ ^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*$ ]] && export "${line?}"
+    done < <(sherlockos-gpu-run --game "$menu" 2>/dev/null || true)
+}
+
 # The environment umu runs Proton in, for this prefix.
 proton_env() {
+    card_env
     export WINEPREFIX="$prefix"
     export GAMEID STORE
     export PROTONPATH="${PROTONPATH:-$PROTON_DEFAULT}"

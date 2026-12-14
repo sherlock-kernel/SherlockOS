@@ -1354,6 +1354,8 @@ pub mod text {
     pub const MENU_CARD: Tr = Tr("games-menu-card");
     pub const MENU_CARD_AUTO: Tr = Tr("games-menu-card-auto");
     pub const MENU_CARD_AUTO_LINE: Tr = Tr("games-menu-card-auto-line");
+    /// Beside an NVIDIA card, only Steam's games go to it (lot G-21, ADR 0068).
+    pub const MENU_CARD_AUTO_LINE_STEAM: Tr = Tr("games-menu-card-auto-line-steam");
     pub const MENU_CARD_DEDICATED: Tr = Tr("games-menu-card-dedicated");
     pub const MENU_CARD_INTEGRATED: Tr = Tr("games-menu-card-integrated");
     pub const MENU_CARD_HELP: Tr = Tr("games-menu-card-help");
@@ -1477,6 +1479,8 @@ pub mod text {
     pub const OPTIONS_CARD_HELP: Tr = Tr("games-options-card-help");
     /// A game the interface starts itself (lot G-14): no launcher to restart.
     pub const OPTIONS_CARD_HELP_OWN: Tr = Tr("games-options-card-help-own");
+    /// A game of Heroic, whose settings are written before Heroic starts (lot G-21).
+    pub const OPTIONS_CARD_HELP_HEROIC: Tr = Tr("games-options-card-help-heroic");
     // Its Bluetooth pairing, lot J-52b.
     pub const PAIR_OPEN: Tr = Tr("games-pair-open");
     pub const PAIR_LINE: Tr = Tr("games-pair-line");

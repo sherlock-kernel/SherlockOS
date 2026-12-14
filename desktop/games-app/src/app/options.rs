@@ -180,12 +180,18 @@ impl App {
     }
 
     /// Whether a card can be chosen for `id`: two cards, the dedicated one with its driver, and
-    /// a game Steam starts, whose launch options carry it, or a game added by hand, which the
-    /// interface starts itself with the card's variables (lot G-14).
+    /// a game Steam starts, whose launch options carry it, a game added by hand, which the
+    /// interface starts itself with the card's variables (lot G-14), or a game of Heroic, whose
+    /// settings `sherlockos-heroic` writes it into before Heroic starts (lot G-21).
     pub fn card_offered(&self, id: &Id) -> bool {
         self.gpu.choice()
             && self.source(id).is_some_and(|s| {
-                [games::source::steam::KEY, games::source::manual::KEY].contains(&s.key())
+                [
+                    games::source::steam::KEY,
+                    games::source::manual::KEY,
+                    games::source::heroic::KEY,
+                ]
+                .contains(&s.key())
             })
     }
 
@@ -213,13 +219,11 @@ impl App {
                 .into_iter()
                 .map(|card| Line::Item(Action::ChooseCard(card), true))
                 .collect();
-            let steam = self
-                .source(id)
-                .is_some_and(|s| s.key() == games::source::steam::KEY);
-            lines.push(Line::Help(if steam {
-                t::OPTIONS_CARD_HELP
-            } else {
-                t::OPTIONS_CARD_HELP_OWN
+            let key = self.source(id).map(|s| s.key());
+            lines.push(Line::Help(match key {
+                Some(games::source::steam::KEY) => t::OPTIONS_CARD_HELP,
+                Some(games::source::heroic::KEY) => t::OPTIONS_CARD_HELP_HEROIC,
+                _ => t::OPTIONS_CARD_HELP_OWN,
             }));
             return lines;
         }
