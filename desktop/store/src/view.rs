@@ -4,9 +4,10 @@
 
 use app_catalog::Source;
 use iced::widget::{
-    Column, Row, Space, button, column, container, image, mouse_area, row, space, text,
+    Column, Row, Space, button, column, container, image, mouse_area, row, space, svg, text,
 };
 use iced::{Alignment, Element, Length, Padding};
+use sherlock_ui::app_icon::AppIcon;
 use sherlock_ui::categories::Category;
 use sherlock_ui::component as ui;
 use sherlock_ui::icon::Icon;
@@ -75,7 +76,10 @@ impl App {
     }
 
     fn title_bar(&self) -> Element<'_, Message> {
-        let badge = ui::icon(Icon::Package, metrics::APP_BADGE, color::palette().accent);
+        let icon = AppIcon::Supplies.at(metrics::APP_BADGE, 1.0);
+        let badge = svg(svg::Handle::from_memory(icon.as_bytes()))
+            .width(metrics::APP_BADGE)
+            .height(metrics::APP_BADGE);
         let controls = ui::window_controls(
             [t::MINIMIZE.get(), t::MAXIMIZE.get(), t::CLOSE.get()],
             [

@@ -380,8 +380,10 @@ card, and ST-09's `--app <id>` reads `Shelf::position(id)` once `Loaded` comes.
 
 `desktop/store/supplies.desktop`: `Name=Supplies` in every language, `GenericName` « Boutique
 d'applications » / « App store », `Categories=System;PackageManager;`, keywords of the launcher's
-store group (« boutique », « magasin », « logiciels », « store », « software »…), `Icon=system-software-install`
-(the freedesktop name of a store; SherlockOS's own icon is the author's to draw). The package
+store group (« boutique », « magasin », « logiciels », « store », « software »…), `Icon=supplies`:
+a cream bag on a brown tile (`AppIcon::Supplies`, `color::TILE_STORE`, in sherlock-ui's hicolor
+theme), drawn for this lot and not from the author's set, until he draws its own. The title bar
+shows it too. The package
 `sherlockos-store` ships `/usr/lib/sherlockos/sherlockos-store`, its link in `/usr/bin` and the
 entry; `sherlockos-base` depends on it.
 
