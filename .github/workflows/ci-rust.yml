@@ -61,6 +61,7 @@ jobs:
       # EGL device, on which the compositor's genie test draws (lot D-19). dbus-daemon runs the
       # private session buses of the notification daemon's tests. mesa-vulkan-drivers gives
       # lavapipe, Mesa's software Vulkan driver, on which sherlock-3d renders the mascot.
+      # libarchive-tools gives bsdtar, with which Evidence extracts and makes archives (E-28).
       # Keep this list in line with the prerequisites of CONTRIBUTING.md and docs/ci.md.
       - name: Install the system libraries
         # The runner image also lists packages.microsoft.com, which we do not use and which
@@ -75,7 +76,7 @@ jobs:
           done
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libxkbcommon-dev \
             libwayland-dev libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev xwayland \
-            libegl1 libegl-mesa0 dbus-daemon mesa-vulkan-drivers
+            libegl1 libegl-mesa0 dbus-daemon mesa-vulkan-drivers libarchive-tools
 
       # `just verify` runs check-language, a Python script that only uses the standard library.
       - name: Show the Python of check-language
@@ -125,13 +126,14 @@ jobs:
       # EGL device, on which the compositor's genie test draws (lot D-19). dbus-daemon runs the
       # private session buses of the notification daemon's tests. mesa-vulkan-drivers gives
       # lavapipe, Mesa's software Vulkan driver, on which sherlock-3d renders the mascot.
+      # libarchive-tools gives bsdtar, with which Evidence extracts and makes archives (E-28).
       # Keep this list in line with the prerequisites of CONTRIBUTING.md and docs/ci.md.
       - name: Install the system libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev \
             libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev xwayland libegl1 libegl-mesa0 \
-            dbus-daemon mesa-vulkan-drivers bubblewrap
+            dbus-daemon mesa-vulkan-drivers bubblewrap libarchive-tools
           # bwrap runs the sandboxes server's tests (lot A-29), which fail on the CI without it.
           # Ubuntu 24.04 lets AppArmor refuse an unprivileged user namespace: allowed here, as
           # on SherlockOS.

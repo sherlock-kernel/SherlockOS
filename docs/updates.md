@@ -13,7 +13,7 @@ the system half updated, and never installs a kernel without the NVIDIA modules 
 | `distro/update/sherlockos-migrate` | `/usr/lib/sherlockos/sherlockos-migrate` | The migrations' runner |
 | `distro/update/migrations/NNNN-name` | `/usr/lib/sherlockos/migrations/` | The migrations |
 | `distro/update/sherlockos-pacnew` | `/usr/lib/sherlockos/sherlockos-pacnew` | The `.pacnew` left by an update |
-| `distro/update/sherlockos-update-settings` | `/usr/lib/sherlockos/sherlockos-update-settings` | Changes `mode`, `time` and `min_battery`, run by Control Room through pkexec |
+| `distro/update/sherlockos-update-settings` | `/usr/lib/sherlockos/sherlockos-update-settings` | Changes `mode`, `time`, `min_battery` and `aur_auto`, run by Control Room through pkexec |
 | `distro/update/sherlockos-update-notify` | `/usr/lib/sherlockos/sherlockos-update-notify` | The notifications, run as the user |
 | `distro/update/sherlockos-update.service`, `.timer` | `/usr/lib/systemd/system/` | The scheduled run, every quarter of an hour, enabled by the package |
 | `distro/update/sherlockos-update-now.service` | `/usr/lib/systemd/system/` | The run asked by the user |
@@ -25,6 +25,11 @@ the system half updated, and never installs a kernel without the NVIDIA modules 
 | `distro/update/sherlockos-update-apps` | `/usr/lib/sherlockos/sherlockos-update-apps` | The store's applications' functions, sourced by `sherlockos-update app` (`docs/store.md`) |
 | `distro/update/sherlockos-app@.service` | `/usr/lib/systemd/system/` | An application of Arch or Flathub installed or removed, `<verb>-<escaped app>-<fingerprint>` |
 | `distro/update/50-sherlockos-app.rules` | `/usr/share/polkit-1/rules.d/` | Starting it asks the administrator's password, kept a few minutes; nothing else of it |
+| `distro/update/sherlockos-update-aur` | `/usr/lib/sherlockos/sherlockos-update-aur` | The AUR packages the user installed himself, sourced by `sherlockos-update aur` (`docs/aur.md`) |
+| `distro/update/sherlockos-aur-check.service`, `.timer` | `/usr/lib/systemd/user/` | Their check, as each user, once a day (`docs/aur.md`) |
+| `distro/update/sherlockos-aur-build@.service` | `/usr/lib/systemd/user/` | The build of an AUR update the user confirmed, as him, in a sandbox (`docs/aur.md`) |
+| `distro/update/sherlockos-aur@.service`, `50-sherlockos-aur.rules` | `/usr/lib/systemd/system/`, `/usr/share/polkit-1/rules.d/` | Its dependencies and its install, as root, with the administrator's password (`docs/aur.md`) |
+| `distro/update/sherlockos-aur-auto.service`, `.timer`, `sherlockos-aur-autobuild@.service` | `/usr/lib/systemd/system/` | The automatic option (`aur_auto=yes`): root's daily run, the build by a dynamic user (`docs/aur.md`) |
 | `distro/update/org.sherlockos.update.policy` | `/usr/share/polkit-1/actions/` | The action of pkexec for the settings: the administrator's password, kept a few minutes |
 | `distro/update/update.conf` | `/etc/sherlockos/update.conf` | The settings, written by Control Room, kept on upgrade |
 | `distro/update/update.schema.json` | `/usr/share/sherlockos/update.schema.json` | Their keys, values and defaults |
@@ -41,6 +46,7 @@ never run; a line that is not valid is ignored and said in the journal, and the 
 | `mode` | `auto`, `notify`, `never` | `auto` | Yes |
 | `time` | `HH:MM`, local time | `03:00` | Yes |
 | `min_battery` | 0 to 100, percent, on battery only | `40` | Yes |
+| `aur_auto` | `yes`, `no`: the AUR packages already approved updated by themselves (ADR 0067, `docs/aur.md`) | `no` | Yes |
 | `index_url` | `https://` (or `file://` for the tests) | the index of `repo-current` in `sherlock-kernel/packages`: `https://github.com/sherlock-kernel/packages/releases/download/repo-current/sherlockos-index.asc` | No |
 | `releases_url` | `https://` (or `file://`) | the releases of `sherlock-kernel/packages`: `https://github.com/sherlock-kernel/packages/releases/download` | No |
 | `archive_url` | `https://` (or `file://`) | `https://archive.archlinux.org/repos` | No |
@@ -49,7 +55,7 @@ The file belongs to root. Control Room's page writes it with
 `pkexec /usr/lib/sherlockos/sherlockos-update-settings mode=notify time=04:30 min_battery=30`
 (lot D-26f): polkit asks the administrator's password through the session's agent, kept a few
 minutes (`auth_admin_keep`, action `org.sherlockos.update.settings`), and pkexec runs nothing else
-for it. The script takes one to three of `mode`, `time` and `min_battery`, each checked by the
+for it. The script takes one to four of `mode`, `time`, `min_battery` and `aur_auto`, each checked by the
 rules `sherlockos-update` reads them with; the addresses never change from there. It replaces the
 last line of each key (the one that counts), or adds one at the end, keeps every other line and
 comment, and replaces the file whole in one rename, 0644 as the package installs it. A pair that
@@ -239,6 +245,11 @@ state beside the system's result, which a failure of Flatpak never changes. Inst
 removing one application of the system is `sherlockos-update app` (`docs/store.md`); since lot
 ST-03 a user, even of `wheel`, is asked the administrator's password to install or remove a system
 Flatpak himself (`49-sherlockos-flatpak.rules` of the base).
+
+**The AUR.** A package the user built from the AUR himself (`pacman -Qm`) is not in the plan: the
+run never builds anything. Its updates are found as the user, once a day, by `sherlockos-update
+aur check`, and installed only after he read what changed and confirmed (ADR 0067,
+`docs/aur.md`).
 
 An attempt counts even when it fails: the next one is at the next scheduled time, not a snapshot
 every quarter of an hour. Everything is written to the journal of the service.

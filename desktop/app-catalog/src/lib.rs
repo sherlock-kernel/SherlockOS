@@ -111,6 +111,10 @@ pub struct Component {
     pub verified: bool,
     /// AppStream's end of life (`date_eol`), as the catalog writes it.
     pub end_of_life: Option<String>,
+    /// Its latest release, in seconds since 1970 (`<release timestamp>` or its `date`): the
+    /// store's « Nouveautés » (lot ST-06).
+    #[serde(default)]
+    pub released: Option<u64>,
     /// The catalog it was read from.
     pub source: Source,
 }

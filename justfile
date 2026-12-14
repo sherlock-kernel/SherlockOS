@@ -42,7 +42,7 @@ check-screenshots:
 
 # Runs the tests that write the captures, a process each as the CI does (needs cargo-nextest), then compares them with their references
 test-visual:
-    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal -p lab
+    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal -p lab -p store
     cargo run -q -p visual-check -- check
 
 # The current captures become the references: every one, or those named (a new one is added); --captures <folder> takes them from the CI's artifact
@@ -359,6 +359,7 @@ test-update:
     distro/arch/container.sh distro/update/tests/test-check.sh
     distro/arch/container.sh distro/update/tests/test-run.sh
     distro/arch/container.sh distro/update/tests/test-package.sh
+    distro/arch/container.sh distro/update/tests/test-aur.sh
     distro/arch/container.sh distro/packages/sherlockos/installer/tests/test-installer-update.sh
     distro/arch/container.sh distro/kernels/tests/test-versions.sh
     distro/update/tests/test-advance.sh
@@ -378,7 +379,7 @@ test-update:
 # Checks the scripts of the publication, of the updates and of the CI's machines with shellcheck (docs/publishing.md, docs/ci.md)
 check-scripts:
     shellcheck -x .github/scripts/changes.sh .github/scripts/ci-host.sh
-    shellcheck -x distro/packages/check-modules.sh distro/packages/check-published.sh distro/packages/publish.sh distro/packages/reuse.sh distro/packages/sign.sh distro/packages/release.sh distro/packages/build-any.sh distro/packages/tests/*.sh distro/packages/tests/fake-gh distro/packages/sherlockos-keyring/PKGBUILD distro/update/sherlockos-update distro/update/sherlockos-update-notify distro/update/sherlockos-update-settings distro/update/advance-arch-snapshot.sh distro/update/check-migrations.sh distro/update/tests/*.sh distro/packages/sherlockos-update/PKGBUILD distro/update/sherlockos-migrate distro/update/sherlockos-update-modules distro/update/sherlockos-update-apps
+    shellcheck -x distro/packages/check-modules.sh distro/packages/check-published.sh distro/packages/publish.sh distro/packages/reuse.sh distro/packages/sign.sh distro/packages/release.sh distro/packages/build-any.sh distro/packages/tests/*.sh distro/packages/tests/fake-gh distro/packages/sherlockos-keyring/PKGBUILD distro/update/sherlockos-update distro/update/sherlockos-update-notify distro/update/sherlockos-update-settings distro/update/advance-arch-snapshot.sh distro/update/check-migrations.sh distro/update/tests/*.sh distro/packages/sherlockos-update/PKGBUILD distro/update/sherlockos-migrate distro/update/sherlockos-update-modules distro/update/sherlockos-update-apps distro/update/sherlockos-update-aur
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-grub-install distro/packages/sherlockos/boot/tests/test-grub-install.sh distro/image/tests/test-key-nvidia.sh
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-secure-boot distro/packages/sherlockos/boot/sherlockos-secure-boot.post distro/packages/sherlockos/boot/tests/test-secure-boot.sh distro/tests/secure-boot.sh distro/tests/tpm.sh
     shellcheck -x distro/packages/sherlockos/plymouth/tests/test-crypt-prompt.sh distro/packages/sherlockos/plymouth/crypt-prompt.install

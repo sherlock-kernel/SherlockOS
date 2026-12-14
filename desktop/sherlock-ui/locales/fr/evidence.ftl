@@ -269,6 +269,7 @@ evidence-status-selected = { $count ->
 }
 evidence-copying = Copie de { $items }…
 evidence-moving = Déplacement de { $items }…
+evidence-linking = Création des liens vers { $items }…
 evidence-trashed = { $count ->
     [one] Élément placé dans la Corbeille.
    *[other] { $count } éléments placés dans la Corbeille.
@@ -292,3 +293,35 @@ evidence-empty-trash-detail = { $count ->
 evidence-in-git = { $size }, { $state } dans git
 evidence-already-exists = « { $name } » existe déjà dans ce dossier.
 evidence-system-error = Le système a refusé l'opération : { $detail }
+
+# Archives (lot E-28).
+evidence-extract = Extraire
+evidence-extract-here = Extraire ici
+evidence-extract-folder = Extraire dans un dossier
+evidence-extracting = Extraction de « { $name } »…
+evidence-compressing = Compression de { $items }…
+evidence-archive-name = Archive
+evidence-archive-tool-missing = Impossible d'ouvrir les archives : bsdtar est introuvable (paquet libarchive).
+evidence-archive-unreadable = Cette archive ne peut pas être lue : { $reason }
+evidence-archive-password-title = Mot de passe de « { $name } »
+evidence-archive-password-detail = Cette archive est protégée par un mot de passe.
+evidence-archive-password-wrong = Mot de passe incorrect. Réessaie.
+evidence-archive-password = Mot de passe
+
+# Properties (lot E-29).
+evidence-key-properties = Ctrl+I
+evidence-properties-contents = { $items }, { $size }
+evidence-properties-counting = Calcul de la taille…
+evidence-properties-owner = Propriétaire
+evidence-properties-link = Lien vers
+evidence-properties-created = Créé
+evidence-properties-opened = Ouvert
+evidence-properties-access = Autorisations
+evidence-access-owner = Propriétaire ({ $name })
+evidence-access-group = Groupe ({ $name })
+evidence-access-others = Les autres
+evidence-access-none = Aucun
+evidence-access-read = Lire
+evidence-access-read-write = Lire et écrire
+evidence-executable = Exécutable comme programme
+evidence-properties-not-mine = Seul son propriétaire peut changer ses autorisations.

@@ -292,6 +292,7 @@ impl App {
         // Moved with the focus (`App::focus_changed`), as the library's grid.
         iced::widget::scrollable(column(lines).spacing(look::GRID_GAP))
             .id(crate::app::GRID)
+            .on_scroll(|viewport| Message::GridScrolled(viewport.absolute_offset().y))
             .direction(iced::widget::scrollable::Direction::Vertical(
                 iced::widget::scrollable::Scrollbar::hidden(),
             ))
@@ -391,14 +392,17 @@ impl App {
 }
 
 /// A line of tiles wider than the page: laid out whole, the tile past the edge cut, never
-/// squeezed. The interface moves it with the focus, never the user's wheel alone.
+/// squeezed. The interface moves it with the focus, never the user's wheel alone: the wheel
+/// and the touchpad go to the page around it (lot J-58), as a sideways swipe would otherwise
+/// slide the line under its focused tile.
 fn across(line: Part<'_>) -> Part<'_> {
-    iced::widget::scrollable(line)
-        .direction(iced::widget::scrollable::Direction::Horizontal(
-            iced::widget::scrollable::Scrollbar::hidden(),
-        ))
-        .width(Length::Fill)
-        .into()
+    super::unwheeled(
+        iced::widget::scrollable(line)
+            .direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::hidden(),
+            ))
+            .width(Length::Fill),
+    )
 }
 
 /// The hero's line read from the launcher: « Dernière partie hier · 35 h de jeu ».

@@ -30,3 +30,5 @@ games-notice-close = Fermer
 games-notice-wifi = Wi-Fi
 games-notice-sleep = Impossible de mettre l'ordinateur en veille. Réessaie depuis le Menu.
 games-notice-power-off = Impossible d'éteindre l'ordinateur. Réessaie depuis le Menu.
+games-notice-restart = Impossible de redémarrer l'ordinateur. Réessaie depuis les Paramètres.
+games-notice-portal = Impossible d'ouvrir la page de connexion du réseau. Réessaie depuis les Paramètres.

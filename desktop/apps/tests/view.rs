@@ -685,6 +685,44 @@ fn the_menu_pins_to_the_dock_and_shows_in_evidence() {
 }
 
 #[test]
+fn uninstall_opens_the_stores_sheet_of_the_application() {
+    let entry = |id: &str, name: &str, exec: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
+        let path = PathBuf::from(format!("/apps/{id}.desktop"));
+        mime_apps::entry::parse(&format!("{id}.desktop"), &path, &text, &[])
+            .expect("a desktop entry")
+    };
+    let entries = vec![
+        entry("org.gimp.GIMP", "GIMP", "gimp %U"),
+        entry("supplies", "Supplies", "sherlockos-store"),
+    ];
+    let (mut view, started) = recorded(Catalog::new(Apps::new(entries.clone(), None)));
+    let gimp = place(&view, "GIMP");
+    let _ = view.update(Message::Menu(gimp));
+    let menu = view.menu.clone().expect("menu");
+    assert_eq!(menu.entries.last(), Some(&(Entry::Uninstall, true)));
+    assert_eq!(Entry::Uninstall.label(), "Désinstaller…");
+    let _ = view.update(Message::MenuPick(Entry::Uninstall));
+    let started = started.lock().expect("record").clone();
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].program, OsString::from("sherlockos-store"));
+    assert_eq!(
+        started[0].args,
+        [OsString::from("--app"), "org.gimp.GIMP".into()]
+    );
+    assert!(view.closing);
+    // Not for Supplies itself, nor without it.
+    let (mut view, _) = recorded(Catalog::new(Apps::new(entries, None)));
+    let _ = view.update(Message::Menu(place(&view, "Supplies")));
+    let entries = view.menu.clone().expect("menu").entries;
+    assert!(!entries.iter().any(|(e, _)| *e == Entry::Uninstall));
+    let (mut alone, _) = recorded(many(2));
+    let _ = alone.update(Message::Menu(0));
+    let entries = alone.menu.clone().expect("menu").entries;
+    assert!(!entries.iter().any(|(e, _)| *e == Entry::Uninstall));
+}
+
+#[test]
 fn the_menu_offers_the_dedicated_card_only_on_a_machine_that_has_one() {
     let runner = PathBuf::from("/usr/lib/sherlockos/sherlockos-gpu-run");
     let (view, started) = recorded(many(3));

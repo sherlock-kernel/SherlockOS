@@ -37,6 +37,8 @@ pub enum Item {
     /// « Quitter le jeu »: held.
     Quit,
     Volume,
+    /// An output of the page « Sortie audio », by its place.
+    OutputChoice(usize),
     Brightness,
     Wifi,
     /// A network of the page « Wi-Fi », by its place.
@@ -61,6 +63,9 @@ pub enum Item {
     MenuEntry(usize),
     /// Another window of the game mode, by its place in « Fenêtres » (lot J-47).
     Window(usize),
+    /// « Paramètres » (lot J-59), on a section's rows when it names one (« Plus de réglages »
+    /// under the networks).
+    Settings(Option<crate::settings::Section>),
     Desktop,
 }
 
@@ -70,6 +75,8 @@ pub enum Page {
     #[default]
     Main,
     Networks,
+    /// « Sortie audio »: the outputs (lot J-61).
+    Outputs,
     Fps,
     Power,
     /// The menu of an icon of the notification area (lot G-12b).
@@ -80,6 +87,9 @@ pub enum Page {
 #[derive(Debug, Clone, Default)]
 pub struct Status {
     pub sound: Option<Sound>,
+    /// The outputs PipeWire lists and the one sound goes to (lot J-61).
+    pub outputs: Vec<system_services::audio::Endpoint>,
+    pub output: Option<String>,
     pub brightness: Option<u8>,
     pub wifi: Option<Wifi>,
     pub bluetooth: Option<bool>,
@@ -238,6 +248,8 @@ pub struct Quick {
 pub enum Ask {
     Nothing,
     Volume(u16),
+    /// Sound to this output, by its name, the streams playing moved (lot J-61).
+    Output(String),
     Brightness(u8),
     Wifi(bool),
     Bluetooth(bool),
@@ -257,6 +269,8 @@ pub enum Ask {
     CloseDiscord,
     /// Brings a launcher back (ADR 0066): its word in `COMPANIONS`.
     Launcher(&'static str),
+    /// « Paramètres » shown in the panel's surface (lot J-59).
+    Settings(Option<crate::settings::Section>),
     /// A on an icon of the notification area: `Activate`, by its key (lot G-12b).
     TrayActivate(String),
     /// X on an icon, or A on one that is only a menu: its menu read, by its place.
@@ -281,7 +295,13 @@ impl Quick {
             Page::Networks => {
                 let mut rows = vec![vec![Item::Wifi]];
                 rows.extend((0..self.networks().len()).map(|i| vec![Item::Network(i)]));
+                rows.push(vec![Item::Settings(Some(crate::settings::Section::Wifi))]);
                 return rows;
+            }
+            Page::Outputs => {
+                return (0..self.status.outputs.len())
+                    .map(|i| vec![Item::OutputChoice(i)])
+                    .collect();
             }
             Page::Fps => return FPS.iter().map(|f| vec![Item::Rate(*f)]).collect(),
             Page::TrayMenu => {
@@ -334,6 +354,7 @@ impl Quick {
         // The icons of the notification area (lot G-12b).
         rows.extend((0..self.status.tray.len()).map(|i| vec![Item::Tray(i)]));
         rows.extend((0..self.status.windows.len()).map(|i| vec![Item::Window(i)]));
+        rows.push(vec![Item::Settings(None)]);
         rows.push(vec![Item::Desktop]);
         rows
     }
@@ -453,6 +474,32 @@ impl Quick {
         Ask::Nothing
     }
 
+    /// Speakers, a television's HDMI, a headset: X on the volume opens them when there are two
+    /// or more, on the one sound goes to (lot J-61). The panel has no room for a row of its own.
+    pub fn outputs_offered(&self) -> bool {
+        self.page == Page::Main
+            && self.focused() == Some(Item::Volume)
+            && self.status.outputs.len() > 1
+    }
+
+    /// X on the volume: the outputs' page.
+    pub fn outputs_asked(&mut self) -> Ask {
+        if !self.outputs_offered() {
+            return Ask::Nothing;
+        }
+        let chosen = self.status.output.clone();
+        self.open(Page::Outputs);
+        if let Some(at) = self
+            .status
+            .outputs
+            .iter()
+            .position(|e| Some(&e.name) == chosen.as_ref())
+        {
+            self.focus = Focus::at(at, 0);
+        }
+        Ask::Nothing
+    }
+
     /// The bottom button on the focused part.
     pub fn select(&mut self) -> Ask {
         match self.focused() {
@@ -504,6 +551,11 @@ impl Quick {
                 }
                 Ask::Nothing
             }
+            Some(Item::OutputChoice(i)) => {
+                let name = self.status.outputs.get(i).map(|e| e.name.clone());
+                self.back();
+                name.map_or(Ask::Nothing, Ask::Output)
+            }
             Some(Item::Rate(fps)) => {
                 self.back();
                 Ask::Fps(fps)
@@ -535,6 +587,7 @@ impl Quick {
                 .windows
                 .get(i)
                 .map_or(Ask::Nothing, |w| Ask::ShowWindow(w.id)),
+            Some(Item::Settings(section)) => Ask::Settings(section),
             Some(Item::Desktop) => Ask::Desktop,
             Some(Item::Brightness) | None => Ask::Nothing,
         }
@@ -1162,14 +1215,20 @@ fn last_line(text: &str) -> Option<String> {
     Some(bounded)
 }
 
+/// Opens a page with the default browser: the login page of a captive portal (lot J-59).
+pub const BROWSER: &str = "xdg-open";
+
 /// The file that asks the compositor for a screenshot of the screen, in the runtime folder.
 pub const SCREENSHOT_FILE: &str = "sherlockos-screenshot-request";
 
 /// Reads what the menu shows. Off the interface thread: it asks the session's services.
 pub async fn read(places: Option<Places>) -> Status {
     let mixer = Mixer::find();
+    let pactl = system_services::audio::Pactl::default();
     let mut status = Status {
         sound: mixer.sound(Device::Output).ok(),
+        outputs: pactl.endpoints(Device::Output).unwrap_or_default(),
+        output: pactl.default_name(Device::Output).ok(),
         brightness: backlight::find(Path::new(backlight::SYSFS))
             .ok()
             .map(|b| b.percent()),
@@ -1229,7 +1288,7 @@ pub async fn online() -> Option<bool> {
 /// (issue #872).
 pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(), Failure> {
     let failure = match &ask {
-        Ask::Volume(_) => Failure::Sound,
+        Ask::Volume(_) | Ask::Output(_) => Failure::Sound,
         Ask::Brightness(_) => Failure::Brightness,
         Ask::Wifi(_) => Failure::NetworkManager,
         Ask::Bluetooth(_) => Failure::Bluetooth,
@@ -1247,6 +1306,9 @@ async fn change(ask: Ask, status: Status, places: Option<Places>) -> Result<(), 
     match ask {
         Ask::Volume(0) => Mixer::find().mute(Device::Output, true).map_err(failed),
         Ask::Volume(percent) => Mixer::find().set_volume(percent).map_err(failed),
+        Ask::Output(name) => system_services::audio::Pactl::default()
+            .set_default_moving(Device::Output, &name)
+            .map_err(failed),
         Ask::Brightness(percent) => {
             let bus = zbus::Connection::system()
                 .await
@@ -1358,6 +1420,8 @@ mod tests {
                 volume: 40,
                 muted: false,
             }),
+            outputs: Vec::new(),
+            output: None,
             brightness: Some(70),
             wifi: Some(Wifi {
                 enabled: true,
@@ -1553,7 +1617,8 @@ mod tests {
             .unwrap();
         assert_eq!(rows[at - 1], [Item::Screenshot, Item::Discord]);
         assert_eq!(rows[at + 1], [Item::Launcher("ea")]);
-        assert_eq!(rows[at + 2], [Item::Desktop]);
+        assert_eq!(rows[at + 2], [Item::Settings(None)]);
+        assert_eq!(rows[at + 3], [Item::Desktop]);
         quick.focus_on(&Item::Launcher("ea"));
         assert_eq!(quick.select(), Ask::Launcher("ea"));
     }
@@ -1669,13 +1734,14 @@ mod tests {
                 vec![Item::Power],
                 vec![Item::Counter],
                 vec![Item::Screenshot, Item::Discord],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop],
             ]
         );
         assert_eq!(quick.focused(), Some(Item::Resume), "the game first");
         assert_eq!(quick.select(), Ask::Close, "« Revenir au jeu »");
         quick.game = false;
-        assert_eq!(quick.rows().len(), 7, "no strip, no counter");
+        assert_eq!(quick.rows().len(), 8, "no strip, no counter");
         assert_eq!(quick.rows().last().unwrap(), &[Item::Desktop]);
         quick.status.brightness = None;
         quick.status.power = None;
@@ -1686,6 +1752,7 @@ mod tests {
                 vec![Item::Volume],
                 vec![Item::Wifi, Item::Bluetooth],
                 vec![Item::Screenshot, Item::Discord],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop],
             ],
             "no brightness on a desktop, no daemon, no MangoHud"
@@ -1733,10 +1800,11 @@ mod tests {
         };
         let rows = quick.rows();
         assert_eq!(
-            rows[rows.len() - 3..],
+            rows[rows.len() - 4..],
             [
                 vec![Item::Window(0)],
                 vec![Item::Window(1)],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop]
             ],
             "after « Outils », before the last row"
@@ -1745,7 +1813,7 @@ mod tests {
         assert_eq!(quick.select(), Ask::ShowWindow(12));
         assert_eq!(quick.close_window(), Ask::CloseWindow(12));
         assert_eq!(quick.status.windows.len(), 1, "its row gone at once");
-        assert_eq!(quick.focused(), Some(Item::Desktop));
+        assert_eq!(quick.focused(), Some(Item::Settings(None)));
         assert_eq!(
             quick.close_window(),
             Ask::Nothing,
@@ -1796,6 +1864,8 @@ mod tests {
         assert_eq!(quick.focused(), Some(Item::Discord));
         assert_eq!(quick.select(), Ask::Discord);
         quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Settings(None));
+        quick.moved(Direction::Down);
         assert_eq!(quick.select(), Ask::Desktop);
         quick.focus = Focus::at(0, 1);
         assert_eq!(quick.select(), Ask::HoldQuit, "never at a press");
@@ -1830,6 +1900,40 @@ mod tests {
         assert_eq!(quick.focused(), Some(Item::Power));
     }
 
+    /// Lot J-61: with two outputs or more, X on the volume opens them; A on one sends the sound
+    /// there and comes back.
+    #[test]
+    fn the_sound_output_is_chosen_on_its_page() {
+        use system_services::audio::Endpoint;
+        let endpoint = |name: &str| Endpoint {
+            name: name.into(),
+            description: name.to_uppercase(),
+        };
+        let mut quick = Quick {
+            status: status(),
+            ..Quick::default()
+        };
+        quick.focus_on(&Item::Volume);
+        assert!(
+            !quick.outputs_offered(),
+            "one output or none: nothing to choose"
+        );
+        quick.status.outputs = vec![endpoint("speakers"), endpoint("hdmi")];
+        quick.status.output = Some("hdmi".into());
+        assert!(quick.outputs_offered());
+        assert_eq!(quick.outputs_asked(), Ask::Nothing);
+        assert_eq!(quick.page, Page::Outputs);
+        assert_eq!(
+            quick.focused(),
+            Some(Item::OutputChoice(1)),
+            "on the one chosen"
+        );
+        quick.moved(Direction::Up);
+        assert_eq!(quick.select(), Ask::Output("speakers".into()));
+        assert_eq!(quick.page, Page::Main);
+        assert_eq!(quick.focused(), Some(Item::Volume));
+    }
+
     #[test]
     fn the_wifi_opens_its_networks_and_asks_a_password() {
         let mut quick = Quick {
@@ -1839,7 +1943,11 @@ mod tests {
         quick.focus_on(&Item::Wifi);
         assert_eq!(quick.select(), Ask::Nothing);
         assert_eq!(quick.page, Page::Networks);
-        assert_eq!(quick.rows().len(), 3, "the switch, two networks");
+        assert_eq!(
+            quick.rows().len(),
+            4,
+            "the switch, two networks, « Plus de réglages »"
+        );
         quick.moved(Direction::Down);
         assert_eq!(quick.select(), Ask::Nothing, "the one connected");
         quick.moved(Direction::Down);
@@ -1847,6 +1955,12 @@ mod tests {
             panic!("a password is asked");
         };
         assert_eq!(network.ssid, "Voisin");
+        // Under the networks, the Wi-Fi's page of « Paramètres » (lot J-59).
+        quick.moved(Direction::Down);
+        assert_eq!(
+            quick.select(),
+            Ask::Settings(Some(crate::settings::Section::Wifi))
+        );
         quick.focus = Focus::default();
         assert_eq!(
             quick.select(),

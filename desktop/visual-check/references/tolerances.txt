@@ -6,3 +6,16 @@
 evidence 0.003
 evidence-light 0.003
 evidence-menu-selection-dark 0.003
+evidence-drop-places-dark-1366 0.003
+# At 720 × 460 the drop places' listing is seven rows of dates in a small picture: 0.32 % moved.
+evidence-drop-places-dark-720 0.006
+evidence-drop-places-light-1366 0.003
+evidence-drop-places-light-720 0.006
+evidence-archive-password-dark-1366 0.003
+evidence-archive-password-dark-720 0.003
+evidence-archive-password-light-1366 0.003
+evidence-archive-password-light-720 0.003
+evidence-properties-dark-1366 0.003
+evidence-properties-dark-720 0.003
+evidence-properties-light-1366 0.003
+evidence-properties-light-720 0.003

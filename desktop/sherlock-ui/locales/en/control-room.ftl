@@ -1051,3 +1051,74 @@ cr-fan-number = Fan { $number }
 cr-fan-rpm = { $rpm } rpm
 cr-fan-point = { $temp } °C: { $percent }%
 cr-fans-words = fans fan cooling cooler speed rpm curve noise thermal profile asus
+
+## The AUR packages the user installed himself (ADR 0067, docs/aur.md)
+cr-aur = AUR packages
+cr-aur-words = aur yay paru makepkg pkgbuild packages maintainer build compile recipe
+cr-aur-available = { $count ->
+    [one] A package installed from the AUR has a new version. Nothing is built before you have read its changes and confirmed.
+   *[other] { $count } packages installed from the AUR have a new version. Nothing is built before you have read their changes and confirmed.
+}
+cr-aur-up-to-date = The packages installed from the AUR are up to date.
+cr-aur-none = No package is installed from the AUR.
+cr-aur-not-checked = The AUR has not been asked yet.
+cr-aur-checking = Asking the AUR…
+cr-aur-offline = The AUR could not be reached. Next try in an hour.
+cr-aur-rate-limited = The AUR limits requests. Next try in a few hours.
+cr-aur-error = The AUR gave an unreadable answer. Next try in an hour.
+cr-aur-helper = { $helper } is installed: it can update these packages too. Avoid “{ $helper } -Syu”: SherlockOS updates the system at its own date.
+cr-aur-unknown = { $count ->
+    [one] A package installed by hand is not in the AUR: { $names }.
+   *[other] { $count } packages installed by hand are not in the AUR: { $names }.
+}
+cr-aur-maintainer = Maintainer: { $name }
+cr-aur-orphan = This package has no maintainer anymore.
+cr-aur-new-maintainer = New maintainer: { $name }, instead of { $previous }. Read their changes carefully.
+cr-aur-new-maintainer-badge = New maintainer
+cr-aur-out-of-date = Flagged out of date on the AUR.
+cr-aur-new-hosts = Now downloads from: { $hosts }
+cr-aur-history-missing = The installed version is not in the recipe's history: the whole recipe is shown.
+cr-aur-diff-cut = The changes are too long to be all shown. They are whole in { $path }.
+cr-aur-no-diff = The recipe could not be downloaded. Nothing can be built.
+cr-aur-show-changes = Show the changes
+cr-aur-hide-changes = Hide the changes
+cr-aur-update = Update…
+cr-aur-planning = Preparing…
+cr-aur-plan-help = { $name } { $version } will be built on this computer, with your rights, in a sandbox, then installed with the administrator password. A restore point is taken first.
+cr-aur-plan-dependencies = { $count ->
+    [one] One dependency comes from the system's repositories ({ $size }):
+   *[other] { $count } dependencies come from the system's repositories ({ $size }):
+}
+cr-aur-acknowledge = I have read the new maintainer's changes
+cr-aur-confirm = Build and install
+cr-aur-cancel = Cancel
+cr-aur-close = Close
+cr-aur-step-dependencies = Installing the dependencies…
+cr-aur-step-build = Building… It can take several minutes.
+cr-aur-step-install = Installing…
+cr-aur-done = Installed. A restore point was taken first.
+cr-aur-failed-plan = The update could not be prepared.
+cr-aur-failed-refused = The update was not allowed. Nothing was installed.
+cr-aur-failed-dependencies = The dependencies could not be installed. Nothing else changed.
+cr-aur-failed-build = The build failed. Nothing was installed. Its log: { $path }
+cr-aur-failed-install = The installation failed. The restore point taken first lets you go back.
+cr-aur-reason = Cause: { $reason }
+cr-aur-refused-unknown = This update is no longer listed. Check again.
+cr-aur-refused-no-recipe = The recipe could not be downloaded.
+cr-aur-refused-arch = This package is not made for this computer.
+cr-aur-refused-nothing = No package of this recipe is installed.
+cr-aur-refused-base-devel = The build tools are missing: install the base-devel package.
+cr-aur-refused-first = Update { $name } first: this package needs it.
+cr-aur-refused-dependency = This package needs { $name }, another AUR package that is not installed. SherlockOS does not install new AUR packages.
+cr-aur-refused-outdated = Install the system's update first: this package's dependencies need it.
+cr-aur-auto = Update the approved AUR packages automatically
+cr-aur-auto-help = Only the packages whose update you already confirmed here, as long as their maintainer, their sources' addresses and their dependencies do not change. Their changes are no longer read first: a maintainer who turns malicious is not stopped. The administrator password is asked.
+cr-aur-auto-words = automatic automatically aur approved yay paru update
+cr-aur-waiting = Not updated automatically: { $why }.
+cr-aur-why-maintainer = its maintainer changed
+cr-aur-why-flagged = it is flagged out of date
+cr-aur-why-hosts = its sources come from a new address
+cr-aur-why-dependencies = it needs a package the system lacks
+cr-aur-why-recipe = its recipe could not be read
+cr-aur-why-build = its build failed
+cr-aur-why-install = its installation failed

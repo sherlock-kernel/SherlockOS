@@ -73,6 +73,10 @@
     <summary>An application no longer maintained</summary>
     <launchable type="desktop-id">org.example.Retired.desktop</launchable>
     <bundle type="flatpak">app/org.example.Retired/x86_64/stable</bundle>
+    <releases>
+      <release version="1.1" date="2024-03-01"/>
+      <release version="1.0" date="2023-01-10"/>
+    </releases>
   </component>
   <component type="runtime">
     <id>org.gnome.Platform</id>

@@ -24,7 +24,7 @@ type Part<'a> = Element<'a, Message>;
 pub const QUICK_LIST: &str = "games-quick-list";
 
 /// The words of a power profile.
-fn profile_words(profile: system_services::power::Profile) -> Tr {
+pub(super) fn profile_words(profile: system_services::power::Profile) -> Tr {
     use system_services::power::Profile;
     match profile {
         Profile::Saver => t::POWER_SAVER,
@@ -56,12 +56,34 @@ fn group<'a>(words: Tr) -> Part<'a> {
 impl App {
     /// The surface of « Accès rapide »: the panel on the right over what runs, dimmed a little.
     pub fn quick_view(&self) -> Part<'_> {
+        let view = self.quick_surface();
+        match &self.auth {
+            Some(auth) => stack![view, self.auth_layer(auth)].into(),
+            None => view,
+        }
+    }
+
+    /// What the surface of « Accès rapide » shows under polkit's question.
+    fn quick_surface(&self) -> Part<'_> {
         let Some(menu) = &self.menu else {
             return Space::new().into();
         };
+        // « Paramètres » opened from here: the whole surface, over a game too (lot J-59).
+        if let Some(page) = self
+            .settings
+            .as_ref()
+            .filter(|s| s.from == crate::settings::Origin::Quick)
+        {
+            let layer = self.settings_layer(page);
+            return match &self.leave {
+                Some(leave) => stack![layer, self.leave_layer(leave)].into(),
+                None => layer,
+            };
+        }
         let heading = match menu.page {
             Page::Main => t::QUICK_TITLE.get().to_owned(),
             Page::Networks => t::WIFI.get().to_owned(),
+            Page::Outputs => sherlock_ui::games_settings::text::OUTPUT.get().to_owned(),
             Page::Fps => t::FPS_LIMIT.get().to_owned(),
             Page::Power => t::POWER.get().to_owned(),
             // The item's name, or the entry's that opened the level shown (lot G-12b).
@@ -341,6 +363,12 @@ impl App {
                 Some(fps_words(s.fps)),
                 End::Chevron,
             ),
+            Item::OutputChoice(i) => choice(
+                Lead::Nothing,
+                s.outputs.get(*i).map_or("", |e| e.description.as_str()),
+                None,
+                End::Chosen(s.outputs.get(*i).map(|e| &e.name) == s.output.as_ref()),
+            ),
             Item::Rate(fps) => choice(
                 Lead::Nothing,
                 &fps_words(*fps),
@@ -463,6 +491,18 @@ impl App {
                     End::Nothing,
                 )
             }
+            Item::Settings(None) => choice(
+                Lead::Icon(Icon::Gauge),
+                sherlock_ui::games_settings::text::TITLE.get(),
+                None,
+                End::Chevron,
+            ),
+            Item::Settings(Some(_)) => choice(
+                Lead::Icon(Icon::Gauge),
+                sherlock_ui::games_settings::text::MORE.get(),
+                None,
+                End::Chevron,
+            ),
             Item::Desktop => choice(
                 Lead::Icon(Icon::Desktop),
                 t::BACK_TO_DESKTOP.get(),
@@ -561,6 +601,17 @@ impl App {
             vec![
                 (South, t::HINT_OPEN),
                 (West, t::HINT_TRAY_MENU),
+                (East, back),
+            ]
+        } else if self
+            .menu
+            .as_ref()
+            .is_some_and(crate::quick::Quick::outputs_offered)
+        {
+            // The volume, with two outputs or more: X chooses one (lot J-61).
+            vec![
+                (South, t::HINT_SELECT),
+                (West, sherlock_ui::games_settings::text::OUTPUT),
                 (East, back),
             ]
         } else if let Some(Item::Window(_)) = self.menu.as_ref().and_then(|m| m.focused()) {

@@ -11,13 +11,11 @@ use std::time::Instant;
 use iced::{Point, Task};
 use sherlock_ui::{color, drag};
 
-use super::{App, Clip, Location, Message, done};
+use super::{App, Clip, Location, Message};
 use crate::dnd::{self, Action, Command, Event, Link};
 use crate::listing::Kind;
-use crate::ops;
 use crate::selection::Click;
 use crate::transfer::Mode;
-use sherlock_ui::texts::evidence as texts;
 
 /// The application's share of drag and drop.
 #[derive(Default)]
@@ -33,13 +31,18 @@ pub(crate) struct Dnd {
     /// The sidebar's places and where they are, asked when a drag starts or comes in (lot
     /// E-19): a drop on one goes into it, or to the trash.
     pub(crate) places: Vec<(Place, iced::Rectangle)>,
+    /// The session's clipboard holds files, of Evidence or of another application: « Coller »
+    /// is offered (lot E-25).
+    pub(crate) session_files: bool,
 }
 
-/// A place of the sidebar that takes a drop.
+/// A place outside the listing that takes a drop: a folder of the sidebar (a favourite, a
+/// device mounted) or of the path bar, the trash, a tab (lot E-27).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
     Folder(PathBuf),
     Trash,
+    Tab(usize),
 }
 
 /// The id of a place's row in the sidebar: a favourite by its index, the trash.
@@ -50,9 +53,25 @@ pub fn place_id(favorite: Option<usize>) -> iced::advanced::widget::Id {
     }
 }
 
+/// The id of a segment of the path bar, by its index in `App::breadcrumb` (lot E-27).
+pub fn crumb_id(index: usize) -> iced::advanced::widget::Id {
+    iced::advanced::widget::Id::from(format!("crumb-{index}"))
+}
+
+/// The id of a tab, by its index (lot E-27).
+pub fn tab_id(index: usize) -> iced::advanced::widget::Id {
+    iced::advanced::widget::Id::from(format!("tab-{index}"))
+}
+
+/// The id of a device of the sidebar, by its index among the volumes (lot E-27).
+pub fn device_id(index: usize) -> iced::advanced::widget::Id {
+    iced::advanced::widget::Id::from(format!("device-{index}"))
+}
+
 /// Finds the places' rows in the window.
 struct FindPlaces {
-    favorites: Vec<PathBuf>,
+    /// Each id, with the place it is.
+    ids: Vec<(iced::advanced::widget::Id, Place)>,
     found: Vec<(Place, iced::Rectangle)>,
 }
 
@@ -70,13 +89,8 @@ impl iced::advanced::widget::Operation<Vec<(Place, iced::Rectangle)>> for FindPl
         let Some(id) = id else {
             return;
         };
-        if *id == place_id(None) {
-            self.found.push((Place::Trash, bounds));
-        }
-        for (i, path) in self.favorites.iter().enumerate() {
-            if *id == place_id(Some(i)) {
-                self.found.push((Place::Folder(path.clone()), bounds));
-            }
+        if let Some((_, place)) = self.ids.iter().find(|(known, _)| known == id) {
+            self.found.push((place.clone(), bounds));
         }
     }
 
@@ -87,13 +101,23 @@ impl iced::advanced::widget::Operation<Vec<(Place, iced::Rectangle)>> for FindPl
 
 /// Files dragged over the window.
 pub(crate) struct Over {
-    /// The folder row under the pointer, if a drop there is allowed, and since when.
-    pub(crate) target: Option<usize>,
+    /// The folder under the pointer, if a drop there is allowed, and since when. By its path,
+    /// not its index: the folder shown may be read again while the files hover, and an index
+    /// would then name another item (lot E-25).
+    pub(crate) target: Option<PathBuf>,
     /// The sidebar's place under the pointer.
     pub(crate) place: Option<Place>,
     pub(crate) since: Instant,
     /// A drop lands somewhere: in that folder, or in the folder shown.
     pub(crate) allowed: bool,
+    /// Where the pointer is, for the scroll at the listing's edges (lot E-27).
+    pub(crate) at: Point,
+    /// Since when the place is under the pointer, and whether it already sprang open.
+    pub(crate) place_since: Instant,
+    pub(crate) sprung: bool,
+    /// The blink before a spring held at full light: captures, after `App::settle`, do not
+    /// depend on how long the machine took to draw them.
+    pub(crate) steady: bool,
 }
 
 impl Dnd {
@@ -110,19 +134,77 @@ impl Dnd {
 }
 
 impl App {
-    /// Asks where the sidebar's places are.
+    /// Asks where the places that take a drop are: the sidebar's favourites, mounted devices and
+    /// trash, the path bar's segments, the tabs.
     pub(super) fn find_places(&self) -> Task<Message> {
-        let favorites = self
+        let mut ids: Vec<_> = self
             .config
             .favorites
             .iter()
-            .map(|p| p.path.clone())
+            .enumerate()
+            .map(|(i, p)| (place_id(Some(i)), Place::Folder(p.path.clone())))
             .collect();
+        ids.push((place_id(None), Place::Trash));
+        for (i, (_, location)) in self.breadcrumb().into_iter().enumerate() {
+            let place = match location {
+                Location::Folder(dir) => Place::Folder(dir),
+                Location::Trash => Place::Trash,
+            };
+            ids.push((crumb_id(i), place));
+        }
+        for (i, volume) in self.volumes.iter().enumerate() {
+            if let Some(point) = &volume.mount_point {
+                ids.push((device_id(i), Place::Folder(point.clone())));
+            }
+        }
+        if self.tabs.list.len() > 1 {
+            ids.extend((0..self.tabs.list.len()).map(|i| (tab_id(i), Place::Tab(i))));
+        }
         iced::advanced::widget::operate(FindPlaces {
-            favorites,
+            ids,
             found: Vec::new(),
         })
         .map(Message::PlaceBounds)
+    }
+
+    /// The folder a place stands for: a tab's is the folder it shows.
+    fn place_dir(&self, place: &Place) -> Option<PathBuf> {
+        match place {
+            Place::Folder(dir) => Some(dir.clone()),
+            Place::Trash => None,
+            Place::Tab(i) => match self.tab_list().get(*i)? {
+                Location::Folder(dir) => Some(dir.clone()),
+                Location::Trash => None,
+            },
+        }
+    }
+
+    /// Whether a drop on `place` lands: not in the folder the files come from, not a folder
+    /// into itself; the trash takes anything but the trash's own items.
+    fn place_takes(&self, place: &Place) -> bool {
+        match self.place_dir(place) {
+            // The trash, or a tab showing it.
+            None => true,
+            Some(dir) => self.dnd.out.as_ref().is_none_or(|out| {
+                !out.iter()
+                    .all(|p| p.parent() == Some(dir.as_path()) || dir.starts_with(p))
+            }),
+        }
+    }
+
+    /// How lit a place is under a drop, between 0 and 1, blinking before it springs open.
+    pub(crate) fn place_light(&self, place: &Place) -> Option<f32> {
+        let over = self.dnd.over.as_ref()?;
+        if over.place.as_ref() != Some(place) || !over.allowed {
+            return None;
+        }
+        if over.sprung || *place == Place::Trash {
+            return Some(1.0);
+        }
+        Some(match over.steady {
+            true => 1.0,
+            false => spring_light(over.place_since),
+        })
     }
 
     /// The sidebar's place under `at`.
@@ -250,10 +332,17 @@ impl App {
         }
     }
 
+    /// The action asked by the keys held over Evidence's own drag: Alt or Ctrl+Shift link (lot
+    /// E-26), Ctrl copies, else a move, which becomes a copy across disks unless Shift forces it
+    /// (`bring`). During another window's drag, the compositor reads the keys instead.
     fn drop_action(&self) -> Action {
-        match self.modifiers.control() {
-            true => Action::Copy,
-            false => Action::Move,
+        let m = self.modifiers;
+        if m.alt() || m.control() && m.shift() {
+            Action::Link
+        } else if m.control() {
+            Action::Copy
+        } else {
+            Action::Move
         }
     }
 
@@ -289,10 +378,17 @@ impl App {
         (entry.kind == Kind::Folder && !dragged).then_some(index)
     }
 
-    /// Where a drop at `target` lands.
-    fn drop_dir(&self, target: Option<usize>) -> Option<PathBuf> {
+    /// The folder under `at`, by its path.
+    fn folder_path_at(&self, at: Point) -> Option<PathBuf> {
+        self.folder_at(at)
+            .and_then(|i| self.entries.get(i))
+            .map(|e| e.path.clone())
+    }
+
+    /// Where a drop on the folder `target` (or on the folder shown) lands.
+    fn drop_dir(&self, target: Option<&PathBuf>) -> Option<PathBuf> {
         match target {
-            Some(i) => self.entries.get(i).map(|e| e.path.clone()),
+            Some(dir) => Some(dir.clone()),
             None => match &self.location {
                 Location::Folder(dir) => Some(dir.clone()),
                 Location::Trash => None,
@@ -305,42 +401,62 @@ impl App {
             Event::Over(x, y) => {
                 let at = Point::new(x, y);
                 let place = self.place_at(at);
-                let target = self.folder_at(at).filter(|_| place.is_none());
-                let find = self.dnd.over.is_none().then(|| self.find_places());
-                // Dropped back in the folder they come from, the files would not move.
+                let target = self.folder_path_at(at).filter(|_| place.is_none());
+                // The places are found again at each motion: a spring may have opened another
+                // folder, whose path bar has other segments (lot E-27).
+                let find = self.find_places();
+                // Dropped back in the folder they come from, the files would not move; with
+                // Ctrl, they are duplicated there, as in the other file managers (lot E-25).
                 let here = self.drop_dir(None);
                 let home = target.is_none()
+                    && self.drop_action() != Action::Copy
                     && self
                         .dnd
                         .out
                         .as_ref()
                         .is_some_and(|out| out.iter().all(|p| p.parent() == here.as_deref()));
-                let allowed = place.is_some() || !home && self.drop_dir(target).is_some();
-                let changed = self.dnd.over.as_ref().map(|o| (o.target, o.allowed));
-                if changed != Some((target, allowed)) {
-                    tracing::debug!(x, y, ?target, allowed, "files dragged over the window");
-                }
-                if changed != Some((target, allowed)) {
-                    let since = match self.dnd.over.as_ref() {
-                        Some(o) if o.target == target => o.since,
-                        _ => Instant::now(),
-                    };
-                    if changed.map(|c| c.1) != Some(allowed) {
+                let allowed = match &place {
+                    Some(place) => self.place_takes(place),
+                    None => !home && self.drop_dir(target.as_ref()).is_some(),
+                };
+                let before = self.dnd.over.take();
+                let changed = before.as_ref().map(|o| (o.target.clone(), o.allowed));
+                if changed.as_ref() != Some(&(target.clone(), allowed)) {
+                    tracing::debug!(
+                        x,
+                        y,
+                        ?target,
+                        ?place,
+                        allowed,
+                        "files dragged over the window"
+                    );
+                    if changed.as_ref().map(|c| c.1) != Some(allowed) {
                         self.dnd.send(Command::Accept(allowed));
                     }
                     if changed.is_none() {
                         self.dnd.send(Command::Prefer(self.drop_action()));
                     }
-                    self.dnd.over = Some(Over {
-                        target,
-                        place,
-                        since,
-                        allowed,
-                    });
-                } else if let Some(over) = self.dnd.over.as_mut() {
-                    over.place = place;
                 }
-                return find.unwrap_or_else(Task::none);
+                let now = Instant::now();
+                let since = match &before {
+                    Some(o) if o.target == target => o.since,
+                    _ => now,
+                };
+                let (place_since, sprung) = match &before {
+                    Some(o) if o.place == place => (o.place_since, o.sprung),
+                    _ => (now, false),
+                };
+                self.dnd.over = Some(Over {
+                    target,
+                    place,
+                    since,
+                    allowed,
+                    at,
+                    place_since,
+                    sprung,
+                    steady: before.as_ref().is_some_and(|o| o.steady),
+                });
+                return find;
             }
             Event::Left => self.dnd.over = None,
             Event::Dropped(x, y, action, paths) => {
@@ -353,17 +469,27 @@ impl App {
                     ?place,
                     "files dropped on the window"
                 );
-                match place {
-                    Some(Place::Trash) => return self.trash_paths(paths),
-                    Some(Place::Folder(dir)) => return self.bring(dir, action, paths),
-                    None => {}
+                // Shift held over Evidence's own drag forces a move, even across disks.
+                let forced = self.modifiers.shift();
+                if let Some(place) = place {
+                    if !self.place_takes(&place) {
+                        return Task::none();
+                    }
+                    return match self.place_dir(&place) {
+                        // The trash, or a tab showing it.
+                        None => self.trash_paths(paths),
+                        Some(dir) => self.bring(dir, action, paths, forced),
+                    };
                 }
-                let target = over.and_then(|o| o.target);
-                let target = target.or_else(|| self.folder_at(Point::new(x, y)));
-                let Some(dest) = self.drop_dir(target) else {
+                // The folder lit, if it is still listed; else the one under the drop.
+                let target = over
+                    .and_then(|o| o.target)
+                    .filter(|t| self.entries.iter().any(|e| e.path == *t))
+                    .or_else(|| self.folder_path_at(Point::new(x, y)));
+                let Some(dest) = self.drop_dir(target.as_ref()) else {
                     return Task::none();
                 };
-                return self.bring(dest, action, paths);
+                return self.bring(dest, action, paths, forced);
             }
             Event::DragEnded(taken) => {
                 self.dnd.out = None;
@@ -384,74 +510,139 @@ impl App {
                         Action::Move
                     }
                 };
-                return self.bring(dest, action, paths);
+                // Cut by the user: moved wherever they are.
+                return self.bring(dest, action, paths, true);
             }
             Event::Pasted(None) => return self.paste(),
+            Event::Clipboard(files) => self.dnd.session_files = files,
         }
         Task::none()
     }
 
-    /// Copies or moves `paths` into `dest`, off the interface thread.
-    fn bring(&mut self, dest: PathBuf, action: Action, paths: Vec<PathBuf>) -> Task<Message> {
+    /// Copies or moves `paths` into `dest` as Ctrl+V does (lot E-25): the names already taken
+    /// there are looked for first, off the interface thread, and the user chooses « Remplacer »,
+    /// « Garder les deux » or « Ignorer »; then the transfer shows its progress, can be stopped,
+    /// and is undone by Ctrl+Z. A move across disks is a copy, unless `forced` (Shift, or files
+    /// cut by the user): the four other file managers do the same.
+    pub(super) fn bring(
+        &mut self,
+        dest: PathBuf,
+        action: Action,
+        paths: Vec<PathBuf>,
+        forced: bool,
+    ) -> Task<Message> {
         let paths: Vec<PathBuf> = paths
             .into_iter()
-            // Moved where they are, nothing happens; a folder never goes into itself.
+            // Moved or linked where they are, nothing happens; a folder never goes into itself.
             .filter(|p| action == Action::Copy || p.parent() != Some(dest.as_path()))
-            .filter(|p| !dest.starts_with(p))
+            .filter(|p| action == Action::Link || !dest.starts_with(p))
             .collect();
         if paths.is_empty() {
             return Task::none();
         }
-        match action {
-            Action::Copy => self.spawn(texts::copying(paths.len()), move || {
-                done(ops::copy_into(&paths, &dest)?)
-            }),
-            Action::Move => self.spawn(texts::moving(paths.len()), move || {
-                done(ops::move_into(&paths, &dest)?)
-            }),
+        if action == Action::Link {
+            // Links taken nothing from where they point: undone, they go to the trash.
+            return self.make_links(paths, dest);
         }
+        Task::perform(
+            async move {
+                let moving = action == Action::Move
+                    && (forced || !crate::transfer_job::crosses_disks(&paths, &dest));
+                let names = crate::transfer_job::taken(&paths, &dest);
+                (paths, dest, moving, names)
+            },
+            |(paths, dest, moving, names)| Message::Taken(paths, dest, moving, names),
+        )
     }
 
-    /// The folder under a drop has waited long enough: it opens (spring-loaded folders).
+    /// Links in `dest` to `paths`, off the interface thread, undone by Ctrl+Z (lot E-26).
+    fn make_links(&mut self, paths: Vec<PathBuf>, dest: PathBuf) -> Task<Message> {
+        let text = sherlock_ui::texts::evidence::linking(paths.len());
+        self.spawn_step(text, move || {
+            super::made(crate::ops::link_into(&paths, &dest)?)
+        })
+    }
+
+    /// The folder under a drop has waited long enough: it opens (spring-loaded folders). So do a
+    /// folder of the sidebar or of the path bar, and a tab shows itself (lot E-27), as in the
+    /// Finder.
     pub(super) fn dnd_spring(&mut self) -> Task<Message> {
         let Some(over) = self.dnd.over.as_mut() else {
             return Task::none();
         };
-        let Some(index) = over
-            .target
-            .filter(|_| over.since.elapsed() >= drag::SPRING_DELAY)
-        else {
+        if let Some(place) = over.place.clone() {
+            if over.sprung || !over.allowed || over.place_since.elapsed() < drag::SPRING_DELAY {
+                return Task::none();
+            }
+            over.sprung = true;
+            return match place {
+                Place::Folder(dir) => self.update(Message::Go(Location::Folder(dir))),
+                Place::Tab(i) if i != self.tabs.active => self.switch_tab(i),
+                _ => Task::none(),
+            };
+        }
+        if over.since.elapsed() < drag::SPRING_DELAY {
+            return Task::none();
+        }
+        let Some(dir) = over.target.take() else {
             return Task::none();
         };
-        over.target = None;
         over.since = Instant::now();
-        let Some(dir) = self.entries.get(index).map(|e| e.path.clone()) else {
-            return Task::none();
-        };
         self.update(Message::Go(Location::Folder(dir)))
     }
 
-    /// A folder lit under a drop: the frames tick for its spring.
+    /// A folder or a place lit under a drop: the frames tick for its spring.
     pub(super) fn dnd_waiting(&self) -> bool {
-        self.dnd.over.as_ref().is_some_and(|o| o.target.is_some())
+        self.dnd.over.as_ref().is_some_and(|o| {
+            o.target.is_some()
+                || o.place
+                    .as_ref()
+                    .is_some_and(|p| *p != Place::Trash && !o.sprung)
+        })
     }
 
     /// How lit the drop target is, between 0 and 1: steady, then blinking before it opens.
     pub(crate) fn drop_light(&self) -> Option<(Option<usize>, f32)> {
-        let over = self.dnd.over.as_ref().filter(|o| o.allowed)?;
-        let Some(target) = over.target else {
+        let over = self
+            .dnd
+            .over
+            .as_ref()
+            .filter(|o| o.allowed && o.place.is_none())?;
+        let Some(target) = over
+            .target
+            .as_ref()
+            .and_then(|t| self.entries.iter().position(|e| e.path == *t))
+        else {
             return Some((None, 1.0));
         };
-        let waited = over.since.elapsed().as_secs_f32();
-        let delay = drag::SPRING_DELAY.as_secs_f32();
-        let blinking = delay * 0.6;
-        let light = if waited < blinking {
-            1.0
-        } else {
-            let t = (waited - blinking) / (delay - blinking) * drag::SPRING_BLINKS as f32;
-            0.5 + 0.5 * (t * std::f32::consts::TAU).cos()
+        let light = match over.steady {
+            true => 1.0,
+            false => spring_light(over.since),
         };
         Some((Some(target), light))
+    }
+
+    /// Where files hover over the listing, for its scroll at the edges (lot E-27).
+    pub(super) fn dnd_hover(&self) -> Option<Point> {
+        self.dnd
+            .over
+            .as_ref()
+            .filter(|o| o.place.is_none())
+            .map(|o| o.at)
+    }
+}
+
+/// How lit a target under a drop is, `since` it is under the pointer: steady, then blinking
+/// before it springs open.
+fn spring_light(since: Instant) -> f32 {
+    let waited = since.elapsed().as_secs_f32();
+    let delay = drag::SPRING_DELAY.as_secs_f32();
+    let blinking = delay * 0.6;
+    if waited < blinking {
+        1.0
+    } else {
+        let t = ((waited - blinking) / (delay - blinking)).min(1.0) * drag::SPRING_BLINKS as f32;
+        0.5 + 0.5 * (t * std::f32::consts::TAU).cos()
     }
 }
 

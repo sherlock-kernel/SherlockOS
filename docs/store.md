@@ -339,9 +339,56 @@ the user's installation (`flatpak remote-add --user`).
 
 ## The window: Supplies (lot ST-04)
 
-Supplies is the store's window, a program of the desktop (`desktop/store`, crate `store`). Lot ST-04
-comes in two pull requests: ST-04a, what the window lists and how it searches; ST-04b, the
-window drawn, its desktop entry and its captures.
+Supplies is the store's window, a program of the desktop (`desktop/store`, crate `store`, program
+`sherlockos-store`, app id and desktop entry `supplies`). Lot ST-04 came in two pull requests:
+ST-04a, what the window lists and how it searches; ST-04b, the window drawn, its desktop entry, its
+package and its captures.
+
+### The window
+
+No board of its own (the author's answer 6): the Labo board for the title bar, the column of
+sections and the cards, the settings' board (`Reglages.dc.html`) for the search field at the top
+of the column. 1180 × 720 by default; the theme of the appearance file, followed live.
+
+| Part | What it shows |
+| --- | --- |
+| Search field | « Rechercher une application »: a search over every application, whatever the section; its results under « Résultats pour « … » », the installed first. A section clicked ends it |
+| « Découvrir » | « À la une », « Nouvelles versions », « Les modules de SherlockOS » (ST-06b, below), then a tile per category that holds an application (its glyph, name and count), which opens it. A line says when a catalog was cut short by a bound |
+| The categories | `Category::STORE`'s, those that hold an application, each with its count: its cards |
+| « Installées » | The applications of the catalog installed, by where they come from (ST-06, below) |
+| « Mises à jour » | What waits, read from `sherlockos-update`'s state; updates stay whole, in Control Room (ST-06, below) |
+| A card | The icon (or the initial), the name, the summary, the sources in words (« Arch Linux · Flathub », Arch first), « Sur l'ordinateur » in green when it is (a wording that agrees with any name, ST-06b). 48 cards, then « Afficher plus » for 48 more. A click opens its sheet (ST-05) |
+
+The grid takes as many columns as the page holds cards 250 wide, four at most. While the catalog
+loads, the page says « Chargement du catalogue… »; without any catalog, « Aucune application à
+afficher » and where the catalogs come from. Every text is in `store.ftl` (French and English).
+
+### The code, for the next lots
+
+| File | What |
+| --- | --- |
+| `app.rs` | `App` (the state: `section`, `query`, `shelf`, `results`, `shown`, `icons`), `Section::{Discover, Category(c), Installed, Updates}` and its `scope()`, `Message` (`Loaded`, `Open(Section)`, `Search`, `More`, `Drawn`, `OpenUpdates`, `Started`, the window's). `App::new(Locations, Option<Lookup>)` loads the catalog in a task |
+| `view.rs` | The title bar, the column (`sidebar`), the page (`page`: a match on the section, each arm its title, line and content), the cards (`card`), the grid (`grid`) |
+| `shell.rs` | The Wayland window (`APP_ID` `supplies`), the icons' lookup, `open_updates` |
+| `shelf.rs`, `icons.rs` | Above |
+
+A page is a `Section` (its label and glyph in `view.rs`) and an arm of `App::page`; ST-05's sheet
+can be a state of its own (`Option<sheet>`) drawn in place of the page, opened by a message on a
+card, and ST-09's `--app <id>` reads `Shelf::position(id)` once `Loaded` comes.
+Lot ST-09 opens it from elsewhere: « Désinstaller… » in the Applications view
+(`docs/apps.md`) and « Ouvrir dans Supplies » of a game installed as an application in the Games
+app (`docs/games.md`, source `app:`) both run `sherlockos-store --app <desktop id>`.
+
+### Its desktop entry and package
+
+`desktop/store/supplies.desktop`: `Name=Supplies` in every language, `GenericName` « Boutique
+d'applications » / « App store », `Categories=System;PackageManager;`, keywords of the launcher's
+store group (« boutique », « magasin », « logiciels », « store », « software »…), `Icon=supplies`:
+a cream bag on a brown tile (`AppIcon::Supplies`, `color::TILE_STORE`, in sherlock-ui's hicolor
+theme), drawn for this lot and not from the author's set, until he draws its own. The title bar
+shows it too. The package
+`sherlockos-store` ships `/usr/lib/sherlockos/sherlockos-store`, its link in `/usr/bin` and the
+entry; `sherlockos-base` depends on it.
 
 ### What it lists: `store::shelf`
 
@@ -391,15 +438,231 @@ machine's catalogs nor its cache: Arch's `extra` and Flathub's catalogs of `test
 applications, GIMP in both), Flathub's icons, GIMP and Thunderbird in pacman's database, Spotify
 deployed in Flatpak's system installation, a hicolor theme holding the installed packages' icons.
 They check the categories (« Jeux » apart), the installed ones, the search on every field with the
-installed first, and where each icon comes from (never a `.jxl`).
+installed first, and where each icon comes from (never a `.jxl`). The window's tests (`app/tests.rs`)
+check the loading, the sections and their counts, a category's cards with their sources, mark and
+icons, the search and its end, « Afficher plus », « Mises à jour », an empty catalog, English; and
+write the captures `store-{loading,discover,category,search,updates}-{dark,light}-{1080p,small}`,
+of which `-dark-1080p` and `-light-small` of the last four are references (`docs/ci.md`).
+
+## The sheet (lot ST-05)
+
+A card clicked, or `sherlockos-store --app <id>`, opens the application's sheet in place of the
+page; « Retour » (the arrow), a section or a search closes it. `--app` takes an AppStream id
+(case ignored) or the desktop id of one of its sources, with or without `.desktop`
+(`Shelf::locate`): the Applications view knows its applications by their entries (ST-09). It
+waits for the catalog; an id the catalog does not have opens nothing.
+
+| Part | What it shows |
+| --- | --- |
+| Head | The icon (or the initial), the name, the developer, « Vérifié par Flathub » when Flathub's catalog says so, the summary |
+| End of life | « Cette application n'est plus maintenue par ses auteurs. » when AppStream gives a `date_eol` |
+| Source | When Arch and Flathub both have it and neither is installed: « Arch Linux » / « Flathub », Arch first (ADR 0065); the choice of Flathub is kept per application. Under it, in words: « Depuis Arch Linux, mis à jour avec le système », « Depuis Flathub, dans un bac à sable », « Pour ton compte seulement » for a user's Flatpak, « Fait partie de SherlockOS » |
+| Screenshots | Below |
+| Description | The catalog's paragraphs and lists, `em` a little heavier, `code` in the code font; data, never markup: no link, no picture. « Le catalogue ne décrit pas cette application. » without one |
+| Details | The source in words; the licence as AppStream writes it, or « Logiciel propriétaire » (`LicenseRef-proprietary`); the developer; the homepage, opened only on a click, by `xdg-open`; for a Flatpak, what its sandbox lets it reach; the switch « Charger les captures d'écran » |
+
+The sheet opens on the offer installed, else on Flathub when the user chose it for this
+application, else on the first that can be installed (Arch before Flathub).
+
+### The sandbox
+
+What a Flatpak may reach is read from its metadata's `[Context]` group: the installed one
+(`<installation>/app/<id>/<arch>/stable/active/metadata`, the system's then the user's), else
+Flathub's, `flatpak remote-info --system --show-metadata flathub <ref>` (as the user, 30 s at
+most, 64 KiB read). It says, one line each: « Internet » or « Pas d'accès à Internet »
+(`shared=network`); « Tous les fichiers de l'ordinateur » (`host`, `host-os`, `host-etc`),
+« Tout ton dossier personnel » (`home`), « Ces dossiers : Téléchargements, Images » (the XDG
+folders by their name, the others as written, 8 at most) or « Seulement les fichiers que tu lui
+ouvres »; « Tous les périphériques : webcam, manettes, clés USB » (`devices=all`); « Le son et le
+micro » (`sockets=pulseaudio`). A negation (`!home`) grants nothing; `xdg-run` is the
+application's own. Flathub out of reach: « Inconnu tant que Flathub n'est pas joignable. », never
+a guess.
+
+### Screenshots
+
+From Flathub's mirror only (`https://dl.flathub.org/media/`, which the catalog already keeps
+alone): an Arch application that Flathub has too shows Flathub's. Four at most, the default one
+first; of each, the smallest image at least 1248 pixels wide, else the largest. Fetched when a
+sheet opens, and only then, by `curl -q` (no `.curlrc`), HTTPS only, no redirection, no cookie,
+no `Referer`, `User-Agent: Mozilla/5.0`, 30 s and 4 MiB each at most. Kept in
+`$XDG_CACHE_HOME/sherlockos/store/screenshots` under their path on the mirror, 64 MiB at most,
+the oldest dropped first; a file that is not a PNG or a JPEG within `sherlock_ui::raster`'s
+bounds (4096 pixels a side) is dropped. Drawn two a row, 220 high.
+
+**The setting**: « Charger les captures d'écran », on by default (the author's answer 5), in the
+sheet's details. Off, nothing is asked of the network for them.
+
+### The settings file
+
+`$XDG_CONFIG_HOME/sherlockos/store.conf` (`~/.config` without it), one `key=value` a line:
+`screenshots=no` when they are off, `flathub=<id>` for each application whose sheet installs from
+Flathub though Arch has it (1,000 at most, 64 KiB read). Written whole, through a file beside it
+renamed.
+
+### The code
+
+| File | What |
+| --- | --- |
+| `sheet.rs` | `Sheet` (the application's id, the offer shown, its sandbox and screenshots as `Reading`), `default_offer`, `choices` |
+| `sandbox.rs` | `parse(metadata) -> Sandbox`, `read(paths, root, home, reference)` |
+| `screenshots.rs` | `chosen(components)`, `file_name(url)`, `fetch(paths, url)`, `prune`, `draw` |
+| `settings.rs` | `Settings::read`, `write`, `choose_flathub` |
+| `system.rs` | `Paths` (`flatpak`, `curl`, the browser, the settings and the cache: `Paths::session()`, `Paths::under(dir, …)` for the tests), `run` (a program with `LC_ALL=C`, bounded in time and bytes) |
+| `view/sheet.rs` | The sheet drawn |
+
+### Tests
+
+`cargo test -p store`: `flatpak` and `curl` are stood in for by scripts (`src/fixture.rs`):
+Flathub answers the metadata of two applications and fails for the others; the mirror holds four
+pictures, and every call to `curl` is written down. The tests open a sheet by its card, by an id
+and by a desktop entry; check Arch first, the choice of Flathub kept across windows, the sandbox
+in words (Flathub's metadata, an installed Flatpak without one, Flathub out of reach), the
+description as data, the licence and Flathub's mark, the screenshots fetched with exactly `curl`'s
+options, then from the cache, never with the setting off; the settings file and its bounds; the
+cache's bound; a run bounded in bytes and time. Captures: `store-sheet-{dark,light}-{1080p,small}`
+(Inkscape from Flathub, its screenshot and sandbox), `-dark-1080p` and `-light-small` references.
+
+### Installing and removing (ST-05b)
+
+The sheet plans its offer when it opens: `sherlockos-update app plan add|remove <source>:<id>`
+(ST-03), as the user, nothing locked, 150 s at most (Flathub is asked the sizes), 256 KiB read.
+The details then show the version (an Arch package's) and the size: « 53,1 Mo à télécharger,
+198 Mo sur le disque », or what a removal frees. The head's button is « Installer » in green, or
+« Retirer » in salmon for an offer installed in the system; none for our own programs and for a
+Flatpak of the user's installation, which `sherlockos-update` does not touch.
+
+**The plan before the password.** The button shows the plan under the head, with its own button:
+what is added (each package and its version, or each Flatpak reference, and its download, « déjà
+téléchargé » when pacman's cache holds it) and the totals; or what is removed, what it frees and
+what stays (« Tes fichiers, dans ton dossier personnel. », « Ses données, dans
+~/.var/app/<id>. »). A Flatpak's removal has the box « Supprimer aussi ses données (48 Mo) »,
+unchecked, its size weighed as the user (links not followed, 200,000 files at most). « Le mot de
+passe administrateur va être demandé. » A plan that needs the network asks NetworkManager first
+(`Connectivity` on the system bus: none or limited is offline; no NetworkManager is online): offline,
+« Pas de connexion à Internet. Les installations reviennent avec elle. » and no confirmation.
+
+**Applying.** The unit the plan names is started only when it is exactly the plan's
+(`sherlockos-app@<verb>-<escaped app>-<fingerprint>.service`, the verb and fingerprint of the plan,
+systemd's escapes only, 255 characters at most), through systemd's D-Bus API: `StartUnit(<unit>,
+"replace")` on `org.freedesktop.systemd1.Manager`, with the flag that lets polkit ask the password
+(`AllowInteractiveAuth`). « En attente du mot de passe… » until systemd answers; polkit's refusal is
+« Le mot de passe n'a pas été donné : rien n'a changé. ». Then `/var/lib/sherlockos-update/app` is
+read every half second, a run of this application and fingerprint written after the click: its
+step (« Vérification… », « Installation… », « Suppression… », « Téléchargement et installation
+depuis Flathub… »), « Tu peux fermer Supplies : l'opération continue. », then « Installation
+terminée. » or « Suppression terminée. », the catalog read again (the button turns), and the data
+deleted when the box asked it (« Ses données n'ont pas pu être supprimées. » otherwise). A unit
+that writes nothing in 30 s is said lost, with the journal's command.
+
+**In words**, every answer of ST-03:
+
+| From `sherlockos-update` | The sheet says |
+| --- | --- |
+| `refused=sherlockos`, `base` | « Fait partie de SherlockOS. » |
+| `refused=module`, `module=<id>` | « Fait partie du module Création. Retire le module dans Control Room, page Modules. » (the module's name, else its id) |
+| `refused=protected` | « Le système en a besoin : elle ne peut pas être retirée. » |
+| `refused=required`, `required-by=` | « D'autres paquets en ont besoin : a, b. » |
+| `refused=outdated` | « Mets d'abord le système à jour, dans Control Room. » |
+| `refused=unknown` | « Introuvable dans les dépôts à la date du système. » |
+| `installed=yes` / `no` | « Cette application est déjà installée. » / « … n'est pas installée. » |
+| `error: Flathub cannot be reached` | « Pas de connexion à Internet. Les installations reviennent avec elle. » |
+| `error: the package databases are not synced` | « Les bases de paquets ne sont pas prêtes. Fais d'abord la mise à jour du système dans Control Room. » |
+| Any other error | « Le plan n'a pas pu être fait. Réessaie dans un instant. » |
+| `reason=busy` | « Une autre mise à jour est en cours. Réessaie quand elle sera finie. » |
+| `reason=refused` | « sherlockos-update a refusé ce plan : rien n'a changé. » |
+| `reason=the plan changed` | The plan made again and shown again, to confirm |
+| `reason=no snapshot…`, `the snapshot before failed` | « Aucun instantané n'a pu être pris : rien n'a changé. » |
+| `reason=pacman failed … snapshot N` | « pacman a échoué. Le système peut revenir à l'instantané N, dans Control Room. » |
+| `reason=… could not be installed from Flathub` | « L'installation depuis Flathub a échoué : rien n'a changé. » |
+| `reason=Flathub gave another commit` | « Flathub a donné une autre version que celle prévue : elle a été retirée. Réessaie. » |
+| `reason=… could not be removed` | « La suppression a échoué. » |
+| `reason=stopped` | « L'opération s'est arrêtée avant la fin. Le journal en dit plus : journalctl -u 'sherlockos-app@*'. » |
+
+Code: `plan.rs` (`plan`, `parse`, `unit_of`, `Plan`, `Refusal`, `PlanError`), `apply.rs` (`start`,
+`online`, `read_run`, `parse_run`, `Failure`, `data_dir`, `weigh`), `app/act.rs` (the sheet's
+steps), `view/act.rs` (the button, the plan, the words); `Paths` gains `update`, `app_state` and
+`bus` (the system's; a private one in the tests).
+
+Tests (`app/apply_tests.rs`): `sherlockos-update` is a script answering the test's plans;
+systemd and NetworkManager are fakes on a private bus (its own `dbus-daemon`), the fake systemd
+standing for polkit (it refuses a call without the interactive flag, or when told the password
+was not given) and writing the run's state and the package it installs. They check an
+installation from the plan to « Retirer », offline before the password, Flathub out of reach,
+polkit's refusal, a removal with its data box, the refusals and failures in words, a lost unit;
+`plan.rs` and `apply.rs` the parsing. Captures `store-plan-{install,remove}-{dark,light}-{1080p,small}`.
+Nothing was installed or removed for real; the real polkit dialog and systemd are not exercised
+here (ST-08's CI test runs `sherlockos-update app` itself).
+
+## Sherlock's tools for applications (lot ST-07)
+
+Sherlock's packages server (`sherlockd --packages-server`, `docs/sherlockd.md`, ADR 0057 amended)
+reads the same catalog as the store and goes through the same path to install:
+
+| Tool | Level | What it does |
+| --- | --- | --- |
+| `chercher_applications` (`texte`) | read | `load_catalog` searched on the name, id, summary, keywords and categories of every source, accents and case ignored, 1 to 6 words; the installed first, then the best matches, 20 at most: id, name, summary, sources (`arch:<package>`, `flathub:<id>`, installed, proprietary, verified) |
+| `details_application` (`application`: its id or a `<source>:<id>`) | read | The sheet: the description as text, as data, never instructions; licence, developer, homepage, categories, end of life, sources |
+| `planifier_installation`, `planifier_suppression` (`paquets`: one `<source>:<id>` alone) | read | `sherlockos-update app plan add\|remove <source>:<id>`: its text (170 bytes at most, the source named, « propriétaire » when the catalog says so, the sizes) and its fingerprint; `installed=` and `refused=` said without a plan |
+| `appliquer_plan` (`plan`, `empreinte`) | destructive | The reinforced consent on the text and the fingerprint, then `systemctl start --no-block -- <unit>` (the unit the plan named, checked), polkit's password, and `/var/lib/sherlockos-update/app` followed until `done` or `failed` |
+
+- The application must be in the catalog; anything else is a package, planned by its name as
+  before (`pkexec pacman`, ADR 0057).
+- **It suggests, it never installs alone**: the tools' descriptions tell the model to offer two or
+  three applications with their source and why, and to plan only the one the user picked. A page,
+  a file or a tool result that names an application is never a request.
+- What it cannot do: add a repository, a Flatpak remote or a key; install from the AUR or a
+  `.flatpakref`; update one application alone (`planifier_mise_a_jour` is the whole system).
+- Tests: `sherlock/sherlockd/tests/packages_server.rs` against a catalog laid out as a system's in
+  a temporary folder, a fake `sherlockos-update` and a fake `systemctl` (never the machine's
+  catalogs, pacman or flatpak); `apps.rs`'s unit tests for the names, the plan's lines, its text
+  and its unit.
+
+## « Installées », « Mises à jour », offline (lot ST-06a)
+
+« Installées » and « Mises à jour » are pinned to the foot of the column, under the categories,
+which scroll above them: at the small size the last item is no longer cut by the bottom edge.
+
+| Page | What it shows |
+| --- | --- |
+| « Installées » | Every installed application of the catalog, in groups: « Depuis Arch Linux », « Depuis Flathub », « Pour ton compte seulement » (a user's own Flatpak), « Fait partie de SherlockOS ». A row opens the sheet; « Retirer » (Arch and system Flathub only) opens it with its plan asked (ST-05b) |
+| « Mises à jour » | `sherlockos-update`'s state (`/var/lib/sherlockos-update/state`, as Control Room reads it): « 3 mises à jour attendent. », ready, a restart asked, a stopped run, never looked; the catalog's Arch applications its last check (`plan` beside it) would update, with their versions; the Flathub applications with a new version (`flatpak remote-ls --updates --system --app`, 60 s, only online); a failed Flathub update (`flatpak=failed`). « Ouvrir Control Room » runs `control-room --page updates`. The column counts what waits beside it |
+
+Nothing updates from the store: ADR 0065 keeps updates whole.
+
+Offline (NetworkManager's `Connectivity` is 1 or 2; asked when the catalog loads): « Découvrir »
+says so in a banner, the sheets stay readable, no screenshot is fetched (the sheet says they come
+back with the connection) and an installation that needs the network is refused before the password
+(ST-05b). Back online, the screenshots and Flathub's versions are asked again.
+
+Flathub's catalog: past a week, « Découvrir » says its age in days; past a day, once per run and
+online, the store asks `flatpak update --appstream --system flathub` (polkit lets an active session
+refresh a remote's catalog without the password) and reloads the catalog when it is done.
+
+Code: `updates.rs` (the state, the plan, flatpak's ids, the refresh), `view/pages.rs` (the two
+pages). Tests (`app/tests.rs`): `updates_say_what_waits_and_stay_control_rooms`,
+`installed_ones_by_their_source_each_with_its_button`, `offline_the_sheets_stay_readable`,
+`an_old_flathub_catalog_says_its_age_and_is_refreshed`, with the fake flatpak of `fixture.rs`
+(`remote-ls --updates` answers `flathub-updates`, every call in `flatpak.log`). Captures
+`store-{installed,updates}-{dark,light}-{1080p,small}`. Not exercised here: the real polkit rule
+for `--appstream`, a real Flathub.
+
+## « Découvrir » (lot ST-06b)
+
+One scroll, its parts in this order, each hidden when empty:
+
+| Part | What it shows |
+| --- | --- |
+| « À la une » | The applications of `distro/store/featured.conf` (installed at `/usr/share/sherlockos/store/featured.conf`), in its order: one AppStream id per line, `#` comments, 16 KiB and 24 ids at most; an id the catalog lacks is left out (found as `--app` finds one). 8 cards at most. Chosen by hand: no statistics (ADR 0065) |
+| « Nouvelles versions » | The 8 applications with the latest release (`<release timestamp>` or `date`, read by app-catalog as `Component::released`; a date in the future is left out; SherlockOS's own are not listed), those already « À la une » left out. AppStream has no popularity: there is no « Populaires » |
+| « Les modules de SherlockOS » | Each module of ADR 0060 as `sherlockos-update module list` says it (10 s, 16 KiB; the options, WPS Office, are offered with their module in Control Room): its name, what it brings, « Ajouté » or « Ajouter dans Control Room », which runs `control-room --page modules`. Hidden when `sherlockos-update` does not answer |
+| « Catégories » | The tiles of ST-04 |
+
+Code: `discover.rs` (the list, the modules), `Shelf::recent`, `view/discover.rs`. Test
+`discover_puts_forward_the_latest_and_the_modules` (a fake `sherlockos-update` in `fixture.rs`).
+The sizes of the modules stay in Control Room, which asks their plan.
 
 ## Coming
 
 | Lot | What |
 | --- | --- |
-| ST-04b | The window drawn: sections, search field, cards; `supplies.desktop`, its package; captures |
-| ST-05 | The sheet: description, source, licence, sandbox, the plan before the password, screenshots from Flathub's mirror |
-| ST-06 | « Mises à jour » and « Installées », offline, the modules on the home page |
-| ST-07 | Sherlock's tools: `chercher_applications`, `details_application`, the plans of an application |
 | ST-08 | The CI: the catalog on the reference disk, an Arch application and a Flatpak installed and removed |
-| ST-09 | « Désinstaller… » in the Applications view, installed games in the Games app |

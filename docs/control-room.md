@@ -497,6 +497,28 @@ page opens and every 5 s while it stays open (`src/updates.rs`, `src/pages/updat
   Flatpak with a new version (`flatpak remote-ls --updates --app`), updated with the system. The
   drivers and the applications are read as the page opens and after an installation, not every
   5 s.
+- **« Paquets AUR »** (lot AU-02, ADR 0067, `docs/aur.md`; `src/aur.rs`, `src/pages/aur.rs`), when
+  an AUR package is installed or the check could not answer: what the user's own check found
+  (`~/.local/state/sherlockos/aur/state`, read every 5 s), the foreign packages the AUR does not
+  know, yay or paru installed. Each update: `name old → new`, its maintainer, in amber when it
+  changed (« Nouveau mainteneur », with a badge), when there is none, when the package is flagged
+  out of date, when its sources come from a new host, when the installed version is not in the
+  recipe's history. « Voir les changements » opens the recipe's diff since the installed version
+  (`~/.cache/sherlockos/aur/<base>/diff`), coloured as `git diff` does, its first 600 lines and
+  where the rest is. « Mettre à jour… » asks `sherlockos-update aur plan <base>` and says what will
+  happen (built here with the user's rights in a sandbox, installed with the administrator's
+  password, a snapshot first), the dependencies from the repositories and their size, or why it
+  cannot (another AUR update first, a partial upgrade, base-devel missing…). A new maintainer:
+  « Construire et installer » waits for the box « J'ai lu les changements du nouveau mainteneur ».
+  Then root's `sherlockos-aur@deps-…` when there are dependencies, the user's
+  `sherlockos-aur-build@<base>` (`systemctl --user`), root's `sherlockos-aur@install-…`, each
+  started when the previous one's record (`/var/lib/sherlockos-update/aur/run`, the build's
+  `status`) says it is done; a failure says its step and its cause, the build's its log. « Rechercher
+  des mises à jour » asks the AUR too (`sherlockos-update aur check --now`). Lot AU-04 adds the
+  toggle « Mettre à jour automatiquement les paquets AUR déjà approuvés » (`aur_auto` of
+  `update.conf`, through pkexec as the other settings, what it gives up said under it) and, under
+  a package root's automatic run left to the user, why (« Pas mis à jour automatiquement : son
+  mainteneur a changé. »), read from `/var/lib/sherlockos-update/aur/automatic`.
 - **« Réglages »** (lot D-26k3): the mode, the time and the battery, written through `pkexec`
   (polkit asks the administrator's password, kept a few minutes); one change at a time, a
   refusal said under its row. « Installer sans interrompre » says when the service never installs: during a
@@ -518,6 +540,12 @@ page opens and every 5 s while it stays open (`src/updates.rs`, `src/pages/updat
 | A restart asked | ![Updates, restart](control-room/updates-restart-wide-dark.png) |
 | A run under way | ![Updates, progress](control-room/updates-progress-wide-dark.png) |
 | Drivers, firmware armed, applications | ![Updates, firmware](control-room/updates-firmware-wide-dark.png) |
+| AUR: a diff open, a new maintainer, dark | ![Updates, AUR](control-room/updates-aur-wide-dark.png) |
+| AUR, light | ![Updates, AUR, light](control-room/updates-aur-wide-light.png) |
+| AUR, narrow | ![Updates, AUR, narrow](control-room/updates-aur-narrow-light.png) |
+| AUR, in English | ![Updates, AUR, English](control-room/updates-aur-en-wide-light.png) |
+| AUR: the plan, confirmed | ![Updates, AUR, confirm](control-room/updates-aur-confirm-wide-light.png) |
+| AUR: the automatic option, an update it left | ![Updates, AUR, automatic](control-room/updates-aur-auto-wide-light.png) |
 
 ### Users (D-26r)
 

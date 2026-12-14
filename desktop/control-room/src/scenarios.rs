@@ -51,10 +51,19 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
     paths.apps = apps_dirs(&tmp.0);
     // Never the real one: a fake `pactl` (`fake_pactl`), or none at all.
     paths.pactl = tmp.0.join("no-pactl").into_os_string();
-    let (app, _) = App::new(Config {
+    let (mut app, _) = App::new(Config {
         paths,
         page: Page::Appearance,
     });
+    // Never the user's AUR state nor `sherlockos-update`: nothing under the bench.
+    app.updates.aur.paths = crate::aur::Paths {
+        state: tmp.0.join("aur-state"),
+        cache: tmp.0.join("aur-cache"),
+        run: tmp.0.join("aur-run"),
+        automatic: tmp.0.join("aur-automatic"),
+        program: tmp.0.join("no-sherlockos-update").into_os_string(),
+        systemctl: tmp.0.join("no-systemctl").into_os_string(),
+    };
     (tmp, app)
 }
 
@@ -2425,3 +2434,272 @@ mod keylight;
 mod modules;
 mod recommendations;
 mod users;
+
+/// Lot AU-02 (ADR 0067): the section « Paquets AUR » of « Mises à jour » reads the state of
+/// `sherlockos-update aur check`; each recipe's diff opens under its package, coloured; a new
+/// maintainer is said, and his update waits for the box « J'ai lu… »; the plan comes from
+/// `sherlockos-update aur plan` (a fake), then root's unit of the dependencies, the user's build
+/// unit and root's install unit start in turn (a fake `systemctl` that logs), each when the last
+/// one's record says done. Captures: `updates-aur-<size>-<theme>`, `updates-aur-confirm-wide-light`,
+/// `updates-aur-en-wide-light`, `updates-aur-auto-wide-light`.
+#[test]
+fn the_aur_section_shows_the_changes_and_asks_before_building() {
+    use crate::aur::{self, Msg, Stage};
+    use crate::updates::{self, Msg as Updates};
+    use std::os::unix::fs::PermissionsExt;
+    let (tmp, mut app) = bench("updates-aur", Vec::new());
+    // The system's update: nothing to install, checked this morning.
+    let conf = tmp.0.join("update.conf");
+    fs::write(&conf, include_str!("../../../distro/update/update.conf")).expect("update.conf");
+    let state = tmp.0.join("state");
+    fs::write(&state, "result=up-to-date\nchecked=2026-12-14T03:00:12Z\n").expect("state");
+    app.updates.paths = updates::Paths {
+        conf,
+        state,
+        progress: tmp.0.join("progress"),
+        proc: PathBuf::from("/proc"),
+        boot_id: tmp.0.join("boot_id"),
+        pacman_log: tmp.0.join("pacman.log"),
+        pkexec: tmp.0.join("no-pkexec").into_os_string(),
+        helper: "/usr/lib/sherlockos/sherlockos-update-settings".into(),
+        systemctl: tmp.0.join("no-systemctl").into_os_string(),
+        hardware_packages: tmp.0.join("no-hardware-packages").into_os_string(),
+        hardware_install: "/usr/lib/sherlockos/sherlockos-hardware-install".into(),
+        fwupdmgr: tmp.0.join("no-fwupdmgr").into_os_string(),
+        secure_boot: tmp.0.join("no-secure-boot").into_os_string(),
+        flatpak: tmp.0.join("no-flatpak").into_os_string(),
+    };
+    // The check's state: Claude Desktop with a new host, a library whose maintainer changed.
+    let paths = app.updates.aur.paths.clone();
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    fs::write(
+        &paths.state,
+        format!(
+            "checked=2026-12-14T09:00:00Z\ntried=2026-12-14T09:00:00Z\nresult=available\ncount=2\n\
+             helper=yay\n\
+             package name=claude-desktop installed=1.0.3-1 version=1.1.0-1 base=claude-desktop \
+             maintainer=alice flags=- commit={commit} newhosts=downloads.example.com\n\
+             package name=libthing installed=2.1-1 version=2.2-1 base=libthing maintainer=mallory \
+             flags=maintainer-changed previous=alice commit={commit}\n\
+             current name=yay-bin installed=12.4-1 base=yay-bin maintainer=bob flags=-\n"
+        ),
+    )
+    .expect("aur state");
+    for (base, diff) in [
+        (
+            "claude-desktop",
+            "diff --git a/PKGBUILD b/PKGBUILD\nindex 1111111..2222222 100644\n--- a/PKGBUILD\n\
+             +++ b/PKGBUILD\n@@ -1,9 +1,9 @@\n pkgname=claude-desktop\n-pkgver=1.0.3\n+pkgver=1.1.0\n\
+             \x20pkgrel=1\n arch=('x86_64')\n depends=('electron33' 'nodejs')\n\
+             -source=(\"https://storage.example.com/claude-$pkgver.deb\")\n\
+             +source=(\"https://downloads.example.com/claude-$pkgver.deb\")\n\
+             -sha256sums=('9f2c…')\n+sha256sums=('4be1…')\n\
+             diff --git a/.SRCINFO b/.SRCINFO\n@@ -1,3 +1,3 @@\n pkgbase = claude-desktop\n\
+             -\tpkgver = 1.0.3\n+\tpkgver = 1.1.0\n",
+        ),
+        (
+            "libthing",
+            "diff --git a/PKGBUILD b/PKGBUILD\n@@ -1,4 +1,5 @@\n-# Maintainer: alice\n\
+             +# Maintainer: mallory\n pkgname=libthing\n-pkgver=2.1\n+pkgver=2.2\n\
+             +install=libthing.install\n",
+        ),
+    ] {
+        fs::create_dir_all(paths.cache.join(base)).expect("cache");
+        fs::write(paths.cache.join(base).join("diff"), diff).expect("diff");
+    }
+    let read =
+        |app: &App| Message::Updates(Updates::Read(Box::new(updates::read(&app.updates.paths))));
+    let read_aur =
+        |paths: &aur::Paths| Message::Updates(Updates::Aur(Msg::Read(Box::new(aur::read(paths)))));
+    let _ = app.update(Message::Go(Page::Updates));
+    let _ = app.update(read(&app));
+    let _ = app.update(read_aur(&paths));
+    let listed = app.updates.aur.read.clone().expect("read");
+    assert_eq!(listed.packages.len(), 2);
+    assert_eq!(listed.current, 1);
+    assert!(listed.packages[1].maintainer_changed());
+
+    // « Voir les changements » opens the diff under its package.
+    app.settle();
+    let clicked = |app: &App, label: &str| -> Vec<Message> {
+        let mut ui = simulator(app, SIZES[0].0);
+        ui.click(label).expect(label);
+        ui.into_messages().collect()
+    };
+    let messages = clicked(&app, t::AUR_SHOW_CHANGES.get());
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Updates(Updates::Aur(Msg::Toggle(base)))] if base == "claude-desktop"
+        ),
+        "{messages:?}"
+    );
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Toggle(
+        "claude-desktop".into(),
+    ))));
+    let lines = aur::read_diff(&paths, "claude-desktop");
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Diff(
+        "claude-desktop".into(),
+        lines,
+    ))));
+    let (open, lines) = app.updates.aur.open.clone().expect("open");
+    assert_eq!(open, "claude-desktop");
+    assert_eq!(lines[0], (aur::Kind::File, "PKGBUILD".to_owned()));
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = in_theme(which);
+        app.settle();
+        for &(size, size_name) in &SIZES {
+            let path = capture(&app, &format!("updates-aur-{size_name}-{theme_name}"), size);
+            assert!(path.exists(), "{}", path.display());
+        }
+    }
+    {
+        use sherlock_ui::i18n::{Language, set_thread_language};
+        let _theme = in_theme(Theme::Light);
+        set_thread_language(Some(Language::English));
+        capture(&app, "updates-aur-en-wide-light", SIZES[0].0);
+        set_thread_language(None);
+    }
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Toggle(
+        "claude-desktop".into(),
+    ))));
+    assert!(app.updates.aur.open.is_none());
+
+    // The automatic option (AU-04): off as shipped; what root's run left
+    // to the user is said under the package, with why.
+    assert!(!app.updates.read.as_ref().expect("read").0.aur_auto);
+    fs::write(
+        &paths.automatic,
+        "checked=2026-12-14T05:00:00Z\nwaiting base=libthing version=2.2-1 reason=maintainer\n",
+    )
+    .expect("automatic");
+    let _ = app.update(read_aur(&paths));
+    assert_eq!(
+        app.updates.aur.read.as_ref().expect("read").waiting[0].2,
+        aur::Waiting::Maintainer
+    );
+    app.settle();
+    // The toggle asks the helper through pkexec, as the other settings.
+    assert_eq!(updates::Pair::AurAuto(true).arg(), "aur_auto=yes");
+    {
+        let _theme = in_theme(Theme::Light);
+        capture(&app, "updates-aur-auto-wide-light", SIZES[0].0);
+    }
+
+    // The plan, from `sherlockos-update aur plan` (a fake that prints it).
+    let program = tmp.0.join("sherlockos-update");
+    let plan = "base=libthing\ncommit=0123\nmaintainer=mallory\nversion=2.2-1\n\
+        package libthing 2.2-1 x86_64\ndep meson\ninstall extra meson 1.6.1-1 2400000\n\
+        download=2400000\nfingerprint=0123456789abcdef\ndeps_fingerprint=fedcba9876543210\n\
+        deps_unit=sherlockos-aur@deps-dorian-libthing-fedcba9876543210.service\n\
+        build_unit=sherlockos-aur-build@libthing.service\n\
+        install_unit=sherlockos-aur@install-dorian-libthing-0123456789abcdef.service\n";
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'{0}.log'\ncat <<'PLAN'\n{plan}PLAN\n",
+            program.display()
+        ),
+    )
+    .expect("program");
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("executable");
+    let systemctl = tmp.0.join("systemctl");
+    fake_program(&systemctl);
+    app.updates.aur.paths.program = program.clone().into_os_string();
+    app.updates.aur.paths.systemctl = systemctl.clone().into_os_string();
+    let paths = app.updates.aur.paths.clone();
+    let log =
+        |program: &Path| fs::read_to_string(program.with_extension("log")).unwrap_or_default();
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Plan("libthing".into()))));
+    let planned = aur::plan(&paths, "libthing").map(Box::new);
+    assert_eq!(log(&program), "aur plan libthing\n");
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Planned(
+        "libthing".into(),
+        planned,
+    ))));
+    assert!(matches!(
+        &app.updates.aur.flow,
+        Some((_, Stage::Planned(_)))
+    ));
+    // A new maintainer: the confirmation waits for the box.
+    app.settle();
+    {
+        let mut ui = simulator(&app, SIZES[0].0);
+        if ui.click(t::AUR_CONFIRM.get()).is_ok() {
+            assert_eq!(ui.into_messages().count(), 0, "disabled");
+        }
+    }
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Confirm)));
+    assert!(matches!(
+        &app.updates.aur.flow,
+        Some((_, Stage::Planned(_)))
+    ));
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Acknowledge(true))));
+    app.settle();
+    {
+        let _theme = in_theme(Theme::Light);
+        capture(&app, "updates-aur-confirm-wide-light", SIZES[0].0);
+    }
+    let messages = clicked(&app, t::AUR_CONFIRM.get());
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Updates(Updates::Aur(Msg::Confirm))]
+        ),
+        "{messages:?}"
+    );
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Confirm)));
+    let Some((_, Stage::Dependencies(plan))) = app.updates.aur.flow.clone() else {
+        panic!("{:?}", app.updates.aur.flow);
+    };
+    // Root's unit of the dependencies, then the user's build, then root's install.
+    let start = |paths: &aur::Paths, stage: &Stage| {
+        let (user, unit) = aur::unit_of(stage).expect("unit");
+        aur::start(paths, user, &unit)
+    };
+    let stage = Stage::Dependencies(plan.clone());
+    assert!(start(&paths, &stage));
+    assert_eq!(
+        log(&systemctl),
+        "start\n--no-block\nsherlockos-aur@deps-dorian-libthing-fedcba9876543210.service\n"
+    );
+    assert_eq!(aur::progress(&paths, &stage), stage, "nothing written yet");
+    fs::write(
+        &paths.run,
+        "action=deps\nbase=libthing\nuser=dorian\nfingerprint=fedcba9876543210\nresult=done\n",
+    )
+    .expect("run");
+    let stage = aur::progress(&paths, &stage);
+    assert_eq!(stage, Stage::Building(plan.clone()));
+    let _ = app.update(Message::Updates(Updates::Aur(Msg::Progress(Box::new(
+        stage.clone(),
+    )))));
+    assert!(start(&paths, &stage));
+    assert!(
+        log(&systemctl)
+            .ends_with("--user\nstart\n--no-block\nsherlockos-aur-build@libthing.service\n")
+    );
+    fs::write(
+        paths.cache.join("libthing").join("status"),
+        "fingerprint=0123456789abcdef\nresult=built\nstep=done\n",
+    )
+    .expect("status");
+    let stage = aur::progress(&paths, &stage);
+    assert_eq!(stage, Stage::Installing(plan.clone()));
+    fs::write(
+        &paths.run,
+        "action=install\nbase=libthing\nuser=dorian\nfingerprint=0123456789abcdef\nresult=failed\nreason=version\n",
+    )
+    .expect("run");
+    assert_eq!(
+        aur::progress(&paths, &stage),
+        Stage::Failed(aur::Failure::Install("version".into()))
+    );
+    fs::write(
+        &paths.run,
+        "action=install\nbase=libthing\nuser=dorian\nfingerprint=0123456789abcdef\nresult=done\n",
+    )
+    .expect("run");
+    assert_eq!(aur::progress(&paths, &stage), Stage::Done);
+    assert_eq!(crate::search::search("mainteneur")[0].setting, Setting::Aur);
+}

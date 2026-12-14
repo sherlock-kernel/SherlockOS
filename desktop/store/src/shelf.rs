@@ -98,6 +98,9 @@ pub struct Shelf {
     pub truncated: bool,
     /// The catalogs that could not be read, for the journal.
     pub errors: Vec<String>,
+    /// When the system's Flathub catalog was last written: its age is said past a week, and it
+    /// is refreshed past a day (lot ST-06).
+    pub flathub_updated: Option<std::time::SystemTime>,
 }
 
 impl Shelf {
@@ -108,6 +111,7 @@ impl Shelf {
             entries: catalog.apps.into_iter().map(Entry::new).collect(),
             truncated: catalog.truncated,
             errors: catalog.errors,
+            flathub_updated: catalog.flathub_updated,
         }
     }
 
@@ -126,6 +130,63 @@ impl Shelf {
     /// The place of the application whose AppStream id is `id`.
     pub fn position(&self, id: &str) -> Option<usize> {
         self.entries.iter().position(|entry| entry.id() == id)
+    }
+
+    /// The place of the application `--app` names: by its AppStream id, case ignored, else by
+    /// the desktop id of one of its sources, with or without `.desktop` (the Applications view
+    /// knows its applications by their desktop entries).
+    pub fn locate(&self, id: &str) -> Option<usize> {
+        let bare = |name: &str| name.strip_suffix(".desktop").unwrap_or(name).to_lowercase();
+        let wanted = bare(id);
+        if wanted.is_empty() {
+            return None;
+        }
+        self.entries
+            .iter()
+            .position(|entry| entry.id().eq_ignore_ascii_case(id))
+            .or_else(|| {
+                self.entries.iter().position(|entry| {
+                    entry.app.offers.iter().any(|offer| {
+                        offer.component.desktop_id.as_deref().map(bare) == Some(wanted.clone())
+                    })
+                })
+            })
+    }
+
+    /// The `most` latest released applications, newest first (lot ST-06b): by the latest
+    /// release of their sources, none in the future, not SherlockOS's own.
+    pub fn recent(&self, most: usize) -> Vec<usize> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut dated: Vec<(u64, usize)> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                entry
+                    .app
+                    .offers
+                    .iter()
+                    .all(|o| o.component.source != Source::SherlockOs)
+            })
+            .filter_map(|(index, entry)| {
+                let released = entry
+                    .app
+                    .offers
+                    .iter()
+                    .filter_map(|o| o.component.released)
+                    .filter(|when| *when <= now)
+                    .max()?;
+                Some((released, index))
+            })
+            .collect();
+        dated.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        dated
+            .into_iter()
+            .take(most)
+            .map(|(_, index)| index)
+            .collect()
     }
 
     /// How many applications `scope` holds.
@@ -202,6 +263,19 @@ mod tests {
             ["GIMP", "Spotify", "Thunderbird"]
         );
         assert!(!shelf.truncated && shelf.errors.is_empty());
+    }
+
+    #[test]
+    fn an_application_is_found_by_its_id_or_its_desktop_entry() {
+        let shelf = shelf();
+        let gimp = shelf.position("org.gimp.GIMP");
+        assert!(gimp.is_some());
+        assert_eq!(shelf.locate("org.gimp.gimp"), gimp, "case ignored");
+        assert_eq!(shelf.locate("gimp.desktop"), gimp, "Arch's desktop entry");
+        assert_eq!(shelf.locate("org.gimp.GIMP.desktop"), gimp, "Flathub's");
+        assert_eq!(shelf.locate("gimp"), gimp);
+        assert_eq!(shelf.locate("nothing.here"), None);
+        assert_eq!(shelf.locate(""), None);
     }
 
     #[test]

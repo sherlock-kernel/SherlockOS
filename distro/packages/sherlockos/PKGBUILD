@@ -33,6 +33,7 @@ pkgname=(
   sherlockos-hw-asus
   sherlockos-containers
   sherlockos-lab
+  sherlockos-store
   sherlockos-base
   sherlockos-module-office
   sherlockos-module-gaming
@@ -75,7 +76,7 @@ _target="${SHERLOCKOS_CARGO_TARGET_DIR:-target}"
 _programs=(
   compositor bar dock launcher apps clipboard-panel companion notifications lock autostart
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
-  sherlock-app sherlock-conversations games-app gpu-run terminal lab
+  sherlock-app sherlock-conversations games-app gpu-run terminal lab store
 )
 
 prepare() {
@@ -178,7 +179,9 @@ package_sherlockos-shell() {
 
 package_sherlockos-evidence() {
   pkgdesc='Evidence, the file manager of SherlockOS'
-  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa)
+  # libarchive: bsdtar extracts and makes the archives (zip, 7z, rar, tar.*, lot E-28); pacman
+  # already needs it, named here so that Evidence does not lean on that.
+  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa libarchive)
   cd "sherlockos-$pkgver"
   _install_programs evidence
   # The one program meant for the user, in the PATH: its desktop entry runs `evidence`.
@@ -448,6 +451,8 @@ package_sherlockos-base() {
   # resolves it before the migration that turns [multilib] on (ADR 0060).
   depends=(
     sherlockos-shell sherlockos-evidence sherlockos-terminal sherlockos-control-room sherlockos-portal
+    # Supplies, the store (ADR 0065, lot ST-04).
+    sherlockos-store
     sherlockos-themes sherlockos-wallpapers sherlockd sherlockos-release sherlockos-greeter
     sherlockos-mascot sherlockos-hardware sherlockos-boot-theme sherlockos-plymouth
     mesa vulkan-icd-loader vulkan-radeon vulkan-intel vulkan-swrast libinput xorg-xwayland
@@ -561,6 +566,22 @@ package_sherlockos-lab() {
   install -d "$pkgdir/usr/bin"
   ln -s ../lib/sherlockos/sherlockos-lab "$pkgdir/usr/bin/sherlockos-lab"
   install -Dm644 desktop/lab/lab.desktop "$pkgdir/usr/share/applications/lab.desktop"
+}
+
+package_sherlockos-store() {
+  pkgdesc='Supplies, the store of SherlockOS: the applications of Arch Linux and Flathub (docs/store.md)'
+  # It reads the catalogs archlinux-appstream-data and flatpak keep (sherlockos-base), and opens
+  # Control Room's updates.
+  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa archlinux-appstream-data flatpak)
+  cd "sherlockos-$pkgver"
+  _install_programs sherlockos-store
+  # In the PATH, as the Lab: its desktop entry runs `sherlockos-store`, `supplies.desktop`, the id
+  # the launcher's dictionary finds by « store », « boutique », « logiciels »… (lot D-73).
+  install -d "$pkgdir/usr/bin"
+  ln -s ../lib/sherlockos/sherlockos-store "$pkgdir/usr/bin/sherlockos-store"
+  install -Dm644 desktop/store/supplies.desktop "$pkgdir/usr/share/applications/supplies.desktop"
+  # What the home page puts forward (lot ST-06b).
+  install -Dm644 distro/store/featured.conf "$pkgdir/usr/share/sherlockos/store/featured.conf"
 }
 
 package_sherlockos-module-creation() {

@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// Changed when the index's shape changes: an older index is read again from the catalogs.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 /// The most bytes read from the cached index.
 const MAX_INDEX: u64 = 256 << 20;
 /// The most of our metainfo files read.
