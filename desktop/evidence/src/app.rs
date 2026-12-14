@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 mod drag;
-pub(crate) use drag::place_id;
+pub(crate) use drag::{Place as DropPlace, crumb_id, device_id, place_id, tab_id};
 
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::futures::channel::oneshot;
@@ -2156,11 +2156,20 @@ impl App {
 
     /// How fast the listing scrolls, in pixels per second, under a lasso held near one of its
     /// edges.
-    fn lasso_speed(&self) -> f32 {
-        if !self.lasso.as_ref().is_some_and(|l| l.dragging) {
+    /// Files hovering near those edges scroll it too, inside the listing only: a folder out of
+    /// sight can be reached (lot E-27).
+    pub(crate) fn lasso_speed(&self) -> f32 {
+        let origin = self.list_origin();
+        let y = if self.lasso.as_ref().is_some_and(|l| l.dragging) {
+            self.pointer.y - origin.y
+        } else if let Some(at) = self.dnd_hover()
+            && at.x >= origin.x
+            && (0.0..=self.list_height()).contains(&(at.y - origin.y))
+        {
+            at.y - origin.y
+        } else {
             return 0.0;
-        }
-        let y = self.pointer.y - self.list_origin().y;
+        };
         let (offset, height) = (self.scroll.0, self.list_height());
         let content = self.content_height();
         let speed = edge_scroll(

@@ -2060,6 +2060,102 @@ fn files_of_the_session_clipboard_make_paste_available() {
     );
 }
 
+/// Lot E-27: a tab, a segment of the path bar and a favourite take a drop and light up under
+/// it; held there, a tab shows itself and a folder opens; the listing scrolls when files hover
+/// near its bottom edge. Captures of a favourite and a tab lit, dark and light, at 1366 × 768
+/// and 720 × 460: `target/tmp/evidence-drop-places-{dark,light}-{1366,720}`.
+#[test]
+fn tabs_the_path_bar_and_the_sidebar_take_drops_and_spring() {
+    use crate::app::DropPlace;
+    use crate::dnd::{Action, Event};
+    let mut bench = bench_with_files("drop-places", 40);
+    let project = bench.path("projet");
+    let src = bench.path("projet/src");
+    // A second tab, on « src »; the first shown.
+    bench.ctrl("t");
+    bench.send(Message::Go(Location::Folder(src.clone())));
+    bench.key(Key::Named(Named::Tab), Modifiers::CTRL);
+    assert_eq!(bench.app.location, Location::Folder(project.clone()));
+    // Where the places are, as the operation finds them in a real window.
+    let rect =
+        |x: f32, y: f32| iced::Rectangle::new(iced::Point::new(x, y), iced::Size::new(80.0, 24.0));
+    let (tab, crumb, home) = ((700.0, 100.0), (400.0, 60.0), (40.0, 120.0));
+    let places = vec![
+        (DropPlace::Tab(1), rect(tab.0 - 10.0, tab.1 - 10.0)),
+        (
+            DropPlace::Folder(bench.path("")),
+            rect(crumb.0 - 10.0, crumb.1 - 10.0),
+        ),
+        (
+            DropPlace::Folder(bench.path("Documents")),
+            rect(home.0 - 10.0, home.1 - 10.0),
+        ),
+    ];
+    bench.send(Message::PlaceBounds(places));
+
+    // Over the favourite: it lights, the listing does not.
+    bench.send(Message::Dnd(Event::Over(home.0, home.1)));
+    let documents = DropPlace::Folder(bench.path("Documents"));
+    assert_eq!(bench.app.place_light(&documents), Some(1.0));
+    assert!(bench.app.drop_light().is_none());
+    // Over the tab: it lights; captured with it.
+    bench.send(Message::Dnd(Event::Over(tab.0, tab.1)));
+    assert_eq!(bench.app.place_light(&DropPlace::Tab(1)), Some(1.0));
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-drop-places-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    // Dropped on the tab: into its folder, « src ».
+    let one = bench.path("projet/f00.txt");
+    bench.send(Message::Dnd(Event::Dropped(
+        tab.0,
+        tab.1,
+        Action::Move,
+        vec![one],
+    )));
+    assert!(src.join("f00.txt").exists());
+    // On the path bar's home: into the home folder.
+    let two = bench.path("projet/f01.txt");
+    bench.send(Message::Dnd(Event::Over(crumb.0, crumb.1)));
+    bench.send(Message::Dnd(Event::Dropped(
+        crumb.0,
+        crumb.1,
+        Action::Move,
+        vec![two],
+    )));
+    assert!(bench.path("f01.txt").exists());
+
+    // Held over the tab, it shows itself once.
+    bench.send(Message::Dnd(Event::Over(tab.0, tab.1)));
+    assert!(
+        bench.app.animating(Duration::ZERO),
+        "the frames tick for the spring"
+    );
+    std::thread::sleep(sherlock_ui::drag::SPRING_DELAY + Duration::from_millis(20));
+    bench.send(Message::Frame(std::time::Instant::now()));
+    assert_eq!(bench.app.location, Location::Folder(src.clone()));
+    bench.send(Message::Dnd(Event::Left));
+
+    // Files hovering near the bottom of a long listing scroll it; in its middle, not.
+    bench.key(Key::Named(Named::Tab), Modifiers::CTRL);
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    bench.app.settle();
+    let middle = row_point(3);
+    bench.send(Message::Dnd(Event::Over(middle.0, middle.1)));
+    assert_eq!(bench.app.lasso_speed(), 0.0);
+    let bottom = 768.0 - metrics::STATUS_BAR_HEIGHT - metrics::BORDER_WIDTH - 4.0;
+    bench.send(Message::Dnd(Event::Over(middle.0, bottom)));
+    assert!(bench.app.lasso_speed() > 0.0, "the listing scrolls");
+}
+
 #[test]
 fn a_folder_under_a_drop_opens_after_a_rest() {
     use crate::dnd::Event;
