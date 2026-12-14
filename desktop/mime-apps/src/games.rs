@@ -15,6 +15,14 @@ const LAUNCHERS: [&str; 7] = [
     "org.prismlauncher.PrismLauncher",
 ];
 
+/// Whether `id`, a desktop file id or a window's `app_id`, is a game launcher's: Steam, Lutris,
+/// Heroic or Prism Launcher. Its windows have an icon on the desktop when the user opens it
+/// there (lot D-74).
+pub fn is_launcher(id: &str) -> bool {
+    let id = id.strip_suffix(".desktop").unwrap_or(id);
+    LAUNCHERS.iter().any(|l| l.eq_ignore_ascii_case(id))
+}
+
 /// The start of the URLs that start a game in a launcher.
 const URLS: [&str; 3] = ["steam://rungameid/", "lutris:rungame/", "heroic://launch"];
 
@@ -142,6 +150,8 @@ mod tests {
             assert!(related(id, &["Network"], "launcher"), "{id}");
         }
         assert!(!related("steamcmd.desktop", &["Network"], "steamcmd"));
+        assert!(is_launcher("com.heroicgameslauncher.hgl.desktop") && is_launcher("Heroic"));
+        assert!(!is_launcher("steam_app_220") && !is_launcher("org.kde.konsole"));
         assert!(!related("org.kde.konsole.desktop", &[], "konsole"));
     }
 

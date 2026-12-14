@@ -1951,6 +1951,92 @@ fn files_dropped_go_into_the_folder_under_the_pointer_or_the_one_shown() {
     assert_eq!(read(&bench.path("projet/one.txt")), "1 again");
 }
 
+/// Lot E-25: a drop goes through the same transfer as Ctrl+V: a name taken where it lands asks
+/// first, the drop is undone by Ctrl+Z, a Ctrl+drop where the files are duplicates them, and the
+/// folder lit stays the drop's even when the folder shown is read again under the files.
+#[test]
+fn a_drop_asks_for_taken_names_is_undone_and_keeps_its_folder() {
+    use crate::dnd::{Action, Event};
+    use crate::transfer_job::Taken;
+    let mut bench = Bench::new("drop-job");
+    let outside = bench.path("dehors");
+    fs::create_dir_all(&outside).expect("folder");
+    let (a, b) = (outside.join("a.txt"), outside.join("b.txt"));
+    fs::write(&a, "a du dehors").expect("write");
+    fs::write(&b, "b du dehors").expect("write");
+
+    // Dropped on the folder shown, where « a.txt » is taken: the choice is asked, nothing moves.
+    let (x, y) = row_point(1);
+    bench.send(Message::Dnd(Event::Over(x, y)));
+    bench.send(Message::Dnd(Event::Dropped(
+        x,
+        y,
+        Action::Move,
+        vec![a.clone(), b.clone()],
+    )));
+    assert!(bench.app.pending_paste.is_some(), "the choice is asked");
+    assert!(a.exists() && b.exists());
+    // « Ignorer »: « b.txt » comes, « a.txt » stays outside, the one here untouched.
+    bench.send(Message::TakenChoice(Some(Taken::Skip)));
+    assert_eq!(read(&bench.path("projet/a.txt")), "contenu de a");
+    assert_eq!(read(&bench.path("projet/b.txt")), "b du dehors");
+    assert!(a.exists() && !b.exists());
+    // Ctrl+Z puts « b.txt » back where it was, and nothing else moves.
+    bench.ctrl("z");
+    assert!(b.exists(), "the drop is undone");
+    assert!(!bench.path("projet/b.txt").exists());
+    assert_eq!(read(&bench.path("projet/a.txt")), "contenu de a");
+
+    // Ctrl+drop of « a.txt » of the folder shown, in that folder: duplicated.
+    let here = bench.path("projet/a.txt");
+    bench.send(Message::Dnd(Event::Over(x, y)));
+    bench.send(Message::Dnd(Event::Dropped(
+        x,
+        y,
+        Action::Copy,
+        vec![here.clone()],
+    )));
+    assert!(bench.app.pending_paste.is_none(), "nothing to ask");
+    assert!(
+        bench.names().iter().any(|n| n.contains("(copie)")),
+        "{:?}",
+        bench.names()
+    );
+
+    // Over « src »; a folder that sorts before it appears and the folder is read again: the
+    // drop still goes into « src », not into the item now at its row.
+    let (x, y) = row_point(0);
+    bench.send(Message::Dnd(Event::Over(x, y)));
+    fs::create_dir_all(bench.path("projet/0-avant")).expect("folder");
+    bench.press(Named::F5);
+    assert_eq!(bench.names()[0], "0-avant");
+    bench.send(Message::Dnd(Event::Dropped(
+        x,
+        y,
+        Action::Move,
+        vec![b.clone()],
+    )));
+    assert_eq!(read(&bench.path("projet/src/b.txt")), "b du dehors");
+    assert!(!bench.path("projet/0-avant/b.txt").exists());
+}
+
+/// Lot E-25: files copied in another application make « Coller » available in the menu of the
+/// background, as Ctrl+V already pastes them.
+#[test]
+fn files_of_the_session_clipboard_make_paste_available() {
+    let mut bench = Bench::new("session-paste");
+    let paste = sherlock_ui::texts::evidence::PASTE.get().to_owned();
+    let labels = |bench: &Bench| menu_labels(&bench.app.menu_items(false));
+    assert!(labels(&bench).contains(&format!("-{paste}")), "greyed");
+    bench.send(Message::Dnd(crate::dnd::Event::Clipboard(true)));
+    assert!(labels(&bench).contains(&paste), "offered");
+    bench.send(Message::Dnd(crate::dnd::Event::Clipboard(false)));
+    assert!(
+        labels(&bench).contains(&format!("-{paste}")),
+        "greyed again"
+    );
+}
+
 #[test]
 fn a_folder_under_a_drop_opens_after_a_rest() {
     use crate::dnd::Event;
