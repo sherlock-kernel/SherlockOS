@@ -20,6 +20,10 @@ use crate::sheet::{Reading, Sheet};
 use crate::shelf::{Scope, Shelf};
 use crate::system::Paths;
 
+mod act;
+pub use act::{PATIENCE, TICK};
+#[cfg(test)]
+mod apply_tests;
 #[cfg(test)]
 mod tests;
 
@@ -78,6 +82,30 @@ pub enum Message {
     ShowScreenshots(bool),
     /// The homepage of the sheet, in the default browser.
     OpenHomepage(String),
+    /// The plan of an offer of an application (its id, its offer), and a Flatpak's data with
+    /// its size for a removal (lot ST-05b).
+    Planned(
+        String,
+        usize,
+        Result<crate::plan::Plan, crate::plan::PlanError>,
+        Option<(std::path::PathBuf, u64)>,
+    ),
+    /// « Installer » or « Retirer »: the plan shown under the button.
+    Ask,
+    /// « Annuler ».
+    Cancel,
+    /// The removal's box: its data deleted too.
+    DeleteData(bool),
+    /// NetworkManager's answer: online.
+    Online(bool),
+    /// The plan confirmed: its unit started.
+    Confirm,
+    /// systemd's answer to `StartUnit`.
+    Unit(Result<(), crate::apply::StartError>),
+    /// Time to read the run's state again.
+    Tick,
+    /// The removed Flatpak's data deleted, or not.
+    DataDeleted(bool),
     /// « Ouvrir Control Room » of « Mises à jour », and whether it started.
     OpenUpdates,
     Started(bool),
@@ -111,6 +139,8 @@ pub struct App {
     /// The system's root and the home, where installed Flatpaks are read.
     root: std::path::PathBuf,
     home: Option<std::path::PathBuf>,
+    /// The catalogs, read again once an application is installed or removed.
+    locations: Locations,
     /// The icons asked and not yet drawn.
     drawing: HashSet<String>,
     theme: ThemeFade,
@@ -131,6 +161,7 @@ impl App {
             paths,
             root: locations.root.clone(),
             home: locations.home.clone(),
+            locations: locations.clone(),
             section: Section::Discover,
             query: String::new(),
             shelf: None,
@@ -185,9 +216,15 @@ impl App {
                 tracing::info!(applications = shelf.entries().len(), "catalog loaded");
                 self.shelf = Some(*shelf);
                 let listed = self.list();
+                // A sheet open is planned again: what is installed changed.
+                if let Some(sheet) = &mut self.sheet {
+                    sheet.plan = None;
+                    sheet.data = None;
+                }
+                let replanned = self.plan_sheet();
                 return match self.asked.take() {
                     Some(id) => Task::batch([listed, self.open_sheet(&id)]),
-                    None => listed,
+                    None => Task::batch([listed, replanned]),
                 };
             }
             Message::Open(section) => {
@@ -220,6 +257,31 @@ impl App {
                 self.settings.screenshots = on;
                 self.settings.write(self.paths.settings.as_deref());
                 return self.read_sheet();
+            }
+            Message::Planned(id, offer, plan, data) => return self.planned(id, offer, plan, data),
+            Message::Ask => return self.ask(),
+            Message::Cancel => {
+                if let Some(sheet) = &mut self.sheet {
+                    sheet.action = crate::sheet::Action::Idle;
+                }
+            }
+            Message::DeleteData(on) => {
+                if let Some(sheet) = &mut self.sheet {
+                    sheet.delete_data = on;
+                }
+            }
+            Message::Online(online) => {
+                if let Some(sheet) = &mut self.sheet {
+                    sheet.offline = !online;
+                }
+            }
+            Message::Confirm => return self.confirm(),
+            Message::Unit(started) => self.unit(started),
+            Message::Tick => return self.tick(),
+            Message::DataDeleted(deleted) => {
+                if let Some(sheet) = self.sheet.as_mut().filter(|_| !deleted) {
+                    sheet.action = crate::sheet::Action::Failed(crate::sheet::Problem::DataKept);
+                }
             }
             Message::OpenHomepage(url) => {
                 // Spawned, never waited for here: the browser is not the store's.
@@ -299,6 +361,9 @@ impl App {
         if let Some(sheet) = &mut self.sheet {
             sheet.offer = offer;
             sheet.sandbox = None;
+            sheet.plan = None;
+            sheet.data = None;
+            sheet.action = crate::sheet::Action::Idle;
         }
         self.read_sheet()
     }
@@ -352,6 +417,7 @@ impl App {
                 .shots
                 .extend(shots.into_iter().map(|url| (url, Reading::Asked)));
         }
+        tasks.push(self.plan_sheet());
         Task::batch(tasks)
     }
 
@@ -415,7 +481,12 @@ impl App {
             }
             _ => None,
         });
+        let follow = match self.following() {
+            true => Subscription::run(crate::shell::ticks).map(|()| Message::Tick),
+            false => Subscription::none(),
+        };
         Subscription::batch([
+            follow,
             appearance,
             frames,
             close,
