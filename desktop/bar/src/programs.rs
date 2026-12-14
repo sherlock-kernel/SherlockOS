@@ -18,6 +18,8 @@ pub const ABOUT_PAGE: &str = "about";
 pub const UPDATES_PAGE: &str = "updates";
 /// Its users page, opened by the user's name at the top of the Sherlock menu.
 pub const USERS_PAGE: &str = "users";
+/// Opens a page with the default browser: the login page of a captive portal (lot Q-282).
+pub const BROWSER: &str = "xdg-open";
 /// Its network page, for a network the bar cannot join (lot D-26n).
 pub const NETWORK_PAGE: [&str; 2] = ["--page", "network"];
 

@@ -337,6 +337,110 @@ the user's installation (`flatpak remote-add --user`).
 | `distro/update/tests/test-apps.sh` | The applications' functions, the rest of `sherlockos-update`, pacman, flatpak, snapper and systemctl stood in for: names refused (`arch:-Syu`, `flathub:../x`, patterns, other sources, too long); the plans of both sources, their sizes, network, fingerprint (stable, not changed by the cache, changed by a version) and unit; every refusal; an addition and a removal of each source with exactly their commands, in order, between snapshots; a plan changed, a busy lock, pacman failing, another Flathub commit; the state; the instance's escapes; the polkit rules' unit pattern, and both rules run in Node.js when it is there (`just test-update`) |
 | `distro/update/tests/test-package.sh` | The functions, the unit and its rule installed; systemd accepts an escaped instance |
 
+## The window: Supplies (lot ST-04)
+
+Supplies is the store's window, a program of the desktop (`desktop/store`, crate `store`, program
+`sherlockos-store`, app id and desktop entry `supplies`). Lot ST-04 came in two pull requests:
+ST-04a, what the window lists and how it searches; ST-04b, the window drawn, its desktop entry, its
+package and its captures.
+
+### The window
+
+No board of its own (the author's answer 6): the Labo board for the title bar, the column of
+sections and the cards, the settings' board (`Reglages.dc.html`) for the search field at the top
+of the column. 1180 × 720 by default; the theme of the appearance file, followed live.
+
+| Part | What it shows |
+| --- | --- |
+| Search field | « Rechercher une application »: a search over every application, whatever the section; its results under « Résultats pour « … » », the installed first. A section clicked ends it |
+| « Découvrir » | A tile per category that holds an application (its glyph, name and count), which opens it. The modules and `featured.conf` come above them with ST-06. A line says when a catalog was cut short by a bound |
+| The categories | `Category::STORE`'s, those that hold an application, each with its count: its cards |
+| « Installées » | The applications of the catalog installed from one of their sources (a placeholder for ST-06's page) |
+| « Mises à jour » | Updates are whole, in Control Room (ADR 0065): « Ouvrir Control Room » runs `control-room --page updates`; how many wait comes with ST-06 |
+| A card | The icon (or the initial), the name, the summary, the sources in words (« Arch Linux · Flathub », Arch first), « Installée » in green when it is. 48 cards, then « Afficher plus » for 48 more. A card is not a button yet: the sheet is ST-05's |
+
+The grid takes as many columns as the page holds cards 250 wide, four at most. While the catalog
+loads, the page says « Chargement du catalogue… »; without any catalog, « Aucune application à
+afficher » and where the catalogs come from. Every text is in `store.ftl` (French and English).
+
+### The code, for the next lots
+
+| File | What |
+| --- | --- |
+| `app.rs` | `App` (the state: `section`, `query`, `shelf`, `results`, `shown`, `icons`), `Section::{Discover, Category(c), Installed, Updates}` and its `scope()`, `Message` (`Loaded`, `Open(Section)`, `Search`, `More`, `Drawn`, `OpenUpdates`, `Started`, the window's). `App::new(Locations, Option<Lookup>)` loads the catalog in a task |
+| `view.rs` | The title bar, the column (`sidebar`), the page (`page`: a match on the section, each arm its title, line and content), the cards (`card`), the grid (`grid`) |
+| `shell.rs` | The Wayland window (`APP_ID` `supplies`), the icons' lookup, `open_updates` |
+| `shelf.rs`, `icons.rs` | Above |
+
+A page is a `Section` (its label and glyph in `view.rs`) and an arm of `App::page`; ST-05's sheet
+can be a state of its own (`Option<sheet>`) drawn in place of the page, opened by a message on a
+card, and ST-09's `--app <id>` reads `Shelf::position(id)` once `Loaded` comes.
+
+### Its desktop entry and package
+
+`desktop/store/supplies.desktop`: `Name=Supplies` in every language, `GenericName` « Boutique
+d'applications » / « App store », `Categories=System;PackageManager;`, keywords of the launcher's
+store group (« boutique », « magasin », « logiciels », « store », « software »…), `Icon=supplies`:
+a cream bag on a brown tile (`AppIcon::Supplies`, `color::TILE_STORE`, in sherlock-ui's hicolor
+theme), drawn for this lot and not from the author's set, until he draws its own. The title bar
+shows it too. The package
+`sherlockos-store` ships `/usr/lib/sherlockos/sherlockos-store`, its link in `/usr/bin` and the
+entry; `sherlockos-base` depends on it.
+
+### What it lists: `store::shelf`
+
+`Shelf::new(Catalog)` takes what `load_catalog` gives (ST-02), loaded off the interface thread,
+and folds each application once for the search (`Entry`: the `App`, its category, its names).
+
+| Call | What it gives |
+| --- | --- |
+| `Shelf::find(query, scope)` | The applications of `scope` (`Scope::All`, `Scope::Category(c)`, `Scope::Installed`) that `query` finds, by their place: in the catalog's order (by name) for an empty query; otherwise the installed ones first, then the best score, then the catalog's order |
+| `Shelf::count(scope)` | How many `scope` holds: the counts beside the sections |
+| `Shelf::position(id)` | The place of an AppStream id |
+| `Entry::category`, `sources()`, `installed()` | Its category, its sources in order, whether one of them is installed |
+
+**The search** is the launcher's (lot D-73): `search` and `synonyms` moved from the launcher into
+the crate `desktop/app-search`, which the launcher re-exports unchanged. An application answers by
+its name (fuzzy, scattered letters too), its summary (by words, as a generic name), its keywords
+and its freedesktop categories (as keywords), and the dictionary's groups it belongs to by its
+categories or the words of its name, keywords and desktop id (« musique » finds Spotify and
+Audacity, « jeux » the games). Case and accents are ignored; every word of the query must be
+found. Every source's categories and keywords count: Arch's catalog may lack what Flathub's has.
+
+**The categories** are the Applications view's, one table in `sherlock_ui::categories` (moved from
+`desktop/apps`, which re-exports it, `docs/apps.md`), plus « Jeux » (`Category::Games`): an
+application that says `Game` is a game, before the table's rules (`of_store`); the store's order
+is `Category::STORE`.
+
+### The icons: `store::icons`
+
+Nothing is fetched to draw a card (ADR 0065): the catalogs keep the icons on the disk. For each
+card shown, off the interface thread (`icons::draw`):
+
+1. the PNG (or SVG) files of its catalogs: Flathub's, the smallest at least the card's size, else
+   the largest;
+2. Arch's icons are **JPEG XL** (`.jxl`), which nothing in the workspace decodes (Evidence neither):
+   they are never read. The application's stock name is looked up in the icon theme instead, as
+   the Applications view looks its icons up (`icon_theme::session_lookup`, `Applications`
+   folders): an installed package brings its icon there;
+3. the generic icon of its category (`applications-games`…);
+4. otherwise the card shows its initial.
+
+Files are read with `sherlock_ui::raster`'s bounds (4 MiB, 4096 pixels a side, no `.svgz`).
+
+### Tests
+
+`cargo test -p store`, against a system made in a temporary folder (`src/fixture.rs`), never the
+machine's catalogs nor its cache: Arch's `extra` and Flathub's catalogs of `tests/fixtures` (20
+applications, GIMP in both), Flathub's icons, GIMP and Thunderbird in pacman's database, Spotify
+deployed in Flatpak's system installation, a hicolor theme holding the installed packages' icons.
+They check the categories (« Jeux » apart), the installed ones, the search on every field with the
+installed first, and where each icon comes from (never a `.jxl`). The window's tests (`app/tests.rs`)
+check the loading, the sections and their counts, a category's cards with their sources, mark and
+icons, the search and its end, « Afficher plus », « Mises à jour », an empty catalog, English; and
+write the captures `store-{loading,discover,category,search,updates}-{dark,light}-{1080p,small}`,
+of which `-dark-1080p` and `-light-small` of the last four are references (`docs/ci.md`).
+
 ## Sherlock's tools for applications (lot ST-07)
 
 Sherlock's packages server (`sherlockd --packages-server`, `docs/sherlockd.md`, ADR 0057 amended)
@@ -365,7 +469,6 @@ reads the same catalog as the store and goes through the same path to install:
 
 | Lot | What |
 | --- | --- |
-| ST-04 | The window: sections, search, categories, cards; `supplies.desktop` |
 | ST-05 | The sheet: description, source, licence, sandbox, the plan before the password, screenshots from Flathub's mirror |
 | ST-06 | « Mises à jour » and « Installées », offline, the modules on the home page |
 | ST-08 | The CI: the catalog on the reference disk, an Arch application and a Flatpak installed and removed |

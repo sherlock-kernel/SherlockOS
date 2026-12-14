@@ -17,3 +17,5 @@ apps-multimedia = Multimédia
 apps-utilities = Utilitaires
 apps-system = Système
 apps-other = Autres
+# The store's category of games, which the view leaves to the Games app (lot ST-04).
+apps-games = Jeux

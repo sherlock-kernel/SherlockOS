@@ -108,6 +108,7 @@ impl State {
             .elements()
             .filter(|w| !crate::is_override_redirect(w) && !has_parent(w))
             .filter(|w| is_other(names(w).iter().map(String::as_str)))
+            .filter(|w| crate::game_panel::companion_of(w).is_none())
             .filter(|w| !crate::game_front::is_game(w))
             .take(MAX_WINDOWS)
             .cloned()

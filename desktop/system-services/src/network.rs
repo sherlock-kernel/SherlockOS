@@ -2,7 +2,8 @@
 //! the networks around, joining one (with its password when it has none saved, or a hidden one
 //! by its name), following the activation to its end, and forgetting a saved network. Shared
 //! by the bar's quick settings and Control Room's network page, which also joins WEP and
-//! enterprise networks (`join_with`).
+//! enterprise networks (`join_with`). Enhanced Open (OWE) networks are open ones; the captive
+//! portal behind a network is read from NetworkManager's connectivity check (`reach`, lot Q-282).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -43,17 +44,26 @@ pub const MAX_SSID: usize = 32;
 /// `NM_DEVICE_TYPE_WIFI`.
 const TYPE_WIFI: u32 = 2;
 /// Access point flags: `NM_802_11_AP_FLAGS_PRIVACY`, and the key managements of the WPA and
-/// RSN flags: `KEY_MGMT_PSK`, `KEY_MGMT_802_1X`, `KEY_MGMT_SAE`.
+/// RSN flags (`NM80211ApSecurityFlags` of `nm-dbus-interface.h`): `KEY_MGMT_PSK`,
+/// `KEY_MGMT_802_1X`, `KEY_MGMT_SAE`, `KEY_MGMT_OWE` (Enhanced Open, lot Q-282),
+/// `KEY_MGMT_OWE_TM` (an open access point that also offers OWE: transition mode) and
+/// `KEY_MGMT_EAP_SUITE_B_192` (WPA3 Enterprise 192 bits). The lower bits are the ciphers, which
+/// say nothing of what the network asks of the user.
 const PRIVACY: u32 = 0x1;
 const KEY_PSK: u32 = 0x100;
 const KEY_8021X: u32 = 0x200;
 const KEY_SAE: u32 = 0x400;
+const KEY_OWE: u32 = 0x800;
+const KEY_OWE_TM: u32 = 0x1000;
+const KEY_SUITE_B_192: u32 = 0x2000;
 /// Networks listed at most, the strongest ones.
 pub const MAX_NETWORKS: usize = 12;
 
 /// How a network is protected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Security {
+    /// No password: an open network, or an Enhanced Open one (OWE), which NetworkManager
+    /// encrypts by itself.
     Open,
     /// WPA or WPA2 with a password.
     Psk,
@@ -188,21 +198,122 @@ async fn networks(bus: &Connection, device: &str) -> Result<Vec<Network>> {
     Ok(found)
 }
 
-/// How an access point is protected, from its flags.
+/// How an access point is protected, from its flags. Enterprise first: an access point that
+/// offers 802.1X asks for an identity. OWE (Enhanced Open) and its transition mode ask for
+/// nothing: open, though the access point says `PRIVACY` (the hotspots of schools, stations
+/// and cafes, which their captive portal follows). `PRIVACY` without any key management is
+/// WEP.
 pub fn security(flags: u32, wpa: u32, rsn: u32) -> Security {
     let keys = wpa | rsn;
-    if keys & KEY_8021X != 0 {
+    if keys & (KEY_8021X | KEY_SUITE_B_192) != 0 {
         Security::Other
     } else if keys & KEY_PSK != 0 {
         Security::Psk
     } else if keys & KEY_SAE != 0 {
         Security::Sae
+    } else if keys & (KEY_OWE | KEY_OWE_TM) != 0 {
+        Security::Open
     } else if flags & PRIVACY != 0 {
         // WEP: privacy without WPA.
         Security::Other
     } else {
         Security::Open
     }
+}
+
+/// An open access point that also offers OWE (transition mode): NetworkManager completes a
+/// connection without security to OWE, which a device without OWE cannot join; the same
+/// network is then joined plain open (`plain_open`).
+pub fn owe_transition(flags: u32, rsn: u32) -> bool {
+    flags & PRIVACY == 0 && rsn & KEY_OWE_TM != 0
+}
+
+/// `NM_CONNECTIVITY_PORTAL` and `NM_CONNECTIVITY_FULL`: a login page stands between the network
+/// and the Internet, or the Internet answers.
+pub const PORTAL: u32 = 2;
+pub const FULL: u32 = 4;
+/// The page opened for a captive portal when NetworkManager gives no plain `http` address of
+/// its check: the one of Arch's `networkmanager` (`20-connectivity.conf`). The portal answers
+/// it with its login page.
+pub const PORTAL_PAGE: &str = "http://ping.archlinux.org/nm-check.txt";
+/// Longest address taken from NetworkManager, in bytes.
+const MAX_URI: usize = 512;
+/// Longest name of a network shown in the notification of a portal, in characters.
+const MAX_NAME: usize = 64;
+
+/// What NetworkManager's connectivity check says of the Internet (lot Q-282).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    Full,
+    /// A captive portal intercepts the traffic of the primary connection.
+    Portal(Portal),
+    /// None, limited, or not checked.
+    Other,
+}
+
+/// A captive portal: the connection behind it, the name of its network, the page to open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Portal {
+    /// The active connection (its D-Bus path): a new join is a new one.
+    pub connection: String,
+    pub name: String,
+    pub page: String,
+}
+
+/// The connectivity, and the portal of the primary connection when there is one.
+pub async fn reach(bus: &Connection) -> Result<Reach> {
+    let connectivity: u32 = get(bus, SERVICE, PATH, MANAGER, "Connectivity").await?;
+    match connectivity {
+        FULL => return Ok(Reach::Full),
+        PORTAL => {}
+        _ => return Ok(Reach::Other),
+    }
+    let primary: OwnedObjectPath = get(bus, SERVICE, PATH, MANAGER, "PrimaryConnection").await?;
+    if primary.as_str() == ANY_POINT {
+        return Ok(Reach::Other);
+    }
+    let name: String = get(bus, SERVICE, primary.as_str(), ACTIVE, "Id")
+        .await
+        .unwrap_or_default();
+    // Since NetworkManager 1.20; the default page without it.
+    let uri: String = get(bus, SERVICE, PATH, MANAGER, "ConnectivityCheckUri")
+        .await
+        .unwrap_or_default();
+    Ok(Reach::Portal(Portal {
+        connection: primary.to_string(),
+        name: shown_name(&name),
+        page: portal_page(&uri),
+    }))
+}
+
+/// The page opened for a portal: NetworkManager's check address when it is plain `http` (a
+/// portal cannot answer `https` with its page), else `PORTAL_PAGE`.
+pub fn portal_page(uri: &str) -> String {
+    let uri = uri.trim();
+    let plain = uri.len() <= MAX_URI
+        && uri
+            .strip_prefix("http://")
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_graphic()));
+    if plain { uri } else { PORTAL_PAGE }.to_owned()
+}
+
+/// A network's name as a notification shows it: no control character, `MAX_NAME` at most.
+fn shown_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_NAME)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Asks NetworkManager to check the connectivity now (polkit: `network-control`), rather than
+/// at its next check, up to 5 minutes later: a login done on the portal shows at once.
+pub async fn check_connectivity(bus: &Connection) -> Result<u32> {
+    let reply = bus
+        .call_method(Some(SERVICE), PATH, Some(MANAGER), "CheckConnectivity", &())
+        .await?;
+    Ok(reply.body().deserialize()?)
 }
 
 /// Switches the Wi-Fi on or off (polkit: `org.freedesktop.NetworkManager.enable-disable-wifi`).
@@ -467,6 +578,76 @@ pub async fn join(
     password: Option<&str>,
 ) -> Result<Outcome> {
     let attempt = connect(bus, device, network, password).await?;
+    let end = follow(bus, &attempt).await?;
+    if attempt.created.is_some() && network.security == Security::Open && network.path != ANY_POINT
+    {
+        return open_again(bus, device, &network.ssid, &network.path, end).await;
+    }
+    Ok(end)
+}
+
+/// After a new open connection through `point` ended with `end`: when it failed and the access
+/// point is in OWE transition mode, the network joined again plain open (`plain_open`), else
+/// `end`.
+async fn open_again(
+    bus: &Connection,
+    device: &str,
+    ssid: &str,
+    point: &str,
+    end: Outcome,
+) -> Result<Outcome> {
+    if !matches!(end, Outcome::Failed(_)) {
+        return Ok(end);
+    }
+    let flags = get::<u32>(bus, SERVICE, point, ACCESS_POINT, "Flags").await;
+    let rsn = get::<u32>(bus, SERVICE, point, ACCESS_POINT, "RsnFlags").await;
+    let (Ok(flags), Ok(rsn)) = (flags, rsn) else {
+        return Ok(end);
+    };
+    if !owe_transition(flags, rsn) {
+        return Ok(end);
+    }
+    tracing::info!("OWE failed on an access point in transition mode: joined plain open");
+    plain_open(bus, device, ssid, point).await
+}
+
+/// Joins the network `ssid` through `point` with a connection without security, as given:
+/// `AddAndActivateConnection` would complete it to OWE again. NetworkManager accepts it on an
+/// access point that says only `KEY_MGMT_OWE_TM`.
+async fn plain_open(bus: &Connection, device: &str, ssid: &str, point: &str) -> Result<Outcome> {
+    let settings = connection(ssid, false, &Credentials::None)?;
+    let reply = bus
+        .call_method(
+            Some(SERVICE),
+            SETTINGS_PATH,
+            Some(SETTINGS),
+            "AddConnection",
+            &(settings,),
+        )
+        .await?;
+    let created: OwnedObjectPath = reply.body().deserialize()?;
+    let activated = bus
+        .call_method(
+            Some(SERVICE),
+            PATH,
+            Some(MANAGER),
+            "ActivateConnection",
+            &(&created, &object(device)?, &object(point)?),
+        )
+        .await;
+    let active: OwnedObjectPath = match activated {
+        Ok(reply) => reply.body().deserialize()?,
+        Err(error) => {
+            if let Err(problem) = delete(bus, &created).await {
+                tracing::warn!(%problem, "cannot delete the connection that failed");
+            }
+            return Err(error.into());
+        }
+    };
+    let attempt = Attempt {
+        active,
+        created: Some(created),
+    };
     follow(bus, &attempt).await
 }
 
@@ -691,7 +872,13 @@ pub async fn join_with(
         active,
         created: Some(created),
     };
-    follow(bus, &attempt).await
+    let end = follow(bus, &attempt).await?;
+    match (credentials, point) {
+        (Credentials::None, point) if point.as_str() != ANY_POINT => {
+            open_again(bus, device.as_str(), ssid, point.as_str(), end).await
+        }
+        _ => Ok(end),
+    }
 }
 
 #[cfg(test)]
@@ -707,6 +894,77 @@ mod tests {
         assert_eq!(security(PRIVACY, 0, KEY_SAE | KEY_PSK), Security::Psk);
         assert_eq!(security(PRIVACY, 0, KEY_8021X), Security::Other);
         assert_eq!(security(PRIVACY, 0, 0), Security::Other);
+    }
+
+    /// The ciphers of `NM80211ApSecurityFlags`: pairwise and group CCMP, TKIP, WEP 40 and 104.
+    const CCMP: u32 = 0x8 | 0x80;
+    const TKIP: u32 = 0x4 | 0x40;
+    const WEP: u32 = 0x1 | 0x2 | 0x10 | 0x20;
+
+    #[test]
+    fn the_flags_of_real_access_points_give_their_security() {
+        // A hotspot with a captive portal in Enhanced Open (OWE): no password, though it says
+        // PRIVACY. It was « Entreprise ou WEP » (lot Q-282).
+        assert_eq!(security(PRIVACY, 0, KEY_OWE | CCMP), Security::Open);
+        // The open access point of OWE transition mode, and its hidden OWE twin.
+        assert_eq!(security(0, 0, KEY_OWE_TM), Security::Open);
+        assert_eq!(
+            security(PRIVACY, 0, KEY_OWE | KEY_OWE_TM | CCMP),
+            Security::Open
+        );
+        assert!(owe_transition(0, KEY_OWE_TM));
+        assert!(!owe_transition(PRIVACY, KEY_OWE | CCMP));
+        assert!(!owe_transition(0, 0));
+        // A plain open hotspot.
+        assert_eq!(security(0, 0, 0), Security::Open);
+        // WPA2 at home, WPA/WPA2 mixed, WPA3 transition (SAE and PSK), WPA3 only.
+        assert_eq!(security(PRIVACY, 0, KEY_PSK | CCMP), Security::Psk);
+        assert_eq!(
+            security(PRIVACY, KEY_PSK | TKIP, KEY_PSK | CCMP | TKIP),
+            Security::Psk
+        );
+        assert_eq!(
+            security(PRIVACY, 0, KEY_PSK | KEY_SAE | CCMP),
+            Security::Psk
+        );
+        assert_eq!(security(PRIVACY, 0, KEY_SAE | CCMP), Security::Sae);
+        // eduroam (WPA2 Enterprise), WPA3 Enterprise 192 bits, WEP.
+        assert_eq!(security(PRIVACY, 0, KEY_8021X | CCMP), Security::Other);
+        assert_eq!(
+            security(PRIVACY, 0, KEY_SUITE_B_192 | CCMP),
+            Security::Other
+        );
+        assert_eq!(security(PRIVACY, WEP, 0), Security::Other);
+        // Ciphers alone ask nothing of the user: only the key management does.
+        assert_eq!(security(0, 0, CCMP), Security::Open);
+    }
+
+    #[test]
+    fn a_portal_opens_a_plain_http_page() {
+        let check = "http://ping.archlinux.org/nm-check.txt";
+        assert_eq!(portal_page(check), check);
+        assert_eq!(
+            portal_page(" http://nmcheck.gnome.org/check_network_status.txt "),
+            "http://nmcheck.gnome.org/check_network_status.txt"
+        );
+        // A portal cannot answer https; nothing else than the web, nothing odd.
+        for odd in [
+            "",
+            "https://ping.archlinux.org/nm-check.txt",
+            "file:///etc/passwd",
+            "http://",
+            "http://a b",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(portal_page(odd), PORTAL_PAGE, "{odd}");
+        }
+        assert_eq!(
+            portal_page(&format!("http://{}", "a".repeat(MAX_URI))),
+            PORTAL_PAGE
+        );
+        assert_eq!(shown_name("CESI_HotSpot"), "CESI_HotSpot");
+        assert_eq!(shown_name("Caf\u{e9}\n\u{1b}[31m"), "Caf\u{e9}[31m");
+        assert_eq!(shown_name(&"x".repeat(100)).len(), MAX_NAME);
     }
 
     #[test]

@@ -42,7 +42,7 @@ check-screenshots:
 
 # Runs the tests that write the captures, a process each as the CI does (needs cargo-nextest), then compares them with their references
 test-visual:
-    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal -p lab
+    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal -p lab -p store
     cargo run -q -p visual-check -- check
 
 # The current captures become the references: every one, or those named (a new one is added); --captures <folder> takes them from the CI's artifact
@@ -394,7 +394,7 @@ check-scripts:
     shellcheck -x distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     shellcheck -x distro/packages/sherlockos/containers/sherlockos-docker-group distro/packages/sherlockos/containers/tests/test-docker-group.sh
     shellcheck -x distro/packages/sherlockos/gaming/sherlockos-heroic distro/packages/sherlockos/gaming/tests/test-heroic.sh
-    shellcheck -x -P SCRIPTDIR distro/packages/sherlockos/gaming/sherlockos-ea-app distro/packages/sherlockos/gaming/sherlockos-ubisoft-connect distro/packages/sherlockos/gaming/wine-launcher.sh distro/packages/sherlockos/gaming/tests/test-wine-launchers.sh
+    shellcheck -x -P SCRIPTDIR distro/packages/sherlockos/gaming/sherlockos-ea-app distro/packages/sherlockos/gaming/sherlockos-ubisoft-connect distro/packages/sherlockos/gaming/sherlockos-battlenet distro/packages/sherlockos/gaming/sherlockos-rockstar distro/packages/sherlockos/gaming/wine-launcher.sh distro/packages/sherlockos/gaming/tests/test-wine-launchers.sh
     shellcheck -x distro/update/sherlockos-pacnew distro/update/tests/test-pacnew.sh
     shellcheck -s sh distro/packages/sherlockos-keyring/sherlockos-keyring.install distro/packages/sherlockos/sherlockos-plymouth.install
     shellcheck distro/update/migrations/[0-9]*

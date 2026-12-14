@@ -22,6 +22,8 @@ pub enum AppIcon {
     Games,
     /// The installer. Its name is not chosen yet: never shown.
     Installer,
+    /// Supplies, the store (ADR 0065, lot ST-04): a bag on the brown of a crate.
+    Supplies,
     /// Sherlock's application (lot A-28), named by its desktop entry: in hicolor, his tile of the
     /// dock; SherlockOS's icon theme, looked in first, holds the author's own tile (lot E-20d).
     SherlockApp,
@@ -34,7 +36,7 @@ pub const PNG_SIZES: [u32; 2] = [16, 32];
 pub const OPTICAL_SIZE: f32 = 16.0;
 
 impl AppIcon {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Evidence,
         Self::Inquiry,
         Self::ControlRoom,
@@ -42,6 +44,7 @@ impl AppIcon {
         Self::Lab,
         Self::Games,
         Self::Installer,
+        Self::Supplies,
         Self::SherlockApp,
     ];
 
@@ -56,6 +59,7 @@ impl AppIcon {
             Self::Lab => "lab",
             Self::Games => "games",
             Self::Installer => "installer",
+            Self::Supplies => "supplies",
             Self::SherlockApp => "sherlock-app",
         }
     }
@@ -70,6 +74,7 @@ impl AppIcon {
             Self::Lab => color::TILE_LAB,
             Self::Games => color::TILE_GAMES,
             Self::Installer => color::TILE_INSTALLER,
+            Self::Supplies => color::TILE_STORE,
             Self::SherlockApp => color::TILE_SHERLOCK,
         }
     }
@@ -84,6 +89,7 @@ impl AppIcon {
             Self::Lab => include_str!("../icons/apps/lab.svg"),
             Self::Games => include_str!("../icons/apps/games.svg"),
             Self::Installer => include_str!("../icons/apps/installer.svg"),
+            Self::Supplies => include_str!("../icons/apps/supplies.svg"),
             Self::SherlockApp => include_str!("../icons/apps/sherlock-app.svg"),
         }
     }
@@ -229,6 +235,7 @@ mod tests {
             color::TILE_LAB,
             color::TILE_GAMES,
             color::TILE_INSTALLER,
+            color::TILE_STORE,
             color::TILE_KNOB,
             color::CREAM,
             color::ACCENT,

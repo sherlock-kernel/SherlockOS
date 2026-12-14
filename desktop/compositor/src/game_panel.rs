@@ -49,7 +49,32 @@ pub enum Companion {
     EaApp,
     /// Ubisoft Connect on Proton (lot G-17), the same.
     UbisoftConnect,
+    /// Battle.net on Proton (lot G-18), the same.
+    BattleNet,
+    /// The Rockstar Games Launcher on Proton (lot G-19), the same; its program's name,
+    /// `Launcher.exe`, is any launcher's: its windows are its own only with its mark.
+    Rockstar,
 }
+
+/// The Rockstar Games Launcher's programs, as Wine names their X11 windows
+/// (`games::source::wine::rockstar`).
+const ROCKSTAR: [&str; 5] = [
+    "launcher.exe",
+    "launcherpatcher.exe",
+    "rockstarservice.exe",
+    "socialclubhelper.exe",
+    "rockstarerrorhandler.exe",
+];
+
+/// Battle.net's programs with windows, as Wine names their X11 windows
+/// (`games::source::wine::battlenet`).
+const BATTLE_NET: [&str; 5] = [
+    "battle.net launcher.exe",
+    "battle.net.exe",
+    "battle.net helper.exe",
+    "blizzarderror.exe",
+    "blizzardbrowser.exe",
+];
 
 /// Ubisoft Connect's programs, as Wine names their X11 windows
 /// (`games::source::wine::ubisoft`).
@@ -76,11 +101,13 @@ const EA_APP: [&str; 8] = [
 ];
 
 impl Companion {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
         Self::Discord,
         Self::RsiLauncher,
         Self::EaApp,
         Self::UbisoftConnect,
+        Self::BattleNet,
+        Self::Rockstar,
     ];
 
     /// Its word in the request and state files.
@@ -90,6 +117,8 @@ impl Companion {
             Self::RsiLauncher => "rsi-launcher",
             Self::EaApp => "ea",
             Self::UbisoftConnect => "ubisoft",
+            Self::BattleNet => "battlenet",
+            Self::Rockstar => "rockstar",
         }
     }
 
@@ -99,18 +128,37 @@ impl Companion {
             Self::RsiLauncher => &[crate::game_front::RSI_LAUNCHER],
             Self::EaApp => &EA_APP,
             Self::UbisoftConnect => &UBISOFT_CONNECT,
+            Self::BattleNet => &BATTLE_NET,
+            Self::Rockstar => &ROCKSTAR,
         }
     }
 
-    /// The companion whose window has `names`, an app id, or an X11 class and instance.
+    /// Whether its windows are known by their names only with the mark its helper gives its
+    /// programs, `SHERLOCKOS_LAUNCHER=<key>`: names other programs have too.
+    fn needs_mark(self) -> bool {
+        self == Self::Rockstar
+    }
+
+    /// The companion whose window has `names`, an app id, or an X11 class and instance; one
+    /// known only with its mark (`needs_mark`) never.
     pub fn of<'a>(names: impl IntoIterator<Item = &'a str> + Clone) -> Option<Self> {
+        Self::marked(names, None)
+    }
+
+    /// The companion whose window has `names` and whose process carries the launcher's mark
+    /// `mark` (`SHERLOCKOS_LAUNCHER`, lot G-16), if any.
+    pub fn marked<'a>(
+        names: impl IntoIterator<Item = &'a str> + Clone,
+        mark: Option<&str>,
+    ) -> Option<Self> {
         Self::ALL.into_iter().find(|companion| {
-            names.clone().into_iter().any(|name| {
-                companion
-                    .names()
-                    .iter()
-                    .any(|own| name.eq_ignore_ascii_case(own))
-            })
+            (!companion.needs_mark() || mark == Some(companion.key()))
+                && names.clone().into_iter().any(|name| {
+                    companion
+                        .names()
+                        .iter()
+                        .any(|own| name.eq_ignore_ascii_case(own))
+                })
         })
     }
 }
@@ -121,13 +169,10 @@ pub fn is_discord<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
     Companion::of(names) == Some(Companion::Discord)
 }
 
-/// Whether a close request or a minimize on a window with these names hides it instead: a
+/// Whether a close request or a minimize on a window of `companion` hides it instead: a
 /// companion's, in the game mode only.
-pub fn hides_instead<'a>(
-    game_mode: bool,
-    names: impl IntoIterator<Item = &'a str> + Clone,
-) -> bool {
-    game_mode && Companion::of(names).is_some()
+pub fn hides_instead(game_mode: bool, companion: Option<Companion>) -> bool {
+    game_mode && companion.is_some()
 }
 
 /// Whether a window with these names is the panel: Discord's, in the game mode only.
@@ -225,9 +270,15 @@ fn names(window: &Window) -> [String; 2] {
     }
 }
 
-/// The companion `window` belongs to, whatever the mode.
-fn companion_of(window: &Window) -> Option<Companion> {
-    Companion::of(names(window).iter().map(String::as_str))
+/// The companion `window` belongs to, whatever the mode: by its names, and its process's
+/// launcher mark for the companions that need it.
+pub(crate) fn companion_of(window: &Window) -> Option<Companion> {
+    let names = names(window);
+    let names = names.iter().map(String::as_str);
+    Companion::of(names.clone()).or_else(|| {
+        let mark = crate::game_front::launcher_mark(window)?;
+        Companion::marked(names, Some(&mark))
+    })
 }
 
 impl State {
@@ -306,20 +357,17 @@ impl State {
     /// In the game mode, a close request or a minimize on a companion's window hides its
     /// windows instead (ADR 0066): `true` when it did.
     pub(crate) fn hid_instead(&mut self, window: &Window) -> bool {
-        let names = names(window);
-        if !hides_instead(
-            crate::mode_switch::in_game_mode(),
-            names.iter().map(String::as_str),
-        ) {
+        let companion = companion_of(window);
+        let Some(companion) =
+            companion.filter(|_| hides_instead(crate::mode_switch::in_game_mode(), companion))
+        else {
             return false;
-        }
-        if let Some(companion) = companion_of(window) {
-            tracing::info!(
-                companion = companion.key(),
-                "a companion hidden, not closed"
-            );
-            self.companion_request(companion, Request::Hide);
-        }
+        };
+        tracing::info!(
+            companion = companion.key(),
+            "a companion hidden, not closed"
+        );
+        self.companion_request(companion, Request::Hide);
         true
     }
 
@@ -508,20 +556,32 @@ mod tests {
 
     #[test]
     fn closing_a_companion_in_the_game_mode_hides_it() {
-        assert!(hides_instead(true, ["com.discordapp.Discord"]));
-        assert!(hides_instead(true, ["discord", "discord"]));
         assert!(hides_instead(
             true,
-            ["rsi launcher.exe", "RSI Launcher.exe"]
+            Companion::of(["com.discordapp.Discord"])
         ));
-        assert!(!hides_instead(false, ["rsi launcher.exe"]), "the desktop");
+        assert!(hides_instead(true, Companion::of(["discord", "discord"])));
+        assert!(hides_instead(
+            true,
+            Companion::of(["rsi launcher.exe", "RSI Launcher.exe"])
+        ));
         assert!(
-            !hides_instead(false, ["com.discordapp.Discord"]),
+            !hides_instead(false, Companion::of(["rsi launcher.exe"])),
             "the desktop"
         );
-        assert!(!hides_instead(true, ["starcitizen.exe"]), "the game closes");
-        assert!(!hides_instead(true, ["steam"]), "Steam keeps its rules");
-        assert!(!hides_instead(true, ["sherlockos-games"]));
+        assert!(
+            !hides_instead(false, Companion::of(["com.discordapp.Discord"])),
+            "the desktop"
+        );
+        assert!(
+            !hides_instead(true, Companion::of(["starcitizen.exe"])),
+            "the game closes"
+        );
+        assert!(
+            !hides_instead(true, Companion::of(["steam"])),
+            "Steam keeps its rules"
+        );
+        assert!(!hides_instead(true, Companion::of(["sherlockos-games"])));
         assert_eq!(
             Companion::of(["Rsi Launcher.exe", ""]),
             Some(Companion::RsiLauncher)
@@ -533,6 +593,28 @@ mod tests {
         assert_eq!(
             Companion::of(["upc.exe", "upc.exe"]),
             Some(Companion::UbisoftConnect)
+        );
+        assert_eq!(
+            Companion::of(["battle.net.exe", "Battle.net.exe"]),
+            Some(Companion::BattleNet)
+        );
+        assert_eq!(
+            Companion::of(["launcher.exe", "Launcher.exe"]),
+            None,
+            "any launcher's name"
+        );
+        assert_eq!(
+            Companion::marked(["launcher.exe", "Launcher.exe"], Some("rockstar")),
+            Some(Companion::Rockstar)
+        );
+        assert_eq!(
+            Companion::marked(["launcher.exe", "Launcher.exe"], Some("ea")),
+            None
+        );
+        assert_eq!(
+            Companion::marked(["upc.exe"], Some("rockstar")),
+            Some(Companion::UbisoftConnect),
+            "by its names alone"
         );
         assert_eq!(
             Request::parse("show ea"),

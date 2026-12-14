@@ -31,6 +31,7 @@
 #   LAUNCHER_EXE   the launcher's program, inside the prefix
 #   SETTLE         seconds the installer may go on once the launcher is there
 #   MIN_FREE_GIB   room asked where the prefix goes
+#   DLL_OVERRIDES  optional: Wine's DLL overrides the launcher needs (WINEDLLOVERRIDES' form)
 # and may define before_installer and after_installer, run around the installer, in the
 # Proton environment.
 #
@@ -145,8 +146,9 @@ proton_env() {
     export GAMEID STORE
     export PROTONPATH="${PROTONPATH:-$PROTON_DEFAULT}"
     export WINEDEBUG=-all
-    # No menu entries nor file associations of Windows programs in the desktop's.
-    export WINEDLLOVERRIDES="winemenubuilder.exe=d"
+    # No menu entries nor file associations of Windows programs in the desktop's; the
+    # launcher's own overrides after.
+    export WINEDLLOVERRIDES="winemenubuilder.exe=d${DLL_OVERRIDES:+;$DLL_OVERRIDES}"
     unset SDL_VIDEODRIVER
 }
 
