@@ -1479,12 +1479,16 @@ fn the_onboarding_goes_step_by_step_and_frames_a_sign_in() {
     assert!(app.onboarding.is_none());
     assert!(app.saved.done);
     assert_eq!(app.screen, Screen::Tab(Tab::Home));
-    // Opened again from « Menu »: the accounts first; B there leaves it.
+    // Opened again from « Paramètres », « Système » (lot J-59): the accounts first; B there
+    // leaves it.
     let _ = app.update(Message::Press(Press::Menu));
     let _ = app.update(Message::Activate(Target::Account(
-        super::accounts::Action::FirstSteps,
+        super::accounts::Action::Settings,
     )));
+    let _ = app.update(Message::SettingsSection(crate::settings::Section::System));
+    let _ = app.update(Message::SettingsItem(crate::settings::Item::FirstSteps));
     assert!(app.account_menu.is_none());
+    assert!(app.settings.is_none());
     assert_eq!(step(&app), Some(Step::Accounts));
     let _ = app.update(Message::Press(Press::Back));
     assert!(app.onboarding.is_none());
@@ -1521,7 +1525,7 @@ fn the_menu_panel_holds_the_account_and_the_mode_s_settings() {
             row(Action::Controllers),
             row(Action::Discord),
             row(Action::Steam),
-            row(Action::FirstSteps),
+            row(Action::Settings),
             row(Action::Desktop),
             row(Action::Sleep),
             row(Action::PowerOff),
@@ -3082,4 +3086,83 @@ fn heroic_s_tile_installs_it_then_opens_it() {
         "Lutris",
         "the others by their name"
     );
+}
+
+/// Lot J-59: « Paramètres » from « Menu » covers the interface; the sections move with up and
+/// down and with LB RB, right enters the rows, B goes back to the sections, then to « Menu » on
+/// its row. From « Accès rapide », it shows in that surface: B gives the panel back, the guide
+/// button closes both. « Éteindre » there is held.
+#[test]
+fn the_settings_open_from_the_menu_and_from_quick_access() {
+    use super::accounts::Action;
+    use crate::settings::{Item, Origin, Pane, Section};
+    let mut app = app();
+    let _ = app.update(Message::Press(Press::Menu));
+    app.focus = app.place_of(&Target::Account(Action::Settings)).unwrap();
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.account_menu.is_none() && app.settings_active());
+    let status = crate::settings::Status {
+        sound: Some(system_services::audio::Sound {
+            volume: 40,
+            muted: false,
+        }),
+        ..crate::settings::Status::default()
+    };
+    let _ = app.update(Message::SettingsRead(Box::new(status.clone())));
+    let page = |app: &App| app.settings.clone().unwrap();
+    assert_eq!(page(&app).current(), Section::Wifi, "unread, Wi-Fi first");
+    let _ = app.update(Message::Press(Press::Move(Direction::Down)));
+    assert_eq!(page(&app).current(), Section::Sound);
+    let _ = app.update(Message::Press(Press::Move(Direction::Right)));
+    assert_eq!(page(&app).focused(), Some(Item::Volume));
+    let _ = app.update(Message::Press(Press::Next));
+    assert_eq!(page(&app).current(), Section::Power);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(page(&app).pane, Pane::Sections);
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.settings.is_none());
+    assert_eq!(
+        app.focused(),
+        Some(Target::Account(Action::Settings)),
+        "« Menu » again, on « Paramètres »"
+    );
+    let _ = app.update(Message::Press(Press::Menu));
+    assert!(app.account_menu.is_none());
+
+    // From « Accès rapide »: in its surface, B gives the panel back.
+    let _ = app.update(Message::Press(Press::Home));
+    let menu = app.menu.as_mut().unwrap();
+    menu.focus_on(&crate::quick::Item::Settings(None));
+    let _ = app.update(Message::Press(Press::Select));
+    assert_eq!(page(&app).from, Origin::Quick);
+    assert!(app.settings_active());
+    let _ = app.update(Message::Press(Press::Back));
+    assert!(app.settings.is_none() && app.menu.is_some());
+    // « Plus de réglages » under the networks: on the Wi-Fi's rows.
+    // (Its row is on the networks' page: `quick::tests`.)
+    let _ = app.open_settings(Origin::Quick, Some(Section::Wifi));
+    assert_eq!(page(&app).current(), Section::Wifi);
+    assert_eq!(page(&app).pane, Pane::Rows);
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(
+        app.settings.is_none() && app.menu.is_none(),
+        "the guide button closes both"
+    );
+
+    // « Éteindre »: held, not pressed.
+    let _ = app.update(Message::Press(Press::Menu));
+    app.focus = app.place_of(&Target::Account(Action::Settings)).unwrap();
+    let _ = app.update(Message::Press(Press::Select));
+    let _ = app.update(Message::SettingsRead(Box::new(status)));
+    app.settings.as_mut().unwrap().show(Section::Power);
+    app.settings.as_mut().unwrap().point(&Item::PowerOff);
+    assert!(app.holding_needed());
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.expect("held");
+    let _ = app.update(Message::Released(Press::Select));
+    assert!(app.settings.is_some(), "let go early: nothing");
+    let _ = app.update(Message::Press(Press::Select));
+    let since = app.hold.unwrap_or(since);
+    let _ = app.update(Message::Frame(since + look::HOLD));
+    assert!(app.settings.is_none(), "held long enough: closed, asked");
 }

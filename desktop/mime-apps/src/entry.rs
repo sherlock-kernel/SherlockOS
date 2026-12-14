@@ -232,7 +232,7 @@ pub fn read_entry(path: &Path) -> Option<String> {
 
 /// Splits an `Exec` value into arguments: spaces separate them, double quotes group them,
 /// and inside quotes `\"`, `` \` ``, `\$` and `\\` stand for the character.
-fn split(exec: &str) -> Vec<String> {
+pub(crate) fn split(exec: &str) -> Vec<String> {
     let mut args = Vec::new();
     let mut current = String::new();
     let mut quoted = false;

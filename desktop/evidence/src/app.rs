@@ -1202,10 +1202,13 @@ impl App {
                 self.always = false;
             }
         }
+        // Nor while files hover over the listing: the folder lit under them stays where it is
+        // (lot E-25).
         let reread = if self.folder_changed
             && self.menu.is_none()
             && self.renaming.is_none()
             && self.lasso.is_none()
+            && self.dnd.over.is_none()
         {
             self.folder_changed = false;
             self.load(&[])
@@ -1493,6 +1496,10 @@ impl App {
                         crate::transfer_job::Taken::KeepBoth,
                     );
                 }
+                tracing::info!(
+                    taken = names.len(),
+                    "names taken where the files go: the user chooses"
+                );
                 self.pending_paste = Some((sources, dest, moving, names));
             }
             Message::TakenChoice(choice) => {
@@ -2227,13 +2234,14 @@ impl App {
             }
             return items;
         }
-        let paste = match self.clipboard {
-            Some(_) => MenuItem::action(
+        // Files copied here, or in another application (the session's clipboard, lot E-25).
+        let paste = match self.clipboard.is_some() || self.dnd.session_files {
+            true => MenuItem::action(
                 texts::PASTE.get(),
                 Some(texts::KEY_PASTE.get()),
                 Command::Paste,
             ),
-            None => MenuItem::Disabled(texts::PASTE.get()),
+            false => MenuItem::Disabled(texts::PASTE.get()),
         };
         let empty = Action {
             label: texts::EMPTY_TRASH.get(),
@@ -3238,7 +3246,7 @@ impl App {
             if moving {
                 let report =
                     crate::transfer_job::move_(&sources, &dest, taken, trash.as_ref(), progress)?;
-                let step = crate::undo::moved(&sources, &report);
+                let step = crate::undo::moved(&report);
                 let (text, select) = done(report)?;
                 Ok((text, select, Some(step)))
             } else {
