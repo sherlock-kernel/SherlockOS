@@ -192,6 +192,13 @@ impl App {
                         Message::Click(i),
                     ),
                 };
+                // The folder a drop would land in lights up, as in the list (lot E-27).
+                let body = match self.drop_light() {
+                    Some((Some(target), light)) if target == i => container(body)
+                        .style(sherlock_ui::drag::target(light))
+                        .into(),
+                    _ => body,
+                };
                 mouse_area(body)
                     .on_right_press(Message::RightClick(Some(i)))
                     .on_middle_press(Message::MiddleClick(i))

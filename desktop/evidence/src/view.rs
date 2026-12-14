@@ -19,8 +19,8 @@ use sherlock_ui::theme::{self, Tone};
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{
-    App, Command, HintTarget, Location, Menu, MenuItem, Message, RENAME, SEARCH, Sub, ViewMode,
-    WindowAction, view_label,
+    App, Command, DropPlace, HintTarget, Location, Menu, MenuItem, Message, RENAME, SEARCH, Sub,
+    ViewMode, WindowAction, view_label,
 };
 use crate::clock;
 use crate::devices::Volume;
@@ -216,6 +216,9 @@ impl App {
         if let Some(login) = &self.login {
             layers.push(self.login_sheet(login));
         }
+        if let Some(ask) = &self.ask_password {
+            layers.push(self.password_sheet(ask));
+        }
         if let Some((_, _, _, names)) = &self.pending_paste {
             layers.push(self.taken_dialog(names));
         }
@@ -404,6 +407,21 @@ impl App {
         }
     }
 
+    /// `content`, lit while files hover over the place it stands for (lot E-27), as the folder
+    /// rows of the list.
+    pub(crate) fn drop_lit<'a>(
+        &self,
+        content: impl Into<Element<'a, Message>>,
+        place: &DropPlace,
+    ) -> Element<'a, Message> {
+        match self.place_light(place) {
+            Some(light) => container(content)
+                .style(sherlock_ui::drag::target(light))
+                .into(),
+            None => content.into(),
+        }
+    }
+
     fn sidebar(&self) -> Element<'_, Message> {
         let active = self.active_place();
         let mut nav = Column::new().push(ui::nav_section(t::FAVORITES.get()));
@@ -417,22 +435,29 @@ impl App {
             }
             let go = exists.then_some(Message::Go(here));
             let face = crate::places::face(&self.config.faces, &place.path);
-            // Its id: a drop on it goes into it (lot E-19).
-            nav = nav.push(
-                container(ui::nav_item_with(
-                    self.folder_picture(face, metrics::ICON_SIZE),
-                    place.label,
-                    None,
-                    active == Some(i),
-                    go,
-                ))
-                .id(crate::app::place_id(Some(i))),
+            // Its id: a drop on it goes into it (lot E-19), lit while files hover (E-27).
+            let item = ui::nav_item_with(
+                self.folder_picture(face, metrics::ICON_SIZE),
+                place.label,
+                None,
+                active == Some(i),
+                go,
             );
+            let place = DropPlace::Folder(place.path.clone());
+            nav =
+                nav.push(container(self.drop_lit(item, &place)).id(crate::app::place_id(Some(i))));
         }
         if !self.volumes.is_empty() {
             nav = nav.push(ui::nav_section(t::DEVICES.get()));
-            for volume in &self.volumes {
-                nav = nav.push(self.device_item(volume));
+            for (i, volume) in self.volumes.iter().enumerate() {
+                // A device mounted takes a drop (lot E-27).
+                let item = match &volume.mount_point {
+                    Some(point) => {
+                        self.drop_lit(self.device_item(volume), &DropPlace::Folder(point.clone()))
+                    }
+                    None => self.device_item(volume),
+                };
+                nav = nav.push(container(item).id(crate::app::device_id(i)));
             }
         }
         // The file servers of the network (lot E-07): a click connects, the eject button
@@ -488,15 +513,15 @@ impl App {
             ));
         if self.config.trash.is_some() {
             let active = self.location == Location::Trash;
+            let item = ui::nav_item_with(
+                self.folder_picture(folder::Folder::Trash, metrics::ICON_SIZE),
+                t::TRASH,
+                None,
+                active,
+                Some(Message::Go(Location::Trash)),
+            );
             nav = nav.push(
-                container(ui::nav_item_with(
-                    self.folder_picture(folder::Folder::Trash, metrics::ICON_SIZE),
-                    t::TRASH,
-                    None,
-                    active,
-                    Some(Message::Go(Location::Trash)),
-                ))
-                .id(crate::app::place_id(None)),
+                container(self.drop_lit(item, &DropPlace::Trash)).id(crate::app::place_id(None)),
             );
         }
         nav = self.tags_section(nav);
@@ -936,8 +961,12 @@ impl App {
                 } else {
                     body
                 };
+                // An archive's first button extracts it beside itself (lot E-28).
+                let archive = !in_trash && crate::archive::is_archive(&entry.path);
                 let action = if in_trash {
                     ui::primary_block(t::RESTORE.get(), Some(Message::Run(Command::Restore)))
+                } else if archive {
+                    ui::primary_block(t::EXTRACT.get(), Some(Message::Run(Command::ExtractHere)))
                 } else {
                     ui::primary_block(t::OPEN.get(), Some(Message::Run(Command::Open)))
                 };
@@ -1099,11 +1128,16 @@ impl App {
                 .align_y(Alignment::Center);
             let tab = if active { tab.style(theme::inset) } else { tab };
             let tab = hoverable(tab, color::palette().hover, metrics::CRUMB_RADIUS).key(i as u64);
+            let tab = mouse_area(tab)
+                .on_press(Message::PressTab(i))
+                .on_enter(Message::OverTab(i))
+                .on_middle_press(Message::CloseTab(i));
+            // A drop on a tab goes into its folder; held there, the tab shows (lot E-27).
             bar = bar.push(
-                mouse_area(tab)
-                    .on_press(Message::PressTab(i))
-                    .on_enter(Message::OverTab(i))
-                    .on_middle_press(Message::CloseTab(i)),
+                container(self.drop_lit(tab, &DropPlace::Tab(i)))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .id(crate::app::tab_id(i)),
             );
         }
         let height = (more::TAB_BAR_HEIGHT * level).round();
@@ -1113,6 +1147,40 @@ impl App {
             .padding([more::TAB_PADDING, metrics::TOOLBAR_PADDING])
             .clip(true);
         column![reveal(bar).opacity(level), ui::divider()].into()
+    }
+
+    /// The sheet that asks an archive's password (lot E-28), as the server's.
+    fn password_sheet<'a>(&'a self, ask: &'a crate::app::AskPassword) -> Element<'a, Message> {
+        let name = ask
+            .archive
+            .file_name()
+            .map(|n| crate::pathbar::visible(&n.to_string_lossy()).into_owned())
+            .unwrap_or_default();
+        let detail = if ask.wrong {
+            ui::description(t::ARCHIVE_PASSWORD_WRONG).color(color::palette().salmon_text)
+        } else {
+            ui::description(t::ARCHIVE_PASSWORD_DETAIL)
+        };
+        let card = column![
+            ui::body(t::archive_password_title(&name))
+                .font(typography::UI_SEMIBOLD)
+                .size(typography::CARD_TITLE_SIZE),
+            detail,
+            ui::text_field(t::ARCHIVE_PASSWORD.get(), &ask.password, None)
+                .id(crate::app::PASSWORD_FIELD)
+                .secure(true)
+                .on_input(Message::PasswordInput)
+                .on_submit(Message::PasswordSubmit),
+            row![
+                space::horizontal(),
+                ui::secondary_button(t::CANCEL.get(), Some(Message::PasswordCancel)),
+                ui::primary_button(t::EXTRACT.get(), Some(Message::PasswordSubmit)),
+            ]
+            .spacing(metrics::BUTTON_STACK_GAP),
+        ]
+        .spacing(metrics::PREVIEW_GAP);
+        let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
+        opaque(container(panel).center(Length::Fill).style(theme::scrim))
     }
 
     /// The sheet that asks a server's name and password (lot E-07b), fading in.

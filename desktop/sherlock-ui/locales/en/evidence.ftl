@@ -290,3 +290,17 @@ evidence-empty-trash-detail = { $count ->
 evidence-in-git = { $size }, { $state } in git
 evidence-already-exists = “{ $name }” already exists here.
 evidence-system-error = The system refused the operation: { $detail }
+
+# Archives (lot E-28).
+evidence-extract = Extract
+evidence-extract-here = Extract here
+evidence-extract-folder = Extract into a folder
+evidence-extracting = Extracting “{ $name }”…
+evidence-compressing = Compressing { $items }…
+evidence-archive-name = Archive
+evidence-archive-tool-missing = Archives cannot be opened: bsdtar is missing (libarchive package).
+evidence-archive-unreadable = This archive cannot be read: { $reason }
+evidence-archive-password-title = Password of “{ $name }”
+evidence-archive-password-detail = This archive is protected by a password.
+evidence-archive-password-wrong = Wrong password. Try again.
+evidence-archive-password = Password
