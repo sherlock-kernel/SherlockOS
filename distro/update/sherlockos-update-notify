@@ -170,13 +170,16 @@ ask_sherlock() {
     "${SHERLOCKOS_BIN:-/usr/lib/sherlockos}/launcher" --ask "$1" || true
 }
 
-options=(--app-name=SherlockOS --icon=system-software-update --urgency="$urgency")
-if [[ ${#action[@]} -eq 0 ]]; then
-    notify-send "${options[@]}" "$title" "$body"
-    exit 0
-fi
+# A click on the notification opens the updates page of Control Room (lot Q-286): the
+# « default » action, which the bubble invokes and shows no button for. The desktop entry lets
+# the notification daemon bring Control Room's window forward, or start it once this script is
+# gone (a click in the notification centre).
+action=(--action=default="$(say Open Ouvrir)" "${action[@]}")
+options=(--app-name=SherlockOS --icon=system-software-update --urgency="$urgency"
+    --hint=string:desktop-entry:control-room)
 answer="$(notify-send "${options[@]}" "${action[@]}" --wait "$title" "$body")" || exit 0
 case "$answer" in
+    default) control-room --page updates ;;
     restart) systemctl reboot ;;
     install) systemctl start --no-block sherlockos-update-now.service ;;
     show) "${SHERLOCKOS_CONTROL_ROOM:-/usr/bin/control-room}" --page updates >/dev/null 2>&1 & ;;

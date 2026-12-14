@@ -11,6 +11,7 @@
 //! against fake commands and fake services on a private bus. See `docs/media-keys.md`.
 
 pub mod admin;
+pub mod agent;
 pub mod audio;
 pub mod backlight;
 pub mod battery;

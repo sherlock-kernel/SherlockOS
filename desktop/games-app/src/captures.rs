@@ -53,7 +53,7 @@ const HUES: [[[u8; 3]; 3]; 7] = [
 ];
 
 /// A picture of `width` by `height`: a ground and two discs, with a soft light from the top.
-fn art(n: usize, width: u32, height: u32) -> RgbaImage {
+pub(crate) fn art(n: usize, width: u32, height: u32) -> RgbaImage {
     let [ground, a, b] = HUES[n % HUES.len()];
     let (w, h) = (width as f32, height as f32);
     let discs = [
@@ -75,17 +75,17 @@ fn art(n: usize, width: u32, height: u32) -> RgbaImage {
     })
 }
 
-fn handle(picture: RgbaImage) -> crate::picture::Pic {
+pub(crate) fn handle(picture: RgbaImage) -> crate::picture::Pic {
     crate::picture::Pic::new(picture.width(), picture.height(), picture.into_raw())
 }
 
-fn id(n: u32) -> Id {
+pub(crate) fn id(n: u32) -> Id {
     games::source::steam::id(n)
 }
 
 /// The library of the captures: five games played, one downloading, one queued, the rest to
 /// install.
-fn library() -> App {
+pub(crate) fn library() -> App {
     let now = appearance_config::epoch_now() as u64;
     let games: Vec<Listed> = NAMES
         .iter()
@@ -201,12 +201,12 @@ fn backdrops(app: &mut App) {
 }
 
 /// Everything still: the movements over.
-fn settle(app: &mut App) {
+pub(crate) fn settle(app: &mut App) {
     app.motion.now += Duration::from_secs(5);
 }
 
 /// An Xbox controller plugged in.
-fn plug(app: &mut App) {
+pub(crate) fn plug(app: &mut App) {
     let _ = app.update(Message::Pad(PadEvent::Connected(Controller {
         device: "event7".into(),
         name: "Xbox Wireless Controller".into(),
@@ -216,7 +216,7 @@ fn plug(app: &mut App) {
     })));
 }
 
-fn press(app: &mut App, press: Press) {
+pub(crate) fn press(app: &mut App, press: Press) {
     let _ = app.update(Message::Press(press));
 }
 
@@ -3089,4 +3089,68 @@ fn captures_of_the_settings() {
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot J-60: the password polkit asks for, over the interface and, a game in front, in
+/// « Accès rapide »'s surface; a wrong one said; both themes, 1080p and 720p.
+#[test]
+fn captures_of_polkit_s_password() {
+    use system_services::agent::{Asked, Event};
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let message = "Authentication is required to update the system";
+    let settings = || Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            let (asked, _answer) = Asked::new("c1", "org.example.do", message, "joueur", false);
+            let _ = app.update(Message::Polkit(Event::Asked(asked)));
+            for _ in 0..3 {
+                let _ = app.update(Message::Press(Press::Select));
+            }
+            settle(&mut app);
+            let name = format!("polkit-{theme_name}-{size_name}");
+            capture(&app, &name, laid);
+            let mut ui = Simulator::with_size(settings(), laid, app.view());
+            let title = sherlock_ui::games_settings::text::AUTH_TITLE.get();
+            let user = sherlock_ui::t!("games-settings-auth-user", user = "joueur");
+            for words in [title, message, user.as_str(), "•••"] {
+                assert!(ui.find(words).is_ok(), "{name}: « {words} » shown");
+            }
+            // The page's words: the home's, under it, are the home's business.
+            let ours = [title, message, user.as_str()];
+            let cut: Vec<String> = cut_texts(&mut ui, laid)
+                .into_iter()
+                .filter(|t| ours.iter().any(|o| t.starts_with(&format!("{o:?}"))))
+                .collect();
+            assert!(cut.is_empty(), "{name}: {cut:?}");
+            drop(ui);
+
+            // Asked again, over a game.
+            let _ = app.update(Message::Polkit(Event::Done("c1".into(), false)));
+            app.front = false;
+            app.quick.running = Some(id(2));
+            let (asked, _answer) = Asked::new("c2", "org.example.do", message, "joueur", true);
+            let _ = app.update(Message::Polkit(Event::Asked(asked)));
+            settle(&mut app);
+            let name = format!("polkit-again-{theme_name}-{size_name}");
+            capture_over_game(&app, &name, laid);
+            let mut ui = Simulator::with_size(settings(), laid, app.quick_view());
+            let again = sherlock_ui::games_settings::text::AUTH_AGAIN.get();
+            assert!(ui.find(again).is_ok(), "{name}: « {again} » shown");
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
 }

@@ -102,6 +102,28 @@ impl History {
         }
     }
 
+    /// A click on notification `id` in the centre (lot Q-286): what a click on its bubble does
+    /// while it is open, its application brought forward even once it closed
+    /// (`Core::open_from_history`), with the activation `token` of the click. An id the
+    /// history no longer has is an error.
+    async fn open(&self, id: u32, token: String) -> zbus::fdo::Result<()> {
+        let token = (token.len() <= MAX_TOKEN_BYTES && !token.is_empty()).then_some(token);
+        if !self.core.in_history(id) {
+            return Err(zbus::fdo::Error::Failed(format!(
+                "notification {id} is not in the history"
+            )));
+        }
+        // On a thread of its own, never the bus's executor: bringing the window forward talks
+        // to the compositor, and asking whether the application is still on the bus waits for
+        // a reply this executor would read.
+        let core = Arc::clone(&self.core);
+        std::thread::Builder::new()
+            .name(String::from("open"))
+            .spawn(move || core.open_from_history(id, token.as_deref()))
+            .map(|_| ())
+            .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))
+    }
+
     /// The history changed: a notification came, closed, or the history was emptied.
     #[zbus(signal)]
     pub(crate) async fn changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;

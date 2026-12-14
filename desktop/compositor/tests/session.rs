@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(
             restarted.lines().collect::<Vec<_>>(),
             [
-                "--user try-restart xdg-desktop-portal.service",
+                "--user try-restart xdg-desktop-portal-gtk.service xdg-desktop-portal.service",
                 "--user start xdg-document-portal.service"
             ]
         );
@@ -198,6 +198,80 @@ mod tests {
         assert!(env.contains("XDG_CURRENT_DESKTOP=SherlockOS"), "{env}");
         let data = format!("XDG_DATA_DIRS={}:", s.dir.join("data").display());
         assert!(env.contains(&data), "{env}");
+        // Without our themes, no dconf database of the session is handed to the bus, and Qt
+        // takes its dialogs from its own portal platform theme (lot D-55).
+        assert!(!activation.contains("DCONF_PROFILE"), "{activation}");
+        assert!(env.lines().any(|l| l == "GTK_USE_PORTAL=1"), "{env}");
+        assert!(
+            env.lines()
+                .any(|l| l == "QT_QPA_PLATFORMTHEME=xdgdesktopportal"),
+            "{env}"
+        );
+    }
+
+    /// Lot D-55: the open and save dialogs come from the FileChooser portal in every toolkit,
+    /// and the GTK portal that draws them, started by the bus, reads the dconf database of the
+    /// session theme and speaks its language. On the shared bus, that database is taken back
+    /// from the services when the session ends.
+    #[test]
+    fn the_portals_draw_the_dialogs_in_the_theme_and_language_of_the_session() {
+        let s = Session::new("dialogs");
+        let o = s.dir.join("out");
+        let themes = s.dir.join("home/.local/share/sherlockos/themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        std::fs::write(themes.join("dconf-profile"), "user-db:sherlockos\n").unwrap();
+        write(&themes.join("toolkit-theme"), "#!/bin/sh\nsleep 3\n");
+        let config = s.dir.join("home/.config");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(
+            config.join("locale.conf"),
+            "LANG=fr_FR.UTF-8\nLANGUAGE=fr\n",
+        )
+        .unwrap();
+        s.fake(
+            "systemctl",
+            &format!("#!/bin/sh\necho \"$@\" >> '{}/systemctl'\n", o.display()),
+        );
+        s.run(&[]);
+        let activation = s.out("activation");
+        let names: Vec<&str> = activation.split_whitespace().collect();
+        for name in ["DCONF_PROFILE", "LANG", "LANGUAGE", "XDG_CURRENT_DESKTOP"] {
+            assert!(names.contains(&name), "{name} missing: {activation}");
+        }
+        // Variables the session does not set are not named.
+        assert!(!names.contains(&"LC_TIME"), "{activation}");
+        let env = s.out("env");
+        let profile = format!("DCONF_PROFILE={}", themes.join("dconf-profile").display());
+        for line in [
+            profile.as_str(),
+            "GTK_USE_PORTAL=1",
+            "QT_QPA_PLATFORMTHEME=qt6ct",
+        ] {
+            assert!(env.lines().any(|l| l == line), "{line} missing:\n{env}");
+        }
+        let calls = s.out("systemctl");
+        let calls: Vec<&str> = calls.lines().collect();
+        assert_eq!(
+            calls.first(),
+            Some(&"--user try-restart xdg-desktop-portal-gtk.service xdg-desktop-portal.service")
+        );
+        assert_eq!(
+            calls.last(),
+            Some(&"--user unset-environment DCONF_PROFILE"),
+            "{calls:?}"
+        );
+    }
+
+    /// A Qt platform theme the user chose stays (lot D-55).
+    #[test]
+    fn a_qt_platform_theme_set_before_the_session_stays() {
+        let s = Session::new("qt-theme");
+        s.run(&[("QT_QPA_PLATFORMTHEME", "kde".into())]);
+        let env = s.out("env");
+        assert!(
+            env.lines().any(|l| l == "QT_QPA_PLATFORMTHEME=kde"),
+            "{env}"
+        );
     }
 
     /// The proxy of the old X11 tray (lot D-45b): started with XWayland's display when it is
@@ -302,11 +376,17 @@ mod tests {
     }
 
     /// Lot J-23 (ADR 0062): `--game` starts our Games interface and nothing of the desktop; the
-    /// programs learn the mode.
+    /// programs learn the mode. The interface is the polkit agent: KDE's is not started (lot
+    /// J-60).
     #[test]
     fn the_game_mode_starts_only_the_games_interface() {
         let s = Session::new("game");
         let o = s.dir.join("out");
+        let agent = s.dir.join("agent");
+        write(
+            &agent,
+            &format!("#!/bin/sh\necho > '{}/agent'\nsleep 3\n", o.display()),
+        );
         write(
             &s.dir.join("bin/sherlockos-games"),
             &format!(
@@ -314,10 +394,17 @@ mod tests {
                 o.display()
             ),
         );
-        let (status, log) = s.run_status_with(&["--game"], &[]);
+        let agents = agent.display().to_string();
+        let (status, log) = s.run_status_with(&["--game"], &[("SHERLOCKOS_POLKIT_AGENTS", agents)]);
         assert!(status.success(), "{log}");
         assert_eq!(s.out("games").trim(), "--session", "{log}");
-        for program in ["bar", "dock", "notifications", "sherlockos-autostart"] {
+        for program in [
+            "bar",
+            "dock",
+            "notifications",
+            "sherlockos-autostart",
+            "agent",
+        ] {
             assert!(
                 !s.dir.join("out").join(program).exists(),
                 "{program}: {log}"

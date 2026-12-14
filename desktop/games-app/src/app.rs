@@ -363,8 +363,13 @@ pub enum Message {
     Released(Press),
     /// Text typed on a physical keyboard.
     Typed(String),
-    /// The pointer pressed a button or turned the wheel: the last input (lot J-35).
+    /// The pointer pressed a button: the last input (lot J-35).
     Pointer,
+    /// The wheel turned or the touchpad scrolled: the last input too, and the grid is left
+    /// where it is put (lot J-58).
+    Wheel,
+    /// The grid's scrollable is at this offset, as it says.
+    GridScrolled(f32),
     /// The pointer pressed or let go the confirmation held.
     HoldStart,
     HoldEnd,
@@ -395,6 +400,8 @@ pub enum Message {
     SettingsItem(crate::settings::Item),
     SettingsAdjust(crate::settings::Item, bool),
     SettingsSection(crate::settings::Section),
+    /// What the session's polkit agent says (lot J-60).
+    Polkit(system_services::agent::Event),
     /// The capture of « Accès rapide » taken by the compositor, or not (lot J-40).
     Captured(bool),
     /// Sherlock's diagnosis of a game, and the end of its journal.
@@ -529,6 +536,8 @@ pub struct App {
     pub quick_places: Option<quick::Places>,
     /// « Paramètres », while it shows (lot J-59).
     pub settings: Option<crate::settings::Settings>,
+    /// The password polkit asks for, while it shows (lot J-60).
+    pub auth: Option<polkit::Auth>,
     /// Sherlock asked about a game, while his sheet shows (lot J-51).
     pub sherlock: Option<sherlock::Case>,
     /// The facts of the page's game, read as it opened.
@@ -725,6 +734,7 @@ impl App {
             quick_keyboard: None,
             quick_places: None,
             settings: None,
+            auth: None,
             service: None,
             sherlock: None,
             facts: None,
@@ -1354,6 +1364,15 @@ impl App {
         )
     }
 
+    fn pointer_used(&mut self) {
+        // Steam's desktop configuration clicks with the controller: its copy left out.
+        let echo = self.last_pad.is_some_and(|(_, at)| at.elapsed() < ECHO);
+        if !echo {
+            self.input
+                .used(Input::Pointer, self.hold.is_some(), Instant::now());
+        }
+    }
+
     /// Moves the grid to where its slide is now.
     fn scroll_grid(&self) -> Task<Message> {
         let offset = iced::widget::scrollable::AbsoluteOffset {
@@ -1446,14 +1465,12 @@ impl App {
                     return self.press(press);
                 }
             }
-            Message::Pointer => {
-                // Steam's desktop configuration clicks with the controller: its copy left out.
-                let echo = self.last_pad.is_some_and(|(_, at)| at.elapsed() < ECHO);
-                if !echo {
-                    self.input
-                        .used(Input::Pointer, self.hold.is_some(), Instant::now());
-                }
+            Message::Pointer => self.pointer_used(),
+            Message::Wheel => {
+                self.pointer_used();
+                self.motion.wheel(self.grid_start());
             }
+            Message::GridScrolled(offset) => self.motion.scrolled(offset),
             Message::Activate(target) => return self.activate(target),
             Message::Picture(id, kind, Some(handle)) => {
                 self.pictures.insert((id, kind), handle);
@@ -1571,6 +1588,11 @@ impl App {
             Message::Typed(text) => {
                 self.input
                     .used(Input::Keyboard, self.hold.is_some(), Instant::now());
+                if let Some(auth) = self.auth.as_mut().filter(|a| !a.checking) {
+                    auth.keyboard.onscreen = false;
+                    auth.keyboard.type_text(&text);
+                    return Task::none();
+                }
                 return self.search_typed(&text);
             }
             Message::Leave(answer) => return self.answer_leave(Some(answer)),
@@ -1690,6 +1712,7 @@ impl App {
                     page.point_section(section);
                 }
             }
+            Message::Polkit(event) => return self.polkit(event),
             Message::Joined(network, result) => {
                 use system_services::network::Outcome;
                 let said = match result {
@@ -1919,6 +1942,9 @@ impl App {
     }
 
     fn press(&mut self, press: Press) -> Task<Message> {
+        if self.auth.is_some() {
+            return self.auth_press(press);
+        }
         if press == Press::Home {
             return self.toggle_quick_to_game();
         }
@@ -3114,6 +3140,12 @@ impl App {
             } else {
                 Subscription::none()
             },
+            // The session's polkit agent: the game mode's only (lot J-60).
+            if self.session {
+                Subscription::run(polkit::questions)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
@@ -3153,9 +3185,8 @@ pub(crate) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                 _ => Some(Message::Typed(String::from(" "))),
             }
         }
-        Event::Mouse(
-            iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::WheelScrolled { .. },
-        ) => Some(Message::Pointer),
+        Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => Some(Message::Pointer),
+        Event::Mouse(iced::mouse::Event::WheelScrolled { .. }) => Some(Message::Wheel),
         Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => match key.as_ref() {
             keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space) => {
                 Some(Message::Released(Press::Select))
@@ -3318,6 +3349,7 @@ pub(crate) mod library;
 pub(crate) mod notices;
 pub(crate) mod options;
 pub(crate) mod page;
+pub(crate) mod polkit;
 pub(crate) mod settings;
 pub(crate) mod sherlock;
 pub(crate) mod steps;
