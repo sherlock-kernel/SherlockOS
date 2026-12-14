@@ -444,7 +444,7 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | ST-01 | `desktop/app-catalog`: AppStream collections parsed with bounds, `desktop-application` only, fixtures of Arch and Flathub; `archlinux-appstream-data` in `sherlockos-base` | Done (#1033) |
 | ST-02 | The catalog merged by id and desktop id, the installed state (pacman's local database, `flatpak list`), the cached index | Done (#1035) |
 | ST-03 | `sherlockos-update app plan\|add\|remove`, the unit, its polkit rule and state, the fingerprint; the Flatpak polkit rule of the base | Done (#1034) |
-| ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | In progress (ST-04a: the list, the search, the categories, the icons) |
+| ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | Done (#1039, ST-04b) |
 | ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Planned |
 | ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Planned |
 | ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Planned |

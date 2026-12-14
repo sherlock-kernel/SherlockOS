@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Supplies
+GenericName=Boutique d'applications
+GenericName[en]=App store
+Comment=Installe les applications d'Arch Linux et de Flathub
+Comment[en]=Install apps from Arch Linux and Flathub
+Exec=sherlockos-store
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;
+Keywords=boutique;magasin;logiciels;installer une application;store;app store;software;install;applications;
+StartupWMClass=supplies
