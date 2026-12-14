@@ -3,7 +3,6 @@
 //! for « Copier » (Ctrl + Shift + C) until another one.
 
 use alacritty_terminal::grid::Row;
-use alacritty_terminal::index::Column;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
@@ -72,13 +71,7 @@ impl Output<'_> {
             } else {
                 row.len().saturating_sub(1)
             };
-            let mut text = String::new();
-            for column in from..=to {
-                let cell = &row[Column(column)];
-                if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER) {
-                    text.push(cell.c);
-                }
-            }
+            let text = crate::blocks::row_text(row, from, to);
             out.push_str(text.trim_end());
             let wrapped = row
                 .last()
