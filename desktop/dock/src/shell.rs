@@ -52,7 +52,7 @@ impl Shell {
     pub fn with_connection(connection: Connection) -> Result<Self, SourceError> {
         let (globals, mut queue) = registry_queue_init::<Toplevels>(&connection)?;
         let manager: SherlockShellManagerV1 = globals
-            .bind(&queue.handle(), 1..=10, ())
+            .bind(&queue.handle(), 1..=11, ())
             .map_err(SourceError::NoShellProtocol)?;
         // App Expose came with version 4, the attention state with version 5, `kill` with 6,
         // the previews above an icon with 9 (lot D-50), their state with 10 (lot D-72).
@@ -109,6 +109,8 @@ impl Source for Shell {
             .map(|t| Window {
                 id: t.id.into(),
                 app_id: t.app_id.clone(),
+                instance: t.instance.clone(),
+                pid: t.pid,
                 title: t.title.clone(),
                 activated: t.activated,
                 minimized: t.minimized,
@@ -172,8 +174,8 @@ struct Shared {
 
 struct Handle {
     toplevel: SherlockShellToplevelV1,
-    id: u32,
-    app_id: String,
+    /// What the dock's requests and places ask of the window: its id, names and process.
+    window: Window,
     /// The screen and rectangle last sent with `set_rectangle`.
     sent: Option<(String, (i32, i32, i32, i32))>,
 }
@@ -185,7 +187,7 @@ impl Shared {
             let wanted = self
                 .places
                 .iter()
-                .find(|p| (p.owns)(&window.app_id))
+                .find(|p| (p.owns)(&window.window))
                 .map(|p| (p.output.clone(), p.rectangle));
             if wanted == window.sent {
                 continue;
@@ -233,7 +235,7 @@ impl Control for ShellControl {
     fn send(&self, request: Request, owns: Owns) {
         let shared = lock(&self.shared);
         let mut count = 0;
-        for window in shared.windows.iter().filter(|w| owns(&w.app_id)) {
+        for window in shared.windows.iter().filter(|w| owns(&w.window)) {
             match request {
                 Request::Activate => window.toplevel.activate(),
                 Request::Minimize => window.toplevel.minimize(),
@@ -249,7 +251,7 @@ impl Control for ShellControl {
 
     fn send_to(&self, request: Request, window: &Window) {
         let shared = lock(&self.shared);
-        let Some(handle) = shared.windows.iter().find(|w| u64::from(w.id) == window.id) else {
+        let Some(handle) = shared.windows.iter().find(|w| w.window.id == window.id) else {
             tracing::info!(?request, id = window.id, "the window is gone");
             return;
         };
@@ -348,6 +350,9 @@ struct Toplevel {
     handle: SherlockShellToplevelV1,
     id: u32,
     app_id: String,
+    /// X11 instance and process of its client (version 11, lot D-74).
+    instance: String,
+    pid: Option<u32>,
     title: String,
     activated: bool,
     minimized: bool,
@@ -355,6 +360,7 @@ struct Toplevel {
     attention: bool,
     recency: u64,
     pending_app_id: Option<String>,
+    pending_identity: Option<(String, Option<u32>)>,
     pending_title: Option<String>,
     /// Activated, minimized, asks for attention.
     pending_state: Option<(bool, bool, bool)>,
@@ -376,8 +382,13 @@ impl Toplevels {
             .filter(|t| t.described)
             .map(|t| Handle {
                 toplevel: t.handle.clone(),
-                id: t.id,
-                app_id: t.app_id.clone(),
+                window: Window {
+                    id: t.id.into(),
+                    app_id: t.app_id.clone(),
+                    instance: t.instance.clone(),
+                    pid: t.pid,
+                    ..Window::default()
+                },
                 sent: old
                     .iter_mut()
                     .find(|h| h.toplevel == t.handle)
@@ -422,12 +433,15 @@ impl Dispatch<SherlockShellManagerV1, ()> for Toplevels {
                 handle: toplevel,
                 id: 0,
                 app_id: String::new(),
+                instance: String::new(),
+                pid: None,
                 title: String::new(),
                 activated: false,
                 minimized: false,
                 attention: false,
                 recency: 0,
                 pending_app_id: None,
+                pending_identity: None,
                 pending_title: None,
                 pending_state: None,
                 described: false,
@@ -455,6 +469,10 @@ impl Dispatch<SherlockShellManagerV1, ()> for Toplevels {
                 for toplevel in &mut state.list {
                     if let Some(app_id) = toplevel.pending_app_id.take() {
                         toplevel.app_id = app_id;
+                    }
+                    if let Some((instance, pid)) = toplevel.pending_identity.take() {
+                        toplevel.instance = instance;
+                        toplevel.pid = pid;
                     }
                     if let Some(title) = toplevel.pending_title.take() {
                         toplevel.title = title;
@@ -504,6 +522,9 @@ impl Dispatch<SherlockShellToplevelV1, ()> for Toplevels {
         match event {
             toplevel::Event::Id { id } => toplevel.id = id,
             toplevel::Event::AppId { app_id } => toplevel.pending_app_id = Some(app_id),
+            toplevel::Event::Identity { instance, pid } => {
+                toplevel.pending_identity = Some((instance, (pid != 0).then_some(pid)));
+            }
             toplevel::Event::Title { title } => toplevel.pending_title = Some(title),
             toplevel::Event::State { state: flags } => {
                 let activated = holds(&flags, toplevel::State::Activated as u32);
