@@ -28,6 +28,7 @@ pub mod portal;
 pub mod prefs;
 pub mod preview;
 pub mod probe;
+pub mod properties;
 pub mod selection;
 pub mod shell;
 pub mod smb;
