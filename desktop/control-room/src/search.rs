@@ -395,6 +395,8 @@ pub enum Setting {
     Firmware,
     Drivers,
     FlatpakApps,
+    /// The AUR packages the user installed himself.
+    Aur,
     UpdateMode,
     UpdateTime,
     UpdateBattery,
@@ -429,7 +431,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 140] = [
+    pub const ALL: [Self; 141] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -537,6 +539,7 @@ impl Setting {
         Self::Firmware,
         Self::Drivers,
         Self::FlatpakApps,
+        Self::Aur,
         Self::UpdateMode,
         Self::UpdateTime,
         Self::UpdateBattery,
@@ -720,6 +723,7 @@ impl Setting {
             Self::Firmware => (Updates, t::FIRMWARE.get(), t::FIRMWARE_WORDS.get()),
             Self::Drivers => (Updates, t::DRIVERS.get(), t::DRIVERS_WORDS.get()),
             Self::FlatpakApps => (Updates, t::FLATPAK_APPS.get(), t::FLATPAK_WORDS.get()),
+            Self::Aur => (Updates, t::AUR.get(), t::AUR_WORDS.get()),
             Self::UpdateMode => (
                 Updates,
                 t::UPDATE_MODE.get(),

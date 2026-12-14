@@ -169,6 +169,16 @@ Root's record, `/var/lib/sherlockos-update/aur/run`: `changed=`, `action=` (`dep
 Journals: `journalctl --user -u 'sherlockos-aur-build@*'`, `journalctl -u 'sherlockos-aur@*'`,
 `/var/log/pacman.log`.
 
+## In Control Room, and the notification
+
+« Mises à jour » shows the section « Paquets AUR » (lot AU-02, `docs/control-room.md`): the
+updates, their diffs, the maintainers and their warnings, the plan and its confirmation, then the
+three units in turn, each started from the session when the previous record says done. The
+timer's check (never the user's own `--now`) notifies a list it has not notified yet:
+`sherlockos-update-notify aur <count>`, « Mises à jour AUR disponibles », whose « Voir » opens
+`control-room --page updates`; the list's fingerprint (names and versions) is kept in
+`notified` beside the state.
+
 ## What the AUR learns
 
 Once a day at most, the names of the foreign packages of the machine, from its address, with

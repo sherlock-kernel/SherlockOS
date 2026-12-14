@@ -1307,6 +1307,13 @@ Between Wayland clients, smithay's grab (`DnDGrab`) does the protocol. The compo
   the icon surface. A client that wants that animation destroys its icon after it.
 - **The cursor**: the arrow during a drag, with a plus over an X11 window that takes a copy,
   the refusal over one that takes nothing.
+- **The keys held choose the action** (lot E-26, `dnd::action_choice`, through
+  `DataDeviceHandler::action_choice`), as in mutter and KWin: Ctrl copies, Shift moves, Alt or
+  Ctrl+Shift asks (`ask`: Evidence makes links, Dolphin and Files show their menu), among the
+  actions both sides allow; without a key, the target's preferred one. The target cannot read
+  them itself: the window that started the drag keeps the keyboard. smithay asks each time the
+  target says what it takes (`set_actions`), which Evidence does at each motion, so the action
+  follows a key pressed or released on the way.
 
 ### From Wayland to X11 (XDND)
 
