@@ -22,13 +22,13 @@ developed first on an existing distribution, running on the project's own base.
 | J2 Shell | Bar, dock, launcher, notifications, component library | The desktop of the design is reproduced, animated dock included | Reached |
 | J3 Real session | DRM, login, lock, portals, settings, files | A week of daily work on it without going back to another desktop | In progress: the features done, the week of daily work to check |
 | J4 Sherlock v1 | Daemon, consents, journal, five MCP servers, animated mascot | The "restart front-next" scenario works end to end, consent included | Nearly done: the real trials remain |
-| J5 Bootable base | Arch Linux base, our signed pacman repository, archiso image factory | The image rebuilds from scratch in CI and takes a package update | Nearly done: the image builds and boots in CI, the signed repository, the updates and the upgrade test are in `main`; multilib and Docker in review |
+| J5 Bootable base | Arch Linux base, our signed pacman repository, archiso image factory | The image rebuilds from scratch in CI and takes a package update | Nearly done: the image builds and boots in CI, the signed repository, the updates and the upgrade test, multilib and Docker are in `main` |
 | J6 Desktop on our base | Arch's graphics stack, sound, network, our session by default | The desktop starts on our base in QEMU, then on real hardware | In progress: the key and the installed disk boot to our login screen in QEMU; installed on the reference laptop with beta 1 |
 | J7 NVIDIA, Steam, Proton | Driver, 32-bit libraries, Steam, gamepads | Three Proton games start on an NVIDIA card | Planned |
 | J8 Game mode | Games app, fullscreen session, NVIDIA profile, containers paused | From boot to a game with a gamepad, without touching the keyboard | Planned |
 | J9 Lab | Native Docker, sandboxes, tools, project templates | A sandbox is created, frozen and thrown away; a project template starts in one click | Planned |
 | J10 First public beta, `2027.0.x` | Dual-boot install, updates, hardware tests | Two weeks of daily use without going back | In progress: beta 1 published (see "Betas" below) |
-| J11 Boot and installer | Themed boot menu, boot splash, graphical installer | A full install beside an existing system, without a command line | In progress: the boot menu theme, the splash and the installer are in `main`; the network install key in review |
+| J11 Boot and installer | Themed boot menu, boot splash, graphical installer | A full install beside an existing system, without a command line | In progress: the boot menu theme, the splash, the installer and the network install key are in `main` |
 
 ### Betas
 
@@ -37,8 +37,9 @@ The versions are cut by hand from `main` (`docs/releases.md`); every one is kept
 | Beta | Content | State |
 | --- | --- | --- |
 | `v2027.0.0-beta.1` | The first public preview: what `main` held then | Published on 30 November 2026 |
-| `v2027.0.0-beta.2` | Everything planned up to J6, with NVIDIA's modules (J-10), Secure Boot and the disk unlocked by the TPM, the network install key, Sherlock's application (A-28) and the base with its modules (S-30, ADR 0060) | In progress |
-| Beta 3 | J7 to J9: Steam and Proton, game mode, the Lab | Planned |
+| `v2027.0.0-beta.2` | Everything planned up to J6, with NVIDIA's modules (J-10), Secure Boot and the disk unlocked by the TPM, the network install key, Sherlock's application (A-28) and the base with its modules (S-30, ADR 0060) | Published on 2 December 2026 |
+| `v2027.0.0-beta.3` | J7 to J9: Steam and Proton, game mode, Inquiry, Sherlock everywhere | Published on 5 December 2026 |
+| `v2027.0.0-beta.4` | The game mode rebuilt, the other launchers on GE-Proton, the Lab, desktops with an NVIDIA card; its notes (Q-274) | Notes ready, to cut |
 
 From beta 1 on, an installed system is never asked to install again: what changes outside the
 packages goes through a migration of `sherlockos-update`, and the CI updates a system of the last
@@ -223,8 +224,8 @@ on the desktop, is still to be checked on the reference laptop.
 | Q-277 | Wine and Proton windows come back after hiding: `WM_STATE` withdrawn when an X11 application unmaps its window (ICCCM 4.1.4) | Done (#1013) |
 | D-24k, D-24l, Q-143 | Windows' menus over the bar and the dock and on their own screen; minimize, maximize and close on windows that draw their own title bar | Done (#722, #730, #734) |
 | - | Text input method and accent input beyond dead keys | Open question |
-| J-16 | Key forwarding to XWayland applications: Discord's push to talk over a game, `x11-keys` never/safe/all (ADR 0064, proposed) | In review |
-| J-16b | Control Room: « Touches en arrière-plan » on the keyboard page sets `x11-keys` (stacked on J-16) | In review |
+| J-16 | Key forwarding to XWayland applications: Discord's push to talk over a game, `x11-keys` never/safe/all (ADR 0064, proposed) | Done (#995) |
+| J-16b | Control Room: « Touches en arrière-plan » on the keyboard page sets `x11-keys` (stacked on J-16) | Done (#1004) |
 | - | GlobalShortcuts portal (push-to-talk for Wayland applications) | Planned |
 
 ### Evidence
@@ -245,6 +246,8 @@ on the desktop, is still to be checked on the reference laptop.
 | E-19 | Drag and drop everywhere: onto the sidebar, through the document portal | Done (#594) |
 | E-20 to E-20d | SherlockOS's own icons for the file types, places and states; the author's icons in Control Room; Sherlock's application tile and desktop entry | Done (#625, #713, #724, #754) |
 | E-21, E-22 | A press takes an item, the lasso on the background only, Evidence's own log; the sidebar's edge on the window's body | Done (#706, #738) |
+| E-23 | Say why a drag is refused, tests of a drag after a Shift+click | Done (#777) |
+| E-24 | Audit of Evidence against Files, Dolphin, the Finder and the Explorer: drag and drop bugs, missing features, code quality, the plan of lots (`docs/design/evidence-audit.md`) | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
@@ -263,7 +266,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-26k1 to D-26k6 | « Mises à jour »: the state of `sherlockos-update`, « Rechercher », « Installer maintenant », « Redémarrer », the progress of a run, what is coming (security fixes first, ours, Arch's, drivers, firmware with consent, Flatpak's applications), the settings, the snapshot to go back to, the history | Done |
 | D-26r | « Utilisateurs » on AccountsService: the accounts, a new one, a name, a picture, a password, a removal | Done (#742) |
 | D-26s | « Barre » (date, seconds, battery percentage, followed live by the bar), « Conteneurs » (Docker through its socket: service, containers started and stopped, disk space), « Jeu et carte graphique » (cards, drivers, sleep, screens, NVIDIA's modules installed, the card that draws the desktop) | Done (#751) |
-| D-26t | The sidebar in sections (« Connexions », « Écrans et son », « Personnalisation », « Saisie », « Sécurité et comptes », « Système »), each page declaring its own | In review (#756) |
+| D-26t | The sidebar in sections (« Connexions », « Écrans et son », « Personnalisation », « Saisie », « Sécurité et comptes », « Système »), each page declaring its own | Done (#756) |
 | D-26u | « Utilisateurs »: an existing account made an administrator or a standard one, never the last administrator | Done (#757) |
 
 ### Design system and icons
@@ -285,7 +288,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-30e | Softer lights, the face no longer turns white | Done |
 | Q-33, Q-50 | The still fallback picture stays in its frame; the eyes turn together | Done |
 | M-01 | Sherlock's eyes and head follow the pointer, then rest and glance around | Done (#581) |
-| M-02 | Seasonal outfits chosen by the local date: the ten of the model's repository, Christmas in the winter one until its own exists, « Tenues de saison » in Control Room | In review |
+| M-02 | Seasonal outfits chosen by the local date: the ten of the model's repository, Christmas in the winter one until its own exists, « Tenues de saison » in Control Room | Done (#759) |
 
 ### Hardware
 
@@ -352,6 +355,13 @@ Code and Docker.
 | A-26 | Sherlock searches the clipboard history, with a consent each time (ADR 0053, proposed) | Done |
 | A-23b, A-23c | Control Room's page to see, change and erase Sherlock's memory, on the Sherlock page; a change made on the file as it is, a fact kept meanwhile left | Done |
 | A-28 | Sherlock's application: conversations kept and searched, attached files, projects, the hand-over from the launcher (ADR 0058, accepted) | Done (A-28a to A-28f, #704 to #733) |
+| A-33 | Sherlock's interface audited against the assistants people know, its problems ranked (`docs/design/sherlock-audit.md`) | Done |
+| A-34 | The conversation view: a composer that stays writable while Sherlock answers, multi-line; his head as his mark; « Copier » and « Réessayer » under an answer; code blocks with their language | Done |
+| A-35 | Consent cards: the step that waits says where the question is; sentences instead of tools' names in the stream and the journal | Done |
+| A-36 | Summoning and the window: the field focused, « Échap », Ctrl+K, the list folded on a narrow window | Done |
+| A-37 | History: pin, rename and delete from the list, a quieter header | Planned |
+| A-38 | Errors and empty states: failures with their action, a welcome with suggestions | Done |
+| A-39 | Polish and wording across Sherlock's surfaces | Planned |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base
@@ -365,7 +375,7 @@ packages). The lots below follow that decision.
 
 J5 is nearly done: the image and the disk build in CI and boot in the bench; the signed
 repository, the update service, the desktop's packages and the upgrade test are in `main`;
-multilib and Docker are in review, held for the base and its modules (S-30, ADR 0060).
+multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 
 | ID | Item | State |
 | --- | --- | --- |
@@ -375,13 +385,13 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | S-12 | Our pacman repository: recipes of our programs, built in CI in an `archlinux` container | Done |
 | S-12b, S-12c | `sherlockos-keyring` and ADR 0045: the signed repository published as a GitHub release, behind a signed index | Done (#502, #505) |
 | S-37 | Only what changed is published: a package that installs what the published one does keeps its version and signature | Done (#746) |
-| S-39 | `broadcom-wl` reproducible: the kernel set's modules built at the set's date, so that the publication keeps them | In review (#758) |
+| S-39 | `broadcom-wl` reproducible: the kernel set's modules built at the set's date, so that the publication keeps them | Done (#758) |
 | S-13 | NetworkManager (ADR 0043), the account, wheel administrators, French and AZERTY by default | Done |
 | S-14 | `sherlockos-desktop`: the graphics stack, PipeWire, the portals and the fonts | Done (#517) |
 | S-15 | Image factory with archiso: minimal install key, built in CI and booted in the bench | Done |
-| S-16 | Multilib: Arch's `[multilib]` repository, on the key and on installed systems (migration `0010-multilib`), no 32-bit package installed until Steam (J-12) | In review |
+| S-16 | Multilib: Arch's `[multilib]` repository, on the key and on installed systems (migration `0010-multilib`), no 32-bit package installed until Steam (J-12) | Done (#683) |
 | S-17a, S-17b | Our desktop in packages: greeter and mascot packaged, greetd set up, `/usr/lib/sherlockos`; the key and the disk boot to our login screen | Done (#519, #520) |
-| S-18 | Docker Engine, Compose, cgroups v2: the daemon started with the system, the administrators in the group `docker`, its data in subvolumes of its own | In review |
+| S-18 | Docker Engine, Compose, cgroups v2: the daemon started with the system, the administrators in the group `docker`, its data in subvolumes of its own | Done (#682) |
 | S-19a to S-19d | Automatic updates: `sherlockos-update` follows the signed index, installs at the time set with snapshots before and after, its service and notifications, the weekly move of the Arch archive date | Done (#509, #510, #511, #521) |
 | S-25c to S-25j | Updates without installing again: the installed system follows `[sherlockos]`, migrations of what no package owns, the upgrade test from the last preview, GRUB written again, Flatpak, `.pacnew` files, firmware told (ADR 0052, proposed) | Done (#636 to #644) |
 | S-26 | The everyday programs with the desktop: a browser, a terminal, Flatpak and printing | Done (#648) |
@@ -411,8 +421,8 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | J-17 | NVIDIA profile: driver settings, power, Proton options, measured before and after | Planned |
 | J-18 | Power: the NVIDIA card sleeps outside games | Planned |
 | J-19 | sched_ext: game mode switches `scx_lavd` on and off when it ends; Arch's `scx-scheds` in the image (ADR 0042) | Done (#522) |
-| Q-279 | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`) for games that look around with the mouse, native Wayland and through XWayland; a held pointer brings neither the dock nor the bar out | In review |
-| G-11 | Heroic Games Launcher (Epic, GOG, Amazon) as a launcher and a source of games: its Flatpak installed by « Lanceurs », GE-Proton through umu as its default, its library, covers, launch and the game running | In review |
+| Q-279 | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`) for games that look around with the mouse, native Wayland and through XWayland; a held pointer brings neither the dock nor the bar out | Done (#1015) |
+| G-11 | Heroic Games Launcher (Epic, GOG, Amazon) as a launcher and a source of games: its Flatpak installed by « Lanceurs », GE-Proton through umu as its default, its library, covers, launch and the game running | Done (#1019) |
 | G-12b | Tray icons in the game mode: the Games interface serves the `StatusNotifierWatcher` (shared with the bar), the icons in « Accès rapide », `Activate`, their menus as pages, `ContextMenu` (ADR 0066) | Done |
 | G-14e | Every source as Steam, the rest: Heroic's downloads followed from its logs, covers drawn for the games whose art may not be shipped (Star Citizen, Minecraft, Lutris'), the MangoHud counter for the games added by hand, Lutris' running game by its processes | Done |
 | J-55 | The Windows key alone (Super, pressed then released with nothing in between) opens « Accès rapide » in the game mode, as the guide button and Super + G do | Done |
@@ -421,7 +431,7 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | G-17 | Ubisoft Connect on GE-Proton through umu: `sherlockos-ubisoft-connect` from Ubisoft's installer, its signature under Microsoft's pinned root; its games from the prefix's registry, launch by `uplay://launch/<id>/0`; a companion of the game mode | Done (#1037) |
 | G-18 | Battle.net on GE-Proton through umu: `sherlockos-battlenet` from Blizzard's installer, its signature checked; its games from the agent's `product.db`, launch by `Battle.net.exe --exec="launch <code>"`; a companion of the game mode | Done (#1040) |
 | G-19 | The Rockstar Games Launcher on GE-Proton through umu: `sherlockos-rockstar` from Rockstar's installer, its signature checked; its games from the prefix's registry, launch by `Launcher.exe -launchTitleInFolder`; a companion of the game mode known by its mark | Done (#1041) |
-| G-20 | The other stores in the documentation: Amazon covered by Heroic (Nile), itch.io not done (what a source would read), the Xbox app and Microsoft Store and Riot's games (Vanguard) impossible, and why | In review |
+| G-20 | The other stores in the documentation: Amazon covered by Heroic (Nile), itch.io not done (what a source would read), the Xbox app and Microsoft Store and Riot's games (Vanguard) impossible, and why | Done (#1042) |
 
 ## J9: Lab
 
@@ -434,9 +444,9 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | L-14 | Project templates | Done (#1002) |
 | L-14b | Project templates with a database: Spring Boot and PostgreSQL, Node.js and PostgreSQL (`compose.yaml`, `Makefile`) | Done (#1008) |
 | L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors; a standard display test suite passes (esctest2, run by the CI: L-15b) | Done: the prompt, the blocks and Sherlock's help with T-02 (#820); L-15a, the recipes of pnpm, Yarn, Bun, Deno and Cargo (#1005); L-15b, esctest2 run by the CI against the emulation (#1007); L-15c, Cargo workspace members, `pyproject.toml` (uv, Poetry, PDM, Hatch, Poe), Composer, `deno.jsonc` and scripts in file order (#1006) |
-| Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | In review |
-| Q-282 | Wi-Fi: Enhanced Open (OWE) and its transition mode are open networks, no longer « Entreprise ou WEP » (school hotspots), joined plain open when OWE fails; a captive portal opens its login page in the browser with a notification, and NetworkManager is asked to check again while it holds | In review |
-| Q-283 | Steam's menus and dialogs under XWayland stay open: a menu (override-redirect) is never activated by `_NET_ACTIVE_WINDOW`, and the X focus goes from one X11 window to another without `None` between, so a window the application focused itself sees no `FocusOut` | In review |
+| Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
+| Q-282 | Wi-Fi: Enhanced Open (OWE) and its transition mode are open networks, no longer « Entreprise ou WEP » (school hotspots), joined plain open when OWE fails; a captive portal opens its login page in the browser with a notification, and NetworkManager is asked to check again while it holds | Done (#1044) |
+| Q-283 | Steam's menus and dialogs under XWayland stay open: a menu (override-redirect) is never activated by `_NET_ACTIVE_WINDOW`, and the X focus goes from one X11 window to another without `None` between, so a window the application focused itself sees no `FocusOut` | Done (#1045) |
 
 ## Store
 
@@ -466,9 +476,9 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | S-28, S-29 | The install key opens the installer without a login; the encrypted volume closed whatever held it | Done (#679, #684) |
 | S-31 | The installed initramfs holds the machine's drivers, the rescue kernel's every one | Done (#711) |
 | S-31c | No serial console on installed systems | Done (#747) |
-| S-31d | linux's initramfs is systemd's, the disk's question in the splash; GRUB in the system's language | In review (#752) |
-| S-38 | The presentation of beta 2 | In review (#755) |
-| S-21n to S-21v | One install key per release, from the network, in one file: the installer alone in kiosk mode, GRUB in SherlockOS's theme, a key under 2 GiB (ADR 0055) | In review (#744) |
+| S-31d | linux's initramfs is systemd's, the disk's question in the splash; GRUB in the system's language | Done (#752) |
+| S-38 | The presentation of beta 2 | Done (#755) |
+| S-21n to S-21v | One install key per release, from the network, in one file: the installer alone in kiosk mode, GRUB in SherlockOS's theme, a key under 2 GiB (ADR 0055) | Done (#744) |
 | - | Secure Boot with the machine's own keys (`sbctl`), the encrypted disk unlocked by the TPM2 | Planned (beta 2) |
 | S-30 | A base and modules (Office, Gaming, Development, Creation), chosen at the installation and changed in Control Room (ADR 0060) | ADR in `main` (#712); the lots planned |
 
