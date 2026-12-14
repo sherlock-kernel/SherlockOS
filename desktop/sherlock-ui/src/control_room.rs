@@ -1192,6 +1192,42 @@ pub mod texts {
     pub const FIRMWARE_DONE: Tr = Tr("cr-firmware-done");
     pub const FLATPAK_APPS: Tr = Tr("cr-flatpak-apps");
     pub const FLATPAK_WORDS: Tr = Tr("cr-flatpak-words");
+    pub const AUR: Tr = Tr("cr-aur");
+    pub const AUR_WORDS: Tr = Tr("cr-aur-words");
+    pub const AUR_UP_TO_DATE: Tr = Tr("cr-aur-up-to-date");
+    pub const AUR_NONE: Tr = Tr("cr-aur-none");
+    pub const AUR_NOT_CHECKED: Tr = Tr("cr-aur-not-checked");
+    pub const AUR_CHECKING: Tr = Tr("cr-aur-checking");
+    pub const AUR_OFFLINE: Tr = Tr("cr-aur-offline");
+    pub const AUR_RATE_LIMITED: Tr = Tr("cr-aur-rate-limited");
+    pub const AUR_ERROR: Tr = Tr("cr-aur-error");
+    pub const AUR_ORPHAN: Tr = Tr("cr-aur-orphan");
+    pub const AUR_NEW_MAINTAINER_BADGE: Tr = Tr("cr-aur-new-maintainer-badge");
+    pub const AUR_OUT_OF_DATE: Tr = Tr("cr-aur-out-of-date");
+    pub const AUR_HISTORY_MISSING: Tr = Tr("cr-aur-history-missing");
+    pub const AUR_NO_DIFF: Tr = Tr("cr-aur-no-diff");
+    pub const AUR_SHOW_CHANGES: Tr = Tr("cr-aur-show-changes");
+    pub const AUR_HIDE_CHANGES: Tr = Tr("cr-aur-hide-changes");
+    pub const AUR_UPDATE: Tr = Tr("cr-aur-update");
+    pub const AUR_PLANNING: Tr = Tr("cr-aur-planning");
+    pub const AUR_ACKNOWLEDGE: Tr = Tr("cr-aur-acknowledge");
+    pub const AUR_CONFIRM: Tr = Tr("cr-aur-confirm");
+    pub const AUR_CANCEL: Tr = Tr("cr-aur-cancel");
+    pub const AUR_CLOSE: Tr = Tr("cr-aur-close");
+    pub const AUR_STEP_DEPENDENCIES: Tr = Tr("cr-aur-step-dependencies");
+    pub const AUR_STEP_BUILD: Tr = Tr("cr-aur-step-build");
+    pub const AUR_STEP_INSTALL: Tr = Tr("cr-aur-step-install");
+    pub const AUR_DONE: Tr = Tr("cr-aur-done");
+    pub const AUR_FAILED_PLAN: Tr = Tr("cr-aur-failed-plan");
+    pub const AUR_FAILED_REFUSED: Tr = Tr("cr-aur-failed-refused");
+    pub const AUR_FAILED_DEPENDENCIES: Tr = Tr("cr-aur-failed-dependencies");
+    pub const AUR_FAILED_INSTALL: Tr = Tr("cr-aur-failed-install");
+    pub const AUR_REFUSED_UNKNOWN: Tr = Tr("cr-aur-refused-unknown");
+    pub const AUR_REFUSED_NO_RECIPE: Tr = Tr("cr-aur-refused-no-recipe");
+    pub const AUR_REFUSED_ARCH: Tr = Tr("cr-aur-refused-arch");
+    pub const AUR_REFUSED_NOTHING: Tr = Tr("cr-aur-refused-nothing");
+    pub const AUR_REFUSED_BASE_DEVEL: Tr = Tr("cr-aur-refused-base-devel");
+    pub const AUR_REFUSED_OUTDATED: Tr = Tr("cr-aur-refused-outdated");
     pub const SEVERITY_CRITICAL: Tr = Tr("cr-severity-critical");
     pub const SEVERITY_HIGH: Tr = Tr("cr-severity-high");
     pub const SEVERITY_MEDIUM: Tr = Tr("cr-severity-medium");
@@ -1373,6 +1409,58 @@ pub mod texts {
     /// « et 12 autres ».
     pub fn more(count: usize) -> String {
         crate::t!("cr-more", count = count)
+    }
+
+    pub fn aur_available(count: usize) -> String {
+        crate::t!("cr-aur-available", count = count)
+    }
+
+    pub fn aur_helper(helper: &str) -> String {
+        crate::t!("cr-aur-helper", helper = helper)
+    }
+
+    pub fn aur_unknown(count: usize, names: &str) -> String {
+        crate::t!("cr-aur-unknown", count = count, names = names)
+    }
+
+    pub fn aur_maintainer(name: &str) -> String {
+        crate::t!("cr-aur-maintainer", name = name)
+    }
+
+    pub fn aur_new_maintainer(name: &str, previous: &str) -> String {
+        crate::t!("cr-aur-new-maintainer", name = name, previous = previous)
+    }
+
+    pub fn aur_new_hosts(hosts: &str) -> String {
+        crate::t!("cr-aur-new-hosts", hosts = hosts)
+    }
+
+    pub fn aur_diff_cut(path: &str) -> String {
+        crate::t!("cr-aur-diff-cut", path = path)
+    }
+
+    pub fn aur_plan_help(name: &str, version: &str) -> String {
+        crate::t!("cr-aur-plan-help", name = name, version = version)
+    }
+
+    pub fn aur_plan_dependencies(count: usize, size: &str) -> String {
+        crate::t!("cr-aur-plan-dependencies", count = count, size = size)
+    }
+
+    pub fn aur_failed_build(path: &str) -> String {
+        crate::t!("cr-aur-failed-build", path = path)
+    }
+
+    pub fn aur_reason(reason: &str) -> String {
+        crate::t!("cr-aur-reason", reason = reason)
+    }
+
+    pub fn aur_refused_first(name: &str) -> String {
+        crate::t!("cr-aur-refused-first", name = name)
+    }
+
+    pub fn aur_refused_dependency(name: &str) -> String {
+        crate::t!("cr-aur-refused-dependency", name = name)
     }
 
     /// « Étape 3 sur 7 : point de retour ».

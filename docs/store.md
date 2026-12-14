@@ -522,6 +522,77 @@ options, then from the cache, never with the setting off; the settings file and 
 cache's bound; a run bounded in bytes and time. Captures: `store-sheet-{dark,light}-{1080p,small}`
 (Inkscape from Flathub, its screenshot and sandbox), `-dark-1080p` and `-light-small` references.
 
+### Installing and removing (ST-05b)
+
+The sheet plans its offer when it opens: `sherlockos-update app plan add|remove <source>:<id>`
+(ST-03), as the user, nothing locked, 150 s at most (Flathub is asked the sizes), 256 KiB read.
+The details then show the version (an Arch package's) and the size: « 53,1 Mo à télécharger,
+198 Mo sur le disque », or what a removal frees. The head's button is « Installer » in green, or
+« Retirer » in salmon for an offer installed in the system; none for our own programs and for a
+Flatpak of the user's installation, which `sherlockos-update` does not touch.
+
+**The plan before the password.** The button shows the plan under the head, with its own button:
+what is added (each package and its version, or each Flatpak reference, and its download, « déjà
+téléchargé » when pacman's cache holds it) and the totals; or what is removed, what it frees and
+what stays (« Tes fichiers, dans ton dossier personnel. », « Ses données, dans
+~/.var/app/<id>. »). A Flatpak's removal has the box « Supprimer aussi ses données (48 Mo) »,
+unchecked, its size weighed as the user (links not followed, 200,000 files at most). « Le mot de
+passe administrateur va être demandé. » A plan that needs the network asks NetworkManager first
+(`Connectivity` on the system bus: none or limited is offline; no NetworkManager is online): offline,
+« Pas de connexion à Internet. Les installations reviennent avec elle. » and no confirmation.
+
+**Applying.** The unit the plan names is started only when it is exactly the plan's
+(`sherlockos-app@<verb>-<escaped app>-<fingerprint>.service`, the verb and fingerprint of the plan,
+systemd's escapes only, 255 characters at most), through systemd's D-Bus API: `StartUnit(<unit>,
+"replace")` on `org.freedesktop.systemd1.Manager`, with the flag that lets polkit ask the password
+(`AllowInteractiveAuth`). « En attente du mot de passe… » until systemd answers; polkit's refusal is
+« Le mot de passe n'a pas été donné : rien n'a changé. ». Then `/var/lib/sherlockos-update/app` is
+read every half second, a run of this application and fingerprint written after the click: its
+step (« Vérification… », « Installation… », « Suppression… », « Téléchargement et installation
+depuis Flathub… »), « Tu peux fermer Supplies : l'opération continue. », then « Installation
+terminée. » or « Suppression terminée. », the catalog read again (the button turns), and the data
+deleted when the box asked it (« Ses données n'ont pas pu être supprimées. » otherwise). A unit
+that writes nothing in 30 s is said lost, with the journal's command.
+
+**In words**, every answer of ST-03:
+
+| From `sherlockos-update` | The sheet says |
+| --- | --- |
+| `refused=sherlockos`, `base` | « Fait partie de SherlockOS. » |
+| `refused=module`, `module=<id>` | « Fait partie du module Création. Retire le module dans Control Room, page Modules. » (the module's name, else its id) |
+| `refused=protected` | « Le système en a besoin : elle ne peut pas être retirée. » |
+| `refused=required`, `required-by=` | « D'autres paquets en ont besoin : a, b. » |
+| `refused=outdated` | « Mets d'abord le système à jour, dans Control Room. » |
+| `refused=unknown` | « Introuvable dans les dépôts à la date du système. » |
+| `installed=yes` / `no` | « Cette application est déjà installée. » / « … n'est pas installée. » |
+| `error: Flathub cannot be reached` | « Pas de connexion à Internet. Les installations reviennent avec elle. » |
+| `error: the package databases are not synced` | « Les bases de paquets ne sont pas prêtes. Fais d'abord la mise à jour du système dans Control Room. » |
+| Any other error | « Le plan n'a pas pu être fait. Réessaie dans un instant. » |
+| `reason=busy` | « Une autre mise à jour est en cours. Réessaie quand elle sera finie. » |
+| `reason=refused` | « sherlockos-update a refusé ce plan : rien n'a changé. » |
+| `reason=the plan changed` | The plan made again and shown again, to confirm |
+| `reason=no snapshot…`, `the snapshot before failed` | « Aucun instantané n'a pu être pris : rien n'a changé. » |
+| `reason=pacman failed … snapshot N` | « pacman a échoué. Le système peut revenir à l'instantané N, dans Control Room. » |
+| `reason=… could not be installed from Flathub` | « L'installation depuis Flathub a échoué : rien n'a changé. » |
+| `reason=Flathub gave another commit` | « Flathub a donné une autre version que celle prévue : elle a été retirée. Réessaie. » |
+| `reason=… could not be removed` | « La suppression a échoué. » |
+| `reason=stopped` | « L'opération s'est arrêtée avant la fin. Le journal en dit plus : journalctl -u 'sherlockos-app@*'. » |
+
+Code: `plan.rs` (`plan`, `parse`, `unit_of`, `Plan`, `Refusal`, `PlanError`), `apply.rs` (`start`,
+`online`, `read_run`, `parse_run`, `Failure`, `data_dir`, `weigh`), `app/act.rs` (the sheet's
+steps), `view/act.rs` (the button, the plan, the words); `Paths` gains `update`, `app_state` and
+`bus` (the system's; a private one in the tests).
+
+Tests (`app/apply_tests.rs`): `sherlockos-update` is a script answering the test's plans;
+systemd and NetworkManager are fakes on a private bus (its own `dbus-daemon`), the fake systemd
+standing for polkit (it refuses a call without the interactive flag, or when told the password
+was not given) and writing the run's state and the package it installs. They check an
+installation from the plan to « Retirer », offline before the password, Flathub out of reach,
+polkit's refusal, a removal with its data box, the refusals and failures in words, a lost unit;
+`plan.rs` and `apply.rs` the parsing. Captures `store-plan-{install,remove}-{dark,light}-{1080p,small}`.
+Nothing was installed or removed for real; the real polkit dialog and systemd are not exercised
+here (ST-08's CI test runs `sherlockos-update app` itself).
+
 ## Sherlock's tools for applications (lot ST-07)
 
 Sherlock's packages server (`sherlockd --packages-server`, `docs/sherlockd.md`, ADR 0057 amended)
@@ -550,7 +621,6 @@ reads the same catalog as the store and goes through the same path to install:
 
 | Lot | What |
 | --- | --- |
-| ST-05 | The sheet: description, source, licence, sandbox, the plan before the password, screenshots from Flathub's mirror |
 | ST-06 | « Mises à jour » and « Installées », offline, the modules on the home page |
 | ST-08 | The CI: the catalog on the reference disk, an Arch application and a Flatpak installed and removed |
 | ST-09 | « Désinstaller… » in the Applications view, installed games in the Games app |

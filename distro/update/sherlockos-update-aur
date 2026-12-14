@@ -331,11 +331,24 @@ aur_check() {
     if [[ "$count" -gt 0 ]]; then
         aur_write "checked=$(aur_stamp "$now")" "tried=$(aur_stamp "$now")" result=available "count=$count" "helper=$helper"
         status=10
+        [[ "$when" != --scheduled ]] || aur_notify "$count"
     else
         aur_write "checked=$(aur_stamp "$now")" "tried=$(aur_stamp "$now")" result=up-to-date count=0 "helper=$helper"
     fi
     log "AUR: ${#names[@]} foreign package(s), $count update(s)"
     return "$status"
+}
+
+# aur_notify COUNT: a notification for the updates listed, once per list: the same names and
+# versions are not notified again (AU-02). Never fatal.
+aur_notify() {
+    local list sum
+    list="$(grep '^package ' "$aur_state/packages" | awk '{ print $2, $4 }' | sort)" || return 0
+    sum="$(printf '%s' "$list" | sha256sum | cut -c1-16)"
+    [[ "$(cat "$aur_state/notified" 2>/dev/null)" != "$sum" ]] || return 0
+    printf '%s\n' "$sum" >"$aur_state/notified"
+    "${SHERLOCKOS_UPDATE_NOTIFY:-/usr/lib/sherlockos/sherlockos-update-notify}" aur "$1" >/dev/null 2>&1 &
+    disown || true
 }
 
 # ---------------------------------------------------------------------------------------------

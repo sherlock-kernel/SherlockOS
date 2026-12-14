@@ -5,7 +5,9 @@
 //! window's state, `view` its drawing, `shell` its Wayland window. See `docs/store.md`.
 
 pub mod app;
+pub mod apply;
 pub mod icons;
+pub mod plan;
 pub mod sandbox;
 pub mod screenshots;
 pub mod settings;
