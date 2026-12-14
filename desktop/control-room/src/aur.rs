@@ -21,6 +21,8 @@ pub struct Paths {
     pub cache: PathBuf,
     /// Root's progress and result, `/var/lib/sherlockos-update/aur/run`.
     pub run: PathBuf,
+    /// Root's automatic run (AU-04): what it updated, what waits and why.
+    pub automatic: PathBuf,
     /// `sherlockos-update`.
     pub program: OsString,
     pub systemctl: OsString,
@@ -38,6 +40,7 @@ impl Default for Paths {
             state: state.join("sherlockos/aur/state"),
             cache: home.join(".cache/sherlockos/aur"),
             run: PathBuf::from("/var/lib/sherlockos-update/aur/run"),
+            automatic: PathBuf::from("/var/lib/sherlockos-update/aur/automatic"),
             program: OsString::from("/usr/lib/sherlockos/sherlockos-update"),
             systemctl: OsString::from("systemctl"),
         }
@@ -100,6 +103,46 @@ pub struct State {
     pub current: usize,
     /// Foreign packages the AUR does not know.
     pub unknown: Vec<String>,
+    /// What the automatic option left for the user: the base, the version, why.
+    pub waiting: Vec<(String, String, Waiting)>,
+}
+
+/// Why the automatic option left an update to the user (`reason=` of root's run).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waiting {
+    Maintainer,
+    Flagged,
+    Hosts,
+    Dependencies,
+    Recipe,
+    Build,
+    Install,
+}
+
+/// Root's automatic run: its `waiting` lines.
+pub fn parse_automatic(text: &str) -> Vec<(String, String, Waiting)> {
+    text.lines()
+        .take(MOST_LINES)
+        .filter_map(|line| {
+            let rest = line.strip_prefix("waiting ")?;
+            let get = |key: &str| {
+                rest.split(' ')
+                    .filter_map(|w| w.split_once('='))
+                    .find(|(k, _)| *k == key)
+                    .and_then(|(_, v)| clean(v))
+            };
+            let why = match get("reason")?.as_str() {
+                "maintainer" => Waiting::Maintainer,
+                "flagged" => Waiting::Flagged,
+                "hosts" => Waiting::Hosts,
+                "dependencies" => Waiting::Dependencies,
+                "recipe" => Waiting::Recipe,
+                "build" => Waiting::Build,
+                _ => Waiting::Install,
+            };
+            Some((get("base")?, get("version")?, why))
+        })
+        .collect()
 }
 
 /// Lines read of the state, and of a plan.
@@ -522,7 +565,12 @@ pub fn check_now(paths: &Paths) -> bool {
 pub fn read(paths: &Paths) -> Option<State> {
     let text = std::fs::read(&paths.state).ok()?;
     let text = String::from_utf8_lossy(&text[..text.len().min(1 << 20)]).into_owned();
-    Some(parse_state(&text))
+    let mut state = parse_state(&text);
+    let automatic = std::fs::read(&paths.automatic).unwrap_or_default();
+    state.waiting = parse_automatic(&String::from_utf8_lossy(
+        &automatic[..automatic.len().min(1 << 20)],
+    ));
+    Some(state)
 }
 
 /// The diff the check left for the base.
@@ -753,6 +801,22 @@ unknown name=oldlib installed=2.0-1\n";
         assert!(orphan.orphan() && orphan.history_missing && orphan.commit.is_none());
         // A line without its fields is left out.
         assert!(parse_state("package name=x\n").packages.is_empty());
+    }
+
+    #[test]
+    fn what_the_automatic_option_left_is_read() {
+        let waiting = parse_automatic(
+            "checked=2026-12-14T05:00:00Z\nupdated base=yay-bin version=12.5-1\n\
+             waiting base=libthing version=2.2-1 reason=maintainer\nwaiting base=x version=1-1\n",
+        );
+        assert_eq!(
+            waiting,
+            [(
+                "libthing".to_owned(),
+                "2.2-1".to_owned(),
+                Waiting::Maintainer
+            )]
+        );
     }
 
     #[test]

@@ -60,6 +60,7 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
         state: tmp.0.join("aur-state"),
         cache: tmp.0.join("aur-cache"),
         run: tmp.0.join("aur-run"),
+        automatic: tmp.0.join("aur-automatic"),
         program: tmp.0.join("no-sherlockos-update").into_os_string(),
         systemctl: tmp.0.join("no-systemctl").into_os_string(),
     };
@@ -2412,7 +2413,7 @@ mod users;
 /// `sherlockos-update aur plan` (a fake), then root's unit of the dependencies, the user's build
 /// unit and root's install unit start in turn (a fake `systemctl` that logs), each when the last
 /// one's record says done. Captures: `updates-aur-<size>-<theme>`, `updates-aur-confirm-wide-light`,
-/// `updates-aur-en-wide-light`.
+/// `updates-aur-en-wide-light`, `updates-aur-auto-wide-light`.
 #[test]
 fn the_aur_section_shows_the_changes_and_asks_before_building() {
     use crate::aur::{self, Msg, Stage};
@@ -2535,6 +2536,27 @@ fn the_aur_section_shows_the_changes_and_asks_before_building() {
         "claude-desktop".into(),
     ))));
     assert!(app.updates.aur.open.is_none());
+
+    // The automatic option (AU-04): off as shipped; what root's run left
+    // to the user is said under the package, with why.
+    assert!(!app.updates.read.as_ref().expect("read").0.aur_auto);
+    fs::write(
+        &paths.automatic,
+        "checked=2026-12-14T05:00:00Z\nwaiting base=libthing version=2.2-1 reason=maintainer\n",
+    )
+    .expect("automatic");
+    let _ = app.update(read_aur(&paths));
+    assert_eq!(
+        app.updates.aur.read.as_ref().expect("read").waiting[0].2,
+        aur::Waiting::Maintainer
+    );
+    app.settle();
+    // The toggle asks the helper through pkexec, as the other settings.
+    assert_eq!(updates::Pair::AurAuto(true).arg(), "aur_auto=yes");
+    {
+        let _theme = in_theme(Theme::Light);
+        capture(&app, "updates-aur-auto-wide-light", SIZES[0].0);
+    }
 
     // The plan, from `sherlockos-update aur plan` (a fake that prints it).
     let program = tmp.0.join("sherlockos-update");

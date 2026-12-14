@@ -10,7 +10,7 @@ use sherlock_ui::theme::{self, Tone};
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{App, Message};
-use crate::aur::{Failure, Kind, Msg, Outcome, Package, Plan, Refusal, Stage, State};
+use crate::aur::{Failure, Kind, Msg, Outcome, Package, Plan, Refusal, Stage, State, Waiting};
 use crate::search::Setting;
 use crate::updates::Msg as Updates;
 
@@ -53,8 +53,21 @@ pub(crate) fn summary(state: Option<&State>, checking: bool) -> String {
 }
 
 /// What a package's line says under its versions: the maintainer and the warnings.
-pub(crate) fn notes(package: &Package) -> Vec<(String, bool)> {
+pub(crate) fn notes(package: &Package, waiting: Option<Waiting>) -> Vec<(String, bool)> {
     let mut notes = Vec::new();
+    // The automatic option left it to the user: why first.
+    if let Some(why) = waiting {
+        let why = match why {
+            Waiting::Maintainer => t::AUR_WHY_MAINTAINER,
+            Waiting::Flagged => t::AUR_WHY_FLAGGED,
+            Waiting::Hosts => t::AUR_WHY_HOSTS,
+            Waiting::Dependencies => t::AUR_WHY_DEPENDENCIES,
+            Waiting::Recipe => t::AUR_WHY_RECIPE,
+            Waiting::Build => t::AUR_WHY_BUILD,
+            Waiting::Install => t::AUR_WHY_INSTALL,
+        };
+        notes.push((t::aur_waiting(why.get()), true));
+    }
     match (&package.maintainer, &package.previous) {
         (Some(name), Some(previous)) => notes.push((t::aur_new_maintainer(name, previous), true)),
         (Some(name), None) => notes.push((t::aur_maintainer(name), false)),
@@ -135,6 +148,24 @@ impl App {
         };
         let help = summary(state, view.checking);
         let mut rows = vec![self.row(Setting::Aur, width, help, checking, false)];
+        // The automatic option (AU-04): pkexec, the administrator's password, as the settings.
+        if let Some((settings, _)) = &self.updates.read {
+            let writing = self.updates.writing.is_some();
+            let on_toggle: Option<fn(bool) -> Message> = (!writing).then_some(|on| {
+                Message::Updates(crate::updates::Msg::Set(crate::updates::Pair::AurAuto(on)))
+            });
+            let help = match self.updates.refused {
+                Some((crate::updates::Pair::AurAuto(_), crate::updates::Refusal::Refused)) => {
+                    t::UPDATE_REFUSED.get()
+                }
+                Some((crate::updates::Pair::AurAuto(_), crate::updates::Refusal::Failed)) => {
+                    t::UPDATE_FAILED.get()
+                }
+                _ => t::AUR_AUTO_HELP.get(),
+            };
+            let toggle = ui::toggle(settings.aur_auto, on_toggle);
+            rows.push(self.row(Setting::AurAuto, width, help, toggle.into(), false));
+        }
         for package in state.map_or(&[][..], |s| &s.packages) {
             rows.push(self.aur_package(package));
         }
@@ -168,7 +199,13 @@ impl App {
             ));
         }
         let mut block = Column::new().spacing(metrics::GAP_ICON).push(head);
-        let notes = notes(package).into_iter().map(|(note, warning)| {
+        let waiting = view.read.as_ref().and_then(|s| {
+            s.waiting
+                .iter()
+                .find(|(base, version, _)| *base == package.base && *version == package.version)
+                .map(|(_, _, why)| *why)
+        });
+        let notes = notes(package, waiting).into_iter().map(|(note, warning)| {
             let colour = match warning {
                 true => color::palette().amber_text,
                 false => color::palette().text_secondary,

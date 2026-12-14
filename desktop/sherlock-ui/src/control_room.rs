@@ -1194,6 +1194,16 @@ pub mod texts {
     pub const FLATPAK_WORDS: Tr = Tr("cr-flatpak-words");
     pub const AUR: Tr = Tr("cr-aur");
     pub const AUR_WORDS: Tr = Tr("cr-aur-words");
+    pub const AUR_AUTO: Tr = Tr("cr-aur-auto");
+    pub const AUR_AUTO_HELP: Tr = Tr("cr-aur-auto-help");
+    pub const AUR_AUTO_WORDS: Tr = Tr("cr-aur-auto-words");
+    pub const AUR_WHY_MAINTAINER: Tr = Tr("cr-aur-why-maintainer");
+    pub const AUR_WHY_FLAGGED: Tr = Tr("cr-aur-why-flagged");
+    pub const AUR_WHY_HOSTS: Tr = Tr("cr-aur-why-hosts");
+    pub const AUR_WHY_DEPENDENCIES: Tr = Tr("cr-aur-why-dependencies");
+    pub const AUR_WHY_RECIPE: Tr = Tr("cr-aur-why-recipe");
+    pub const AUR_WHY_BUILD: Tr = Tr("cr-aur-why-build");
+    pub const AUR_WHY_INSTALL: Tr = Tr("cr-aur-why-install");
     pub const AUR_UP_TO_DATE: Tr = Tr("cr-aur-up-to-date");
     pub const AUR_NONE: Tr = Tr("cr-aur-none");
     pub const AUR_NOT_CHECKED: Tr = Tr("cr-aur-not-checked");
@@ -1449,6 +1459,11 @@ pub mod texts {
 
     pub fn aur_failed_build(path: &str) -> String {
         crate::t!("cr-aur-failed-build", path = path)
+    }
+
+    /// « Pas mis à jour automatiquement : son mainteneur a changé. »
+    pub fn aur_waiting(why: &str) -> String {
+        crate::t!("cr-aur-waiting", why = why)
     }
 
     pub fn aur_reason(reason: &str) -> String {
