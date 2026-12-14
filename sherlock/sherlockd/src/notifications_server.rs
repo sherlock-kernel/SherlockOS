@@ -249,8 +249,9 @@ fn send(places: &Places, map: &Map<String, Value>) -> Result<String, String> {
     }
     let bus = places.bus()?;
     let actions: Vec<&str> = Vec::new();
+    // Sherlock's window: a click on the notification opens it (lot Q-286).
     let hints: std::collections::HashMap<&str, zvariant::Value<'_>> =
-        std::collections::HashMap::from([("desktop-entry", "sherlock".into())]);
+        std::collections::HashMap::from([("desktop-entry", "sherlock-app".into())]);
     let app = sherlock_ui::texts::alerts::APP;
     let id: u32 = bus
         .call_method(

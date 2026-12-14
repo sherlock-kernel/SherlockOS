@@ -53,7 +53,7 @@ const HUES: [[[u8; 3]; 3]; 7] = [
 ];
 
 /// A picture of `width` by `height`: a ground and two discs, with a soft light from the top.
-fn art(n: usize, width: u32, height: u32) -> RgbaImage {
+pub(crate) fn art(n: usize, width: u32, height: u32) -> RgbaImage {
     let [ground, a, b] = HUES[n % HUES.len()];
     let (w, h) = (width as f32, height as f32);
     let discs = [
@@ -75,17 +75,17 @@ fn art(n: usize, width: u32, height: u32) -> RgbaImage {
     })
 }
 
-fn handle(picture: RgbaImage) -> crate::picture::Pic {
+pub(crate) fn handle(picture: RgbaImage) -> crate::picture::Pic {
     crate::picture::Pic::new(picture.width(), picture.height(), picture.into_raw())
 }
 
-fn id(n: u32) -> Id {
+pub(crate) fn id(n: u32) -> Id {
     games::source::steam::id(n)
 }
 
 /// The library of the captures: five games played, one downloading, one queued, the rest to
 /// install.
-fn library() -> App {
+pub(crate) fn library() -> App {
     let now = appearance_config::epoch_now() as u64;
     let games: Vec<Listed> = NAMES
         .iter()
@@ -201,12 +201,12 @@ fn backdrops(app: &mut App) {
 }
 
 /// Everything still: the movements over.
-fn settle(app: &mut App) {
+pub(crate) fn settle(app: &mut App) {
     app.motion.now += Duration::from_secs(5);
 }
 
 /// An Xbox controller plugged in.
-fn plug(app: &mut App) {
+pub(crate) fn plug(app: &mut App) {
     let _ = app.update(Message::Pad(PadEvent::Connected(Controller {
         device: "event7".into(),
         name: "Xbox Wireless Controller".into(),
@@ -216,7 +216,7 @@ fn plug(app: &mut App) {
     })));
 }
 
-fn press(app: &mut App, press: Press) {
+pub(crate) fn press(app: &mut App, press: Press) {
     let _ = app.update(Message::Press(press));
 }
 
@@ -2795,6 +2795,294 @@ fn captures_of_the_downloads() {
                 cut_of(&app, laid)
                     .into_iter()
                     .map(|t| format!("{name}: {t}")),
+            );
+        }
+    }
+    color::set_active(Theme::Dark);
+    sherlock_ui::i18n::set_thread_language(None);
+    assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot J-59: « Paramètres » of the game mode, from « Menu »: the Wi-Fi's networks, a password
+/// typed on the on-screen keyboard, the network joined, the sound, the power, the system; from
+/// « Accès rapide » over a game. Its texts show whole. Captures `settings-<state>-<theme>-<size>`.
+#[test]
+fn captures_of_the_settings() {
+    use crate::app::accounts::Action;
+    use crate::settings::{About, Disk, Item, Section, Status};
+    use system_services::audio::{Endpoint, Sound};
+    use system_services::network::{Details, Network, Portal, Security, Wifi};
+    use system_services::power::{Power, Profile};
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let sizes = [
+        ("1080p", (1920.0, 1080.0), (1600.0, 900.0)),
+        ("720p", (1280.0, 720.0), (1280.0, 720.0)),
+    ];
+    let network = |ssid: &str, strength, security, active, saved| Network {
+        ssid: String::from(ssid),
+        strength,
+        security,
+        active,
+        saved,
+        path: format!("/ap/{strength}"),
+    };
+    let endpoint = |name: &str, description: &str| Endpoint {
+        name: name.into(),
+        description: description.into(),
+    };
+    let status = Status {
+        wifi: Some(Wifi {
+            enabled: true,
+            hardware_off: false,
+            device: Some("/dev/3".into()),
+            networks: vec![
+                network("Maison", 82, Security::Psk, true, true),
+                network("Café de la Gare", 64, Security::Open, false, false),
+                network("Voisin", 48, Security::Sae, false, false),
+                network("Bureau", 31, Security::Other, false, false),
+            ],
+        }),
+        details: Some(Details {
+            address: Some("192.168.1.20/24".into()),
+            gateway: Some("192.168.1.1".into()),
+            frequency: Some(5180),
+        }),
+        portal: Some(Portal {
+            connection: "/active/1".into(),
+            name: "Maison".into(),
+            page: "http://ping.archlinux.org/nm-check.txt".into(),
+        }),
+        sound: Some(Sound {
+            volume: 60,
+            muted: false,
+        }),
+        outputs: vec![
+            endpoint("speakers", "Haut-parleurs intégrés"),
+            endpoint("hdmi", "Téléviseur (HDMI)"),
+        ],
+        output: Some("hdmi".into()),
+        microphone: Some(Sound {
+            volume: 70,
+            muted: false,
+        }),
+        inputs: vec![endpoint("mic", "Microphone intégré")],
+        input: Some("mic".into()),
+        brightness: Some(70),
+        battery: None,
+        power: Some(Power::new(
+            Some(Profile::Balanced),
+            vec![Profile::Saver, Profile::Balanced, Profile::Performance],
+        )),
+        sleep: Some(true),
+        reboot: Some(true),
+        power_off: Some(true),
+        disks: vec![
+            Disk {
+                home: false,
+                free: 64_000_000_000,
+                total: 128_000_000_000,
+            },
+            Disk {
+                home: true,
+                free: 412_000_000_000,
+                total: 1_000_000_000_000,
+            },
+        ],
+        about: About {
+            system: Some("SherlockOS 1.0 beta 4".into()),
+            kernel: Some("6.18.1-arch1-1".into()),
+            host: Some("salon".into()),
+        },
+    };
+    let ours: Vec<String> = [
+        "Paramètres",
+        "Wi-Fi",
+        "Son",
+        "Affichage",
+        "Énergie",
+        "Manettes",
+        "Système",
+        "Maison",
+        "Café de la Gare",
+        "Voisin",
+        "Bureau",
+        "Se connecter au réseau",
+        "Téléviseur (HDMI)",
+        "Sortie audio",
+        "Volume du microphone",
+        "Mode d'énergie",
+        "Redémarrer",
+        "Éteindre",
+        "Oublier ce réseau",
+        "Adresse IP",
+        "SherlockOS 1.0 beta 4",
+        "Dossier personnel",
+    ]
+    .iter()
+    .map(|w| format!("{w:?}").trim_end_matches('"').to_owned())
+    .collect();
+    let mut cut = Vec::new();
+    let mut check = |app: &mut App, name: &str, laid, shown: &[&str], over_game: bool| {
+        settle(app);
+        if over_game {
+            capture_over_game(app, name, laid);
+        } else {
+            capture(app, name, laid);
+        }
+        let view = if over_game {
+            app.quick_view()
+        } else {
+            app.view()
+        };
+        let settings = Settings {
+            fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+            default_font: typography::UI,
+            default_text_size: Pixels(typography::UI_SIZE),
+            ..Settings::default()
+        };
+        let mut ui = Simulator::with_size(settings, laid, view);
+        for words in shown {
+            assert!(ui.find(*words).is_ok(), "{name}: « {words} » shown");
+        }
+        cut.extend(
+            cut_texts(&mut ui, laid)
+                .into_iter()
+                .filter(|text| ours.iter().any(|o| text.starts_with(o.as_str())))
+                .map(|text| format!("{name}: {text}")),
+        );
+    };
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(which);
+        for (size_name, screen, laid) in sizes {
+            let mut app = library();
+            app.screen_size = iced::Size::new(screen.0, screen.1);
+            app.notice = None;
+            let _ = app.update(Message::Pad(PadEvent::Connected(Controller {
+                device: "event7".into(),
+                name: "Xbox Wireless Controller".into(),
+                kind: Kind::Xbox,
+                battery: Some(80),
+                rumble: true,
+            })));
+            press(&mut app, Press::Menu);
+            app.focus = app
+                .targets()
+                .iter()
+                .position(|r| r.first() == Some(&Target::Account(Action::Settings)))
+                .map_or(app.focus, |row| Focus::at(row, 0));
+            press(&mut app, Press::Select);
+            let _ = app.update(Message::SettingsRead(Box::new(status.clone())));
+            let at = |what: &str| format!("settings-{what}-{theme_name}-{size_name}");
+
+            // The networks, the focus on « Voisin », which asks a password.
+            press(&mut app, Press::Move(Direction::Right));
+            for _ in 0..4 {
+                press(&mut app, Press::Move(Direction::Down));
+            }
+            check(
+                &mut app,
+                &at("wifi"),
+                laid,
+                &[
+                    "Paramètres",
+                    "Se connecter au réseau",
+                    "Maison",
+                    "Connecté · 5\u{a0}GHz",
+                    "Café de la Gare",
+                    "Ouvert",
+                    "Voisin",
+                    "Sécurisé",
+                    "Manettes",
+                    "Système",
+                ],
+                false,
+            );
+            // Its password, on the keyboard.
+            press(&mut app, Press::Select);
+            for _ in 0..3 {
+                press(&mut app, Press::Select);
+            }
+            let title = sherlock_ui::t!("games-settings-password-for", network = "Voisin");
+            check(&mut app, &at("password"), laid, &[&title, "•••"], false);
+            // The network joined: its page.
+            press(&mut app, Press::Back);
+            let _ = app.update(Message::SettingsItem(Item::Network("Maison".into())));
+            check(
+                &mut app,
+                &at("network"),
+                laid,
+                &[
+                    "Maison",
+                    "Adresse IP",
+                    "192.168.1.20/24",
+                    "5\u{a0}GHz",
+                    "Oublier ce réseau",
+                ],
+                false,
+            );
+            press(&mut app, Press::Back);
+            press(&mut app, Press::Back);
+            press(&mut app, Press::Move(Direction::Down));
+            press(&mut app, Press::Move(Direction::Right));
+            check(
+                &mut app,
+                &at("sound"),
+                laid,
+                &[
+                    "Volume",
+                    "60\u{a0}%",
+                    "Sortie audio",
+                    "Téléviseur (HDMI)",
+                    "Volume du microphone",
+                ],
+                false,
+            );
+            if let Some(page) = &mut app.settings {
+                page.show(Section::Power);
+            }
+            check(
+                &mut app,
+                &at("power"),
+                laid,
+                &[
+                    "Mode d'énergie",
+                    "Équilibré",
+                    "Mettre en veille",
+                    "Redémarrer",
+                    "Éteindre",
+                ],
+                false,
+            );
+            if let Some(page) = &mut app.settings {
+                page.point_section(Section::System);
+            }
+            check(
+                &mut app,
+                &at("system"),
+                laid,
+                &[
+                    "SherlockOS 1.0 beta 4",
+                    "Noyau",
+                    "STOCKAGE",
+                    "Dossier personnel",
+                    "Français",
+                ],
+                false,
+            );
+            // From « Accès rapide », over a game.
+            press(&mut app, Press::Back);
+            press(&mut app, Press::Menu);
+            app.quick.running = Some(id(2));
+            press(&mut app, Press::Home);
+            let _ = app.update(Message::QuickRead(Box::new(quick_status())));
+            let _ = app.open_settings(crate::settings::Origin::Quick, Some(Section::Wifi));
+            let _ = app.update(Message::SettingsRead(Box::new(status.clone())));
+            check(
+                &mut app,
+                &at("quick"),
+                laid,
+                &["Paramètres", "Maison", "Voisin"],
+                true,
             );
         }
     }
