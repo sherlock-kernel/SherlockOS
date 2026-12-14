@@ -1,7 +1,6 @@
 # ADR 0065: The SherlockOS store: Arch's applications and Flathub's, in one catalog and one path
 
-- Status: proposed (awaiting the author's decision: accept, change or refuse; the open questions
-  are at the end)
+- Status: accepted (2026-12-14; the author's answers are at the end)
 - Date: 2026-12-09
 - Lot: ST-00 (the README promises « the SherlockOS store » for beta 4; there is no design for it
   yet)
@@ -296,14 +295,13 @@ About 600 changed lines each, in order, each its own pull request with its tests
 - Flathub's mirror of screenshots missing for many applications: a proxy of our own would be
   another service to run, and is not decided here.
 
-## Open questions for the author
+## The author's answers (2026-12-09)
 
-1. **The name**: « Supplies » kept in French (as Evidence, Inquiry), or « Boutique » translated
-   (as « Labo », « Jeux »)? The launcher's dictionary finds both.
-2. **Flathub in the system installation by default**, or in the user's (no password, as Discord)?
-3. **Arch first** when both sources have an application, or Flathub first (newer, sandboxed)?
-4. **The Flatpak polkit rule**: ask the password for system Flatpaks (proposed), or keep Arch's
-   « wheel without password »?
-5. **Screenshots on by default**, or off until the user turns them on?
-6. **A board** for the store, or the window derived from `Labo.dc.html` and `Reglages.dc.html`?
-7. **The lot prefix** `ST-` (unused so far), or another letter.
+1. **The name**: « Supplies », kept in French as Evidence and Inquiry are.
+2. **Flathub in the system installation** by default.
+3. **Arch first** when both sources have an application.
+4. **The Flatpak polkit rule**: as written: system Flatpaks ask the administrator's password, as
+   pacman does (`auth_admin_keep`, the base's rule read before Arch's).
+5. **Screenshots on** by default.
+6. **No board**: the window is derived from `Labo.dc.html` and `Reglages.dc.html`.
+7. **The lot prefix** `ST-`.
