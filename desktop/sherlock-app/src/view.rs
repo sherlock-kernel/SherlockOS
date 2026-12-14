@@ -286,7 +286,7 @@ impl App {
             } else if self.journal.is_some() {
                 self.journal_view()
             } else {
-                let parts = thread(&self.thread, self.now);
+                let parts = thread_with(&self.thread, self.now, true);
                 let parts = container(parts)
                     .max_width(look::THREAD_MAX_WIDTH)
                     .padding(look::THREAD_PADDING);
@@ -313,39 +313,53 @@ impl App {
             .into()
     }
 
-    /// The field, and « Envoyer » or « Arrêter »; what went wrong under it.
+    /// The field, and « Envoyer » or « Arrêter »; what went wrong under it. The field takes
+    /// several lines (Entrée sends, Maj + Entrée goes to the line) and stays writable while
+    /// Sherlock answers: only sending waits (lot A-34). The files attached sit in its card.
     fn composer(&self) -> Element<'_, Message> {
         let waiting = self.thread.running || self.sending;
-        let mut field = ui::text_field(t::FIELD.get(), &self.composer, None)
+        let line = typography::UI_SIZE * typography::LINE_HEIGHT;
+        let vertical = ((metrics::FIELD_HEIGHT - line) / 2.0).max(0.0);
+        let field = iced::widget::text_editor(&self.field)
             .id(FIELD)
-            .size(look::TEXT_SIZE);
-        if !waiting {
-            field = field.on_input(Message::Compose).on_submit(Message::Send);
-        }
+            .placeholder(t::FIELD.get())
+            .on_action(Message::Edit)
+            .key_binding(enter_sends)
+            .size(look::TEXT_SIZE)
+            .font(typography::UI)
+            .height(Length::Shrink)
+            .max_height(look::COMPOSER_MAX_HEIGHT)
+            .padding([vertical, metrics::FIELD_PADDING])
+            .style(look::composer_editor);
         let action: Element<'_, Message> = if self.thread.running {
             ui::secondary_button(t::STOP.get(), Some(Message::Stop)).into()
         } else {
             let send = (!self.composer.trim().is_empty() && !waiting).then_some(Message::Send);
             ui::primary_button(t::SEND.get(), send).into()
         };
+        // A single line beside the button's middle; several, the button at their foot.
+        let several = self.composer.contains('\n');
         let line = row![field, action]
             .spacing(metrics::GAP_ICON)
-            .align_y(Alignment::Center);
-        let card = container(line)
-            .padding(look::REQUEST_PADDING)
+            .align_y(match several {
+                true => Alignment::End,
+                false => Alignment::Center,
+            });
+        let mut inside = Column::new().spacing(metrics::GAP_TIGHT);
+        if !self.attached.is_empty() {
+            inside = inside.push(self.attachments());
+        }
+        let card = container(inside.push(line))
+            .padding(look::REQUEST_PADDING / 2.0)
             .width(Length::Fill)
             .style(look::composer);
-        // Raised above the conversation.
+        // Lifted a little above the conversation, as a card in a window.
         let card = sherlock_ui::surface::shadowed(
             card,
             look::COMPOSER_RADIUS,
-            sherlock_ui::surface::Elevation::Menu,
+            sherlock_ui::surface::Elevation::Card,
         );
-        let mut under = Column::new().spacing(metrics::GAP_TIGHT);
-        if !self.attached.is_empty() {
-            under = under.push(self.attachments());
-        }
-        let mut under = under.push(card);
+        let mut under = Column::new().spacing(metrics::GAP_TIGHT).push(card);
         if let Some(notice) = self.notice {
             under = under.push(ui::description(notice.get()));
         }
@@ -354,6 +368,19 @@ impl App {
             .padding(look::COMPOSER_PADDING)
             .into()
     }
+}
+
+/// Entrée sends the field, Maj + Entrée goes to the line; every other key as in any field.
+fn enter_sends(
+    press: iced::widget::text_editor::KeyPress,
+) -> Option<iced::widget::text_editor::Binding<Message>> {
+    use iced::keyboard::{Key, key::Named};
+    use iced::widget::text_editor::{Binding, Status};
+    let focused = matches!(press.status, Status::Focused { .. });
+    if focused && press.key == Key::Named(Named::Enter) && !press.modifiers.shift() {
+        return Some(Binding::Custom(Message::Send));
+    }
+    Binding::from_key_press(press)
 }
 
 impl App {
@@ -378,7 +405,7 @@ impl App {
             chips = chips.push(
                 container(chip)
                     .padding([0.0, metrics::NAV_ITEM_PADDING])
-                    .style(theme::card),
+                    .style(theme::inset),
             );
         }
         column![chips.wrap(), ui::description(t::ATTACHED.get())]
@@ -388,9 +415,19 @@ impl App {
 }
 
 /// The parts of a conversation, in order: each request on the right; under it, Sherlock's
-/// mark, the stream of his steps and his words. What came live comes in (lot A-31). Also
-/// Inquiry's panel of Sherlock (lot T-01).
+/// mark, the stream of his steps and his words. What came live comes in (lot A-31). Inquiry's
+/// panel of Sherlock (lot T-01) shows it without the actions under the answers.
 pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message> {
+    thread_with(thread, now, false)
+}
+
+/// The conversation, and with `actions` under each answer « Copier la réponse », and
+/// « Réessayer » under the last one once it ended (lot A-34).
+pub fn thread_with(
+    thread: &Thread,
+    now: std::time::Duration,
+    actions: bool,
+) -> Element<'_, Message> {
     let p = color::palette();
     let words = |said: &str| {
         text(said.to_owned())
@@ -399,7 +436,16 @@ pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message>
     };
     let mut parts = Column::new().spacing(look::PART_GAP).width(Length::Fill);
     let mut marked = false;
+    // The place of the request whose answer is shown.
+    let mut asked: Option<usize> = None;
     for (place, part) in thread.parts.iter().enumerate() {
+        if matches!(part, Part::Request(_)) {
+            if actions && let Some(row) = asked.and_then(|from| answer_actions(thread, from, false))
+            {
+                parts = parts.push(row);
+            }
+            asked = Some(place);
+        }
         let born = thread.born.get(&place).copied();
         let t = stream::arrived(born, now);
         // Sherlock's mark, once above what he says after a request.
@@ -455,13 +501,63 @@ pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message>
             .align_y(Alignment::Center),
         );
     }
+    if actions
+        && !thread.running
+        && let Some(row) = asked.and_then(|from| answer_actions(thread, from, true))
+    {
+        parts = parts.push(row);
+    }
     parts.into()
+}
+
+/// The quiet buttons under the answer to the request at `parts[from]`: « Copier la réponse »
+/// when Sherlock said something, « Réessayer » under the `last` one.
+fn answer_actions(thread: &Thread, from: usize, last: bool) -> Option<Element<'_, Message>> {
+    let answer = thread.answer_after(from);
+    let mut row = iced::widget::Row::new()
+        .spacing(metrics::GAP_TIGHT)
+        .align_y(Alignment::Center);
+    let mut any = false;
+    if !answer.is_empty() {
+        row = row.push(action(t::COPY_ANSWER.get(), Message::Copy(answer)));
+        any = true;
+    }
+    if last {
+        row = row.push(action(t::RETRY.get(), Message::Retry));
+        any = true;
+    }
+    // Pulled up to the words it acts on.
+    any.then(|| {
+        container(row)
+            .padding(Padding {
+                top: -look::PART_GAP + look::ACTION_GAP,
+                ..Padding::ZERO
+            })
+            .into()
+    })
+}
+
+/// A quiet button under an answer: its words only, veiled on hover.
+fn action(label: &'static str, message: Message) -> Element<'static, Message> {
+    iced::widget::button(
+        text(label)
+            .size(look::ACTION_SIZE)
+            .color(color::palette().text_secondary),
+    )
+    .padding([2.0, look::ACTION_PADDING])
+    .on_press(message)
+    .style(theme::toolbar_button)
+    .into()
 }
 
 /// Sherlock's mark above his words: his logo and his name.
 fn mark() -> Element<'static, Message> {
+    // His head, as the launcher shows it (lot A-34): the colour logo read as a spinner.
+    let head = AppIcon::Sherlock.at(look::MARK_SIZE, 1.0);
     row![
-        ui::logo(sherlock_ui::logo::Logo::Color, look::MARK_SIZE),
+        svg(svg::Handle::from_memory(head.as_bytes()))
+            .width(look::MARK_SIZE)
+            .height(look::MARK_SIZE),
         text(t::APP_NAME.get())
             .font(typography::UI_SEMIBOLD)
             .size(typography::SMALL_SIZE)
