@@ -348,7 +348,7 @@ impl App {
     }
 
     /// The field, and « Envoyer » or « Arrêter »; what went wrong under it. The field takes
-    /// several lines (Entrée sends, Maj + Entrée goes to the line) and stays writable while
+    /// several lines (« Entrée » sends, « Maj + Entrée » goes to the line) and stays writable while
     /// Sherlock answers: only sending waits (lot A-34). The files attached sit in its card.
     fn composer(&self) -> Element<'_, Message> {
         let waiting = self.thread.running || self.sending;
@@ -404,7 +404,8 @@ impl App {
     }
 }
 
-/// Entrée sends the field, Maj + Entrée goes to the line; every other key as in any field.
+/// « Entrée » sends the field, « Maj + Entrée » goes to the line; every other key as in any
+/// field.
 fn enter_sends(
     press: iced::widget::text_editor::KeyPress,
 ) -> Option<iced::widget::text_editor::Binding<Message>> {
