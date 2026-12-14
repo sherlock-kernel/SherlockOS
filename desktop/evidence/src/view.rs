@@ -19,8 +19,8 @@ use sherlock_ui::theme::{self, Tone};
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{
-    App, Command, HintTarget, Location, Menu, MenuItem, Message, RENAME, SEARCH, Sub, ViewMode,
-    WindowAction, view_label,
+    App, Command, DropPlace, HintTarget, Location, Menu, MenuItem, Message, RENAME, SEARCH, Sub,
+    ViewMode, WindowAction, view_label,
 };
 use crate::clock;
 use crate::devices::Volume;
@@ -404,6 +404,21 @@ impl App {
         }
     }
 
+    /// `content`, lit while files hover over the place it stands for (lot E-27), as the folder
+    /// rows of the list.
+    pub(crate) fn drop_lit<'a>(
+        &self,
+        content: impl Into<Element<'a, Message>>,
+        place: &DropPlace,
+    ) -> Element<'a, Message> {
+        match self.place_light(place) {
+            Some(light) => container(content)
+                .style(sherlock_ui::drag::target(light))
+                .into(),
+            None => content.into(),
+        }
+    }
+
     fn sidebar(&self) -> Element<'_, Message> {
         let active = self.active_place();
         let mut nav = Column::new().push(ui::nav_section(t::FAVORITES.get()));
@@ -417,22 +432,29 @@ impl App {
             }
             let go = exists.then_some(Message::Go(here));
             let face = crate::places::face(&self.config.faces, &place.path);
-            // Its id: a drop on it goes into it (lot E-19).
-            nav = nav.push(
-                container(ui::nav_item_with(
-                    self.folder_picture(face, metrics::ICON_SIZE),
-                    place.label,
-                    None,
-                    active == Some(i),
-                    go,
-                ))
-                .id(crate::app::place_id(Some(i))),
+            // Its id: a drop on it goes into it (lot E-19), lit while files hover (E-27).
+            let item = ui::nav_item_with(
+                self.folder_picture(face, metrics::ICON_SIZE),
+                place.label,
+                None,
+                active == Some(i),
+                go,
             );
+            let place = DropPlace::Folder(place.path.clone());
+            nav =
+                nav.push(container(self.drop_lit(item, &place)).id(crate::app::place_id(Some(i))));
         }
         if !self.volumes.is_empty() {
             nav = nav.push(ui::nav_section(t::DEVICES.get()));
-            for volume in &self.volumes {
-                nav = nav.push(self.device_item(volume));
+            for (i, volume) in self.volumes.iter().enumerate() {
+                // A device mounted takes a drop (lot E-27).
+                let item = match &volume.mount_point {
+                    Some(point) => {
+                        self.drop_lit(self.device_item(volume), &DropPlace::Folder(point.clone()))
+                    }
+                    None => self.device_item(volume),
+                };
+                nav = nav.push(container(item).id(crate::app::device_id(i)));
             }
         }
         // The file servers of the network (lot E-07): a click connects, the eject button
@@ -488,15 +510,15 @@ impl App {
             ));
         if self.config.trash.is_some() {
             let active = self.location == Location::Trash;
+            let item = ui::nav_item_with(
+                self.folder_picture(folder::Folder::Trash, metrics::ICON_SIZE),
+                t::TRASH,
+                None,
+                active,
+                Some(Message::Go(Location::Trash)),
+            );
             nav = nav.push(
-                container(ui::nav_item_with(
-                    self.folder_picture(folder::Folder::Trash, metrics::ICON_SIZE),
-                    t::TRASH,
-                    None,
-                    active,
-                    Some(Message::Go(Location::Trash)),
-                ))
-                .id(crate::app::place_id(None)),
+                container(self.drop_lit(item, &DropPlace::Trash)).id(crate::app::place_id(None)),
             );
         }
         nav = self.tags_section(nav);
@@ -1099,11 +1121,16 @@ impl App {
                 .align_y(Alignment::Center);
             let tab = if active { tab.style(theme::inset) } else { tab };
             let tab = hoverable(tab, color::palette().hover, metrics::CRUMB_RADIUS).key(i as u64);
+            let tab = mouse_area(tab)
+                .on_press(Message::PressTab(i))
+                .on_enter(Message::OverTab(i))
+                .on_middle_press(Message::CloseTab(i));
+            // A drop on a tab goes into its folder; held there, the tab shows (lot E-27).
             bar = bar.push(
-                mouse_area(tab)
-                    .on_press(Message::PressTab(i))
-                    .on_enter(Message::OverTab(i))
-                    .on_middle_press(Message::CloseTab(i)),
+                container(self.drop_lit(tab, &DropPlace::Tab(i)))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .id(crate::app::tab_id(i)),
             );
         }
         let height = (more::TAB_BAR_HEIGHT * level).round();

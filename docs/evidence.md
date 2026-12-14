@@ -622,6 +622,16 @@ of the protocol removes its cause.
   "Drag and drop"): Evidence offers and takes `copy`, `move` and `ask`, `ask` being its links,
   and says what it takes again at each motion so that a key pressed on the way counts. Before,
   Ctrl+drag from Dolphin or Files into Evidence moved.
+  More targets (lot E-27, D6, D7, D8): the tabs, the path bar's segments and the devices mounted
+  in the sidebar take drops too, as the favourites and the trash did; each is found by its id
+  (`crumb-<i>`, `tab-<i>`, `device-<i>`) at each motion, since a spring changes the path bar.
+  The place under the files lights up with the list's drop style (`drag::target`), and so does
+  the folder under them in the columns; held `drag::SPRING_DELAY` there, a folder of the sidebar
+  or of the path bar opens and a tab shows itself, once. Files hovering in the row-high band at
+  the top or bottom of the listing scroll it, as the lasso does (`lasso_speed`). Test:
+  `tabs_the_path_bar_and_the_sidebar_take_drops_and_spring`, captures
+  `evidence-drop-places-{dark,light}-{1366,720}` (a tab lit), references in
+  `desktop/visual-check/references`.
 - **The clipboard.** Ctrl + C and Ctrl + X also put the files on the session's clipboard
   (`copy` or `cut` in `x-special/gnome-copied-files`, `text/uri-list`, the paths as text).
   Ctrl + V reads the session's clipboard first: files copied in Dolphin, Nautilus or another

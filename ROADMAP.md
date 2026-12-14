@@ -251,7 +251,8 @@ on the desktop, is still to be checked on the reference laptop.
 | E-23 | Say why a drag is refused, tests of a drag after a Shift+click | Done (#777) |
 | E-24 | Audit of Evidence against Files, Dolphin, the Finder and the Explorer: drag and drop bugs, missing features, code quality, the plan of lots (`docs/design/evidence-audit.md`) | Done (#1047) |
 | E-25 | Drops and pastes from other applications through the transfer job: taken names asked, progress, stop, undo; a copy across disks; the folder under a drop kept by its path; Ctrl+drop duplicates; « Coller » for another application's files | Done (#1050) |
-| E-26 | The keys held during a drag choose its action, for every Wayland client: the compositor reads Ctrl (copy), Shift (move), Alt (links in Evidence) | In review |
+| E-26 | The keys held during a drag choose its action, for every Wayland client: the compositor reads Ctrl (copy), Shift (move), Alt (links in Evidence) | Done (#1052) |
+| E-27 | Drops on the tabs, the path bar and the devices, each lit and springing open; the listing scrolls under files near its edges; the columns lit | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
