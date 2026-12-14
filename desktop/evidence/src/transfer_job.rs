@@ -107,6 +107,19 @@ pub fn size_of(paths: &[PathBuf]) -> u64 {
     total
 }
 
+/// Whether one of `sources` is on another file system than `dest`: a drop copies then, unless
+/// Shift asks to move, as in Files, Dolphin, the Finder and the Explorer (lot E-25). Photos
+/// dragged off a USB key stay on it. Unknown counts as another disk.
+pub fn crosses_disks(sources: &[PathBuf], dest: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let Ok(here) = fs::metadata(dest).map(|m| m.dev()) else {
+        return true;
+    };
+    sources
+        .iter()
+        .any(|source| fs::symlink_metadata(source).map_or(true, |m| m.dev() != here))
+}
+
 /// What to do with a name already taken in the destination, for all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Taken {
@@ -133,14 +146,21 @@ pub fn taken(sources: &[PathBuf], dest: &Path) -> Vec<String> {
 }
 
 /// Where `source` goes in `dest`, given the choice for taken names: none when it is skipped.
+/// Copied into its own folder, an item is duplicated, « nom (copie) », as Ctrl+D does: a drop
+/// with Ctrl in the folder the files come from (lot E-25).
 fn target(
     source: &Path,
     dest: &Path,
     taken: Taken,
     trash: Option<&Trash>,
+    copying: bool,
 ) -> ops::Result<Option<PathBuf>> {
     let name = source.file_name().ok_or(ops::Error::InvalidName)?;
     let target = dest.join(name);
+    if target == source && copying {
+        let is_dir = fs::symlink_metadata(source)?.is_dir();
+        return Ok(Some(dest.join(ops::free_name(dest, name, is_dir))));
+    }
     if target == source || fs::symlink_metadata(&target).is_err() {
         return Ok(Some(target));
     }
@@ -171,7 +191,7 @@ pub fn copy(
     with_progress(progress, || {
         let mut report = Report::default();
         for source in sources {
-            let Some(target) = target(source, dest, taken, trash)? else {
+            let Some(target) = target(source, dest, taken, trash, true)? else {
                 continue;
             };
             let one = ops::copy_into_as(source, &target)?;
@@ -195,11 +215,12 @@ pub fn move_(
     with_progress(progress, || {
         let mut report = Report::default();
         for source in sources {
-            let Some(target) = target(source, dest, taken, trash)? else {
+            let Some(target) = target(source, dest, taken, trash, false)? else {
                 continue;
             };
             if target != *source {
                 ops::move_path(source, &target, &mut report)?;
+                report.moved.push((source.clone(), target.clone()));
             }
             report.paths.push(target);
         }
@@ -235,6 +256,51 @@ mod tests {
         fs::create_dir_all(&other).expect("folder");
         assert!(copy(&sources, &other, Taken::KeepBoth, None, stopped).is_err());
         assert!(!other.join("a").exists());
+    }
+
+    /// Lot E-25: a move that skips a taken name is undone item by item, each back to its own
+    /// place; a copy into the folder the item is in duplicates it.
+    #[test]
+    fn a_move_that_skips_is_undone_and_a_copy_home_duplicates() {
+        let tmp = TempDir::new("skip-undo");
+        let (src, dest) = (tmp.path().join("src"), tmp.path().join("dest"));
+        fs::create_dir_all(&src).expect("folder");
+        fs::create_dir_all(&dest).expect("folder");
+        for name in ["a", "b", "c"] {
+            fs::write(src.join(name), name).expect("write");
+        }
+        fs::write(dest.join("b"), "ancien").expect("write");
+        let sources = vec![src.join("a"), src.join("b"), src.join("c")];
+        let p = || Arc::new(Progress::default());
+        let report = move_(&sources, &dest, Taken::Skip, None, p()).expect("move");
+        let step = crate::undo::moved(&report);
+        assert_eq!(
+            step,
+            crate::undo::Step::Moved(vec![
+                (src.join("a"), dest.join("a")),
+                (src.join("c"), dest.join("c")),
+            ])
+        );
+        step.undo(None).expect("undo");
+        assert_eq!(fs::read_to_string(src.join("c")).expect("read"), "c");
+        assert_eq!(fs::read_to_string(dest.join("b")).expect("read"), "ancien");
+        assert!(!dest.join("a").exists() && !dest.join("c").exists());
+
+        let report = copy(&[src.join("a")], &src, Taken::KeepBoth, None, p()).expect("copy");
+        assert_eq!(report.paths.len(), 1);
+        assert_ne!(report.paths[0], src.join("a"));
+        assert_eq!(fs::read_to_string(&report.paths[0]).expect("read"), "a");
+    }
+
+    /// Lot E-25: the same disk, or another one (`/proc` is never the disk of a test folder).
+    #[test]
+    fn a_drop_knows_when_it_crosses_disks() {
+        let tmp = TempDir::new("disks");
+        let file = tmp.path().join("f");
+        fs::write(&file, "x").expect("write");
+        assert!(!crosses_disks(std::slice::from_ref(&file), tmp.path()));
+        assert!(crosses_disks(&[PathBuf::from("/proc/version")], tmp.path()));
+        assert!(crosses_disks(&[tmp.path().join("gone")], tmp.path()));
     }
 
     #[test]
