@@ -7,8 +7,15 @@
 //! bounded ([`Bounds`]); what goes over a bound is truncated or skipped, never a panic. Nothing
 //! here touches the network nor runs a program. See `docs/store.md`.
 
+mod index;
+mod installed;
+mod merge;
 mod parse;
 mod text;
+
+pub use index::{Catalog, Locations, load_catalog};
+pub use installed::{Installation, Installed};
+pub use merge::{App, Offer, merge};
 
 use std::cell::Cell;
 use std::fs::File;
@@ -16,8 +23,10 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use serde::{Deserialize, Serialize};
+
 /// Where an application comes from.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Source {
     /// Our own programs' metainfo files: part of the base or of a module.
     #[default]
@@ -64,7 +73,7 @@ impl Default for Bounds {
 }
 
 /// One application of a catalog.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Component {
     /// The AppStream id (`org.gimp.GIMP`).
     pub id: String,
@@ -127,7 +136,7 @@ impl Component {
 }
 
 /// A block of a description.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Block {
     /// `<p>`.
     Paragraph(Vec<Inline>),
@@ -141,7 +150,7 @@ pub enum Block {
 }
 
 /// A run of text in a description.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inline {
     /// How it is drawn.
     pub style: Style,
@@ -150,7 +159,7 @@ pub struct Inline {
 }
 
 /// The only styles drawn; every other element's text is plain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Style {
     /// Plain text.
     Plain,
@@ -161,7 +170,7 @@ pub enum Style {
 }
 
 /// An icon file of a catalog (`<icon type="cached">`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CachedIcon {
     /// Width in pixels at scale 1.
     pub width: u32,
@@ -175,7 +184,7 @@ pub struct CachedIcon {
 }
 
 /// A screenshot: its images, all on Flathub's mirror.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Screenshot {
     /// `type="default"`.
     pub default: bool,
@@ -184,7 +193,7 @@ pub struct Screenshot {
 }
 
 /// One image of a screenshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScreenshotImage {
     /// `https://dl.flathub.org/media/…`.
     pub url: String,
