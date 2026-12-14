@@ -219,7 +219,8 @@ pub enum Message {
     /// What NetworkManager's connectivity check says (lot Q-282).
     Reach(Option<network::Reach>),
     /// The notification of a captive portal was sent, or why not.
-    PortalNotified(Result<(), String>),
+    /// The notification of the captive portal closed: its page when it was clicked.
+    PortalNotified(Result<Option<String>, String>),
     /// The applications sharing the screen, from the portal.
     Sharing(Vec<String>),
     /// « Arrêter le partage ».
@@ -262,7 +263,8 @@ pub enum Message {
     RemoveNotifications(Vec<u32>),
     /// « N autres notifications » of a card, and « Afficher moins ».
     ExpandGroup(String, bool),
-    /// A click on a notification of the centre: its default action if it is open and has one.
+    /// A click on a notification of the centre: what a click on its bubble does, open or not
+    /// (lot Q-286).
     OpenNotification(u32),
     /// A call to the daemon ended.
     HistoryDone(Result<(), String>),
@@ -371,18 +373,24 @@ impl Bar {
             portal.name.as_str()
         };
         let title = strings::top_bar::portal_title(name);
+        let page = portal.page.clone();
         Task::perform(
             async move {
                 let bus = bus::session().await.map_err(|e| e.to_string())?;
-                system_services::notify::send(
+                // A click on it opens the page again, the browser brought forward by the
+                // notification daemon (lot Q-286).
+                let browser = default_browser();
+                let clicked = system_services::notify::send_clickable(
                     &bus,
                     strings::top_bar::PORTAL_APP.get(),
                     &title,
                     strings::top_bar::PORTAL_BODY.get(),
+                    strings::top_bar::PORTAL_OPEN.get(),
+                    browser.as_deref(),
                 )
                 .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+                Ok(clicked.then_some(page))
             },
             Message::PortalNotified,
         )
@@ -556,7 +564,11 @@ impl Bar {
             Message::PortalNotified(Err(error)) => {
                 tracing::warn!(%error, "the notification of the captive portal is not shown");
             }
-            Message::PortalNotified(Ok(())) => {}
+            Message::PortalNotified(Ok(Some(page))) => {
+                self.programs
+                    .start_with(crate::programs::BROWSER, &[page.as_str()]);
+            }
+            Message::PortalNotified(Ok(None)) => {}
             Message::Sharing(apps) => {
                 let now = animated::clock();
                 match (self.sharing.is_empty(), apps.is_empty()) {
@@ -646,26 +658,7 @@ impl Bar {
                     self.expanded_groups.remove(&app);
                 }
             }
-            Message::OpenNotification(id) => {
-                let entry = match &self.history {
-                    History::Ready(groups) => groups
-                        .iter()
-                        .flat_map(|g| &g.entries)
-                        .find(|e| e.id == id)
-                        .cloned(),
-                    _ => None,
-                };
-                let default = entry.is_some_and(|e| {
-                    e.open
-                        && e.actions
-                            .iter()
-                            .any(|(key, _)| key == history::DEFAULT_ACTION)
-                });
-                if default {
-                    let key = history::DEFAULT_ACTION.to_owned();
-                    return self.invoke_activated(id, key, true);
-                }
-            }
+            Message::OpenNotification(id) => return self.open_notification(id),
             Message::NotificationOptions(id) => {
                 self.options = (self.options != Some(id)).then_some(id);
             }
@@ -1093,6 +1086,31 @@ impl Bar {
                 load_history()
             }
         }
+    }
+
+    /// A click on notification `id` in the centre (lot Q-286): the daemon does what a click on
+    /// its bubble did, and takes the user to its application even once it closed (`Open`),
+    /// with the token of this click. It then leaves the history, as after its default action.
+    fn open_notification(&mut self, id: u32) -> Task<Message> {
+        let (ask, token) = match self.panel.map(|(_, surface)| surface) {
+            Some(surface) => {
+                let (ask, token) = tray::activation_token(surface);
+                (ask, Some(token))
+            }
+            None => (Task::none(), None),
+        };
+        ask.chain(Task::perform(
+            async move {
+                let token = match token {
+                    Some(token) => token.await.ok(),
+                    None => None,
+                };
+                let bus = bus::session().await?;
+                history::open(&bus, id, token.as_deref()).await?;
+                history::remove(&bus, &[id]).await
+            },
+            |done: zbus::Result<()>| Message::HistoryDone(done.map_err(|e| e.to_string())),
+        ))
     }
 
     /// Runs the action `key` of notification `id` from the centre, then takes it out of the
@@ -1858,6 +1876,23 @@ fn watch_menu(menu: &AppMenu) -> iced::futures::stream::BoxStream<'static, AppMe
 }
 
 /// Reads the history of the notification daemon.
+/// The desktop file id of the default web browser (`x-scheme-handler/https` of the session's
+/// `mimeapps.list`), without `.desktop`: the notification of a captive portal names it, for the
+/// notification daemon to bring its window forward on a click (lot Q-286).
+fn default_browser() -> Option<String> {
+    let home = std::env::var_os("HOME").map_or_else(std::path::PathBuf::new, Into::into);
+    let dirs = mime_apps::Dirs::from_env(&home);
+    let desktops: Vec<String> = std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|d| !d.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let list = mime_apps::MimeApps::load(&dirs, &desktops);
+    let id = list.defaults("x-scheme-handler/https").into_iter().next()?;
+    Some(id.strip_suffix(".desktop").unwrap_or(&id).to_owned())
+}
+
 fn load_history() -> Task<Message> {
     Task::perform(
         async { history::list(&bus::session().await?).await },

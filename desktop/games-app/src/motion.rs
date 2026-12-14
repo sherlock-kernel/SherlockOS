@@ -75,6 +75,12 @@ pub struct Motion {
     parallax: Tween,
     /// Each shelf's slide, in pixels, by its row.
     slides: HashMap<usize, Tween>,
+    /// Where the grid's scrollable really is, as it says (lot J-58): the wheel and the
+    /// touchpad move it too, not only the slides.
+    scrolled: f32,
+    /// The wheel or the touchpad moved the grid since the focus last did: the next slide
+    /// starts from where it is, not from where the last one ended.
+    wheeled: bool,
     /// When the interface started: the placeholders breathe from then.
     started: Instant,
     /// When a panel last opened: it slides in from then (lot J-36).
@@ -92,6 +98,8 @@ impl Motion {
             backdrop_at: now,
             parallax: Tween::still(0.0, now),
             slides: HashMap::new(),
+            scrolled: 0.0,
+            wheeled: false,
             started: now,
             panel_at: now,
         }
@@ -104,6 +112,7 @@ impl Motion {
     pub fn screen_changed(&mut self) {
         self.screen_at = self.now;
         self.slides.clear();
+        self.wheeled = false;
     }
 
     /// The focused cover's scale: grows to `look::FOCUS_SCALE` on a spring (lot G-13), a little
@@ -173,10 +182,29 @@ impl Motion {
     pub fn slide_to(&mut self, row: usize, first: usize, step: f32) {
         let to = first as f32 * step;
         let now = self.now;
+        if std::mem::take(&mut self.wheeled) {
+            self.slides.insert(row, Tween::still(self.scrolled, now));
+        }
         self.slides
             .entry(row)
             .or_insert_with(|| Tween::still(to, now))
             .retarget(to, now, look::SHELF_SLIDE);
+    }
+
+    /// The grid's scrollable is at `offset`, as it reported.
+    pub fn scrolled(&mut self, offset: f32) {
+        self.scrolled = offset;
+    }
+
+    /// The wheel or the touchpad scrolled (lot J-58): the content moves freely, the slide of
+    /// `row` stops where it is so that the next frames do not take the grid back, and the
+    /// focus stays where it is until a key or the stick moves it.
+    pub fn wheel(&mut self, row: usize) {
+        let now = self.now;
+        if let Some(slide) = self.slides.get_mut(&row) {
+            *slide = Tween::still(slide.value(now), now);
+        }
+        self.wheeled = true;
     }
 
     /// Whether the slide of `row` still moves.

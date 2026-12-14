@@ -223,7 +223,7 @@ impl Agent {
 }
 
 /// The login name of `uid`, from the password database.
-fn user_name(uid: u32) -> Option<String> {
+pub(crate) fn user_name(uid: u32) -> Option<String> {
     let mut buffer = vec![0u8; 4096];
     // SAFETY: plain data, zeroed, then filled by `getpwuid_r`.
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };

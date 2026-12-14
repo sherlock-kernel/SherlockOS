@@ -65,6 +65,8 @@ mod tests {
     // xkb codes: evdev + 8.
     const KEY_DOWN: u32 = 116;
     const KEY_CTRL: u32 = 37;
+    /// xkb code of the left Alt.
+    const KEY_ALT: u32 = 64;
     const KEY_C: u32 = 54;
     const KEY_SHIFT: u32 = 50;
     const KEY_V: u32 = 55;
@@ -720,7 +722,8 @@ mod tests {
         let serial = bench.other.pressed.unwrap();
         let source = manager.create_data_source(&qh, Dragged(format!("{}\r\n", uri(file))));
         source.offer("text/uri-list".into());
-        source.set_actions(DndAction::Copy | DndAction::Move);
+        // As Dolphin and Files: `ask` too, for the links of Alt.
+        source.set_actions(DndAction::Copy | DndAction::Move | DndAction::Ask);
         device.start_drag(Some(&source), surface, None, serial);
         bench.pump(Duration::from_millis(200));
         let window = bench.evidence_window().unwrap();
@@ -768,6 +771,44 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&copied).unwrap(), "une note");
         assert!(outside.exists());
         let _ = std::fs::remove_dir_all(&shm);
+        assert!(bench.alive(), "Evidence stopped:\n{}", bench.log_tail());
+    }
+
+    /// Lot E-26: the keys held during another application's drag choose its action, though the
+    /// other window keeps the keyboard: the compositor reads them. Ctrl copies, Alt makes a link,
+    /// no key moves (one disk).
+    #[test]
+    fn the_keys_held_during_another_applications_drag_choose_its_action() {
+        let mut bench = Bench::start("drag-keys");
+        let other = bench.open_other();
+        let other = (&other.0, &other.1, &other.2);
+        let outside = bench.folder.parent().unwrap().join("note.txt");
+        let here = bench.folder.join("note.txt");
+        std::fs::write(&outside, "une note").unwrap();
+
+        bench.key(KEY_CTRL, KeyState::Pressed);
+        drag_in(&mut bench, other, &outside);
+        bench.wait("the file copied", |_| here.exists());
+        bench.key(KEY_CTRL, KeyState::Released);
+        bench.pump(Duration::from_millis(300));
+        assert!(outside.exists(), "copied, not moved");
+        std::fs::remove_file(&here).unwrap();
+        bench.pump(Duration::from_millis(300));
+
+        bench.key(KEY_ALT, KeyState::Pressed);
+        drag_in(&mut bench, other, &outside);
+        bench.wait("a link made", |_| {
+            std::fs::symlink_metadata(&here).is_ok_and(|m| m.is_symlink())
+        });
+        bench.key(KEY_ALT, KeyState::Released);
+        assert_eq!(std::fs::read_link(&here).unwrap(), outside);
+        assert!(outside.exists());
+        std::fs::remove_file(&here).unwrap();
+        bench.pump(Duration::from_millis(300));
+
+        drag_in(&mut bench, other, &outside);
+        bench.wait("the file moved", |_| here.exists() && !outside.exists());
+        assert_eq!(std::fs::read_to_string(&here).unwrap(), "une note");
         assert!(bench.alive(), "Evidence stopped:\n{}", bench.log_tail());
     }
 

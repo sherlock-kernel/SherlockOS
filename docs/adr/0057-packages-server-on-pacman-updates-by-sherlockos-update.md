@@ -68,3 +68,14 @@ resolve to other packages (a group, a provider of a virtual name) is refused, as
 - `sherlockos-update` taking a plan by its fingerprint, so that the update installed is exactly
   the one shown.
 - Flatpak applications managed by Sherlock: a lot and an ADR of their own.
+
+**Amended by ADR 0065 (lot ST-07, 2026-12-14): the store's applications.** The server reads the
+store's catalog (`desktop/app-catalog`): `chercher_applications` and `details_application`, reads,
+the description given as data. `planifier_installation` and `planifier_suppression` take one
+application, `arch:<package>` or `flathub:<id>`, as well as package names: its plan is
+`sherlockos-update app plan`'s, its text names the source and says « propriétaire » when it is.
+`appliquer_plan` stays the one apply tool, with the same reinforced consent; an application's plan
+is applied by starting its unit, `sherlockos-app@….service` (`systemctl start --no-block`, polkit's
+password), which plans again under the updates' lock and refuses another fingerprint, instead of
+`pkexec pacman`. Plans of packages by name keep this record's path, for what is not an
+application. Flatpak applications are no longer left to another lot: ADR 0065 is that record.

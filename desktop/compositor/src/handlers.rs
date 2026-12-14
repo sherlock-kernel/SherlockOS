@@ -4,6 +4,8 @@
 
 use std::{cell::Cell, os::fd::OwnedFd, sync::OnceLock};
 
+use smithay::reexports::wayland_server::protocol::wl_data_device_manager::DndAction;
+
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_cursor_shape, delegate_output, delegate_primary_selection,
@@ -874,6 +876,19 @@ impl SelectionHandler for State {
 impl DataDeviceHandler for State {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state
+    }
+
+    /// The action of a drop between Wayland clients follows the keys held, as in mutter and
+    /// KWin (lot E-26): the target sees no key during a drag another window started, since
+    /// that window keeps the keyboard. Asked each time the target says what it takes.
+    fn action_choice(&mut self, available: DndAction, preferred: DndAction) -> DndAction {
+        let keys = self.seat.get_keyboard().map(|k| k.modifier_state());
+        let held = keys.map_or(crate::dnd::Held::default(), |k| crate::dnd::Held {
+            ctrl: k.ctrl,
+            shift: k.shift,
+            alt: k.alt,
+        });
+        crate::dnd::action_choice(available, preferred, held)
     }
 }
 

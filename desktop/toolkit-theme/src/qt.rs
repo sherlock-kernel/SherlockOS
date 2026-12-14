@@ -85,10 +85,11 @@ pub fn qtct_palette(theme: Theme, roles_count: usize) -> String {
 pub const SCHEME_KEY: &str = "color_scheme_path=";
 
 /// The settings file of qt5ct or qt6ct: the palette at `palette`, on the Fusion style, which
-/// draws with the palette alone and comes with Qt.
+/// draws with the palette alone and comes with Qt; the open and save dialogs from the
+/// FileChooser portal, as every other toolkit in the session (lot D-55).
 pub fn qtct_settings(palette: &Path) -> String {
     format!(
-        "[Appearance]\n{SCHEME_KEY}{}\ncustom_palette=true\nstandard_dialogs=default\nstyle=Fusion\n",
+        "[Appearance]\n{SCHEME_KEY}{}\ncustom_palette=true\nstandard_dialogs=xdgdesktopportal\nstyle=Fusion\n",
         palette.display()
     )
 }

@@ -33,14 +33,14 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 # Icons looked up by name in the session's themes, as the Applications view (workspace crate).
 icon-theme = { path = "../icon-theme" }
 sherlock-ui = { path = "../sherlock-ui" }
+# The screenshots of a sheet, decoded within bounds (lot ST-05): the version and features the
+# other programs pin, PNG and JPEG as Flathub's mirror serves them.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
 
 [dev-dependencies]
 # The captures and the window's tests: iced's headless simulator, the version the other
 # programs pin.
 iced_test = "=0.14.0"
-# The icons of the fixture catalogs, drawn by the tests: the version and features the other
-# programs pin, PNG only.
-image = { version = "=0.25.10", default-features = false, features = ["png"] }
 
 [lints]
 workspace = true

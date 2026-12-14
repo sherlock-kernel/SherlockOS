@@ -109,6 +109,11 @@ cat >"$root/bin/systemctl" <<'STUB'
 printf '%s\n' "$*" >>"$FAKE_ROOT/systemctl"
 STUB
 chmod +x "$root/bin/"*
+cat >"$root/bin/control-room" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$FAKE_ROOT/control-room"
+STUB
+chmod +x "$root/bin/control-room"
 export PATH="$root/bin:$PATH" FAKE_ROOT="$root"
 notify=/usr/lib/sherlockos/sherlockos-update-notify
 # The user's language as Control Room writes it (lot Q-275): French, then English at the end.
@@ -121,7 +126,13 @@ check "installed: a notification" "$notify" installed 1 12
 check "« SherlockOS est à jour »" grep -qx 'SherlockOS est à jour' "$root/notification"
 # check-language: allow-next-line
 check "one update, singular" grep -qx '1 mise à jour installée.' "$root/notification"
-check "without an action" not grep -q -- --action "$root/notification"
+check "without an action of its own" not grep -q -- '--action=[^d]' "$root/notification"
+# Lot Q-286: a click on it opens Control Room's updates page, its window named for the daemon.
+check "a click on it is its default action" grep -qx -- '--action=default=Ouvrir' "$root/notification"
+check "Control Room's desktop entry" grep -qx -- '--hint=string:desktop-entry:control-room' "$root/notification"
+echo default >"$root/answer"
+check "pacnew: a notification" "$notify" pacnew 2
+check "clicked, Control Room opens on its updates page" grep -qx -- '--page updates' "$root/control-room"
 echo restart >"$root/answer"
 check "restart: a notification" "$notify" restart 3 12
 # check-language: allow-next-line
