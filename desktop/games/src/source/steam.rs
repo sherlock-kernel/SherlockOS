@@ -1594,6 +1594,20 @@ mod tests {
         write(&dir.join("proc/4101/stat"), "4101 (game.exe) S 4100 0");
         write(&dir.join("proc/4200/stat"), "4200 (other) S 1 0");
         assert_eq!(source.processes(&portal), [4100, 4101]);
+        // The clients of the second and the third start write in `dir` on processes of their
+        // own: the folder is removed once both wrote, never while one still may (issue: CI saw
+        // « Directory not empty » here, lot J-56).
+        let start = std::time::Instant::now();
+        while std::fs::read_to_string(&asked)
+            .unwrap_or_default()
+            .lines()
+            .filter(|w| w.starts_with("NV="))
+            .count()
+            < 2
+            && start.elapsed().as_secs() < 10
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

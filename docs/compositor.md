@@ -965,7 +965,8 @@ outside changes nothing; 3 s without a change close it without applying; a click
 applies it and the screens come back from black; plugged in again, the bubble shows and
 « Changer » opens the chooser; each choice gives its screens; unplugged while the laptop's is
 off, the laptop's lights again; one screen, no panel; the choice saved and taken again when the
-projector is plugged in again; Do not disturb on during the projection, off after; the
+projector is plugged in again (the file, written by a thread of its own, waited for until it holds
+the choice, never read after a fixed delay: lot J-56); Do not disturb on during the projection, off after; the
 notifications' screen while presenting, the pointer on the projector (lot D-39b). In
 `src/projection_draw.rs`, each pictogram is measured centred in its card at scales 1 and 2.
 Captures (`tests/mission_control.rs`, ignored, Mesa's software renderer):
