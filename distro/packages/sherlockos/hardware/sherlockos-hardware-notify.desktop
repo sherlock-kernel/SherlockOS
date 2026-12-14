@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Appareils sans pilote
+Name[en]=Devices without a driver
 Comment=Signale les appareils sans pilote
+Comment[en]=Says which devices have no driver
 Exec=/usr/lib/sherlockos/sherlockos-hardware-notify
 NoDisplay=true
 X-GNOME-Autostart-Delay=60

@@ -50,6 +50,12 @@ Not stored here: Sherlock's 3D model (`sherlock.glb`). `just mascot` downloads i
 repository `dodolereporter/sherlock` at a pinned revision and checks its SHA-256 (ADR 0024). It
 is reserved like the rest of the mascot.
 
+Not stored here either: esctest2 (George Nachman and Thomas E. Dickey, GPL-2.0), the terminal
+conformance suite Inquiry's tests run. `just esctest` downloads it from
+`github.com/ThomasDickey/esctest2` at the commit and SHA-256 of
+`desktop/terminal/tests/conformance/esctest.pin`; it runs as a separate program in a terminal
+pane, and nothing of it is copied into this repository or the system.
+
 ## Rust crates
 
 The programs are built from about 480 crates of crates.io, pinned in `Cargo.lock`. All of them
@@ -77,6 +83,7 @@ The main ones:
 | `x11rb` | XWayland window manager, X11 clipboard | MIT OR Apache-2.0 |
 | `calloop`, `drm`, `gbm`, `input`, `libseat`, `xkbcommon`, `wayland-protocols` | Real session: event loop, KMS, input, seats, keymaps | MIT |
 | `tokio`, `tracing`, `serde`, `serde_json` | Runtime, logs, data | MIT, or MIT OR Apache-2.0 |
+| `quick-xml`, `flate2` | The store's AppStream catalogs: XML read as a stream, gzip | MIT; MIT OR Apache-2.0 |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
 reason the project is under GPL-3.0-or-later. To list every crate with its license:

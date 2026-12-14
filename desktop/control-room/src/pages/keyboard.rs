@@ -1,6 +1,8 @@
-//! The Keyboard page: the layout, how a held key repeats, a field to try them, and the
+//! The Keyboard page: the layout, how a held key repeats, a field to try them, the keys X11
+//! applications hear behind another window (Discord's push to talk, lot J-16b), and the
 //! shortcuts of the desktop (`keyboard.conf`, read live by the compositor, lot D-26c).
 
+use desktop_config::keyboard::X11Keys;
 use iced::widget::{Column, row, space};
 use iced::{Alignment, Element, Length};
 use sherlock_ui::component as ui;
@@ -45,6 +47,15 @@ impl App {
         )
         .width(Length::Fill)
         .into();
+        let x11_keys = [
+            (t::X11_KEYS_NEVER, X11Keys::Never),
+            (t::X11_KEYS_SAFE, X11Keys::Safe),
+            (t::X11_KEYS_ALL, X11Keys::All),
+        ]
+        .map(|(label, keys)| {
+            let pick = self.message(Change::X11Keys(keys));
+            (label, keys == kb.x11_keys, pick)
+        });
         let mut shortcuts = vec![self.row(
             Setting::Shortcuts,
             width,
@@ -79,6 +90,16 @@ impl App {
                     self.try_row(width, trial),
                 ],
             ),
+            self.card(
+                None,
+                vec![self.row(
+                    Setting::X11Keys,
+                    width,
+                    x11_keys_help(kb.x11_keys),
+                    ui::segmented(x11_keys.to_vec()),
+                    true,
+                )],
+            ),
             self.card(None, shortcuts),
         ]
     }
@@ -109,6 +130,16 @@ impl App {
         iced::widget::container(line)
             .padding([metrics::GAP_ICON, 0.0])
             .into()
+    }
+}
+
+/// What the X11 applications hear with `keys`: `all` says that a password is heard too (ADR
+/// 0064).
+pub(crate) fn x11_keys_help(keys: X11Keys) -> &'static str {
+    match keys {
+        X11Keys::Never => t::X11_KEYS_NEVER_HELP.get(),
+        X11Keys::Safe => t::X11_KEYS_SAFE_HELP.get(),
+        X11Keys::All => t::X11_KEYS_ALL_HELP.get(),
     }
 }
 

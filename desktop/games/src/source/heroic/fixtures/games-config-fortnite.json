@@ -1,0 +1,13 @@
+{
+  "Fortnite": {
+    "wineVersion": {
+      "bin": "/home/joueur/.var/app/com.heroicgameslauncher.hgl/config/heroic/tools/proton/GE-Proton10-25/proton",
+      "name": "GE-Proton10-25",
+      "type": "proton"
+    },
+    "winePrefix": "/home/joueur/Games/Heroic/Prefixes/default/Fortnite",
+    "disableUMU": false
+  },
+  "version": "v0",
+  "explicit": true
+}

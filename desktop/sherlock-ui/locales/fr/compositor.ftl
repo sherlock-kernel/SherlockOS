@@ -56,3 +56,12 @@ compositor-light-app = Réglages
 compositor-light-title = Effets visuels réduits
 compositor-light-body = Les animations et la transparence sont réduites pour fluidifier l'ordinateur. Tu peux les rétablir dans Réglages › Accessibilité.
 compositor-light-open = Ouvrir l'Accessibilité
+
+## Super + G with windows open on the desktop (lot J-48)
+compositor-game-mode-app = Mode jeu
+compositor-game-mode-title = Passer en mode jeu ?
+compositor-game-mode-body = { $count ->
+    [one] Ta fenêtre ouverte va se fermer.
+   *[other] Tes { $count } fenêtres ouvertes vont se fermer.
+} Ce qui n'est pas enregistré sera perdu. Appuie de nouveau sur Super + G pour confirmer.
+compositor-game-mode-go = Passer en mode jeu

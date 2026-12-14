@@ -22,6 +22,9 @@ the system half updated, and never installs a kernel without the NVIDIA modules 
 | `distro/update/sherlockos-update-modules` | `/usr/lib/sherlockos/sherlockos-update-modules` | The modules' functions, sourced by `sherlockos-update module` (`docs/modules.md`) |
 | `distro/update/sherlockos-module@.service` | `/usr/lib/systemd/system/` | A module added or removed, `add-<id>` or `remove-<id>` |
 | `distro/update/50-sherlockos-module.rules` | `/usr/share/polkit-1/rules.d/` | Starting it asks the administrator's password, kept a few minutes |
+| `distro/update/sherlockos-update-apps` | `/usr/lib/sherlockos/sherlockos-update-apps` | The store's applications' functions, sourced by `sherlockos-update app` (`docs/store.md`) |
+| `distro/update/sherlockos-app@.service` | `/usr/lib/systemd/system/` | An application of Arch or Flathub installed or removed, `<verb>-<escaped app>-<fingerprint>` |
+| `distro/update/50-sherlockos-app.rules` | `/usr/share/polkit-1/rules.d/` | Starting it asks the administrator's password, kept a few minutes; nothing else of it |
 | `distro/update/org.sherlockos.update.policy` | `/usr/share/polkit-1/actions/` | The action of pkexec for the settings: the administrator's password, kept a few minutes |
 | `distro/update/update.conf` | `/etc/sherlockos/update.conf` | The settings, written by Control Room, kept on upgrade |
 | `distro/update/update.schema.json` | `/usr/share/sherlockos/update.schema.json` | Their keys, values and defaults |
@@ -122,7 +125,13 @@ the dependency): a kitty installed explicitly, or needed by another package, sta
 Until the first index is read, `/etc/pacman.d/sherlockos-mirrors` points at the folder `0`, made
 by the build: `sherlockos` without a server (no release is known when the disk is built: it is
 published after its test), `arch` at the date of `distro/arch/snapshot` the disk was built from.
-The first index replaces both. The installer makes pacman's keyring on the machine, which
+The first index replaces both. A system installed from the network names its release from the
+start: the installer's engine read and checked a signed index, and the recipe
+(`--release-server`, `--release-serial`, `docs/disk.md`) writes the folder of that index's serial,
+`sherlockos` naming the release installed (`<releases_url>/<tag>`, the same `SigLevel`), and the
+serial in `/var/lib/sherlockos-update/serial`, as `sherlockos-update` would have: pacman has a
+server from the first start, offline too, an index of the same serial changes nothing and an older
+one is ignored. Installed with the bench's `file://` mirror, the system names none, as the build's. The installer makes pacman's keyring on the machine, which
 `pacman-key --populate` fills with the key of `sherlockos-keyring`. The timer is enabled by its
 package.
 
@@ -226,7 +235,10 @@ installed: those of the system (`flatpak update --system --noninteractive`), the
 user who has some (`~/.local/share/flatpak`), as that user. Not while the run waits (battery, game,
 presentation), not in mode `notify` without the user, nor more than once per run of the day. What
 Flatpak says goes to the journal of the service; `flatpak=updated` or `flatpak=failed` goes to the
-state beside the system's result, which a failure of Flatpak never changes.
+state beside the system's result, which a failure of Flatpak never changes. Installing or
+removing one application of the system is `sherlockos-update app` (`docs/store.md`); since lot
+ST-03 a user, even of `wheel`, is asked the administrator's password to install or remove a system
+Flatpak himself (`49-sherlockos-flatpak.rules` of the base).
 
 An attempt counts even when it fails: the next one is at the next scheduled time, not a snapshot
 every quarter of an hour. Everything is written to the journal of the service.
@@ -260,7 +272,10 @@ installs them in `/usr/lib/sherlockos/migrations`. `sherlockos-migrate`:
   it runs again (after a failure, or on a system installed before the migrations existed): it
   checks before it changes, and changes by writing a new file renamed over the old one.
 - **Journal.** What it prints goes, after its name, to the journal of the service and to
-  `/var/log/sherlockos/migrations.log` (in `@log`: it stays when the system goes back).
+  `/var/log/sherlockos/migrations.log` (in `@log`: it stays when the system goes back). `run` and
+  `baseline` make its folder (a new system's `@log` is empty), so the journal of a new system
+  begins with its baseline; a journal that cannot be written (`status` run by a user) is left
+  without a word.
 - **When.** `sherlockos-update run` applies them after `pacman -Su`, before the checks and the
   restart it proposes. Migrations left by a `pacman -Syu` made by hand are applied at the next run,
   between a snapshot before and one after, once nothing waits (battery, game).
@@ -338,6 +353,15 @@ by `notify-send` and our notification daemon:
 | `.pacnew` left to compare | « Fichiers de configuration à comparer », their number | |
 
 « Prêtes » and « en attente » are said once per release of the index, not at every run.
+
+The texts are in the language of the user's interface (lot Q-275), as `sherlock_ui::i18n` reads
+it: the one Control Room writes in `$XDG_CONFIG_HOME/locale.conf` first (the user's manager, where
+the notifier runs, does not have the session's variables), then `LANGUAGE`, `LC_ALL`,
+`LC_MESSAGES` and `LANG`; French when none is French or English. In English: « SherlockOS is up
+to date », « Restart to finish the update », « Updates ready »… with « Restart », « Install »,
+« Explain » and « Repair ». The snapshots' descriptions (« Avant la mise à jour du … », « Before
+the update of … ») and the reason a shutdown is held (« Update in progress ») follow the system's
+language instead, `/etc/locale.conf`: the boot menu that lists them is the system's.
 
 On a failure (lot A-32), « Expliquer » and « Réparer » run `launcher --ask <request>`
 (`$SHERLOCKOS_BIN`, else `/usr/lib/sherlockos`): Sherlock's panel opens with the request written

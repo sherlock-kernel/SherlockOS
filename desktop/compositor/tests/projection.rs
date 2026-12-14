@@ -54,6 +54,20 @@ mod tests {
             }
         }
 
+        /// The text of `file` once it holds `wanted`, the loop turning meanwhile; what it holds
+        /// after 10 s otherwise, for the assertion to show.
+        fn wait_for(&mut self, file: &std::path::Path, wanted: &str) -> String {
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                self.turn();
+                let text = std::fs::read_to_string(file).unwrap_or_default();
+                if text.contains(wanted) || std::time::Instant::now() > until {
+                    return text;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
         fn turn(&mut self) {
             for _ in 0..3 {
                 self.event_loop
@@ -182,9 +196,9 @@ mod tests {
         let quiet = std::fs::read_to_string(&notifications).unwrap();
         assert!(quiet.contains("DoNotDisturb=true"), "{quiet}");
         h.state.save_screens();
-        h.turn();
-        std::thread::sleep(Duration::from_millis(100));
-        let saved = std::fs::read_to_string(&displays).unwrap();
+        // Saved in the background: waited for until it is written, never a fixed delay (a slow
+        // runner took more than 100 ms, lot J-56).
+        let saved = h.wait_for(&displays, "projection = duplicate");
         assert!(saved.contains("projection = duplicate"), "{saved}");
         // Unplugged, plugged again: duplicated again, without a key.
         let projector = h.outputs()[1].clone();
@@ -204,10 +218,15 @@ mod tests {
     fn notifications_stay_on_the_laptops_screen_while_presenting() {
         let mut h = Harness::start("presenting");
         let names = |o: Option<Output>| o.map(|o| o.name());
-        // The pointer on the projector: a new surface goes there, presenting or not.
+        // The pointer on the projector: the launcher goes there, the notifications stay on the
+        // main screen, presenting or not (lot G-04).
         h.state.pointer_motion((2500.0, 500.0).into(), 1);
         assert_eq!(
             names(h.state.screen_for_layer("notifications")).as_deref(),
+            Some("virtual-1")
+        );
+        assert_eq!(
+            names(h.state.screen_for_layer("launcher")).as_deref(),
             Some("virtual-2")
         );
         h.state.project(Projection::Extend, false);

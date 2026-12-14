@@ -68,6 +68,8 @@ them with the kernels. Shim is not used (`--disable-shim-lock`).
 | pacman | `zz-sherlockos-secure-boot.hook`, after sbctl's own `zz-sbctl.hook` (kernels, initcpio, GRUB, our themes) |
 | grub-btrfs | `sherlockos-secure-boot-sign.path`, when `grub-btrfs.cfg` changes (enabled by `setup`) |
 
+`sign` leaves out the copies a writer keeps while it writes (`*.bkp`, `*.tmp`, `*~`, `*.new`, `*.old`): GRUB never reads them. grub-btrfs moves its menu to `grub-btrfs.cfg.bkp` while it writes the new one, then removes the copy. Before lot G-07, a `sign` that listed the copy in that moment then failed on it (`grub-btrfs.cfg.bkp: no such file`), at each hourly snapshot. A file removed between the listing and its signature is now skipped.
+
 ## The TPM2
 
 `tpm-enroll` refuses unless Secure Boot is on with this machine's keys: PCR 7 would otherwise

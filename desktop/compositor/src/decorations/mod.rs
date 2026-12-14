@@ -413,7 +413,7 @@ impl State {
         match button {
             Button::Minimize => self.minimize(&window),
             Button::Maximize => self.toggle_maximized(&window),
-            Button::Close => State::close(&window),
+            Button::Close => self.close_or_hide(&window),
         }
     }
 

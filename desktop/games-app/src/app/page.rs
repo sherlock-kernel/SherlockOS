@@ -90,6 +90,11 @@ impl App {
                 main.extend(options);
             }
             Some(Status::Validating | Status::Uninstalling) => {}
+            // Its install failed (lot G-08b): « Réessayer », and « Options » to remove it.
+            Some(Status::Failed(_)) => {
+                main.push(Target::Reinstall(id.clone()));
+                main.extend(options);
+            }
             Some(Status::Queued | Status::Installed) => main.extend([downloads, cancel]),
             // Paused or resumed only as Steam's own (lot J-45): « Reprendre » on a download
             // Steam paused, or left without its manifest (issue #913); no « Mettre en pause », Steam has no address for it.

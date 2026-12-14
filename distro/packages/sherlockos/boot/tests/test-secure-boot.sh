@@ -96,6 +96,13 @@ printf 'menu 2\n' >"$esp/grub/grub.cfg"
 check "check: the changed menu found" fails sb check
 check "sign: that file alone" test "$(sb sign)" == "sherlockos-secure-boot: 1 file(s) signed again"
 check "check: all good again" sb check
+# grub-btrfs's copy of its menu while it writes the new one (lot G-07): never signed, and its
+# removal during a run fails nothing.
+printf 'old snapshots\n' >"$esp/grub/grub-btrfs.cfg.bkp"
+check "sign: a writer's .bkp copy left alone" test "$(sb sign)" == "sherlockos-secure-boot: 0 file(s) signed again"
+check "sign: no signature for the .bkp copy" test ! -e "$esp/grub/grub-btrfs.cfg.bkp.sig"
+check "check: the .bkp copy is not GRUB's" sb check
+rm -f "$esp/grub/grub-btrfs.cfg.bkp"
 # A writer that signs before it renames.
 printf 'menu 3\n' >"$esp/grub/grub.cfg.new"
 sb sign-file "$esp/grub/grub.cfg.new"

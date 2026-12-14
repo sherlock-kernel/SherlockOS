@@ -142,7 +142,9 @@ PipeWire must run (`pipewire`, `wireplumber`, which `sherlockos-desktop` install
   portal when `XDG_SESSION_TYPE=wayland`, which the session sets. If an older Electron shows its
   own list of X11 windows instead, start it with
   `--enable-features=WebRTCPipeWireCapturer`, or on Wayland with `--ozone-platform-hint=auto`
-  (Vesktop: its setting « Native Wayland »). Push to talk under XWayland is another lot (J-16).
+  (Vesktop: its setting « Native Wayland »). Push to talk under XWayland works without the
+  portal: the compositor gives the X server the keys Discord needs while another window has the
+  keyboard (lot J-16, « Keys for X11 applications » in `docs/compositor.md`).
 
 ### When nothing happens (lot D-28f)
 

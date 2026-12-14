@@ -72,6 +72,12 @@ pub const BLOCK_ROW_GAP: f32 = 6.0;
 /// What the grid of a pane loses on each side to the blocks around it: the column's padding,
 /// the block's and its border. The live grid and the blocks share their columns.
 pub const GRID_INSET: f32 = BODY_PADDING.0 + BLOCK_PADDING.1 + 1.0;
+/// The width a pane that shows blocks loses around its cells, both sides: the prompt's, the
+/// narrowest of the column (its padding, the chevron and its gap before the typed line). The
+/// blocks, the running command and the prompt all draw the columns the shell is told (Q-281).
+pub const BLOCKS_INSET: f32 =
+    2.0 * (BODY_PADDING.0 + PROMPT_PADDING) + CHEVRON + crate::metrics::GAP_ICON;
+const _: () = assert!(BLOCKS_INSET >= 2.0 * GRID_INSET);
 /// The segments of a header and of the prompt: height, padding, radius, icon, text size.
 pub const PILL_HEIGHT: f32 = 24.0;
 pub const PILL_PADDING: f32 = 10.0;
@@ -369,6 +375,16 @@ pub fn recipes_note(file: &str) -> String {
     crate::t!("terminal-recipes-note", file = file)
 }
 
+/// « Compile et lance mon-outil »: `cargo run --bin mon-outil` in the sidebar.
+pub fn cargo_run_bin(name: &str) -> String {
+    crate::t!("terminal-cargo-run-bin", name = name)
+}
+
+/// « Lance les tests de mon-outil »: `cargo test -p mon-outil` in the sidebar.
+pub fn cargo_test_member(name: &str) -> String {
+    crate::t!("terminal-cargo-test-member", name = name)
+}
+
 /// « Recette : just verify » in the palette.
 pub fn palette_recipe(command: &str) -> String {
     crate::t!("terminal-palette-recipe", command = command)
@@ -471,6 +487,10 @@ pub mod text {
     pub const HINT_ASK: Tr = Tr("terminal-hint-ask");
     pub const RECIPES: Tr = Tr("terminal-recipes");
     pub const NO_RECIPES: Tr = Tr("terminal-no-recipes");
+    pub const CARGO_BUILD: Tr = Tr("terminal-cargo-build");
+    pub const CARGO_RUN: Tr = Tr("terminal-cargo-run");
+    pub const CARGO_TEST: Tr = Tr("terminal-cargo-test");
+    pub const CARGO_CLIPPY: Tr = Tr("terminal-cargo-clippy");
     pub const PROJECT_CONTAINERS: Tr = Tr("terminal-project-containers");
     pub const CONTAINER_RUNNING: Tr = Tr("terminal-container-running");
     pub const CONTAINER_PAUSED: Tr = Tr("terminal-container-paused");

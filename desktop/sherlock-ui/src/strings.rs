@@ -67,6 +67,14 @@ pub mod top_bar {
     pub const LOG_OUT: Tr = Tr("bar-log-out");
     pub const REBOOT: Tr = Tr("bar-reboot");
     pub const POWER_OFF: Tr = Tr("bar-power-off");
+    /// The notification of a captive portal (lot Q-282): « Connexion requise pour CESI_HotSpot »,
+    /// its page opened in the browser.
+    pub fn portal_title(network: &str) -> String {
+        crate::t!("bar-portal-title", network = network)
+    }
+    pub const PORTAL_BODY: Tr = Tr("bar-portal-body");
+    /// The application the notification comes from.
+    pub const PORTAL_APP: Tr = Tr("bar-portal-app");
     /// The shortcuts the compositor binds, shown beside their entry (lot Q-31).
     pub const SETTINGS_KEYS: &str = "Super+,";
     pub const LOCK_KEYS: &str = "Super+L";
@@ -133,7 +141,8 @@ pub mod top_bar {
 }
 
 /// Names of the color themes given to GTK, Qt and KDE applications, as their theme pickers
-/// show them.
+/// show them. Their files hold every language at once (`Name`, then `Name[en]`), so these are
+/// not Fluent messages: French, then English (lot Q-275, as the cursors' in `cursor`).
 pub mod toolkit_theme {
     /// The dark variant.
     pub const DARK: &str = "SherlockOS sombre";
@@ -141,6 +150,12 @@ pub mod toolkit_theme {
     pub const LIGHT: &str = "SherlockOS clair";
     /// The description of the GTK theme.
     pub const COMMENT: &str = "Couleurs du bureau SherlockOS";
+    /// The dark variant, in English.
+    pub const DARK_EN: &str = "SherlockOS Dark";
+    /// The light variant, in English.
+    pub const LIGHT_EN: &str = "SherlockOS Light";
+    /// The description of the GTK theme, in English.
+    pub const COMMENT_EN: &str = "SherlockOS desktop colors";
 }
 
 #[cfg(test)]

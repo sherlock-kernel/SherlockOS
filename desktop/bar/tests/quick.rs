@@ -116,6 +116,11 @@ mod tests {
         powered: bool,
         brightness: Vec<(String, String, u32)>,
         profile: String,
+        /// The connections added as given, without an activation (`AddConnection`).
+        plain: Vec<HashMap<String, HashMap<String, OwnedValue>>>,
+        /// `Connectivity`, and the checks asked (`CheckConnectivity`).
+        connectivity: u32,
+        checks: usize,
     }
 
     type Shared = Arc<Mutex<State>>;
@@ -178,6 +183,27 @@ mod tests {
             Ok(path("/nm/ActiveConnection/1"))
         }
 
+        #[zbus(property)]
+        fn connectivity(&self) -> u32 {
+            lock(&self.0).connectivity
+        }
+
+        #[zbus(property)]
+        fn primary_connection(&self) -> OwnedObjectPath {
+            path("/nm/ActiveConnection/1")
+        }
+
+        #[zbus(property)]
+        fn connectivity_check_uri(&self) -> String {
+            String::from("http://ping.archlinux.org/nm-check.txt")
+        }
+
+        fn check_connectivity(&self) -> u32 {
+            let mut state = lock(&self.0);
+            state.checks += 1;
+            state.connectivity
+        }
+
         fn add_and_activate_connection(
             &self,
             settings: HashMap<String, HashMap<String, OwnedValue>>,
@@ -212,22 +238,19 @@ mod tests {
         ) -> zbus::Result<()>;
     }
 
-    struct Wireless;
+    /// The access points around, the first one in use.
+    struct Wireless(Vec<&'static str>);
 
     #[zbus::interface(name = "org.freedesktop.NetworkManager.Device.Wireless")]
     impl Wireless {
         #[zbus(property)]
         fn active_access_point(&self) -> OwnedObjectPath {
-            path("/nm/AccessPoint/1")
+            path(self.0[0])
         }
 
         #[zbus(property)]
         fn access_points(&self) -> Vec<OwnedObjectPath> {
-            vec![
-                path("/nm/AccessPoint/1"),
-                path("/nm/AccessPoint/2"),
-                path("/nm/AccessPoint/3"),
-            ]
+            self.0.iter().map(|p| path(p)).collect()
         }
 
         fn request_scan(&self, _options: HashMap<String, OwnedValue>) {}
@@ -242,6 +265,7 @@ mod tests {
     struct Point {
         ssid: &'static str,
         strength: u8,
+        flags: u32,
         rsn: u32,
     }
 
@@ -259,7 +283,7 @@ mod tests {
 
         #[zbus(property)]
         fn flags(&self) -> u32 {
-            u32::from(self.rsn != 0)
+            self.flags
         }
 
         #[zbus(property)]
@@ -273,12 +297,20 @@ mod tests {
         }
     }
 
-    struct Settings;
+    struct Settings(Shared);
 
     #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
     impl Settings {
         fn list_connections(&self) -> Vec<OwnedObjectPath> {
             vec![path("/nm/Settings/1")]
+        }
+
+        fn add_connection(
+            &self,
+            settings: HashMap<String, HashMap<String, OwnedValue>>,
+        ) -> OwnedObjectPath {
+            lock(&self.0).plain.push(settings);
+            path("/nm/Settings/8")
         }
     }
 
@@ -321,37 +353,64 @@ mod tests {
         fn state(&self) -> u32 {
             1
         }
+
+        #[zbus(property)]
+        fn id(&self) -> String {
+            String::from("CESI_HotSpot")
+        }
     }
 
+    /// An access point: its name, its strength, its `Flags` and its `RsnFlags`.
+    type Air = (&'static str, &'static str, u8, u32, u32);
+
+    /// « Maison » (WPA2) on two access points, the first in use, and the open « Café ».
+    const HOME: [Air; 3] = [
+        ("/nm/AccessPoint/1", "Maison", 62, 1, 0x100),
+        ("/nm/AccessPoint/2", "Café", 80, 0, 0),
+        ("/nm/AccessPoint/3", "Maison", 90, 1, 0x100),
+    ];
+
     fn serve_network(bus: &mut Bus, state: &Shared) {
+        serve_points(bus, state, &HOME);
+    }
+
+    fn serve_points(bus: &mut Bus, state: &Shared, points: &[Air]) {
         let state = Arc::clone(state);
         let saved = Arc::clone(&state);
-        let point = |ssid, strength, rsn| Point {
-            ssid,
-            strength,
-            rsn,
-        };
+        let points = points.to_vec();
         bus.service(network::SERVICE, move |builder| {
-            builder
-                .serve_at(network::PATH, Manager(state))
+            let mut builder = builder
+                .serve_at(network::PATH, Manager(Arc::clone(&state)))
                 .unwrap()
                 .serve_at("/nm/Devices/1", Device(1))
                 .unwrap()
                 .serve_at("/nm/Devices/2", Device(2))
                 .unwrap()
-                .serve_at("/nm/Devices/2", Wireless)
-                .unwrap()
-                .serve_at("/nm/AccessPoint/1", point("Maison", 62, 0x100))
-                .unwrap()
-                .serve_at("/nm/AccessPoint/2", point("Café", 80, 0))
-                .unwrap()
-                .serve_at("/nm/AccessPoint/3", point("Maison", 90, 0x100))
-                .unwrap()
-                .serve_at(network::SETTINGS_PATH, Settings)
+                .serve_at(
+                    "/nm/Devices/2",
+                    Wireless(points.iter().map(|p| p.0).collect()),
+                )
+                .unwrap();
+            for (at, ssid, strength, flags, rsn) in points {
+                let point = Point {
+                    ssid,
+                    strength,
+                    flags,
+                    rsn,
+                };
+                builder = builder.serve_at(at, point).unwrap();
+            }
+            builder
+                .serve_at(network::SETTINGS_PATH, Settings(state))
                 .unwrap()
                 .serve_at(
                     "/nm/Settings/1",
                     Saved(Arc::clone(&saved), "/nm/Settings/1"),
+                )
+                .unwrap()
+                .serve_at(
+                    "/nm/Settings/8",
+                    Saved(Arc::clone(&saved), "/nm/Settings/8"),
                 )
                 .unwrap()
                 .serve_at("/nm/Settings/9", Saved(saved, "/nm/Settings/9"))
@@ -459,6 +518,113 @@ mod tests {
         done.store(true, std::sync::atomic::Ordering::SeqCst);
         teller.join().unwrap();
         outcome
+    }
+
+    /// Runs `join` while the fake NetworkManager ends each activation of `ends` (its path, its
+    /// state and its reason), told again and again until the join returns.
+    fn join_ends(
+        bus: &Bus,
+        client: &zbus::Connection,
+        network: &network::Network,
+        ends: &[(&'static str, u32, u32)],
+    ) -> network::Outcome {
+        let service = bus.served[0].clone();
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = Arc::clone(&done);
+        let ends = ends.to_vec();
+        let teller = std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(50));
+                for (active, state, reason) in &ends {
+                    let _ = service.emit_signal(
+                        None::<&str>,
+                        *active,
+                        network::ACTIVE,
+                        "StateChanged",
+                        &(*state, *reason),
+                    );
+                }
+            }
+        });
+        let outcome =
+            zbus::block_on(network::join(client, "/nm/Devices/2", network, None)).unwrap();
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        teller.join().unwrap();
+        outcome
+    }
+
+    /// Lot Q-282: the hotspots of a school, in Enhanced Open (OWE) and its transition mode, are
+    /// open networks: joined without a password, NetworkManager completing OWE. When OWE fails
+    /// on the open access point of the transition mode, it is joined plain open. The captive
+    /// portal behind it is read from the connectivity check.
+    #[test]
+    fn enhanced_open_hotspots_are_joined_without_a_password() {
+        let mut bus = Bus::start("network-owe");
+        let state = Shared::default();
+        lock(&state).wifi = true;
+        let hotspots = [
+            ("/nm/AccessPoint/4", "CESI_HotSpot", 70, 0, 0x1000),
+            ("/nm/AccessPoint/5", "CESI_Corp", 60, 1, 0x800 | 0x88),
+        ];
+        serve_points(&mut bus, &state, &hotspots);
+        let client = bus.connect();
+
+        let wifi = zbus::block_on(network::read(&client)).unwrap();
+        let names: Vec<_> = wifi.networks.iter().map(|n| n.ssid.as_str()).collect();
+        assert_eq!(names, ["CESI_HotSpot", "CESI_Corp"]);
+        assert!(wifi.networks.iter().all(|n| n.security == Security::Open));
+
+        // The open access point in transition mode: OWE (no security given) fails, then the
+        // same network plain open, through its access point.
+        let (activated, joined, failed) = (2, 2, 4);
+        let ends = [
+            ("/nm/ActiveConnection/2", failed, 1),
+            ("/nm/ActiveConnection/1", joined, 0),
+        ];
+        let outcome = join_ends(&bus, &client, &wifi.networks[0], &ends);
+        assert_eq!(outcome, network::Outcome::Joined);
+        {
+            let state = lock(&state);
+            assert_eq!(state.added.len(), 1);
+            assert!(!state.added[0].contains_key("802-11-wireless-security"));
+            assert_eq!(state.deleted, ["/nm/Settings/9"]);
+            assert_eq!(state.plain.len(), 1);
+            assert!(!state.plain[0].contains_key("802-11-wireless-security"));
+            let pair = (
+                String::from("/nm/Settings/8"),
+                String::from("/nm/AccessPoint/4"),
+            );
+            assert_eq!(state.activated, [pair]);
+        }
+        // OWE only: joined as NetworkManager completes it; a failure is not tried plain.
+        let ends = [("/nm/ActiveConnection/2", activated, 0)];
+        let outcome = join_ends(&bus, &client, &wifi.networks[1], &ends);
+        assert_eq!(outcome, network::Outcome::Joined);
+        let ends = [("/nm/ActiveConnection/2", failed, 1)];
+        let outcome = join_ends(&bus, &client, &wifi.networks[1], &ends);
+        assert_eq!(outcome, network::Outcome::Failed(1));
+        assert_eq!(lock(&state).plain.len(), 1);
+
+        // The captive portal: its page, its network, and the checks asked.
+        lock(&state).connectivity = network::PORTAL;
+        let reach = zbus::block_on(network::reach(&client)).unwrap();
+        let portal = network::Portal {
+            connection: String::from("/nm/ActiveConnection/1"),
+            name: String::from("CESI_HotSpot"),
+            page: String::from("http://ping.archlinux.org/nm-check.txt"),
+        };
+        assert_eq!(reach, network::Reach::Portal(portal));
+        lock(&state).connectivity = network::FULL;
+        assert_eq!(
+            zbus::block_on(network::check_connectivity(&client)).unwrap(),
+            network::FULL
+        );
+        assert_eq!(lock(&state).checks, 1);
+        let reach = zbus::block_on(network::reach(&client)).unwrap();
+        assert_eq!(reach, network::Reach::Full);
+        lock(&state).connectivity = 3;
+        let reach = zbus::block_on(network::reach(&client)).unwrap();
+        assert_eq!(reach, network::Reach::Other);
     }
 
     #[test]

@@ -194,6 +194,11 @@ fn is_date(date: &str) -> bool {
         && date.starts_with("20")
 }
 
+/// The environment `pacstrap` runs in, and with it pacman's hooks in the new root. No snapshot of
+/// snap-pac: a system not yet started has nothing to go back to, and snapper, in pacstrap's
+/// chroot, fails with `fatal library error, lookup self` (issue #837).
+pub const PACSTRAP_ENV: [(&str, &str); 2] = [("LC_ALL", "C"), ("SNAP_PAC_SKIP", "y")];
+
 /// The configuration `pacstrap` reads: our release first, then Arch's archive at the index's
 /// date, every package signed and checked against the engine's own keyring (`gpgdir`); our
 /// database signed too, Arch's not being signed in the archive.
@@ -211,6 +216,46 @@ pub fn pacman_conf(source: &Source, index: &Index, gpgdir: &Path) -> String {
         source.releases_url,
         index.tag,
     )
+}
+
+/// The release the installed system names in its mirrorlist of `[sherlockos]`, given to the
+/// recipe (`--release-server`) with the index's serial: the one it was installed from, so that
+/// pacman has a server from the first start, even offline (`docs/updates.md`). Only an https
+/// address, as the recipe takes: a `file://` one is the bench's mirror on the key, which the
+/// installed system does not have; it then names none until `sherlockos-update` reads an index.
+pub fn release_server(source: &Source, index: &Index) -> Option<String> {
+    let server = format!(
+        "{}/{}",
+        source.releases_url.trim_end_matches('/'),
+        index.tag
+    );
+    recipe_takes(&server).then_some(server)
+}
+
+/// What the recipe takes as a release server: `https://`, a host, an optional port, then a path
+/// of plain characters (`distro/disk/sherlockos-install-recipe`).
+fn recipe_takes(server: &str) -> bool {
+    let Some(rest) = server.strip_prefix("https://") else {
+        return false;
+    };
+    let Some((authority, path)) = rest.split_once('/') else {
+        return false;
+    };
+    let (host, port) = authority
+        .split_once(':')
+        .map_or((authority, None), |(h, p)| (h, Some(p)));
+    let host_ok = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c));
+    let port_ok = port.is_none_or(digits);
+    let path_ok = path.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._~%+-".contains(c))
+    });
+    host_ok && port_ok && path_ok
 }
 
 /// The packages of a list as `distro/disk/packages.x86_64` writes them: one a line, `#` for a
@@ -367,6 +412,37 @@ mod tests {
         assert!(conf.contains("GPGDir = /run/sherlockos-install/gnupg\n"));
         assert!(conf.contains("SigLevel = Required DatabaseRequired\n"));
         assert!(!conf.contains("Optional TrustAll"));
+    }
+
+    #[test]
+    fn pacstrap_takes_no_snapshot_of_snap_pac() {
+        assert!(PACSTRAP_ENV.contains(&("SNAP_PAC_SKIP", "y")));
+        assert!(PACSTRAP_ENV.contains(&("LC_ALL", "C")));
+    }
+
+    #[test]
+    fn the_installed_system_names_the_release_it_was_installed_from() {
+        let index = parse_index(INDEX).unwrap();
+        assert_eq!(
+            release_server(&Source::default(), &index).as_deref(),
+            Some("https://github.com/sherlock-kernel/packages/releases/download/repo-2026.11.30-2")
+        );
+        // The bench's mirror on the key is not the installed system's.
+        let bench = Source::parse("releases_url=file:///run/mirror/").unwrap();
+        assert_eq!(release_server(&bench, &index), None);
+        let odd = Source {
+            releases_url: "https://example.org/a\"b".to_owned(),
+            ..Source::default()
+        };
+        assert_eq!(release_server(&odd, &index), None);
+        assert!(recipe_takes(
+            "https://mirror.example.org:8443/releases/repo-2026.11.30-2"
+        ));
+        assert!(!recipe_takes("https://example.org//repo-2026.11.30-2"));
+        assert!(!recipe_takes("https://example.org:x/repo"));
+        assert!(!recipe_takes("https://example.org/a:b/repo"));
+        assert!(!recipe_takes("https://example.org/$repo"));
+        assert!(!recipe_takes("http://example.org/repo"));
     }
 
     #[test]

@@ -29,6 +29,13 @@ use std::{
 /// Name of the settings file, in the desktop's configuration folder.
 pub const FILE: &str = "displays.conf";
 
+/// The copy of the last session's `displays.conf` that the login screen reads (lot G-04):
+/// written as root by `sherlockos-login-screens`, which the session's compositor runs through
+/// `pkexec` with the file on its standard input, and readable by everyone. The login screen's
+/// compositor runs as greetd's user, who cannot read the homes: without it, the screens were laid
+/// out in the order the card lists its connectors (`docs/greeter.md`).
+pub const LOGIN_SCREEN_COPY: &str = "/var/lib/sherlockos/displays.conf";
+
 /// The most screens kept: the oldest go first.
 pub const MAX_SCREENS: usize = 32;
 /// The longest make, model or serial kept, in characters.

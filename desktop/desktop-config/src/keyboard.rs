@@ -11,6 +11,10 @@
 //! repeat-delay = 200
 //! # Repeats per second while the key is held, from 2 to 50.
 //! repeat-rate = 25
+//! # Keys that X11 applications listening to the whole keyboard (Discord's push to talk) hear
+//! # while another window has it: never, safe (keys that type nothing, and keys held with Ctrl,
+//! # Alt or Super; lot J-16) or all.
+//! x11-keys = safe
 //! ```
 
 use std::{
@@ -31,6 +35,37 @@ pub const REPEAT_RATE_RANGE: (u32, u32) = (2, 50);
 
 /// Longest layout or variant name taken: xkb's are a few letters.
 const NAME_MAX: usize = 64;
+
+/// The keys an X11 application listening to the whole keyboard, such as Discord's push to
+/// talk, hears while a window that is not of the X server has it (lot J-16, ADR 0064).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum X11Keys {
+    /// None.
+    Never,
+    /// Keys that type no character (F1 to F24, Ctrl or Alt alone, the arrows…), keys held with
+    /// Ctrl, Alt or Super, and the mouse's side buttons: never what is typed.
+    #[default]
+    Safe,
+    /// Every key, what is typed included, and the mouse's side buttons.
+    All,
+}
+
+impl X11Keys {
+    /// The word of the settings file.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Safe => "safe",
+            Self::All => "all",
+        }
+    }
+
+    fn parse(word: &str) -> Option<Self> {
+        [Self::Never, Self::Safe, Self::All]
+            .into_iter()
+            .find(|keys| keys.word() == word)
+    }
+}
 
 /// What can go wrong when reading the settings.
 #[derive(Debug, thiserror::Error)]
@@ -53,6 +88,8 @@ pub struct Config {
     pub repeat_delay: u32,
     /// Repeats per second.
     pub repeat_rate: u32,
+    /// The keys X11 applications hear while another window has the keyboard.
+    pub x11_keys: X11Keys,
 }
 
 impl Default for Config {
@@ -62,6 +99,7 @@ impl Default for Config {
             variant: String::new(),
             repeat_delay: DEFAULT_REPEAT_DELAY,
             repeat_rate: DEFAULT_REPEAT_RATE,
+            x11_keys: X11Keys::default(),
         }
     }
 }
@@ -116,6 +154,10 @@ impl Config {
             "layout" | "variant" => return Err(format!("not an xkb name: {value:?}")),
             "repeat-delay" => self.repeat_delay = number(REPEAT_DELAY_RANGE)?,
             "repeat-rate" => self.repeat_rate = number(REPEAT_RATE_RANGE)?,
+            "x11-keys" => {
+                self.x11_keys = X11Keys::parse(value)
+                    .ok_or_else(|| format!("expected never, safe or all: {value:?}"))?;
+            }
             key => return Err(format!("unknown key {key:?}")),
         }
         Ok(())
@@ -133,12 +175,13 @@ impl Config {
         }
     }
 
-    fn values(&self) -> [(&'static str, String); 4] {
+    fn values(&self) -> [(&'static str, String); 5] {
         [
             ("layout", self.layout.clone().unwrap_or_default()),
             ("variant", self.variant.clone()),
             ("repeat-delay", self.repeat_delay.to_string()),
             ("repeat-rate", self.repeat_rate.to_string()),
+            ("x11-keys", self.x11_keys.word().to_owned()),
         ]
     }
 
@@ -169,17 +212,24 @@ mod tests {
 
     #[test]
     fn every_key_is_read_and_written_back() {
-        let text = "layout = fr\nvariant = bepo\nrepeat-delay = 500\nrepeat-rate = 30\n";
+        let text = "layout = fr\nvariant = bepo\nrepeat-delay = 500\nrepeat-rate = 30\n\
+                    x11-keys = never\n";
         let config = Config::parse(text).unwrap();
         let expected = Config {
             layout: Some("fr".into()),
             variant: "bepo".into(),
             repeat_delay: 500,
             repeat_rate: 30,
+            x11_keys: X11Keys::Never,
         };
         assert_eq!(config, expected);
         assert_eq!(Config::parse(&expected.write_into("")).unwrap(), expected);
         assert!(Config::parse("layout = us,fr\n").is_ok());
+        assert_eq!(
+            Config::parse("x11-keys = all").unwrap().x11_keys,
+            X11Keys::All
+        );
+        assert_eq!(Config::default().x11_keys, X11Keys::Safe, "safe by default");
     }
 
     #[test]
@@ -194,6 +244,7 @@ mod tests {
             ("variant = x/y", 1),
             ("layout = ,fr", 1),
             ("model = pc105", 1),
+            ("x11-keys = some", 1),
         ] {
             match Config::parse(text) {
                 Err(Error::Line { line: at, .. }) => assert_eq!(at, line, "{text}"),

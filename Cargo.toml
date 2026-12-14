@@ -4,6 +4,8 @@
 exclude = ["third_party"]
 resolver = "3"
 members = [
+    "desktop/app-catalog",
+    "desktop/app-search",
     "desktop/appearance-config",
     "desktop/apps",
     "desktop/autostart",
@@ -16,6 +18,7 @@ members = [
     "desktop/desktop-config",
     "desktop/dock",
     "desktop/dock-config",
+    "desktop/docker-engine",
     "desktop/evidence",
     "desktop/games",
     "desktop/gpu-run",
@@ -24,6 +27,7 @@ members = [
     "desktop/icon-theme",
     "desktop/install-engine",
     "desktop/installer",
+    "desktop/lab",
     "desktop/launcher",
     "desktop/lock",
     "desktop/mime-apps",
@@ -35,6 +39,8 @@ members = [
     "desktop/sherlock-app",
     "desktop/sherlock-ui",
     "desktop/shell-protocol",
+    "desktop/status-notifier",
+    "desktop/store",
     "desktop/system-services",
     "desktop/terminal",
     "desktop/toolkit-theme",

@@ -20,7 +20,7 @@ chmod 755 "$root"
 trap 'rm -rf "$root"' EXIT
 install -d "$root/build"
 cp "$repo/distro/packages/sherlockos-update/PKGBUILD" "$repo"/distro/update/sherlockos-update* \
-    "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service \
+    "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service "$repo"/distro/update/sherlockos-app@.service \
     "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
     "$repo"/distro/update/update.{conf,schema.json} "$root/build/"
 # A migration of the test, to see it shipped.
@@ -36,10 +36,12 @@ for file in /usr/lib/sherlockos/sherlockos-update /usr/lib/sherlockos/sherlockos
 done
 for file in /etc/sherlockos/update.conf /usr/share/sherlockos/update.schema.json \
     /usr/share/polkit-1/rules.d/50-sherlockos-update.rules /usr/share/polkit-1/actions/org.sherlockos.update.policy \
-    /usr/share/polkit-1/rules.d/50-sherlockos-module.rules /usr/lib/sherlockos/sherlockos-update-modules; do
+    /usr/share/polkit-1/rules.d/50-sherlockos-module.rules /usr/lib/sherlockos/sherlockos-update-modules \
+    /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps; do
     check "$file is installed" test -f "$file"
 done
 check "the modules' functions are sourced, not run" test ! -x /usr/lib/sherlockos/sherlockos-update-modules
+check "the applications' too" test ! -x /usr/lib/sherlockos/sherlockos-update-apps
 check "pkexec runs the settings, and nothing else, for the action" grep -q \
     '<annotate key="org.freedesktop.policykit.exec.path">/usr/lib/sherlockos/sherlockos-update-settings</annotate>' \
     /usr/share/polkit-1/actions/org.sherlockos.update.policy
@@ -56,6 +58,13 @@ install -d "$root/units"
 ln -s /usr/lib/systemd/system/sherlockos-module@.service "$root/units/sherlockos-module@add-office.service"
 check "systemd accepts sherlockos-module@add-office.service" \
     systemd-analyze verify "$root/units/sherlockos-module@add-office.service"
+# The store's: the template verified through an instance (systemd-analyze reads a « : » of its
+# arguments as an alias; test-apps.sh checks the escapes against systemd-escape).
+ln -s /usr/lib/systemd/system/sherlockos-app@.service "$root/units/sherlockos-app@add-test.service"
+check "systemd accepts sherlockos-app@add-test.service" \
+    systemd-analyze verify "$root/units/sherlockos-app@add-test.service"
+check "the instance given as it is" grep -qx 'ExecStart=/usr/lib/sherlockos/sherlockos-update app unit %i' \
+    /usr/lib/systemd/system/sherlockos-app@.service
 # Read, then refused as a command: the settings are read, nothing runs.
 check "the settings installed are valid: nothing ignored" \
     not grep -q ignored <(/usr/lib/sherlockos/sherlockos-update run --read-only 2>&1 || true)
@@ -74,6 +83,10 @@ STUB
 chmod +x "$root/bin/"*
 export PATH="$root/bin:$PATH" FAKE_ROOT="$root"
 notify=/usr/lib/sherlockos/sherlockos-update-notify
+# The user's language as Control Room writes it (lot Q-275): French, then English at the end.
+install -d "$root/config"
+echo LANG=fr_FR.UTF-8 >"$root/config/locale.conf"
+export XDG_CONFIG_HOME="$root/config"
 
 check "installed: a notification" "$notify" installed 1 12
 # check-language: allow-next-line
@@ -134,4 +147,20 @@ check "an unknown kind is refused" not "$notify" whatever
 check "a count that is not a number is not shown" "$notify" installed '$(reboot)'
 # check-language: allow-next-line
 check "it shows zero" grep -qx '0 mise à jour installée.' "$root/notification"
+
+# Lot Q-275: in English when Control Room's language is, whatever the manager's LANG says.
+echo 'LANG="en_US.UTF-8"' >"$root/config/locale.conf"
+check "in English: a notification" env LANG=fr_FR.UTF-8 "$notify" installed 1 12
+check "« SherlockOS is up to date »" grep -qx 'SherlockOS is up to date' "$root/notification"
+check "one update, singular" grep -qx '1 update installed.' "$root/notification"
+check "zero updates, plural" "$notify" installed 0
+check "in the text" grep -qx '0 updates installed.' "$root/notification"
+echo "" >"$root/answer"
+check "rolled-back, in English" "$notify" rolled-back 0 41
+check "the snapshot named" grep -q 'get the previous system back (snapshot 41)\.$' "$root/notification"
+check "with the action « Restart »" grep -qx -- '--action=restart=Restart' "$root/notification"
+check "and « Explain »" grep -qx -- '--action=explain=Explain' "$root/notification"
+echo explain >"$root/answer"
+check "error, in English" "$notify" error
+check "Sherlock is asked in English" grep -q 'Do not change anything' "$root/launcher"
 checks_end

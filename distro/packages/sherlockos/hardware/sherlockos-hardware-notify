@@ -2,9 +2,29 @@
 # In the user's session (/etc/xdg/autostart): when devices of this machine have no driver
 # (`sherlockos-hardware unbound`, lot S-35), says which in a notification, once for the same list,
 # and offers to save the hardware report to join to the report of a problem. Never on the install
-# key. Its texts are interface text, in French. SHERLOCKOS_KEY stands for /run/archiso in its
-# test.
+# key. Its texts are interface text, in the user's language (lot Q-275: French or English).
+# SHERLOCKOS_KEY stands for /run/archiso in its test.
 set -u
+# The interface's language, as sherlock_ui::i18n reads it: Control Room's choice in
+# $XDG_CONFIG_HOME/locale.conf, then LANGUAGE, LC_ALL, LC_MESSAGES and LANG; French when none is
+# French or English.
+language() {
+	conf=${XDG_CONFIG_HOME:-${HOME:-}/.config}/locale.conf
+	for value in "$(sed -n 's/^LANGUAGE=//p' "$conf" 2>/dev/null)" \
+		"$(sed -n 's/^LANG=//p' "$conf" 2>/dev/null)" \
+		"${LANGUAGE:-}" "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"; do
+		for one in $(printf '%s' "$value" | tr -d '"' | tr ':' ' '); do
+			case "$one" in
+			fr | fr[_.@-]*) echo fr && return ;;
+			en | en[_.@-]*) echo en && return ;;
+			esac
+		done
+	done
+	echo fr
+}
+lang=$(language)
+# say ENGLISH FRENCH: the text in the interface's language.
+say() { if [ "$lang" = en ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 [ -e "${SHERLOCKOS_KEY:-/run/archiso}" ] && exit 0
 devices=$(sherlockos-hardware unbound)
 [ -n "$devices" ] || exit 0
@@ -17,29 +37,29 @@ printf '%s\n' "$devices" >"$state/hardware-unbound"
 names=$(echo "$devices" | while read -r bus _ class id; do
 	case "$bus:$class" in
 	# check-language: allow-next-line
-	pci:0280 | pci:0d*) what="ta carte Wi-Fi" ;;
+	pci:0280 | pci:0d*) what=$(say "your Wi-Fi card" "ta carte Wi-Fi") ;;
 	# check-language: allow-next-line
-	pci:02*) what="ta carte réseau" ;;
+	pci:02*) what=$(say "your network card" "ta carte réseau") ;;
 	# check-language: allow-next-line
-	pci:03*) what="ta carte graphique" ;;
+	pci:03*) what=$(say "your graphics card" "ta carte graphique") ;;
 	# check-language: allow-next-line
-	pci:04*) what="ta puce son" ;;
+	pci:04*) what=$(say "your sound chip" "ta puce son") ;;
 	# check-language: allow-next-line
-	pci:0805) what="ton lecteur de cartes" ;;
+	pci:0805) what=$(say "your card reader" "ton lecteur de cartes") ;;
 	# check-language: allow-next-line
-	pci:01*) what="un contrôleur de disques" ;;
+	pci:01*) what=$(say "a disk controller" "un contrôleur de disques") ;;
 	# check-language: allow-next-line
-	pci:0c03) what="un contrôleur USB" ;;
+	pci:0c03) what=$(say "a USB controller" "un contrôleur USB") ;;
 	# check-language: allow-next-line
-	usb:e0) what="un adaptateur Bluetooth" ;;
+	usb:e0) what=$(say "a Bluetooth adapter" "un adaptateur Bluetooth") ;;
 	# check-language: allow-next-line
-	usb:0e) what="une caméra" ;;
+	usb:0e) what=$(say "a camera" "une caméra") ;;
 	# check-language: allow-next-line
-	usb:01) what="un appareil audio USB" ;;
+	usb:01) what=$(say "a USB audio device" "un appareil audio USB") ;;
 	# check-language: allow-next-line
-	usb:08) what="un disque USB" ;;
+	usb:08) what=$(say "a USB disk" "un disque USB") ;;
 	# check-language: allow-next-line
-	*) what="un appareil USB réseau" ;;
+	*) what=$(say "a USB network device" "un appareil USB réseau") ;;
 	esac
 	printf '%s (%s), ' "$what" "$id"
 done)
@@ -47,17 +67,19 @@ names=${names%, }
 
 notify() { notify-send --app-name=SherlockOS --icon=dialog-information "$@"; }
 # check-language: allow-next-line
-title="Certains appareils n'ont pas de pilote"
+title=$(say "Some devices have no driver" "Certains appareils n'ont pas de pilote")
 # check-language: allow-next-line
-body="Aucun pilote n'est installé pour $names. Enregistre le rapport du matériel et joins-le à ton signalement."
-answer=$(notify --wait --action=save="Enregistrer le rapport" --action=later="Plus tard" "$title" "$body")
+body=$(say "No driver is installed for $names. Save the hardware report and attach it when you report the problem." "Aucun pilote n'est installé pour $names. Enregistre le rapport du matériel et joins-le à ton signalement.")
+save=$(say "Save the report" "Enregistrer le rapport")
+later=$(say "Later" "Plus tard")
+answer=$(notify --wait --action=save="$save" --action=later="$later" "$title" "$body")
 [ "$answer" = save ] || exit 0
 folder=$(xdg-user-dir DOCUMENTS 2>/dev/null)
 [ -d "$folder" ] || folder=$HOME
 # check-language: allow-next-line
-file="$folder/rapport-materiel.txt"
+file="$folder/$(say hardware-report rapport-materiel).txt"
 if sherlockos-hardware report >"$file" 2>/dev/null; then
 	# check-language: allow-next-line
-	notify "Rapport du matériel enregistré" "Il est dans $file."
+	notify "$(say "Hardware report saved" "Rapport du matériel enregistré")" "$(say "It is in $file." "Il est dans $file.")"
 fi
 exit 0

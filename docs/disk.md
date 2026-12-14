@@ -43,6 +43,7 @@ same way:
 | --- | --- | --- |
 | `sherlockos-install-recipe prepare ROOT` | Before `pacstrap` | The initramfs's settings (`/etc/mkinitcpio.conf.d/sherlockos.conf`), so that the kernels' is not built for the machine that installs |
 | `sherlockos-install-recipe configure ROOT ARCH_DATE` | After `pacstrap` | The system's files (`/etc/shadow` of `pacstrap` kept), the mirrorlist and `pacman.conf` reading `[sherlockos]` first through `/etc/pacman.d/sherlockos-mirrors`, Arch's archive at `ARCH_DATE`; snapper and grub-btrfs; `/etc/kernel/cmdline`; root locked; `locale-gen`; every migration marked applied; snapper's timers, `grub-btrfsd` and greetd enabled |
+| `sherlockos-install-recipe --release-server URL [--release-serial SERIAL] configure ROOT ARCH_DATE` | After `pacstrap`, by the installer's engine | The same, and `[sherlockos]` names the release `URL` (`https://`, a host, a path of plain characters; anything else refused) in the folder `SERIAL` (14 digits) of the mirrors, the serial written in `/var/lib/sherlockos-update/serial`: the system installed from a signed index names it from its first start, even offline. `SigLevel` unchanged. `build.sh` passes neither: the disk's release is published after its test, and the folder `0` names none |
 
 The files it puts are laid out by `distro/disk/recipe-files.sh`: the install key's settings
 (`distro/image/profile/airootfs`: language, keyboard, NetworkManager, the `wheel` administrators,

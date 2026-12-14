@@ -415,6 +415,7 @@ mod tests {
             (1366.0, 768.0),
             "done-recovery-fr-dark-1366x768",
         );
+        snapshot(&installer, (1920.0, 1080.0), "done-recovery-fr-dark");
         i18n::set_thread_language(None);
     }
 }

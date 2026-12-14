@@ -51,8 +51,10 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 # (ADR 0025): the versions the workspace already pulls, client side.
 wayland-client = "=0.31.15"
 wayland-protocols-wlr = { version = "=0.3.12", features = ["client"] }
-# The answers of Docker's API on the « Conteneurs » page (lot D-26s): the version sherlockd and
-# the other programs of the workspace pin.
+# Docker's API on the « Conteneurs » page (lot D-26s), the client the Lab shares (workspace
+# crate).
+docker-engine = { path = "../docker-engine" }
+# snapper's JSON on the recommendations: the version sherlockd and the other programs of the workspace pin.
 serde_json = "=1.0.154"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [

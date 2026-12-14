@@ -81,6 +81,7 @@ modules() {
         take_lock() { :; }
         check() { : >"$state/plan"; return "${FAKE_CHECK:-0}"; }
         snapshot() { printf 'snapshot %s\n' "$*" >>"$FAKE/calls"; echo 7; }
+        system_says() { if [[ -n "${FAKE_ENGLISH:-}" ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
         apply_migrations() { printf 'migrations after %s\n' "$1" >>"$FAKE/calls"; }
         handle_pacnew() { :; }
         # shellcheck source=distro/update/sherlockos-update-modules
@@ -182,6 +183,13 @@ check "the meta-package and what it alone brought, never -c nor -n" \
 check "between two snapshots" grep -q "^snapshot --type pre --description Avant le retrait du module D" "$root/calls"
 check "its state: done" module_state 'result=done'
 check "the base stays" grep -qx 'sherlockos-base explicit' "$root/installed"
+
+# Lot Q-275: the snapshots named in the system's language, the module's name with them.
+fresh
+FAKE_ENGLISH=1 modules module_add development >/dev/null
+check "in English, the snapshot before" \
+    grep -q "^snapshot --type pre --description Before adding the module Development$" "$root/calls"
+check "and after" grep -q " --description After adding the module Development$" "$root/calls"
 
 fresh
 sed -i '/^sherlockos-module-office /d' "$root/installed"

@@ -3,8 +3,29 @@
 # the system lacks (lot S-23b: installed before the installer added them), says so in a
 # notification, and installs them only if the user asks, with an administrator's password.
 # « Plus tard » stays silent until the list changes. Never on the install key. Its texts are
-# interface text, in French. SHERLOCKOS_KEY stands for /run/archiso in its test.
+# interface text, in the user's language (lot Q-275: French or English). SHERLOCKOS_KEY stands
+# for /run/archiso in its test.
 set -u
+# The interface's language, as sherlock_ui::i18n reads it: Control Room's choice in
+# $XDG_CONFIG_HOME/locale.conf, then LANGUAGE, LC_ALL, LC_MESSAGES and LANG; French when none is
+# French or English.
+language() {
+	conf=${XDG_CONFIG_HOME:-${HOME:-}/.config}/locale.conf
+	for value in "$(sed -n 's/^LANGUAGE=//p' "$conf" 2>/dev/null)" \
+		"$(sed -n 's/^LANG=//p' "$conf" 2>/dev/null)" \
+		"${LANGUAGE:-}" "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"; do
+		for one in $(printf '%s' "$value" | tr -d '"' | tr ':' ' '); do
+			case "$one" in
+			fr | fr[_.@-]*) echo fr && return ;;
+			en | en[_.@-]*) echo en && return ;;
+			esac
+		done
+	done
+	echo fr
+}
+lang=$(language)
+# say ENGLISH FRENCH: the text in the interface's language.
+say() { if [ "$lang" = en ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 [ -e "${SHERLOCKOS_KEY:-/run/archiso}" ] && exit 0
 packages=$(sherlockos-hardware-packages --missing | tr '\n' ' ')
 packages=${packages% }
@@ -16,30 +37,32 @@ what=""
 # add TEXT: one more thing in the sentence.
 add() { what=${what:+$what, }$1; }
 # check-language: allow-next-line
-case " $packages " in *" nvidia-open"*) add "le pilote de ta carte NVIDIA" ;; esac
+case " $packages " in *" nvidia-open"*) add "$(say "the driver of your NVIDIA card" "le pilote de ta carte NVIDIA")" ;; esac
 # check-language: allow-next-line
-case " $packages " in *" linux-firmware-nvidia "*) add "le firmware de ta carte NVIDIA" ;; esac
+case " $packages " in *" linux-firmware-nvidia "*) add "$(say "the firmware of your NVIDIA card" "le firmware de ta carte NVIDIA")" ;; esac
 # check-language: allow-next-line
-case " $packages " in *" broadcom-wl"*) add "le pilote de ta carte Wi-Fi Broadcom" ;; esac
+case " $packages " in *" broadcom-wl"*) add "$(say "the driver of your Broadcom Wi-Fi card" "le pilote de ta carte Wi-Fi Broadcom")" ;; esac
 # check-language: allow-next-line
-case " $packages " in *" linux-firmware-marvell "*) add "le firmware de ta carte Wi-Fi Marvell" ;; esac
+case " $packages " in *" linux-firmware-marvell "*) add "$(say "the firmware of your Marvell Wi-Fi card" "le firmware de ta carte Wi-Fi Marvell")" ;; esac
 # check-language: allow-next-line
-case " $packages " in *" openrgb "*) add "OpenRGB, pour régler l'éclairage de tes périphériques" ;; esac
+case " $packages " in *" openrgb "*) add "$(say "OpenRGB, to set the lighting of your devices" "OpenRGB, pour régler l'éclairage de tes périphériques")" ;; esac
 # check-language: allow-next-line
-case " $packages " in *" framework-system "*) add "l'outil de ton Framework (charge, ventilateur)" ;; esac
+case " $packages " in *" framework-system "*) add "$(say "your Framework's tool (charge, fan)" "l'outil de ton Framework (charge, ventilateur)")" ;; esac
 case " $packages " in *" sherlockos-hw-asus "*)
 	# check-language: allow-next-line
-	asus="les outils ASUS (rétroéclairage, ventilateurs, modes graphiques)"
-	what=${what:+$what et }$asus
+	asus=$(say "the ASUS tools (backlight, fans, graphics modes)" "les outils ASUS (rétroéclairage, ventilateurs, modes graphiques)")
+	what=${what:+$what $(say and et) }$asus
 	;;
 esac
 notify() { notify-send --app-name=SherlockOS --icon=system-software-update "$@"; }
 
 # check-language: allow-next-line
-title="Des pilotes sont disponibles pour ton ordinateur"
+title=$(say "Drivers are available for your computer" "Des pilotes sont disponibles pour ton ordinateur")
 # check-language: allow-next-line
-body="Installer ${what:-$packages} ? Rien n'est installé sans ton accord."
-answer=$(notify --wait --action=install=Installer --action=later="Plus tard" "$title" "$body")
+body=$(say "Install ${what:-$packages}? Nothing is installed without your consent." "Installer ${what:-$packages} ? Rien n'est installé sans ton accord.")
+install=$(say Install Installer)
+later=$(say Later "Plus tard")
+answer=$(notify --wait --action=install="$install" --action=later="$later" "$title" "$body")
 case "$answer" in
 install)
 	pkexec /usr/lib/sherlockos/sherlockos-hardware-install
@@ -47,17 +70,19 @@ install)
 	case "$status" in
 	0)
 		# check-language: allow-next-line
-		body="Redémarre pour les utiliser."
+		body=$(say "Restart to use them." "Redémarre pour les utiliser.")
 		# check-language: allow-next-line
-		answer=$(notify --wait --action=restart=Redémarrer "Pilotes installés" "$body")
+		restart=$(say Restart Redémarrer)
+		# check-language: allow-next-line
+		answer=$(notify --wait --action=restart="$restart" "$(say "Drivers installed" "Pilotes installés")" "$body")
 		[ "$answer" != restart ] || systemctl reboot
 		;;
 	126 | 127) ;; # The password was not given: asked again at the next session.
 	*)
 		# check-language: allow-next-line
-		body="Installe d'abord les mises à jour de SherlockOS. L'installation sera proposée de nouveau à ta prochaine session."
+		body=$(say "Install SherlockOS's updates first. The installation will be offered again at your next session." "Installe d'abord les mises à jour de SherlockOS. L'installation sera proposée de nouveau à ta prochaine session.")
 		# check-language: allow-next-line
-		notify --urgency=critical "Les pilotes ne sont pas installés" "$body"
+		notify --urgency=critical "$(say "The drivers are not installed" "Les pilotes ne sont pas installés")" "$body"
 		;;
 	esac
 	;;

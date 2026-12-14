@@ -160,6 +160,12 @@ jobs:
       - name: just mascot
         run: just mascot
 
+      # esctest2, the terminal conformance suite Inquiry's test runs (lot L-15b), is not in the
+      # repository either: downloaded at a pinned commit, its SHA-256 checked. With
+      # INQUIRY_ESCTEST_REQUIRE=1 the test fails instead of skipping.
+      - name: just esctest
+        run: just esctest
+
       # The captures of the visual tests are those of this run, never a cache's (lot Q-05).
       - name: Remove earlier captures
         run: rm -rf target/tmp target/visual-check
@@ -167,6 +173,7 @@ jobs:
       - name: just test-ci
         env:
           SHERLOCK_3D_REQUIRE: "1"
+          INQUIRY_ESCTEST_REQUIRE: "1"
         run: just test-ci
 
       # The captures the tests wrote against desktop/visual-check/references (lot Q-05,

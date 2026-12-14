@@ -72,8 +72,8 @@ impl App {
         .padding(Padding {
             top: look::TOP + rise,
             bottom: look::TOP,
-            left: look::MARGIN,
-            right: look::MARGIN,
+            left: self.margin(),
+            right: self.margin(),
         });
         let mut layers = stack![
             container(Space::new().width(Length::Fill).height(Length::Fill)).style(look::screen),
@@ -415,7 +415,7 @@ impl App {
     }
 
     /// « Trois boutons à connaître »: A, B and the guide button, in the marks of the controller
-    /// used last, or as keys (« Entrée », « Échap », « Super + G ») after the keyboard.
+    /// used last, or as keys (« Entrée », « Échap », « Super ») after the keyboard.
     fn buttons_page(&self) -> Part<'_> {
         let lines = [
             (Some(look::Button::South), t::FIRST_BUTTONS_CHOOSE),
@@ -463,11 +463,11 @@ impl App {
         .into()
     }
 
-    /// The guide button's mark, a disc in a disc, or « Super + G » after the keyboard.
+    /// The guide button's mark, a disc in a disc, or « Super » after the keyboard (lot J-55).
     fn guide_mark<'a>(&self) -> Part<'a> {
         if !self.input.now.marks() {
             return container(
-                label(t::CAP_GUIDE.get(), typography::SMALL_SIZE)
+                label(t::CAP_GUIDE.get(), look::GLYPH_SIZE)
                     .font(typography::UI_SEMIBOLD)
                     .wrapping(text::Wrapping::None),
             )

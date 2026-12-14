@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use sherlock_ui::games as look;
-use sherlock_ui::motion::Ease;
+use sherlock_ui::motion::{Animation, Ease, SCALE_PRECISION};
 
 /// A value going from `from` to `to` from `start`, over `length`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -106,10 +106,28 @@ impl Motion {
         self.slides.clear();
     }
 
-    /// The focused cover's scale: grows to `look::FOCUS_SCALE`.
+    /// The focused cover's scale: grows to `look::FOCUS_SCALE` on a spring (lot G-13), a little
+    /// past it then back.
     pub fn focus_scale(&self) -> f32 {
-        let t = progress(self.focus_at, look::FOCUS_GROW, self.now);
-        1.0 + (look::FOCUS_SCALE - 1.0) * Ease::OutCubic.apply(t)
+        self.focus_grow()
+            .value(self.now.saturating_duration_since(self.focus_at)) as f32
+    }
+
+    fn focus_grow(&self) -> Animation {
+        Animation::new(
+            look::FOCUS_SPRING,
+            1.0,
+            f64::from(look::FOCUS_SCALE),
+            Duration::ZERO,
+        )
+    }
+
+    /// Whether the focused cover still grows.
+    fn focus_growing(&self) -> bool {
+        !self.focus_grow().is_done(
+            self.now.saturating_duration_since(self.focus_at),
+            SCALE_PRECISION,
+        )
     }
 
     pub fn panel_opened(&mut self) {
@@ -185,7 +203,7 @@ impl Motion {
     /// Whether something still moves: frames are asked for only then.
     pub fn moving(&self, loading: bool) -> bool {
         loading
-            || self.now < self.focus_at + look::FOCUS_GROW
+            || self.focus_growing()
             || self.now < self.screen_at + look::SCREEN_ENTER
             || self.now < self.panel_at + look::PANEL_ENTER
             || self.now < self.backdrop_at + look::BACKDROP_FADE
@@ -228,6 +246,9 @@ mod tests {
         motion.panel_opened();
         assert!(motion.moving(false));
         assert!(motion.focus_scale() < 1.01 && motion.entered() < 0.01);
+        motion.now = t0 + Duration::from_millis(60);
+        assert!(motion.focus_scale() > 1.0, "the cover grows at once");
+        motion.now = t0;
         assert!(motion.panel_in() < 0.01);
         motion.now = t0 + Duration::from_secs(2);
         assert!(!motion.moving(false));

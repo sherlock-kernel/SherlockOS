@@ -56,7 +56,7 @@ same opacity. The launcher reads the theme of the appearance file (`appearance-c
 | `system.rs` | The session commands, the `Session` trait and `Systemd`, a `Source` |
 | `files.rs` | The walk of the personal folder in the background, a `Source` |
 | `ask.rs` | « Demander à Sherlock », a `Source` |
-| `search.rs` | Folding (case, accents), scoring a term, `Haystack` |
+| `search`, `synonyms` | Folding (case, accents), scoring a term, `Haystack`; the dictionary of synonyms. In the crate `desktop/app-search` since lot ST-04, shared with the store (`docs/store.md`), and re-exported as `launcher::search` and `launcher::synonyms` |
 | `launch.rs` | Starting a program without a shell |
 | `instance.rs` | The lock file that keeps one launcher at a time, without the service |
 | `service.rs` | The resident service: its socket, its lock, the requests (lot P-02) |

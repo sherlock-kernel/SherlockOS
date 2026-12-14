@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The arrangement of the screens kept for the login screen (lot G-04): the session's
+     compositor hands its displays.conf to sherlockos-login-screens when it starts and each time
+     it saves it. The person at the keyboard may do it without a password, as moving a screen in
+     Control Room; nobody else may, and nothing ever asks. -->
+<policyconfig>
+  <vendor>SherlockOS</vendor>
+  <vendor_url>https://github.com/sherlock-kernel/SherlockOS</vendor_url>
+  <action id="org.sherlockos.login-screens">
+    <description>Keep the arrangement of the screens for the login screen</description>
+    <!-- check-language: allow-next-line -->
+    <description xml:lang="fr">Garder la disposition des écrans pour l'écran de connexion</description>
+    <message>Authentication is required to keep the arrangement of the screens for the login screen</message>
+    <!-- check-language: allow-next-line -->
+    <message xml:lang="fr">Ton mot de passe est nécessaire pour garder la disposition des écrans pour l'écran de connexion</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/sherlockos/sherlockos-login-screens</annotate>
+  </action>
+</policyconfig>

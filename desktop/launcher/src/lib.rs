@@ -10,13 +10,15 @@ pub mod files;
 pub mod instance;
 pub mod journal;
 pub mod launch;
-pub mod search;
 pub mod service;
 pub mod sherlock;
 pub mod source;
 pub mod startup;
-pub mod synonyms;
 pub mod system;
+
+// The fuzzy search and the dictionary of synonyms (lot D-73), in a crate of their own since the
+// store searches with them too (lot ST-04): `launcher::search` and `launcher::synonyms` stay.
+pub use app_search::{search, synonyms};
 
 /// Taken by every test of this crate that starts a process (lot Q-30). Until its `exec`, a
 /// child is a copy of this program: it holds a copy of every descriptor, the lock another test

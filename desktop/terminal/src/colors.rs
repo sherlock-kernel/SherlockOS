@@ -2,7 +2,7 @@
 //! and those it changed with OSC 4, 10 or 11; then bold, dim, inverse and hidden.
 
 use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::term::color::Colors as Changed;
+use alacritty_terminal::term::color::{COUNT, Colors as Changed};
 use alacritty_terminal::vte::ansi::{Color as Ansi, NamedColor, Rgb};
 use sherlock_ui::color::Color;
 use sherlock_ui::terminal::{self as look, Colors};
@@ -76,8 +76,12 @@ pub fn cell(theme: &Colors, changed: &Changed, fg: Ansi, bg: Ansi, flags: Flags)
     (fg, bg)
 }
 
-/// The color a program asks for (OSC 4, 10, 11, 12): what the theme draws it in.
-pub fn requested(index: usize) -> Rgb {
+/// The color a program asks for (OSC 4, 10, 11, 12): the one it set, else what the theme draws
+/// it in.
+pub fn requested(changed: &Changed, index: usize) -> Rgb {
+    if let Some(rgb) = (index < COUNT).then(|| changed[index]).flatten() {
+        return rgb;
+    }
     let theme = look::colors();
     let tint = match index {
         0..=255 => look::indexed(theme, index as u8),
@@ -128,9 +132,16 @@ mod tests {
     }
 
     #[test]
-    fn a_question_is_answered_in_the_theme() {
+    fn a_question_is_answered_with_the_set_color_else_the_theme() {
         sherlock_ui::color::set_active(sherlock_ui::color::Theme::Dark);
-        assert_eq!(requested(257), to_rgb(look::DARK.background));
-        assert_eq!(requested(4), to_rgb(look::DARK.ansi[4]));
+        let mut changed = Changed::default();
+        assert_eq!(requested(&changed, 257), to_rgb(look::DARK.background));
+        assert_eq!(requested(&changed, 4), to_rgb(look::DARK.ansi[4]));
+        // What the program set, it reads back: before lot L-15b the theme's color was answered.
+        let set = Rgb { r: 1, g: 2, b: 3 };
+        changed[4] = Some(set);
+        changed[257] = Some(set);
+        assert_eq!(requested(&changed, 4), set);
+        assert_eq!(requested(&changed, 257), set);
     }
 }

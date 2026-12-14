@@ -52,9 +52,10 @@ if [[ -n "$previous" ]]; then
         [[ -f "$previous_drive" ]] ||
             { printf 'upgrade: FAILED, no %s for the network key of the last preview\n' "$previous_drive"; exit 1; }
         printf 'upgrade: it installs %s\n' "$(sed -n 's/^tag=//p' "$(dirname "$previous")/packages")"
-        INSTALL_MIRROR="$previous_drive" INSTALL_OUTPUT="$output/previous" "$here/install.sh" "$previous"
+        INSTALL_MIRROR="$previous_drive" INSTALL_OUTPUT="$output/previous" INSTALL_WIFI_CHECK=0 \
+            "$here/install.sh" "$previous"
     else
-        INSTALL_OUTPUT="$output/previous" "$here/install.sh" "$previous"
+        INSTALL_OUTPUT="$output/previous" INSTALL_WIFI_CHECK=0 "$here/install.sh" "$previous"
     fi
     system="$output/previous/disk.qcow2"
 else

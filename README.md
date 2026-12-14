@@ -186,7 +186,7 @@ ticked:
 | Base | The system, the desktop, Evidence, Control Room, Sherlock, Inquiry, Firefox, Flatpak with Flathub |
 | Office | LibreOffice, the text editor, the PDF reader, the image viewer, mpv, printing; WPS Office as an option, from Flathub |
 | Gaming | The game mode, Steam and the 32-bit libraries, the game scheduler, MangoHud |
-| Development | Docker Engine, Compose and Buildx, Git, the build tools; later the sandboxes and the Lab |
+| Development | Docker Engine, Compose and Buildx, Git, the build tools, the Lab (its containers first); later the sandboxes |
 | Creation | GIMP, Krita, Inkscape, Kdenlive, Audacity |
 
 A system installed earlier keeps everything it has: nothing is removed without you. The

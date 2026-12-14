@@ -175,26 +175,42 @@ impl State {
             "the machine is slow: reduced visual effects"
         );
         if let Some(clicked) = self.light.clicked.clone().filter(|_| self.light.notify) {
-            notify(clicked);
+            let said = Said {
+                app: text::APP.get(),
+                title: text::TITLE.get(),
+                body: text::BODY.get().to_owned(),
+                action: text::OPEN.get(),
+            };
+            notify(said, clicked);
         }
     }
 }
 
-/// Says so in a notification, off the event loop; its click sends on `clicked`.
-fn notify(clicked: Sender<()>) {
+/// A notification of the compositor's, with one action.
+pub(crate) struct Said {
+    pub app: &'static str,
+    pub title: &'static str,
+    pub body: String,
+    /// The words of its button; clicking the notification does the same.
+    pub action: &'static str,
+}
+
+/// Sends `said`, off the event loop; its click sends on `clicked`. Also used by Super + G's
+/// question (lot J-48).
+pub(crate) fn notify(said: Said, clicked: Sender<()>) {
     let spawned = std::thread::Builder::new()
-        .name(String::from("light-notify"))
+        .name(String::from("notify"))
         .spawn(move || {
-            if let Err(err) = notify_and_wait(&clicked) {
-                tracing::warn!("light mode notification: {err}");
+            if let Err(err) = notify_and_wait(&said, &clicked) {
+                tracing::warn!("notification: {err}");
             }
         });
     if let Err(err) = spawned {
-        tracing::warn!("light mode notification: {err}");
+        tracing::warn!("notification: {err}");
     }
 }
 
-fn notify_and_wait(clicked: &Sender<()>) -> zbus::Result<()> {
+fn notify_and_wait(said: &Said, clicked: &Sender<()>) -> zbus::Result<()> {
     use std::collections::HashMap;
     use system_services::notify::{PATH, SERVICE};
     use zbus::zvariant::Value;
@@ -207,7 +223,7 @@ fn notify_and_wait(clicked: &Sender<()>) -> zbus::Result<()> {
         .interface(SERVICE)?
         .build();
     let signals = zbus::blocking::MessageIterator::for_match_rule(rule, &bus, None)?;
-    let actions = ["default", text::OPEN.get()];
+    let actions = ["default", said.action];
     let hints: HashMap<&str, Value<'_>> = HashMap::new();
     let reply = bus.call_method(
         Some(SERVICE),
@@ -215,11 +231,11 @@ fn notify_and_wait(clicked: &Sender<()>) -> zbus::Result<()> {
         Some(SERVICE),
         "Notify",
         &(
-            text::APP.get(),
+            said.app,
             0u32,
             "",
-            text::TITLE.get(),
-            text::BODY.get(),
+            said.title,
+            said.body.as_str(),
             &actions[..],
             hints,
             -1i32,

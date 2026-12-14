@@ -190,6 +190,12 @@ log, and the check is green in a few seconds on GitHub's machines.
   `justfile`: it is not in this repository (ADR 0024). `just verify` then runs with
   `SHERLOCK_3D_REQUIRE=1`, so the tests of `sherlock-3d` fail instead of skipping when the
   model or the Vulkan driver is missing.
+- **Terminal conformance.** `just esctest` downloads esctest2, the conformance suite Inquiry's
+  test runs (`desktop/terminal/tests/conformance.rs`, lot L-15b, `docs/terminal.md`), from
+  GitHub at the commit and SHA-256 of `desktop/terminal/tests/conformance/esctest.pin`: it is
+  GPL-2.0 and not in this repository. The tests run with `INQUIRY_ESCTEST_REQUIRE=1`, so the
+  conformance test fails instead of skipping when the suite is missing. The suite runs in
+  `python3` (standard library only).
 - **Python.** `check-language` runs with the `python3` of the image (3.12 on `ubuntu-24.04`) and
   only uses its standard library. The workflow prints its version before `just verify`.
 - **just and cargo-nextest.** Installed by `taiki-e/install-action`, which checks their
@@ -466,7 +472,8 @@ says it has nothing to draw with), `dbus-daemon` (package of the same name), `bw
 server's tests say so and pass) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
-they say so and pass.
+they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it
+says so and passes.
 
 To run a single step:
 

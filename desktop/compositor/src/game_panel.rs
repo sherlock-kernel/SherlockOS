@@ -4,12 +4,17 @@
 //! is the game mode's panel instead: above every window, a game's included, centred over
 //! `DISCORD_PANEL` of the screen, with the keyboard when it shows.
 //!
-//! The Games interface hides it and shows it again by writing `show` or `hide` in
-//! `$XDG_RUNTIME_DIR/sherlockos-discord-request`, read twice a second with the other requests of
-//! the game mode (`mode_switch.rs`). Hidden, the window is out of the space: it draws nothing and
-//! takes no input, but Discord runs on, a call with it. The compositor writes where the panel
-//! stands in `$XDG_RUNTIME_DIR/sherlockos-discord-panel`: `shown`, `hidden`, or no file while
-//! Discord has no window.
+//! Discord is one of the game mode's companions (ADR 0066, lot G-12), with the RSI Launcher: a
+//! close request or a minimize on a companion's window hides it instead, the application running
+//! on, since the mode has no dock nor tray to bring it back. The Games interface hides one and
+//! shows it again by writing `show <companion>` or `hide <companion>` in
+//! `$XDG_RUNTIME_DIR/sherlockos-companion-request`, read twice a second with the other requests
+//! of the game mode (`mode_switch.rs`). Hidden, a window is out of the space: it draws nothing and
+//! takes no input, but its application runs on, a call with it. The compositor writes where each
+//! companion stands in `$XDG_RUNTIME_DIR/sherlockos-companions`, a line each while it has a
+//! window: `discord shown`, `rsi-launcher hidden`, `ea shown`. The Windows launchers on Proton
+//! (the EA app, lot G-16) are companions as the RSI Launcher is, by the classes Wine gives
+//! their programs' windows.
 
 use std::io::Read as _;
 use std::path::Path;
@@ -22,22 +27,152 @@ use smithay::{
 
 use crate::State;
 
-/// The file the Games interface writes to show or hide the panel.
-pub const REQUEST_FILE: &str = "sherlockos-discord-request";
-/// The file the compositor writes: where the panel stands.
-pub const STATE_FILE: &str = "sherlockos-discord-panel";
+/// The file the Games interface writes to show or hide a companion.
+pub const REQUEST_FILE: &str = "sherlockos-companion-request";
+/// The file the compositor writes: where each companion stands.
+pub const STATE_FILE: &str = "sherlockos-companions";
 
 /// Discord's names: its Flatpak's app id, and the class of its X11 window.
 const NAMES: [&str; 2] = ["com.discordapp.Discord", "discord"];
 
 /// The longest request read, in bytes.
-const MAX_REQUEST: u64 = 16;
+const MAX_REQUEST: u64 = 64;
+
+/// An application of the game mode that closing never loses (ADR 0066).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Companion {
+    /// Its window is the mode's panel.
+    Discord,
+    /// Star Citizen's launcher (lot G-08), an ordinary window over the Games interface.
+    RsiLauncher,
+    /// The EA app on Proton (lot G-16), the same.
+    EaApp,
+    /// Ubisoft Connect on Proton (lot G-17), the same.
+    UbisoftConnect,
+    /// Battle.net on Proton (lot G-18), the same.
+    BattleNet,
+    /// The Rockstar Games Launcher on Proton (lot G-19), the same; its program's name,
+    /// `Launcher.exe`, is any launcher's: its windows are its own only with its mark.
+    Rockstar,
+}
+
+/// The Rockstar Games Launcher's programs, as Wine names their X11 windows
+/// (`games::source::wine::rockstar`).
+const ROCKSTAR: [&str; 5] = [
+    "launcher.exe",
+    "launcherpatcher.exe",
+    "rockstarservice.exe",
+    "socialclubhelper.exe",
+    "rockstarerrorhandler.exe",
+];
+
+/// Battle.net's programs with windows, as Wine names their X11 windows
+/// (`games::source::wine::battlenet`).
+const BATTLE_NET: [&str; 5] = [
+    "battle.net launcher.exe",
+    "battle.net.exe",
+    "battle.net helper.exe",
+    "blizzarderror.exe",
+    "blizzardbrowser.exe",
+];
+
+/// Ubisoft Connect's programs, as Wine names their X11 windows
+/// (`games::source::wine::ubisoft`).
+const UBISOFT_CONNECT: [&str; 7] = [
+    "ubisoftconnect.exe",
+    "upc.exe",
+    "uplaywebcore.exe",
+    "ubisoftgamelauncher.exe",
+    "ubisoftgamelauncher64.exe",
+    "uplayservice.exe",
+    "uplaycrashreporter.exe",
+];
+
+/// The EA app's programs, as Wine names their X11 windows (`games::source::wine::ea`).
+const EA_APP: [&str; 8] = [
+    "ealauncher.exe",
+    "eadesktop.exe",
+    "eabackgroundservice.exe",
+    "ealocalhostsvc.exe",
+    "eaconnect_microsoft.exe",
+    "qtwebengineprocess.exe",
+    "link2ea.exe",
+    "igoproxy64.exe",
+];
+
+impl Companion {
+    pub const ALL: [Self; 6] = [
+        Self::Discord,
+        Self::RsiLauncher,
+        Self::EaApp,
+        Self::UbisoftConnect,
+        Self::BattleNet,
+        Self::Rockstar,
+    ];
+
+    /// Its word in the request and state files.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Discord => "discord",
+            Self::RsiLauncher => "rsi-launcher",
+            Self::EaApp => "ea",
+            Self::UbisoftConnect => "ubisoft",
+            Self::BattleNet => "battlenet",
+            Self::Rockstar => "rockstar",
+        }
+    }
+
+    fn names(self) -> &'static [&'static str] {
+        match self {
+            Self::Discord => &NAMES,
+            Self::RsiLauncher => &[crate::game_front::RSI_LAUNCHER],
+            Self::EaApp => &EA_APP,
+            Self::UbisoftConnect => &UBISOFT_CONNECT,
+            Self::BattleNet => &BATTLE_NET,
+            Self::Rockstar => &ROCKSTAR,
+        }
+    }
+
+    /// Whether its windows are known by their names only with the mark its helper gives its
+    /// programs, `SHERLOCKOS_LAUNCHER=<key>`: names other programs have too.
+    fn needs_mark(self) -> bool {
+        self == Self::Rockstar
+    }
+
+    /// The companion whose window has `names`, an app id, or an X11 class and instance; one
+    /// known only with its mark (`needs_mark`) never.
+    pub fn of<'a>(names: impl IntoIterator<Item = &'a str> + Clone) -> Option<Self> {
+        Self::marked(names, None)
+    }
+
+    /// The companion whose window has `names` and whose process carries the launcher's mark
+    /// `mark` (`SHERLOCKOS_LAUNCHER`, lot G-16), if any.
+    pub fn marked<'a>(
+        names: impl IntoIterator<Item = &'a str> + Clone,
+        mark: Option<&str>,
+    ) -> Option<Self> {
+        Self::ALL.into_iter().find(|companion| {
+            (!companion.needs_mark() || mark == Some(companion.key()))
+                && names.clone().into_iter().any(|name| {
+                    companion
+                        .names()
+                        .iter()
+                        .any(|own| name.eq_ignore_ascii_case(own))
+                })
+        })
+    }
+}
 
 /// Whether `names`, an app id, or an X11 class and instance, are Discord's.
 pub fn is_discord<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
-    names
-        .into_iter()
-        .any(|name| NAMES.iter().any(|own| name.eq_ignore_ascii_case(own)))
+    let names: Vec<&str> = names.into_iter().collect();
+    Companion::of(names) == Some(Companion::Discord)
+}
+
+/// Whether a close request or a minimize on a window of `companion` hides it instead: a
+/// companion's, in the game mode only.
+pub fn hides_instead(game_mode: bool, companion: Option<Companion>) -> bool {
+    game_mode && companion.is_some()
 }
 
 /// Whether a window with these names is the panel: Discord's, in the game mode only.
@@ -94,20 +229,37 @@ pub enum Request {
 }
 
 impl Request {
-    pub fn parse(text: &str) -> Option<Self> {
-        match text.trim() {
-            "show" => Some(Self::Show),
-            "hide" => Some(Self::Hide),
-            _ => None,
-        }
+    /// `show discord`, `hide rsi-launcher`: what to do, and to which companion.
+    pub fn parse(text: &str) -> Option<(Self, Companion)> {
+        let mut words = text.split_ascii_whitespace();
+        let request = match words.next()? {
+            "show" => Self::Show,
+            "hide" => Self::Hide,
+            _ => return None,
+        };
+        let key = words.next()?;
+        let companion = Companion::ALL.into_iter().find(|c| c.key() == key)?;
+        words.next().is_none().then_some((request, companion))
     }
 }
 
-/// The windows the panel hid, and what the state file says.
+/// The windows the compositor hid, each with its place, and what the state file says.
 #[derive(Debug, Default)]
 pub struct Panel {
-    hidden: Vec<Window>,
-    published: Option<Stand>,
+    hidden: Vec<(Window, Point<i32, Logical>)>,
+    published: Option<String>,
+}
+
+/// The state file's text: a line per companion with windows.
+pub fn state_text(stands: &[(Companion, Stand)]) -> String {
+    stands
+        .iter()
+        .filter_map(|(companion, stand)| {
+            stand
+                .word()
+                .map(|word| format!("{} {word}\n", companion.key()))
+        })
+        .collect()
 }
 
 /// The names a window is known by: its app id, or its X11 class and instance.
@@ -118,8 +270,15 @@ fn names(window: &Window) -> [String; 2] {
     }
 }
 
-fn names_are_discord(window: &Window) -> bool {
-    is_discord(names(window).iter().map(String::as_str))
+/// The companion `window` belongs to, whatever the mode: by its names, and its process's
+/// launcher mark for the companions that need it.
+pub(crate) fn companion_of(window: &Window) -> Option<Companion> {
+    let names = names(window);
+    let names = names.iter().map(String::as_str);
+    Companion::of(names.clone()).or_else(|| {
+        let mark = crate::game_front::launcher_mark(window)?;
+        Companion::marked(names, Some(&mark))
+    })
 }
 
 impl State {
@@ -148,9 +307,10 @@ impl State {
         Some(content)
     }
 
-    /// The place of `window`'s content as the panel, on the screen under the pointer.
+    /// The place of `window`'s content as the panel, on the game mode's screen, the main one
+    /// (`placement_output`, lot G-04).
     fn panel_content(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
-        let output = self.pointer_output()?;
+        let output = self.placement_output()?;
         let rect = place(self.space.output_geometry(&output)?);
         let inset = crate::decorations::inset(window);
         Some(Rectangle::new(
@@ -159,53 +319,107 @@ impl State {
         ))
     }
 
-    /// Discord's windows in the space.
-    fn panel_windows(&self) -> Vec<Window> {
+    /// A companion's windows in the space, the minimized ones included.
+    fn companion_windows(&self, companion: Companion) -> Vec<Window> {
         self.space
             .elements()
-            .filter(|w| !crate::is_override_redirect(w) && names_are_discord(w))
+            .filter(|w| !crate::is_override_redirect(w) && companion_of(w) == Some(companion))
             .cloned()
             .collect()
     }
 
-    /// Where the panel stands now.
+    /// Where Discord's panel stands now.
     pub fn panel_stand(&self) -> Stand {
-        let hidden = self.game_panel.hidden.iter().filter(|w| w.alive()).count();
-        Stand::of(self.panel_windows().len(), hidden)
+        self.companion_stand(Companion::Discord)
+    }
+
+    /// Where a companion stands now: a minimized window counts as hidden.
+    pub fn companion_stand(&self, companion: Companion) -> Stand {
+        let (minimized, shown): (Vec<_>, Vec<_>) = self
+            .companion_windows(companion)
+            .into_iter()
+            .partition(|w| self.is_minimized(w));
+        let hidden = self
+            .game_panel
+            .hidden
+            .iter()
+            .filter(|(w, _)| w.alive() && companion_of(w) == Some(companion))
+            .count();
+        Stand::of(shown.len(), hidden + minimized.len())
     }
 
     /// Hides Discord's windows, Discord running on, or shows them again at the panel's place
     /// with the keyboard.
     pub fn panel_request(&mut self, request: Request) {
+        self.companion_request(Companion::Discord, request);
+    }
+
+    /// In the game mode, a close request or a minimize on a companion's window hides its
+    /// windows instead (ADR 0066): `true` when it did.
+    pub(crate) fn hid_instead(&mut self, window: &Window) -> bool {
+        let companion = companion_of(window);
+        let Some(companion) =
+            companion.filter(|_| hides_instead(crate::mode_switch::in_game_mode(), companion))
+        else {
+            return false;
+        };
+        tracing::info!(
+            companion = companion.key(),
+            "a companion hidden, not closed"
+        );
+        self.companion_request(companion, Request::Hide);
+        true
+    }
+
+    /// Hides a companion's windows, the application running on, or shows them again with the
+    /// keyboard: Discord at the panel's place, the others where they were; a minimized one
+    /// comes back too.
+    pub fn companion_request(&mut self, companion: Companion, request: Request) {
         match request {
             Request::Hide => {
                 let focused = self.focused_window();
-                let shown = self.panel_windows();
+                let shown: Vec<_> = self
+                    .companion_windows(companion)
+                    .into_iter()
+                    .filter(|w| !self.is_minimized(w))
+                    .collect();
                 let had_keyboard = shown.iter().any(|w| Some(w) == focused.as_ref());
                 for window in shown {
+                    let loc = self.space.element_location(&window).unwrap_or_default();
                     self.space.unmap_elem(&window);
-                    self.game_panel.hidden.push(window);
+                    self.game_panel.hidden.push((window, loc));
                 }
                 if had_keyboard {
                     self.focus(self.top_window());
                 }
             }
             Request::Show => {
-                let hidden = std::mem::take(&mut self.game_panel.hidden);
-                for window in hidden.into_iter().filter(|w| w.alive()) {
-                    window.override_z_index(RenderZindex::Top as u8);
-                    let loc = match self.panel_content(&window) {
-                        Some(content) => {
-                            self.request_size(&window, Some(content.size));
-                            if let Some(toplevel) = window.toplevel() {
-                                toplevel.send_pending_configure();
+                let (hidden, kept) = std::mem::take(&mut self.game_panel.hidden)
+                    .into_iter()
+                    .partition(|(w, _)| companion_of(w) == Some(companion));
+                self.game_panel.hidden = kept;
+                for (window, was) in hidden.into_iter().filter(|(w, _)| w.alive()) {
+                    let loc = if companion == Companion::Discord {
+                        window.override_z_index(RenderZindex::Top as u8);
+                        match self.panel_content(&window) {
+                            Some(content) => {
+                                self.request_size(&window, Some(content.size));
+                                if let Some(toplevel) = window.toplevel() {
+                                    toplevel.send_pending_configure();
+                                }
+                                content.loc
                             }
-                            content.loc
+                            None => Point::default(),
                         }
-                        None => Point::default(),
+                    } else {
+                        was
                     };
                     self.move_window(&window, loc, true);
                     self.focus(Some(window));
+                }
+                // Shown already, or minimized: raised, with the keyboard.
+                if let Some(window) = self.companion_windows(companion).pop() {
+                    self.activate(&window);
                 }
             }
         }
@@ -214,39 +428,43 @@ impl State {
 
     /// Reads the Games interface's request in `runtime`, then writes where the panel stands
     /// when it changed.
-    pub(crate) fn game_panel_tick(&mut self, runtime: &Path) {
+    pub fn game_panel_tick(&mut self, runtime: &Path) {
         let file = runtime.join(REQUEST_FILE);
         if let Ok(opened) = std::fs::File::open(&file) {
             let mut text = String::new();
             let read = opened.take(MAX_REQUEST).read_to_string(&mut text);
             let _ = std::fs::remove_file(&file);
             match read.ok().and_then(|_| Request::parse(&text)) {
-                Some(request) => self.panel_request(request),
-                None => tracing::warn!("a request for Discord's panel that says nothing"),
+                Some((request, companion)) => self.companion_request(companion, request),
+                None => tracing::warn!("a request for a companion that says nothing"),
             }
         }
-        self.game_panel.hidden.retain(|w| w.alive());
-        let stand = self.panel_stand();
-        if self.game_panel.published == Some(stand) {
+        self.game_panel.hidden.retain(|(w, _)| w.alive());
+        let stands: Vec<_> = Companion::ALL
+            .into_iter()
+            .map(|c| (c, self.companion_stand(c)))
+            .collect();
+        let text = state_text(&stands);
+        if self.game_panel.published.as_ref() == Some(&text) {
             return;
         }
-        match publish(&runtime.join(STATE_FILE), stand) {
-            Ok(()) => self.game_panel.published = Some(stand),
-            Err(err) => tracing::warn!("writing where Discord's panel stands: {err}"),
+        match publish(&runtime.join(STATE_FILE), &text) {
+            Ok(()) => self.game_panel.published = Some(text),
+            Err(err) => tracing::warn!("writing where the companions stand: {err}"),
         }
     }
 }
 
-/// Writes `stand` in `file`, whole or not at all; no file while closed.
-fn publish(file: &Path, stand: Stand) -> std::io::Result<()> {
-    let Some(word) = stand.word() else {
+/// Writes `text` in `file`, whole or not at all; no file when it is empty.
+fn publish(file: &Path, text: &str) -> std::io::Result<()> {
+    if text.is_empty() {
         return match std::fs::remove_file(file) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
             _ => Ok(()),
         };
-    };
+    }
     let tmp = file.with_extension("tmp");
-    std::fs::write(&tmp, word)?;
+    std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, file)
 }
 
@@ -294,20 +512,113 @@ mod tests {
             "a new window over hidden ones"
         );
         assert_eq!(Stand::of(0, 1), Stand::Hidden);
-        assert_eq!(Request::parse("hide\n"), Some(Request::Hide));
-        assert_eq!(Request::parse("show"), Some(Request::Show));
-        assert_eq!(Request::parse("close"), None);
+        assert_eq!(
+            Request::parse("hide discord\n"),
+            Some((Request::Hide, Companion::Discord))
+        );
+        assert_eq!(
+            Request::parse("show rsi-launcher"),
+            Some((Request::Show, Companion::RsiLauncher))
+        );
+        for bad in [
+            "show",
+            "close discord",
+            "show steam",
+            "show discord now",
+            "",
+        ] {
+            assert_eq!(Request::parse(bad), None, "{bad}");
+        }
+
+        let text = state_text(&[
+            (Companion::Discord, Stand::Shown),
+            (Companion::RsiLauncher, Stand::Closed),
+        ]);
+        assert_eq!(text, "discord shown\n");
+        let both = state_text(&[
+            (Companion::Discord, Stand::Hidden),
+            (Companion::RsiLauncher, Stand::Hidden),
+        ]);
+        assert_eq!(both, "discord hidden\nrsi-launcher hidden\n");
 
         let dir = std::env::temp_dir().join(format!("game-panel-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(STATE_FILE);
-        publish(&file, Stand::Shown).unwrap();
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "shown");
-        publish(&file, Stand::Hidden).unwrap();
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "hidden");
-        publish(&file, Stand::Closed).unwrap();
-        assert!(!file.exists());
-        publish(&file, Stand::Closed).unwrap();
+        publish(&file, &text).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "discord shown\n");
+        publish(&file, &both).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), both);
+        publish(&file, "").unwrap();
+        assert!(!file.exists(), "no companion has a window");
+        publish(&file, "").unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn closing_a_companion_in_the_game_mode_hides_it() {
+        assert!(hides_instead(
+            true,
+            Companion::of(["com.discordapp.Discord"])
+        ));
+        assert!(hides_instead(true, Companion::of(["discord", "discord"])));
+        assert!(hides_instead(
+            true,
+            Companion::of(["rsi launcher.exe", "RSI Launcher.exe"])
+        ));
+        assert!(
+            !hides_instead(false, Companion::of(["rsi launcher.exe"])),
+            "the desktop"
+        );
+        assert!(
+            !hides_instead(false, Companion::of(["com.discordapp.Discord"])),
+            "the desktop"
+        );
+        assert!(
+            !hides_instead(true, Companion::of(["starcitizen.exe"])),
+            "the game closes"
+        );
+        assert!(
+            !hides_instead(true, Companion::of(["steam"])),
+            "Steam keeps its rules"
+        );
+        assert!(!hides_instead(true, Companion::of(["sherlockos-games"])));
+        assert_eq!(
+            Companion::of(["Rsi Launcher.exe", ""]),
+            Some(Companion::RsiLauncher)
+        );
+        assert_eq!(
+            Companion::of(["eadesktop.exe", "EADesktop.exe"]),
+            Some(Companion::EaApp)
+        );
+        assert_eq!(
+            Companion::of(["upc.exe", "upc.exe"]),
+            Some(Companion::UbisoftConnect)
+        );
+        assert_eq!(
+            Companion::of(["battle.net.exe", "Battle.net.exe"]),
+            Some(Companion::BattleNet)
+        );
+        assert_eq!(
+            Companion::of(["launcher.exe", "Launcher.exe"]),
+            None,
+            "any launcher's name"
+        );
+        assert_eq!(
+            Companion::marked(["launcher.exe", "Launcher.exe"], Some("rockstar")),
+            Some(Companion::Rockstar)
+        );
+        assert_eq!(
+            Companion::marked(["launcher.exe", "Launcher.exe"], Some("ea")),
+            None
+        );
+        assert_eq!(
+            Companion::marked(["upc.exe"], Some("rockstar")),
+            Some(Companion::UbisoftConnect),
+            "by its names alone"
+        );
+        assert_eq!(
+            Request::parse("show ea"),
+            Some((Request::Show, Companion::EaApp))
+        );
     }
 }

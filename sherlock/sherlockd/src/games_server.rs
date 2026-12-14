@@ -1,15 +1,18 @@
 //! Sherlock's games server (lot A-18, ADR 0044), started by `sherlockd --games-server` as one
-//! of Sherlock's own MCP servers: the launchers found (Steam, Lutris, Heroic, native or
-//! Flatpak), their installed games with their play time, the graphics cards and the light mode,
-//! Proton's log of a Steam game; and a game launched by its launcher.
+//! of Sherlock's own MCP servers: the launchers found (Steam, Lutris, Heroic, Prism Launcher, the
+//! RSI Launcher, native or Flatpak) and the games added by hand, their installed games with their
+//! play time (a Prism instance with its Minecraft and its mod loader), the graphics cards and the
+//! light mode, Proton's log of a Steam game; and a game launched by its launcher.
 //!
 //! Reads are reads; launching a game is an action (the user's consent), by its identifier
-//! (`steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`) and its name, both from the
-//! list: the server launches only a game it found installed, under that name, so that the
-//! consent window shows which game starts. The launcher gets an emptied environment, the
-//! game's URL as its only argument, and an activation token from the compositor, so that the
-//! game's window comes forward. No game is installed nor removed here: Steam itself is a
-//! package (the packages server).
+//! (`steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>`, `prism:<instance>`,
+//! `rsi:star-citizen`, `manual:<slug>`) and its name, both from the list: the server launches only
+//! a game it found installed, under that name, so that the consent window shows which game starts.
+//! The launcher gets an emptied environment, the game's URL as its only argument (Prism:
+//! `--launch` and the instance; the RSI Launcher's helper: its command and its prefix; a game
+//! added by hand: `env` with its folder, its variables and its program), and an activation token
+//! from the compositor, so that the game's window comes forward. No game is installed nor removed
+//! here: Steam itself is a package (the packages server).
 //!
 //! « Rendre compatible » (lot J-30): `diagnostiquer_jeu` reads why a game fails and the fixes to
 //! try (`games::compat`), as data; `corriger_jeu` applies one of them after a consent, and
@@ -44,8 +47,8 @@ const TOOLS: [(&str, Declared, &str, &[&str]); 8] = [
     (
         "lister_lanceurs",
         READ,
-        "Liste les lanceurs de jeux trouvés (Steam, Lutris, Heroic), natifs ou Flatpak, et \
-         leurs bibliothèques.",
+        "Liste les lanceurs de jeux trouvés (Steam, Lutris, Heroic, Prism Launcher, RSI \
+         Launcher), natifs ou Flatpak, et leurs bibliothèques.",
         &[],
     ),
     (
@@ -115,12 +118,12 @@ pub(crate) fn tools() -> Vec<Value> {
                     None => argument,
                 };
                 let schema = match argument {
-                    "lanceur" => json!({ "type": "string", "enum": ["steam", "lutris", "heroic"] }),
+                    "lanceur" => json!({ "type": "string", "enum": ["steam", "lutris", "heroic", "prism", "rsi", "manual"] }),
                     "lignes" => json!({ "type": "integer", "minimum": 1, "maximum": MAX_LINES }),
                     "nom" => json!({ "type": "string", "maxLength": 200 }),
                     "correctif" => json!({ "type": "string", "maxLength": 100 }),
                     _ => json!({ "type": "string", "maxLength": 100,
-                                 "description": "steam:<appid>, lutris:<slug> ou heroic:<runner>:<appName>" }),
+                                 "description": "steam:<appid>, lutris:<slug>, heroic:<legendary|gog|nile>:<appName>, prism:<instance>, rsi:star-citizen ou manual:<slug>" }),
                 };
                 properties.insert(argument.to_owned(), schema);
             }
@@ -255,9 +258,8 @@ fn diagnosis(game: &Listed, found: &compat::Diagnosis) -> Value {
         .iter()
         .map(|f| {
             let (level, tool) = match f.level() {
-                compat::Level::Read => ("lecture", None),
-                compat::Level::Action => ("action", Some("corriger_jeu")),
-                compat::Level::Destructive => ("destructif", Some("refaire_prefixe_jeu")),
+                compat::Level::Action => ("action", "corriger_jeu"),
+                compat::Level::Destructive => ("destructif", "refaire_prefixe_jeu"),
             };
             json!({
                 "correctif": f.id(),
@@ -363,15 +365,31 @@ fn call(
             let launcher = match map.get("lanceur") {
                 None => None,
                 Some(_) => match text("lanceur")? {
-                    l @ ("steam" | "lutris" | "heroic") => Some(l),
-                    _ => return Err(String::from("lanceur : steam, lutris ou heroic")),
+                    l @ ("steam" | "lutris" | "heroic" | "prism" | "rsi" | "manual") => Some(l),
+                    _ => {
+                        return Err(String::from(
+                            "lanceur : steam, lutris, heroic, prism, rsi ou manual",
+                        ));
+                    }
                 },
             };
+            let prism = source::prism::Prism::find(places);
             let listed: Vec<Value> = source::all_games(&sources)
                 .iter()
                 .filter(|g| g.installed && launcher.is_none_or(|l| g.id.source() == l))
                 .take(MAX_GAMES)
-                .map(shown)
+                .map(|game| {
+                    let mut value = shown(game);
+                    if let Some(edition) = prism.as_ref().and_then(|p| p.edition(&game.id)) {
+                        value["minecraft"] = json!(edition.minecraft.map(|v| plain(&v, 40)));
+                        value["chargeur"] = json!(
+                            edition
+                                .loader
+                                .map(|(name, version)| format!("{name} {}", plain(&version, 40)))
+                        );
+                    }
+                    value
+                })
                 .collect();
             Ok(data(
                 &format!(
@@ -461,17 +479,8 @@ fn call(
                     plain(&wanted, 64)
                 ));
             };
-            match (fix.level(), name) {
-                (compat::Level::Destructive, "corriger_jeu") => {
-                    return Err(String::from("ce correctif passe par refaire_prefixe_jeu"));
-                }
-                (compat::Level::Read, _) => {
-                    return Ok(String::from(
-                        "protontricks n'est pas installé : il s'installe depuis Flathub \
-                         (com.github.Matoking.protontricks). Rien n'a changé.",
-                    ));
-                }
-                _ => {}
+            if (fix.level(), name) == (compat::Level::Destructive, "corriger_jeu") {
+                return Err(String::from("ce correctif passe par refaire_prefixe_jeu"));
             }
             compat::apply(source, &game.id, fix, places)
                 .map_err(|e| format!("le correctif a échoué : {}", plain(&e.to_string(), 200)))?;
@@ -526,7 +535,6 @@ mod tests {
             Fix::SwitchTool("proton_9".into()),
             Fix::InstallRuntime(eac),
             Fix::RestoreLaunchOptions,
-            Fix::GetProtontricks,
             Fix::ClearShaderCache,
             Fix::RepairPrefix,
             Fix::LinkDocuments,
@@ -548,7 +556,9 @@ mod tests {
         for verdict in [
             Verdict::Fixable,
             Verdict::Outside,
+            Verdict::NoFix,
             Verdict::Blocked { why: eac },
+            Verdict::NoJournal,
             Verdict::Unknown,
         ] {
             assert!(
@@ -579,6 +589,9 @@ mod tests {
             "lutris:hades",
             "heroic:legendary:Fortnite",
             "heroic:gog:1207658924",
+            "heroic:nile:amzn1.adg.product.5c6b1bc4-3d5e-4c43-9b8e-0e0d5b84c9e1",
+            "prism:1.20.1",
+            "manual:celeste",
         ] {
             assert!(valid_id(good), "{good}");
         }
@@ -591,8 +604,12 @@ mod tests {
             "lutris:--help",
             "heroic:epic:x",
             "heroic:gog:a&runner=x",
+            "heroic:nile:../x",
             "/usr/bin/steam",
             "steam:1:2",
+            "prism:--launch",
+            "prism:../x",
+            "manual:../x",
             "",
         ] {
             assert!(!valid_id(bad), "{bad}");

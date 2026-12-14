@@ -231,6 +231,11 @@ impl State {
 
     /// The edge of a covered screen the pointer at `pos` is against, with surfaces along it.
     fn touched_edge(&self, pos: Point<f64, Logical>) -> Option<(Output, Edge)> {
+        // A pointer a client locks or confines brings nothing out, wherever it rests (lot
+        // Q-279): the camera of a game, not the dock.
+        if self.pointer_constraint().is_some() {
+            return None;
+        }
         let output = &self.input_output_under(pos)?;
         let geometry = self.space.output_geometry(output)?;
         self.fullscreen_on(output)?;

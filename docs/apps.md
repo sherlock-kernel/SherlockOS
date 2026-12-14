@@ -100,7 +100,7 @@ high at most, centered in its room.
 | `main.rs` | The press handed to the service, renderer choice, logs, single instance, then `run` |
 | `lib.rs` | Layer-shell surface, the applications of the session, startup |
 | `catalog.rs` | The applications, sorted by name, their categories and icons, and the search |
-| `categories.rs` | The categories of the view and their table of correspondence (UI-15) |
+| `categories.rs` | The categories of the view and their table of correspondence (UI-15), re-exported from `sherlock_ui::categories`, which the store shares (lot ST-04) |
 | `recents.rs` | The applications started lately, in their file (UI-15) |
 | `reveal.rs` | Where the scroll area goes for the selected cell to show (UI-15) |
 | `app.rs` | State (`View`), messages, keys, update, view |
@@ -279,7 +279,8 @@ side is in `docs/dock.md`.
 Lot UI-15 turns the view into the Apps of macOS Tahoe. Batch UI-15a reads what the panel shows;
 UI-15b draws it.
 
-**Categories** (`categories.rs`). Each application belongs to one category of the view,
+**Categories** (`sherlock_ui::categories`, re-exported as `categories.rs`: one table, shared with
+the store since lot ST-04, `docs/store.md`). Each application belongs to one category of the view,
 read from the freedesktop `Categories` of its desktop entry by a table of correspondence
 (`RULES`): the rules are tried in this order and the first one that names a category of the entry
 wins, so that an audio editor (`AudioVideo;AudioVideoEditing`) is a creation tool. Names are compared exactly, as the
@@ -297,7 +298,8 @@ specification writes them; `X-…`, `Qt` or `GTK` are ignored.
 | « Autres » | Anything else (`Education`, `Science`…), and the entries without `Categories` |
 
 « Toutes » comes first; only the categories that hold an application have a chip
-(`Catalog::categories`). The search filters within the chosen category (`Catalog::filter`).
+(`Catalog::categories`). The store adds « Jeux » (`Category::Games`, `of_store`: any entry that
+says `Game`, before the rules); the view has no such chip, its games being the Games app's. The search filters within the chosen category (`Catalog::filter`).
 
 **Recent applications** (`recents.rs`). Neither the launcher nor the dock kept a list of the
 applications started lately: the view keeps one, the desktop ids most recent first, one per line,

@@ -1,0 +1,17 @@
+{
+  "library": [
+    {
+      "app_name": "Fortnite",
+      "art_cover": "https://cdn1.epicgames.com/offer/fn/EGS_Fortnite_2560x1440.jpg",
+      "art_logo": "https://cdn1.epicgames.com/offer/fn/EGS_Fortnite_Logo.png",
+      "art_square": "https://cdn1.epicgames.com/offer/fn/EGS_Fortnite_1200x1600.jpg",
+      "canRunOffline": false,
+      "developer": "Epic Games",
+      "folder_name": "Fortnite",
+      "is_installed": true,
+      "namespace": "fn",
+      "runner": "legendary",
+      "title": "Fortnite"
+    }
+  ]
+}

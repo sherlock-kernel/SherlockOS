@@ -112,6 +112,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "app-catalog"
+version = "2027.0.0"
+dependencies = [
+ "flate2",
+ "quick-xml",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "app-search"
+version = "2027.0.0"
+
+[[package]]
 name = "appearance-config"
 version = "2027.0.0"
 dependencies = [
@@ -366,6 +380,7 @@ dependencies = [
  "shell-protocol",
  "sherlock-state",
  "sherlock-ui",
+ "status-notifier",
  "system-services",
  "thiserror 2.0.21",
  "tracing",
@@ -725,6 +740,7 @@ dependencies = [
  "compositor",
  "desktop-config",
  "dock-config",
+ "docker-engine",
  "iced",
  "iced_exwlshell",
  "iced_runtime",
@@ -1032,6 +1048,14 @@ version = "2027.0.0"
 dependencies = [
  "mime-apps",
  "sherlock-ui",
+]
+
+[[package]]
+name = "docker-engine"
+version = "2027.0.0"
+dependencies = [
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -1512,6 +1536,7 @@ version = "2027.0.0"
 dependencies = [
  "libc",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -1526,11 +1551,14 @@ dependencies = [
  "iced_exwlshell",
  "iced_runtime",
  "iced_test",
+ "icon-theme",
  "image",
  "launcher",
  "libc",
+ "mime-apps",
  "shell-protocol",
  "sherlock-ui",
+ "status-notifier",
  "system-services",
  "tracing",
  "tracing-subscriber",
@@ -2412,9 +2440,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "lab"
+version = "2027.0.0"
+dependencies = [
+ "appearance-config",
+ "docker-engine",
+ "iced",
+ "iced_exwlshell",
+ "iced_test",
+ "sherlock-ui",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
 name = "launcher"
 version = "2027.0.0"
 dependencies = [
+ "app-search",
  "appearance-config",
  "desktop-config",
  "dock",
@@ -4235,6 +4279,28 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "status-notifier"
+version = "2027.0.0"
+dependencies = [
+ "futures-util",
+ "system-services",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "store"
+version = "2027.0.0"
+dependencies = [
+ "app-catalog",
+ "app-search",
+ "iced",
+ "icon-theme",
+ "image",
+ "sherlock-ui",
+]
 
 [[package]]
 name = "strict-num"

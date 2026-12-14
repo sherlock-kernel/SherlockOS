@@ -352,6 +352,7 @@ mod tests {
             .to_vec(),
             directory: Some(std::env::temp_dir()),
             inside: None,
+            read_back: false,
         };
         let size = GridSize {
             columns: 40,
@@ -854,6 +855,54 @@ mod tests {
         color::set_active(Theme::Dark);
     }
 
+    /// Lot L-15a: a Cargo project without justfile offers Cargo's commands, one `run` per
+    /// binary, and its aliases, read from a real folder.
+    #[test]
+    fn a_cargo_project_offers_cargo_s_commands() {
+        let scratch =
+            std::env::temp_dir().join(format!("inquiry-render-cargo-{}", std::process::id()));
+        let root = scratch.join("releve");
+        let _ = std::fs::remove_dir_all(&scratch);
+        for dir in [".git", "src/bin", ".cargo"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        write(
+            "Cargo.toml",
+            "[package]\nname = \"releve\"\nversion = \"0.1.0\"\n",
+        );
+        write("src/main.rs", "fn main() {}");
+        write("src/bin/import.rs", "fn main() {}");
+        write(
+            ".cargo/config.toml",
+            "[alias]\nxtask = \"run --package xtask --\"\n",
+        );
+        let mut app = board_app();
+        app.panes.get_mut(&1).unwrap().context = terminal::context::read(&root);
+        let _ = std::fs::remove_dir_all(&scratch);
+        for text in [
+            "cargo build",
+            "cargo run --bin releve",
+            "cargo run --bin import",
+            "cargo clippy",
+            "cargo xtask",
+            "run --package xtask --",
+            &look::recipes_note("Cargo.toml"),
+        ] {
+            assert!(found_at(&app, text, BOARD), "{text}");
+        }
+        // The theme is left alone: it is global, and the tests that read pixels back switch it.
+        for (size, name) in [
+            ((1920.0, 1080.0), "terminal-cargo-1920x1080"),
+            ((980.0, 620.0), "terminal-cargo-small"),
+        ] {
+            app.size = iced::Size::new(size.0, size.1);
+            settle_at(&mut app, size);
+            assert!(found_at(&app, "cargo test", size));
+            capture_at(&app, name, size);
+        }
+    }
+
     fn found_at(app: &App, what: &str, size: (f32, f32)) -> bool {
         let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
         ui.find(what).is_ok()
@@ -943,6 +992,145 @@ mod tests {
         assert!(app.panes[&1].session.running.is_some());
         assert!(found_at(&app, "just test-boot", BOARD));
         capture_at(&app, "terminal-running", BOARD);
+    }
+
+    /// The longest horizontal run of pixels of `tint` in `image`: its row, first and last
+    /// column, in pixels of the capture.
+    fn longest_run(image: &image::RgbaImage, tint: color::Color) -> (u32, u32, u32) {
+        let wanted = [tint.r, tint.g, tint.b];
+        let mut best = (0, 0, 0);
+        for y in 0..image.height() {
+            let mut start = None;
+            for x in 0..image.width() {
+                if image.get_pixel(x, y).0[..3] == wanted {
+                    let from = *start.get_or_insert(x);
+                    if x - from > best.2 - best.1 {
+                        best = (y, from, x);
+                    }
+                } else {
+                    start = None;
+                }
+            }
+        }
+        best
+    }
+
+    /// Lot Q-281: the shell is told the columns that the blocks and the prompt draw, whatever
+    /// the window's width. A full row of output and a full typed line are drawn whole, inside
+    /// their card: the card's own color after them, as wide as its padding at least.
+    #[test]
+    fn the_shell_is_told_the_columns_the_blocks_and_the_prompt_draw() {
+        color::set_active(Theme::Dark);
+        let colors = look::colors();
+        let (red, magenta) = (colors.ansi[1], colors.ansi[5]);
+        for width in [700.0, 931.0, BOARD.0, 1517.0] {
+            let size = (width, BOARD.1);
+            let mut app = board_app();
+            app.size = iced::Size::new(size.0, size.1);
+            settle_at(&mut app, size);
+            let columns = app.panes[&1].size().columns;
+            let full = "\u{2588}".repeat(columns);
+            // The cursor hidden, so that it does not cover the typed line's last cell.
+            let session = format!(
+                "\r\x1b[Kfill\r\n\x1b]133;C;cmdline_url=fill\x07\x1b[31m{full}\x1b[0m\r\n\
+                 \x1b]133;D;0\x07\x1b]133;A\x07\x1b]133;B\x07\x1b[35m{full}\x1b[0m\x1b[?25l"
+            );
+            marked(&mut app, 1, session.as_bytes());
+            settle_at(&mut app, size);
+            assert_eq!(app.panes[&1].size().columns, columns, "{width}");
+            // The finished blocks reflowed to them.
+            for block in &app.panes[&1].session.blocks {
+                assert!(block.output.rows.iter().all(|r| r.len() == columns));
+            }
+            let name = format!("terminal-columns-{width}");
+            capture_at(&app, &name, size);
+            let image = captured(&name);
+            // The capture is at scale 2; each cell on whole pixels.
+            let cell = cell_size(look::FONT_SIZE).0;
+            let expected = columns as f32 * cell * 2.0;
+            for (what, tint, padding) in [
+                ("output", red, look::BLOCK_PADDING.1),
+                ("prompt", magenta, look::PROMPT_PADDING),
+            ] {
+                let (y, first, last) = longest_run(&image, tint);
+                let drawn = (last + 1 - first) as f32;
+                assert!(
+                    (drawn - expected).abs() <= 2.0,
+                    "{width}: the {what} draws {drawn} of {expected} pixels, {columns} columns"
+                );
+                let card = image.get_pixel(first - 1, y).0;
+                let room = (last + 1..image.width())
+                    .take_while(|&x| image.get_pixel(x, y).0 == card)
+                    .count() as f32;
+                assert!(
+                    room >= 2.0 * padding - 2.0,
+                    "{width}: the {what}'s card has {room} pixels after its last column"
+                );
+            }
+        }
+    }
+
+    /// Lot Q-281: `ls` on a terminal pads its columns with tabs: room, not glyphs, every
+    /// column starting on its stop. A visual reference.
+    #[test]
+    fn ls_columns_padded_with_tabs() {
+        color::set_active(Theme::Dark);
+        let mut app = board_app();
+        settle_at(&mut app, BOARD);
+        let names = [
+            "cargo-target",
+            "claude-wsl.tar.gz",
+            "compositor-Q-277-release",
+            "home-cles-config.tar.gz",
+            "pkg-build",
+            "scripts.tar.gz",
+            "sherlockOs",
+            "sherlockOs-beta4",
+            "sherlockOs-depot-complet.bundle",
+            "wt-847",
+            "wt-adr-store",
+            "wt-G-03-xwayland-gpu",
+            "wt-G-08-star-citizen",
+            "wt-G-11-heroic",
+            "wt-J-16-discord-ptt",
+            "wt-L-15-inquiry",
+            "wt-lot-J-51a",
+            "wt-lot-Q-223",
+        ];
+        // As GNU ls lays them out: six rows, columns as wide as their longest name and the
+        // gap after it, padded with tabs to their start.
+        let rows = 6;
+        let mut output = String::new();
+        let starts = [0usize, 32, 72];
+        for row in 0..rows {
+            let mut at = 0;
+            for (index, name) in names.iter().enumerate().skip(row).step_by(rows) {
+                let start = starts[index / rows];
+                while at < start {
+                    let next = (at / 8 + 1) * 8;
+                    output.push('\t');
+                    at = next;
+                }
+                output.push_str(&format!("\x1b[1;34m{name}\x1b[0m"));
+                at += name.len();
+            }
+            output.push_str("\r\n");
+        }
+        let session = format!(
+            "\r\x1b[Kls\r\n\x1b]133;C;cmdline_url=ls\x07{output}\
+             \x1b]133;D;0\x07\x1b]133;A\x07\x1b]133;B\x07"
+        );
+        marked(&mut app, 1, session.as_bytes());
+        let pane = app.panes.get(&1).unwrap();
+        let block = pane.session.blocks.last().unwrap();
+        assert_eq!(block.command, "ls");
+        assert_eq!(block.output.len(), rows);
+        let text = block.output.text();
+        assert!(
+            text.starts_with("cargo-target\t\t\tsherlockOs\t"),
+            "{text:?}"
+        );
+        capture_at(&app, "terminal-ls-tabs", BOARD);
     }
 
     #[test]

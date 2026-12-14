@@ -515,9 +515,10 @@ are ours (application icons, line icons as symbolic ones, a round pixmap): no ot
 
 | Module | Role |
 | --- | --- |
-| `tray/watcher.rs` | `org.kde.StatusNotifierWatcher`, served by the bar |
+| `status-notifier/src/watcher.rs` | `org.kde.StatusNotifierWatcher`, served by the bar (by the Games interface in the game mode, lot G-12b) |
 | `tray/host.rs` | The host: reads the items and follows them, a stream of `Event` |
-| `tray/mod.rs` | An item, its properties, its pixmaps, what a click asks of it (`Request`) |
+| `status-notifier/src/lib.rs` | An item's properties, its pixmaps, its address (the crate `status-notifier`, shared with the Games interface since lot G-12b) |
+| `tray/mod.rs` | An item as the bar shows it, what a click asks of it (`Request`) |
 | `tray/icon.rs` | Where its icon is found |
 | `app/tray.rs` | The chevron, the popup, the clicks, the breath, an icon's menu |
 | `app/pins.rs` | Icons kept in the bar: the drag, the drop, their view (D-45a) |
@@ -906,6 +907,35 @@ say « Ce réseau se rejoint depuis les Réglages. », with « Ouvrir les Régla
 (lot D-26n). « Autre réseau… », at the end of the list,
 joins a hidden network by its name (32 bytes at most), its protection and its password
 (`802-11-wireless.hidden`, any access point).
+
+**Enhanced Open and captive portals** (lot Q-282). The security of a network comes from the
+key managements of its access point (`WpaFlags | RsnFlags`, `NM80211ApSecurityFlags` of
+`nm-dbus-interface.h`), never from its ciphers: 802.1X (`0x200`) or WPA3 Enterprise 192 bits
+(`0x2000`) is enterprise; then PSK (`0x100`), then SAE (`0x400`); OWE (`0x800`, Enhanced Open)
+and OWE transition mode (`0x1000`) are open, though the access point says `PRIVACY`; `PRIVACY`
+without any key management is WEP. The hotspots of schools and stations use OWE: they were
+« Entreprise ou WEP » before, and could not be joined. An open network is joined without a
+security setting: on an OWE access point, NetworkManager completes it to `key-mgmt=owe`. On the
+open access point of the transition mode, an OWE that fails (a device without OWE) is followed
+by the same network plain open: `AddConnection` without security, then `ActivateConnection`
+through that access point, which NetworkManager accepts when it says only `KEY_MGMT_OWE_TM`.
+The bar, Control Room and the installer share this (`system_services::network`).
+
+Once joined, NetworkManager's connectivity check (`Connectivity`) says `NM_CONNECTIVITY_PORTAL`
+(2) when a login page intercepts the traffic. Arch's `networkmanager` turns the check on
+(`/usr/lib/NetworkManager/conf.d/20-connectivity.conf`, `uri=http://ping.archlinux.org/nm-check.txt`,
+every 300 s by default); SherlockOS keeps it and adds nothing. The bar follows it (`live::reach`,
+on the same `PropertiesChanged` as the icons) and, for a portal behind the primary connection,
+opens NetworkManager's check address (`ConnectivityCheckUri`, plain `http` only, else Arch's)
+with the default browser (`xdg-open`), which the portal answers with its login page, and sends
+the notification « Connexion requise pour CESI_HotSpot » (the connection's `Id`). Once per
+active connection: read again, nothing opens; a new join, or a portal back after the Internet
+answered (`NM_CONNECTIVITY_FULL`, a session ended), opens it again. While the portal holds, the
+bar asks `CheckConnectivity` every 15 s, 10 minutes at most (`live::recheck`, polkit
+`network-control`), so the exclamation mark leaves as soon as the login is done rather than at
+NetworkManager's next check. The installer's live session has no bar: no portal page opens there.
+None of this was tried on a real captive portal yet; the tests run against a fake
+NetworkManager on a private bus (`tests/quick.rs`) and on the bar's state (`app.rs`).
 
 **Joining, to its end** (D-20e). `AddAndActivateConnection` and `ActivateConnection` answer
 before the network is joined: the bar then follows the activation they return (`StateChanged`

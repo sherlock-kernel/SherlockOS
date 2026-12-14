@@ -21,12 +21,14 @@ depends_of() {
     ' "$pkgbuild" | tr -s ' ()=' '\n' | grep -vx 'depends' | grep -v '^$' || true
 }
 
-REQUIRED=(wireless-regdb)
+# wireless-regdb: the Wi-Fi of the country; nano: a text editor in a console (lot G-05);
+# archlinux-appstream-data: the store's catalog of Arch's applications (ADR 0065, lot ST-01).
+REQUIRED=(wireless-regdb nano archlinux-appstream-data)
 status=0
 for package in "${REQUIRED[@]}"; do
     found=no
     for meta in sherlockos-base sherlockos-hardware; do
-        if depends_of "$meta" | grep -qx "$package"; then
+        if grep -qx "$package" < <(depends_of "$meta"); then
             found="$meta"
         fi
     done

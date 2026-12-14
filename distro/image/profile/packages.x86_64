@@ -11,12 +11,17 @@ intel-ucode
 networkmanager
 wireless-regdb
 polkit
-# The installer's window: Mesa (Vulkan for AMD and Intel cards, lavapipe in software, also on an
-# NVIDIA-only machine, whose driver the key never loads), and the fonts of sherlock-ui.
+# The installer's window: Mesa (Vulkan for AMD and Intel cards, lavapipe in software), and the
+# fonts of sherlock-ui.
 mesa
 vulkan-radeon
 vulkan-intel
 vulkan-swrast
+# NVIDIA's open modules and their libraries (EGL, GBM, the GSP firmware), for a machine whose only
+# card is NVIDIA Turing or later (RTX 20 and later): without them no card of that machine can draw
+# the installer (issue #985). An older NVIDIA card keeps nouveau (airootfs/etc/modprobe.d).
+nvidia-open
+nvidia-utils
 noto-fonts
 inter-font
 ttf-jetbrains-mono

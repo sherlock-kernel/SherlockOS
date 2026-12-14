@@ -112,6 +112,12 @@ impl App {
         {
             words = words.push(sherlock_ui::component::progress_bar(done));
         }
+        // An install that failed: where its log is, under why (lot G-08b).
+        if let Some(Status::Failed(_)) = self.progress(id).map(|p| p.status)
+            && let Some(log) = self.install_log_line(id)
+        {
+            words = words.push(muted(log, look::META_SIZE));
+        }
         let main = button(
             row![picture, words]
                 .spacing(look::PANEL_PADDING)
@@ -161,7 +167,11 @@ impl App {
                 };
                 (line, None)
             }
-            Group::Running if self.stalled(id).is_some() => {
+            // Stuck, or its install failed (lot G-08b): why, in amber.
+            Group::Running
+                if self.stalled(id).is_some()
+                    || matches!(self.progress(id).map(|p| p.status), Some(Status::Failed(_))) =>
+            {
                 (self.state_line(id), Some(p.amber_text.into()))
             }
             Group::Running => {
@@ -188,6 +198,7 @@ impl App {
         }
         let (words, style): (_, super::Style) = match &target {
             Target::ResumeIn(_) => (t::CONTINUE, Box::new(look::play(focused))),
+            Target::Reinstall(_) => (t::RETRY, Box::new(look::play(focused))),
             Target::Play(_) => (t::PLAY, Box::new(look::play(focused))),
             _ => (t::CANCEL, Box::new(look::danger(focused))),
         };

@@ -23,7 +23,10 @@ Every color, size, duration and text is in `sherlock_ui::lock::screen`.
   the pointer, as soon as the pointer gets there (lot Q-61). The form goes there in a fade
   (lot Q-62, `src/moving.rs`): it fades out where it was and fades in, rising, on the new screen,
   in `FORM_MOVE` (320 ms); a new move starts from where it is on each screen; what is typed stays;
-  with « Réduire les animations », it jumps.
+  with « Réduire les animations », it jumps. Before the keyboard comes, the form is on the first
+  lock surface, that of the first `wl_output`: the compositor plugs the main screen in first
+  (lot G-04), so that it is the main screen and not the first connector of the card; a pointer on
+  no screen counts as on the main one.
 - **The bottom corner** (lot D-25i, `src/status.rs`), with the form, discreet, in the secondary
   color: the network (Wi-Fi with its signal, a cable, or none), the keyboard layout (« FR »,
   picked as the compositor picks it: `keyboard.conf`, `XKB_DEFAULT_LAYOUT`, the system's, then

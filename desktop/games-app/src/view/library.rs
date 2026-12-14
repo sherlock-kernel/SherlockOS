@@ -6,12 +6,12 @@
 //! is read.
 
 use games::source::{Listed, Status};
-use iced::widget::{Space, button, column, container, float, row, scrollable, stack};
+use iced::widget::{Space, button, column, container, row, scrollable, stack};
 use iced::{Alignment, Length};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::typography;
 
-use super::{Part, fraction, label, muted, title};
+use super::{Part, fraction, label, muted};
 use crate::app::library::{BAR_HEIGHT, Filter};
 use crate::app::{App, Message, Picture, Target};
 
@@ -73,6 +73,11 @@ impl App {
             (Some(Status::Damaged), _) => {
                 state.line = say(t::COVER_MISSING.get());
                 state.tone = Tone::Warning;
+            }
+            (Some(Status::Failed(_)), _) => {
+                state.line = say(t::INSTALL_FAILED.get());
+                state.tone = Tone::Warning;
+                state.dimmed = !game.installed;
             }
             // Waiting for its launcher: an update of a game installed, or its first download.
             _ if progress.is_some() || self.queued(id) => {
@@ -256,12 +261,7 @@ impl App {
                     1.0
                 })
                 .into(),
-            None => {
-                container(title(game.name.as_str(), look::NAME_SIZE).align_x(Alignment::Center))
-                    .center(Length::Fill)
-                    .padding(look::SMALL_GAP)
-                    .into()
-            }
+            None => super::generated_cover(&game.id, game.name.as_str(), look::SECTION_TITLE_SIZE),
         };
         let mut layers = stack![picture];
         if let Some((done, paused)) = state.bar {
@@ -286,7 +286,7 @@ impl App {
             .style(look::cover(focused));
         let scale = self.motion.focus_scale();
         let tile: Part<'a> = if focused && scale > 1.0 && self.motion.entered() >= 1.0 {
-            float(tile).scale(scale).style(look::glow).into()
+            super::grown(tile, scale)
         } else {
             tile.into()
         };
@@ -338,7 +338,7 @@ impl App {
         } else {
             self.library_count()
         };
-        let room = self.logical().width - 2.0 * look::MARGIN + look::GRID_GAP;
+        let room = self.logical().width - 2.0 * self.margin() + look::GRID_GAP;
         let fit = ((room / (look::RESULT_TILE.0 + look::GRID_GAP)).floor() as usize).max(1);
         let tiles = games.into_iter().take(fit).map(|g| self.result_tile(g));
         column![

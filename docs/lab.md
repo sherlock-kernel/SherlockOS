@@ -1,0 +1,308 @@
+# The Lab
+
+`desktop/lab` is the Lab (J9), the development environment of the desktop: « Labo » in French.
+Its program is `sherlockos-lab`, its app id and desktop entry `lab`, its icon `lab` (the green
+tile of `sherlock_ui::app_icon::AppIcon::Lab`). The Labo board (`docs/design/planches/Labo.dc.html`
+and its light twin) draws it. It comes in lots: L-10 lays its window and its navigation, L-11
+lists the containers, starts, stops and restarts them and reads their logs, L-12 makes the
+sandboxes, freezes them, cuts their network and throws them away, L-14 makes projects from
+templates and L-13 pins and installs a project's tools.
+
+## The window (lot L-10)
+
+An `xdg_toplevel` window made by `iced_exwlshell`, as Sherlock's application (ADR 0029), 1180
+by 720 at first. It follows the theme of the appearance file live, with its fade (ADR 0019).
+
+| Part | What it shows |
+| --- | --- |
+| Title bar | The Lab's icon, « Labo », « Tout pour développer, déjà en place », the three window buttons; a drag moves it, a double click maximizes it |
+| Sections, on the left (208) | One entry per section: « Bacs à sable » and « Conteneurs » with their count (how many of each Docker lists), « Modèles de projet », « Outils ». Only the sections that do something are there: no « bientôt » entry; each later lot adds its own |
+| Docker's card, at the foot | A dot and the engine's state: « En marche · 29.1.0 » (green), « Pas installé » (grey), « Arrêté », « Sans accès » (amber), « Lecture de Docker… » until Docker answers |
+| The section open | Its title in Space Grotesk and its line, then its content |
+
+### Docker's states
+
+The Lab reads Docker through its API on the system's socket, `/run/docker.sock` (ADR 0009,
+`docs/containers.md`), with the workspace's client, `desktop/docker-engine` (ADR 0034's way: one
+HTTP/1.1 request per connection, bounded in time and size, no `docker` command, no shell),
+shared with Control Room's « Conteneurs » page. It reads it as the window opens, then every
+3 s while it stays open, in a task, off the interface thread. Docker missing is a state of its
+own (ADR 0060), and each state says what to do:
+
+| State | How it is known | What the Lab says |
+| --- | --- | --- |
+| Not installed | No `/usr/bin/dockerd` | « Docker n'est pas installé »: add the Development module in Control Room, on the Modules page |
+| Stopped | The socket is missing or refuses | « Docker est arrêté », and « Démarrer Docker »: `systemctl start --no-block docker.service`, for which polkit asks an administrator's password; a refusal is said under the button |
+| No access | The socket answers `EACCES`: the account is not in `docker` | « Ton compte n'a pas accès à Docker », with the command an administrator runs (`sudo gpasswd -a <account> docker`) and the login to do again after |
+| Running | `/version` answers | Its version on the card, the containers in « Conteneurs » (below) |
+
+**The permissions are Docker's own.** The Lab acts as the user, through the socket: whoever is in
+`docker` reaches it (the administrators, given it by `sherlockos-docker-group`,
+`docs/containers.md`), nobody else. The Lab never asks for more: no `sudo`, no `pkexec`; only the
+start of the service goes through polkit, as Control Room's. Sherlock's consent broker (ADR 0031)
+is for Sherlock's actions, not for the user's clicks.
+
+## The containers (lot L-11)
+
+« Conteneurs » lists every container Docker knows, running or not (`/containers/json?all=1`),
+the running ones first, then by name, in one card; « Actualiser » reads Docker at once, besides
+the read every 3 s. Each row holds:
+
+| Part | What it shows |
+| --- | --- |
+| Name | The container's name in the code font, its image and its Compose project under it |
+| State | A dot and the state: « En marche depuis 3 h » (green: when it started, asked of Docker with `GET /containers/{id}/json` for the running ones only, said in its largest whole unit), « En pause », « Redémarrage » (amber), « Arrêté », « Créé » (grey) |
+| Ports | As `docker ps` writes them: `3000→3000/tcp` when published on the host, `9229/tcp` when only exposed; a port Docker lists for IPv4 and IPv6 once |
+| Actions | « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal » always. While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
+
+Under 820 px of list, the actions go under the name and the state. Docker's refusal of an action
+is said under its row: « Ce conteneur n'existe plus. » (404), « Docker a refusé : <its own
+message> » (its first line, in English, bounded), « Docker n'a pas répondu à temps. » (the
+socket silent, 40 s at most for an action; a stop or a restart gives the container 10 s before
+Docker kills it).
+
+**« Journal »** opens the container's logs in place of the list: its last 500 lines of standard
+output and error (`/containers/{id}/logs?stdout=1&stderr=1&tail=500`), in the code font,
+without a terminal's colors, each line cut at 2,000 characters. Without a terminal Docker
+frames each write (8 bytes: its stream, its length), which the client takes off; with one, the
+bytes are as they are. « Suivre », on for a running container, reads them again with each tick
+and keeps the end in sight: it is a read every 3 s, not Docker's stream (`follow=1`), which
+the client's one bounded request per connection cannot hold. « Retour » goes back to the list.
+
+## The sandboxes (lot L-12)
+
+ADR 0010 builds the Lab's sandboxes on Docker: throwaway places to try code or a command, with
+the network cut and the home folder hidden. A sandbox is a container with the label
+`org.sherlockos.lab.sandbox`; « Bacs à sable » lists those, « Conteneurs » the others. They are
+not Sherlock's sandboxes, which run under bubblewrap without Docker (ADR 0061, `docs/sherlockd.md`)
+and are not shown here.
+
+**« Nouveau bac à sable »** opens a form: a name (1 to 32 lowercase letters, digits and `-`, not
+`-` first, and not a container's already; the form says what is wrong before anything is sent)
+and an image among five, `debian:stable-slim` (the default), `ubuntu:24.04`, `alpine:3`,
+`python:3-slim`, `node:22-slim`. « Créer » sends `POST /containers/create?name=<name>` with:
+
+| Field | Value | Why |
+| --- | --- | --- |
+| `Cmd` | `sleep infinity` | It stays up, for its shell |
+| `HostConfig.NetworkMode` | `none` | The network cut from its birth: only its loopback |
+| `Binds`, `Mounts` | empty | No folder of the machine, the home folder least of all |
+| `Privileged` | `false`, Docker's default capabilities | |
+| `SecurityOpt` | `no-new-privileges:true` | No setuid program gains a right |
+| `Memory`, `MemorySwap` | 2 GiB, no swap besides | A runaway script does not take the machine's memory |
+| `PidsLimit` | 512 | Nor fork without end |
+
+then starts it. An image not on the machine (`404`) is pulled first (`POST /images/create`,
+10 min at most; Docker says a failure in the lines of its answer), and the creation asked again.
+While Docker works, the button says « Création… »; its refusal is said under the form.
+
+Each row holds the name and image, the state (« Figé » for a paused one) and the network
+(« Réseau coupé », « Réseau ouvert » in amber), and the actions:
+
+| Action | When | What Docker is asked |
+| --- | --- | --- |
+| « Terminal » | Running | Nothing: `sherlockos-terminal --sandbox <name> -e docker exec -it <id> sh`, its tab « bac à sable : <name> » (`docs/terminal.md`), with Docker's id, never what was typed |
+| « Figer », « Reprendre » | Running, frozen | `POST /containers/{id}/pause`, `unpause` |
+| « Ouvrir le réseau » | Cut | `POST /networks/none/disconnect` (made in `none`, which shares with no other network; its refusal is let go), then `POST /networks/bridge/connect`: Docker's default bridge |
+| « Couper le réseau » | Open | `POST /networks/bridge/disconnect`, forced |
+| « Lancer » | Stopped | `POST /containers/{id}/start`, as a container's « Démarrer » |
+| « Jeter » | Always | First « Jeter <name> et tout ce qu'il contient ? », then `DELETE /containers/{id}?v=1&force=1`: killed and removed with its anonymous volumes |
+
+As for the containers, one action at a time, « En cours… » meanwhile, Docker's refusal under
+its row; the list is read again once Docker answers. A change that does not fit the state, or
+« Jeter » not confirmed, is not sent.
+
+Decided here, since ADR 0010 leaves it open: the network cut by `none` rather than by a network
+of its own (if opening fails, the sandbox stays cut); the throw-away by force in one request
+rather than a stop then a removal (a sandbox has nothing to save); the memory and process bounds
+above, Docker's default capabilities kept so that a package manager works once the network is
+open.
+
+## The project templates (lot L-14)
+
+« Modèles de projet » holds a small catalog shipped with the Lab: each template's files are in
+`desktop/lab/templates/<id>/`, embedded in the program (`include_str!`), so a project is made
+without the network. Each row shows the template's icon, name, line and the image of its dev
+container, then « Nom et dossier… » and « Créer ».
+
+| Template | Files | Dev container |
+| --- | --- | --- |
+| « Outil Rust en ligne de commande » (`outil-rust`) | `Cargo.toml`, `src/main.rs`, `README.md`, `.gitignore`, `rust-toolchain.toml` (`stable`) | `rust:1` |
+| « Script Python » (`script-python`) | `main.py`, `requirements.txt` (empty), `README.md` (the venv's commands), `.gitignore`, `.tool-versions` (`python 3.13`) | `python:3-slim` |
+| « App Node.js en TypeScript » (`app-node`) | `package.json`, `tsconfig.json`, `src/index.ts`, `README.md`, `.gitignore`, `.tool-versions` (`node 22`) | `node:22-slim` |
+| « Page web statique » (`page-web`) | `index.html`, `style.css`, `script.js`, `README.md` | None |
+| « Application Java avec Maven » (`app-java`) | `pom.xml` (Java 21), `src/main/java/app/App.java`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
+| « API Spring Boot avec PostgreSQL » (`api-spring`, lot L-14b) | `pom.xml` (Spring Boot 4.2, Java 21: web MVC, JDBC, the PostgreSQL driver, the test starter), `src/main/java/app/App.java` (`GET /` answers with the database's `select version()`), `src/main/resources/application.properties`, `src/test/java/app/AppTest.java`, `compose.yaml`, `Makefile`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
+| « API Node.js avec PostgreSQL » (`api-node`, lot L-14b) | `package.json` (`pg`, `npm start`, `npm test` with `node --test`), `src/index.js` (`GET /` on port 3000, as above), `src/db.js`, `test/db.test.js`, `compose.yaml`, `Makefile`, `README.md`, `.gitignore`, `.tool-versions` (`node 22`) | `node:22-slim` |
+
+`{{name}}` in a file becomes the project's name. The dev container is a
+`.devcontainer/devcontainer.json` naming the image, for an editor that opens a project in its
+container: the Lab pulls nothing and starts nothing.
+
+**« Créer »** is the one click: the project gets the template's folder name (`outil-rust`,
+`rust-tool` in English), or the first free one of `-2` to `-99`, in the projects' folder,
+`~/Projets` (Evidence's « Projets », `~/Projects` in English), made when missing. **« Nom et
+dossier… »** opens a form first: the name (1 to 64 lowercase letters, digits, `-` and `_`, a
+letter first: a folder's and a package's name, never a path; the form says what is wrong before
+anything is written) and « Choisir le dossier… », the desktop's folder chooser through
+xdg-desktop-portal's `FileChooser` (`directory`, on the session bus, as the games app asks for a
+file).
+
+In a task, off the interface thread, the project's folder is made alone first (`mkdir`, never
+an existing one, even empty: « Un dossier de ce nom existe déjà ici : rien n'a été remplacé. »),
+the files written in it with `O_EXCL`, and the folder removed whole if one fails; then
+`git init -q` runs there when git is installed (without a commit: no name or e-mail is asked).
+One project at a time; « Création… » meanwhile. The project made is said in a card, with
+whether git made its repository, and:
+
+| Button | What runs |
+| --- | --- |
+| « Ouvrir dans le terminal » | `sherlockos-terminal --working-directory <folder>` (`docs/terminal.md`) |
+| « Ouvrir le dossier » | `evidence <folder>`, the file manager |
+| « Fermer » | Nothing: the card goes |
+
+**The two templates with a database (lot L-14b)** keep the app on the machine and put
+PostgreSQL in Docker (`docs/containers.md`: `docker compose` is in the Development module), the
+same `compose.yaml` in both: one service `db`, `postgres:18`, its data in the named volume
+`db-data` (mounted on `/var/lib/postgresql`, the place of PostgreSQL 18's images), a healthcheck
+(`pg_isready -U app -d app` every 2 s), its port published on `127.0.0.1` only (`DB_PORT`, 5432
+by default, for two projects at once). The app reads `DATABASE_URL` (and, for Spring,
+`DATABASE_USER`, `DATABASE_PASSWORD`) and falls back on that dev database; its password,
+`dev-only-password`, is marked dev only in each file that holds it, and no other is written. The
+`Makefile` (make is in the Development module, just is not) gives Inquiry's recipes (L-15, read
+before `package.json`): `run` and `test` start the database first, `db-up` (`docker compose up -d
+--wait`, back once the healthcheck passes), `db-down`, `db-reset` (`down -v`, the data deleted).
+**« Créer » writes these projects as the others and starts nothing**: no container, no pull, no
+download (Maven and npm need the network at the first `make run`). The database is started by
+`make db-up` or `make run`, in Inquiry or any terminal; once started, its container is in
+« Conteneurs » under the project's compose name. Starting it from the Lab would run a compose
+file the user has not read yet, and the Lab speaks to Docker's API, not to compose. The dev
+container stays the app's image only: the database is the compose file's.
+
+Decided here: **no sandbox for a project.** A sandbox sees no folder of the machine (ADR 0010,
+L-12 above), and a project is a folder: a « Dans un bac à sable » choice would make a sandbox
+without the project in it, so there is none. A project is not one of Sherlock's projects either
+(ADR 0058): nothing is added to Sherlock's application. The plan's criterion names a Spring and
+Postgres template: it is « API Spring Boot avec PostgreSQL » (L-14b), written without the network
+like the others (Spring's dependencies come at the first build); the plain Maven one stays for a
+project without Spring.
+
+## The tools (lot L-13)
+
+« Outils » shows, for one project, the version of Rust, Node.js, Python and Java it pins and
+whether that version is installed; it pins one, and installs the one missing. The project is the
+one made last in « Modèles de projet », or the folder « Choisir le projet… » asks of the portal's
+chooser (as the templates' form).
+
+**Two managers, both Arch packages of the Development module**, each the standard of its
+language, read by the project's own tools outside the Lab too:
+
+| Tool | Manager | Pinned in, read in this order | Installed when |
+| --- | --- | --- | --- |
+| Rust | rustup (`/usr/bin/cargo` and `rustc` are its proxies) | `rust-toolchain`, `rust-toolchain.toml` (`[toolchain] channel`) | `$RUSTUP_HOME/toolchains/<version>-<arch>-unknown-linux-gnu` is there |
+| Node.js, Python, Java | mise | `mise.toml`, `.mise.toml` (`[tools]`), `.tool-versions`, then `.nvmrc`, `.python-version`, `pom.xml` (`maven.compiler.release`, `.source`, `java.version`) | `$MISE_DATA_DIR/installs/<tool>/` holds that version or one under it (`22` is `22.11.0`) |
+
+The Lab reads only the first 64 KiB file that names a tool, and only a plain string; another
+form (an inline table, a list) is said as « … nomme cet outil sous une forme que le Labo ne lit
+pas ». A version is 1 to 40 ASCII letters, digits, `.`, `_`, `+` and `-`, a letter or a digit
+first: anything else, read or typed, is refused before it reaches a command.
+
+| Row | What it shows |
+| --- | --- |
+| The tool | Its name; « Installée » (green) or « Pas installée » (amber) when a version is pinned |
+| Its pin | « Version 22, fixée dans .tool-versions », or « Aucune version fixée » |
+| Its manager missing | « rustup (or mise) n'est pas installé. Ajoute le module Développement dans Control Room, page Modules. » |
+| « Fixer… » | A field with the version pinned (else the templates' one), « Fixer », « Annuler » |
+| « Installer » | When the version pinned is not installed and its manager is there |
+
+**« Fixer »** writes Rust's channel in `rust-toolchain.toml`, the others' line in
+`.tool-versions` (under the name the file already gives, `nodejs` or `node`): every other line
+is kept, the file is written beside itself then renamed over, never half written, never through
+a link. A tool pinned in `mise.toml` or in the old `rust-toolchain` is not edited: « Ce projet
+fixe Python dans mise.toml. Change la version dans ce fichier. »
+
+**« Installer »** runs `rustup toolchain install <version>` or `mise install <tool>@<version>`
+in the project's folder, as the user (no root, no password: both install in the home folder),
+the version as one argument, no shell. Its standard output and error show as they come, in the
+code font, the last 200 lines of 500 bytes at most, without escapes. One install at a time;
+« Annuler » stops it (`SIGTERM` to its process group, `SIGKILL` 3 s later), « Fermer » takes
+the card away. Its end is said: installed, failed with its code, stopped, cancelled.
+
+To use mise's versions in a terminal, the user turns it on once in his shell
+(`mise activate`), as the section's line says; rustup's proxies need nothing.
+
+Decided here: **rustup and mise rather than Arch's packages of each version.** Arch ships one
+Node.js and one Python at a time, and its JDKs (`jdk21-openjdk`…) are switched for the whole
+machine by `archlinux-java`: two projects on two versions need a manager per user. mise reads
+asdf's `.tool-versions` and the files of nvm and pyenv; rustup is Rust's own. The managers are
+packages, updated with the system; **the versions they install come from their upstreams**
+(rust-lang.org, nodejs.org, the Python builds mise uses, the JDK vendors) into the user's home
+folder: they are not tested by the CI, not in the snapshots of `@`, and not updated by
+`sherlockos-update`. ADR 0060 leaves the Development module's content to its lots; the author may
+want this choice in an ADR of its own.
+
+## Packaging
+
+The package `sherlockos-lab` ships `/usr/lib/sherlockos/sherlockos-lab`, its link
+`/usr/bin/sherlockos-lab` and `lab.desktop`. It belongs to the module Development (ADR 0060,
+`docs/modules.md`): `sherlockos-module-development` depends on it, beside Docker, and on
+`rustup` and `mise` for its tools.
+
+## Tests
+
+`cargo test -p lab` (`src/app/tests.rs`), against a fake Docker on a socket of the test, never
+the machine's:
+
+| Test | What it checks |
+| --- | --- |
+| `docker_missing_stopped_and_closed_are_said_apart` | Each state of the engine read and said with what to do; « Démarrer Docker » asked once, its wait, polkit's refusal |
+| `a_running_docker_is_read_through_its_socket_and_counted_in_the_sections` | The version and the containers read through the socket, reads only; the count beside « Conteneurs »; the section's entry |
+| `the_tick_waits_for_the_read_under_way` | No second read while one runs |
+| `the_window_speaks_english_too` | The texts of `lab.ftl` in English |
+| `the_containers_are_listed_with_their_state_ports_and_uptime` | The list from the fake: names, images, projects, ports, uptime; when it started asked for the running container only; each button's message |
+| `an_action_goes_to_docker_once_and_its_refusal_is_said` | An action that does not fit the state is not sent, one at a time, « En cours… »; Docker's answers read (204, 304, 404, its message, a silent socket), an id that is not Docker's never sent; each refusal said |
+| `the_logs_are_read_followed_and_closed` | Docker's frames taken off and the colors left out; followed, read again with each tick, one read at a time; another container's lines left; « Suivre » and « Retour » |
+| `an_uptime_is_said_in_its_largest_unit` | Seconds, minutes, hours, days |
+| `the_sandboxes_are_listed_apart_with_their_state_and_network` | The label tells them apart; frozen, network open or cut, stopped; each button's message |
+| `a_sandbox_is_named_checked_and_made_sealed` | A wrong or taken name never sent; « Création… », Docker's refusal; the body sent (network `none`, no folder); an image pulled when missing, its failure read from its lines |
+| `a_sandbox_is_frozen_cut_and_thrown_away_once_confirmed` | A change that does not fit is not sent, « Jeter » only once confirmed, one at a time; the requests of each change |
+| `a_running_sandbox_s_shell_opens_in_the_terminal` | A fake terminal given `--sandbox <name> -e docker exec -it <id> sh` for the running one only; a missing terminal said |
+| `the_sandboxes_speak_english_too` | The sandboxes' texts in English |
+| `a_template_makes_its_project_in_one_click` | « Créer » sends the template, one at a time, « Création… »; the files written with the name, `.gitignore` and the dev container; a fake git run in the folder; the next free name; without git, the project all the same |
+| `a_template_with_a_database_brings_its_compose_file_and_recipes` | Both templates with a database in the catalog, « Créer » as for the others; their `compose.yaml` (`postgres:18`, `127.0.0.1`, the named volume, the healthcheck, the dev password marked), the app's config read from the environment with the dev database by default, no other password in any file; the `Makefile`'s targets as Inquiry lists them, `run` and `test` after `db-up`, recipes under tabs; the `.tool-versions` read by « Outils »; the name in `pom.xml`, the Java classes, `package.json` |
+| `a_project_is_named_placed_and_never_written_over` | A wrong name not sent; the chooser's folder and its failure; a folder already there left as it was; a name that is a path, a parent that is a file refused |
+| `a_project_made_opens_in_the_terminal_and_in_evidence` | Fake programs given `--working-directory <folder>` and `<folder>`; each missing one said |
+| `the_templates_speak_english_too` | The templates' texts in English; every default folder name a valid name in both languages |
+| `a_project_s_tools_are_read_with_what_is_installed` | Each pin from its file and in order (`.tool-versions` before `.nvmrc`, `pom.xml`), installed or not from fake rustup and mise folders (`22` is `22.11.0`, `3.12` is not `3.11.9`); a form not read and a version refused said; rustup and mise missing, what to do, no « Installer » |
+| `the_tools_section_opens_on_the_project_made_or_the_one_chosen` | No project, the one made, the chooser's folder and its failure; another folder's read let go |
+| `a_version_is_pinned_in_its_file_and_nothing_else_changes` | A refused version never written; the tool's line only, under its name; `rust-toolchain.toml`'s channel; nothing left of the write; `mise.toml` and `rust-toolchain` not edited; a link and a file too large left as they were |
+| `a_missing_version_is_installed_with_its_output_shown` | A fake mise given `install python@3.12` in the project's folder, its two streams shown, its end; one at a time, no pin meanwhile; a fake rustup's failure and code; a program missing |
+| `a_cancelled_install_stops_its_command` | The subscription dropped, the fake's process stopped; « Annuler », an end that comes too late |
+| `the_tools_speak_english_too` | The tools' texts in English |
+| `captures_of_the_lab` | `target/tmp/lab-<reading/absent/stopped/denied/containers/logs/sandboxes/templates/tools>-<dark/light>-<1080p/small>-tiny-skia.png`; `lab-containers-dark-1080p`, `lab-containers-light-small`, `lab-sandboxes-dark-1080p`, `lab-sandboxes-light-small`, `lab-templates-dark-1080p`, `lab-templates-light-small`, `lab-tools-dark-1080p` and `lab-tools-light-small` are references of `visual-check` |
+
+`cargo test -p docker-engine` checks the client: an answer read whole, chunked or bounded; the
+containers, their ports and the room read from Docker's answers; a log's frames, colors and
+tail; Docker's times (RFC 3339) to the second; a sandbox's name checked, and what it is made
+with (`sandbox.rs`).
+
+Not tried for real: the window in a session, the start of the service through polkit, a real
+Docker (its logs with and without a terminal, a stop that takes its 10 s, a restart). For the
+sandboxes, against a real Docker: a script in one reaching neither the network nor the home
+folder (ADR 0010's proof, plan's criterion of L-12), the network opened from `none` and cut
+again, a pull of each image, the shell in the terminal. For the templates: the portal's folder
+chooser in a session, the terminal and Evidence opened on a project, a build of each template
+(only the Rust and Python ones were run, by hand; the Node, Java and dev container ones were
+not, nor their images). For the templates with a database: `docker compose config` accepts
+their `compose.yaml` and `make -n` their `Makefile`; Spring Boot 4.2.0's starters were looked up
+on Maven Central and `pg` 8 on npm, but no Maven or npm build ran, no `postgres:18` was pulled,
+and the healthcheck, `make run` and `make test` against a real database were not tried.
+
+For the tools: a real rustup or mise (no toolchain was installed on the machine of the
+lot: fakes only), a real install's output and its cancel midway (what mise leaves of a version
+cut while it is extracted), the activation of mise in Inquiry's shells, the portal's chooser,
+the criterion of the plan (two projects on Java 17 and 21 at once) by hand.
+
+`tools.rs` checks a version, the pins read from each file and the lines a pin changes;
+`tools/install.rs` the lines of the output and a job's arguments. `templates.rs` checks a project's name and that every template's files are relative and small;
+`chooser.rs` the portal's `file://` answers.

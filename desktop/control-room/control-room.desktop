@@ -2,7 +2,9 @@
 Type=Application
 Name=Control Room
 GenericName=Réglages
+GenericName[en]=Settings
 Comment=Règle l'apparence, le pavé tactile et le reste du système
+Comment[en]=Set the appearance, the touchpad and the rest of the system
 Exec=control-room
 Icon=control-room
 Terminal=false

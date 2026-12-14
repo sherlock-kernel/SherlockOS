@@ -352,6 +352,7 @@ impl App {
                 command: Vec::new(),
                 directory: self.focused().and_then(Pane::folder),
                 inside: None,
+                read_back: false,
             }
         };
         let size = self.focused().map_or(FIRST_SIZE, Pane::size);
@@ -1098,6 +1099,7 @@ impl App {
                 .to_vec(),
             directory: self.focused().and_then(Pane::folder),
             inside: Some(crate::pane::Inside::Container(name.to_owned())),
+            read_back: false,
         };
         let Some(notes) = self.notes.clone() else {
             return;

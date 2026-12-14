@@ -283,7 +283,10 @@ fn route(fingers: u32) -> Route {
 
 /// Route of a pinch of `fingers`: four for the applications view.
 fn pinch_route(fingers: u32) -> Route {
-    if fingers == APPLICATIONS_FINGERS {
+    // The game mode has no applications view (lot J-47).
+    if fingers == APPLICATIONS_FINGERS && crate::mode_switch::in_game_mode() {
+        Route::Reserved
+    } else if fingers == APPLICATIONS_FINGERS {
         Route::Pinch(Pinch::default())
     } else {
         route(fingers)
@@ -345,6 +348,8 @@ impl State {
         // The gesture key held during a swipe is not alone (D-33 review).
         self.overview.cancel_tap();
         let route = match fingers {
+            // The game mode has no workspaces nor Mission Control (lot J-47).
+            COMPOSITOR_FINGERS if crate::mode_switch::in_game_mode() => Route::Reserved,
             COMPOSITOR_FINGERS => {
                 let view = self.workspace_view(self.now());
                 let model = self.workspaces();

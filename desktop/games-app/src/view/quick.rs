@@ -16,7 +16,7 @@ use sherlock_ui::typography;
 use super::panel::{Choice, End, Lead};
 use super::{label, muted, overline, title};
 use crate::app::{App, Message, Picture};
-use crate::quick::{DiscordState, Item, Page};
+use crate::quick::{DiscordState, Item, Page, Panel};
 
 type Part<'a> = Element<'a, Message>;
 
@@ -60,13 +60,20 @@ impl App {
             return Space::new().into();
         };
         let heading = match menu.page {
-            Page::Main => t::QUICK_TITLE,
-            Page::Networks => t::WIFI,
-            Page::Fps => t::FPS_LIMIT,
-            Page::Power => t::POWER,
+            Page::Main => t::QUICK_TITLE.get().to_owned(),
+            Page::Networks => t::WIFI.get().to_owned(),
+            Page::Fps => t::FPS_LIMIT.get().to_owned(),
+            Page::Power => t::POWER.get().to_owned(),
+            // The item's name, or the entry's that opened the level shown (lot G-12b).
+            Page::TrayMenu => menu
+                .tray_menu
+                .as_ref()
+                .and_then(|m| m.shown())
+                .map(|(title, _)| title.clone())
+                .unwrap_or_default(),
         };
         let mut top = row![
-            title(heading.get(), look::SECTION_TITLE_SIZE),
+            title(heading, look::SECTION_TITLE_SIZE),
             Space::new().width(Length::Fill),
         ]
         .spacing(look::SMALL_GAP)
@@ -113,6 +120,8 @@ impl App {
                     list = list.push(group(t::QUICK_PERFORMANCE));
                 }
                 Some(Item::Screenshot) => list = list.push(group(t::QUICK_TOOLS)),
+                Some(Item::Tray(0)) => list = list.push(group(t::QUICK_TRAY)),
+                Some(Item::Window(0)) => list = list.push(group(t::QUICK_WINDOWS)),
                 _ => {}
             }
             let cells: Vec<Part<'_>> = line
@@ -148,7 +157,7 @@ impl App {
             pinned = Some(bottom.into());
         }
         let hints = self.hint_bar(self.quick_hints().into_iter().map(|(b, w)| (b, w.get())));
-        let body = self.panel_body(top.into(), list, QUICK_LIST, pinned, hints.into());
+        let body = self.panel_body(top.into(), list, QUICK_LIST, pinned, hints.into(), false);
         let left = self.quick_keyboard.as_ref().map(|(keyboard, network)| {
             column![
                 title(
@@ -160,7 +169,11 @@ impl App {
             .spacing(look::SMALL_GAP)
             .into()
         });
-        self.panel_over(body, left, look::quick_scrim, Message::QuickToggle)
+        let panel = self.panel_over(body, left, look::quick_scrim, Message::QuickToggle);
+        match &self.leave {
+            Some(leave) => stack![panel, self.leave_layer(leave)].into(),
+            None => panel,
+        }
     }
 
     /// The game running: its cover, its name and since when, then « Revenir au jeu » and
@@ -392,6 +405,64 @@ impl App {
                     }
                 }
             }
+            // A companion that runs (ADR 0066): where its window is, A brings it back.
+            Item::Launcher(key) => {
+                let Some((companion, panel)) = s.launchers.iter().find(|(c, _)| c.key == *key)
+                else {
+                    return Space::new().into();
+                };
+                let value = match panel {
+                    Panel::Shown => t::OPEN,
+                    Panel::Hidden => t::COMPANION_HIDDEN,
+                    Panel::Closed => t::COMPANION_BACKGROUND,
+                };
+                choice(
+                    Lead::Icon(Icon::Maximize),
+                    companion.name,
+                    Some(value.get().to_owned()),
+                    End::Open,
+                )
+            }
+            // An icon of the notification area (lot G-12b): A activates it, X its menu.
+            Item::Tray(i) => {
+                let Some(tray) = s.tray.get(*i) else {
+                    return Space::new().into();
+                };
+                let lead = tray
+                    .icon
+                    .clone()
+                    .map_or(Lead::Icon(Icon::Maximize), Lead::Picture);
+                choice(lead, &tray.name, None, End::Nothing)
+            }
+            // An entry of its menu: greyed when it does nothing, its check mark or radio choice
+            // as a choice, a chevron when it opens a menu of its own.
+            Item::MenuEntry(i) => {
+                let entry = menu.tray_menu.as_ref().and_then(|m| m.shown());
+                let Some(entry) = entry.and_then(|(_, entries)| entries.get(*i)) else {
+                    return Space::new().into();
+                };
+                let end = match entry.toggle {
+                    _ if entry.submenu => End::Chevron,
+                    Some(on) => End::Chosen(on),
+                    None => End::Nothing,
+                };
+                if !entry.enabled {
+                    let shown = choice(Lead::Nothing, &entry.label, None, end);
+                    return self.choice_row(shown, None, ringed);
+                }
+                choice(Lead::Nothing, &entry.label, None, end)
+            }
+            Item::Window(i) => {
+                let Some(window) = s.windows.get(*i) else {
+                    return Space::new().into();
+                };
+                choice(
+                    Lead::Icon(Icon::Maximize),
+                    &window.title,
+                    None,
+                    End::Nothing,
+                )
+            }
             Item::Desktop => choice(
                 Lead::Icon(Icon::Desktop),
                 t::BACK_TO_DESKTOP.get(),
@@ -462,6 +533,7 @@ impl App {
     pub(crate) fn quick_hints(&self) -> Vec<(look::Button, Tr)> {
         use look::Button::*;
         let back = match &self.menu {
+            _ if self.leave.is_some() => t::LEAVE_STAY,
             Some(menu) if menu.page != Page::Main => t::HINT_BACK,
             _ => t::HINT_CLOSE,
         };
@@ -476,10 +548,26 @@ impl App {
             vec![(South, t::HINT_DONE), (East, t::HINT_CLOSE)]
         } else if self.holding_needed() {
             vec![(South, t::HINT_HOLD), (East, back)]
+        } else if let Some(Item::Launcher(_)) = self.menu.as_ref().and_then(|m| m.focused()) {
+            vec![(South, t::HINT_OPEN), (East, back)]
         } else if self.closes_discord() {
             vec![
                 (South, t::HINT_SELECT),
                 (West, t::DISCORD_CLOSE),
+                (East, back),
+            ]
+        } else if let Some(Item::Tray(_)) = self.menu.as_ref().and_then(|m| m.focused()) {
+            // An icon of the notification area: A activates it, X opens its menu (lot G-12b).
+            vec![
+                (South, t::HINT_OPEN),
+                (West, t::HINT_TRAY_MENU),
+                (East, back),
+            ]
+        } else if let Some(Item::Window(_)) = self.menu.as_ref().and_then(|m| m.focused()) {
+            // A window of « Fenêtres »: A shows it, X closes it (lot J-47).
+            vec![
+                (South, t::HINT_SELECT),
+                (West, t::HINT_CLOSE_WINDOW),
                 (East, back),
             ]
         } else {

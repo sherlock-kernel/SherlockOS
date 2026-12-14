@@ -7,12 +7,19 @@
 #   sherlockos-install-recipe [--files DIR] prepare ROOT
 #       before pacstrap: the initramfs's settings, so that the kernels' is never built for this
 #       machine (no autodetect)
-#   sherlockos-install-recipe [--files DIR] configure ROOT ARCH_DATE [MIGRATION]
+#   sherlockos-install-recipe [--files DIR] [--release-server URL [--release-serial SERIAL]]
+#                             configure ROOT ARCH_DATE [MIGRATION]
 #       after pacstrap: the system's files, pacman reading [sherlockos] first and Arch's archive
 #       at ARCH_DATE (YYYY/MM/DD) with [multilib], snapper and grub-btrfs, the kernel's command line, root locked,
 #       the locales, the migrations marked applied, the units enabled. With MIGRATION (NNNN, the
 #       last one this recipe knows), only those up to it: the packages installed may be newer
 #       than the recipe, and bring migrations it does not make (ADR 0055)
+#
+# --release-server: the release of [sherlockos] the system was installed from (https only, the
+# installer's engine gives <releases_url>/<tag> of the signed index it read), so that pacman has a
+# server from the first start, even offline; without it (the CI's disk), [sherlockos] names no
+# server until sherlockos-update reads a first index. --release-serial: that index's serial (14
+# digits), recorded for sherlockos-update, which then takes only a newer index (docs/updates.md).
 #
 # Not done here, as it is the machine's: the file systems and /etc/fstab, the initramfs, GRUB, the
 # language, the keyboard, the host name and the account.
@@ -29,14 +36,27 @@ fail() {
     exit 1
 }
 usage() {
-    fail "usage: sherlockos-install-recipe [--files DIR] prepare ROOT | configure ROOT ARCH_DATE [MIGRATION]"
+    fail "usage: sherlockos-install-recipe [--files DIR] [--release-server URL [--release-serial SERIAL]] prepare ROOT | configure ROOT ARCH_DATE [MIGRATION]"
 }
 
-if [[ "${1:-}" == --files ]]; then
+release_server=""
+release_serial=""
+while [[ "${1:-}" == --* ]]; do
     [[ $# -ge 2 ]] || usage
-    files="$2"
+    case "$1" in
+        --files) files="$2" ;;
+        --release-server) release_server="${2%/}" ;;
+        --release-serial) release_serial="$2" ;;
+        *) usage ;;
+    esac
     shift 2
-fi
+done
+# An address pacman reads as is in a mirrorlist: https, a host, a path of plain characters.
+[[ -z "$release_server" || "$release_server" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~%+-]+)+$ ]] ||
+    fail "the release server is an https:// address of plain characters, not $release_server"
+[[ -z "$release_serial" || "$release_serial" =~ ^[0-9]{14}$ ]] ||
+    fail "the serial of an index is 14 digits, not $release_serial"
+[[ -z "$release_serial" || -n "$release_server" ]] || fail "--release-serial goes with --release-server"
 [[ $# -ge 2 ]] || usage
 command="$1"
 root="$2"
@@ -51,7 +71,7 @@ prepare() {
 
 configure() {
     [[ $# -eq 1 || $# -eq 2 ]] || usage
-    local date="$1" through="${2:-}" mirrors submenu
+    local date="$1" through="${2:-}" mirrors folder submenu
     [[ -z "$through" || "$through" =~ ^[0-9]{4}$ ]] || fail "a migration is numbered NNNN, not $through"
     [[ "$date" =~ ^20[0-9]{2}/[01][0-9]/[0-3][0-9]$ ]] || fail "the date of Arch's archive is YYYY/MM/DD, not $date"
     [[ -f "$root/etc/pacman.conf" && -x "$root/usr/bin/bash" ]] ||
@@ -71,8 +91,10 @@ configure() {
         install -D -m 644 /dev/stdin "$root/etc/pacman.d/mirrorlist"
 
     # pacman reads our repository first, then Arch's, through the two mirrorlists the update
-    # service writes from the signed index, behind one link (ADR 0045, docs/updates.md). Until a
-    # first index is read, ours names no release, and Arch's is the archive at the date given.
+    # service writes from the signed index, behind one link (ADR 0045, docs/updates.md). Installed
+    # from an index (--release-server), ours names its release, in the folder of its serial as the
+    # update service would write it; else none until a first index is read. Arch's is the archive
+    # at the date given.
     sed -i -e '/^\[core\]$/i [sherlockos]\nSigLevel = Required DatabaseRequired\nInclude = /etc/pacman.d/sherlockos-mirrors/sherlockos\n' \
         -e 's|^\(#\{0,1\}\)Include = /etc/pacman.d/mirrorlist$|\1Include = /etc/pacman.d/sherlockos-mirrors/arch|' \
         "$root/etc/pacman.conf"
@@ -83,13 +105,22 @@ configure() {
     grep -qx 'Include = /etc/pacman.d/sherlockos-mirrors/arch' <(sed -n '/^\[multilib\]$/{n;p}' "$root/etc/pacman.conf") ||
         fail "the system's pacman.conf has no [multilib] to turn on"
     mirrors="$root/etc/pacman.d/sherlockos-mirrors"
-    install -d "$mirrors.d/0"
-    printf '# No release followed yet: sherlockos-update writes it from the first signed index.\n' \
-        >"$mirrors.d/0/sherlockos"
+    folder="${release_serial:-0}"
+    install -d "$mirrors.d/$folder"
+    if [[ -n "$release_server" ]]; then
+        printf '# The release this system was installed from, until sherlockos-update reads a newer index.\nServer = %s\n' \
+            "$release_server" >"$mirrors.d/$folder/sherlockos"
+    else
+        printf '# No release followed yet: sherlockos-update writes it from the first signed index.\n' \
+            >"$mirrors.d/$folder/sherlockos"
+    fi
     # shellcheck disable=SC2016 # $repo and $arch are pacman's variables.
     printf '# Arch at the date this system was built from, until the first index.\nServer = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' \
-        "$date" >"$mirrors.d/0/arch"
-    ln -sfn sherlockos-mirrors.d/0 "$mirrors"
+        "$date" >"$mirrors.d/$folder/arch"
+    ln -sfn "sherlockos-mirrors.d/$folder" "$mirrors"
+    if [[ -n "$release_serial" ]]; then
+        printf '%s\n' "$release_serial" | install -D -m 644 /dev/stdin "$root/var/lib/sherlockos-update/serial"
+    fi
 
     # snapper's configuration of /, from its default template; grub-btrfs names its submenu in the
     # system's language, that of its files (the installer writes the user's afterwards), and

@@ -363,7 +363,7 @@ impl Dispatch<SherlockShellToplevelV1, u32> for State {
         match request {
             Request::Activate => state.activate(&window),
             Request::Minimize => state.minimize(&window),
-            Request::Close => State::close(&window),
+            Request::Close => state.close_or_hide(&window),
             Request::Kill => state.force_quit(&window),
             Request::MoveToWorkspace { workspace } => state.move_to_workspace(&window, &workspace),
             _ => {}

@@ -21,6 +21,7 @@ pub mod pane;
 pub mod project;
 pub mod reader;
 pub mod recipes;
+pub mod sequences;
 pub mod shell;
 pub mod urls;
 pub mod view;
