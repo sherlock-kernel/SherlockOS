@@ -41,6 +41,28 @@ fn label<'a>(words: impl text::IntoFragment<'a>, size: f32) -> text::Text<'a> {
     text(words).size(size)
 }
 
+/// The cover of a game without a picture we may show (lot G-14e): no art of Star Citizen's or
+/// Minecraft's may be shipped, and Lutris gives none. A deep ground of its own, always the same
+/// for the game (`look::generated_cover`), its name large at the bottom on the left, as a
+/// poster's title.
+fn generated_cover<'a>(id: &Id, name: &'a str, size: f32) -> Element<'a, Message> {
+    container(
+        text(name)
+            .size(size)
+            .font(typography::UI_SEMIBOLD)
+            .line_height(1.1)
+            .wrapping(text::Wrapping::WordOrGlyph),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .padding(look::SMALL_GAP + 2.0)
+    .align_x(Alignment::Start)
+    .align_y(Alignment::End)
+    .clip(true)
+    .style(look::generated_cover(id.as_str()))
+    .into()
+}
+
 fn title<'a>(words: impl text::IntoFragment<'a>, size: f32) -> text::Text<'a> {
     text(words).size(size).font(typography::TITLE)
 }

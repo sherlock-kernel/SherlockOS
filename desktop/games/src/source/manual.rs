@@ -924,18 +924,13 @@ impl Source for Manual {
             if let Some(prepare) = self.prepare {
                 prepare(&mut command);
             }
+            // MangoHud's variables (`Settings::offload`, hidden until the game's « Compteur de
+            // performances » shows it, lot G-14e), then the card's over them.
             command
                 .args(&plan.args)
                 .current_dir(&plan.dir)
-                .envs(
-                    if card.is_empty() {
-                        &self.offload[..]
-                    } else {
-                        card
-                    }
-                    .iter()
-                    .cloned(),
-                )
+                .envs(self.offload.iter().cloned())
+                .envs(card.iter().cloned())
                 .envs(plan.env.iter().cloned())
                 .stdin(Stdio::null())
                 .stdout(out)
@@ -1211,6 +1206,54 @@ mod tests {
             0o644,
         );
         assert!(program_of(&places, &missing).is_err());
+    }
+
+    /// Lot G-14e: a game added by hand starts with MangoHud's variables (hidden until its
+    /// « Compteur de performances » shows it) and, over them, the card chosen for it.
+    #[test]
+    fn mangohud_and_the_card_go_to_the_game_started() {
+        let (home, places) = Home::new("mangohud");
+        let seen = home.0.join("seen");
+        let script = format!(
+            "#!/bin/sh\nprintf 'M=%s C=%s P=%s\\n' \"$MANGOHUD\" \"$MANGOHUD_CONFIGFILE\" \"$DRI_PRIME\" > '{}.part'\nmv '{0}.part' '{0}'\n",
+            seen.display()
+        );
+        let game = home.file("jeux/g/game", format!("\x7fELF{script}").as_bytes(), 0o755);
+        // An ELF header for `add`, a script for the start: written over once added.
+        let id = add(&places, &game, "Game", None).unwrap();
+        std::fs::write(&game, &script).unwrap();
+        let mut manual = Manual::find(&places).unwrap();
+        manual.configure(&Settings {
+            offload: vec![
+                ("MANGOHUD".into(), "1".into()),
+                ("MANGOHUD_CONFIGFILE".into(), "/m.conf".into()),
+                ("DRI_PRIME".into(), "0".into()),
+            ],
+            prepare: |command| command,
+        });
+        manual
+            .start_game(&id, &[("DRI_PRIME".into(), "1".into())])
+            .unwrap()
+            .unwrap();
+        let start = std::time::Instant::now();
+        let text = loop {
+            let text = std::fs::read_to_string(&seen).unwrap_or_default();
+            if !text.is_empty() || start.elapsed().as_secs() > 10 {
+                break text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(
+            text.trim(),
+            "M=1 C=/m.conf P=1",
+            "the card's over MangoHud's"
+        );
+        // Its end written by the thread that waits for it, before the folder goes.
+        let start = std::time::Instant::now();
+        let list = places.data_home.join(FILE);
+        while read(&list).1.iter().all(|g| g.ended.is_none()) && start.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     #[test]

@@ -169,12 +169,14 @@ impl App {
     }
 
     /// Whether the « Compteur de performances » can be set for `id`: MangoHud is installed and
-    /// the game starts through Steam, whose client carries it.
+    /// the game starts with its variables: through Steam, whose client carries them, or started
+    /// by the interface itself, a game added by hand (lot G-14e). Heroic, the RSI Launcher and
+    /// Prism start theirs with their own environment.
     pub fn counter_offered(&self, id: &Id) -> bool {
         self.counter.mangohud.is_some()
-            && self
-                .source(id)
-                .is_some_and(|s| s.key() == games::source::steam::KEY)
+            && self.source(id).is_some_and(|s| {
+                [games::source::steam::KEY, games::source::manual::KEY].contains(&s.key())
+            })
     }
 
     /// Whether a card can be chosen for `id`: two cards, the dedicated one with its driver, and
