@@ -13,6 +13,7 @@ use notifications_config::Follower;
 use sherlock_ui::notifications as ui;
 use zbus::blocking::Connection;
 
+use crate::bring::{Bring, Target};
 use crate::history::{self, Entry};
 use crate::model::{DEFAULT_ACTION, Notification, Reason, Request, Urgency};
 use crate::server::{INTERFACE, PATH};
@@ -64,8 +65,8 @@ struct State {
     history: VecDeque<Arc<Notification>>,
     dnd: Option<Follower>,
     /// Closed by the daemon itself, their signal not sent yet: the expiry thread sends it, out
-    /// of the method call that closed them.
-    dropped: Vec<u32>,
+    /// of the method call that closed them. With the sender it goes to.
+    dropped: Vec<(u32, String)>,
     /// The history changed since `Changed` was last sent: the expiry thread sends it, out of
     /// the method call that changed it.
     changed: bool,
@@ -98,6 +99,8 @@ pub struct Core {
     tick: Condvar,
     sink: Sink,
     bus: OnceLock<Connection>,
+    /// Brings the application of a clicked notification forward (lot Q-286).
+    bring: OnceLock<Bring>,
 }
 
 impl Core {
@@ -111,6 +114,7 @@ impl Core {
             tick: Condvar::new(),
             sink,
             bus: OnceLock::new(),
+            bring: OnceLock::new(),
         })
     }
 
@@ -126,6 +130,13 @@ impl Core {
             .name(String::from("expiry"))
             .spawn(move || core.expire_forever())
             .map(|_| ())
+    }
+
+    /// What brings the application of a clicked notification forward: the shell socket in the
+    /// session (`bring::in_session`), a recorder in the tests. Without it, a click only sends
+    /// the signals.
+    pub fn set_bring(&self, bring: Bring) {
+        let _ = self.bring.set(bring);
     }
 
     /// The screen of the bubbles is `height` logical pixels high: as many bubbles show as it
@@ -176,7 +187,7 @@ impl Core {
                 }
             }
             // Do not disturb: the history only, and closed at once.
-            None if hidden => state.dropped.push(id),
+            None if hidden => state.dropped.push((id, note.sender.clone())),
             None => {
                 state.open.push(Open {
                     note,
@@ -236,12 +247,74 @@ impl Core {
     }
 
     /// `click`, the action preceded by the activation `token` of the click when one came.
+    ///
+    /// The window of the application comes forward first (lot Q-286), through `set_bring`,
+    /// before the application hears of the click: one that brings another window forward
+    /// with the token has the last word. Without a default action, the application starts
+    /// when it has no window, with the token, as GNOME does.
     pub fn click_activated(&self, id: u32, token: Option<&str>) {
-        let default = self.open(id).is_some_and(|note| note.has_default());
+        let Some(note) = self.open(id) else {
+            return;
+        };
+        let default = note.has_default();
+        self.bring_forward(&note, !default, token.filter(|_| !default));
         if default {
             self.invoke_activated(id, DEFAULT_ACTION, token);
         } else if self.close(id) {
             self.signal_closed(id, Reason::Dismissed);
+        }
+    }
+
+    /// A click on notification `id` in the notification centre (`Open` of the history, lot
+    /// Q-286): the same as on its bubble while it is open. Closed, its application still comes
+    /// forward, and still hears of the click when it is still on the bus and declared a
+    /// default action (`ActivationToken`, `ActionInvoked`, no second `NotificationClosed`);
+    /// gone, it starts again from its desktop entry. Returns whether the history has `id`.
+    pub fn open_from_history(&self, id: u32, token: Option<&str>) -> bool {
+        if self.open(id).is_some() {
+            self.click_activated(id, token);
+            return true;
+        }
+        let Some(note) = self.lock().history.iter().find(|n| n.id == id).cloned() else {
+            return false;
+        };
+        let listening = note.has_default() && self.on_bus(&note.sender);
+        self.bring_forward(&note, !listening, token.filter(|_| !listening));
+        if listening {
+            if let Some(token) = token {
+                self.signal_activation_token(&note.sender, id, token);
+            }
+            self.signal_action(&note.sender, id, DEFAULT_ACTION);
+        }
+        true
+    }
+
+    /// Whether the history has notification `id`.
+    pub fn in_history(&self, id: u32) -> bool {
+        self.lock().history.iter().any(|n| n.id == id)
+    }
+
+    /// Whether `name`, a unique bus name, is still connected.
+    fn on_bus(&self, name: &str) -> bool {
+        let Some(bus) = self.bus.get() else {
+            return false;
+        };
+        let Ok(name) = zbus::names::BusName::try_from(name) else {
+            return false;
+        };
+        zbus::blocking::fdo::DBusProxy::new(bus)
+            .and_then(|proxy| Ok(proxy.name_has_owner(name)?))
+            .unwrap_or(false)
+    }
+
+    fn bring_forward(&self, note: &Notification, launch: bool, token: Option<&str>) {
+        if let Some(bring) = self.bring.get() {
+            bring(&Target {
+                desktop_entry: note.desktop_entry.clone(),
+                app_name: note.app_name.clone(),
+                launch,
+                token: token.map(str::to_owned),
+            });
         }
     }
 
@@ -262,11 +335,11 @@ impl Core {
             return false;
         }
         if let Some(token) = token {
-            self.signal_activation_token(id, token);
+            self.signal_activation_token(&note.sender, id, token);
         }
-        self.signal_action(id, key);
+        self.signal_action(&note.sender, id, key);
         if !note.resident && self.close(id) {
-            self.signal_closed(id, Reason::Dismissed);
+            self.signal_closed_to(&note.sender, id, Reason::Dismissed);
         }
         true
     }
@@ -328,20 +401,22 @@ impl Core {
     /// Empties the history (« Tout effacer » of the centre).
     /// Takes `ids` out of the history; those still open close, dismissed.
     pub fn remove(&self, ids: &[u32]) {
-        let mut state = self.lock();
-        state.history.retain(|note| !ids.contains(&note.id));
-        state.changed = true;
-        let open: Vec<u32> = state
+        let open: Vec<u32> = self
+            .lock()
             .open
             .iter()
             .map(|o| o.note.id)
             .filter(|id| ids.contains(id))
             .collect();
-        drop(state);
-        self.tick.notify_all();
+        // Closed while the history still names their sender, whom the signal goes to.
         for id in open {
             self.dismiss(id);
         }
+        let mut state = self.lock();
+        state.history.retain(|note| !ids.contains(&note.id));
+        state.changed = true;
+        drop(state);
+        self.tick.notify_all();
     }
 
     pub fn clear_history(&self) {
@@ -356,7 +431,7 @@ impl Core {
     /// Also sends the signals of the notifications the daemon closed itself, and `Changed`
     /// of the history.
     pub fn expire(&self, now: Instant) -> Option<Duration> {
-        let (expired, dropped, changed): (Vec<u32>, Vec<u32>, bool) = {
+        let (expired, dropped, changed): (Vec<u32>, Vec<(u32, String)>, bool) = {
             let mut state = self.lock();
             let due = |o: &&Open| matches!(o.timer, Timer::Running(at) if at <= now);
             let expired = state.open.iter().filter(due).map(|o| o.note.id).collect();
@@ -366,8 +441,8 @@ impl Core {
         if changed {
             self.signal_changed();
         }
-        for id in dropped {
-            self.signal_closed(id, Reason::Undefined);
+        for (id, sender) in dropped {
+            self.signal_closed_to(&sender, id, Reason::Undefined);
         }
         for id in expired {
             if self.close(id) {
@@ -394,18 +469,32 @@ impl Core {
         }
     }
 
+    /// `NotificationClosed` of `id`, to its sender while the daemon still knows it.
     fn signal_closed(&self, id: u32, reason: Reason) {
-        if let Some(bus) = self.bus.get() {
-            let sent = bus.emit_signal(
-                None::<&str>,
-                PATH,
-                INTERFACE,
-                "NotificationClosed",
-                &(id, reason as u32),
-            );
-            if let Err(error) = sent {
-                tracing::warn!(%error, "cannot send NotificationClosed");
-            }
+        let sender = self.lock().owner(id).map(str::to_owned).unwrap_or_default();
+        self.signal_closed_to(&sender, id, reason);
+    }
+
+    /// `NotificationClosed` of `id`, to `sender`.
+    pub(crate) fn signal_closed_to(&self, sender: &str, id: u32, reason: Reason) {
+        self.emit(sender, "NotificationClosed", &(id, reason as u32));
+    }
+
+    /// A signal of `org.freedesktop.Notifications`, addressed to `sender`, the unique name of
+    /// the application the notification is from (lot Q-286): its signals are the business of
+    /// that application only, which tells its notifications apart by id; another program does
+    /// not learn which button was pressed. A monitor (`dbus-monitor`) still sees them. Sent to
+    /// everyone when the sender is unknown (a direct connection).
+    fn emit<B>(&self, sender: &str, member: &str, body: &B)
+    where
+        B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        let Some(bus) = self.bus.get() else {
+            return;
+        };
+        let to = zbus::names::BusName::try_from(sender).ok();
+        if let Err(error) = bus.emit_signal(to, PATH, INTERFACE, member, body) {
+            tracing::warn!(%error, member, "cannot send the signal");
         }
     }
 
@@ -425,28 +514,12 @@ impl Core {
         }
     }
 
-    fn signal_activation_token(&self, id: u32, token: &str) {
-        if let Some(bus) = self.bus.get() {
-            let sent = bus.emit_signal(
-                None::<&str>,
-                PATH,
-                INTERFACE,
-                "ActivationToken",
-                &(id, token),
-            );
-            if let Err(error) = sent {
-                tracing::warn!(%error, "cannot send ActivationToken");
-            }
-        }
+    fn signal_activation_token(&self, sender: &str, id: u32, token: &str) {
+        self.emit(sender, "ActivationToken", &(id, token));
     }
 
-    fn signal_action(&self, id: u32, key: &str) {
-        if let Some(bus) = self.bus.get() {
-            let sent = bus.emit_signal(None::<&str>, PATH, INTERFACE, "ActionInvoked", &(id, key));
-            if let Err(error) = sent {
-                tracing::warn!(%error, "cannot send ActionInvoked");
-            }
-        }
+    fn signal_action(&self, sender: &str, id: u32, key: &str) {
+        self.emit(sender, "ActionInvoked", &(id, key));
     }
 
     fn send(&self, events: Vec<Event>) {
@@ -482,8 +555,8 @@ fn overflow(state: &mut State) {
         .position(|o| waiting(&o) && o.note.urgency != Urgency::Critical)
         .or_else(|| state.open.iter().position(|o| waiting(&o)));
     if let Some(index) = oldest {
-        let id = state.open.remove(index).note.id;
-        state.dropped.push(id);
+        let note = state.open.remove(index).note;
+        state.dropped.push((note.id, note.sender.clone()));
     }
 }
 
@@ -605,7 +678,7 @@ mod tests {
         // The oldest waiting ones closed, the critical one shows; all stay in the history.
         assert!(state.open.iter().any(|o| o.note.id == critical && o.shown));
         assert_eq!(state.dropped.len(), 21);
-        assert_eq!(state.dropped[0], ui::MAX_VISIBLE as u32 + 1);
+        assert_eq!(state.dropped[0].0, ui::MAX_VISIBLE as u32 + 1);
         drop(state);
         assert_eq!(core.expire(Instant::now()), None);
         assert!(core.lock().dropped.is_empty());

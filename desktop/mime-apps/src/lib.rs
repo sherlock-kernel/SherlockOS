@@ -15,6 +15,7 @@ pub mod dirs;
 pub mod entry;
 pub mod file;
 pub mod games;
+pub mod identity;
 pub mod launch;
 pub mod list;
 pub mod mime;

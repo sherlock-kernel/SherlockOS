@@ -213,6 +213,7 @@ impl App {
                 .padding(iced::Padding::ZERO.top(grown)),
         )
         .id(crate::app::GRID)
+        .on_scroll(|viewport| Message::GridScrolled(viewport.absolute_offset().y))
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::hidden(),
         ))

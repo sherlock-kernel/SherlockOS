@@ -80,16 +80,11 @@ fn no_trash() -> ops::Error {
     ops::Error::Io(std::io::ErrorKind::Unsupported.into())
 }
 
-/// A move as a step: each source with where it went, the ones that did not move left out.
-pub fn moved(sources: &[PathBuf], report: &ops::Report) -> Step {
-    Step::Moved(
-        sources
-            .iter()
-            .cloned()
-            .zip(report.paths.iter().cloned())
-            .filter(|(from, to)| from != to)
-            .collect(),
-    )
+/// A move as a step: each item moved with where it went, the ones that did not move left out.
+/// From the report's own pairs: zipping the sources with the paths made shifted every pair after
+/// an item skipped (« Ignorer »), and undoing moved the wrong files back (lot E-25).
+pub fn moved(report: &ops::Report) -> Step {
+    Step::Moved(report.moved.clone())
 }
 
 /// The undo and redo lists.
@@ -152,7 +147,7 @@ mod tests {
         let dir = tmp.path().join("dossier");
         fs::create_dir(&dir).expect("folder");
         let report = ops::move_into(std::slice::from_ref(&b), &dir).expect("move");
-        let step = moved(std::slice::from_ref(&b), &report);
+        let step = moved(&report);
         assert_eq!(step.shown(), [dir.join("b.txt")]);
         step.undo(Some(&trash)).expect("undo");
         assert!(b.exists());

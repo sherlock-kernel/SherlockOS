@@ -38,6 +38,14 @@ mod tests {
         fn power_off(&self, interactive: bool) -> zbus::fdo::Result<()> {
             self.ask("PowerOff", interactive)
         }
+
+        fn can_reboot(&self) -> String {
+            "challenge".into()
+        }
+
+        fn reboot(&self, interactive: bool) -> zbus::fdo::Result<()> {
+            self.ask("Reboot", interactive)
+        }
     }
 
     impl Logind {
@@ -139,9 +147,14 @@ mod tests {
         let bus = Bus::start("calls", false);
         zbus::block_on(machine::run(&bus.client, Machine::Sleep)).unwrap();
         zbus::block_on(machine::run(&bus.client, Machine::PowerOff)).unwrap();
+        zbus::block_on(machine::run(&bus.client, Machine::Reboot)).unwrap();
         assert_eq!(
             *bus.seen.lock().unwrap(),
-            ["Suspend interactive=false", "PowerOff interactive=false"]
+            [
+                "Suspend interactive=false",
+                "PowerOff interactive=false",
+                "Reboot interactive=false"
+            ]
         );
     }
 
@@ -166,5 +179,6 @@ mod tests {
         }
         let bus = Bus::start("can-off", false);
         assert!(zbus::block_on(machine::offered(&bus.client, Machine::PowerOff)).unwrap());
+        assert!(zbus::block_on(machine::offered(&bus.client, Machine::Reboot)).unwrap());
     }
 }

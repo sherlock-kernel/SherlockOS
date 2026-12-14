@@ -127,6 +127,7 @@ INTERFACE_NAMES = {
     "lister_paquets_installes", "chercher_paquets", "details_paquet", "mises_a_jour_disponibles",
     "planifier_installation", "planifier_suppression", "planifier_mise_a_jour", "appliquer_plan",
     "filtre", "texte", "paquet", "paquets", "plan", "empreinte", "depot",
+    "chercher_applications", "details_application", "application",
     "lister_lanceurs", "lister_jeux", "etat_graphique", "journal_proton", "lancer_jeu",
     "lanceur", "jeu", "nom",
     "envoyer_notification", "titre",
