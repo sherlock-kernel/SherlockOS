@@ -635,7 +635,7 @@ fn tab_opens_sherlocks_panel_with_the_plan_and_its_states() {
             );
             assert!(ui.find("Attend ton accord").is_ok());
             // A tool none of Sherlock's servers has is said by its name (lot A-31).
-            assert!(ui.find("J'utilise l'outil containers_list").is_ok());
+            assert!(ui.find("J'utilise l'outil containers list").is_ok());
         }
         assert!(capture(&launcher, name).expect("screenshot written") > 2_000);
         // Once the conversation's area tells its height, the panel fits it (lot Q-193).

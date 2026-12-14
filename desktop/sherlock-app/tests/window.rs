@@ -305,7 +305,10 @@ mod tests {
         assert!(said(&app, "Il me faut ton accord pour "));
         capture(&mut app, "sherlock-app-running");
         let _ = app.update(Message::Event(json!({"event": "stopped"})));
-        assert!(found(&app, "Réponse arrêtée.") && found(&app, "Envoyer"));
+        assert!(
+            found(&app, "Tu as arrêté Sherlock avant la fin de sa réponse.")
+                && found(&app, "Envoyer")
+        );
     }
 
     /// Lot A-28d2: Sherlock's words as Markdown: a title, emphasis, a list, a table, inline
@@ -493,7 +496,10 @@ mod tests {
         ])));
         let _ = app.update(Message::Project(Edit::Listed(Ok(vec![project]))));
         assert!(found(&app, "PROJETS") && found(&app, "Nouveau projet"));
-        assert!(found(&app, "lanceur"), "a launcher's question is marked");
+        assert!(
+            found(&app, "Depuis le lanceur"),
+            "a launcher's question is marked"
+        );
         assert!(found(&app, "Plus tôt"), "under its day (lot A-31c)");
         let _ = app.update(Message::Project(Edit::Pick(Some(id.clone()))));
         assert!(found(&app, "Toutes les conversations"));

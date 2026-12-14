@@ -534,12 +534,12 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
     if !conversation.running() {
         input = input.on_input(field.on_input).on_submit(field.on_submit);
     }
+    // His head, not the search's magnifier: a question to Sherlock, as in his app (lot A-39).
+    let head = sherlock_ui::app_icon::AppIcon::Sherlock.at(look::SEARCH_ICON, 1.0);
     let ask = row![
-        ui::icon(
-            sherlock_ui::icon::Icon::Search,
-            look::SEARCH_ICON,
-            p.accent_text
-        ),
+        iced::widget::svg(iced::widget::svg::Handle::from_memory(head.as_bytes()))
+            .width(look::SEARCH_ICON)
+            .height(look::SEARCH_ICON),
         input,
         Space::new().width(0),
     ]
