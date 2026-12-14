@@ -75,6 +75,9 @@ pub mod top_bar {
     pub const PORTAL_BODY: Tr = Tr("bar-portal-body");
     /// The application the notification comes from.
     pub const PORTAL_APP: Tr = Tr("bar-portal-app");
+    /// A click on that notification opens the page again (lot Q-286): the label of its default
+    /// action, which the bubble shows no button for.
+    pub const PORTAL_OPEN: Tr = Tr("bar-portal-open");
     /// The shortcuts the compositor binds, shown beside their entry (lot Q-31).
     pub const SETTINGS_KEYS: &str = "Super+,";
     pub const LOCK_KEYS: &str = "Super+L";

@@ -26,6 +26,8 @@ mod shell;
 mod surroundings;
 mod tray;
 mod view;
+#[cfg(test)]
+mod wheel;
 
 fn main() -> ExitCode {
     // Before anything else: the renderer is chosen through the environment (ADR 0018).

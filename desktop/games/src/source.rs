@@ -6,7 +6,8 @@
 //!
 //! A game is named by an `Id` that starts with its source, as ADR 0044 named them:
 //! `steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>` (`legendary`, `gog` or `nile`),
-//! `rsi:star-citizen`, `ea:<game>` (the Windows launchers on Proton, `source::wine`). A source
+//! `rsi:star-citizen`, `ea:<game>` (the Windows launchers on Proton, `source::wine`),
+//! `app:<desktop id>` (a game installed as an application, `source::applications`). A source
 //! checks the rest of
 //! the id itself (`Source::valid`), so that no id ever reaches a launcher as an option, a path
 //! or a URL of another kind.
@@ -14,6 +15,7 @@
 //! The sources are found when asked (`discover`): a launcher installed after the start of the
 //! interface shows at its next reading.
 
+pub mod applications;
 pub mod heroic;
 pub mod lutris;
 pub mod manual;
@@ -56,6 +58,7 @@ impl Id {
             prism::KEY => prism::valid(local),
             rsi::KEY => rsi::valid(local),
             manual::KEY => manual::valid(local),
+            applications::KEY => applications::valid(local),
             key if wine::launcher(key).is_some() => wine::valid(local),
             _ => false,
         };
@@ -495,6 +498,9 @@ pub struct Places {
     pub home: PathBuf,
     pub config_home: PathBuf,
     pub data_home: PathBuf,
+    /// The system's data folders after `data_home` (`XDG_DATA_DIRS`): where the desktop entries
+    /// of the games installed as applications are (lot ST-09). None in the tests'.
+    pub data_dirs: Vec<PathBuf>,
     pub sys: PathBuf,
     pub path: OsString,
 }
@@ -512,6 +518,15 @@ impl Places {
         Some(Self {
             config_home: xdg("XDG_CONFIG_HOME", ".config"),
             data_home: xdg("XDG_DATA_HOME", ".local/share"),
+            data_dirs: std::env::var_os("XDG_DATA_DIRS")
+                .map(|dirs| {
+                    std::env::split_paths(&dirs)
+                        .filter(|p| p.is_absolute())
+                        .take(32)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|dirs| !dirs.is_empty())
+                .unwrap_or_else(|| vec!["/usr/local/share".into(), "/usr/share".into()]),
             sys: PathBuf::from("/sys"),
             path: OsString::from("/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games"),
             home,
@@ -524,6 +539,7 @@ impl Places {
             home: home.to_owned(),
             config_home: home.join(".config"),
             data_home: home.join(".local/share"),
+            data_dirs: Vec::new(),
             sys: sys.to_owned(),
             path: path.as_os_str().to_owned(),
         }
@@ -699,6 +715,10 @@ pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     }
     if let Some(manual) = manual::Manual::find(places) {
         found.push(Box::new(manual));
+    }
+    // The games installed as applications, from Arch or Flathub (lot ST-09).
+    if let Some(applications) = applications::Applications::find(places) {
+        found.push(Box::new(applications));
     }
     found
 }

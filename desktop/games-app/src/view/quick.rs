@@ -56,6 +56,15 @@ fn group<'a>(words: Tr) -> Part<'a> {
 impl App {
     /// The surface of « Accès rapide »: the panel on the right over what runs, dimmed a little.
     pub fn quick_view(&self) -> Part<'_> {
+        let view = self.quick_surface();
+        match &self.auth {
+            Some(auth) => stack![view, self.auth_layer(auth)].into(),
+            None => view,
+        }
+    }
+
+    /// What the surface of « Accès rapide » shows under polkit's question.
+    fn quick_surface(&self) -> Part<'_> {
         let Some(menu) = &self.menu else {
             return Space::new().into();
         };

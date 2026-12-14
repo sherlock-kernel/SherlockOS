@@ -3166,3 +3166,49 @@ fn the_settings_open_from_the_menu_and_from_quick_access() {
     let _ = app.update(Message::Frame(since + look::HOLD));
     assert!(app.settings.is_none(), "held long enough: closed, asked");
 }
+
+/// Lot J-60: the game mode's polkit agent asks its password over the interface, typed on the
+/// on-screen keyboard; ≡ sends it, B cancels; a game in front gets « Accès rapide »'s surface
+/// for the question, closed once it is over.
+#[test]
+fn polkit_s_password_is_typed_with_the_controller() {
+    use system_services::agent::{Asked, Event};
+    let mut app = app();
+    let (asked, mut answer) = Asked::new(
+        "c1",
+        "org.example.do",
+        "Authentication is required",
+        "joueur",
+        false,
+    );
+    let _ = app.update(Message::Polkit(Event::Asked(asked)));
+    assert!(app.auth.is_some());
+    assert!(app.menu.is_none(), "the interface in front: over it");
+    // A types the key focused (« a »), ≡ sends.
+    let _ = app.update(Message::Press(Press::Select));
+    let _ = app.update(Message::Press(Press::Select));
+    let _ = app.update(Message::Press(Press::Home));
+    assert!(app.menu.is_none(), "the question keeps the presses");
+    let _ = app.update(Message::Press(Press::Menu));
+    let typed = answer.try_recv().unwrap().unwrap().unwrap();
+    assert_eq!(typed.as_str(), "aa");
+    assert!(app.auth.as_ref().unwrap().checking);
+    let _ = app.update(Message::Polkit(Event::Done("c1".into(), true)));
+    assert!(app.auth.is_none());
+
+    // A game in front: in « Accès rapide »'s surface, which closes after.
+    app.front = false;
+    let (asked, mut answer) = Asked::new(
+        "c2",
+        "org.example.do",
+        "Authentication is required",
+        "joueur",
+        false,
+    );
+    let _ = app.update(Message::Polkit(Event::Asked(asked)));
+    assert!(app.menu.is_some() && app.auth.as_ref().unwrap().opened_quick);
+    let _ = app.update(Message::Press(Press::Back));
+    assert_eq!(answer.try_recv().unwrap(), Some(None), "cancelled");
+    let _ = app.update(Message::Polkit(Event::Done("c2".into(), false)));
+    assert!(app.auth.is_none() && app.menu.is_none());
+}
