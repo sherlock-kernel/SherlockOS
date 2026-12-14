@@ -115,6 +115,9 @@ pub(crate) struct Over {
     /// Since when the place is under the pointer, and whether it already sprang open.
     pub(crate) place_since: Instant,
     pub(crate) sprung: bool,
+    /// The blink before a spring held at full light: captures, after `App::settle`, do not
+    /// depend on how long the machine took to draw them.
+    pub(crate) steady: bool,
 }
 
 impl Dnd {
@@ -198,7 +201,10 @@ impl App {
         if over.sprung || *place == Place::Trash {
             return Some(1.0);
         }
-        Some(spring_light(over.place_since))
+        Some(match over.steady {
+            true => 1.0,
+            false => spring_light(over.place_since),
+        })
     }
 
     /// The sidebar's place under `at`.
@@ -448,6 +454,7 @@ impl App {
                     at,
                     place_since,
                     sprung,
+                    steady: before.as_ref().is_some_and(|o| o.steady),
                 });
                 return find;
             }
@@ -608,7 +615,11 @@ impl App {
         else {
             return Some((None, 1.0));
         };
-        Some((Some(target), spring_light(over.since)))
+        let light = match over.steady {
+            true => 1.0,
+            false => spring_light(over.since),
+        };
+        Some((Some(target), light))
     }
 
     /// Where files hover over the listing, for its scroll at the edges (lot E-27).

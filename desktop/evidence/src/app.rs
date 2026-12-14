@@ -1190,6 +1190,9 @@ impl App {
         }
         self.menu_motion = MenuMotion::default();
         self.closing = None;
+        if let Some(over) = &mut self.dnd.over {
+            over.steady = true;
+        }
         if let Some(target) = self.highlight.as_ref().map(Animation::target) {
             self.highlight = Some(Animation::new(motion::PREVIEW_SPRING, target, target, now));
         }
