@@ -1209,8 +1209,8 @@ counter's switch shown at once by MangoHud under Proton.
   with where its window is: « Ouvert » (a green dot), « Masqué », « En arrière-plan » (running
   without a window, in its tray). A, « Ouvrir », brings it back: a hidden or minimized window
   through the compositor (`show rsi-launcher`); without a window, its tray item's `Activate`
-  when a `StatusNotifierWatcher` answers (`tray.rs`; none does in the game mode until lot
-  G-12b), else the launcher started again (`Source::launcher`), which brings the one running in
+  when a `StatusNotifierWatcher` answers (`tray.rs`; the interface serves one in the game mode
+  since lot G-12b, below), else the launcher started again (`Source::launcher`), which brings the one running in
   front. Discord's tile does the same when Discord runs without a window: its tray item, else
   `flatpak run` (or `discord`) again, which Discord's single instance turns into its window.
   **Discord started again**: in the game mode's session, when Discord's process (`Discord`,
@@ -1222,6 +1222,30 @@ counter's switch shown at once by MangoHud under Proton.
   (`app/tests.rs`), the tray's addresses (`tray.rs`). **Not verified on a machine**: Discord and
   the RSI Launcher hidden by the cross then shown again, Discord's single instance showing its
   window on a second `flatpak run`, the RSI Launcher's under Wine, a tray item's names.
+
+- **The notification area** (ADR 0066, lot G-12b): the game mode's session has no bar, so the
+  interface started with `--session` serves `org.kde.StatusNotifierWatcher` on the session bus
+  itself (`tray::serve`, a thread of its own; the watcher of the crate `status-notifier`, moved
+  out of the bar and shared with it), and is its host. Where another watcher answers already it
+  is left alone and its items are read. Each read of « Accès rapide » reads the items registered
+  (`tray::items`): every one that is not `Passive`, after the companions, under « Zone de
+  notification », its name (its title, else its tooltip's, else its id) and its icon (its name
+  in `IconThemePath`, then in the icon theme, else its pixels; its attention icon while it needs
+  attention). A, « Ouvrir », sends `Activate`, what a click on its icon does, and closes the
+  panel for the window the application shows (Discord's, the RSI Launcher's under Wine); X,
+  « Menu », reads its `com.canonical.dbusmenu` menu (`AboutToShow`, then `GetLayout` one level)
+  and opens it as a page of the panel titled with its name: its entries, a check mark or radio
+  choice as a choice, a chevron on one that opens a menu of its own (a level more, titled with
+  the entry; B goes back a level, then to the first page), one that is disabled shown and not
+  chosen; A on an entry sends `Event` « clicked » and closes the panel. An item without a menu
+  on the bus gets `ContextMenu`, for the application to show its own. An item that is only a
+  menu (`ItemIsMenu`) opens it on A too. Every call has a 1.5 s limit and runs off the
+  interface thread. Tests: `the_notification_area_s_icons_and_their_menus` (`quick.rs`),
+  `an_item_is_read_activated_and_its_menu_used` (`tray.rs`, on a private bus with its own
+  `dbus-daemon`: the watcher served, an item read with its pixels, a passive one left out,
+  `Activate`, the menu read, an entry clicked). **Not verified on a machine**: Discord's and
+  Wine's real items and menus in the game mode, an application that registers before the
+  interface took the name (libappindicator and Electron register again when it appears).
 
 **Not verified on a machine** (the reference laptop was not used): Steam's client also opens
 its own overlay on the guide button when Steam Input handles the controller; MangoHud reading

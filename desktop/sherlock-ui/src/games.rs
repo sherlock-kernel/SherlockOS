@@ -1421,6 +1421,9 @@ pub mod text {
     /// The group of the other windows of the game mode, in « Accès rapide » (lot J-47).
     pub const QUICK_WINDOWS: Tr = Tr("games-quick-windows");
     pub const HINT_CLOSE_WINDOW: Tr = Tr("games-hint-close-window");
+    /// The notification area in « Accès rapide » (lot G-12b).
+    pub const QUICK_TRAY: Tr = Tr("games-quick-tray");
+    pub const HINT_TRAY_MENU: Tr = Tr("games-hint-tray-menu");
     // The card of a game, in its « Options » (lot J-43).
     pub const OPTIONS_CARD_AUTO_DEDICATED: Tr = Tr("games-options-card-auto-dedicated");
     pub const OPTIONS_CARD_AUTO_INTEGRATED: Tr = Tr("games-options-card-auto-integrated");

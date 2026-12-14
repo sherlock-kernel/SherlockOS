@@ -78,6 +78,37 @@ fn run(program: PathBuf, args: Vec<String>, failure: Failure) -> Task<Message> {
     }
 }
 
+/// A call to an icon of the notification area (lot G-12b), its failure said with its name.
+fn tray_task(
+    name: String,
+    call: impl std::future::Future<Output = zbus::Result<()>> + Send + 'static,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            call.await
+                .map_err(|error| notice::failed(Failure::Open(name), &error))
+        },
+        Message::QuickDone,
+    )
+}
+
+/// The entries under `parent` of the menu `path` of the item `key`, read off the interface
+/// thread, for a page titled `title` (lot G-12b).
+fn tray_menu_task(key: String, path: String, title: String, parent: i32) -> Task<Message> {
+    let failure = Failure::Open(title.clone());
+    Task::perform(
+        async move {
+            let read = crate::tray::menu(key.clone(), path.clone(), parent).await;
+            read.map(|entries| (key, path, title, entries))
+                .map_err(|error| notice::failed(failure, &error))
+        },
+        |read| match read {
+            Ok((key, path, title, entries)) => Message::TrayMenuRead(key, path, title, entries),
+            Err(failure) => Message::QuickDone(Err(failure)),
+        },
+    )
+}
+
 /// Asks the compositor to show another window of the game mode, or to close it (lot J-47). A
 /// request that cannot be written is only logged: the row stays, or comes back, as it is.
 fn ask_window(places: Option<quick::Places>, id: u32, show: bool) -> Task<Message> {
@@ -352,6 +383,9 @@ pub enum Message {
     QuickAdjust(quick::Item, bool),
     QuickRead(Box<quick::Status>),
     QuickDone(Result<(), Failure>),
+    /// A level of the menu of an icon of the notification area read (lot G-12b): the item's
+    /// key, its menu's path, the level's title and its entries.
+    TrayMenuRead(String, String, String, Vec<crate::tray::Entry>),
     /// A network joined, by its name.
     Joined(String, Result<system_services::network::Outcome, Failure>),
     /// The capture of « Accès rapide » taken by the compositor, or not (lot J-40).
@@ -1612,6 +1646,11 @@ impl App {
                     menu.status = *status;
                 }
             }
+            Message::TrayMenuRead(key, path, title, entries) => {
+                if let Some(menu) = &mut self.menu {
+                    menu.tray_menu_read(key, path, title, entries);
+                }
+            }
             Message::Captured(saved) => {
                 let said = if saved {
                     t::CAPTURE_SAVED
@@ -2497,6 +2536,10 @@ impl App {
             }
             Press::Select if self.hold.is_none() => menu.select(),
             Press::Options if menu.focused() == Some(Item::Discord) => Ask::CloseDiscord,
+            // X on an icon of the notification area: its menu (lot G-12b).
+            Press::Options if matches!(menu.focused(), Some(Item::Tray(_))) => {
+                menu.tray_menu_asked()
+            }
             // X closes the window of « Fenêtres » focused (lot J-47).
             Press::Options => menu.close_window(),
             // B goes back from a second page, then closes.
@@ -2589,6 +2632,44 @@ impl App {
             Ask::RsiLauncher => {
                 let panel = menu.status.rsi_launcher.unwrap_or_default();
                 self.quick_rsi_launcher(panel)
+            }
+            Ask::TrayActivate(key) => {
+                let name = menu.status.tray.iter().find(|i| i.key == key);
+                let name = name.map(|i| i.name.clone()).unwrap_or_default();
+                // The panel out of the way of the window the application shows.
+                let close = self.toggle_quick();
+                Task::batch([close, tray_task(name, crate::tray::activate_item(key))])
+            }
+            Ask::TrayMenu(i) => {
+                let Some(item) = menu.status.tray.get(i).cloned() else {
+                    return Task::none();
+                };
+                match item.menu {
+                    Some(path) => tray_menu_task(item.key, path, item.name, 0),
+                    // No menu on the bus: the application shows its own.
+                    None => {
+                        let close = self.toggle_quick();
+                        let asked = crate::tray::context_menu(item.key);
+                        Task::batch([close, tray_task(item.name, asked)])
+                    }
+                }
+            }
+            Ask::TraySubmenu(id, label) => match &menu.tray_menu {
+                Some(open) => tray_menu_task(open.key.clone(), open.menu.clone(), label, id),
+                None => Task::none(),
+            },
+            Ask::TrayClicked(id) => {
+                let Some(open) = menu.tray_menu.clone() else {
+                    return Task::none();
+                };
+                let name = open
+                    .levels
+                    .first()
+                    .map(|(t, _)| t.clone())
+                    .unwrap_or_default();
+                let close = self.toggle_quick();
+                let clicked = crate::tray::clicked(open.key, open.menu, id);
+                Task::batch([close, tray_task(name, clicked)])
             }
             // Shown or hidden at once over the game, kept for it as in its « Options ».
             Ask::Counter => {
