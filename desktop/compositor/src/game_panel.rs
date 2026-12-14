@@ -49,7 +49,19 @@ pub enum Companion {
     EaApp,
     /// Ubisoft Connect on Proton (lot G-17), the same.
     UbisoftConnect,
+    /// Battle.net on Proton (lot G-18), the same.
+    BattleNet,
 }
+
+/// Battle.net's programs with windows, as Wine names their X11 windows
+/// (`games::source::wine::battlenet`).
+const BATTLE_NET: [&str; 5] = [
+    "battle.net launcher.exe",
+    "battle.net.exe",
+    "battle.net helper.exe",
+    "blizzarderror.exe",
+    "blizzardbrowser.exe",
+];
 
 /// Ubisoft Connect's programs, as Wine names their X11 windows
 /// (`games::source::wine::ubisoft`).
@@ -76,11 +88,12 @@ const EA_APP: [&str; 8] = [
 ];
 
 impl Companion {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Discord,
         Self::RsiLauncher,
         Self::EaApp,
         Self::UbisoftConnect,
+        Self::BattleNet,
     ];
 
     /// Its word in the request and state files.
@@ -90,6 +103,7 @@ impl Companion {
             Self::RsiLauncher => "rsi-launcher",
             Self::EaApp => "ea",
             Self::UbisoftConnect => "ubisoft",
+            Self::BattleNet => "battlenet",
         }
     }
 
@@ -99,6 +113,7 @@ impl Companion {
             Self::RsiLauncher => &[crate::game_front::RSI_LAUNCHER],
             Self::EaApp => &EA_APP,
             Self::UbisoftConnect => &UBISOFT_CONNECT,
+            Self::BattleNet => &BATTLE_NET,
         }
     }
 
@@ -533,6 +548,10 @@ mod tests {
         assert_eq!(
             Companion::of(["upc.exe", "upc.exe"]),
             Some(Companion::UbisoftConnect)
+        );
+        assert_eq!(
+            Companion::of(["battle.net.exe", "Battle.net.exe"]),
+            Some(Companion::BattleNet)
         );
         assert_eq!(
             Request::parse("show ea"),
