@@ -597,10 +597,24 @@ of the protocol removes its cause.
   Discord and the other X11 applications receive it through the compositor's XDND bridge.
 - **Dropping in.** Files dragged over the window light up the folder row under the pointer, or
   the whole listing for the folder shown (`drag::target`). A drop moves the files there, or
-  copies them with Ctrl held (`Prefer`), off the interface thread (`ops::move_into`,
-  `ops::copy_into`). A folder that keeps the pointer `drag::SPRING_DELAY` (0.8 s) blinks twice,
-  then opens, as the Finder's spring-loaded folders. Refused: the trash, a folder dragged onto
-  itself, files dropped back where they are.
+  copies them with Ctrl held (`Prefer`). A folder that keeps the pointer `drag::SPRING_DELAY`
+  (0.8 s) blinks twice, then opens, as the Finder's spring-loaded folders. Refused: the trash, a
+  folder dragged onto itself, files dropped back where they are without Ctrl.
+  Since lot E-25 (`docs/design/evidence-audit.md`, D1, D2, D4, D5, D9, D13), a drop, on the
+  listing, a folder or a favourite, and a paste of files copied in another application go
+  through the same transfer as Ctrl+V (`App::bring`, `transfer_job`): the names already taken
+  where they land are looked for off the interface thread and the user chooses « Remplacer »,
+  « Garder les deux » or « Ignorer »; the status bar shows the progress and « Arrêter »; Ctrl+Z
+  undoes the drop. A move between two file systems is a copy (`transfer_job::crosses_disks`,
+  by `st_dev`), so that photos dragged off a USB key, a network share or another disk stay
+  there; Shift held over Evidence's own drag, or files cut by the user, still move. A Ctrl+drop
+  in the folder the files are in duplicates them (« nom (copie) »). The folder lit is kept by
+  its path, not its row, and the folder shown is not read again while files hover over it: a
+  download landing there no longer sends the drop into the item that took the row. Undoing a
+  move that skipped taken names puts back each item moved, from the pairs the move recorded
+  (`Report::moved`); the sources zipped with the paths made shifted every pair after a skipped
+  one. « Coller » in the menu of the background is offered when the session's clipboard holds
+  files of another application (`dnd::Event::Clipboard`), as Ctrl+V already pasted them.
 - **The clipboard.** Ctrl + C and Ctrl + X also put the files on the session's clipboard
   (`copy` or `cut` in `x-special/gnome-copied-files`, `text/uri-list`, the paths as text).
   Ctrl + V reads the session's clipboard first: files copied in Dolphin, Nautilus or another
