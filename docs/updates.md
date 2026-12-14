@@ -22,6 +22,9 @@ the system half updated, and never installs a kernel without the NVIDIA modules 
 | `distro/update/sherlockos-update-modules` | `/usr/lib/sherlockos/sherlockos-update-modules` | The modules' functions, sourced by `sherlockos-update module` (`docs/modules.md`) |
 | `distro/update/sherlockos-module@.service` | `/usr/lib/systemd/system/` | A module added or removed, `add-<id>` or `remove-<id>` |
 | `distro/update/50-sherlockos-module.rules` | `/usr/share/polkit-1/rules.d/` | Starting it asks the administrator's password, kept a few minutes |
+| `distro/update/sherlockos-update-apps` | `/usr/lib/sherlockos/sherlockos-update-apps` | The store's applications' functions, sourced by `sherlockos-update app` (`docs/store.md`) |
+| `distro/update/sherlockos-app@.service` | `/usr/lib/systemd/system/` | An application of Arch or Flathub installed or removed, `<verb>-<escaped app>-<fingerprint>` |
+| `distro/update/50-sherlockos-app.rules` | `/usr/share/polkit-1/rules.d/` | Starting it asks the administrator's password, kept a few minutes; nothing else of it |
 | `distro/update/org.sherlockos.update.policy` | `/usr/share/polkit-1/actions/` | The action of pkexec for the settings: the administrator's password, kept a few minutes |
 | `distro/update/update.conf` | `/etc/sherlockos/update.conf` | The settings, written by Control Room, kept on upgrade |
 | `distro/update/update.schema.json` | `/usr/share/sherlockos/update.schema.json` | Their keys, values and defaults |
@@ -232,7 +235,10 @@ installed: those of the system (`flatpak update --system --noninteractive`), the
 user who has some (`~/.local/share/flatpak`), as that user. Not while the run waits (battery, game,
 presentation), not in mode `notify` without the user, nor more than once per run of the day. What
 Flatpak says goes to the journal of the service; `flatpak=updated` or `flatpak=failed` goes to the
-state beside the system's result, which a failure of Flatpak never changes.
+state beside the system's result, which a failure of Flatpak never changes. Installing or
+removing one application of the system is `sherlockos-update app` (`docs/store.md`); since lot
+ST-03 a user, even of `wheel`, is asked the administrator's password to install or remove a system
+Flatpak himself (`49-sherlockos-flatpak.rules` of the base).
 
 An attempt counts even when it fails: the next one is at the next scheduled time, not a snapshot
 every quarter of an hour. Everything is written to the journal of the service.

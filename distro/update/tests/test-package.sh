@@ -20,7 +20,7 @@ chmod 755 "$root"
 trap 'rm -rf "$root"' EXIT
 install -d "$root/build"
 cp "$repo/distro/packages/sherlockos-update/PKGBUILD" "$repo"/distro/update/sherlockos-update* \
-    "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service \
+    "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service "$repo"/distro/update/sherlockos-app@.service \
     "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
     "$repo"/distro/update/update.{conf,schema.json} "$root/build/"
 # A migration of the test, to see it shipped.
@@ -36,10 +36,12 @@ for file in /usr/lib/sherlockos/sherlockos-update /usr/lib/sherlockos/sherlockos
 done
 for file in /etc/sherlockos/update.conf /usr/share/sherlockos/update.schema.json \
     /usr/share/polkit-1/rules.d/50-sherlockos-update.rules /usr/share/polkit-1/actions/org.sherlockos.update.policy \
-    /usr/share/polkit-1/rules.d/50-sherlockos-module.rules /usr/lib/sherlockos/sherlockos-update-modules; do
+    /usr/share/polkit-1/rules.d/50-sherlockos-module.rules /usr/lib/sherlockos/sherlockos-update-modules \
+    /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps; do
     check "$file is installed" test -f "$file"
 done
 check "the modules' functions are sourced, not run" test ! -x /usr/lib/sherlockos/sherlockos-update-modules
+check "the applications' too" test ! -x /usr/lib/sherlockos/sherlockos-update-apps
 check "pkexec runs the settings, and nothing else, for the action" grep -q \
     '<annotate key="org.freedesktop.policykit.exec.path">/usr/lib/sherlockos/sherlockos-update-settings</annotate>' \
     /usr/share/polkit-1/actions/org.sherlockos.update.policy
@@ -56,6 +58,12 @@ install -d "$root/units"
 ln -s /usr/lib/systemd/system/sherlockos-module@.service "$root/units/sherlockos-module@add-office.service"
 check "systemd accepts sherlockos-module@add-office.service" \
     systemd-analyze verify "$root/units/sherlockos-module@add-office.service"
+# The store's, with an escaped name as its instance (docs/store.md).
+app_unit='sherlockos-app@add-arch:python\x2dfoo-0123456789abcdef.service'
+ln -s /usr/lib/systemd/system/sherlockos-app@.service "$root/units/$app_unit"
+check "systemd accepts $app_unit" systemd-analyze verify "$root/units/$app_unit"
+check "the instance given as it is" grep -qx 'ExecStart=/usr/lib/sherlockos/sherlockos-update app unit %i' \
+    /usr/lib/systemd/system/sherlockos-app@.service
 # Read, then refused as a command: the settings are read, nothing runs.
 check "the settings installed are valid: nothing ignored" \
     not grep -q ignored <(/usr/lib/sherlockos/sherlockos-update run --read-only 2>&1 || true)
