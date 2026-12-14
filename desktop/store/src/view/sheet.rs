@@ -46,6 +46,8 @@ impl App {
         }
         if self.settings.screenshots && !sheet.shots.is_empty() {
             parts = parts.push(shots(sheet));
+        } else if self.settings.screenshots && !self.online {
+            parts = parts.push(ui::description(t::SCREENSHOTS_OFFLINE.get()));
         }
         parts = parts.push(description(main));
         parts = parts.push(self.details(offer, sheet));

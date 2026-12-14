@@ -22,7 +22,8 @@ install -d "$root/build"
 cp "$repo/distro/packages/sherlockos-update/PKGBUILD" "$repo"/distro/update/sherlockos-update* \
     "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service "$repo"/distro/update/sherlockos-app@.service \
     "$repo"/distro/update/sherlockos-aur-check.service "$repo"/distro/update/sherlockos-aur@.service \
-    "$repo"/distro/update/sherlockos-aur-build@.service "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
+    "$repo"/distro/update/sherlockos-aur-build@.service "$repo"/distro/update/sherlockos-aur-auto.service \
+    "$repo"/distro/update/sherlockos-aur-autobuild@.service "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
     "$repo"/distro/update/update.{conf,schema.json} "$root/build/"
 # A migration of the test, to see it shipped.
 printf '#!/bin/sh\nexit 0\n' >"$root/build/0001-test"
@@ -70,8 +71,18 @@ check "systemd accepts sherlockos-aur@install-test.service" \
 ln -s /usr/lib/systemd/user/sherlockos-aur-build@.service "$root/units/sherlockos-aur-build@test.service"
 check "systemd accepts the user's sherlockos-aur-build@test.service" \
     systemd-analyze verify "$root/units/sherlockos-aur-build@test.service"
+# The automatic option's (aur_auto, docs/aur.md): the timer enabled, the build a dynamic user's.
+check "the automatic AUR timer is enabled by the package" \
+    test "$(readlink /usr/lib/systemd/system/timers.target.wants/sherlockos-aur-auto.timer)" == ../sherlockos-aur-auto.timer
+for unit in sherlockos-aur-auto.service sherlockos-aur-auto.timer; do
+    check "systemd accepts $unit" systemd-analyze verify "/usr/lib/systemd/system/$unit"
+done
+ln -s /usr/lib/systemd/system/sherlockos-aur-autobuild@.service "$root/units/sherlockos-aur-autobuild@test.service"
+check "systemd accepts sherlockos-aur-autobuild@test.service" \
+    systemd-analyze verify "$root/units/sherlockos-aur-autobuild@test.service"
+check "the automatic build is a user of no account" grep -qx DynamicUser=yes /usr/lib/systemd/system/sherlockos-aur-autobuild@.service
+check "the shipped settings leave it off" grep -qx aur_auto=no /etc/sherlockos/update.conf
 # The template of the modules, verified through an instance of it.
-install -d "$root/units"
 ln -s /usr/lib/systemd/system/sherlockos-module@.service "$root/units/sherlockos-module@add-office.service"
 check "systemd accepts sherlockos-module@add-office.service" \
     systemd-analyze verify "$root/units/sherlockos-module@add-office.service"
@@ -151,6 +162,12 @@ check "with the action « Voir »" grep -qx -- '--action=show=Voir' "$root/notif
 for _ in $(seq 1 50); do [[ ! -s "$root/control-room" ]] || break; sleep 0.1; done
 check "chosen, Control Room opens its updates page" grep -qx -- '--page updates' "$root/control-room"
 echo "" >"$root/answer"
+check "aur-updated: a notification" "$notify" aur-updated 1
+# check-language: allow-next-line
+check "« Paquets AUR mis à jour »" grep -qx 'Paquets AUR mis à jour' "$root/notification"
+check "aur-waiting: a notification" "$notify" aur-waiting 2
+# check-language: allow-next-line
+check "two wait, plural" grep -q '^2 mises à jour AUR attendent ta confirmation' "$root/notification"
 check "problems: the snapshot to go back to is named" "$notify" problems 2 41
 # check-language: allow-next-line
 check "in the text" grep -q '(instantané 41)\.$' "$root/notification"

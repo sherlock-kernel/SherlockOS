@@ -17,7 +17,6 @@ store-installed-line = Les applications du catalogue installées sur cet ordinat
 store-nothing-installed = Aucune application du catalogue n'est installée.
 store-updates = Mises à jour
 store-updates-line = Le système et ses applications sont mis à jour ensemble.
-store-updates-notice = Les mises à jour se font dans Control Room
 store-updates-notice-line = Control Room met à jour le système, puis les applications de Flathub. Aucune application n'est mise à jour seule.
 store-open-control-room = Ouvrir Control Room
 store-open-failed = Control Room ne s'est pas ouvert. Réessaie dans un instant.
@@ -132,3 +131,26 @@ store-failed-commit = Flathub a donné une autre version que celle prévue : el
 store-failed-removal = La suppression a échoué.
 store-failed-stopped = L'opération s'est arrêtée avant la fin. Le journal en dit plus : journalctl -u 'sherlockos-app@*'.
 store-data-kept = Ses données n'ont pas pu être supprimées.
+# « Installées », « Mises à jour », offline (lot ST-06).
+store-installed-arch = Depuis Arch Linux
+store-installed-flathub = Depuis Flathub
+store-installed-user = Pour ton compte seulement
+store-installed-sherlockos = Fait partie de SherlockOS
+store-updates-up-to-date = Le système est à jour.
+store-updates-ready = Une mise à jour est prête : elle s'installe au prochain redémarrage, ou maintenant dans Control Room.
+store-updates-restart = Redémarre l'ordinateur pour finir la mise à jour.
+store-updates-problem = La dernière mise à jour s'est arrêtée. Control Room dit pourquoi.
+store-updates-never = Le système n'a pas encore cherché de mise à jour.
+store-updates-apps = Applications du catalogue mises à jour avec le système
+store-updates-flathub = Applications de Flathub
+store-updates-flathub-none = Aucune application de Flathub n'a de nouvelle version.
+store-updates-flathub-offline = Flathub n'est pas joignable : ses nouvelles versions ne sont pas connues.
+store-updates-flathub-failed = La dernière mise à jour des applications de Flathub a échoué. Control Room en dit plus.
+store-updates-reading = Lecture de l'état des mises à jour…
+store-offline-banner = Hors ligne : les fiches restent lisibles, les captures d'écran et les installations reviennent avec la connexion.
+store-screenshots-offline = Les captures d'écran reviennent avec la connexion.
+store-updates-waiting = { $count ->
+    [one] Une mise à jour attend.
+   *[other] { $count } mises à jour attendent.
+}
+store-flathub-age = Le catalogue de Flathub a { $days } jours : il se met à jour avec le système, ou à l'ouverture de Supplies quand l'ordinateur est en ligne.

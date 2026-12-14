@@ -98,6 +98,9 @@ pub struct Shelf {
     pub truncated: bool,
     /// The catalogs that could not be read, for the journal.
     pub errors: Vec<String>,
+    /// When the system's Flathub catalog was last written: its age is said past a week, and it
+    /// is refreshed past a day (lot ST-06).
+    pub flathub_updated: Option<std::time::SystemTime>,
 }
 
 impl Shelf {
@@ -108,6 +111,7 @@ impl Shelf {
             entries: catalog.apps.into_iter().map(Entry::new).collect(),
             truncated: catalog.truncated,
             errors: catalog.errors,
+            flathub_updated: catalog.flathub_updated,
         }
     }
 

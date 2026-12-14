@@ -1,0 +1,37 @@
+# Builds an AUR update the automatic option chose (aur_auto=yes, ADR 0067, docs/aur.md), started
+# by sherlockos-aur-auto.service: as a dynamic user of no account, never root nor the user, so a
+# package it builds cannot be one the session made. Root's plan and recipe are bound read only;
+# the build happens in its own cache, /var/cache/sherlockos-aur-auto/<base>, where root reads the
+# packages from. The instance is the package base as systemd-escape writes it.
+#
+# The same sandbox as the user's build: no home, the system read only, no device, no new
+# privileges. The network stays: sources are downloaded.
+[Unit]
+Description=SherlockOS: automatic AUR build of %I
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/aur.md
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+CacheDirectory=sherlockos-aur-auto
+BindReadOnlyPaths=/var/lib/sherlockos-update/aur/auto/%I:/run/sherlockos-aur-recipe
+Environment=SHERLOCKOS_AUR_RECIPE=/run/sherlockos-aur-recipe
+ExecStart=/usr/lib/sherlockos/sherlockos-update aur autobuild %I
+SyslogIdentifier=sherlockos-aur-autobuild
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+Nice=10
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
+TimeoutStartSec=4h

@@ -254,7 +254,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-26 | The keys held during a drag choose its action, for every Wayland client: the compositor reads Ctrl (copy), Shift (move), Alt (links in Evidence) | Done (#1052) |
 | E-27 | Drops on the tabs, the path bar and the devices, each lit and springing open; the listing scrolls under files near its edges; the columns lit | Done (#1055) |
 | E-28 | Archives: extract zip, 7z, rar and tar.* here or into a folder (menu, preview button, opening), compress to zip, CP437 names, permissions kept, password sheet, progress and stop, Evidence declared for the archive types | Done (#1063) |
-| E-29 | « Propriétés » (Ctrl+I): kind, size of a folder counted, place, dates, owner; who may read, write and run it, changed at once | In review |
+| E-29 | « Propriétés » (Ctrl+I): kind, size of a folder counted, place, dates, owner; who may read, write and run it, changed at once | Done (#1067) |
 | E-30 | Type-ahead: typing a name on the list goes to the item, case and accents aside, the same letter again to the next | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
@@ -472,7 +472,7 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | ST-03 | `sherlockos-update app plan\|add\|remove`, the unit, its polkit rule and state, the fingerprint; the Flatpak polkit rule of the base | Done (#1034) |
 | ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | Done (#1039, #1043) |
 | ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Done (#1053, #1058) |
-| ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Planned |
+| ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | In progress (ST-06a: the two pages, offline, the column's foot) |
 | ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Done (#1038) |
 | ST-08 | The CI: the catalog read on the reference disk; an Arch application and a Flatpak from a local test remote installed and removed | Planned |
 | ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Done (#1069) |
@@ -485,9 +485,9 @@ The AUR packages the user installed himself, updated after he read what changed 
 | ID | Item | State |
 | --- | --- | --- |
 | AU-01 | ADR 0067; `sherlockos-update aur check` as the user: the RPC a hundred names a request, once a day, offline and 429; the diffs since the installed version, the maintainer and the new hosts; the user timer | Done (#1073) |
-| AU-02 | Control Room's « Mises à jour »: the section « AUR », the diff, the maintainer and its warnings, the confirmation; the notifications | In review |
+| AU-02 | Control Room's « Mises à jour »: the section « AUR », the diff, the maintainer and its warnings, the confirmation; the notifications | Done (#1076) |
 | AU-03 | `aur plan`, the build in the user's sandbox, the root units of the dependencies and of the install, the polkit rule, the fingerprint | Done (#1074) |
-| AU-04 | The automatic option for the approved packages: the setting, the approvals, the build by a dynamic user | Planned |
+| AU-04 | The automatic option for the approved packages: the setting, the approvals, the build by a dynamic user | In review |
 
 ## J10 and J11: the first public beta (`2027.0.x`), boot and installer
 

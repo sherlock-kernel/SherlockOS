@@ -222,7 +222,7 @@ impl App {
     }
 
     /// The catalog read again, with what is installed now.
-    fn reload(&mut self) -> Task<Message> {
+    pub(super) fn reload(&mut self) -> Task<Message> {
         let locations = self.locations.clone();
         let locale = crate::locale();
         Task::perform(

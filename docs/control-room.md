@@ -491,7 +491,11 @@ page opens and every 5 s while it stays open (`src/updates.rs`, `src/pages/updat
   `sherlockos-aur-build@<base>` (`systemctl --user`), root's `sherlockos-aur@install-…`, each
   started when the previous one's record (`/var/lib/sherlockos-update/aur/run`, the build's
   `status`) says it is done; a failure says its step and its cause, the build's its log. « Rechercher
-  des mises à jour » asks the AUR too (`sherlockos-update aur check --now`).
+  des mises à jour » asks the AUR too (`sherlockos-update aur check --now`). Lot AU-04 adds the
+  toggle « Mettre à jour automatiquement les paquets AUR déjà approuvés » (`aur_auto` of
+  `update.conf`, through pkexec as the other settings, what it gives up said under it) and, under
+  a package root's automatic run left to the user, why (« Pas mis à jour automatiquement : son
+  mainteneur a changé. »), read from `/var/lib/sherlockos-update/aur/automatic`.
 - **« Réglages »** (lot D-26k3): the mode, the time and the battery, written through `pkexec`
   (polkit asks the administrator's password, kept a few minutes); one change at a time, a
   refusal said under its row. « Installer sans interrompre » says when the service never installs: during a
@@ -518,6 +522,7 @@ page opens and every 5 s while it stays open (`src/updates.rs`, `src/pages/updat
 | AUR, narrow | ![Updates, AUR, narrow](control-room/updates-aur-narrow-light.png) |
 | AUR, in English | ![Updates, AUR, English](control-room/updates-aur-en-wide-light.png) |
 | AUR: the plan, confirmed | ![Updates, AUR, confirm](control-room/updates-aur-confirm-wide-light.png) |
+| AUR: the automatic option, an update it left | ![Updates, AUR, automatic](control-room/updates-aur-auto-wide-light.png) |
 
 ### Users (D-26r)
 

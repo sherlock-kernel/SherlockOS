@@ -15,7 +15,6 @@ store-installed-line = The apps of the catalog installed on this computer.
 store-nothing-installed = No app of the catalog is installed.
 store-updates = Updates
 store-updates-line = The system and its apps are updated together.
-store-updates-notice = Updates are made in Control Room
 store-updates-notice-line = Control Room updates the system, then the apps from Flathub. No app is updated alone.
 store-open-control-room = Open Control Room
 store-open-failed = Control Room did not open. Try again in a moment.
@@ -130,3 +129,26 @@ store-failed-commit = Flathub gave another version than the one planned: it was 
 store-failed-removal = The removal failed.
 store-failed-stopped = The operation stopped before its end. The journal says more: journalctl -u 'sherlockos-app@*'.
 store-data-kept = Its data could not be deleted.
+# « Installées », « Mises à jour », offline (lot ST-06).
+store-installed-arch = From Arch Linux
+store-installed-flathub = From Flathub
+store-installed-user = For your account only
+store-installed-sherlockos = Part of SherlockOS
+store-updates-up-to-date = The system is up to date.
+store-updates-ready = An update is ready: it installs at the next restart, or now in Control Room.
+store-updates-restart = Restart the computer to finish the update.
+store-updates-problem = The last update stopped. Control Room says why.
+store-updates-never = The system has not looked for updates yet.
+store-updates-apps = Applications of the catalog updated with the system
+store-updates-flathub = Flathub applications
+store-updates-flathub-none = No Flathub application has a new version.
+store-updates-flathub-offline = Flathub cannot be reached: its new versions are not known.
+store-updates-flathub-failed = The last update of the Flathub applications failed. Control Room says more.
+store-updates-reading = Reading the state of the updates…
+store-offline-banner = Offline: the sheets stay readable, screenshots and installations come back with the connection.
+store-screenshots-offline = Screenshots come back with the connection.
+store-updates-waiting = { $count ->
+    [one] One update is waiting.
+   *[other] { $count } updates are waiting.
+}
+store-flathub-age = Flathub's catalog is { $days } days old: it is updated with the system, or when Supplies opens while the computer is online.

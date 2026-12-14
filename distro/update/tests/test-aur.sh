@@ -674,4 +674,119 @@ for property in 'ProtectHome=tmpfs' 'BindPaths=%h/.cache/sherlockos/aur/%I' 'Ina
 done
 check "the session's sockets not passed" grep -q '^UnsetEnvironment=.*DBUS_SESSION_BUS_ADDRESS' "$unit"
 check "never another user: no User=" not grep -q '^User=' "$unit"
+# ---------------------------------------------------------------------------------------------
+# The automatic option (AU-04): root's run, the build by a user of no account (here the builder,
+# as systemd would start sherlockos-aur-autobuild@ with DynamicUser), the user told.
+cat >"$root/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "$*" >>"$FAKE/calls"
+[[ "$1" == start && "$2" == sherlockos-aur-autobuild@*.service ]] || exit 0
+base="$(systemd-escape -u -- "${2#sherlockos-aur-autobuild@}")"
+base="${base%.service}"
+exec runuser -u builder -- env PATH="$PATH" FAKE="$FAKE" HOME=/nonexistent CACHE_DIRECTORY="$FAKE/autocache" \
+    SHERLOCKOS_AUR_RECIPE="$FAKE/system/aur/auto/$base" SHERLOCKOS_UPDATE_AUR="$SHERLOCKOS_UPDATE_AUR" \
+    FAKE_MAKEPKG_FAILS="${FAKE_MAKEPKG_FAILS:-}" SHERLOCKOS_AUR_KEYSERVER=hkp://127.0.0.1:1 \
+    "$REPO/distro/update/sherlockos-update" aur autobuild "$base"
+STUB
+cat >"$root/bin/loginctl" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $*" in
+    list-sessions*) echo "1 1000 builder seat0" ;;
+    *Name*) echo builder ;;
+    *Type*) echo wayland ;;
+    *Active*) echo yes ;;
+esac
+STUB
+cat >"$root/bin/systemd-run" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "${*: -2}" >>"$FAKE/told"
+STUB
+chmod 755 "$root/bin/systemctl" "$root/bin/loginctl" "$root/bin/systemd-run"
+install -d -o builder "$root/autocache"
+as_auto() {
+    status=0
+    env PATH="$root/bin:$PATH" FAKE="$root" REPO="$repo" SHERLOCKOS_UPDATE_AUR="$repo/distro/update/sherlockos-update-aur" \
+        SHERLOCKOS_UPDATE_APPS="$repo/distro/update/sherlockos-update-apps" SHERLOCKOS_UPDATE_STATE="$root/system" \
+        SHERLOCKOS_UPDATE_CONF="$root/update.conf" SHERLOCKOS_AUR_AUTO_CACHE="$root/autocache" \
+        SHERLOCKOS_AUR_RPC="http://127.0.0.1:$port/rpc/v5/info" SHERLOCKOS_AUR_GIT="file://$root/git" \
+        SHERLOCKOS_UPDATE_NOTIFIER=notify SHERLOCKOS_LOCALE_CONF=/nonexistent \
+        "$repo/distro/update/sherlockos-update" aur auto >"$root/out" 2>&1 || status=$?
+}
+auto_has() {
+    grep -qxF -- "$1" "$root/system/aur/automatic"
+}
+told() {
+    cat "$root/told" 2>/dev/null || true
+}
+
+# Off, as shipped: nothing asked.
+cp "$repo/distro/update/update.conf" "$root/update.conf"
+: >"$root/requests"
+as_auto
+check "off: nothing done" test "$status" == 0
+check "said" grep -q 'the automatic option is off' "$root/out"
+check "the AUR not asked" test "$(requests)" == 0
+sed -i 's/^aur_auto=no$/aur_auto=yes/' "$root/update.conf"
+
+# On: a new makedepends the system lacks waits for the user.
+DEPS=electron33 MAKEDEPS=nodejs commit claude-desktop 2.1-1
+record claude-desktop claude-desktop 2.1-1 alice
+: >"$root/calls"
+as_auto
+check "on: the run ends well" test "$status" == 0
+check "a new dependency: it waits" auto_has 'waiting base=claude-desktop version=2.1-1 reason=dependencies'
+check "nothing built" not grep -q '^systemctl start sherlockos-aur-autobuild' "$root/calls"
+check "the user told it waits" test "$(told)" == "aur-waiting 1"
+as_auto
+check "told once for the same list" test "$(told)" == "aur-waiting 1"
+
+# The same maintainer, hosts and dependencies: built by the user of no account, installed.
+DEPS=electron33 commit claude-desktop 2.1-2
+record claude-desktop claude-desktop 2.1-2 alice
+: >"$root/calls"
+: >"$root/told"
+as_auto
+check "updated" auto_has 'updated base=claude-desktop version=2.1-2'
+check "the version installed" grep -qx 'claude-desktop 2.1-2' "$root/foreign"
+check "built by its unit" called 'systemctl start sherlockos-aur-autobuild@claude\x2ddesktop.service'
+check "in its cache, from root's recipe" grep -q "^PWD=$root/autocache/claude-desktop/src$" "$root/makepkg"
+check "makepkg --cleanbuild" grep -qx 'args=--cleanbuild --noconfirm --noprogressbar --nocolor' "$root/makepkg"
+check "the build's package is the builder's, not root's" test "$(stat -c %U "$root"/autocache/claude-desktop/out/*.pkg.tar.zst)" == builder
+check "installed from root's copy" called "pacman -U --noconfirm -- $root/system/aur/stage/claude-desktop/claude-desktop-2.1-2-x86_64.pkg.tar.zst"
+check "between two snapshots" grep -q '^snapper --no-dbus -c root create .*--type pre --description Before the AUR update of claude-desktop' "$root/calls"
+check "the user told it was updated" test "$(told)" == "aur-updated 1"
+check "still approved" grep -qx 'claude-desktop alice downloads.example.org' "$root/system/aur/approved"
+: >"$root/calls"
+as_auto
+check "again: nothing to do" not grep -q '^systemctl start' "$root/calls"
+
+# What changed since the approval: each waits, said why.
+commit claude-desktop 2.2-1
+record claude-desktop claude-desktop 2.2-1 mallory
+as_auto
+check "another maintainer: it waits" auto_has 'waiting base=claude-desktop version=2.2-1 reason=maintainer'
+record claude-desktop claude-desktop 2.2-1 alice 1765000000
+as_auto
+check "flagged out of date: it waits" auto_has 'waiting base=claude-desktop version=2.2-1 reason=flagged'
+commit claude-desktop 2.2-1 evil.example.net
+record claude-desktop claude-desktop 2.2-1 alice
+as_auto
+check "a new host: it waits" auto_has 'waiting base=claude-desktop version=2.2-1 reason=hosts'
+check "nothing built for any" not grep -q '^systemctl start' "$root/calls"
+check "never installed" grep -qx 'claude-desktop 2.1-2' "$root/foreign"
+commit claude-desktop 2.2-2
+record claude-desktop claude-desktop 2.2-2 alice
+FAKE_MAKEPKG_FAILS=1 as_auto
+check "a build that fails: it waits" auto_has 'waiting base=claude-desktop version=2.2-2 reason=build'
+unset FAKE_MAKEPKG_FAILS
+check "nothing installed" grep -qx 'claude-desktop 2.1-2' "$root/foreign"
+# The automatic build's sandbox, as its unit says it.
+unit="$repo/distro/update/sherlockos-aur-autobuild@.service"
+for property in 'DynamicUser=yes' 'ProtectHome=yes' 'ProtectSystem=strict' 'PrivateTmp=yes' 'NoNewPrivileges=yes' \
+    'BindReadOnlyPaths=/var/lib/sherlockos-update/aur/auto/%I:/run/sherlockos-aur-recipe' \
+    'ExecStart=/usr/lib/sherlockos/sherlockos-update aur autobuild %I'; do
+    check "the automatic build's unit: $property" grep -qxF "$property" "$unit"
+done
+aur_user autobuild claude-desktop
+check "autobuild without the unit's cache: refused" test "$status" != 0
 echo "test-aur: all passed"

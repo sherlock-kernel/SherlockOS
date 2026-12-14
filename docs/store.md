@@ -355,8 +355,8 @@ of the column. 1180 × 720 by default; the theme of the appearance file, followe
 | Search field | « Rechercher une application »: a search over every application, whatever the section; its results under « Résultats pour « … » », the installed first. A section clicked ends it |
 | « Découvrir » | A tile per category that holds an application (its glyph, name and count), which opens it. The modules and `featured.conf` come above them with ST-06. A line says when a catalog was cut short by a bound |
 | The categories | `Category::STORE`'s, those that hold an application, each with its count: its cards |
-| « Installées » | The applications of the catalog installed from one of their sources (a placeholder for ST-06's page) |
-| « Mises à jour » | Updates are whole, in Control Room (ADR 0065): « Ouvrir Control Room » runs `control-room --page updates`; how many wait comes with ST-06 |
+| « Installées » | The applications of the catalog installed, by where they come from (ST-06, below) |
+| « Mises à jour » | What waits, read from `sherlockos-update`'s state; updates stay whole, in Control Room (ST-06, below) |
 | A card | The icon (or the initial), the name, the summary, the sources in words (« Arch Linux · Flathub », Arch first), « Installée » in green when it is. 48 cards, then « Afficher plus » for 48 more. A click opens its sheet (ST-05) |
 
 The grid takes as many columns as the page holds cards 250 wide, four at most. While the catalog
@@ -617,10 +617,38 @@ reads the same catalog as the store and goes through the same path to install:
   catalogs, pacman or flatpak); `apps.rs`'s unit tests for the names, the plan's lines, its text
   and its unit.
 
+## « Installées », « Mises à jour », offline (lot ST-06a)
+
+« Installées » and « Mises à jour » are pinned to the foot of the column, under the categories,
+which scroll above them: at the small size the last item is no longer cut by the bottom edge.
+
+| Page | What it shows |
+| --- | --- |
+| « Installées » | Every installed application of the catalog, in groups: « Depuis Arch Linux », « Depuis Flathub », « Pour ton compte seulement » (a user's own Flatpak), « Fait partie de SherlockOS ». A row opens the sheet; « Retirer » (Arch and system Flathub only) opens it with its plan asked (ST-05b) |
+| « Mises à jour » | `sherlockos-update`'s state (`/var/lib/sherlockos-update/state`, as Control Room reads it): « 3 mises à jour attendent. », ready, a restart asked, a stopped run, never looked; the catalog's Arch applications its last check (`plan` beside it) would update, with their versions; the Flathub applications with a new version (`flatpak remote-ls --updates --system --app`, 60 s, only online); a failed Flathub update (`flatpak=failed`). « Ouvrir Control Room » runs `control-room --page updates`. The column counts what waits beside it |
+
+Nothing updates from the store: ADR 0065 keeps updates whole.
+
+Offline (NetworkManager's `Connectivity` is 1 or 2; asked when the catalog loads): « Découvrir »
+says so in a banner, the sheets stay readable, no screenshot is fetched (the sheet says they come
+back with the connection) and an installation that needs the network is refused before the password
+(ST-05b). Back online, the screenshots and Flathub's versions are asked again.
+
+Flathub's catalog: past a week, « Découvrir » says its age in days; past a day, once per run and
+online, the store asks `flatpak update --appstream --system flathub` (polkit lets an active session
+refresh a remote's catalog without the password) and reloads the catalog when it is done.
+
+Code: `updates.rs` (the state, the plan, flatpak's ids, the refresh), `view/pages.rs` (the two
+pages). Tests (`app/tests.rs`): `updates_say_what_waits_and_stay_control_rooms`,
+`installed_ones_by_their_source_each_with_its_button`, `offline_the_sheets_stay_readable`,
+`an_old_flathub_catalog_says_its_age_and_is_refreshed`, with the fake flatpak of `fixture.rs`
+(`remote-ls --updates` answers `flathub-updates`, every call in `flatpak.log`). Captures
+`store-{installed,updates}-{dark,light}-{1080p,small}`. Not exercised here: the real polkit rule
+for `--appstream`, a real Flathub.
+
 ## Coming
 
 | Lot | What |
 | --- | --- |
-| ST-06 | « Mises à jour » and « Installées », offline, the modules on the home page |
+| ST-06b | The modules and `featured.conf` on « Découvrir », recent applications |
 | ST-08 | The CI: the catalog on the reference disk, an Arch application and a Flatpak installed and removed |
-| ST-09 | « Désinstaller… » in the Applications view, installed games in the Games app |
