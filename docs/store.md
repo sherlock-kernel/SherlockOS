@@ -672,7 +672,7 @@ a step fails; the system's writes go to the bench's throwaway layer.
 | Step | What it checks |
 | --- | --- |
 | Arch's catalog | `core`, `extra` and `multilib.xml.gz` of `archlinux-appstream-data` are on the disk, well-formed (`xmllint --stream`) and of their `origin`; `galculator`'s component is a `desktop-application` whose cached icon is in `/usr/share/swcatalog/icons` |
-| An application of Arch | Arch's mirrorlist pointed at the drive (`file://`, the date of its index). `sherlockos-update app plan add arch:galculator` takes it from `extra`; its unit, started with `systemctl start` as root (no password), ends with `result=done` and a snapshot; `galculator` installed. The same for its removal: `galculator` gone |
+| An application of Arch | Arch's mirrorlist pointed at the drive (`file://`, the date of its index), and the drive's throwaway key trusted by pacman again, as the upgrade test does (it signed the disk's `sherlockos.db`, and was trusted for the installation only). `sherlockos-update app plan add arch:galculator` takes it from `extra`; its unit, started with `systemctl start` as root (no password), ends with `result=done` and a snapshot; `galculator` installed. The same for its removal: `galculator` gone |
 | A Flatpak | The system's `flathub` remote pointed at the drive's test remote (`flatpak remote-modify --url --gpg-import`); `flatpak update --appstream` writes its catalog where the store reads Flathub's; `flathub:org.sherlockos.BenchApp` planned with its runtime and its installed size, installed from `flathub`, then removed with its runtime |
 
 What the drive holds for it (`distro/tests/upgrade/prepare.sh`): `galculator` (an application of

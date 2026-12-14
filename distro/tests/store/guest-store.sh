@@ -74,16 +74,16 @@ mirrors="$(readlink -f /etc/pacman.d/sherlockos-mirrors)"
 # shellcheck disable=SC2016 # $repo and $arch are pacman's variables.
 printf 'Server = file://%s/arch/%s/$repo/os/$arch\n' "$drive" "$date" >"$mirrors/arch"
 ! pacman -Q "$package" >/dev/null 2>&1 || die "$package is on the disk already"
-# The plans read the system's sync databases, never refreshed. A system just installed may have
-# none: said, and those of the mirror put there, of the date the system was installed from.
-say "sync databases: $(find /var/lib/pacman/sync -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null)"
-if ! pacman -Sl core >/dev/null 2>&1; then
-    say "WARNING: the installed system has no sync database of core: the mirror's of $date copied"
-    for repository in core extra; do
-        install -D -m 644 "$drive/arch/$date/$repository/os/x86_64/$repository.db" "/var/lib/pacman/sync/$repository.db" ||
-            die "the mirror's database of $repository cannot be copied"
-    done
+# [sherlockos]'s database on the disk is signed by the drive's throwaway key, which the system
+# trusted for its installation only: trusted again for the test, as the upgrade test does
+# (pacman refuses every database otherwise). The plans read the sync databases, never refreshed.
+if ! pacman-key --add "$drive/test.asc" >/dev/null 2>&1 ||
+    ! pacman-key --lsign-key "$(cat "$drive/test.fpr")" >/dev/null 2>&1; then
+    die "the test key is refused"
 fi
+say "sync databases: $(find /var/lib/pacman/sync -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null)"
+pacman -Sl core >/dev/null 2>/run/sherlockos-store-pacman.err ||
+    die "pacman cannot read the sync databases: $(head -c 400 /run/sherlockos-store-pacman.err)"
 
 # An application of Arch (ST-03), installed then removed.
 apply "arch:$package" add
