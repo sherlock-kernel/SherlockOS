@@ -11,7 +11,8 @@ use sherlock_ui::dock;
 
 use crate::entry::{Catalog, DesktopEntry};
 use crate::icons::IconLookup;
-use crate::windows::Windows;
+use crate::identity::Identities;
+use crate::windows::{Window, Windows};
 
 /// What an icon stands for.
 #[derive(Debug, Clone, PartialEq)]
@@ -182,12 +183,17 @@ impl Item {
         }
     }
 
-    /// Whether a window with this `app_id` belongs to the icon.
-    pub fn owns(&self, app_id: &str) -> bool {
+    /// Whether `window` belongs to the icon: the entry `identities` finds for it (lot D-74),
+    /// or, without a catalog, the entry its `app_id` names.
+    pub fn owns(&self, window: &Window, identities: &Identities) -> bool {
+        let owner = || identities.known().then(|| identities.owner(window));
         match &self.kind {
-            Kind::App(entry) => entry.owns(app_id),
-            Kind::Window(id) => id == app_id,
-            Kind::Sherlock => app_id == SHERLOCK_APP,
+            Kind::App(entry) => match owner() {
+                Some(owner) => owner.as_deref() == Some(entry.id.as_str()),
+                None => entry.owns(&window.app_id),
+            },
+            Kind::Window(id) => *id == window.app_id && owner().is_none_or(|o| o.is_none()),
+            Kind::Sherlock => window.app_id == SHERLOCK_APP,
             Kind::Applications | Kind::Trash(_) | Kind::Stack(_) | Kind::Hole => false,
         }
     }
@@ -216,6 +222,8 @@ pub struct Builder<'a> {
     /// Its cards when it shows as a stack, none to show the folder.
     pub stack: Option<(&'a Path, &'a str, &'a [dock::PileCard])>,
     pub catalog: &'a Catalog,
+    /// The application of each window (lot D-74).
+    pub identities: &'a Identities,
     /// The games and their launchers have icons too: « Afficher les jeux et lanceurs sur le
     /// Bureau » (`desktop_config::games`, issue #944).
     pub games: bool,
@@ -247,7 +255,7 @@ impl Builder<'_> {
                 continue;
             }
             match self.catalog.get(id) {
-                // Hidden, not removed: the list keeps it (ADR 0062).
+                // Hidden, not removed: the list keeps it (ADR 0062, issue #944).
                 Some(entry) if entry.is_game_related() && !self.games => {}
                 Some(entry) => items.push(self.app(entry, true)),
                 None => tracing::warn!(id, "pinned application not installed"),
@@ -262,17 +270,27 @@ impl Builder<'_> {
         }
         let first_open = items.len();
         for window in windows.map(|w| w.list.as_slice()).unwrap_or_default() {
-            if items.iter().any(|item| item.owns(&window.app_id)) {
+            if items.iter().any(|item| item.owns(window, self.identities)) {
                 continue;
             }
-            let owner = self.catalog.entries.iter().find(|e| e.owns(&window.app_id));
-            // A launcher or a game open on the desktop shows no icon (ADR 0062), unless the
-            // user shows them there.
+            let owner = if self.identities.known() {
+                self.identities
+                    .owner(window)
+                    .and_then(|id| self.catalog.get(&id))
+            } else {
+                self.catalog.entries.iter().find(|e| e.owns(&window.app_id))
+            };
+            // A game open on the desktop shows no icon (ADR 0062), unless the user shows them
+            // there; a launcher the user opened himself does, as any application (lot D-74).
             // Steam's web helper is its own machinery, never an application of its own.
+            let launcher = match owner {
+                Some(entry) => mime_apps::games::is_launcher(&entry.id),
+                None => mime_apps::games::is_launcher(&window.app_id),
+            };
+            let game = owner.is_some_and(DesktopEntry::is_game_related)
+                || mime_apps::games::is_game_window(&window.app_id);
             if window.app_id.eq_ignore_ascii_case(STEAM_HELPER)
-                || (!self.games
-                    && (owner.is_some_and(DesktopEntry::is_game_related)
-                        || mime_apps::games::is_game_window(&window.app_id)))
+                || (!self.games && game && !launcher)
             {
                 continue;
             }
@@ -392,6 +410,7 @@ mod tests {
             trash: None,
             stack: None,
             catalog: &catalog,
+            identities: &Identities::default(),
             games: false,
             lookup: &lookup,
             icon_size: 88,
@@ -460,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn launchers_and_games_have_no_icon_but_stay_in_the_pinned_list() {
+    fn games_have_no_icon_but_stay_in_the_pinned_list_and_open_launchers_do() {
         let data = data_with(
             "hidden-games",
             &[
@@ -491,6 +510,7 @@ mod tests {
             trash: None,
             stack: None,
             catalog: &catalog,
+            identities: &Identities::default(),
             games: false,
             lookup: &lookup,
             icon_size: 88,
@@ -501,11 +521,12 @@ mod tests {
             .to_vec();
         let (items, _) = builder.build(&pinned, None);
         assert_eq!(names(&items), ["Notes"]);
-        // A running launcher or game has no icon either: its entry, or its Proton class.
+        // A running game has no icon: its entry, or its Proton class; a launcher the user
+        // opened has one (lot D-74), Steam's web helper never.
         let Placeholder(windows) =
             Placeholder::new("steam,fun,steam_app_220,steamwebhelper,notes", None);
         let (items, _) = builder.build(&[], Some(&windows));
-        assert_eq!(names(&items), ["Notes"]);
+        assert_eq!(names(&items), ["Steam", "Notes"]);
         // Issue #944: shown on the desktop, they have their icons, pinned or open; a game's
         // Proton window without an entry gets one of its own.
         builder.games = true;
@@ -521,6 +542,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    /// A fake `/proc` entry: the parent, the cgroup and the program of `pid`.
+    fn fake_process(proc: &Path, pid: u32, parent: u32, cgroup: &str, exe: &str) {
+        let dir = proc.join(pid.to_string());
+        std::fs::create_dir_all(&dir).expect("process");
+        std::fs::write(dir.join("stat"), format!("{pid} (x) S {parent} 1 1")).expect("stat");
+        std::fs::write(dir.join("cgroup"), format!("0::/app.slice/{cgroup}\n")).expect("cgroup");
+        std::fs::write(dir.join("cmdline"), format!("{exe}\0")).expect("cmdline");
+        std::os::unix::fs::symlink(exe, dir.join("exe")).expect("exe");
+    }
+
+    #[test]
+    fn heroic_and_claude_get_their_entries_from_their_windows() {
+        // The owner's two applications (lot D-74): Heroic's Flatpak, a launcher, whose window
+        // says `heroic`; Claude Desktop's AUR package of 1.19367, whose XWayland window says
+        // `Claude` while its entry is `claude-desktop`.
+        let data = data_with(
+            "identities",
+            &[
+                (
+                    "com.heroicgameslauncher.hgl.desktop",
+                    &entry(
+                        "Heroic Games Launcher",
+                        "/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=heroic-run --file-forwarding com.heroicgameslauncher.hgl @@u %u @@",
+                        "Icon=com.heroicgameslauncher.hgl\nStartupWMClass=heroic\nCategories=Game;PackageManager;\n",
+                    ),
+                ),
+                (
+                    "claude-desktop.desktop",
+                    &entry(
+                        "Claude",
+                        "claude-desktop %U",
+                        "Icon=claude-desktop\nStartupWMClass=claude-desktop\n",
+                    ),
+                ),
+            ],
+        );
+        let proc = data.join("proc");
+        fake_process(&proc, 50, 1, "app.slice", "/usr/bin/sherlockos-dock");
+        let scope = r"app-sherlockos-claude\x2ddesktop-00c0ffee.scope";
+        fake_process(&proc, 51, 50, scope, "/usr/lib/claude-desktop-bin/claude");
+        let catalog = Catalog::load(std::slice::from_ref(&data));
+        let identities = Identities::with(
+            &catalog,
+            mime_apps::identity::Resolver::new(mime_apps::identity::Proc::new(&proc), Vec::new()),
+        );
+        let lookup = IconLookup::new(std::slice::from_ref(&data), None, None);
+        let mut glyphs = HashMap::new();
+        let mut builder = Builder {
+            applications: false,
+            sherlock: false,
+            trash: None,
+            stack: None,
+            catalog: &catalog,
+            identities: &identities,
+            games: false,
+            lookup: &lookup,
+            icon_size: 88,
+            glyphs: &mut glyphs,
+        };
+        let claude = Window {
+            instance: String::from("claude"),
+            pid: Some(51),
+            ..Window::new(2, "Claude", false)
+        };
+        let windows = Windows {
+            list: vec![Window::new(1, "heroic", true), claude.clone()],
+            ..Windows::default()
+        };
+        let (items, _) = builder.build(&[], Some(&windows));
+        assert_eq!(names(&items), ["Heroic Games Launcher", "Claude"]);
+        assert_eq!(items[1].pin_id(), Some("claude-desktop"));
+        assert!(items[1].owns(&claude, &identities) && !items[0].owns(&claude, &identities));
+        // Pinned, its window is its own: no second icon.
+        let pinned = ["claude-desktop".to_owned()];
+        let (items, separator) = builder.build(&pinned, Some(&windows));
+        assert_eq!(names(&items), ["Claude", "Heroic Games Launcher"]);
+        assert_eq!(separator, Some(1));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
     #[test]
     fn the_trash_comes_last_after_the_separator() {
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/data");
@@ -533,6 +634,7 @@ mod tests {
             trash: Some(true),
             stack: Some((Path::new("/home/me/Downloads"), "Downloads", &[])),
             catalog: &catalog,
+            identities: &Identities::default(),
             games: false,
             lookup: &lookup,
             icon_size: 88,

@@ -12,7 +12,7 @@ url='https://github.com/sherlock-kernel/SherlockOS'
 license=('GPL-3.0-or-later')
 groups=('sherlockos')
 # polkit: pkexec, through which Control Room changes the settings (sherlockos-update-settings).
-depends=(bash coreutils curl diffutils gnupg jq libarchive libnotify pacman polkit procps-ng snapper systemd
+depends=(bash coreutils curl diffutils git gnupg jq libarchive libnotify pacman polkit procps-ng snapper systemd
   util-linux)
 optdepends=('flatpak: its applications updated with the system'
             'fwupd: new firmware said, never installed without the user')
@@ -28,6 +28,7 @@ source=(
   sherlockos-update
   sherlockos-update-modules
   sherlockos-update-apps
+  sherlockos-update-aur
   sherlockos-update-notify
   sherlockos-update-settings
   sherlockos-migrate
@@ -38,6 +39,8 @@ source=(
   sherlockos-module@.service
   sherlockos-app@.service
   sherlockos-update.timer
+  sherlockos-aur-check.service
+  sherlockos-aur-check.timer
   50-sherlockos-update.rules
   50-sherlockos-module.rules
   50-sherlockos-app.rules
@@ -46,7 +49,7 @@ source=(
   update.schema.json
   "${_migrations[@]}"
 )
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP)
 for _file in "${_migrations[@]}"; do
   sha256sums+=(SKIP)
 done
@@ -62,6 +65,8 @@ package() {
   install -D -m 644 sherlockos-update-modules "$pkgdir/usr/lib/sherlockos/sherlockos-update-modules"
   # The store's applications (ADR 0065), the same way.
   install -D -m 644 sherlockos-update-apps "$pkgdir/usr/lib/sherlockos/sherlockos-update-apps"
+  # The AUR packages the user installed himself (ADR 0067), the same way.
+  install -D -m 644 sherlockos-update-aur "$pkgdir/usr/lib/sherlockos/sherlockos-update-aur"
   install -d "$pkgdir/usr/lib/sherlockos/migrations"
   local migration
   for migration in "${_migrations[@]}"; do
@@ -73,6 +78,10 @@ package() {
   # The timer is part of the system, not a choice of the machine: the mode of the settings is.
   install -d "$pkgdir/usr/lib/systemd/system/timers.target.wants"
   ln -s ../sherlockos-update.timer "$pkgdir/usr/lib/systemd/system/timers.target.wants/"
+  # The AUR's check, in each user's service manager (docs/aur.md), enabled for every user.
+  install -D -m 644 -t "$pkgdir/usr/lib/systemd/user" sherlockos-aur-check.service sherlockos-aur-check.timer
+  install -d "$pkgdir/usr/lib/systemd/user/timers.target.wants"
+  ln -s ../sherlockos-aur-check.timer "$pkgdir/usr/lib/systemd/user/timers.target.wants/"
   install -D -m 644 50-sherlockos-update.rules \
     "$pkgdir/usr/share/polkit-1/rules.d/50-sherlockos-update.rules"
   # Adding and removing a module: the administrator's password (docs/modules.md).

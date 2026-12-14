@@ -553,6 +553,34 @@ impl State {
         }
     }
 
+    /// The process of the client of `window` (lot D-74), for the dock to find its application:
+    /// the peer of its connection for a Wayland window, the X server's own view of its client
+    /// (X-Resource) for an X11 one, never `_NET_WM_PID`, which a sandboxed client gives in its
+    /// own namespace. 0 when unknown. Asked once per window.
+    fn client_pid(&self, window: &Window) -> u32 {
+        let data = window_data(window);
+        if let Some(pid) = data.client_pid.get() {
+            return pid;
+        }
+        let pid = self.ask_client_pid(window);
+        data.client_pid.set(Some(pid));
+        pid
+    }
+
+    fn ask_client_pid(&self, window: &Window) -> u32 {
+        if let Some(surface) = window.x11_surface() {
+            return surface.get_client_pid().unwrap_or(0);
+        }
+        window
+            .wl_surface()
+            .and_then(|surface| {
+                smithay::reexports::wayland_server::Resource::client(surface.as_ref())
+            })
+            .and_then(|client| client.get_credentials(&self.display_handle).ok())
+            .and_then(|credentials| u32::try_from(credentials.pid).ok())
+            .unwrap_or(0)
+    }
+
     /// The window of id `id`, shown or hidden.
     pub(crate) fn window_by_id(&self, id: u32) -> Option<Window> {
         self.space.elements().find(|w| window_id(w) == id).cloned()
@@ -649,6 +677,8 @@ impl State {
                     workspace: self.workspace_of(window),
                     title: State::title(window).unwrap_or_default(),
                     app_id: app_id(window),
+                    instance: instance(window),
+                    pid: self.client_pid(window),
                     menu: State::app_menu(window),
                     gtk_menu: State::gtk_menu(window),
                     states,
@@ -698,6 +728,15 @@ fn is_activated(window: &Window) -> bool {
         (None, Some(surface)) => surface.is_activated(),
         (None, None) => false,
     }
+}
+
+/// The instance of an X11 window's class (the first string of `WM_CLASS`); empty for a Wayland
+/// window.
+fn instance(window: &Window) -> String {
+    window
+        .x11_surface()
+        .map(|surface| surface.instance())
+        .unwrap_or_default()
 }
 
 /// The xdg-shell app_id, or the class of an X11 window.

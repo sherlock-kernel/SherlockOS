@@ -89,7 +89,8 @@ impl Line {
 pub struct Abilities {
     /// It has a command to start.
     pub launch: bool,
-    /// Open but not pinned, with a desktop entry: « Garder dans le Dock ».
+    /// Open but not pinned, with a desktop entry or a process to make one from (lot D-74):
+    /// « Garder dans le Dock ».
     pub keep: bool,
     /// Pinned, Sherlock included: « Retirer du Dock ».
     pub unpin: bool,
