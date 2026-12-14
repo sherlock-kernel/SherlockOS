@@ -71,6 +71,12 @@ mime_apps::set_default(&catalog.dirs, &desktops, &mime, &app.id)?; // remember a
   session, in a systemd scope of its own (`app-sherlockos-<id>-<random>.scope`) with its output
   in the user's journal under its id, or with its output on journald's socket only, or as a
   plain command, depending on what the session has (lot D-53, `docs/app-logs.md`).
+- `identity::owner` and `identity::Resolver` (lot D-74): the desktop entry a window belongs to,
+  from its names (Wayland `app_id`, X11 class and instance) and what `/proc` says of its process
+  (its Flatpak or Snap sandbox, the scope `launch::command` started it in, its AppImage or
+  program), with the answers remembered; `identity::entry_for_window` writes the text of an
+  entry for a window that has none. The dock uses it (`docs/dock.md`, "The application of a
+  window").
 
 ## Settings files of the desktop
 

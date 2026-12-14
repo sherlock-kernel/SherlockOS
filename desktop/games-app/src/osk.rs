@@ -74,6 +74,58 @@ pub const LAYOUT: [&[Key]; 5] = {
 /// Characters kept at most.
 const MAX: usize = 128;
 
+/// The symbols of the keys, in the order of `LAYOUT`'s letters and digits (lot J-59): a
+/// Wi-Fi password holds them. ⇧ once gives one capital, twice the symbols, which stay until ⇧
+/// again. The last row's keys type themselves.
+const SYMBOLS: [(char, char); 38] = [
+    ('1', '!'),
+    ('2', '@'),
+    ('3', '#'),
+    ('4', '$'),
+    ('5', '%'),
+    ('6', '^'),
+    ('7', '&'),
+    ('8', '*'),
+    ('9', '('),
+    ('0', ')'),
+    ('a', '-'),
+    ('z', '_'),
+    ('e', '='),
+    ('r', '+'),
+    ('t', '['),
+    ('y', ']'),
+    ('u', '{'),
+    ('i', '}'),
+    ('o', '\\'),
+    ('p', '|'),
+    ('q', ';'),
+    ('s', ':'),
+    ('d', '"'),
+    ('f', ','),
+    ('g', '.'),
+    ('h', '/'),
+    ('j', '<'),
+    ('k', '>'),
+    ('l', '?'),
+    ('m', '~'),
+    ('w', '`'),
+    ('x', '€'),
+    ('c', '£'),
+    ('v', '°'),
+    ('b', '§'),
+    ('n', 'µ'),
+    ('é', '²'),
+    ('è', '¤'),
+];
+
+/// What the key of `letter` types while the symbols show.
+pub fn symbol(letter: char) -> char {
+    SYMBOLS
+        .iter()
+        .find(|(l, _)| *l == letter)
+        .map_or(letter, |(_, s)| *s)
+}
+
 /// What is being typed.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Keyboard {
@@ -83,6 +135,8 @@ pub struct Keyboard {
     pub focus: Focus,
     /// Shown as dots (a password).
     pub secret: bool,
+    /// The keys type their symbols (`SYMBOLS`), until ⇧ again (lot J-59).
+    pub symbols: bool,
     /// Its keys drawn: a controller types; a physical keyboard types without them.
     pub onscreen: bool,
 }
@@ -101,6 +155,7 @@ impl Keyboard {
             focus: Focus::at(1, 0),
             secret,
             upper: false,
+            symbols: false,
             onscreen: true,
         }
     }
@@ -116,6 +171,7 @@ impl Keyboard {
     /// What `key` does to the text.
     pub fn press(&mut self, key: Key) -> Outcome {
         match key {
+            Key::Char(c) if self.symbols => self.type_text(&symbol(c).to_string()),
             Key::Char(c) => {
                 if self.upper {
                     self.type_text(&c.to_uppercase().to_string());
@@ -124,7 +180,13 @@ impl Keyboard {
                     self.type_text(&c.to_string());
                 }
             }
-            Key::Shift => self.upper = !self.upper,
+            // Lower case, one capital, the symbols, lower case again.
+            Key::Shift if self.symbols => self.symbols = false,
+            Key::Shift if self.upper => {
+                self.upper = false;
+                self.symbols = true;
+            }
+            Key::Shift => self.upper = true,
             Key::Backspace => {
                 self.text.pop();
             }
@@ -192,6 +254,39 @@ mod tests {
         assert_eq!(keyboard.text.chars().count(), MAX);
         let secret = Keyboard::new("abc", true);
         assert_eq!(secret.shown(), "•••");
+    }
+
+    #[test]
+    fn shift_twice_types_the_symbols_until_shift_again() {
+        let mut keyboard = Keyboard::new("", true);
+        keyboard.press(Key::Shift);
+        keyboard.press(Key::Shift);
+        assert!(keyboard.symbols && !keyboard.upper);
+        for key in ['1', 'g', 'h', 'o', 'z'] {
+            keyboard.press(Key::Char(key));
+        }
+        keyboard.press(Key::Char('-'));
+        assert_eq!(
+            keyboard.text, "!./\\_-",
+            "the symbols stay; the last row types itself"
+        );
+        keyboard.press(Key::Shift);
+        keyboard.press(Key::Char('a'));
+        assert_eq!(keyboard.text, "!./\\_-a");
+        // Every letter and digit of the layout has a symbol of its own.
+        let letters: Vec<char> = LAYOUT[..4]
+            .iter()
+            .flat_map(|row| row.iter())
+            .filter_map(|key| match key {
+                Key::Char(c) => Some(*c),
+                _ => None,
+            })
+            .collect();
+        let mut symbols: Vec<char> = letters.iter().map(|c| symbol(*c)).collect();
+        assert!(letters.iter().zip(&symbols).all(|(l, s)| l != s));
+        symbols.sort_unstable();
+        symbols.dedup();
+        assert_eq!(symbols.len(), letters.len());
     }
 
     #[test]

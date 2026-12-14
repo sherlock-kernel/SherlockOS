@@ -698,6 +698,79 @@ mod tests {
         assert!(bench.alive(), "Evidence stopped:\n{}", bench.log_tail());
     }
 
+    /// Another application drags `file` from the middle of its window onto Evidence's empty
+    /// listing, and lets go.
+    fn drag_in(
+        bench: &mut Bench,
+        other: (&WlSurface, &WlDataDevice, &WlDataDeviceManager),
+        file: &Path,
+    ) {
+        let (surface, device, manager) = other;
+        let qh = bench.queue.handle();
+        let window = bench.other_window().unwrap();
+        let target = (
+            f64::from(window.loc.x + window.size.w / 2),
+            f64::from(window.loc.y + window.size.h / 2),
+        );
+        bench.other.pressed = None;
+        bench.press(target);
+        bench.wait("the press in the other window", |b| {
+            b.other.pressed.is_some()
+        });
+        let serial = bench.other.pressed.unwrap();
+        let source = manager.create_data_source(&qh, Dragged(format!("{}\r\n", uri(file))));
+        source.offer("text/uri-list".into());
+        source.set_actions(DndAction::Copy | DndAction::Move);
+        device.start_drag(Some(&source), surface, None, serial);
+        bench.pump(Duration::from_millis(200));
+        let window = bench.evidence_window().unwrap();
+        let empty = (
+            f64::from(window.loc.x) + f64::from(sherlock_ui::metrics::SIDEBAR_WIDTH) + 200.0,
+            f64::from(window.loc.y + window.size.h) - 120.0,
+        );
+        bench.move_to(target, empty);
+        bench.pump(Duration::from_millis(500));
+        bench.release();
+    }
+
+    /// Lot E-25: a file of another disk dropped without a key is copied, not taken off its disk,
+    /// as in the other file managers; dropped again, its name is taken and Evidence asks instead
+    /// of failing, nothing overwritten.
+    #[test]
+    fn a_file_of_another_disk_is_copied_and_a_taken_name_asks() {
+        use std::os::unix::fs::MetadataExt as _;
+        let mut bench = Bench::start("drag-disks");
+        let other = bench.open_other();
+        let shm = PathBuf::from(format!("/dev/shm/evidence-disks-{}", std::process::id()));
+        if std::fs::create_dir_all(&shm).is_err()
+            || std::fs::metadata(&shm).unwrap().dev()
+                == std::fs::metadata(&bench.folder).unwrap().dev()
+        {
+            eprintln!("no second file system here: /dev/shm is the test folder's");
+            return;
+        }
+        let outside = shm.join("note.txt");
+        std::fs::write(&outside, "une note").unwrap();
+        drag_in(&mut bench, (&other.0, &other.1, &other.2), &outside);
+        let copied = bench.folder.join("note.txt");
+        bench.wait("the file copied into Evidence's folder", |_| {
+            copied.exists()
+        });
+        bench.pump(Duration::from_millis(300));
+        assert!(outside.exists(), "still on its disk");
+
+        // Again: « note.txt » is taken, the user is asked.
+        std::fs::write(&outside, "une autre note").unwrap();
+        drag_in(&mut bench, (&other.0, &other.1, &other.2), &outside);
+        bench.wait("the choice asked", |b| {
+            b.log_tail().contains("names taken where the files go")
+        });
+        assert_eq!(std::fs::read_to_string(&copied).unwrap(), "une note");
+        assert!(outside.exists());
+        let _ = std::fs::remove_dir_all(&shm);
+        assert!(bench.alive(), "Evidence stopped:\n{}", bench.log_tail());
+    }
+
     /// Lot Q-63, as on the laptop: another application owns the clipboard with several types;
     /// Evidence takes the focus and gets its offer, on each of its data devices; the other one
     /// changes it while Evidence is shown. Evidence lives on, and pastes the other's file.

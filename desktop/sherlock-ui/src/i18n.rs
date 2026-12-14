@@ -116,6 +116,7 @@ pub const SOURCES: &[(Language, &str, &str)] = domains![
     "games",
     "games-compat",
     "games-notice",
+    "games-settings",
     "lab",
     "store",
 ];
