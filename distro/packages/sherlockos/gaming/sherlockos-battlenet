@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# sherlockos-battlenet: installs Battle.net (Blizzard) in a Proton prefix of its own,
+# ~/Games/battlenet, and starts it there, or one of its games by Battle.net's own command line,
+# Battle.net.exe --exec="launch <code>" (lot G-18, docs/games.md). GE-Proton through umu, as
+# every game of SherlockOS.
+#
+#   sherlockos-battlenet install|open|status [--prefix DIR]
+#   sherlockos-battlenet launch [--prefix DIR] [-- ARG...]
+#   sherlockos-battlenet run [--prefix DIR] -- EXE [ARG...]
+#
+# The installer is Blizzard's own (downloader.battle.net, the address Battle.net's site gives,
+# which sends to the latest Battle.net-Setup.exe), checked against its Authenticode signature by
+# « Blizzard Entertainment, Inc. »: Blizzard publishes no checksum. It has no silent mode: its
+# window shows, the player follows it, then it turns into Battle.net's sign-in, which may stay
+# open. Before it, Battle.net's settings turn off its hardware acceleration and streaming, as
+# Lutris writes them, unless the user has some; Windows' location API is off (Lutris' override).
+# What the commands do: wine-launcher.sh.
+set -euo pipefail
+shopt -s nullglob
+
+readonly NAME=sherlockos-battlenet
+readonly KEY=battlenet
+readonly TITLE="Battle.net"
+readonly PREFIX_NAME=battlenet
+# umu's database has no id for Battle.net itself (2026-12-14): no fix of umu's applies;
+# protonfixes reads the store's folder of Battle.net.
+readonly GAMEID=umu-battlenet
+readonly STORE=battlenet
+readonly INSTALLER_URL="https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live"
+readonly INSTALLER_FILE=Battle.net-Setup.exe
+readonly INSTALLER_ARGS=()
+readonly SIGNERS=("Blizzard Entertainment, Inc.")
+readonly ROOTS=()
+readonly LAUNCHER_EXE="drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
+readonly SETTLE=120
+readonly MIN_FREE_GIB=10
+readonly DLL_OVERRIDES="locationapi=d"
+
+# Battle.net's web views without the graphics card (they draw black under Wine otherwise), no
+# streaming nor sounds, as Lutris writes it. A file of the user's is kept.
+before_installer() {
+    local dir="$prefix/drive_c/users/steamuser/AppData/Roaming/Battle.net"
+    [[ -e $dir/Battle.net.config ]] && return 0
+    mkdir -p "$dir"
+    cat >"$dir/Battle.net.config" <<'JSON'
+{
+    "Client": {
+        "HardwareAcceleration": "false",
+        "Sound": {
+            "Enabled": "false"
+        },
+        "Streaming": {
+            "StreamingEnabled": "false"
+        }
+    }
+}
+JSON
+}
+
+# shellcheck source=wine-launcher.sh
+source "${SHERLOCKOS_GAMING_LIB:-/usr/lib/sherlockos/gaming}/wine-launcher.sh"
+main "$@"

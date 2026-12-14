@@ -169,6 +169,7 @@ a launcher installed later shows at the next reading.
 | RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
 | EA app | `source/wine.rs`, `source/wine/ea.rs` | `ea:<game>` | The EA app installed by `sherlockos-ea-app` on GE-Proton and its progress, its installed games, launch, the game running, its end (lot G-16, below) |
 | Ubisoft Connect | `source/wine.rs`, `source/wine/ubisoft.rs` | `ubisoft:<game>-<id>` | Ubisoft Connect installed by `sherlockos-ubisoft-connect`, its installed games from the prefix's registry, launch by `uplay://launch/<id>/0`, the game running, its end (lot G-17, below) |
+| Battle.net | `source/wine.rs`, `source/wine/battlenet.rs` | `battlenet:<uid>` | Battle.net installed by `sherlockos-battlenet`, its installed games from its agent's `product.db`, launch by `--exec="launch <code>"`, the game running, its end (lot G-18, below) |
 | Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
@@ -177,7 +178,7 @@ starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nil
 (Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
 to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
 `rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `ea`,
-`ubisoft` and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
+`ubisoft`, `battlenet` and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
 digit, never `..`), so that
 no id reaches a launcher as an option, a path or another kind of URL.
 
@@ -469,7 +470,7 @@ true (Heroic 2.22.4, Lutris 0.5.23):
 - **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
   prefix; nothing to add.
 
-## The Windows launchers on Proton (lots G-16 and G-17)
+## The Windows launchers on Proton (lots G-16 to G-18)
 
 Every game of SherlockOS runs on Proton. The launchers that only exist for Windows run on
 GE-Proton through umu, each in a prefix of its own, as the RSI Launcher does (lot G-08): one
@@ -499,9 +500,10 @@ helper per launcher, one source of games for all of them (`source/wine.rs`), eac
   root, « Microsoft Identity Verification Root Certificate Authority 2020 », is not in Mozilla's
   bundle: pinned by its SHA-256 (`5367f20c…2e1270`, the certificate Microsoft's PKI repository
   serves). Its certificate lives three days: it is checked at its timestamp's time
-  (2025-09-08 for the installer of that day).
+  (2025-09-08 for the installer of that day). Battle.net's by « Blizzard Entertainment, Inc. »
+  (in the system's bundle).
 - **umu**: `GAMEID` and `STORE` are set (the EA app: `umu-ea`, `ea`; Ubisoft Connect:
-  `umu-ubisoftconnect`, `ubisoft`). umu's database
+  `umu-ubisoftconnect`, `ubisoft`; Battle.net: `umu-battlenet`, `battlenet`). umu's database
   (`Open-Wine-Components/umu-database`, `umu-database.csv`, read on 2026-12-14) has no entry for
   the launchers themselves: no `umu-ea`, `umu-ubisoftconnect`, `umu-battlenet` nor `umu-rockstar`;
   its only Rockstar rows are GTA V's and Red Dead Redemption 2's own (`umu-271590`,
@@ -607,6 +609,46 @@ helper per launcher, one source of games for all of them (`source/wine.rs`), eac
   classes of its windows, a real `system.reg` of it (the key and `InstallDir` are the ones
   Playnite's Ubisoft integration reads), `uplay://` handed to it on its command line
   while it runs and while it does not, its tray item's name. **Not done**: games' real titles,
+  covers, sizes, installing or removing games from our interface.
+
+### Battle.net (lot G-18)
+
+- **`sherlockos-battlenet`**, prefix `~/Games/battlenet`. The installer:
+  `https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live`
+  (Battle.net's site's address; it sends to the latest `Battle.net-Setup.exe`), signed by
+  « Blizzard Entertainment, Inc. ». It has no silent mode: its window shows and the player
+  follows it; once Battle.net is there it turns into the sign-in, which the helper does not wait
+  for (`SETTLE`, 2 minutes at most). Before it, Battle.net's settings
+  (`drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config`) turn its hardware
+  acceleration, sounds and streaming off, as Lutris writes them, unless the file is there: its
+  web views draw black on a card under Wine otherwise. Windows' location API is off
+  (`locationapi=d`, Lutris' override; `DLL_OVERRIDES` of the helpers). Battle.net is then
+  `drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe`.
+- **Its games** (`source/wine/battlenet.rs`): the agent's database,
+  `drive_c/ProgramData/Battle.net/Agent/product.db`, protobuf, read by a reader of the format
+  bounded to 16 MiB (a field cut or malformed: nothing): its `ProductInstall`s (field 1), each
+  its `uid` (1), its `product_code` (2) and its settings (3) whose `install_path` (1) is the
+  folder, as the community describes the format (it is not documented by Blizzard). The agent's and the app's entries (`agent`,
+  `bna`, `battle.net`), a folder outside the prefix or not there are left out. The id is the uid
+  (`battlenet:hs_beta`), the name Blizzard's for a known product (Hearthstone, Overwatch 2,
+  World of Warcraft, Diablo, StarCraft, Heroes of the Storm, Warcraft III, Call of Duty…), else
+  the folder's.
+- **« Jouer »** runs `Battle.net.exe --exec="launch <code>"` in the prefix (`run`), Battle.net's
+  own command line for a game (`WTCG` for Hearthstone, `Pro` for Overwatch 2, `WoW`, `Fen`,
+  `OSI`, `S2`, `Hero`, `W3`, `AUKS`…, the codes Battle.net's shortcuts are known to use):
+  the Battle.net running gets it, else it starts and launches the game. A product whose code is
+  not known opens Battle.net.
+- **The companion**: `battlenet`, by the classes of its programs with windows
+  (`battle.net launcher.exe`, `battle.net.exe`, `battle.net helper.exe`, `blizzarderror.exe`,
+  `blizzardbrowser.exe`); `agent.exe`, the agent, is Battle.net's too for the processes. Its tray
+  item is looked for by « battle.net ».
+- **Tests**: `source/wine/battlenet.rs` (the database's messages with other fields around, cut,
+  garbage; the library, the entries left out, the launch of a known and an unknown product),
+  `test-wine-launchers.sh` (Blizzard's signer, the override, the settings, a game by `--exec`).
+- **Not verified on a machine**: Battle.net's install and start under GE-Proton, a real
+  `product.db` (its fields as the community describes them), the launch codes of today's games
+  (Call of Duty's change with the yearly titles), `--exec` handed to a Battle.net running, the
+  mark inherited by its games, its windows' classes, its tray item's name. **Not done**:
   covers, sizes, installing or removing games from our interface.
 
 ## Games added by hand (lot G-10)

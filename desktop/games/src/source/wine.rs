@@ -1,5 +1,5 @@
 //! The Windows launchers on Proton (lot G-16 and after): the EA app, Ubisoft Connect (lot
-//! G-17), each in a prefix of
+//! G-17), Battle.net (lot G-18), each in a prefix of
 //! its own under `~/Games`, made, filled and started by SherlockOS's helper
 //! `sherlockos-<launcher>` with GE-Proton through umu, as the RSI Launcher is (lot G-08,
 //! `docs/games.md`). One source per launcher, the same code: a launcher is a `Launcher`, its
@@ -17,6 +17,7 @@
 //!   companion of the game mode, ADR 0066). The compositor reads the same variable.
 //! - The play time is SherlockOS's (`played.rs`): these launchers keep none we can read.
 
+pub mod battlenet;
 pub mod ea;
 pub mod registry;
 pub mod ubisoft;
@@ -79,7 +80,7 @@ impl Launcher {
 }
 
 /// Every launcher of this kind.
-pub const LAUNCHERS: [&Launcher; 2] = [&ea::LAUNCHER, &ubisoft::LAUNCHER];
+pub const LAUNCHERS: [&Launcher; 3] = [&ea::LAUNCHER, &ubisoft::LAUNCHER, &battlenet::LAUNCHER];
 
 /// The launcher of `key`.
 pub fn launcher(key: &str) -> Option<&'static Launcher> {

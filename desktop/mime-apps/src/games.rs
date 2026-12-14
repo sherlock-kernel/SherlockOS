@@ -32,12 +32,14 @@ pub fn is_game_related(id: &str, categories: &[String], exec: &str) -> bool {
 }
 
 /// The classes Wine gives the windows of the Windows launchers on Proton, after their programs:
-/// the EA app's (lot G-16), Ubisoft Connect's (lot G-17).
-const WINDOWS_LAUNCHERS: [&str; 4] = [
+/// the EA app's (lot G-16), Ubisoft Connect's (lot G-17), Battle.net's (lot G-18).
+const WINDOWS_LAUNCHERS: [&str; 6] = [
     "ealauncher.exe",
     "eadesktop.exe",
     "ubisoftconnect.exe",
     "upc.exe",
+    "battle.net.exe",
+    "battle.net launcher.exe",
 ];
 
 /// Whether the windows with this `app_id` (Wayland) or class (X11) are a launcher's or a
@@ -91,6 +93,7 @@ mod tests {
             "EADesktop.exe",
             "ealauncher.exe",
             "UbisoftConnect.exe",
+            "Battle.net.exe",
         ] {
             assert!(is_game_window(id), "{id}");
         }
