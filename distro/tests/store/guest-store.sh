@@ -51,12 +51,12 @@ for repository in core extra multilib; do
     file="$swcatalog/xml/$repository.xml.gz"
     [[ -s "$file" ]] || die "no $file: archlinux-appstream-data is missing"
     zcat "$file" | xmllint --stream --noout - || die "$file is not well-formed XML"
-    zcat "$file" | grep -q "origin=\"archlinux-arch-$repository\"" || die "$file is not the collection of $repository"
+    zcat "$file" | grep -c "origin=\"archlinux-arch-$repository\"" >/dev/null || die "$file is not the collection of $repository"
     say "catalog of $repository: $(zcat "$file" | grep -c '<component type="desktop-application"') desktop applications"
 done
 component="$(zcat "$swcatalog/xml/extra.xml.gz" |
     awk -v pkg="<pkgname>$package</pkgname>" '/<component[ >]/ { block = "" } { block = block $0 "\n" }
-        /<\/component>/ && index(block, pkg) { printf "%s", block; exit }')"
+        /<\/component>/ && index(block, pkg) && !found { printf "%s", block; found = 1 }')"
 [[ -n "$component" ]] || die "no component of $package in Arch's catalog"
 grep -q '<component type="desktop-application"' <<<"$component" || die "$package is not a desktop application of the catalog"
 icon="$(sed -n 's/.*<icon type="cached"[^>]*>\([^<]*\)<\/icon>.*/\1/p' <<<"$component" | head -n 1)"
@@ -74,6 +74,16 @@ mirrors="$(readlink -f /etc/pacman.d/sherlockos-mirrors)"
 # shellcheck disable=SC2016 # $repo and $arch are pacman's variables.
 printf 'Server = file://%s/arch/%s/$repo/os/$arch\n' "$drive" "$date" >"$mirrors/arch"
 ! pacman -Q "$package" >/dev/null 2>&1 || die "$package is on the disk already"
+# The plans read the system's sync databases, never refreshed. A system just installed may have
+# none: said, and those of the mirror put there, of the date the system was installed from.
+say "sync databases: $(find /var/lib/pacman/sync -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null)"
+if ! pacman -Sl core >/dev/null 2>&1; then
+    say "WARNING: the installed system has no sync database of core: the mirror's of $date copied"
+    for repository in core extra; do
+        install -D -m 644 "$drive/arch/$date/$repository/os/x86_64/$repository.db" "/var/lib/pacman/sync/$repository.db" ||
+            die "the mirror's database of $repository cannot be copied"
+    done
+fi
 
 # An application of Arch (ST-03), installed then removed.
 apply "arch:$package" add
@@ -93,7 +103,7 @@ flatpak remote-modify --system --url="file://$drive/flatpak" --gpg-import="$driv
     die "the flathub remote cannot be pointed at the test remote"
 flatpak update --system --appstream flathub || die "the test remote's AppStream data cannot be read"
 zcat "/var/lib/flatpak/appstream/flathub/$(flatpak --default-arch)/active/appstream.xml.gz" |
-    grep -q "<id>$flatpak_id</id>" || die "the test remote's catalog has no $flatpak_id"
+    grep -c "<id>$flatpak_id</id>" >/dev/null || die "the test remote's catalog has no $flatpak_id"
 ref="app/$flatpak_id/$(flatpak --default-arch)/stable"
 runtime="runtime/$flatpak_runtime/$(flatpak --default-arch)/stable"
 apply "flathub:$flatpak_id" add
