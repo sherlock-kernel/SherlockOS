@@ -65,7 +65,10 @@ pub fn game(folder: &Path, manifest: &str) -> Option<Found> {
     let play = program(manifest)
         .map(|relative| folder.join(relative))
         .filter(|path| path.is_file())
-        .map_or_else(|| Play::Launcher(Vec::new()), Play::Program);
+        .map_or_else(
+            || Play::Launcher(Vec::new()),
+            |program| Play::Program(program, Vec::new()),
+        );
     Some(Found {
         local,
         name,
@@ -285,7 +288,8 @@ mod tests {
             sims.play,
             Play::Program(
                 home.0
-                    .join(format!("{games}/The Sims 4/Game/Bin/TS4_x64.exe"))
+                    .join(format!("{games}/The Sims 4/Game/Bin/TS4_x64.exe")),
+                Vec::new()
             )
         );
         let bf4 = found.iter().find(|f| f.local == "battlefield-4").unwrap();

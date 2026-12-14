@@ -498,7 +498,7 @@ package_sherlockos-module-office() {
 }
 
 package_sherlockos-module-gaming() {
-  pkgdesc='The module Gaming of SherlockOS: Steam, the 32-bit graphics drivers, the game scheduler, Star Citizen, Heroic, the EA app'
+  pkgdesc='The module Gaming of SherlockOS: Steam, the 32-bit graphics drivers, the game scheduler, Star Citizen, Heroic, the EA app, Ubisoft Connect'
   arch=('any')
   # ADR 0060. Steam and the 32-bit libraries come from Arch's [multilib], on in every system (lot
   # S-16): this module is only installed by the installation or by the addition of the module,
@@ -512,9 +512,9 @@ package_sherlockos-module-gaming() {
   # RSI installer. Arch's winetricks package is not used: it pulls Arch's own Wine. Heroic (lot
   # G-11): the helper that installs its Flatpak for the user (flatpak comes with the base) and
   # gives it GE-Proton before its first start; python3 reads GitHub's release and writes Heroic's
-  # settings, tar unpacks GE-Proton. The Windows launchers on Proton (lot G-16): the EA app's
-  # helper, their shared part and the check of their installers' Authenticode signature
-  # (python3 and openssl), in /usr/lib/sherlockos/gaming.
+  # settings, tar unpacks GE-Proton. The Windows launchers on Proton (lots G-16, G-17): the
+  # helpers of the EA app and Ubisoft Connect, their shared part and the check of their
+  # installers' Authenticode signature (python3 and openssl), in /usr/lib/sherlockos/gaming.
   depends=(sherlockos-base sherlockos-game-scheduler steam lib32-mesa lib32-vulkan-radeon
     lib32-vulkan-intel lib32-vulkan-swrast lib32-pipewire mangohud lib32-mangohud
     umu-launcher bash curl openssl cabextract unzip perl util-linux procps-ng python tar coreutils)
@@ -525,6 +525,8 @@ package_sherlockos-module-gaming() {
     "$pkgdir/usr/bin/sherlockos-heroic"
   install -Dm755 distro/packages/sherlockos/gaming/sherlockos-ea-app \
     "$pkgdir/usr/bin/sherlockos-ea-app"
+  install -Dm755 distro/packages/sherlockos/gaming/sherlockos-ubisoft-connect \
+    "$pkgdir/usr/bin/sherlockos-ubisoft-connect"
   install -Dm644 distro/packages/sherlockos/gaming/wine-launcher.sh \
     "$pkgdir/usr/lib/sherlockos/gaming/wine-launcher.sh"
   install -Dm755 distro/packages/sherlockos/gaming/sherlockos-authenticode \
