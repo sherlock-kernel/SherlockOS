@@ -1,4 +1,5 @@
-//! The Windows launchers on Proton (lot G-16 and after): the EA app now, each in a prefix of
+//! The Windows launchers on Proton (lot G-16 and after): the EA app, Ubisoft Connect (lot
+//! G-17), Battle.net (lot G-18), each in a prefix of
 //! its own under `~/Games`, made, filled and started by SherlockOS's helper
 //! `sherlockos-<launcher>` with GE-Proton through umu, as the RSI Launcher is (lot G-08,
 //! `docs/games.md`). One source per launcher, the same code: a launcher is a `Launcher`, its
@@ -16,7 +17,10 @@
 //!   companion of the game mode, ADR 0066). The compositor reads the same variable.
 //! - The play time is SherlockOS's (`played.rs`): these launchers keep none we can read.
 
+pub mod battlenet;
 pub mod ea;
+pub mod registry;
+pub mod ubisoft;
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -76,7 +80,7 @@ impl Launcher {
 }
 
 /// Every launcher of this kind.
-pub const LAUNCHERS: [&Launcher; 1] = [&ea::LAUNCHER];
+pub const LAUNCHERS: [&Launcher; 3] = [&ea::LAUNCHER, &ubisoft::LAUNCHER, &battlenet::LAUNCHER];
 
 /// The launcher of `key`.
 pub fn launcher(key: &str) -> Option<&'static Launcher> {
@@ -115,8 +119,9 @@ pub fn slug(name: &str) -> Option<String> {
 /// How a game starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Play {
-    /// Its program in the prefix, through umu: its DRM asks the launcher.
-    Program(PathBuf),
+    /// A program in the prefix with its arguments, through umu: the game's own, whose DRM asks
+    /// the launcher, or the launcher's program that takes a game on its command line.
+    Program(PathBuf, Vec<String>),
     /// The launcher, with these arguments (its command line, or an address it opens).
     Launcher(Vec<String>),
 }
@@ -508,11 +513,13 @@ impl Source for WineSource {
             .ok_or_else(|| Error::NotFound(id.to_string()))?;
         match game.play {
             Play::Launcher(args) => self.helper("launch", &args),
-            Play::Program(program) => {
+            Play::Program(program, args) => {
                 if !program.starts_with(self.prefix.join("drive_c")) {
                     return Err(Error::NotFound(id.to_string()));
                 }
-                self.helper("run", &[program.to_string_lossy().into_owned()])
+                let mut all = vec![program.to_string_lossy().into_owned()];
+                all.extend(args);
+                self.helper("run", &all)
             }
         }
     }
@@ -580,7 +587,7 @@ pub(crate) mod tests {
                     play: if name.starts_with("Url") {
                         Play::Launcher(vec![format!("test://launch/{name}")])
                     } else {
-                        Play::Program(folder.join("game.exe"))
+                        Play::Program(folder.join("game.exe"), Vec::new())
                     },
                     name,
                     folder,

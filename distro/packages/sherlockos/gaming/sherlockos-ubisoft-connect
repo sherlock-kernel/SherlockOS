@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# sherlockos-ubisoft-connect: installs Ubisoft Connect in a Proton prefix of its own,
+# ~/Games/ubisoft-connect, and starts it there, or one of its games by its address
+# uplay://launch/<id>/0 (lot G-17, docs/games.md). GE-Proton through umu, as every game of
+# SherlockOS.
+#
+#   sherlockos-ubisoft-connect install|open|status [--prefix DIR]
+#   sherlockos-ubisoft-connect launch [--prefix DIR] [-- ARG...]
+#   sherlockos-ubisoft-connect run [--prefix DIR] -- EXE [ARG...]
+#
+# The installer is Ubisoft's own (ubistatic3-a.akamaihd.net, the address of Ubisoft Connect's
+# site, and Lutris'), checked against its Authenticode signature by « UBISOFT ENTERTAINMENT
+# INC. »: Ubisoft publishes no checksum. It is signed through Microsoft's code signing service,
+# whose root (Microsoft Identity Verification Root Certificate Authority 2020) is not in the
+# system's bundle: it is pinned by its SHA-256, the one Microsoft's PKI repository serves. It
+# runs silently (/S); before it, Ubisoft Connect's settings turn its overlay off (Lutris' way),
+# unless the user has some. What the commands do: wine-launcher.sh.
+set -euo pipefail
+shopt -s nullglob
+
+readonly NAME=sherlockos-ubisoft-connect
+readonly KEY=ubisoft
+readonly TITLE="Ubisoft Connect"
+readonly PREFIX_NAME=ubisoft-connect
+# umu's database has no id for Ubisoft Connect itself (2026-12-14): no fix of umu's applies;
+# protonfixes reads the store's folder of Ubisoft (fixes for some games, by their umu id).
+readonly GAMEID=umu-ubisoftconnect
+readonly STORE=ubisoft
+readonly INSTALLER_URL=https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe
+readonly INSTALLER_FILE=UbisoftConnectInstaller.exe
+readonly INSTALLER_ARGS=(/S)
+readonly SIGNERS=("UBISOFT ENTERTAINMENT INC.")
+# Microsoft Identity Verification Root Certificate Authority 2020.
+readonly ROOTS=(5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270)
+readonly LAUNCHER_EXE="drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe"
+readonly SETTLE=300
+readonly MIN_FREE_GIB=10
+
+# Ubisoft Connect's overlay off, as Lutris writes it: it hooks the games, which Proton's
+# rendering does not like. A file of the user's is kept.
+before_installer() {
+    local dir="$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher"
+    [[ -e $dir/settings.yaml ]] && return 0
+    mkdir -p "$dir"
+    cat >"$dir/settings.yaml" <<'YAML'
+overlay:
+  enabled: false
+  forceunhookgame: false
+  fps_enabled: false
+  warning_enabled: false
+YAML
+}
+
+# shellcheck source=wine-launcher.sh
+source "${SHERLOCKOS_GAMING_LIB:-/usr/lib/sherlockos/gaming}/wine-launcher.sh"
+main "$@"

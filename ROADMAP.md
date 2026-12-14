@@ -413,10 +413,13 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | J-19 | sched_ext: game mode switches `scx_lavd` on and off when it ends; Arch's `scx-scheds` in the image (ADR 0042) | Done (#522) |
 | Q-279 | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`) for games that look around with the mouse, native Wayland and through XWayland; a held pointer brings neither the dock nor the bar out | In review |
 | G-11 | Heroic Games Launcher (Epic, GOG, Amazon) as a launcher and a source of games: its Flatpak installed by « Lanceurs », GE-Proton through umu as its default, its library, covers, launch and the game running | In review |
+| G-12b | Tray icons in the game mode: the Games interface serves the `StatusNotifierWatcher` (shared with the bar), the icons in « Accès rapide », `Activate`, their menus as pages, `ContextMenu` (ADR 0066) | Done |
 | G-14e | Every source as Steam, the rest: Heroic's downloads followed from its logs, covers drawn for the games whose art may not be shipped (Star Citizen, Minecraft, Lutris'), the MangoHud counter for the games added by hand, Lutris' running game by its processes | Done |
 | J-55 | The Windows key alone (Super, pressed then released with nothing in between) opens « Accès rapide » in the game mode, as the guide button and Super + G do | Done |
-| G-16 | The EA app on GE-Proton through umu, in a prefix of its own: `sherlockos-ea-app` installs it from EA's installer, its Authenticode signature checked; its games from their manifests, launch, the game running, its end; the EA app a companion of the game mode | In review |
+| G-16 | The EA app on GE-Proton through umu, in a prefix of its own: `sherlockos-ea-app` installs it from EA's installer, its Authenticode signature checked; its games from their manifests, launch, the game running, its end; the EA app a companion of the game mode | Done (#1031) |
 | J-56 | The projection test waits for the screens' file to hold the choice instead of reading it 100 ms after its save on another thread (flaky on a slow runner); Steam's card test removes its folder only once the fake clients wrote in it | Done |
+| G-17 | Ubisoft Connect on GE-Proton through umu: `sherlockos-ubisoft-connect` from Ubisoft's installer, its signature under Microsoft's pinned root; its games from the prefix's registry, launch by `uplay://launch/<id>/0`; a companion of the game mode | Done (#1037) |
+| G-18 | Battle.net on GE-Proton through umu: `sherlockos-battlenet` from Blizzard's installer, its signature checked; its games from the agent's `product.db`, launch by `Battle.net.exe --exec="launch <code>"`; a companion of the game mode | In review |
 
 ## J9: Lab
 

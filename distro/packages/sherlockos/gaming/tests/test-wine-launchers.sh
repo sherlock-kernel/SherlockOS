@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Tests the helpers of the Windows launchers on Proton (lot G-16, docs/games.md) in a home of
-# their own, umu-run, curl and df stood in for: the first « open » downloads the installer,
-# checks its signature, prepares the prefix, runs the installer and opens the launcher with its
-# mark; an installer not signed is not run; `run` refuses a program outside the prefix. Then
-# sherlockos-authenticode against a program signed here by a certificate authority of the
+# Tests the helpers of the Windows launchers on Proton (lots G-16 to G-18, docs/games.md) in a
+# home of their own, umu-run, curl and df stood in for: the first « open » downloads the
+# installer, checks its signature, prepares the prefix, runs the installer and opens the
+# launcher with its mark; an installer not signed is not run; `run` refuses a program outside
+# the prefix; Ubisoft Connect's overlay set off before its installer, the user's settings kept;
+# Battle.net's web views without the card, its DLL override, a game by its command line.
+# Then sherlockos-authenticode against a program signed here by a certificate authority of the
 # test's: accepted, then refused once changed, by another signer, or under another root.
 # `just test-update`, and the `scripts` job of the CI.
 set -euo pipefail
@@ -24,7 +26,9 @@ lib="$root/lib"
 mkdir -p "$lib" "$root/bin" "$root/www"
 cp "$gaming/wine-launcher.sh" "$lib/"
 cat >"$lib/sherlockos-authenticode" <<'STUB'
-import sys
+import os, sys
+with open(os.environ["FAKE_CALLS"], "a") as calls:
+    print("authenticode", *sys.argv[2:], file=calls)
 with open(sys.argv[1], "rb") as file:
     sys.exit(0 if file.read(9) == b"MZ signed" else 1)
 STUB
@@ -51,7 +55,7 @@ STUB
 # $FAKE_INSTALLS_TO says (in the prefix).
 cat >"$root/bin/umu-run" <<'STUB'
 #!/usr/bin/env bash
-echo "umu-run $* | GAMEID=$GAMEID STORE=$STORE PROTONPATH=$PROTONPATH VERB=${PROTON_VERB:-} MARK=${SHERLOCKOS_LAUNCHER:-}" >>"$FAKE_CALLS"
+echo "umu-run $* | GAMEID=$GAMEID STORE=$STORE PROTONPATH=$PROTONPATH VERB=${PROTON_VERB:-} MARK=${SHERLOCKOS_LAUNCHER:-} DLL=$WINEDLLOVERRIDES" >>"$FAKE_CALLS"
 case $1 in
 reg) exit 0 ;;
 */sherlockos/*/*.exe)
@@ -81,14 +85,14 @@ printf 'MZ signed by EA\n' >"$root/www/EAappInstaller.exe"
 "$ea" open >"$root/log" 2>&1 || { cat "$root/log" >&2; fail "the first open failed"; }
 grep -q '^curl https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe$' "$FAKE_CALLS" ||
     fail "EA's installer not downloaded from EA"
-grep -q "^umu-run reg add .* | GAMEID=umu-ea STORE=ea PROTONPATH=GE-Proton VERB= MARK=$" "$FAKE_CALLS" ||
+grep -q "^umu-run reg add .* | GAMEID=umu-ea STORE=ea PROTONPATH=GE-Proton VERB= MARK= DLL=winemenubuilder.exe=d$" "$FAKE_CALLS" ||
     fail "the prefix not prepared with GE-Proton through umu"
-grep -q "^umu-run $HOME/.cache/sherlockos/ea/EAappInstaller.exe EAX_LAUNCH_CLIENT=0 | .* VERB=run MARK=$" "$FAKE_CALLS" ||
+grep -q "^umu-run $HOME/.cache/sherlockos/ea/EAappInstaller.exe EAX_LAUNCH_CLIENT=0 | .* VERB=run MARK= DLL" "$FAKE_CALLS" ||
     fail "the installer not run as Lutris runs it"
 [[ -f $prefix/$launcher && -f $prefix/.sherlockos-proton ]] || fail "the EA app not in its usual place"
 [[ ! -e $prefix/drive_c/Program\ Files/Electronic\ Arts/EA\ Desktop/13.1.0 ]] ||
     fail "the folder of its version stays"
-grep -q "^umu-run $prefix/$launcher | GAMEID=umu-ea .* MARK=ea$" "$FAKE_CALLS" ||
+grep -q "^umu-run $prefix/$launcher | GAMEID=umu-ea .* MARK=ea DLL" "$FAKE_CALLS" ||
     fail "the EA app not opened with its mark"
 [[ ! -e $HOME/.local/share/sherlockos/games/ea-install ]] || fail "the state stays after the install"
 grep -q 'install of EA app' "$HOME/.local/share/sherlockos/games/ea-install.log" || fail "no log"
@@ -105,7 +109,7 @@ game="$prefix/drive_c/Program Files/EA Games/The Sims 4/Game/Bin/TS4_x64.exe"
 mkdir -p "$(dirname "$game")" && echo MZ >"$game"
 : >"$FAKE_CALLS"
 "$ea" run --prefix "$prefix" -- "$game" -x >/dev/null 2>&1 || fail "the game not run"
-grep -q "^umu-run $game -x | GAMEID=umu-ea .* MARK=ea$" "$FAKE_CALLS" || fail "the game run without its mark"
+grep -q "^umu-run $game -x | GAMEID=umu-ea .* MARK=ea DLL" "$FAKE_CALLS" || fail "the game run without its mark"
 echo MZ >"$root/other.exe"
 ln -s "$root/other.exe" "$prefix/drive_c/link.exe"
 for bad in "$root/other.exe" "$prefix/drive_c/link.exe" "$prefix/drive_c/../../x.exe" relative.exe; do
@@ -130,6 +134,52 @@ rm -rf "$HOME"
 if FAKE_FREE=3 "$ea" install >/dev/null 2>&1; then fail "installed without room"; fi
 [[ $("$ea" status) == "failed space" ]] || fail "status without room"
 ! grep -q '^curl' "$FAKE_CALLS" || fail "downloaded without room"
+
+# Ubisoft Connect: its installer silent, signed by Ubisoft under Microsoft's root, pinned; its
+# overlay off before it runs, unless the user's settings are there.
+ubisoft="$gaming/sherlockos-ubisoft-connect"
+prefix="$HOME/Games/ubisoft-connect"
+export FAKE_INSTALLS_TO="drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe"
+printf 'MZ signed by Ubisoft\n' >"$root/www/UbisoftConnectInstaller.exe"
+: >"$FAKE_CALLS"
+"$ubisoft" open >"$root/log" 2>&1 || { cat "$root/log" >&2; fail "Ubisoft Connect's first open failed"; }
+grep -q '^curl https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe$' "$FAKE_CALLS" ||
+    fail "Ubisoft's installer not downloaded from Ubisoft"
+grep -q '^authenticode --signer UBISOFT ENTERTAINMENT INC. --root 5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270$' "$FAKE_CALLS" ||
+    fail "Ubisoft's signer or Microsoft's root not asked"
+grep -q "^umu-run $HOME/.cache/sherlockos/ubisoft/UbisoftConnectInstaller.exe /S | GAMEID=umu-ubisoftconnect STORE=ubisoft " "$FAKE_CALLS" ||
+    fail "Ubisoft's installer not run silently"
+grep -q '^  enabled: false$' "$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/settings.yaml" ||
+    fail "the overlay not turned off"
+grep -q "^umu-run $prefix/$FAKE_INSTALLS_TO | .* MARK=ubisoft DLL" "$FAKE_CALLS" || fail "Ubisoft Connect not opened"
+"$ubisoft" launch -- uplay://launch/5595/0 >/dev/null 2>&1 || fail "a game's address"
+grep -q "^umu-run $prefix/$FAKE_INSTALLS_TO uplay://launch/5595/0 |" "$FAKE_CALLS" ||
+    fail "the address not handed to Ubisoft Connect"
+rm -rf "$prefix"
+mkdir -p "$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher"
+echo 'mine: true' >"$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/settings.yaml"
+"$ubisoft" install >/dev/null 2>&1 || fail "Ubisoft Connect's second install failed"
+[[ $(cat "$prefix/drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/settings.yaml") == "mine: true" ]] ||
+    fail "the user's settings changed"
+
+# Battle.net: Blizzard's installer by the address that sends to the latest; its web views
+# without the graphics card; Windows' location API off; a game by Battle.net's command line.
+battlenet="$gaming/sherlockos-battlenet"
+prefix="$HOME/Games/battlenet"
+export FAKE_INSTALLS_TO="drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
+printf 'MZ signed by Blizzard\n' >"$root/www/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live"
+: >"$FAKE_CALLS"
+"$battlenet" open >"$root/log" 2>&1 || { cat "$root/log" >&2; fail "Battle.net's first open failed"; }
+grep -q '^authenticode --signer Blizzard Entertainment, Inc.$' "$FAKE_CALLS" || fail "Blizzard's signer not asked"
+grep -q "^umu-run $HOME/.cache/sherlockos/battlenet/Battle.net-Setup.exe | GAMEID=umu-battlenet STORE=battlenet .* DLL=winemenubuilder.exe=d;locationapi=d$" "$FAKE_CALLS" ||
+    fail "Blizzard's installer not run with the location API off"
+grep -q '"HardwareAcceleration": "false"' "$prefix/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config" ||
+    fail "Battle.net's hardware acceleration not turned off"
+client="$prefix/drive_c/Program Files (x86)/Battle.net/Battle.net.exe"
+echo MZ >"$client"
+"$battlenet" run -- "$client" '--exec=launch WTCG' >/dev/null 2>&1 || fail "Hearthstone through Battle.net"
+grep -q "^umu-run $client --exec=launch WTCG | .* MARK=battlenet " "$FAKE_CALLS" ||
+    fail "Battle.net not asked for Hearthstone"
 
 # sherlockos-authenticode against a program signed here: a certificate authority, a publisher's
 # certificate for code signing, a PE file signed by it as Authenticode signs one (CMS form).

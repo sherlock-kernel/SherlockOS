@@ -114,8 +114,10 @@ pointer) while it shows; B or the guide button hides it again.
   request file with `show` and `hide` per companion, and the state file; the RSI Launcher's row
   in « Accès rapide » while it runs, « Ouvrir » with the steps above (the tray item's `Activate`
   only when a watcher already answers); « Quitter Discord »; Discord started again.
-- Second lot (G-12b): the watcher and its host in the Games interface, the tray icons in
-  « Accès rapide », `ContextMenu` and the menus.
+- Second lot (G-12b, done): the watcher and its host in the Games interface, the tray icons in
+  « Accès rapide », `ContextMenu` and the menus. The watcher and what an item is moved to the
+  crate `status-notifier`, shared with the bar; the bar's icon lookup and its menus stay its
+  own, the Games interface reads one menu level at a time.
 - Later: Discord's call state on its row, Heroic as a companion once it is a source that
   launches, Steam's windows in the same list.
 - `sherlockos-discord-request` and `sherlockos-discord-panel` give way to the two companion

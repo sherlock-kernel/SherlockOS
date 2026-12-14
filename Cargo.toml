@@ -39,6 +39,7 @@ members = [
     "desktop/sherlock-app",
     "desktop/sherlock-ui",
     "desktop/shell-protocol",
+    "desktop/status-notifier",
     "desktop/store",
     "desktop/system-services",
     "desktop/terminal",
