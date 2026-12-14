@@ -422,6 +422,7 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | G-18 | Battle.net on GE-Proton through umu: `sherlockos-battlenet` from Blizzard's installer, its signature checked; its games from the agent's `product.db`, launch by `Battle.net.exe --exec="launch <code>"`; a companion of the game mode | Done (#1040) |
 | G-19 | The Rockstar Games Launcher on GE-Proton through umu: `sherlockos-rockstar` from Rockstar's installer, its signature checked; its games from the prefix's registry, launch by `Launcher.exe -launchTitleInFolder`; a companion of the game mode known by its mark | Done (#1041) |
 | G-20 | The other stores in the documentation: Amazon covered by Heroic (Nile), itch.io not done (what a source would read), the Xbox app and Microsoft Store and Riot's games (Vanguard) impossible, and why | In review |
+| J-59 | « Paramètres » in the game mode, from « Menu » and « Accès rapide »: Wi-Fi (networks, password on the on-screen keyboard with its symbols, forget, details, captive portal), sound (output, microphone), brightness, power (sleep, restart, power off), controllers, system (version, storage) | In review |
 
 ## J9: Lab
 

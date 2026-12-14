@@ -388,6 +388,13 @@ pub enum Message {
     TrayMenuRead(String, String, String, Vec<crate::tray::Entry>),
     /// A network joined, by its name.
     Joined(String, Result<system_services::network::Outcome, Failure>),
+    /// « Paramètres » (lot J-59): what it shows read, a change done, a row or a section
+    /// clicked, a value moved by the pointer.
+    SettingsRead(Box<crate::settings::Status>),
+    SettingsDone(settings::Done),
+    SettingsItem(crate::settings::Item),
+    SettingsAdjust(crate::settings::Item, bool),
+    SettingsSection(crate::settings::Section),
     /// The capture of « Accès rapide » taken by the compositor, or not (lot J-40).
     Captured(bool),
     /// Sherlock's diagnosis of a game, and the end of its journal.
@@ -520,6 +527,8 @@ pub struct App {
     quick_window: Option<window::Id>,
     pub quick_keyboard: Option<(Keyboard, system_services::network::Network)>,
     pub quick_places: Option<quick::Places>,
+    /// « Paramètres », while it shows (lot J-59).
+    pub settings: Option<crate::settings::Settings>,
     /// Sherlock asked about a game, while his sheet shows (lot J-51).
     pub sherlock: Option<sherlock::Case>,
     /// The facts of the page's game, read as it opened.
@@ -715,6 +724,7 @@ impl App {
             quick_window: None,
             quick_keyboard: None,
             quick_places: None,
+            settings: None,
             service: None,
             sherlock: None,
             facts: None,
@@ -1377,6 +1387,7 @@ impl App {
                 }
                 self.launch_tick(now);
                 let restart = self.discord_watch(now);
+                let settings = self.read_settings();
                 if now.duration_since(self.last_full) > FULL {
                     self.last_full = now;
                     return Task::batch([
@@ -1385,9 +1396,10 @@ impl App {
                         self.probe(),
                         toast,
                         restart,
+                        settings,
                     ]);
                 }
-                return Task::batch([self.refresh(), self.probe(), toast, restart]);
+                return Task::batch([self.refresh(), self.probe(), toast, restart, settings]);
             }
             Message::Frame(now) => {
                 self.motion.now = now;
@@ -1398,6 +1410,9 @@ impl App {
                     pad::rumble(None, RUMBLE_DONE.0, RUMBLE_DONE.1, RUMBLE_DONE.2);
                     if self.leave.is_some() {
                         return self.leave_now();
+                    }
+                    if self.settings_active() {
+                        return self.settings_held();
                     }
                     if self.focused() == Some(Target::Account(accounts::Action::PowerOff)) {
                         return self.power_off();
@@ -1666,6 +1681,15 @@ impl App {
                 };
                 return Task::batch([self.read_quick(), said]);
             }
+            Message::SettingsRead(status) => self.settings_read(*status),
+            Message::SettingsDone(done) => return self.settings_done(done),
+            Message::SettingsItem(item) => return self.settings_at(item, None),
+            Message::SettingsAdjust(item, up) => return self.settings_at(item, Some(up)),
+            Message::SettingsSection(section) => {
+                if let Some(page) = &mut self.settings {
+                    page.point_section(section);
+                }
+            }
             Message::Joined(network, result) => {
                 use system_services::network::Outcome;
                 let said = match result {
@@ -1900,6 +1924,9 @@ impl App {
         }
         if self.leave.is_some() {
             return self.leave_press(press);
+        }
+        if self.settings_active() {
+            return self.settings_press(press);
         }
         if self.menu.is_some() {
             return self.quick_press(press);
@@ -2201,6 +2228,9 @@ impl App {
         if let Some(leave) = &self.leave {
             return leave.held() && leave.focus == leave::Answer::Go;
         }
+        if self.settings_active() {
+            return self.settings.as_ref().is_some_and(|s| s.holds());
+        }
         if self.sheet == Some(Sheet::Sherlock) {
             return self.sherlock_holding();
         }
@@ -2242,12 +2272,19 @@ impl App {
     }
 
     /// Opens the Quick Access menu over everything, or closes it.
-    fn toggle_quick(&mut self) -> Task<Message> {
+    pub(crate) fn toggle_quick(&mut self) -> Task<Message> {
         // The question of « Revenir au bureau » goes with the panel, and with the one it covers.
         self.leave = None;
         if let Some(id) = self.quick_window.take() {
             self.menu = None;
             self.quick_keyboard = None;
+            if self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.from == crate::settings::Origin::Quick)
+            {
+                self.settings = None;
+            }
             self.hold = None;
             return Task::done(Message::RemoveWindow(id));
         }
@@ -2688,6 +2725,7 @@ impl App {
                 Task::none()
             }
             Ask::Desktop => self.ask_desktop(),
+            Ask::Settings(section) => self.open_settings(crate::settings::Origin::Quick, section),
             change => {
                 // Shown at once, made off the interface thread, then read again.
                 match &change {
@@ -3280,6 +3318,7 @@ pub(crate) mod library;
 pub(crate) mod notices;
 pub(crate) mod options;
 pub(crate) mod page;
+pub(crate) mod settings;
 pub(crate) mod sherlock;
 pub(crate) mod steps;
 #[cfg(test)]

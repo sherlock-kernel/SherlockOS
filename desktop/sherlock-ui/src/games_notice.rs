@@ -38,6 +38,8 @@ pub mod text {
     pub const DISCORD: Tr = Tr("games-notice-discord");
     pub const SLEEP: Tr = Tr("games-notice-sleep");
     pub const POWER_OFF: Tr = Tr("games-notice-power-off");
+    pub const RESTART: Tr = Tr("games-notice-restart");
+    pub const PORTAL: Tr = Tr("games-notice-portal");
     pub const ADD: Tr = Tr("games-notice-add");
     pub const CHOOSER: Tr = Tr("games-notice-chooser");
     pub const REMOVE: Tr = Tr("games-notice-remove");
