@@ -278,6 +278,10 @@ test-install-encrypted image:
 test-journey disk="distro/tests/output/install/disk.qcow2":
     distro/builder/builder.sh run env BOOT_MEMORY="${BOOT_MEMORY:-3072}" BOOT_TIMEOUT="${BOOT_TIMEOUT:-1200}" distro/tests/journey.sh {{ quote(disk) }}
 
+# The store's test on the disk test-install made, the bench's mirror plugged: Arch's catalog read, an Arch application and a Flatpak of the mirror's test remote installed and removed by sherlockos-update app (docs/store.md)
+test-store disk="distro/tests/output/install/disk.qcow2":
+    distro/builder/builder.sh run env BOOT_MEMORY="${BOOT_MEMORY:-3072}" BOOT_TIMEOUT="${BOOT_TIMEOUT:-900}" BOOT_OUTPUT="${BOOT_OUTPUT:-distro/tests/output/install/store}" BOOT_MIRROR=distro/tests/output/upgrade/drive.img BOOT_FW_CFG_SCRIPT=distro/tests/store/guest-store.sh distro/tests/boot.sh {{ quote(disk) }}
+
 # Updates a system installed from the last preview (or from this key) to this run's repository with sherlockos-update, restarts it and compares it with a new installation (docs/updates.md)
 test-upgrade image previous="":
     distro/arch/container.sh distro/tests/upgrade/prepare.sh {{ quote(previous) }}
@@ -398,6 +402,7 @@ check-scripts:
     shellcheck distro/update/migrations/[0-9]*
     shellcheck -x distro/tests/upgrade.sh distro/tests/upgrade/*.sh
     shellcheck -x distro/tests/journey.sh distro/tests/journey/*.sh
+    shellcheck -x distro/tests/store/*.sh
     shellcheck -x distro/disk/build.sh distro/disk/sherlockos-install-recipe distro/disk/recipe-files.sh distro/disk/tests/*.sh
     shellcheck -x distro/image/tests/*.sh
     shellcheck -x distro/packages/sherlockos/installer/sherlockos-installer-update distro/packages/sherlockos/installer/tests/*.sh

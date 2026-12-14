@@ -277,6 +277,36 @@ the user's installation (`flatpak remote-add --user`).
 | `distro/update/tests/test-apps.sh` | The applications' functions, the rest of `sherlockos-update`, pacman, flatpak, snapper and systemctl stood in for: names refused (`arch:-Syu`, `flathub:../x`, patterns, other sources, too long); the plans of both sources, their sizes, network, fingerprint (stable, not changed by the cache, changed by a version) and unit; every refusal; an addition and a removal of each source with exactly their commands, in order, between snapshots; a plan changed, a busy lock, pacman failing, another Flathub commit; the state; the instance's escapes; the polkit rules' unit pattern, and both rules run in Node.js when it is there (`just test-update`) |
 | `distro/update/tests/test-package.sh` | The functions, the unit and its rule installed; systemd accepts an escaped instance |
 
+## The CI (ST-08)
+
+`just test-store` (`distro/tests/store/guest-store.sh`), in the job `install` of CI distro after
+the user's journey: the disk `just test-install` made is booted in the QEMU bench with the
+bench's mirror plugged read only (`BOOT_MIRROR`, the drive of `just test-mirror`) and without a
+network card, and its boot marker runs the script as root (QEMU's fw_cfg). It fails the job when
+a step fails; the system's writes go to the bench's throwaway layer.
+
+| Step | What it checks |
+| --- | --- |
+| Arch's catalog | `core`, `extra` and `multilib.xml.gz` of `archlinux-appstream-data` are on the disk, well-formed (`xmllint --stream`) and of their `origin`; `galculator`'s component is a `desktop-application` whose cached icon is in `/usr/share/swcatalog/icons` |
+| An application of Arch | Arch's mirrorlist pointed at the drive (`file://`, the date of its index). `sherlockos-update app plan add arch:galculator` takes it from `extra`; its unit, started with `systemctl start` as root (no password), ends with `result=done` and a snapshot; `galculator` installed. The same for its removal: `galculator` gone |
+| A Flatpak | The system's `flathub` remote pointed at the drive's test remote (`flatpak remote-modify --url --gpg-import`); `flatpak update --appstream` writes its catalog where the store reads Flathub's; `flathub:org.sherlockos.BenchApp` planned with its runtime and its installed size, installed from `flathub`, then removed with its runtime |
+
+What the drive holds for it (`distro/tests/upgrade/prepare.sh`): `galculator` (an application of
+the catalog, 173 KiB to download, its libraries the desktop's) and what it needs beside the disk's
+packages, with their signatures; in `flatpak/`, an OSTree repository signed by the drive's
+throwaway key (`distro/tests/store/flatpak-repo.sh`): `org.sherlockos.BenchApp` and the runtime it
+names, `org.sherlockos.BenchPlatform`, made by hand in a few files rather than built (a real
+runtime is hundreds of MiB, and the bench never reaches Flathub, ADR 0055), with the application's
+AppStream component.
+
+Found while writing this test, with the Arch container's flatpak: flatpak (glib) puts a no-break
+space between a size and its unit (« 1.5 kB »), even with `LC_ALL=C`; the plans read « 102.6 MB »
+as 102 bytes. `sherlockos-update-apps` reads it now, and `test-apps.sh`'s flatpak prints it.
+
+What it does not check: Flathub itself and a real application of it (as WPS Office, ADR 0060);
+the store's window (ST-04, ST-05), the merged catalog (ST-02) and Sherlock (ST-07), which have no
+program on the disk yet; the polkit password, which root does not need.
+
 ## Coming
 
 | Lot | What |
@@ -286,5 +316,4 @@ the user's installation (`flatpak remote-add --user`).
 | ST-05 | The sheet: description, source, licence, sandbox, the plan before the password, screenshots from Flathub's mirror |
 | ST-06 | « Mises à jour » and « Installées », offline, the modules on the home page |
 | ST-07 | Sherlock's tools: `chercher_applications`, `details_application`, the plans of an application |
-| ST-08 | The CI: the catalog on the reference disk, an Arch application and a Flatpak installed and removed |
 | ST-09 | « Désinstaller… » in the Applications view, installed games in the Games app |

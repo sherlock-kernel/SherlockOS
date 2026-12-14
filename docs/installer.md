@@ -362,7 +362,8 @@ INSTALL_MIRROR=distro/tests/output/upgrade/drive.img just test-install distro/ou
 labelled `sherlockos-test`: this run's repository signed again by a throwaway key, as a release
 behind an index of that key, as GitHub serves them; Arch's packages of the disk's list and the
 databases of the date of `distro/arch/snapshot`, as the archive serves them (`arch/<date>/<repo>/os/x86_64`);
-the key itself (`test.asc`, `test.fpr`, `test.gpg`). `INSTALL_MIRROR` gives it to the key read
+the key itself (`test.asc`, `test.fpr`, `test.gpg`); for the store's test (`docs/store.md`), an
+application of Arch the disk does not have and a Flatpak test remote (`flatpak/`). `INSTALL_MIRROR` gives it to the key read
 only, after the target disk (`BOOT_MIRROR` of `boot.sh`). `sherlockos-install-auto` mounts it and
 writes `/run/sherlockos-install/source.conf` with its `file://` addresses and the throwaway key,
 which the engine trusts for that installation only. The upgrade test uses the same drive.
