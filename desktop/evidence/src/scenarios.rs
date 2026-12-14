@@ -1367,7 +1367,7 @@ fn the_menu_offers_what_fits_its_target() {
         "Dupliquer",
         "Compresser",
         "Copier le chemin",
-        "-Propriétés",
+        "Propriétés",
         "Étiquettes",
         "Mettre à la Corbeille",
     ];
@@ -2525,6 +2525,56 @@ fn space_opens_the_large_preview() {
     bench.press(Named::Space);
     bench.press(Named::Space);
     assert!(!bench.app.looking);
+}
+
+/// Lot E-29: Ctrl+I opens « Propriétés » on the item selected; its permissions change on the
+/// disk at once; a folder's size is counted; Escape closes it. Captures of the sheet, dark and
+/// light, at 1366 × 768 and 720 × 460: `target/tmp/evidence-properties-{dark,light}-{1366,720}`.
+#[test]
+fn properties_show_an_item_and_change_its_permissions() {
+    use crate::properties::{Access, Who};
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut bench = Bench::new("properties");
+    let file = bench.path("projet/a.txt");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("chmod");
+    let mode = |path: &Path| fs::metadata(path).expect("mode").permissions().mode() & 0o777;
+
+    bench.select("a.txt");
+    bench.ctrl("i");
+    let sheet = bench.app.properties.as_ref().expect("the sheet is open");
+    assert!(sheet.info.mine && sheet.info.size == 12);
+    bench.send(Message::SetExecutable(true));
+    assert_eq!(mode(&file), 0o755);
+    bench.send(Message::SetAccess(Who::Others, Access::None));
+    assert_eq!(mode(&file), 0o750);
+    assert_eq!(
+        bench.app.properties.as_ref().map(|s| s.info.mode),
+        Some(0o750),
+        "the sheet shows the disk"
+    );
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-properties-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    bench.press(Named::Escape);
+    assert!(bench.app.properties.is_none());
+
+    // A folder: its size counted.
+    fs::write(bench.path("projet/src/main.rs"), "fn main() {}").expect("write");
+    bench.select("src");
+    bench.ctrl("i");
+    let counted = bench.app.properties.as_ref().and_then(|s| s.counted);
+    assert_eq!(counted, Some((12, 1)));
+    bench.send(Message::PropertiesClose);
+    assert!(bench.app.properties.is_none());
 }
 
 /// Lot E-28: « Compresser » makes a zip of the selection; on an archive, the menu offers

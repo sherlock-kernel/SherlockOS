@@ -37,7 +37,9 @@ use crate::undo::Step as Undoable;
 use sherlock_ui::motion::{self, Animation, Fade};
 
 mod archives;
+mod properties;
 pub use archives::{AskPassword, PASSWORD_FIELD};
+pub use properties::Properties;
 mod network;
 pub use network::{Field, Login};
 mod hint;
@@ -221,6 +223,8 @@ pub enum Command {
     Duplicate,
     /// Archives (lot E-28): the ones selected extracted beside themselves, or a zip made.
     ExtractHere,
+    /// « Propriétés » of the item selected (lot E-29).
+    Properties,
     ExtractFolder,
     Compress,
     CopyPath,
@@ -556,6 +560,12 @@ pub enum Message {
     PasswordInput(String),
     PasswordSubmit,
     PasswordCancel,
+    /// The « Propriétés » sheet (lot E-29): a folder's size counted, who may do what, whether
+    /// a file runs, closed.
+    PropertiesCounted(PathBuf, (u64, usize)),
+    SetAccess(crate::properties::Who, crate::properties::Access),
+    SetExecutable(bool),
+    PropertiesClose,
     /// An action on a device is over.
     DeviceDone(DeviceAction, Result<Option<PathBuf>, DeviceError>),
     /// The window's Wayland handles, for drag and drop with the other applications (lot E-03).
@@ -719,6 +729,8 @@ pub struct App {
     pub(crate) pending_paste: Option<(Vec<PathBuf>, PathBuf, bool, Vec<String>)>,
     /// The sheet that asks an archive's password (lot E-28).
     pub(crate) ask_password: Option<AskPassword>,
+    /// The « Propriétés » sheet (lot E-29).
+    pub(crate) properties: Option<Properties>,
     /// The servers of the network, and the folders of those connected, by host.
     pub(crate) servers: Vec<crate::network::Server>,
     pub(crate) mounted: HashMap<String, PathBuf>,
@@ -854,6 +866,7 @@ impl App {
             progress: None,
             pending_paste: None,
             ask_password: None,
+            properties: None,
             servers: Vec::new(),
             mounted: HashMap::new(),
             login: None,
@@ -1691,6 +1704,10 @@ impl App {
             Message::PasswordInput(text) => self.password_input(text),
             Message::PasswordSubmit => return self.password_submit(),
             Message::PasswordCancel => self.ask_password = None,
+            Message::PropertiesCounted(path, counted) => self.properties_counted(path, counted),
+            Message::SetAccess(who, access) => self.set_access(who, access),
+            Message::SetExecutable(on) => self.set_executable(on),
+            Message::PropertiesClose => self.close_properties(),
             Message::PathInput(text) => return self.path_input(text),
             Message::PathSubmit => return self.path_submit(),
             Message::PathPick(index) => return self.path_pick(index),
@@ -1703,6 +1720,7 @@ impl App {
                 self.close_path_edit();
                 self.login = None;
                 self.ask_password = None;
+                self.close_properties();
                 self.folded_menu(false);
             }
             Message::Folded(open) => self.folded_menu(open),
@@ -2354,7 +2372,14 @@ impl App {
                         Some(texts::KEY_COPY_PATH.get()),
                         Command::CopyPath,
                     ),
-                    MenuItem::Disabled(more::PROPERTIES.get()),
+                    match self.selection.len() {
+                        1 => MenuItem::action(
+                            more::PROPERTIES.get(),
+                            Some(texts::KEY_PROPERTIES.get()),
+                            Command::Properties,
+                        ),
+                        _ => MenuItem::Disabled(more::PROPERTIES.get()),
+                    },
                     Separator,
                     MenuItem::Tags(TagRow::Give),
                     Separator,
@@ -2761,6 +2786,17 @@ impl App {
                 _ => Task::none(),
             };
         }
+        // « Propriétés » holds the keyboard while it is open (lot E-29).
+        if self.properties.is_some() {
+            return match key {
+                Key::Named(Named::Escape | Named::Enter) => {
+                    self.close_properties();
+                    Task::none()
+                }
+                Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
+                _ => Task::none(),
+            };
+        }
         if self.chooser.is_some() {
             return match key {
                 Key::Named(Named::Escape) => {
@@ -2896,6 +2932,8 @@ impl App {
                 ("x", _) => self.run(Command::Cut),
                 ("v", _) => self.run(Command::Paste),
                 ("d", _) => self.run(Command::Duplicate),
+                // As in Files and the Finder (Cmd+I).
+                ("i", _) => self.run(Command::Properties),
                 ("n", true) => self.run(Command::NewFolder),
                 ("h", _) => self.run(Command::ToggleHidden),
                 ("a", _) => self.run(Command::SelectAll),
@@ -2952,6 +2990,9 @@ impl App {
             Command::ExtractHere if !in_trash => return self.extract_selected(false),
             Command::ExtractFolder if !in_trash => return self.extract_selected(true),
             Command::Compress if !in_trash => return self.compress_selected(),
+            Command::Properties if !in_trash && selected.len() == 1 => {
+                return self.open_properties();
+            }
             Command::ToggleTag(color) => return self.toggle_tag(color),
             // The paths go to Sherlock's panel, written in his field, not sent: he reads them
             // only through his own tools, after the user sends the request and the consent

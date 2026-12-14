@@ -350,7 +350,7 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   « Fichiers cachés » (checked when shown), « Trier par » (name, modified, size, kind, git; the
   checked one again reverses the order, like a column header), « Vue » (« Liste » checked).
   « Coller » is greyed while nothing is copied. **Greyed because Evidence cannot do it yet**:
-  « Propriétés » and the « Grille » and « Colonnes » views.
+  the « Grille » and « Colonnes » views.
   The keyboard passes over greyed entries. A submenu opens on the left when the window has no
   room on the right, and moves up to stay inside; the menu stays inside the window. A right
   click while the menu is open opens it again on the row or background under the pointer
@@ -674,6 +674,20 @@ libarchive's `bsdtar`, which pacman already needs and the `sherlockos-evidence` 
 - **Progress.** The entries are counted first (`bsdtar -t`), then each one extracted advances the
   status bar's progress.
 
+## Properties (lot E-29)
+
+« Propriétés » (right click on one item, Ctrl+I) opens a sheet over the window
+(`src/properties.rs`, `src/app/properties.rs`): kind, size (a folder's counted off the
+interface thread, items and bytes, links not followed, other disks left out, stopped when the
+sheet closes), place, where a link points, modified and created dates, owner. Then the
+permissions as Files and the Finder say them, no octal: for the owner, the group and everyone
+else, « Aucun », « Lire » or « Lire et écrire » (a folder's « Lire » includes going in),
+and for a file « Exécutable comme programme ». A choice is applied at once (`chmod`), the
+sheet showing what the disk then says; a refusal is written under the choices. An item that
+is not the user's shows its permissions without letting them change. Escape, Enter or
+« Fermer » close it. The facts and permissions scroll on a small window. Not undone by
+Ctrl+Z.
+
 ## Keyboard
 
 Everything works from the keyboard. Arrow keys and shortcuts act on the list unless a text
@@ -688,6 +702,7 @@ field has the focus.
 | Alt+Left, Alt+Right | Back, forward |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
 | Ctrl+D | Duplicate |
+| Ctrl+I | Properties |
 | Ctrl+Shift+C | Copy the path |
 | F2 | Rename (Enter confirms; Escape leaves the field, a second Escape cancels) |
 | Ctrl+Shift+N | New folder |

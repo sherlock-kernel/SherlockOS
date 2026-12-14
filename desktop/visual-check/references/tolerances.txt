@@ -15,3 +15,7 @@ evidence-archive-password-dark-1366 0.003
 evidence-archive-password-dark-720 0.003
 evidence-archive-password-light-1366 0.003
 evidence-archive-password-light-720 0.003
+evidence-properties-dark-1366 0.003
+evidence-properties-dark-720 0.003
+evidence-properties-light-1366 0.003
+evidence-properties-light-720 0.003

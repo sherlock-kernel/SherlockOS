@@ -307,3 +307,21 @@ evidence-archive-password-title = Mot de passe de « { $name } »
 evidence-archive-password-detail = Cette archive est protégée par un mot de passe.
 evidence-archive-password-wrong = Mot de passe incorrect. Réessaie.
 evidence-archive-password = Mot de passe
+
+# Properties (lot E-29).
+evidence-key-properties = Ctrl+I
+evidence-properties-contents = { $items }, { $size }
+evidence-properties-counting = Calcul de la taille…
+evidence-properties-owner = Propriétaire
+evidence-properties-link = Lien vers
+evidence-properties-created = Créé
+evidence-properties-opened = Ouvert
+evidence-properties-access = Autorisations
+evidence-access-owner = Propriétaire ({ $name })
+evidence-access-group = Groupe ({ $name })
+evidence-access-others = Les autres
+evidence-access-none = Aucun
+evidence-access-read = Lire
+evidence-access-read-write = Lire et écrire
+evidence-executable = Exécutable comme programme
+evidence-properties-not-mine = Seul son propriétaire peut changer ses autorisations.

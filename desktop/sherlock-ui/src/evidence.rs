@@ -59,6 +59,16 @@ pub const CHOOSER_CHROME: f32 = typography::CARD_TITLE_SIZE * 1.3
     + 2.0 * metrics::PANEL_PADDING
     + 2.0 * CHOOSER_MARGIN;
 pub const CHOOSER_MARGIN: f32 = 24.0;
+
+/// « Propriétés » (lot E-29): what its panel holds besides the part that scrolls (title,
+/// « Fermer », the gaps, its padding) and a margin above and below; the part that scrolls never
+/// shorter than `PROPERTIES_LEAST`.
+pub const PROPERTIES_CHROME: f32 = typography::CARD_TITLE_SIZE * 1.3
+    + metrics::BUTTON_HEIGHT
+    + 2.0 * metrics::PREVIEW_GAP
+    + 2.0 * metrics::PANEL_PADDING
+    + 2.0 * CHOOSER_MARGIN;
+pub const PROPERTIES_LEAST: f32 = 160.0;
 pub const CHOOSER_MIN_ROWS: f32 = 4.0;
 
 /// The name of a file always keeps this much room in the listing: the columns, the preview

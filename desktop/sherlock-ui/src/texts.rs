@@ -177,6 +177,33 @@ pub mod evidence {
     pub const ARCHIVE_PASSWORD_DETAIL: Tr = Tr("evidence-archive-password-detail");
     pub const ARCHIVE_PASSWORD_WRONG: Tr = Tr("evidence-archive-password-wrong");
     pub const ARCHIVE_PASSWORD: Tr = Tr("evidence-archive-password");
+    /// « Propriétés » (lot E-29): the sheet's lines and its permissions.
+    pub const KEY_PROPERTIES: Tr = Tr("evidence-key-properties");
+    pub fn properties_contents(items: usize, bytes: u64) -> String {
+        crate::t!(
+            "evidence-properties-contents",
+            items = super::items(items),
+            size = super::size(bytes)
+        )
+    }
+    pub const PROPERTIES_COUNTING: Tr = Tr("evidence-properties-counting");
+    pub const PROPERTIES_OWNER: Tr = Tr("evidence-properties-owner");
+    pub const PROPERTIES_LINK: Tr = Tr("evidence-properties-link");
+    pub const PROPERTIES_CREATED: Tr = Tr("evidence-properties-created");
+    pub const PROPERTIES_OPENED: Tr = Tr("evidence-properties-opened");
+    pub const PROPERTIES_ACCESS: Tr = Tr("evidence-properties-access");
+    pub fn access_owner(name: &str) -> String {
+        crate::t!("evidence-access-owner", name = name)
+    }
+    pub fn access_group(name: &str) -> String {
+        crate::t!("evidence-access-group", name = name)
+    }
+    pub const ACCESS_OTHERS: Tr = Tr("evidence-access-others");
+    pub const ACCESS_NONE: Tr = Tr("evidence-access-none");
+    pub const ACCESS_READ: Tr = Tr("evidence-access-read");
+    pub const ACCESS_READ_WRITE: Tr = Tr("evidence-access-read-write");
+    pub const EXECUTABLE: Tr = Tr("evidence-executable");
+    pub const PROPERTIES_NOT_MINE: Tr = Tr("evidence-properties-not-mine");
     /// The search's tokens (lot E-15): their names, their choices, where it looks.
     pub const FILTER_KIND: Tr = Tr("evidence-filter-kind");
     pub const FILTER_TAG: Tr = Tr("evidence-filter-tag");

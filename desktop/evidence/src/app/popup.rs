@@ -366,6 +366,7 @@ impl App {
         self.confirm_empty = false;
         self.pending_paste = None;
         self.ask_password = None;
+        self.close_properties();
         self.chooser = None;
         if self.path_edit.as_ref().is_some_and(|e| e.sheet) {
             self.close_path_edit();
