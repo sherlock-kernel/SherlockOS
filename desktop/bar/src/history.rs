@@ -159,6 +159,15 @@ pub async fn invoke(bus: &Connection, id: u32, key: &str, token: Option<&str>) -
     reply.map(|_| ())
 }
 
+/// A click on notification `id` in the centre (`Open`, lot Q-286), with the activation `token`
+/// of the click when one came: the daemon takes the user to its application.
+pub async fn open(bus: &Connection, id: u32, token: Option<&str>) -> zbus::Result<()> {
+    let body = (id, token.unwrap_or_default());
+    bus.call_method(Some(NAME), PATH, Some(INTERFACE), "Open", &body)
+        .await
+        .map(|_| ())
+}
+
 /// One item per `Changed` of the daemon, on `bus`. Ends when the bus closes.
 pub async fn changes(bus: &Connection) -> zbus::Result<impl Stream<Item = ()> + use<>> {
     let rule = zbus::MatchRule::builder()

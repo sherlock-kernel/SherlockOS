@@ -1,5 +1,6 @@
 //! Supplies' window on the system of `crate::fixture`, never the machine's catalogs: the
-//! sections, the search, the cards and their marks, « Mises à jour ». Captures:
+//! sections, the search, the cards and their marks, « Mises à jour »; an application's sheet
+//! (lot ST-05). Captures:
 //! `store-<state>-<theme>-<size>` in `target/tmp`.
 
 use std::borrow::Cow;
@@ -33,7 +34,12 @@ fn shows(app: &App, text: &str) -> bool {
 
 /// Supplies before its catalog is there, on the system of the test.
 fn loading(system: &System) -> App {
-    App::new(system.locations.clone(), Some(system.lookup.clone())).0
+    App::new(
+        system.locations.clone(),
+        Some(system.lookup.clone()),
+        system.paths.clone(),
+    )
+    .0
 }
 
 /// Supplies with the catalog of the test loaded, as its task does, and the icons of the cards
@@ -56,6 +62,31 @@ fn settle(app: &mut App) {
     let side = sherlock_ui::raster::raster_side(look::CARD_ICON);
     let drawn = icons::draw(wanted, app.lookup.clone(), side);
     let _ = app.update(Message::Drawn(drawn));
+}
+
+/// What the sheet's tasks would do: its sandbox read, its screenshots fetched, now.
+fn settle_sheet(app: &mut App, system: &System) {
+    settle(app);
+    let Some((entry, sheet)) = app.sheet_app() else {
+        return;
+    };
+    let id = entry.id().to_owned();
+    let bundle = entry.app.offers[sheet.offer].component.bundle.clone();
+    let mut messages = Vec::new();
+    if let (Some(Reading::Asked), Some(bundle)) = (&sheet.sandbox, bundle) {
+        let home = system.locations.home.as_deref();
+        let read = crate::sandbox::read(&system.paths, &system.locations.root, home, &bundle);
+        messages.push(Message::SandboxRead(id, read));
+    }
+    for (url, shot) in &sheet.shots {
+        if matches!(shot, Reading::Asked) {
+            let drawn = screenshots::fetch(&system.paths, url);
+            messages.push(Message::ShotDrawn(url.clone(), drawn));
+        }
+    }
+    for message in messages {
+        let _ = app.update(message);
+    }
 }
 
 fn clicked(app: &App, label: &str) -> Vec<Message> {
@@ -213,6 +244,162 @@ fn the_window_speaks_english_too() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
+#[test]
+fn a_card_opens_its_sheet_arch_first_and_back_closes_it() {
+    let system = fixture::system("sheet");
+    let mut app = loaded(&system);
+    let _ = app.update(Message::Open(Section::Category(Category::Creativity)));
+    let open = clicked(&app, "GIMP");
+    assert!(
+        matches!(&open[..], [Message::OpenSheet(id)] if id == "org.gimp.GIMP"),
+        "a card is a button: {open:?}"
+    );
+    let _ = app.update(open.into_iter().next().unwrap());
+    settle_sheet(&mut app, &system);
+    // Arch's text, in French, its code drawn as code; Arch first, its words.
+    assert!(shows(
+        &app,
+        "GIMP est un éditeur d'images libre, pour retoucher des photos et dessiner."
+    ));
+    assert!(shows(&app, "Depuis Arch Linux, mis à jour avec le système"));
+    assert!(
+        simulator(&app).find("Flathub").is_err(),
+        "installed from Arch: no other source to choose"
+    );
+    assert!(shows(&app, "GPL-3.0-or-later"));
+    assert!(shows(&app, "https://www.gimp.org/"));
+    assert!(
+        simulator(&app)
+            .find("Ce que l'application peut atteindre")
+            .is_err(),
+        "a package has no sandbox"
+    );
+    // Flathub's screenshots, though Arch's text: two of the mirror, not the other host's.
+    let sheet = app.sheet.as_ref().unwrap();
+    assert_eq!(sheet.shots.len(), 2);
+    assert!(
+        sheet
+            .shots
+            .iter()
+            .all(|(_, s)| matches!(s, Reading::Read(_)))
+    );
+    let log = std::fs::read_to_string(system.dir.join("curl.log")).unwrap();
+    assert_eq!(log.lines().count(), 2);
+    for line in log.lines() {
+        assert!(line.starts_with("-q --silent --fail --proto =https --max-redirs 0"));
+        assert!(line.contains("--user-agent Mozilla/5.0"));
+        assert!(line.ends_with(".png") && line.contains("-- https://dl.flathub.org/media/"));
+    }
+    // Opened again: the cache answers, nothing is downloaded.
+    let _ = app.update(Message::CloseSheet);
+    assert!(app.sheet.is_none() && shows(&app, "Inkscape"));
+    let _ = app.update(Message::OpenSheet("org.gimp.GIMP".into()));
+    settle_sheet(&mut app, &system);
+    let log = std::fs::read_to_string(system.dir.join("curl.log")).unwrap();
+    assert_eq!(log.lines().count(), 2, "from the cache");
+    // A section clicked closes it.
+    let _ = app.update(Message::Open(Section::Installed));
+    assert!(app.sheet.is_none());
+}
+
+#[test]
+fn flathub_chosen_shows_its_sandbox_and_is_kept() {
+    let system = fixture::system("flathub");
+    let mut app = loaded(&system);
+    let _ = app.update(Message::OpenSheet("org.inkscape.Inkscape".into()));
+    assert!(
+        shows(&app, "Depuis Arch Linux, mis à jour avec le système"),
+        "Arch first"
+    );
+    let flathub = clicked(&app, "Flathub");
+    assert!(matches!(flathub[..], [Message::Choose(1)]), "{flathub:?}");
+    let _ = app.update(Message::Choose(1));
+    assert!(shows(&app, "Lecture du bac à sable…"));
+    settle_sheet(&mut app, &system);
+    assert!(shows(&app, "Depuis Flathub, dans un bac à sable"));
+    assert!(shows(&app, "Tous les fichiers de l'ordinateur"));
+    assert!(shows(&app, "Pas d'accès à Internet"));
+    assert!(shows(&app, "Vérifié par Flathub"));
+    // The choice is kept: Inkscape opens on Flathub again, in this window and the next.
+    let settings = std::fs::read_to_string(system.paths.settings.as_ref().unwrap()).unwrap();
+    assert!(settings.contains("flathub=org.inkscape.Inkscape"));
+    let mut again = loaded(&system);
+    let _ = again.update(Message::OpenSheet("org.inkscape.Inkscape".into()));
+    assert_eq!(again.sheet.as_ref().unwrap().offer, 1);
+    let _ = again.update(Message::Choose(0));
+    assert!(again.settings.flathub.is_empty(), "Arch again");
+
+    // Discord, Flathub only: what it reaches, the folders in words.
+    let _ = app.update(Message::OpenSheet("com.discordapp.Discord".into()));
+    settle_sheet(&mut app, &system);
+    assert!(shows(&app, "Internet"));
+    assert!(shows(&app, "Ces dossiers\u{a0}: Téléchargements, Images"));
+    assert!(shows(
+        &app,
+        "Tous les périphériques\u{a0}: webcam, manettes, clés USB"
+    ));
+    assert!(shows(&app, "Le son et le micro"));
+    assert!(shows(&app, "Logiciel propriétaire"));
+    assert!(shows(&app, "Le catalogue ne décrit pas cette application."));
+}
+
+#[test]
+fn a_proprietary_verified_flatpak_out_of_reach() {
+    let system = fixture::system("spotify");
+    let mut app = loaded(&system);
+    let _ = app.update(Message::OpenSheet("com.spotify.Client".into()));
+    settle_sheet(&mut app, &system);
+    assert!(shows(&app, "Vérifié par Flathub"));
+    assert!(shows(&app, "Logiciel propriétaire"));
+    assert!(
+        shows(&app, "Des listes de lecture faites pour toi"),
+        "a list item"
+    );
+    // Deployed without its metadata, Flathub out of reach: said, not guessed.
+    assert!(shows(&app, "Inconnu tant que Flathub n'est pas joignable."));
+}
+
+#[test]
+fn app_opens_a_sheet_once_the_catalog_is_there() {
+    let system = fixture::system("asked");
+    let mut app = loading(&system);
+    app.asked = Some("gimp.desktop".into());
+    let catalog = load_catalog(&system.locations, &Bounds::default(), "fr_FR.UTF-8");
+    let _ = app.update(Message::Loaded(Box::new(Shelf::new(catalog))));
+    assert_eq!(
+        app.sheet.as_ref().map(|s| s.id.as_str()),
+        Some("org.gimp.GIMP")
+    );
+    let _ = app.update(Message::OpenSheet("no.such.App".into()));
+    assert_eq!(
+        app.sheet.as_ref().map(|s| s.id.as_str()),
+        Some("org.gimp.GIMP"),
+        "an unknown id changes nothing"
+    );
+}
+
+#[test]
+fn screenshots_off_are_never_fetched() {
+    let system = fixture::system("no-shots");
+    let mut app = loaded(&system);
+    let _ = app.update(Message::OpenSheet("com.spotify.Client".into()));
+    assert!(shows(&app, "Charger les captures d'écran"));
+    let _ = app.update(Message::CloseSheet);
+    let _ = app.update(Message::ShowScreenshots(false));
+    let _ = app.update(Message::OpenSheet("org.gimp.GIMP".into()));
+    settle_sheet(&mut app, &system);
+    assert!(app.sheet.as_ref().unwrap().shots.is_empty());
+    assert!(
+        !system.dir.join("curl.log").exists(),
+        "nothing asked of the network"
+    );
+    let settings = std::fs::read_to_string(system.paths.settings.as_ref().unwrap()).unwrap();
+    assert!(settings.contains("screenshots=no"));
+    // On again: the sheet open loads them.
+    let _ = app.update(Message::ShowScreenshots(true));
+    assert_eq!(app.sheet.as_ref().unwrap().shots.len(), 2);
+}
+
 /// Writes the window's capture to `target/tmp/store-<name>-tiny-skia.png`.
 fn capture(app: &App, name: &str, size: (f32, f32)) {
     let mut ui = Simulator::with_size(settings(), size, app.view());
@@ -248,6 +435,12 @@ fn captures_of_the_store() {
     let mut updates = loaded(&system);
     let _ = updates.update(Message::Open(Section::Updates));
     pages.push(("updates", updates));
+    let mut sheet = loaded(&system);
+    let _ = sheet.update(Message::Open(Section::Category(Category::Creativity)));
+    let _ = sheet.update(Message::OpenSheet("org.inkscape.Inkscape".into()));
+    let _ = sheet.update(Message::Choose(1));
+    settle_sheet(&mut sheet, &system);
+    pages.push(("sheet", sheet));
     for which in Theme::ALL {
         color::set_active(which);
         let theme = match which {

@@ -13,7 +13,12 @@ use sherlock_ui::color::{Theme, ThemeFade};
 use sherlock_ui::store::{self as look, text as t};
 
 use crate::icons::{self, Drawn, Icons, Wanted};
+use crate::sandbox::Sandbox;
+use crate::screenshots;
+use crate::settings::Settings;
+use crate::sheet::{Reading, Sheet};
 use crate::shelf::{Scope, Shelf};
+use crate::system::Paths;
 
 #[cfg(test)]
 mod tests;
@@ -59,6 +64,20 @@ pub enum Message {
     More,
     /// Icons looked up and drawn.
     Drawn(Drawn),
+    /// A card clicked: the sheet of the application of this id.
+    OpenSheet(String),
+    /// « Retour »: the page under the sheet again.
+    CloseSheet,
+    /// The source the sheet shows and installs from: its place in the offers.
+    Choose(usize),
+    /// The sandbox of a Flatpak read, for the application of this id.
+    SandboxRead(String, Option<Sandbox>),
+    /// A screenshot drawn, by its address.
+    ShotDrawn(String, Option<screenshots::Drawn>),
+    /// « Charger les captures d'écran ».
+    ShowScreenshots(bool),
+    /// The homepage of the sheet, in the default browser.
+    OpenHomepage(String),
     /// « Ouvrir Control Room » of « Mises à jour », and whether it started.
     OpenUpdates,
     Started(bool),
@@ -81,8 +100,17 @@ pub struct App {
     pub icons: Icons,
     /// Control Room did not start.
     pub open_failed: bool,
+    /// The sheet open over the page.
+    pub sheet: Option<Sheet>,
+    /// The application `--app` asked, opened once the catalog is there.
+    pub asked: Option<String>,
+    pub settings: Settings,
+    pub paths: Paths,
     /// Where icons are looked for by name.
     lookup: Option<Lookup>,
+    /// The system's root and the home, where installed Flatpaks are read.
+    root: std::path::PathBuf,
+    home: Option<std::path::PathBuf>,
     /// The icons asked and not yet drawn.
     drawing: HashSet<String>,
     theme: ThemeFade,
@@ -91,8 +119,18 @@ pub struct App {
 
 impl App {
     /// Supplies on the catalogs of `locations`, loaded at once.
-    pub fn new(locations: Locations, lookup: Option<Lookup>) -> (Self, Task<Message>) {
+    pub fn new(
+        locations: Locations,
+        lookup: Option<Lookup>,
+        paths: Paths,
+    ) -> (Self, Task<Message>) {
         let app = Self {
+            sheet: None,
+            asked: None,
+            settings: Settings::read(paths.settings.as_deref()),
+            paths,
+            root: locations.root.clone(),
+            home: locations.home.clone(),
             section: Section::Discover,
             query: String::new(),
             shelf: None,
@@ -146,16 +184,46 @@ impl App {
                 }
                 tracing::info!(applications = shelf.entries().len(), "catalog loaded");
                 self.shelf = Some(*shelf);
-                return self.list();
+                let listed = self.list();
+                return match self.asked.take() {
+                    Some(id) => Task::batch([listed, self.open_sheet(&id)]),
+                    None => listed,
+                };
             }
             Message::Open(section) => {
                 self.section = section;
                 self.query.clear();
+                self.sheet = None;
                 return self.list();
             }
             Message::Search(query) => {
                 self.query = query;
+                self.sheet = None;
                 return self.list();
+            }
+            Message::OpenSheet(id) => return self.open_sheet(&id),
+            Message::CloseSheet => self.sheet = None,
+            Message::Choose(offer) => return self.choose(offer),
+            Message::SandboxRead(id, sandbox) => {
+                if let Some(sheet) = self.sheet.as_mut().filter(|s| s.id == id) {
+                    sheet.sandbox = Some(sandbox.into());
+                }
+            }
+            Message::ShotDrawn(url, drawn) => {
+                if let Some(sheet) = &mut self.sheet
+                    && let Some((_, shot)) = sheet.shots.iter_mut().find(|(u, _)| *u == url)
+                {
+                    *shot = drawn.into();
+                }
+            }
+            Message::ShowScreenshots(on) => {
+                self.settings.screenshots = on;
+                self.settings.write(self.paths.settings.as_deref());
+                return self.read_sheet();
+            }
+            Message::OpenHomepage(url) => {
+                // Spawned, never waited for here: the browser is not the store's.
+                crate::system::open(&self.paths.open, &url);
             }
             Message::More => {
                 self.shown += look::PAGE;
@@ -192,6 +260,99 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    /// The application of the sheet open, and its sheet.
+    pub fn sheet_app(&self) -> Option<(&crate::shelf::Entry, &Sheet)> {
+        let sheet = self.sheet.as_ref()?;
+        let shelf = self.shelf.as_ref()?;
+        Some((shelf.get(shelf.position(&sheet.id)?)?, sheet))
+    }
+
+    /// Opens the sheet of `id` (an AppStream id, or a desktop id from `--app`), and reads what it
+    /// shows. Nothing when the catalog has no such application.
+    fn open_sheet(&mut self, id: &str) -> Task<Message> {
+        let Some(shelf) = &self.shelf else {
+            self.asked = Some(id.to_owned());
+            return Task::none();
+        };
+        let Some(entry) = shelf.locate(id).and_then(|place| shelf.get(place)) else {
+            tracing::warn!(%id, "no application of the catalog has this id");
+            return Task::none();
+        };
+        self.sheet = Some(Sheet::new(&entry.app, &self.settings));
+        self.read_sheet()
+    }
+
+    /// Shows the offer `offer` of the sheet's application, and keeps the choice of Flathub.
+    fn choose(&mut self, offer: usize) -> Task<Message> {
+        let Some((entry, _)) = self.sheet_app() else {
+            return Task::none();
+        };
+        let Some(chosen) = entry.app.offers.get(offer) else {
+            return Task::none();
+        };
+        let flathub = matches!(chosen.component.source, app_catalog::Source::Flathub);
+        let id = entry.id().to_owned();
+        self.settings.choose_flathub(&id, flathub);
+        self.settings.write(self.paths.settings.as_deref());
+        if let Some(sheet) = &mut self.sheet {
+            sheet.offer = offer;
+            sheet.sandbox = None;
+        }
+        self.read_sheet()
+    }
+
+    /// Reads, off the interface thread, what the sheet shows and has not read: its Flatpak's
+    /// sandbox, its screenshots (when they are loaded).
+    fn read_sheet(&mut self) -> Task<Message> {
+        let Some((entry, sheet)) = self.sheet_app() else {
+            return Task::none();
+        };
+        let mut tasks = Vec::new();
+        let offer = entry.app.offers.get(sheet.offer);
+        let bundle = offer
+            .filter(|o| matches!(o.component.source, app_catalog::Source::Flathub))
+            .and_then(|o| o.component.bundle.clone());
+        let read_sandbox = sheet.sandbox.is_none() && bundle.is_some();
+        let shots: Vec<String> = match self.settings.screenshots && sheet.shots.is_empty() {
+            true => {
+                let components: Vec<_> = entry.app.offers.iter().map(|o| &o.component).collect();
+                screenshots::chosen(&components)
+                    .into_iter()
+                    .map(|image| image.url)
+                    .collect()
+            }
+            false => Vec::new(),
+        };
+        let id = entry.id().to_owned();
+        if let (true, Some(bundle)) = (read_sandbox, bundle) {
+            let (paths, root, home) = (self.paths.clone(), self.root.clone(), self.home.clone());
+            let id = id.clone();
+            tasks.push(Task::perform(
+                async move { crate::sandbox::read(&paths, &root, home.as_deref(), &bundle) },
+                move |sandbox| Message::SandboxRead(id.clone(), sandbox),
+            ));
+        }
+        for url in &shots {
+            let (paths, url) = (self.paths.clone(), url.clone());
+            tasks.push(Task::perform(
+                {
+                    let url = url.clone();
+                    async move { screenshots::fetch(&paths, &url) }
+                },
+                move |drawn| Message::ShotDrawn(url.clone(), drawn),
+            ));
+        }
+        if let Some(sheet) = &mut self.sheet {
+            if read_sandbox {
+                sheet.sandbox = Some(Reading::Asked);
+            }
+            sheet
+                .shots
+                .extend(shots.into_iter().map(|url| (url, Reading::Asked)));
+        }
+        Task::batch(tasks)
     }
 
     /// Lists the page again after the section, the search or the catalog changed, from its

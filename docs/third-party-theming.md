@@ -66,8 +66,12 @@ When `dconf-profile` and the program are installed, `sherlockos-session` exports
 | Variable | Why |
 | --- | --- |
 | `DCONF_PROFILE` | The GTK settings of the session live in a dconf database of their own, `sherlockos`, written first; the user's database, `user`, is read after it and never written. The GTK theme and the color scheme set in the session never reach Plasma |
-| `ADW_DISABLE_PORTAL=1` | Without it, libadwaita asks the portal for the color scheme, and `xdg-desktop-portal` answers with Plasma's (its KDE backend is the fallback for an unknown desktop). With it, libadwaita reads the session's dconf database |
-| `QT_QPA_PLATFORMTHEME=qt6ct` | Qt 6 takes its palette and style from qt6ct |
+| `ADW_DISABLE_PORTAL=1` | libadwaita reads the session's dconf database, not the portal's color scheme, which was Plasma's before lot D-55 |
+| `QT_QPA_PLATFORMTHEME=qt6ct` | Qt 6 takes its palette and style from qt6ct, and its open and save dialogs from the portal (`standard_dialogs=xdgdesktopportal`) |
+
+`DCONF_PROFILE` also goes to the activation environment of the bus (lot D-55): GTK's portal
+backend, which draws the open and save dialogs and answers the portal's `color-scheme`, reads the
+session's database and follows its theme. See "Open and save dialogs" in `docs/portal.md`.
 
 The session then runs `toolkit-theme follow`, like the bar and the dock (restarted when it
 stops). It sets the theme of the appearance file at start, then at every change:
@@ -132,7 +136,7 @@ That choice is the author's.
 ## What is not covered
 
 - **Electron** applications (VS Code, Discord…) draw with Chromium. Some take the GTK theme
-  for their title bar or follow the portal's color scheme, which in our session is Plasma's.
+  for their title bar or follow the portal's color scheme, which is the session's since lot D-55.
 - Applications that impose their own theme: Steam, JetBrains IDEs, Blender, LibreOffice
   partly, and Flatpak applications, which read neither `~/.local/share/themes` nor our dconf
   database.
@@ -155,9 +159,9 @@ That choice is the author's.
   preferences of Nautilus, the size of a window, for instance): they do not reach Plasma, and
   Plasma's later changes show in the session only where the session never set the key.
 - An application started by D-Bus activation (`DBusActivatable=true` in its `.desktop` file)
-  is started by the bus, which does not have `DCONF_PROFILE`: the session does not import its
-  environment into the bus. Such an application reads and writes the user's database, `user`,
-  and does not follow the theme of the session.
+  is started by the bus, which has `DCONF_PROFILE` since lot D-55: it follows the session's
+  theme. On the user's shared bus, a Plasma session opened while ours runs passes that database
+  to the services it starts too, until ours ends.
 - An adw-gtk3 installed after `just install-themes` is used after running it again.
 - `/etc/dconf/profile/user`, when it exists, may name system databases: the session's profile
   does not read them.
@@ -185,8 +189,7 @@ its default look, and GTK 3 is painted over its built-in Adwaita. Kvantum is not
 
 ## Follow-ups
 
-- Our own portal, with `org.freedesktop.appearance color-scheme`: libadwaita, Firefox and
-  Electron will read the theme there, and `ADW_DISABLE_PORTAL` can go.
+- `ADW_DISABLE_PORTAL` can go: since lot D-55 the portal's `color-scheme` is the session's.
 - Kvantum, a Konsole color scheme, `kdeglobals` scoped to the session.
 - GTK 4.20 reads `@media (prefers-color-scheme)` in `gtk.css`: a single file could then hold
   both variants of the libadwaita colors.

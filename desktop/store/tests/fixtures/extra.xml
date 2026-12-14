@@ -17,6 +17,14 @@
     <icon type="stock">gimp</icon>
     <categories><category>Graphics</category><category>2DGraphics</category><category>RasterGraphics</category></categories>
     <keywords><keyword>photo</keyword><keyword>retouche</keyword></keywords>
+    <description>
+      <p>GIMP is a cross-platform image editor.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>GIMP est un éditeur d'images libre, pour retoucher des photos et dessiner.</p>
+      <p>Il lit et écrit la plupart des formats, dont <code>.xcf</code>, PNG et JPEG.</p>
+    </description>
+    <url type="homepage">https://www.gimp.org/</url>
   </component>
   <component type="desktop-application">
     <id>org.inkscape.Inkscape</id>

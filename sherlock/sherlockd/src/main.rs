@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use serde_json::json;
 use sherlockd::agent::{Agent, AgentConfig};
+use sherlockd::apps::Store;
 use sherlockd::broker::{Broker, Consent, Journal, Nobody};
 use sherlockd::claude_code::{ClaudeCode, ClaudeCodeConfig};
 use sherlockd::games::Places as GamePlaces;
@@ -245,9 +246,10 @@ fn main() -> anyhow::Result<()> {
         // Started by sherlockd itself, on the system's pacman and sherlockos-update, through
         // polkit (A-15, A-15p).
         ["--packages-server"] => {
-            packages_server::run(&Pacman::default()).context("packages server")
+            packages_server::run(&Pacman::default(), &Store::default()).context("packages server")
         }
-        // For the tests: a fake pacman, vercmp, pkexec and sherlockos-update.
+        // For the tests: a fake pacman, vercmp, pkexec, sherlockos-update and systemctl, the
+        // store's catalog in a folder laid out as a system.
         [
             "--packages-server",
             "--pacman",
@@ -260,6 +262,10 @@ fn main() -> anyhow::Result<()> {
             update,
             "--update-state",
             update_state,
+            "--systemctl",
+            systemctl,
+            "--catalog-root",
+            root,
         ] => {
             let pacman = Pacman {
                 pacman: std::path::PathBuf::from(pacman),
@@ -268,7 +274,16 @@ fn main() -> anyhow::Result<()> {
                 update: std::path::PathBuf::from(update),
                 update_state: std::path::PathBuf::from(update_state),
             };
-            packages_server::run(&pacman).context("packages server")
+            let store = Store {
+                catalog: app_catalog::Locations {
+                    root: std::path::PathBuf::from(root),
+                    home: None,
+                    arch: app_catalog::flatpak_arch().to_owned(),
+                    cache: None,
+                },
+                systemctl: std::path::PathBuf::from(systemctl),
+            };
+            packages_server::run(&pacman, &store).context("packages server")
         }
         // Started by sherlockd itself, on the user's local memory (A-23).
         ["--memory-server"] => {
