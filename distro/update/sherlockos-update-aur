@@ -797,9 +797,7 @@ aur_main() {
     case "${1:-}" in
         check)
             [[ $# -le 2 && "${2:---scheduled}" =~ ^--(now|scheduled)$ ]] || aur_usage
-            local status=0
-            aur_check "${2:---scheduled}" || status=$?
-            exit "$status"
+            aur_check "${2:---scheduled}"
             ;;
         plan | build)
             [[ $# -eq 2 && "$2" =~ $aur_name_pattern ]] || aur_usage

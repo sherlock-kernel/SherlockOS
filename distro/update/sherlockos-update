@@ -720,8 +720,9 @@ fi
 if [[ "$1" == aur ]]; then
     # shellcheck source=distro/update/sherlockos-update-aur
     . "${SHERLOCKOS_UPDATE_AUR:-/usr/lib/sherlockos/sherlockos-update-aur}"
-    aur_main "${@:2}"
-    exit 0
+    status=0
+    aur_main "${@:2}" || status=$?
+    exit "$status"
 fi
 [[ "$(id -u)" == 0 ]] || { log "sherlockos-update runs as root"; exit 2; }
 read_settings
