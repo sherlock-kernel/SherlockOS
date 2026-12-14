@@ -30,3 +30,5 @@ games-notice-close = Close
 games-notice-wifi = Wi-Fi
 games-notice-sleep = Cannot put the computer to sleep. Try again from the Menu.
 games-notice-power-off = Cannot power off the computer. Try again from the Menu.
+games-notice-restart = Cannot restart the computer. Try again from the Settings.
+games-notice-portal = Cannot open the sign-in page of the network. Try again from the Settings.

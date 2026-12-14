@@ -33,10 +33,12 @@
     the keyboard_layouts event and the set_keyboard_layout request. Version 8 adds the gtk_menu
     event of a window, the menu bar of a GTK application. Version 9 adds the previews of the
     windows above a dock icon: the show_previews and hide_previews requests. Version 10 adds
-    the previews_shown event, which tells the dock whether the strip is open.
+    the previews_shown event, which tells the dock whether the strip is open. Version 11 adds
+    the identity event of a window: its X11 instance and the process of its client, for the
+    dock to find the application of a window whose app_id names none.
   </description>
 
-  <interface name="sherlock_shell_manager_v1" version="10">
+  <interface name="sherlock_shell_manager_v1" version="11">
     <description summary="list of the windows and state of the screens">
       Once bound, the compositor sends a toplevel event for every window that shows content,
       with its properties, then an output event for every screen, then done. After that, it
@@ -209,7 +211,7 @@
     </event>
   </interface>
 
-  <interface name="sherlock_shell_toplevel_v1" version="10">
+  <interface name="sherlock_shell_toplevel_v1" version="11">
     <description summary="a window">
       One window, Wayland or X11. Its events come in any order between two done events of the
       manager. The id comes first, once. A window on a workspace that is not active keeps its
@@ -377,6 +379,20 @@
         The window no longer exists. No more events come on this object, whose requests do
         nothing; the client should destroy it.
       </description>
+    </event>
+
+    <event name="identity" since="11">
+      <description summary="what else tells the application of the window">
+        The instance of an X11 window's class (the first string of WM_CLASS, the app_id event
+        giving the second), empty for a Wayland window; and the process of the window's client,
+        as the compositor knows it: the peer of its connection (SO_PEERCRED) for a Wayland
+        window, the X server's own view of its client (X-Resource) for an X11 one, never a
+        number the client chose, such as _NET_WM_PID. 0 when it is not known. The pid is in the
+        compositor's process namespace. Sent with the other properties when the window appears,
+        then when it changes.
+      </description>
+      <arg name="instance" type="string" summary="X11 instance, empty for a Wayland window"/>
+      <arg name="pid" type="uint" summary="process of the client, 0 when unknown"/>
     </event>
   </interface>
 </protocol>

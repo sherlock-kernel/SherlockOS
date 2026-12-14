@@ -12,6 +12,7 @@ pub mod drop;
 pub mod entry;
 pub mod hide;
 pub mod icons;
+pub mod identity;
 pub mod items;
 pub mod launch;
 pub mod layout;
