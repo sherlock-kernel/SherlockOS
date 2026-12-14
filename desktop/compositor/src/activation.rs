@@ -161,6 +161,14 @@ impl State {
     /// An X11 application asks to bring `surface` forward (`_NET_ACTIVE_WINDOW` with `source`,
     /// or `WM_CHANGE_STATE` to `NormalState`).
     pub(crate) fn x11_activation(&mut self, surface: &X11Surface, source: u32) {
+        // A menu (override-redirect) is no window the compositor manages: it never takes the
+        // keyboard, as with KWin or Mutter. Steam asks for its context menu as it shows it
+        // (lot Q-283): taken, the keyboard left its main window, which set the X focus to
+        // `None` on the way, and the menu, which had the focus already, closed on that loss.
+        if surface.is_override_redirect() {
+            tracing::debug!("activation of an X11 menu ignored");
+            return;
+        }
         let Some(window) = self.x11_window(surface) else {
             return;
         };
