@@ -7,6 +7,7 @@ apps-grid = Grid
 apps-list = List
 apps-nothing = No applications
 apps-show = Show in Evidence
+apps-uninstall = Uninstall…
 # The chips of the categories, in their order.
 apps-all = All
 apps-productivity = Productivity

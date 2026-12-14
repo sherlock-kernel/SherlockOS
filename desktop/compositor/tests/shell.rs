@@ -1585,6 +1585,82 @@ mod tests {
         assert_eq!(h.focused_title().as_deref(), Some("Two"), "used once");
     }
 
+    /// A click on a notification bubble (lot Q-286): a layer surface of the shell that never
+    /// takes the keyboard. The token its client asks with the serial of that click, handed to
+    /// the application over D-Bus (`ActivationToken`), raises the application's window above
+    /// the one that has the keyboard and gives it the keyboard; the daemon's own
+    /// `sherlock_shell_toplevel_v1.activate` does the same for an application that never uses
+    /// the token.
+    #[test]
+    fn a_click_on_a_notification_brings_its_application_forward_though_it_is_not_focused() {
+        let mut h = Harness::start();
+        h.bind_manager();
+        let (_mail, mail_surface) = h.open_window("Mail");
+        let (_editor, _editor_surface) = h.open_window("Editor");
+        let mail = h.titled("Mail");
+        let editor = h.titled("Editor");
+        let top = |h: &Harness| h.state.space.elements().last().cloned();
+        assert_eq!(top(&h).as_ref(), Some(&editor));
+        assert_eq!(h.focused_title().as_deref(), Some("Editor"));
+        // The bubble: top right, below the bar, no keyboard, as `notifications` asks.
+        let qh = h.shell.queue.handle();
+        let compositor: WlCompositor = h.shell.bind();
+        let layer_shell: ZwlrLayerShellV1 = h.shell.bind();
+        let surface = compositor.create_surface(&qh, ());
+        let bubble = layer_shell.get_layer_surface(
+            &surface,
+            None,
+            Layer::Top,
+            "notifications".into(),
+            &qh,
+            (),
+        );
+        bubble.set_anchor(Anchor::Top | Anchor::Right);
+        bubble.set_size(320, 90);
+        bubble.set_margin(54, 0, 0, 0);
+        surface.commit();
+        h.run_until("the bubble configure", |h| h.shell.client.layer_configured);
+        h.shell.draw(&surface, 320, 90);
+        let seat: WlSeat = h.shell.bind();
+        let _pointer = seat.get_pointer(&h.shell.queue.handle(), ());
+        h.run_until("Mail listed", |h| {
+            h.shell
+                .client
+                .toplevels
+                .iter()
+                .any(|t| t.1.title == "Mail" && t.1.id.is_some())
+        });
+        h.state.pointer_motion((700.0, 100.0).into(), 1);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 2);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 3);
+        h.run_until("the click on the bubble", |h| {
+            h.shell.client.pressed.is_some()
+        });
+        // The click on the bubble took no keyboard.
+        assert_eq!(h.focused_title().as_deref(), Some("Editor"));
+        let serial = h.shell.client.pressed.unwrap();
+        let granted = token(&mut h, true, Some((serial, &seat)));
+        let activation: XdgActivationV1 = h.app.bind();
+        activation.activate(granted, &mail_surface);
+        h.run_until("Mail activated", |h| {
+            h.focused_title().as_deref() == Some("Mail")
+        });
+        assert_eq!(top(&h).as_ref(), Some(&mail), "raised above Editor");
+        let mail_id = id_of(&h, "Mail");
+        assert!(!h.shell.client.has(mail_id, Flag::Attention));
+
+        // An application that does not use the token: the daemon brings its window forward
+        // itself, through the shell protocol, before telling it of the click.
+        h.state.focus(Some(editor.clone()));
+        h.next_done("Editor given the keyboard");
+        assert_eq!(top(&h).as_ref(), Some(&editor));
+        h.shell.client.handle(mail_id).activate();
+        h.run_until("Mail brought forward by the daemon", |h| {
+            h.focused_title().as_deref() == Some("Mail")
+        });
+        assert_eq!(top(&h).as_ref(), Some(&mail));
+    }
+
     /// App Expose (lot D-21c2): the shell opens Mission Control on some windows only.
     #[test]
     fn the_shell_opens_mission_control_on_the_windows_of_one_application() {

@@ -340,8 +340,17 @@ impl Notifications {
                     .is_some_and(|b| std::mem::replace(&mut b.pressed, false) && b.swipe == 0.0);
                 if let (true, Some(id)) = (pressed, self.live(serial)) {
                     let core = Arc::clone(&self.core);
-                    return self
-                        .after_token(move |token| core.click_activated(id, token.as_deref()));
+                    // On a thread of its own: the window of the application is brought forward
+                    // through the compositor first (lot Q-286), which the interface does not
+                    // wait for.
+                    return self.after_token(move |token| {
+                        let clicked = std::thread::Builder::new()
+                            .name(String::from("click"))
+                            .spawn(move || core.click_activated(id, token.as_deref()));
+                        if let Err(error) = clicked {
+                            tracing::warn!(%error, "cannot run the click");
+                        }
+                    });
                 }
             }
             Message::Dismiss(serial) => return self.dismiss(serial),
