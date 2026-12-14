@@ -184,6 +184,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-21n, D-21o | Files dropped on the dock; a click on Sherlock asks the resident launcher | Done (#601, #719) |
 | D-50, D-50b | Previews of an application's windows above its icon, when the pointer rests on it | Done (#690, #725) |
 | D-51, D-52 | The dock reachable over the launcher; a click on the downloads stack opens it, the next folds it back | Done (#689, #692) |
+| D-74 | Each window under its application: its sandbox, its names, its scope, its program (`sherlock_shell_v1` version 11 gives the process); applications installed during the session read at once; an open application without entry kept in the dock through an entry made for it | In review |
 | D-21j, D-21k, D-21k2a to D-21k2d | The trash and the downloads stack at the end of the dock, as macOS's: menu, stack icon, fan, grid or list, drag out of the stack | Done |
 | D-21l, D-21m | Icons shrink when they do not fit, a click on Sherlock opens the launcher | Done |
 | Q-60, Q-69, Q-73 | The dock's saver, theme icons for the trash and the stack, the downloads as a fan whatever their count | Done |

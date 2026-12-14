@@ -101,6 +101,8 @@ mod tests {
         menu: (String, String),
         /// Bus name, menu bar, application and window paths of its GTK menu bar (version 8).
         gtk_menu: [String; 4],
+        /// X11 instance and process of its client (version 11, lot D-74).
+        identity: Option<(String, u32)>,
         closed: bool,
     }
 
@@ -252,6 +254,7 @@ mod tests {
                     application,
                     window,
                 } => seen.gtk_menu = [service, menubar, application, window],
+                Event::Identity { instance, pid } => seen.identity = Some((instance, pid)),
                 Event::Closed => seen.closed = true,
                 _ => {}
             }
@@ -888,6 +891,9 @@ mod tests {
         let id = seen.id.unwrap();
         assert_eq!(seen.title, "First");
         assert_eq!(seen.app_id, "org.test.App");
+        // The process of its client, from its connection: this test's own (lot D-74). No X11
+        // instance for a Wayland window.
+        assert_eq!(seen.identity, Some((String::new(), std::process::id())));
         assert_eq!(seen.states, vec![Flag::Activated as u32]);
         assert_eq!(seen.output, "virtual-1");
         assert_eq!(seen.geometry, (350, 260, 100, 80));
