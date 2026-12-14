@@ -103,6 +103,8 @@ pub struct View {
     pub firmware: Install,
     /// « Installer » of the firmware pressed once: the second press confirms.
     pub firmware_armed: bool,
+    /// The AUR packages the user installed himself (`aur.rs`).
+    pub aur: crate::aur::View,
 }
 
 /// What the service does not list: the drivers this machine lacks, the applications of Flatpak
@@ -149,6 +151,8 @@ pub enum Msg {
     /// The firmware: the first press arms, the second installs.
     InstallFirmware,
     FirmwareInstalled(Install),
+    /// The AUR's section.
+    Aur(crate::aur::Msg),
 }
 
 impl View {
@@ -157,11 +161,14 @@ impl View {
             // A change on its way shows itself once written.
             Msg::Tick if self.writing.is_none() => {
                 let paths = self.paths.clone();
-                return Task::perform(async move { read(&paths) }, |read| {
+                let read = Task::perform(async move { read(&paths) }, |read| {
                     Msg::Read(Box::new(read))
                 });
+                let aur = self.aur.update(crate::aur::Msg::Tick).map(Msg::Aur);
+                return Task::batch([read, aur]);
             }
-            Msg::Tick => {}
+            Msg::Tick => return self.aur.update(crate::aur::Msg::Tick).map(Msg::Aur),
+            Msg::Aur(message) => return self.aur.update(message).map(Msg::Aur),
             Msg::Read(read) => {
                 if self.writing.is_some() {
                     return Task::none();
@@ -200,9 +207,15 @@ impl View {
                 self.started = Some(Started { action, before });
                 self.start_refused = false;
                 let paths = self.paths.clone();
-                return Task::perform(async move { start(&paths, action) }, move |ok| {
+                let started = Task::perform(async move { start(&paths, action) }, move |ok| {
                     Msg::Started(action, ok)
                 });
+                // « Rechercher » asks the AUR too, as the user.
+                if action == Action::Check {
+                    let aur = self.aur.update(crate::aur::Msg::Check).map(Msg::Aur);
+                    return Task::batch([started, aur]);
+                }
+                return started;
             }
             Msg::Started(_, ok) => {
                 if !ok {
