@@ -238,6 +238,34 @@ fn action_for(allowed: DndAction, shift: bool) -> Action {
     }
 }
 
+/// The keys held during a drag, for its action.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Held {
+    pub(crate) ctrl: bool,
+    pub(crate) shift: bool,
+    pub(crate) alt: bool,
+}
+
+/// The action of a drop between Wayland clients (lot E-26), among those both sides allow: Ctrl
+/// copies, Shift moves, Alt or Ctrl+Shift asks (Evidence makes links, Dolphin and Files show
+/// their menu), as in the other desktops; without a key, or a key whose action is not allowed,
+/// the target's preferred one, as smithay chooses.
+pub(crate) fn action_choice(available: DndAction, preferred: DndAction, held: Held) -> DndAction {
+    let wanted = if held.alt || held.ctrl && held.shift {
+        Some(DndAction::Ask)
+    } else if held.ctrl {
+        Some(DndAction::Copy)
+    } else if held.shift {
+        Some(DndAction::Move)
+    } else {
+        None
+    };
+    match wanted {
+        Some(action) if available.contains(action) => action,
+        _ => smithay::wayland::selection::data_device::default_action_chooser(available, preferred),
+    }
+}
+
 fn wayland_action(action: Option<Action>) -> DndAction {
     match action {
         Some(Action::Copy) => DndAction::Copy,
@@ -680,5 +708,30 @@ mod tests {
         assert_eq!(action_for(DndAction::Move, false), Action::Move);
         assert_eq!(action_for(DndAction::Copy, true), Action::Copy);
         assert_eq!(action_for(DndAction::Ask, false), Action::Ask);
+    }
+
+    /// Lot E-26: the keys held choose the action of a drop between Wayland clients.
+    #[test]
+    fn the_keys_held_choose_the_action_of_a_drop() {
+        let all = DndAction::Copy | DndAction::Move | DndAction::Ask;
+        let held = |ctrl, shift, alt| Held { ctrl, shift, alt };
+        let none = held(false, false, false);
+        assert_eq!(action_choice(all, DndAction::Move, none), DndAction::Move);
+        assert_eq!(action_choice(all, DndAction::Copy, none), DndAction::Copy);
+        let ctrl = held(true, false, false);
+        assert_eq!(action_choice(all, DndAction::Move, ctrl), DndAction::Copy);
+        let shift = held(false, true, false);
+        assert_eq!(action_choice(all, DndAction::Copy, shift), DndAction::Move);
+        let alt = held(false, false, true);
+        assert_eq!(action_choice(all, DndAction::Move, alt), DndAction::Ask);
+        let both = held(true, true, false);
+        assert_eq!(action_choice(all, DndAction::Move, both), DndAction::Ask);
+        // A key whose action the source does not allow: the target's preferred.
+        let two = DndAction::Copy | DndAction::Move;
+        assert_eq!(action_choice(two, DndAction::Move, alt), DndAction::Move);
+        assert_eq!(
+            action_choice(DndAction::Move, DndAction::Move, ctrl),
+            DndAction::Move
+        );
     }
 }

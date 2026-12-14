@@ -253,12 +253,17 @@ impl App {
         }
     }
 
-    /// The action asked by the keys held: Ctrl copies, else a move, which becomes a copy across
-    /// disks unless Shift forces it (`bring`).
+    /// The action asked by the keys held over Evidence's own drag: Alt or Ctrl+Shift link (lot
+    /// E-26), Ctrl copies, else a move, which becomes a copy across disks unless Shift forces it
+    /// (`bring`). During another window's drag, the compositor reads the keys instead.
     fn drop_action(&self) -> Action {
-        match self.modifiers.control() {
-            true => Action::Copy,
-            false => Action::Move,
+        let m = self.modifiers;
+        if m.alt() || m.control() && m.shift() {
+            Action::Link
+        } else if m.control() {
+            Action::Copy
+        } else {
+            Action::Move
         }
     }
 
@@ -323,7 +328,7 @@ impl App {
                 // Ctrl, they are duplicated there, as in the other file managers (lot E-25).
                 let here = self.drop_dir(None);
                 let home = target.is_none()
-                    && self.drop_action() == Action::Move
+                    && self.drop_action() != Action::Copy
                     && self
                         .dnd
                         .out
@@ -428,12 +433,16 @@ impl App {
     ) -> Task<Message> {
         let paths: Vec<PathBuf> = paths
             .into_iter()
-            // Moved where they are, nothing happens; a folder never goes into itself.
+            // Moved or linked where they are, nothing happens; a folder never goes into itself.
             .filter(|p| action == Action::Copy || p.parent() != Some(dest.as_path()))
-            .filter(|p| !dest.starts_with(p))
+            .filter(|p| action == Action::Link || !dest.starts_with(p))
             .collect();
         if paths.is_empty() {
             return Task::none();
+        }
+        if action == Action::Link {
+            // Links taken nothing from where they point: undone, they go to the trash.
+            return self.make_links(paths, dest);
         }
         Task::perform(
             async move {
@@ -444,6 +453,14 @@ impl App {
             },
             |(paths, dest, moving, names)| Message::Taken(paths, dest, moving, names),
         )
+    }
+
+    /// Links in `dest` to `paths`, off the interface thread, undone by Ctrl+Z (lot E-26).
+    fn make_links(&mut self, paths: Vec<PathBuf>, dest: PathBuf) -> Task<Message> {
+        let text = sherlock_ui::texts::evidence::linking(paths.len());
+        self.spawn_step(text, move || {
+            super::made(crate::ops::link_into(&paths, &dest)?)
+        })
     }
 
     /// The folder under a drop has waited long enough: it opens (spring-loaded folders).
