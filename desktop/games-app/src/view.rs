@@ -15,6 +15,7 @@ use sherlock_ui::typography;
 
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 
+mod auth;
 mod controllers;
 mod downloads;
 mod home;
@@ -30,8 +31,13 @@ mod panel;
 mod quick;
 pub use panel::PANEL_LIST;
 pub use quick::QUICK_LIST;
+mod settings;
+pub use settings::SETTINGS_LIST;
 mod sherlock;
 mod toast;
+mod unwheeled;
+
+use unwheeled::unwheeled;
 
 type Part<'a> = Element<'a, Message>;
 /// A button's style chosen at run time.
@@ -210,9 +216,21 @@ impl App {
         if let Some(toast) = self.toast_part(look::TOP + look::FOOTER_HEIGHT + look::TOAST_LIFT) {
             layers = layers.push(toast);
         }
+        // « Paramètres » opened from « Menu » (lot J-59).
+        if let Some(page) = self
+            .settings
+            .as_ref()
+            .filter(|s| s.from == crate::settings::Origin::Menu)
+        {
+            layers = layers.push(self.settings_layer(page));
+        }
         // Over « Accès rapide » when it is open, in its own surface.
         if let Some(leave) = self.leave.as_ref().filter(|_| self.menu.is_none()) {
             layers = layers.push(self.leave_layer(leave));
+        }
+        // polkit's question, over everything (lot J-60).
+        if let Some(auth) = self.auth.as_ref().filter(|_| self.menu.is_none()) {
+            layers = layers.push(self.auth_layer(auth));
         }
         layers.into()
     }
@@ -1111,10 +1129,14 @@ impl App {
                 let target = Target::Key(r, c);
                 let focused = keyboard.focus == crate::focus::Focus::at(r, c);
                 let (words, portion): (String, u16) = match key {
+                    crate::osk::Key::Char(ch) if keyboard.symbols && r < 4 => {
+                        (crate::osk::symbol(*ch).to_string(), 1)
+                    }
                     crate::osk::Key::Char(ch) if keyboard.upper => {
                         (ch.to_uppercase().to_string(), 1)
                     }
                     crate::osk::Key::Char(ch) => (ch.to_string(), 1),
+                    crate::osk::Key::Shift if keyboard.symbols => ("#+=".to_owned(), 1),
                     crate::osk::Key::Shift => ("⇧".to_owned(), 1),
                     crate::osk::Key::Backspace => ("⌫".to_owned(), 1),
                     crate::osk::Key::Space => (t::KEY_SPACE.get().to_owned(), 4),
@@ -1122,7 +1144,9 @@ impl App {
                 };
                 let style: Style = match key {
                     crate::osk::Key::Done => Box::new(look::play(focused)),
-                    crate::osk::Key::Shift if keyboard.upper => Box::new(look::tab(true, focused)),
+                    crate::osk::Key::Shift if keyboard.upper || keyboard.symbols => {
+                        Box::new(look::tab(true, focused))
+                    }
                     _ => Box::new(look::key(focused)),
                 };
                 button(
@@ -1150,38 +1174,46 @@ impl App {
     }
 }
 
-/// The family of marks of a controller.
 /// The focused cover or tile grown by `scale` over its neighbours, with its glow (lot G-13).
 /// Grown about its centre, it would be cut by the edges of the line or the grid it sits in: it
-/// is moved in just enough to show whole.
+/// is moved in just enough to show whole, by its growth at most (`moved_in`).
 fn grown<'a>(tile: impl Into<Part<'a>>, scale: f32) -> Part<'a> {
     iced::widget::float(tile)
         .scale(scale)
-        .translate(move |bounds, viewport| {
-            let (dx, dy) = (
-                bounds.width * (scale - 1.0) / 2.0,
-                bounds.height * (scale - 1.0) / 2.0,
-            );
-            let inside = |start: f32, length: f32, from: f32, size: f32, d: f32| {
-                let over_start = from - (start - d);
-                let over_end = (start + length + d) - (from + size);
-                if over_start > 0.0 {
-                    over_start
-                } else if over_end > 0.0 {
-                    -over_end
-                } else {
-                    0.0
-                }
-            };
-            iced::Vector::new(
-                inside(bounds.x, bounds.width, viewport.x, viewport.width, dx),
-                inside(bounds.y, bounds.height, viewport.y, viewport.height, dy),
-            )
-        })
+        .translate(move |bounds, viewport| moved_in(bounds, viewport, scale))
         .style(look::glow)
         .into()
 }
 
+/// How far a tile of `bounds` grown by `scale` is moved in to show whole in `viewport`.
+///
+/// Its edge on the view's, by its growth; nearer the middle, by what would be cut. Past the
+/// view's edge, less and less (lot J-58): a tile the wheel or the touchpad scrolls away goes on
+/// with its line, cut as its neighbours are, instead of staying pinned at the edge while the
+/// rest moves. Never more than its growth.
+pub(crate) fn moved_in(
+    bounds: iced::Rectangle,
+    viewport: iced::Rectangle,
+    scale: f32,
+) -> iced::Vector {
+    let (dx, dy) = (
+        bounds.width * (scale - 1.0) / 2.0,
+        bounds.height * (scale - 1.0) / 2.0,
+    );
+    // How far its start is before the view's, its end after the view's: the growth less
+    // that distance either way, or nothing.
+    let inside = |start: f32, length: f32, from: f32, size: f32, d: f32| {
+        let at_start = (d - (from - start).abs()).max(0.0);
+        let at_end = (d - ((start + length) - (from + size)).abs()).max(0.0);
+        if at_start > 0.0 { at_start } else { -at_end }
+    };
+    iced::Vector::new(
+        inside(bounds.x, bounds.width, viewport.x, viewport.width, dx),
+        inside(bounds.y, bounds.height, viewport.y, viewport.height, dy),
+    )
+}
+
+/// The family of marks of a controller.
 fn family(kind: crate::pad::Kind) -> look::Family {
     match kind {
         crate::pad::Kind::Xbox => look::Family::Xbox,

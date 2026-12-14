@@ -20,6 +20,8 @@ pub const MAX_ACTIONS: usize = 32;
 pub const MAX_ACTION_KEY_BYTES: usize = 256;
 /// Longest icon name of a theme, in bytes: a file name.
 pub const MAX_ICON_NAME_BYTES: usize = 255;
+/// Longest `desktop-entry` hint, in bytes: a desktop file id is a file name.
+pub const MAX_DESKTOP_ENTRY_BYTES: usize = 255;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Urgency {
@@ -85,6 +87,10 @@ pub struct Notification {
     pub timeout: Option<Duration>,
     /// Stays after one of its actions was invoked (`resident` hint).
     pub resident: bool,
+    /// The `desktop-entry` hint: the desktop file id of the application, without `.desktop`
+    /// (`org.mozilla.firefox`). A click brings its window forward by it, or starts it (lot
+    /// Q-286). Only letters, digits, `.`, `-` and `_`: anything else is dropped.
+    pub desktop_entry: Option<String>,
     pub received: SystemTime,
 }
 
@@ -123,6 +129,9 @@ impl Notification {
             urgency,
             timeout,
             resident: hint::<bool>(hints, "resident").unwrap_or(false),
+            desktop_entry: hint::<String>(hints, "desktop-entry")
+                .as_deref()
+                .and_then(desktop_entry),
             received: SystemTime::now(),
         }
     }
@@ -140,6 +149,18 @@ impl Notification {
             .filter(|(key, _)| key != DEFAULT_ACTION)
             .take(ui::MAX_BUTTONS - 1 + ui::MAX_OPTIONS)
     }
+}
+
+/// A `desktop-entry` hint as it is kept: `.desktop` taken off, a desktop file id only.
+pub fn desktop_entry(value: &str) -> Option<String> {
+    let id = value.strip_suffix(".desktop").unwrap_or(value);
+    let valid = !id.is_empty()
+        && id.len() <= MAX_DESKTOP_ENTRY_BYTES
+        && !id.starts_with(['.', '-'])
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    valid.then(|| id.to_owned())
 }
 
 fn hint<T>(hints: &HashMap<String, OwnedValue>, key: &str) -> Option<T>
@@ -287,6 +308,37 @@ mod tests {
         assert_eq!(
             (critical.timeout, critical.urgency),
             (None, Urgency::Critical)
+        );
+    }
+
+    #[test]
+    fn the_desktop_entry_hint_is_a_desktop_file_id_or_nothing() {
+        let entry = |value: &str| {
+            let hints = vec![("desktop-entry", Value::from(value.to_owned()))];
+            Notification::new(1, request(-1, hints)).desktop_entry
+        };
+        assert_eq!(entry("firefox").as_deref(), Some("firefox"));
+        assert_eq!(
+            entry("org.mozilla.Thunderbird.desktop").as_deref(),
+            Some("org.mozilla.Thunderbird")
+        );
+        assert_eq!(
+            entry("com.discordapp.Discord").as_deref(),
+            Some("com.discordapp.Discord")
+        );
+        for refused in [
+            "",
+            ".desktop",
+            "../../bin/sh",
+            "a b",
+            "-x",
+            &"a".repeat(300),
+        ] {
+            assert_eq!(entry(refused), None, "{refused}");
+        }
+        assert_eq!(
+            Notification::new(1, request(-1, vec![])).desktop_entry,
+            None
         );
     }
 

@@ -20,8 +20,12 @@ use crate::State;
 /// menu, version 4 `show_windows` for App Expose, version 5 the `attention` state of a window
 /// (lot Q-52), version 6 `kill` (lot D-21i), version 7 the keyboard layouts (lot I-02d), version
 /// 8 the menu bar of GTK applications (lot D-36e), version 9 the previews of the windows above a
-/// dock icon (lot D-50), version 10 the `previews_shown` event (lot D-72).
-const VERSION: u32 = 10;
+/// dock icon (lot D-50), version 10 the `previews_shown` event (lot D-72), version 11 the
+/// `identity` event of a window (lot D-74).
+const VERSION: u32 = 11;
+
+/// First version with the `identity` event: a window's X11 instance and process.
+const IDENTITY_SINCE: u32 = 11;
 
 /// First version with the `previews_shown` event.
 const PREVIEWS_SINCE: u32 = 10;
@@ -47,6 +51,10 @@ pub(super) fn create_global(dh: &DisplayHandle) {
 pub(super) struct Snapshot {
     pub title: String,
     pub app_id: String,
+    /// The instance of an X11 window's class, empty for a Wayland window.
+    pub instance: String,
+    /// The process of its client, as the compositor knows it; 0 when unknown.
+    pub pid: u32,
     /// Where its menu is exported, both empty without one.
     pub menu: super::appmenu::MenuAddress,
     /// Where its GTK menu bar is exported, all empty without one.
@@ -196,6 +204,11 @@ fn send(resource: &SherlockShellToplevelV1, old: Option<&Snapshot>, new: &Snapsh
     }
     if old.is_none_or(|o| o.app_id != new.app_id) {
         resource.app_id(new.app_id.clone());
+    }
+    if resource.version() >= IDENTITY_SINCE
+        && old.is_none_or(|o| o.instance != new.instance || o.pid != new.pid)
+    {
+        resource.identity(new.instance.clone(), new.pid);
     }
     if resource.version() >= APP_MENU_SINCE && old.is_none_or(|o| o.menu != new.menu) {
         resource.app_menu(new.menu.service.clone(), new.menu.path.clone());

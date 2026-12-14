@@ -330,6 +330,19 @@ fn switching_the_qt_palette_keeps_the_other_settings() {
     assert!(!qt::has_palette("[Fonts]\n") && qt::has_palette(&settings));
 }
 
+/// Lot D-55: Qt asks the FileChooser portal for its open and save dialogs, as GTK, Chromium
+/// and Electron do in the session, and keeps the palette and the style.
+#[test]
+fn qt_takes_its_dialogs_from_the_portal() {
+    let settings = qt::qtct_settings(std::path::Path::new("/t/qt6ct/dark.conf"));
+    let lines: Vec<&str> = settings.lines().collect();
+    assert!(
+        lines.contains(&"standard_dialogs=xdgdesktopportal"),
+        "{settings}"
+    );
+    assert!(lines.contains(&"style=Fusion") && lines.contains(&"custom_palette=true"));
+}
+
 #[test]
 fn the_shown_names_are_those_of_sherlock_ui() {
     use sherlock_ui::strings::toolkit_theme as names;

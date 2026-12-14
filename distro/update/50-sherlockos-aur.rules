@@ -1,0 +1,15 @@
+// Installing the update of an AUR package the user built himself (ADR 0067) changes the system:
+// the user of the active local session may start sherlockos-aur@<deps|install>-<himself>-<base>-
+// <fingerprint>.service with the administrator's password, kept a few minutes, and nothing else
+// of it: no other verb, no other user's build (docs/aur.md).
+polkit.addRule(function (action, subject) {
+    if (action.id != "org.freedesktop.systemd1.manage-units" ||
+        String(action.lookup("unit")).indexOf("sherlockos-aur@") != 0) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var unit = /^sherlockos-aur@(deps|install)-([a-z_][a-z0-9_-]{0,31})-(([A-Za-z0-9_.:]|\\x[0-9a-f]{2})+)-[0-9a-f]{16}\.service$/.exec(action.lookup("unit"));
+    if (unit && unit[2] == subject.user && action.lookup("verb") == "start" && subject.local && subject.active) {
+        return polkit.Result.AUTH_ADMIN_KEEP;
+    }
+    return polkit.Result.NO;
+});
