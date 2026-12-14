@@ -2962,7 +2962,9 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   file and the display, the script gives the activation environment of the bus
   `WAYLAND_DISPLAY`, `DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP`, `XDG_SESSION_TYPE`
   and `XDG_DATA_DIRS`, with `--systemd` on the user's shared bus (the portals are systemd user
-  services there). The setting is never written into the home folder. Reading it from
+  services there), and since lot D-55 the language (`LANG`, `LANGUAGE`, `LC_*` when set) and
+  `DCONF_PROFILE`, so that the open and save dialogs follow the session's theme and language
+  (see "Open and save dialogs" in `docs/portal.md`). The setting is never written into the home folder. Reading it from
   `XDG_DATA_DIRS` needs xdg-desktop-portal 1.18 or later (Debian 13 has 1.20).
 - **Screen sharing and screenshots** through the portals are not there yet. Since lot D-28b
   the compositor offers a capture protocol to the shell socket (see "Screen capture"); the

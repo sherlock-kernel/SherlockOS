@@ -223,6 +223,15 @@ if [ -f "$themes/dconf-profile" ] && [ -x "$themes/toolkit-theme" ]; then
 	export DCONF_PROFILE="$themes/dconf-profile" ADW_DISABLE_PORTAL=1 QT_QPA_PLATFORMTHEME=qt6ct
 	export SHERLOCKOS_THEMES="$themes"
 fi
+# Open and save dialogs (lot D-55): every toolkit asks the FileChooser portal, which
+# sherlockos-portals.conf gives to the GTK backend, run with the session theme (below). GTK 3 and
+# Firefox take the portal only with GTK_USE_PORTAL=1; GTK 4, Chromium and Electron take it
+# when it is there. Qt takes it through qt6ct (standard_dialogs, written by `just install-themes`),
+# or, without our themes, through its own portal platform theme, unless the user chose another.
+export GTK_USE_PORTAL=1
+if [ -z "${QT_QPA_PLATFORMTHEME:-}" ]; then
+	export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+fi
 
 # Cursors (lot D-07): every program draws the house theme, the compositor's, so that two themes
 # never mix: sherlockos-light if the appearance file gives the light theme now, sherlockos otherwise.
@@ -271,15 +280,22 @@ shell='
 compositor=$PPID
 # The services the bus starts (the portals, kwalletd6) learn the display of this session, its
 # name (the portals read sherlockos-portals.conf for it) and its data folders (where that file is).
-# On the shared bus of the user, those systemd starts learn it too.
+# On the shared bus of the user, those systemd starts learn it too. They also learn its language,
+# and the dconf database of its theme (lot D-55): the GTK portal draws the open and save dialogs
+# and answers the color scheme that Electron, Chromium and GTK 4 ask; with the user database it
+# drew them in the light theme of Plasma.
 systemd=--systemd
 if [ "${SHERLOCKOS_OWN_BUS:-0}" = 1 ]; then
 	echo "session: D-Bus session bus of its own" >&2
 	systemd=""
 fi
-# shellcheck disable=SC2086 # $systemd is empty or one word.
-dbus-update-activation-environment $systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP \
-	XDG_SESSION_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS ||
+names="WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS"
+for name in DCONF_PROFILE LANG LANGUAGE LC_TIME LC_NUMERIC LC_MONETARY LC_MEASUREMENT LC_PAPER; do
+	eval "given=\${$name+x}"
+	[ -n "$given" ] && names="$names $name"
+done
+# shellcheck disable=SC2086 # $systemd is empty or one word, $names plain words.
+dbus-update-activation-environment $systemd $names ||
 	echo "session: the activation environment of the bus is not updated" >&2
 # A portal started before this session (by Plasma on the shared bus, or by an earlier session)
 # keeps the desktop and the display it read then: the screen sharing of KDE or GTK, which cannot
@@ -287,7 +303,7 @@ dbus-update-activation-environment $systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_
 # with this session'"'"'s environment (lot D-28f).
 pkill -x -u "$(id -u)" sherlock-portal 2>/dev/null
 if [ -n "$systemd" ]; then
-	systemctl --user try-restart xdg-desktop-portal.service 2>/dev/null ||
+	systemctl --user try-restart xdg-desktop-portal-gtk.service xdg-desktop-portal.service 2>/dev/null ||
 		echo "session: xdg-desktop-portal not restarted" >&2
 fi
 # The document portal: the files Evidence gives a sandboxed application (Flatpak) go through it
@@ -425,6 +441,11 @@ while :; do
 	*) break ;;
 	esac
 done
+# On the shared bus, the services started after the session, by Plasma for one, read the user
+# dconf database again (lot D-55).
+if [ "${SHERLOCKOS_OWN_BUS:-0}" != 1 ] && [ -n "${DCONF_PROFILE:-}" ] && command -v systemctl >/dev/null 2>&1; then
+	systemctl --user unset-environment DCONF_PROFILE 2>/dev/null || true
+fi
 rm -f "$current"
 if [ -e "$mark" ]; then
 	rm -f "$mark"
