@@ -122,6 +122,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-search"
+version = "2027.0.0"
+
+[[package]]
 name = "appearance-config"
 version = "2027.0.0"
 dependencies = [
@@ -2454,6 +2458,7 @@ dependencies = [
 name = "launcher"
 version = "2027.0.0"
 dependencies = [
+ "app-search",
  "appearance-config",
  "desktop-config",
  "dock",
@@ -4283,6 +4288,18 @@ dependencies = [
  "system-services",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "store"
+version = "2027.0.0"
+dependencies = [
+ "app-catalog",
+ "app-search",
+ "iced",
+ "icon-theme",
+ "image",
+ "sherlock-ui",
 ]
 
 [[package]]

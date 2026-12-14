@@ -117,6 +117,7 @@ pub const SOURCES: &[(Language, &str, &str)] = domains![
     "games-compat",
     "games-notice",
     "lab",
+    "store",
 ];
 
 /// The language chosen, 0 until read from the session.

@@ -18,6 +18,8 @@ appearance-config = { path = "../appearance-config" }
 sherlock-conversations = { path = "../../sherlock/sherlock-conversations" }
 # `sherlock.conf`: whether Sherlock shows in its panel (workspace crate, lot A-24c).
 desktop-config = { path = "../desktop-config" }
+# Its fuzzy search and dictionary of synonyms, shared with the store (workspace crate, lot ST-04).
+app-search = { path = "../app-search" }
 # The same as the bar and the dock (docs/bar.md).
 iced = { version = "=0.14.0", default-features = false, features = [
     "advanced",

@@ -337,11 +337,67 @@ the user's installation (`flatpak remote-add --user`).
 | `distro/update/tests/test-apps.sh` | The applications' functions, the rest of `sherlockos-update`, pacman, flatpak, snapper and systemctl stood in for: names refused (`arch:-Syu`, `flathub:../x`, patterns, other sources, too long); the plans of both sources, their sizes, network, fingerprint (stable, not changed by the cache, changed by a version) and unit; every refusal; an addition and a removal of each source with exactly their commands, in order, between snapshots; a plan changed, a busy lock, pacman failing, another Flathub commit; the state; the instance's escapes; the polkit rules' unit pattern, and both rules run in Node.js when it is there (`just test-update`) |
 | `distro/update/tests/test-package.sh` | The functions, the unit and its rule installed; systemd accepts an escaped instance |
 
+## The window: Supplies (lot ST-04)
+
+Supplies is the store's window, a program of the desktop (`desktop/store`, crate `store`). Lot ST-04
+comes in two pull requests: ST-04a, what the window lists and how it searches; ST-04b, the
+window drawn, its desktop entry and its captures.
+
+### What it lists: `store::shelf`
+
+`Shelf::new(Catalog)` takes what `load_catalog` gives (ST-02), loaded off the interface thread,
+and folds each application once for the search (`Entry`: the `App`, its category, its names).
+
+| Call | What it gives |
+| --- | --- |
+| `Shelf::find(query, scope)` | The applications of `scope` (`Scope::All`, `Scope::Category(c)`, `Scope::Installed`) that `query` finds, by their place: in the catalog's order (by name) for an empty query; otherwise the installed ones first, then the best score, then the catalog's order |
+| `Shelf::count(scope)` | How many `scope` holds: the counts beside the sections |
+| `Shelf::position(id)` | The place of an AppStream id |
+| `Entry::category`, `sources()`, `installed()` | Its category, its sources in order, whether one of them is installed |
+
+**The search** is the launcher's (lot D-73): `search` and `synonyms` moved from the launcher into
+the crate `desktop/app-search`, which the launcher re-exports unchanged. An application answers by
+its name (fuzzy, scattered letters too), its summary (by words, as a generic name), its keywords
+and its freedesktop categories (as keywords), and the dictionary's groups it belongs to by its
+categories or the words of its name, keywords and desktop id (« musique » finds Spotify and
+Audacity, « jeux » the games). Case and accents are ignored; every word of the query must be
+found. Every source's categories and keywords count: Arch's catalog may lack what Flathub's has.
+
+**The categories** are the Applications view's, one table in `sherlock_ui::categories` (moved from
+`desktop/apps`, which re-exports it, `docs/apps.md`), plus « Jeux » (`Category::Games`): an
+application that says `Game` is a game, before the table's rules (`of_store`); the store's order
+is `Category::STORE`.
+
+### The icons: `store::icons`
+
+Nothing is fetched to draw a card (ADR 0065): the catalogs keep the icons on the disk. For each
+card shown, off the interface thread (`icons::draw`):
+
+1. the PNG (or SVG) files of its catalogs: Flathub's, the smallest at least the card's size, else
+   the largest;
+2. Arch's icons are **JPEG XL** (`.jxl`), which nothing in the workspace decodes (Evidence neither):
+   they are never read. The application's stock name is looked up in the icon theme instead, as
+   the Applications view looks its icons up (`icon_theme::session_lookup`, `Applications`
+   folders): an installed package brings its icon there;
+3. the generic icon of its category (`applications-games`…);
+4. otherwise the card shows its initial.
+
+Files are read with `sherlock_ui::raster`'s bounds (4 MiB, 4096 pixels a side, no `.svgz`).
+
+### Tests
+
+`cargo test -p store`, against a system made in a temporary folder (`src/fixture.rs`), never the
+machine's catalogs nor its cache: Arch's `extra` and Flathub's catalogs of `tests/fixtures` (20
+applications, GIMP in both), Flathub's icons, GIMP and Thunderbird in pacman's database, Spotify
+deployed in Flatpak's system installation, a hicolor theme holding the installed packages' icons.
+They check the categories (« Jeux » apart), the installed ones, the search on every field with the
+installed first, and where each icon comes from (never a `.jxl`).
+
 ## Coming
 
 | Lot | What |
 | --- | --- |
-| ST-04 | The window: sections, search, categories, cards; `supplies.desktop` |
+| ST-04b | The window drawn: sections, search field, cards; `supplies.desktop`, its package; captures |
 | ST-05 | The sheet: description, source, licence, sandbox, the plan before the password, screenshots from Flathub's mirror |
 | ST-06 | « Mises à jour » and « Installées », offline, the modules on the home page |
 | ST-07 | Sherlock's tools: `chercher_applications`, `details_application`, the plans of an application |
