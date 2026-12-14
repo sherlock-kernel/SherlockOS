@@ -308,15 +308,7 @@ impl App {
                 .align_x(Alignment::Center);
                 container(welcome).center(Length::Fill).into()
             } else if self.open.is_none() {
-                let welcome = column![
-                    text(t::WELCOME.get())
-                        .font(typography::TITLE)
-                        .size(look::WELCOME_SIZE),
-                    ui::description(t::WELCOME_LINE.get()),
-                ]
-                .spacing(metrics::GAP_TIGHT)
-                .align_x(Alignment::Center);
-                container(welcome).center(Length::Fill).into()
+                self.welcome()
             } else if self.journal.is_some() {
                 self.journal_view()
             } else {
@@ -394,8 +386,25 @@ impl App {
             sherlock_ui::surface::Elevation::Card,
         );
         let mut under = Column::new().spacing(metrics::GAP_TIGHT).push(card);
+        // What went wrong, with a button that closes it (lot A-38).
         if let Some(notice) = self.notice {
-            under = under.push(ui::description(notice.get()));
+            under = under.push(
+                row![
+                    ui::icon(
+                        sherlock_ui::icon::Icon::Warning,
+                        metrics::ICON_SIZE_SMALL,
+                        color::palette().amber_text
+                    ),
+                    ui::description(notice.get()).width(Length::Fill),
+                    ui::icon_button(
+                        sherlock_ui::icon::Icon::Close,
+                        t::DISMISS.get(),
+                        Some(Message::Dismiss)
+                    ),
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            );
         }
         container(container(under).max_width(look::THREAD_MAX_WIDTH))
             .center_x(Length::Fill)
@@ -419,6 +428,43 @@ fn enter_sends(
 }
 
 impl App {
+    /// Nothing open (lot A-38): his head, « Demande à Sherlock » and what he does, four
+    /// requests to start from (a click puts one in the field, to send or to change), and the
+    /// keys.
+    fn welcome(&self) -> Element<'_, Message> {
+        let head = AppIcon::Sherlock.at(look::WELCOME_HEAD, 1.0);
+        let mut suggestions = iced::widget::Row::new().spacing(metrics::GAP_TIGHT);
+        for suggestion in t::SUGGESTIONS {
+            let said = suggestion.get();
+            suggestions = suggestions.push(ui::secondary_button(
+                said,
+                Some(Message::Suggest(said.to_owned())),
+            ));
+        }
+        let welcome = column![
+            svg(svg::Handle::from_memory(head.as_bytes()))
+                .width(look::WELCOME_HEAD)
+                .height(look::WELCOME_HEAD),
+            text(t::WELCOME.get())
+                .font(typography::TITLE)
+                .size(look::WELCOME_SIZE),
+            ui::description(t::WELCOME_LINE.get()).align_x(Alignment::Center),
+            Space::new().height(metrics::GAP_TIGHT),
+            suggestions
+                .wrap()
+                .vertical_spacing(metrics::GAP_TIGHT)
+                .align_x(Alignment::Center),
+            Space::new().height(metrics::GAP_TIGHT),
+            text(t::WELCOME_KEYS.get())
+                .size(typography::SMALL_SIZE)
+                .color(color::palette().text_tertiary),
+        ]
+        .spacing(metrics::GAP_TIGHT)
+        .max_width(look::WELCOME_WIDTH)
+        .align_x(Alignment::Center);
+        container(welcome).center(Length::Fill).into()
+    }
+
     /// The files attached to the next request (lot A-28f): each by its name, with a button
     /// that takes it off, and the line that says Sherlock reads them.
     fn attachments(&self) -> Element<'_, Message> {
@@ -504,7 +550,7 @@ pub fn thread_with(
                 None => words(said).into(),
             },
             Part::Steps(steps) => stream::view(steps, now),
-            Part::Failed(failure) => words(failure_text(*failure)).color(p.text_secondary).into(),
+            Part::Failed(failure) => failure_card(*failure, actions),
         };
         parts = parts.push(
             sherlock_ui::animated::reveal(shown)
@@ -583,6 +629,53 @@ fn action(label: &'static str, message: Message) -> Element<'static, Message> {
     .on_press(message)
     .style(theme::toolbar_button)
     .into()
+}
+
+/// Why a request has no answer (lot A-38): stopped or interrupted, a quiet line; anything
+/// else a soft amber card with its warning, and with `actions` the button that fixes it when
+/// one does (the network's settings, Claude Code opened to log in, its installation page).
+fn failure_card(failure: Failure, actions: bool) -> Element<'static, Message> {
+    let p = color::palette();
+    let said = text(failure_text(failure))
+        .size(look::TEXT_SIZE)
+        .wrapping(text::Wrapping::WordOrGlyph);
+    if matches!(failure, Failure::Stopped | Failure::Interrupted) {
+        return said.color(p.text_secondary).into();
+    }
+    let fix = match failure {
+        Failure::Offline => Some((t::FIX_NETWORK, crate::outside::Fix::Network)),
+        Failure::NotLoggedIn => Some((t::FIX_LOGIN, crate::outside::Fix::Login)),
+        Failure::NotInstalled => Some((t::FIX_INSTALL, crate::outside::Fix::Install)),
+        _ => None,
+    };
+    let mut inside = column![
+        row![
+            ui::icon(
+                sherlock_ui::icon::Icon::Warning,
+                metrics::ICON_SIZE,
+                p.amber_text
+            ),
+            said.width(Length::Fill),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Start)
+    ]
+    .spacing(metrics::GAP_TIGHT);
+    if actions && let Some((label, fix)) = fix {
+        inside = inside.push(
+            container(ui::secondary_button(label.get(), Some(Message::Fix(fix)))).padding(
+                Padding {
+                    left: metrics::ICON_SIZE + metrics::GAP_ICON,
+                    ..Padding::ZERO
+                },
+            ),
+        );
+    }
+    container(inside)
+        .padding(look::FAILURE_PADDING)
+        .width(Length::Fill)
+        .style(look::failure)
+        .into()
 }
 
 /// Sherlock's mark above his words: his logo and his name.

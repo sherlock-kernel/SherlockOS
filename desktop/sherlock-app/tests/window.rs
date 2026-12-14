@@ -153,6 +153,50 @@ mod tests {
         assert!(!app.narrow());
     }
 
+    /// Lot A-38: a failure is a card with the button that fixes it; the notice under the
+    /// field closes, and goes by itself once the service answers again.
+    #[test]
+    fn a_failure_offers_its_fix_and_the_notice_closes() {
+        use sherlock_app::outside::Fix;
+        assert_eq!(
+            Fix::Login.command(),
+            Some(("sherlockos-terminal", &["-e", "claude"][..]))
+        );
+        assert_eq!(
+            Fix::Network.command(),
+            Some(("control-room", &["--page", "network"][..]))
+        );
+        assert_eq!(Fix::Install.command(), None, "a page, opened as a link");
+        assert!(sherlock_app::outside::openable(
+            sherlock_app::outside::INSTALL_PAGE
+        ));
+
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        for event in [
+            json!({"event": "request", "text": "Où en est front-next ?"}),
+            json!({"event": "failed", "reason": "not-logged-in"}),
+            json!({"event": "request", "text": "Et maintenant ?"}),
+            json!({"event": "failed", "reason": "offline"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "Ouvrir Claude Code"));
+        assert!(found(&app, "Réglages réseau"));
+        assert!(found(&app, "Réessayer"), "under the last");
+        let _ = app.update(Message::Asked(Err("io".into()), String::new()));
+        assert!(app.notice.is_some());
+        capture(&mut app, "sherlock-app-failed");
+        let _ = app.update(Message::Dismiss);
+        assert!(app.notice.is_none());
+        let _ = app.update(Message::Asked(Err("io".into()), String::new()));
+        let _ = app.update(Message::Listed(Ok(Vec::new())));
+        assert!(app.notice.is_none(), "the service answers again");
+        let _ = app.update(Message::Asked(Err("busy".into()), String::new()));
+        let _ = app.update(Message::Listed(Ok(Vec::new())));
+        assert!(app.notice.is_some(), "only its absence goes by itself");
+    }
+
     fn found_at(app: &App, what: &str, size: (f32, f32)) -> bool {
         let mut ui = Simulator::with_size(sherlock_app::settings(), size, app.view());
         ui.find(what).is_ok()
@@ -162,7 +206,16 @@ mod tests {
     fn with_nothing_open_sherlock_welcomes() {
         let (mut app, _) = App::new(None, None);
         assert!(found(&app, "Demande à Sherlock"));
-        assert!(found(&app, "Aucune conversation."));
+        assert!(found(
+            &app,
+            "Aucune conversation. Écris à Sherlock pour en commencer une."
+        ));
+        // Four requests to start from (lot A-38); one clicked is in the field, not sent.
+        assert!(found(&app, "Libère de la place sur le disque"));
+        let _ = app.update(Message::Suggest("Libère de la place sur le disque".into()));
+        assert_eq!(app.composer, "Libère de la place sur le disque");
+        assert!(!app.sending);
+        let _ = app.update(Message::Compose(String::new()));
         assert!(found(&app, "Nouvelle conversation"));
         capture(&mut app, "sherlock-app-empty");
     }
