@@ -683,6 +683,32 @@ helper per launcher, one source of games for all of them (`source/wine.rs`), eac
   classes of its windows, its tray item's name. **Not done**: covers, sizes, installing or
   removing games from our interface.
 
+## The other stores: what is covered, what cannot be (lot G-20)
+
+- **Amazon Games**: covered by Heroic since lot G-11, through Nile (`heroic:nile:<id>`, above):
+  its installed games, their covers, the launch through Heroic on GE-Proton. Amazon's own
+  Windows app is not wanted next to it: Nile is what Heroic uses to sign in, install and start
+  Amazon's games.
+- **itch.io**: not done. Its app runs natively on Linux (Flathub's `io.itch.itch`, or itch's
+  own `itch-setup`) and installs Linux builds when a game has them, Windows ones else, which
+  it then starts with Wine, not Proton. A source would read its installed games, the
+  `.itch/receipt.json.gz` of each folder of its `apps` folder (gzip of a JSON with the game's
+  id and title), or its database (`db/butler.db`, SQLite); neither is read yet, the format of
+  the database is butler's own and changes with it, and the app has no command line known to
+  start a game: « Jouer » could only open the app. Until then, a game of itch.io is added by
+  hand (lot G-10): its program, or the Windows one on GE-Proton.
+- **Xbox app and Microsoft Store**: impossible on Linux. Their games are UWP or MSIX packages,
+  encrypted, installed and licensed by Windows' own services (the Gaming Services, the
+  Microsoft Store's licensing, the Xbox identity provider), which neither Wine nor Proton
+  provide; Game Pass for PC is the same. The Xbox app itself is not known to run under Wine.
+  What runs on Linux of Microsoft's: its games also sold on Steam (on Proton, through our Steam
+  source) and Xbox Cloud Gaming in a browser, not a game of this library.
+- **Riot Games (League of Legends, Valorant)**: impossible. Riot's anti-cheat, Vanguard, is a
+  Windows kernel driver started at the boot; Valorant and, since 2024, League of Legends refuse
+  to run without it, and a kernel driver of Windows cannot run under Wine or Proton. Riot
+  refuses Linux players, and an account caught getting around it can be banned. Riot Client is
+  not installed here, and no « Lanceurs » tile offers it.
+
 ## Games added by hand (lot G-10)
 
 Every game of SherlockOS runs on Proton. A program the user chose that no launcher knows is a
