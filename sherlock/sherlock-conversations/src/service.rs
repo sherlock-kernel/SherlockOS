@@ -12,7 +12,7 @@
 //! | `{"op": "follow", "id"}` | Its events, one per line, `{"event": "live", "running"}` between the stored and the live ones, until the client goes |
 //! | `{"op": "stop", "id"}` | `{"ok": true}`: the request's group killed, `stopped` stored |
 //! | `{"op": "list"}`, `{"op": "search", "query"}` | `conversations`, `hits` |
-//! | `{"op": "rename", "id", "title"}`, `{"op": "delete", "id"}`, `{"op": "delete-all"}` | `{"ok": true}` |
+//! | `{"op": "rename", "id", "title"}`, `{"op": "pin", "id", "pinned"}`, `{"op": "delete", "id"}`, `{"op": "delete-all"}` | `{"ok": true}` |
 //!
 //! A failure is `{"ok": false, "error": "<word>"}`.
 
@@ -229,6 +229,13 @@ impl Service {
                 let title = request["title"].as_str().unwrap_or_default();
                 self.store
                     .rename(&id, title, epoch_now())
+                    .map(|()| json!({}))
+                    .map_err(|e| word(&e))
+            }
+            ("pin", Some(id)) => {
+                let pinned = request["pinned"].as_bool().unwrap_or(false);
+                self.store
+                    .pin(&id, pinned, epoch_now())
                     .map(|()| json!({}))
                     .map_err(|e| word(&e))
             }

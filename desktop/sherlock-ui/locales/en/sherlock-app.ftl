@@ -75,3 +75,6 @@ sherlock-app-fix-network = Network settings
 sherlock-app-fix-login = Open Claude Code
 sherlock-app-fix-install = How to install it
 sherlock-app-dismiss = Close the message
+sherlock-app-pin = Pin the conversation
+sherlock-app-unpin = Unpin the conversation
+sherlock-app-pinned = Pinned

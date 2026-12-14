@@ -82,6 +82,8 @@ pub enum Message {
     /// A suggestion of the welcome put in the field; the notice under the field closed; a
     /// failure's button (lot A-38).
     Suggest(String),
+    /// The conversation open pinned, or unpinned (lot A-37).
+    Pin,
     Dismiss,
     Fix(crate::outside::Fix),
 }
@@ -385,6 +387,18 @@ impl App {
                     return Task::none();
                 }
                 return self.call(move |c| c.rename(&id, &title), Message::Renamed);
+            }
+            Message::Pin => {
+                let Some(summary) = self.open_summary() else {
+                    return Task::none();
+                };
+                let (Some(id), pinned) = (
+                    sherlock_conversations::Id::parse(&summary.id),
+                    !summary.pinned,
+                ) else {
+                    return Task::none();
+                };
+                return self.call(move |c| c.pin(&id, pinned), Message::Renamed);
             }
             Message::Delete => self.confirm_delete = true,
             Message::ConfirmDelete => {

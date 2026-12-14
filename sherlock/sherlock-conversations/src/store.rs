@@ -63,6 +63,10 @@ pub struct Summary {
     #[serde(default)]
     pub project: Option<String>,
     pub source: Source,
+    /// Pinned by the user: first in the list, whatever its day (lot A-37). Absent from the
+    /// lists of earlier versions: not pinned.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 /// A conversation a search found, and the line where it found the first word.
@@ -164,6 +168,7 @@ impl Store {
             updated: now,
             project: project.map(str::to_owned),
             source,
+            pinned: false,
         };
         let made = summary.clone();
         self.indexed(move |index| index.push(made))?;
@@ -196,7 +201,7 @@ impl Store {
         (&file).write_all(line.as_bytes())?;
         if !matches!(
             name.as_str(),
-            "request" | "answer" | "failed" | "stopped" | "title" | "project"
+            "request" | "answer" | "failed" | "stopped" | "title" | "project" | "pin"
         ) {
             return Ok(());
         }
@@ -241,6 +246,12 @@ impl Store {
             return Err(StoreError::Invalid);
         }
         self.append(id, json!({ "event": "title", "title": title }), now)
+    }
+
+    /// Pins conversation `id`, or unpins it (lot A-37): an event, as a rename, so that the list
+    /// can be rebuilt; it does not move the conversation up.
+    pub fn pin(&self, id: &Id, pinned: bool, now: i64) -> Result<(), StoreError> {
+        self.append(id, json!({ "event": "pin", "pinned": pinned }), now)
     }
 
     /// Deletes conversation `id` for good.
@@ -382,6 +393,7 @@ impl Store {
                 updated: created,
                 project: head["project"].as_str().map(str::to_owned),
                 source: serde_json::from_value(head["source"].clone()).unwrap_or(Source::App),
+                pinned: false,
             };
             for event in self.events(&id).unwrap_or_default() {
                 apply(&mut summary, &event);
@@ -429,6 +441,7 @@ fn apply(summary: &mut Summary, event: &Value) {
         Some("answer" | "failed" | "stopped") => summary.updated = at,
         Some("title") => summary.title = title_of(event["title"].as_str().unwrap_or_default()),
         Some("project") => summary.project = event["project"].as_str().map(str::to_owned),
+        Some("pin") => summary.pinned = event["pinned"].as_bool().unwrap_or(false),
         _ => {}
     }
 }
@@ -558,7 +571,15 @@ mod tests {
         store
             .append(&id(&b), json!({"event": "project", "project": "site"}), 32)
             .unwrap();
+        // Pinned then unpinned then pinned again (lot A-37): kept, the order unchanged.
+        store.pin(&id(&b), true, 33).unwrap();
+        store.pin(&id(&b), false, 34).unwrap();
+        store.pin(&id(&b), true, 35).unwrap();
         let before = store.list().unwrap();
+        assert!(
+            before[1].pinned && !before[0].pinned,
+            "a pin moves nothing up"
+        );
         assert_eq!(before[0].title, "Disque plein", "the most recent first");
         for broken in [&b"not json"[..], br#"{"v": 2, "conversations": []}"#] {
             std::fs::write(store.dir.join("index.json"), broken).unwrap();

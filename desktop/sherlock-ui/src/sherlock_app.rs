@@ -125,6 +125,10 @@ pub mod text {
     pub const RENAME_FIELD: Tr = Tr("sherlock-app-rename-field");
     pub const RENAME_DONE: Tr = Tr("sherlock-app-rename-done");
     pub const DELETE: Tr = Tr("sherlock-app-delete");
+    /// Pinned conversations, first in the list (lot A-37).
+    pub const PIN: Tr = Tr("sherlock-app-pin");
+    pub const UNPIN: Tr = Tr("sherlock-app-unpin");
+    pub const PINNED: Tr = Tr("sherlock-app-pinned");
     pub const DELETE_CONFIRM: Tr = Tr("sherlock-app-delete-confirm");
     pub const DELETE_LINE: Tr = Tr("sherlock-app-delete-line");
     /// The files attached above the field (lot A-28f), and the button that takes one off.

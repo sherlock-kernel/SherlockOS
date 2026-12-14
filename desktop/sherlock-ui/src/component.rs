@@ -304,7 +304,20 @@ pub fn toolbar_button<'a, Message: Clone + 'a>(
     label: &'a str,
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
-    let tint = if on_press.is_some() {
+    toolbar_toggle(glyph, label, false, on_press)
+}
+
+/// `toolbar_button` that is on or off (a conversation pinned): its glyph in the accent while
+/// it is on. `label` says what a click does.
+pub fn toolbar_toggle<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    label: &'a str,
+    on: bool,
+    on_press: Option<Message>,
+) -> Control<'a, Message> {
+    let tint = if on {
+        color::palette().accent_text
+    } else if on_press.is_some() {
         color::palette().text_primary
     } else {
         color::palette().text_tertiary

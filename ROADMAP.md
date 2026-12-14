@@ -367,7 +367,7 @@ Code and Docker.
 | A-34 | The conversation view: a composer that stays writable while Sherlock answers, multi-line; his head as his mark; « Copier » and « Réessayer » under an answer; code blocks with their language | Done |
 | A-35 | Consent cards: the step that waits says where the question is; sentences instead of tools' names in the stream and the journal | Done |
 | A-36 | Summoning and the window: the field focused, « Échap », Ctrl+K, the list folded on a narrow window | Done |
-| A-37 | History: pin, rename and delete from the list, a quieter header | Planned |
+| A-37 | History: pin, rename and delete from the list, a quieter header | Done |
 | A-38 | Errors and empty states: failures with their action, a welcome with suggestions | Done |
 | A-39 | Polish and wording across Sherlock's surfaces | Planned |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |

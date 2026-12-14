@@ -197,6 +197,48 @@ mod tests {
         assert!(app.notice.is_some(), "only its absence goes by itself");
     }
 
+    /// Lot A-37: the pinned conversations first, under « Épinglées », then the others by day;
+    /// a search ranks them all; the header's title renames, its star pins.
+    #[test]
+    fn the_pinned_conversations_come_first_and_the_header_is_quiet() {
+        let (mut app, _) = App::new(None, None);
+        // Long ago, so that the capture does not follow the clock.
+        let now = 1_700_000_000;
+        let summary = |title: &str, updated: i64, pinned| sherlock_conversations::Summary {
+            id: Id::new().unwrap().as_str().to_owned(),
+            title: title.into(),
+            created: updated,
+            updated,
+            project: None,
+            source: Source::App,
+            pinned,
+        };
+        let list = vec![
+            summary("Disque plein", now, false),
+            summary("Pilotes NVIDIA", now - 86_400, true),
+        ];
+        let pinned = Id::parse(&list[1].id).unwrap();
+        let _ = app.update(Message::Listed(Ok(list)));
+        let y = |app: &App, what: &str| {
+            let mut ui = Simulator::with_size(sherlock_app::settings(), look::WINDOW, app.view());
+            ui.find(what).expect(what).bounds().y
+        };
+        let (head, pin, rest) = (
+            y(&app, "Épinglées"),
+            y(&app, "Pilotes NVIDIA"),
+            y(&app, "Disque plein"),
+        );
+        assert!(head < pin && pin < rest, "{head} {pin} {rest}");
+        let _ = app.update(Message::Open(pinned));
+        assert!(
+            !found(&app, "Renommer") && !found(&app, "Supprimer"),
+            "icons now"
+        );
+        capture(&mut app, "sherlock-app-pinned");
+        let _ = app.update(Message::Rename);
+        assert!(app.renaming.is_some());
+    }
+
     fn found_at(app: &App, what: &str, size: (f32, f32)) -> bool {
         let mut ui = Simulator::with_size(sherlock_app::settings(), size, app.view());
         ui.find(what).is_ok()
@@ -356,7 +398,7 @@ mod tests {
         assert!(app.hits.is_none() && found_text(&app, "Le réseau est lent"));
         let id = Id::parse(&app.list[0].id).unwrap();
         let _ = app.update(Message::Open(id.clone()));
-        assert!(found_text(&app, "Renommer") && found_text(&app, "Supprimer"));
+        // The title renames it, an icon deletes it (lot A-37).
         let _ = app.update(Message::Rename);
         assert_eq!(app.renaming.as_deref(), Some(app.list[0].title.as_str()));
         let _ = app.update(Message::RenameInput("Le Wi-Fi".into()));
@@ -443,6 +485,7 @@ mod tests {
             updated: 0,
             project: project.map(str::to_owned),
             source,
+            pinned: false,
         };
         let _ = app.update(Message::Listed(Ok(vec![
             summary("Corriger le menu", Some(&id), Source::App),
