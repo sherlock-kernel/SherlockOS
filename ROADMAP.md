@@ -473,7 +473,7 @@ The AUR packages the user installed himself, updated after he read what changed 
 | --- | --- | --- |
 | AU-01 | ADR 0067; `sherlockos-update aur check` as the user: the RPC a hundred names a request, once a day, offline and 429; the diffs since the installed version, the maintainer and the new hosts; the user timer | In review |
 | AU-02 | Control Room's « Mises à jour »: the section « AUR », the diff, the maintainer and its warnings, the confirmation; the notifications | Planned |
-| AU-03 | `aur plan`, the build in the user's sandbox, the root units of the dependencies and of the install, the polkit rule, the fingerprint | Planned |
+| AU-03 | `aur plan`, the build in the user's sandbox, the root units of the dependencies and of the install, the polkit rule, the fingerprint | In review |
 | AU-04 | The automatic option for the approved packages: the setting, the approvals, the build by a dynamic user | Planned |
 
 ## J10 and J11: the first public beta (`2027.0.x`), boot and installer
