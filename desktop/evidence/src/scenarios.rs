@@ -2527,6 +2527,50 @@ fn space_opens_the_large_preview() {
     assert!(!bench.app.looking);
 }
 
+/// Lot E-30: typing a name on the list goes to the item, case and accents aside; the same
+/// letter again goes to the next item with it; a space in the middle of a name is part of it,
+/// alone it opens the preview; a pause starts a new name.
+#[test]
+fn typing_a_name_goes_to_the_item() {
+    let mut bench = Bench::new("type-ahead");
+    for name in [
+        "Été 2026.txt",
+        "été notes.txt",
+        "budget.ods",
+        "bilan.pdf",
+        "Zèbre",
+    ] {
+        fs::write(bench.path(&format!("projet/{name}")), "x").expect("write");
+    }
+    bench.press(Named::F5);
+    let typed = |bench: &mut Bench, text: &str| {
+        for c in text.chars() {
+            bench.key(Key::Character(c.to_string().into()), Modifiers::empty());
+        }
+        bench.app.single().map(|e| e.name.clone())
+    };
+    assert_eq!(typed(&mut bench, "bu").as_deref(), Some("budget.ods"));
+    bench.app.typed.1 = None;
+    assert_eq!(typed(&mut bench, "ZE").as_deref(), Some("Zèbre"));
+    bench.app.typed.1 = None;
+    assert_eq!(typed(&mut bench, "ete").as_deref(), Some("Été 2026.txt"));
+    bench.press(Named::Space);
+    assert!(
+        !bench.app.looking,
+        "a space while typing is part of the name"
+    );
+    assert_eq!(typed(&mut bench, "n").as_deref(), Some("été notes.txt"));
+    bench.app.typed.1 = None;
+    // « b » then « b » again: the next item starting with « b ».
+    let first = typed(&mut bench, "b");
+    let second = typed(&mut bench, "b");
+    assert_eq!(first.as_deref(), Some("bilan.pdf"));
+    assert_eq!(second.as_deref(), Some("budget.ods"));
+    bench.app.typed.1 = None;
+    bench.press(Named::Space);
+    assert!(bench.app.looking, "alone, Space opens the preview");
+}
+
 /// Lot E-29: Ctrl+I opens « Propriétés » on the item selected; its permissions change on the
 /// disk at once; a folder's size is counted; Escape closes it. Captures of the sheet, dark and
 /// light, at 1366 × 768 and 720 × 460: `target/tmp/evidence-properties-{dark,light}-{1366,720}`.

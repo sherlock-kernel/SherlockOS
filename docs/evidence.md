@@ -712,6 +712,7 @@ field has the focus.
 | Ctrl+F | Search |
 | F5, Ctrl+R | Reload |
 | Space | Show or hide the preview |
+| Letters, digits | Go to the first item whose name starts with what was typed (lot E-30): case and French accents aside, a space inside a name is part of it, the same letter again goes to the next item with it, a pause of a second starts a new name |
 | Menu key, Shift+F10 | Context menu; arrows, Right for the submenu, Enter, Escape |
 | Tab, Shift+Tab | Move the focus through buttons and fields |
 | Escape | Clear the search and the selection |

@@ -59,6 +59,8 @@ pub const CHOOSER_CHROME: f32 = typography::CARD_TITLE_SIZE * 1.3
     + 2.0 * metrics::PANEL_PADDING
     + 2.0 * CHOOSER_MARGIN;
 pub const CHOOSER_MARGIN: f32 = 24.0;
+/// Type-ahead (lot E-30): a pause this long starts a new name.
+pub const TYPE_AHEAD_PAUSE: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// « Propriétés » (lot E-29): what its panel holds besides the part that scrolls (title,
 /// « Fermer », the gaps, its padding) and a margin above and below; the part that scrolls never
