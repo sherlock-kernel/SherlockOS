@@ -38,6 +38,24 @@ cr-ok = OK
 cr-device-name = Nom de l'appareil
 cr-bluetooth-refused = Le système a refusé l'opération Bluetooth.
 cr-bluetooth-failed = Le service Bluetooth ne répond pas. Réessaie dans un instant.
+cr-bt-no-answer = Pas de réponse de { $name }. Vérifie qu'il est allumé et à portée, puis réessaie.
+cr-bt-no-answer-pairing = Pas de réponse de { $name }. Mets l'appareil en mode appairage et réessaie.
+cr-bt-no-answer-audio = Pas de réponse de { $name }. Mets l'appareil en mode appairage (souvent : maintiens son bouton d'appairage jusqu'à ce qu'une lumière clignote) et réessaie.
+cr-bt-no-answer-apple = Pas de réponse de { $name }. Mets l'appareil en mode appairage (pour des AirPods : boîtier ouvert, maintiens le bouton à l'arrière jusqu'à ce que la lumière clignote en blanc) et réessaie.
+cr-bt-rejected = { $name } a refusé l'appairage, ou le code ne correspondait pas. Réessaie en vérifiant le code sur les deux appareils.
+cr-bt-canceled = Appairage de { $name } annulé.
+cr-bt-in-progress = Une connexion ou un appairage est déjà en cours. Attends quelques secondes et réessaie.
+cr-bt-unavailable = { $name } n'offre aucun service utilisable ici. Pour un casque ou des écouteurs, le son du système (PipeWire) doit être démarré.
+cr-bt-key-missing = { $name } ne reconnaît plus cet ordinateur. Oublie-le ici, puis appaire-le à nouveau.
+cr-bt-not-ready = L'adaptateur Bluetooth n'est pas prêt. Réessaie dans un instant.
+cr-bt-gone = { $name } n'est plus à portée. Rapproche-le, puis réessaie.
+cr-bt-other = L'opération Bluetooth avec { $name } a échoué. Réessaie.
+cr-bt-other-plain = L'opération Bluetooth a échoué. Réessaie.
+cr-beacons-apple = Des AirPods à appairer ? Ouvre le boîtier et maintiens le bouton à l'arrière jusqu'à ce que la lumière clignote en blanc : ils apparaissent alors ici.
+cr-beacons = { $count ->
+    [one] { $count } balise masquée : un appareil qui signale sa présence, comme « Localiser » d'Apple, mais qui ne s'appaire pas tel quel.
+   *[other] { $count } balises masquées : des appareils qui signalent leur présence, comme « Localiser » d'Apple, mais qui ne s'appairent pas tels quels.
+}
 cr-sound = Son
 cr-sound-about = Sortie, entrée et volume.
 cr-lock = Verrouillage

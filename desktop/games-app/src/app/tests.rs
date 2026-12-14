@@ -782,7 +782,9 @@ fn a_controller_is_paired_from_its_page() {
             paired: false,
             connected: false,
             battery: None,
+            apple: false,
         }],
+        beacons: Default::default(),
     };
     let bt = |m| Message::Bluetooth(m);
     let _ = app.update(bt(Bt::Read(Ok(found))));

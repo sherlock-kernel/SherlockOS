@@ -1486,6 +1486,10 @@ pub mod text {
     pub const PAIR_CODE_LINE: Tr = Tr("games-pair-code-line");
     pub const PAIR_CONFIRM: Tr = Tr("games-pair-confirm");
     pub const PAIR_FAILED: Tr = Tr("games-pair-failed");
+    // Why, when it is known (lot Q-284).
+    pub const PAIR_REJECTED: Tr = Tr("games-pair-rejected");
+    pub const PAIR_BUSY: Tr = Tr("games-pair-busy");
+    pub const PAIR_SERVICE_DOWN: Tr = Tr("games-pair-service-down");
     pub const PAIR_SEARCH_FAILED: Tr = Tr("games-pair-search-failed");
     pub const PAIRED: Tr = Tr("games-paired");
     // « Téléchargements » of lot J-45.

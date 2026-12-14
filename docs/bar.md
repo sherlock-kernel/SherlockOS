@@ -995,7 +995,11 @@ them.
   BlueZ's `Icon`, and on its right « Connecté » and its battery when it gives it
   (`org.bluez.Battery1`). A click connects or disconnects it.
 - **« Autres appareils »**: the named devices a scan finds, twelve at most; a device without a
-  name would only show its address and is left out. A scan (`StartDiscovery`) runs while the
+  name would only show its address and is left out, and so are beacons (Apple's « Find My »
+  and Continuity advertisements, LE devices not in pairing mode: lot Q-284, `docs/control-room.md`).
+  A failure says why on the device's line, in short: « Pas de réponse : en mode appairage ? »,
+  « Appairage refusé ou code différent », « Déjà en cours, réessaie », « Aucun service
+  utilisable », « Service Bluetooth injoignable »… A scan (`StartDiscovery`) runs while the
   list is open, « Recherche… » on the right of the section, and stops (`StopDiscovery`) when
   the list closes, by « Retour » or with the panel. A click pairs the device: `Pair`, then
   `Trusted=true` and `Connect`. One device at a time; its line reads « Connexion… » or

@@ -2510,12 +2510,14 @@ fn captures_of_the_controllers() {
                 paired: false,
                 connected: false,
                 battery: None,
+                apple: false,
             };
             let found = system_services::bluetooth::Bluetooth {
                 adapter: "/org/bluez/hci0".into(),
                 powered: true,
                 connected: 0,
                 devices: vec![device(1, "Manette sans fil"), device(2, "Manette du salon")],
+                beacons: Default::default(),
             };
             let _ = app.update(Message::Bluetooth(Bt::Read(Ok(found))));
             press(&mut app, Press::Move(Direction::Down));
