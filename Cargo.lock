@@ -376,6 +376,7 @@ dependencies = [
  "shell-protocol",
  "sherlock-state",
  "sherlock-ui",
+ "status-notifier",
  "system-services",
  "thiserror 2.0.21",
  "tracing",
@@ -1546,11 +1547,14 @@ dependencies = [
  "iced_exwlshell",
  "iced_runtime",
  "iced_test",
+ "icon-theme",
  "image",
  "launcher",
  "libc",
+ "mime-apps",
  "shell-protocol",
  "sherlock-ui",
+ "status-notifier",
  "system-services",
  "tracing",
  "tracing-subscriber",
@@ -4270,6 +4274,16 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "status-notifier"
+version = "2027.0.0"
+dependencies = [
+ "futures-util",
+ "system-services",
+ "tracing",
+ "zbus",
+]
 
 [[package]]
 name = "strict-num"
