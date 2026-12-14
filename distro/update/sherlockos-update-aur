@@ -9,19 +9,21 @@
 #
 # Nothing here runs a recipe: only the .SRCINFO, which is text, is read. The check writes, as the
 # user, $XDG_STATE_HOME/sherlockos/aur/state (the list) and seen (the first maintainer seen of
-# each package base), and $XDG_CACHE_HOME/sherlockos/aur/<base>/ (the bare git repository of the
-# base, its diff).
+# each package base), and ~/.cache/sherlockos/aur/<base>/ (the bare git repository of the base,
+# its diff).
 #
 # Environment variables, for the tests only:
 #   SHERLOCKOS_AUR_RPC      the RPC's info, https://aur.archlinux.org/rpc/v5/info by default
 #   SHERLOCKOS_AUR_GIT      where the bases' repositories are, https://aur.archlinux.org
 #   SHERLOCKOS_AUR_STATE    the user's state, $XDG_STATE_HOME/sherlockos/aur by default
-#   SHERLOCKOS_AUR_CACHE    the user's cache, $XDG_CACHE_HOME/sherlockos/aur by default
+#   SHERLOCKOS_AUR_CACHE    the user's cache, ~/.cache/sherlockos/aur by default
 
 aur_rpc="${SHERLOCKOS_AUR_RPC:-https://aur.archlinux.org/rpc/v5/info}"
 aur_git="${SHERLOCKOS_AUR_GIT:-https://aur.archlinux.org}"
 aur_state="${SHERLOCKOS_AUR_STATE:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/sherlockos/aur}"
-aur_cache="${SHERLOCKOS_AUR_CACHE:-${XDG_CACHE_HOME:-${HOME:-/nonexistent}/.cache}/sherlockos/aur}"
+# Always under ~/.cache, whatever XDG_CACHE_HOME says: root's units and the build's unit find it
+# there (AU-03).
+aur_cache="${SHERLOCKOS_AUR_CACHE:-${HOME:-/nonexistent}/.cache/sherlockos/aur}"
 # What root keeps of the updates the user confirmed (AU-03): the base, its maintainer, its hosts.
 aur_approved="$state/aur/approved"
 # A package's name as Arch writes them; a version (epoch:pkgver-pkgrel); an AUR login.

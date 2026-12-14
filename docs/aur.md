@@ -56,15 +56,16 @@ asked, 2 run as root.
 
 ### What it writes
 
-As the user; nothing outside his home.
+As the user; nothing outside his home. The cache is always `~/.cache`, whatever `XDG_CACHE_HOME`
+says: root's units and the build's unit look for it there.
 
 | Path | Content |
 | --- | --- |
 | `$XDG_STATE_HOME/sherlockos/aur/state` (`~/.local/state`) | The state, below, replaced whole |
 | `$XDG_STATE_HOME/sherlockos/aur/seen` | `<base> <maintainer>`: the first maintainer seen of each base |
-| `$XDG_CACHE_HOME/sherlockos/aur/<base>/git` | The base's bare git repository |
-| `$XDG_CACHE_HOME/sherlockos/aur/<base>/diff` | The diff of the recipe since the installed version |
-| `$XDG_CACHE_HOME/sherlockos/aur/<base>/from` | `from=<commit>`: the commit of the installed version, when found |
+| `~/.cache/sherlockos/aur/<base>/git` | The base's bare git repository |
+| `~/.cache/sherlockos/aur/<base>/diff` | The diff of the recipe since the installed version |
+| `~/.cache/sherlockos/aur/<base>/from` | `from=<commit>`: the commit of the installed version, when found |
 
 The state, one line each:
 
