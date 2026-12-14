@@ -1535,6 +1535,7 @@ name = "games"
 version = "2027.0.0"
 dependencies = [
  "libc",
+ "mime-apps",
  "serde_json",
  "sha2",
  "thiserror 2.0.21",

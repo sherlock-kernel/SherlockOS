@@ -119,6 +119,7 @@ on the desktop, is still to be checked on the reference laptop.
 | Q-12 | The session's own D-Bus | Done |
 | D-35a, D-35c | Media keys with an on-screen display, simple screenshot | Done |
 | D-35b | XWayland on by default, polkit agent, keyring, file portal | Done |
+| D-55 | Open and save dialogs through the FileChooser portal in every toolkit (GTK 3, Qt), drawn by GTK's backend in the session's theme and language, the portal's color scheme that of the session (`docs/portal.md`) | Done |
 | D-35d | Elastic on-screen display, keyboard backlight | Done |
 | D-25a, D-25b, D-25c | Secure lock: strict `ext-session-lock-v1`, PAM off the UI thread, Sherlock in 3D, rescue mode, lock on inactivity, before sleep and on the lid (ADR 0023) | Done |
 | D-25d | Sherlock's bubble follows the theme | Done |
@@ -435,7 +436,8 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | G-18 | Battle.net on GE-Proton through umu: `sherlockos-battlenet` from Blizzard's installer, its signature checked; its games from the agent's `product.db`, launch by `Battle.net.exe --exec="launch <code>"`; a companion of the game mode | Done (#1040) |
 | G-19 | The Rockstar Games Launcher on GE-Proton through umu: `sherlockos-rockstar` from Rockstar's installer, its signature checked; its games from the prefix's registry, launch by `Launcher.exe -launchTitleInFolder`; a companion of the game mode known by its mark | Done (#1041) |
 | G-20 | The other stores in the documentation: Amazon covered by Heroic (Nile), itch.io not done (what a source would read), the Xbox app and Microsoft Store and Riot's games (Vanguard) impossible, and why | Done (#1042) |
-| J-59 | « Paramètres » in the game mode, from « Menu » and « Accès rapide »: Wi-Fi (networks, password on the on-screen keyboard with its symbols, forget, details, captive portal), sound (output, microphone), brightness, power (sleep, restart, power off), controllers, system (version, storage) | In review |
+| J-59 | « Paramètres » in the game mode, from « Menu » and « Accès rapide »: Wi-Fi (networks, password on the on-screen keyboard with its symbols, forget, details, captive portal), sound (output, microphone), brightness, power (sleep, restart, power off), controllers, system (version, storage) | Done (#1057) |
+| J-60 | The game mode's polkit agent: the Games interface asks polkit's password with the controller and the on-screen keyboard, over a game too; KDE's agent not started in the game mode | In review |
 
 ## J9: Lab
 
@@ -463,11 +465,11 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | ST-02 | The catalog merged by id and desktop id, the installed state (pacman's local database, `flatpak list`), the cached index | Done (#1035) |
 | ST-03 | `sherlockos-update app plan\|add\|remove`, the unit, its polkit rule and state, the fingerprint; the Flatpak polkit rule of the base | Done (#1034) |
 | ST-04 | The window: sections, search with the launcher's dictionary, categories, the cards; `supplies.desktop` | Done (#1039, #1043) |
-| ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Done (#1053, ST-05b) |
+| ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Done (#1053, #1058) |
 | ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Planned |
 | ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Done (#1038) |
 | ST-08 | The CI: the catalog read on the reference disk; an Arch application and a Flatpak from a local test remote installed and removed | Planned |
-| ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Planned |
+| ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Done (#1069) |
 
 ## The AUR
 
@@ -476,9 +478,9 @@ The AUR packages the user installed himself, updated after he read what changed 
 
 | ID | Item | State |
 | --- | --- | --- |
-| AU-01 | ADR 0067; `sherlockos-update aur check` as the user: the RPC a hundred names a request, once a day, offline and 429; the diffs since the installed version, the maintainer and the new hosts; the user timer | In review |
+| AU-01 | ADR 0067; `sherlockos-update aur check` as the user: the RPC a hundred names a request, once a day, offline and 429; the diffs since the installed version, the maintainer and the new hosts; the user timer | Done (#1073) |
 | AU-02 | Control Room's « Mises à jour »: the section « AUR », the diff, the maintainer and its warnings, the confirmation; the notifications | Planned |
-| AU-03 | `aur plan`, the build in the user's sandbox, the root units of the dependencies and of the install, the polkit rule, the fingerprint | Planned |
+| AU-03 | `aur plan`, the build in the user's sandbox, the root units of the dependencies and of the install, the polkit rule, the fingerprint | In review |
 | AU-04 | The automatic option for the approved packages: the setting, the approvals, the build by a dynamic user | Planned |
 
 ## J10 and J11: the first public beta (`2027.0.x`), boot and installer

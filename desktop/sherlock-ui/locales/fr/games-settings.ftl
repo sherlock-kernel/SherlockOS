@@ -65,3 +65,10 @@ games-settings-percent = { $percent } %
 games-settings-battery-charging = { $percent } %, en charge
 games-settings-free = { $free } libres sur { $total }
 games-settings-joined = Connecté à { $network }.
+
+# Le mot de passe que polkit demande dans le mode jeu (lot J-60).
+games-settings-auth-title = Mot de passe demandé
+games-settings-auth-again = Mot de passe incorrect. Réessaie.
+games-settings-auth-checking = Vérification…
+games-settings-auth-cancel = Annuler
+games-settings-auth-user = Pour le compte : { $user }

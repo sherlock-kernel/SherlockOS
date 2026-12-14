@@ -21,7 +21,8 @@ trap 'rm -rf "$root"' EXIT
 install -d "$root/build"
 cp "$repo/distro/packages/sherlockos-update/PKGBUILD" "$repo"/distro/update/sherlockos-update* \
     "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service "$repo"/distro/update/sherlockos-app@.service \
-    "$repo"/distro/update/sherlockos-aur-check.service "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
+    "$repo"/distro/update/sherlockos-aur-check.service "$repo"/distro/update/sherlockos-aur@.service \
+    "$repo"/distro/update/sherlockos-aur-build@.service "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
     "$repo"/distro/update/update.{conf,schema.json} "$root/build/"
 # A migration of the test, to see it shipped.
 printf '#!/bin/sh\nexit 0\n' >"$root/build/0001-test"
@@ -38,7 +39,7 @@ for file in /etc/sherlockos/update.conf /usr/share/sherlockos/update.schema.json
     /usr/share/polkit-1/rules.d/50-sherlockos-update.rules /usr/share/polkit-1/actions/org.sherlockos.update.policy \
     /usr/share/polkit-1/rules.d/50-sherlockos-module.rules /usr/lib/sherlockos/sherlockos-update-modules \
     /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps \
-    /usr/lib/sherlockos/sherlockos-update-aur; do
+    /usr/lib/sherlockos/sherlockos-update-aur /usr/share/polkit-1/rules.d/50-sherlockos-aur.rules; do
     check "$file is installed" test -f "$file"
 done
 check "the modules' functions are sourced, not run" test ! -x /usr/lib/sherlockos/sherlockos-update-modules
@@ -61,6 +62,14 @@ check "the AUR's timer is enabled for every user" \
 for unit in sherlockos-aur-check.service sherlockos-aur-check.timer; do
     check "systemd accepts the user's $unit" systemd-analyze verify "/usr/lib/systemd/user/$unit"
 done
+# The AUR's templates, through an instance each (docs/aur.md).
+install -d "$root/units"
+ln -s /usr/lib/systemd/system/sherlockos-aur@.service "$root/units/sherlockos-aur@install-test.service"
+check "systemd accepts sherlockos-aur@install-test.service" \
+    systemd-analyze verify "$root/units/sherlockos-aur@install-test.service"
+ln -s /usr/lib/systemd/user/sherlockos-aur-build@.service "$root/units/sherlockos-aur-build@test.service"
+check "systemd accepts the user's sherlockos-aur-build@test.service" \
+    systemd-analyze verify "$root/units/sherlockos-aur-build@test.service"
 # The template of the modules, verified through an instance of it.
 install -d "$root/units"
 ln -s /usr/lib/systemd/system/sherlockos-module@.service "$root/units/sherlockos-module@add-office.service"

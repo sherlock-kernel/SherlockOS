@@ -14,7 +14,7 @@ set -euo pipefail
 repo=/repo
 # shellcheck source=distro/arch/setup.sh
 . "$repo/distro/arch/setup.sh"
-arch_setup git jq python >/dev/null
+arch_setup git jq python nodejs >/dev/null
 
 root="$(mktemp -d)"
 chmod 755 "$root"
@@ -92,32 +92,128 @@ git config --global user.email test@localhost
 git config --global init.defaultBranch master
 git config --global --add safe.directory '*'
 commit() {
-    local base="$1" version="$2" host="${3:-downloads.example.org}" work="$root/work/$1"
+    local base="$1" version="$2" host="${3:-downloads.example.org}" work="$root/work/$1" dep
     if [[ ! -d "$work" ]]; then
         git init -q "$work"
     fi
     printf 'pkgname=%s\npkgver=%s\npkgrel=%s\nsource=("https://%s/%s-%s.tar.gz")\n' \
         "$base" "${version%-*}" "${version##*-}" "$host" "$base" "${version%-*}" >"$work/PKGBUILD"
-    printf 'pkgbase = %s\n\tpkgver = %s\n\tpkgrel = %s\n\tarch = x86_64\n\tsource = https://%s/%s-%s.tar.gz\n\npkgname = %s\n' \
-        "$base" "${version%-*}" "${version##*-}" "$host" "$base" "${version%-*}" "$base" >"$work/.SRCINFO"
+    {
+        printf 'pkgbase = %s\n\tpkgver = %s\n\tpkgrel = %s\n\tarch = x86_64\n\tsource = https://%s/%s-%s.tar.gz\n' \
+            "$base" "${version%-*}" "${version##*-}" "$host" "$base" "${version%-*}"
+        # DEPS, MAKEDEPS and KEYS of the environment: the recipe's dependencies and keys.
+        for dep in ${DEPS:-}; do printf '\tdepends = %s\n' "$dep"; done
+        for dep in ${MAKEDEPS:-}; do printf '\tmakedepends = %s\n' "$dep"; done
+        for dep in ${KEYS:-}; do printf '\tvalidpgpkeys = %s\n' "$dep"; done
+        printf '\npkgname = %s\n' "$base"
+    } >"$work/.SRCINFO"
     git -C "$work" add -A
     git -C "$work" commit -q -m "$version"
     rm -rf "$root/git/$base.git"
     git clone -q --bare "$work" "$root/git/$base.git"
 }
 
-# pacman: the foreign packages in $root/foreign ("name version"), -Q of one of them.
+# pacman: the foreign packages in $root/foreign and the others in $root/native ("name version"),
+# the system's databases in $root/sync ("repo name version size"), the orphans in $root/orphans;
+# each call in $root/calls. FAKE_NEWER: a dependency's transaction also upgrades glibc.
 install -d "$root/bin"
 cat >"$root/bin/pacman" <<'STUB'
 #!/usr/bin/env bash
-case "$1" in
+printf 'pacman %s\n' "$*" >>"$FAKE/calls"
+op="$1"
+# The names: after « -- » when there is one, else the arguments that are not options.
+names=()
+after=no
+for arg in "${@:2}"; do
+    if [[ "$after" == yes ]]; then names+=("$arg"); elif [[ "$arg" == -- ]]; then after=yes; names=(); elif [[ "$arg" != -* ]]; then names+=("$arg"); fi
+done
+installed() { cat "$FAKE/foreign" "$FAKE/native" 2>/dev/null | awk -v n="$1" '$1 == n { print $2 }'; }
+synced() { awk -v n="$1" '$2 == n' "$FAKE/sync" 2>/dev/null; }
+case "$op" in
     -Qm) cat "$FAKE/foreign" ;;
-    -Q) grep -q "^${3:-$2} " "$FAKE/foreign" ;;
+    -Qqm) awk '{ print $1 }' "$FAKE/foreign" ;;
+    -Qdtq) cat "$FAKE/orphans" 2>/dev/null ;;
+    -Q)
+        status=0
+        for name in "${names[@]}"; do
+            version="$(installed "$name")"
+            if [[ -n "$version" ]]; then echo "$name $version"; else status=1; fi
+        done
+        exit "$status"
+        ;;
+    -T)
+        for spec in "${names[@]}"; do
+            name="${spec%%[<>=]*}"
+            version="$(installed "$name")"
+            if [[ -z "$version" ]]; then echo "$spec"; continue; fi
+            if [[ "$spec" == *'>='* && "$(vercmp "$version" "${spec#*>=}")" -lt 0 ]]; then echo "$spec"; fi
+        done
+        ;;
+    -Si) [[ -n "$(synced "${names[0]}")" ]] ;;
+    -S)
+        for spec in "${names[@]}"; do
+            line="$(synced "${spec%%[<>=]*}")"
+            [[ -n "$line" ]] || { echo "error: target not found: $spec" >&2; exit 1; }
+        done
+        if [[ " $* " == *" --print "* ]]; then
+            [[ -z "${FAKE_NEWER:-}" ]] || echo "core glibc 2.43-1 100"
+            for spec in "${names[@]}"; do
+                read -r repo name version size <<<"$(synced "${spec%%[<>=]*}")"
+                [[ " $* " == *" --needed "* && -n "$(installed "$name")" ]] && continue
+                if [[ "$*" == *"--print-format %n --"* ]]; then echo "$name"; else echo "$repo $name $version $size"; fi
+            done
+        else
+            for spec in "${names[@]}"; do
+                read -r _ name version _ <<<"$(synced "${spec%%[<>=]*}")"
+                [[ -n "$(installed "$name")" ]] || echo "$name $version" >>"$FAKE/native"
+            done
+        fi
+        ;;
+    -U)
+        [[ -z "${FAKE_PACMAN_FAILS:-}" ]] || exit 1
+        for file in "${names[@]}"; do
+            info="$(bsdtar -xOf "$file" .PKGINFO)"
+            name="$(sed -n 's/^pkgname = //p' <<<"$info")"
+            version="$(sed -n 's/^pkgver = //p' <<<"$info")"
+            sed -i "/^$name /d" "$FAKE/foreign"
+            echo "$name $version" >>"$FAKE/foreign"
+        done
+        ;;
+    -R)
+        for name in "${names[@]}"; do
+            sed -i "/^$name /d" "$FAKE/native"
+            sed -i "/^$name$/d" "$FAKE/orphans"
+        done
+        ;;
     *) exit 2 ;;
 esac
 STUB
-chmod 755 "$root/bin/pacman"
+# snapper: its configuration of the root, the number 7 for each snapshot.
+cat >"$root/bin/snapper" <<'STUB'
+#!/usr/bin/env bash
+printf 'snapper %s\n' "$*" >>"$FAKE/calls"
+[[ " $* " != *" create "* ]] || echo 7
+STUB
+# makepkg: what it is asked and in which environment in $root/makepkg; a package of the PKGBUILD in
+# $PKGDEST, its .PKGINFO as makepkg writes it. FAKE_MAKEPKG_FAILS fails it.
+cat >"$root/bin/makepkg" <<'STUB'
+#!/usr/bin/env bash
+printf 'args=%s\nHOME=%s\nBUILDDIR=%s\nPKGDEST=%s\nSRCDEST=%s\nGNUPGHOME=%s\nPWD=%s\n' "$*" "$HOME" "$BUILDDIR" \
+    "$PKGDEST" "$SRCDEST" "$GNUPGHOME" "$PWD" >"$FAKE/makepkg"
+[[ -z "${FAKE_MAKEPKG_FAILS:-}" ]] || { echo "==> ERROR: A failure occurred in build()."; exit 4; }
+. ./PKGBUILD
+work="$(mktemp -d)"
+printf 'pkgname = %s\npkgver = %s-%s\narch = x86_64\n' "$pkgname" "$pkgver" "$pkgrel" >"$work/.PKGINFO"
+bsdtar --zstd -cf "$PKGDEST/$pkgname-$pkgver-$pkgrel-x86_64.pkg.tar.zst" -C "$work" .PKGINFO
+rm -rf "$work"
+echo "==> Finished making: $pkgname"
+STUB
+chmod 755 "$root"/bin/*
 : >"$root/foreign"
+: >"$root/native"
+: >"$root/sync"
+: >"$root/calls"
+chmod 666 "$root/calls"
 chown -R builder:builder "$root"
 home=/home/builder
 
@@ -301,4 +397,256 @@ status=0
 SHERLOCKOS_UPDATE_AUR="$repo/distro/update/sherlockos-update-aur" "$repo/distro/update/sherlockos-update" aur check \
     >/dev/null 2>&1 || status=$?
 check "refused as root" test "$status" == 2
+
+# ---------------------------------------------------------------------------------------------
+# The plan, the build and the install (AU-03).
+# as_user [VAR=value...]: `sherlockos-update aur ${aur_args[@]}` as the user, with those variables.
+as_user() {
+    status=0
+    runuser -u builder -- env PATH="$root/bin:$PATH" FAKE="$root" HOME="$home" \
+        SHERLOCKOS_UPDATE_AUR="$repo/distro/update/sherlockos-update-aur" SHERLOCKOS_UPDATE_STATE="$root/system" \
+        SHERLOCKOS_AUR_KEYSERVER=hkp://127.0.0.1:1 "$@" "$repo/distro/update/sherlockos-update" aur "${aur_args[@]}" \
+        >"$root/out" 2>&1 || status=$?
+}
+aur_user() {
+    aur_args=("$@")
+    as_user
+}
+as_root() {
+    status=0
+    env PATH="$root/bin:$PATH" FAKE="$root" SHERLOCKOS_UPDATE_AUR="$repo/distro/update/sherlockos-update-aur" \
+        SHERLOCKOS_UPDATE_APPS="$repo/distro/update/sherlockos-update-apps" SHERLOCKOS_UPDATE_STATE="$root/system" \
+        SHERLOCKOS_LOCALE_CONF=/nonexistent "$repo/distro/update/sherlockos-update" aur "$@" >"$root/out" 2>&1 || status=$?
+}
+called() {
+    grep -qxF -- "$1" "$root/calls"
+}
+value() {
+    sed -n "s/^$1=//p" "$root/out" | head -n 1
+}
+run_state() {
+    grep -qxF -- "$1" "$root/system/aur/run"
+}
+build_state() {
+    grep -qxF -- "$1" "$cache/claude-desktop/status"
+}
+
+# Claude Desktop 2.0-1 needs electron33, and nodejs to build.
+DEPS=electron33 MAKEDEPS=nodejs commit claude-desktop 2.0-1
+record claude-desktop claude-desktop 2.0-1 alice
+printf '%s\n' 'claude-desktop 1.3-1' >"$root/foreign"
+printf '%s\n' 'glibc 2.42-1' >"$root/native"
+printf '%s\n' 'core glibc 2.42-1 9000' 'extra electron33 33.2-1 50000' 'extra nodejs 22.0-1 20000' >"$root/sync"
+install -d -o builder "$root/system"
+chown -R builder:builder "$root"
+age
+check_aur --now
+check "Claude Desktop 2.0-1 found" has claude-desktop 'version=2.0-1'
+
+aur_user plan claude-desktop
+check "the plan, as the user" test "$status" == 0
+check "the package of the base, its version and arch" grep -qx 'package claude-desktop 2.0-1 x86_64' "$root/out"
+check "its dependencies from the repositories" grep -qx 'dep electron33' "$root/out"
+check "its makedepends too" grep -qx 'dep nodejs' "$root/out"
+check "resolved by pacman" grep -qx 'install extra electron33 33.2-1 50000' "$root/out"
+check "the host" grep -qx 'host downloads.example.org' "$root/out"
+check "the maintainer" grep -qx 'maintainer=alice' "$root/out"
+check "never refreshed" not grep -qE -- '-S[a-z]*y|--refresh' "$root/calls"
+fingerprint="$(value fingerprint)"
+deps_fingerprint="$(value deps_fingerprint)"
+check "the build's unit, by the base escaped" test "$(value build_unit)" == 'sherlockos-aur-build@claude\x2ddesktop.service'
+check "the install's, for this user" \
+    test "$(value install_unit)" == "sherlockos-aur@install-builder-claude\\x2ddesktop-$fingerprint.service"
+check "the dependencies' unit" \
+    test "$(value deps_unit)" == "sherlockos-aur@deps-builder-claude\\x2ddesktop-$deps_fingerprint.service"
+check "the plan kept for the build and root" grep -qx "fingerprint=$fingerprint" "$cache/claude-desktop/plan"
+aur_user plan claude-desktop
+check "the same plan, the same fingerprint" test "$(value fingerprint)" == "$fingerprint"
+aur_user plan yay-bin
+check "a package without an update: refused" grep -qx 'refused=unknown' "$root/out"
+aur_args=(plan claude-desktop)
+as_user FAKE_NEWER=1
+check "a partial upgrade: refused" grep -qx 'refused=outdated' "$root/out"
+check "named" grep -qx 'newer=glibc' "$root/out"
+
+# An AUR dependency: refused, or after its own update.
+DEPS=libfoo commit libthing 1.1-1
+record libthing libthing 1.1-1 alice
+DEPS='libthing>=1.1' commit app2 2.0-1
+record app2 app2 2.0-1 alice
+printf '%s\n' 'claude-desktop 1.3-1' 'libthing 1.0-1' 'app2 1.0-1' >"$root/foreign"
+chown -R builder:builder "$root"
+age
+check_aur --now
+aur_user plan libthing
+check "a dependency in the AUR, not installed: refused" grep -qx 'refused=aur-dependency' "$root/out"
+check "named" grep -qx 'dependency=libfoo' "$root/out"
+aur_user plan app2
+check "a dependency of the AUR with an update: that one first" grep -qx 'refused=aur-first' "$root/out"
+check "named by its base" grep -qx 'first=libthing' "$root/out"
+printf '%s\n' 'claude-desktop 1.3-1' >"$root/foreign"
+aur_user plan claude-desktop
+check "planned again" test "$(value fingerprint)" == "$fingerprint"
+
+# Root: the dependencies, by the fingerprint shown.
+instance="deps-builder-claude\\x2ddesktop-$deps_fingerprint"
+: >"$root/calls"
+as_root unit 'deps-builder-claude\x2ddesktop-0123456789abcdef'
+check "another fingerprint: refused" test "$status" == 1
+check "said" run_state 'result=failed'
+check "nothing installed" not called 'pacman -S --needed --asdeps --noconfirm -- electron33 nodejs'
+as_root unit "deps-builder-claude-desktop-$deps_fingerprint"
+check "a name not escaped: not an instance" test "$status" == 2
+as_root unit "deps-nobody-claude\\x2ddesktop-$deps_fingerprint"
+check "nobody, not a user of the machine: refused" test "$status" == 2
+touch /var/lib/pacman/db.lck
+as_root unit "$instance"
+rm -f /var/lib/pacman/db.lck
+check "pacman running: busy" test "$status" == 75
+check "said busy" run_state 'reason=busy: another update or pacman is running'
+as_root unit "$instance"
+check "the dependencies installed" test "$status" == 0
+check "with --asdeps, never -y" called 'pacman -S --needed --asdeps --noconfirm -- electron33 nodejs'
+check "a snapshot before" grep -q '^snapper --no-dbus -c root create .*--type pre --description Before the dependencies of claude-desktop' "$root/calls"
+check "and after" grep -q '^snapper --no-dbus -c root create .*--type post --pre-number 7' "$root/calls"
+check "done" run_state 'result=done'
+check "what came kept for after" test "$(sort "$root/system/aur/deps-claude-desktop" | tr '\n' ' ')" == 'electron33 nodejs '
+as_root unit "$instance"
+check "again: they are there, the plan differs" test "$status" == 1
+
+# The build, as the user.
+aur_user build claude-desktop
+check "built" test "$status" == 0
+check "said built" build_state 'result=built'
+check "its file" build_state 'files=claude-desktop-2.0-1-x86_64.pkg.tar.zst'
+check "makepkg --cleanbuild, nothing installed by it" grep -qx 'args=--cleanbuild --noconfirm --noprogressbar --nocolor' "$root/makepkg"
+check "in the base's folder" grep -qx "PWD=$cache/claude-desktop/src" "$root/makepkg"
+check "its home there" grep -qx "HOME=$cache/claude-desktop/home" "$root/makepkg"
+check "its packages there" grep -qx "PKGDEST=$cache/claude-desktop/out" "$root/makepkg"
+check "its keys there" grep -qx "GNUPGHOME=$cache/claude-desktop/gnupg" "$root/makepkg"
+check "the commit's files, without git" test -f "$cache/claude-desktop/src/PKGBUILD" -a ! -e "$cache/claude-desktop/src/.git"
+check "the commit planned" grep -qx 'pkgver=2.0' "$cache/claude-desktop/src/PKGBUILD"
+cp "$cache/claude-desktop/plan" "$root/plan.good"
+sed -i 's/^dep nodejs$/dep nodejs-evil/' "$cache/claude-desktop/plan"
+aur_user build claude-desktop
+check "a plan changed after: not built" test "$status" == 1
+check "said" build_state 'reason=the plan cannot be read: plan it again'
+cp "$root/plan.good" "$cache/claude-desktop/plan"
+aur_args=(build claude-desktop)
+as_user FAKE_MAKEPKG_FAILS=1
+check "makepkg failing: failed" test "$status" == 1
+check "at the build" build_state 'step=build'
+check "where to read why" build_state 'reason=makepkg failed (4): see build.log'
+check "makepkg's words kept" grep -q 'A failure occurred in build' "$cache/claude-desktop/build.log"
+status=0
+SHERLOCKOS_UPDATE_AUR="$repo/distro/update/sherlockos-update-aur" "$repo/distro/update/sherlockos-update" aur build claude-desktop \
+    >/dev/null 2>&1 || status=$?
+check "never as root" test "$status" == 2
+KEYS=0123456789ABCDEF0123456789ABCDEF01234567 DEPS=electron33 MAKEDEPS=nodejs commit claude-desktop 2.0-2
+record claude-desktop claude-desktop 2.0-2 alice
+chown -R builder:builder "$root"
+age
+check_aur --now
+aur_user plan claude-desktop
+check "the recipe's key in the plan" grep -qx 'key 0123456789ABCDEF0123456789ABCDEF01234567' "$root/out"
+aur_user build claude-desktop
+check "a key that cannot be fetched: not built" test "$status" == 1
+check "at the keys" build_state 'step=keys'
+DEPS=electron33 MAKEDEPS=nodejs commit claude-desktop 2.0-3
+record claude-desktop claude-desktop 2.0-3 alice
+chown -R builder:builder "$root"
+age
+check_aur --now
+aur_user plan claude-desktop
+fingerprint="$(value fingerprint)"
+aur_user build claude-desktop
+check "built again" build_state 'result=built'
+
+# Root: the install, by the fingerprint shown.
+instance="install-builder-claude\\x2ddesktop-$fingerprint"
+printf 'nodejs\n' >"$root/orphans"
+: >"$root/calls"
+as_root unit 'install-builder-claude\x2ddesktop-0123456789abcdef'
+check "another fingerprint: not installed" test "$status" == 1
+check "no pacman -U" not grep -q '^pacman -U' "$root/calls"
+package="$cache/claude-desktop/out/claude-desktop-2.0-3-x86_64.pkg.tar.zst"
+mv "$package" "$root/package"
+ln -s /etc/shadow "$package"
+as_root unit "$instance"
+check "a link in place of the package: refused" test "$status" == 1
+rm "$package"
+# A package whose .PKGINFO says another version than its name.
+work="$(mktemp -d)"
+printf 'pkgname = claude-desktop\npkgver = 9.9-9\narch = x86_64\n' >"$work/.PKGINFO"
+bsdtar --zstd -cf "$package" -C "$work" .PKGINFO
+chown builder "$package"
+as_root unit "$instance"
+check "another version inside: refused" test "$status" == 1
+check "said" grep -q 'is not claude-desktop 2.0-3 (x86_64) as planned' "$root/system/aur/run"
+check "still nothing installed" not grep -q '^pacman -U' "$root/calls"
+mv -f "$root/package" "$package"
+printf 'extra claude-desktop 2.0-3 1\n' >>"$root/sync"
+as_root unit "$instance"
+check "a name of the repositories: refused" test "$status" == 1
+sed -i '/ claude-desktop /d' "$root/sync"
+printf '%s\n' 'other 1.0-1' >"$root/foreign"
+as_root unit "$instance"
+check "not an AUR package installed here: refused" test "$status" == 1
+printf '%s\n' 'claude-desktop 1.3-1' >"$root/foreign"
+as_root unit "$instance"
+check "installed" test "$status" == 0
+check "from root's copy" called "pacman -U --noconfirm -- $root/system/aur/stage/claude-desktop/claude-desktop-2.0-3-x86_64.pkg.tar.zst"
+check "the version installed" grep -qx 'claude-desktop 2.0-3' "$root/foreign"
+check "a snapshot before" grep -q '^snapper --no-dbus -c root create .*--type pre --description Before the AUR update of claude-desktop' "$root/calls"
+check "and after" grep -q '^snapper --no-dbus -c root create .*--type post --pre-number 7 --description After the AUR update of claude-desktop' "$root/calls"
+check "the makedepends nothing requires removed" called 'pacman -R --noconfirm -- nodejs'
+check "the dependency kept" grep -qx 'electron33 33.2-1' "$root/native"
+check "approved: the maintainer and the hosts" grep -qx 'claude-desktop alice downloads.example.org' "$root/system/aur/approved"
+check "done" run_state 'result=done'
+check "root's copy removed" test ! -e "$root/system/aur/stage/claude-desktop"
+: >"$root/calls"
+as_root unit "$instance"
+check "again: already there, nothing done" test "$status" == 0
+check "no pacman -U again" not grep -q '^pacman -U' "$root/calls"
+
+# The polkit rule, as polkit runs it.
+rules="$repo/distro/update/50-sherlockos-aur.rules"
+cat >"$root/polkit.js" <<'JS'
+const fs = require("fs");
+const rules = [];
+const polkit = { Result: { NO: "no", AUTH_ADMIN_KEEP: "auth_admin_keep", NOT_HANDLED: "not_handled", YES: "yes" },
+    addRule: (f) => rules.push(f) };
+eval(fs.readFileSync(process.argv[2], "utf8"));
+const [id, unit, verb, user, local, active] = process.argv.slice(3);
+const action = { id, lookup: (k) => ({ unit, verb })[k] };
+const subject = { user, local: local == "yes", active: active == "yes", isInGroup: () => true };
+let answer;
+for (const rule of rules) { answer = rule(action, subject); if (answer !== undefined && answer !== "not_handled") break; }
+console.log(answer === undefined ? "not_handled" : answer);
+JS
+polkit() {
+    node "$root/polkit.js" "$rules" org.freedesktop.systemd1.manage-units "$@"
+}
+good='sherlockos-aur@install-dorian-claude\x2ddesktop-0123456789abcdef.service'
+check "his own install: the password, kept" test "$(polkit "$good" start dorian yes yes)" == auth_admin_keep
+check "his dependencies too" \
+    test "$(polkit 'sherlockos-aur@deps-dorian-claude\x2ddesktop-0123456789abcdef.service' start dorian yes yes)" == auth_admin_keep
+check "another user's: no" test "$(polkit "$good" start mallory yes yes)" == no
+check "not active: no" test "$(polkit "$good" start dorian yes no)" == no
+check "not local: no" test "$(polkit "$good" start dorian no yes)" == no
+check "stopped: no" test "$(polkit "$good" stop dorian yes yes)" == no
+check "another verb in the name: no" \
+    test "$(polkit 'sherlockos-aur@build-dorian-claude\x2ddesktop-0123456789abcdef.service' start dorian yes yes)" == no
+check "a name not escaped: no" \
+    test "$(polkit 'sherlockos-aur@install-dorian-claude-desktop-0123456789abcdef.service' start dorian yes yes)" == no
+check "another unit: not this rule's" test "$(polkit sherlockos-update-now.service start dorian yes yes)" == not_handled
+
+# The build's sandbox, as its unit says it.
+unit="$repo/distro/update/sherlockos-aur-build@.service"
+for property in 'ProtectHome=tmpfs' 'BindPaths=%h/.cache/sherlockos/aur/%I' 'InaccessiblePaths=%t' 'ProtectSystem=strict' \
+    'PrivateTmp=yes' 'NoNewPrivileges=yes' 'ExecStart=/usr/lib/sherlockos/sherlockos-update aur build %I'; do
+    check "the build's unit: $property" grep -qxF "$property" "$unit"
+done
+check "the session's sockets not passed" grep -q '^UnsetEnvironment=.*DBUS_SESSION_BUS_ADDRESS' "$unit"
+check "never another user: no User=" not grep -q '^User=' "$unit"
 echo "test-aur: all passed"
