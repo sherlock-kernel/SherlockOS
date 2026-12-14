@@ -179,7 +179,9 @@ package_sherlockos-shell() {
 
 package_sherlockos-evidence() {
   pkgdesc='Evidence, the file manager of SherlockOS'
-  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa)
+  # libarchive: bsdtar extracts and makes the archives (zip, 7z, rar, tar.*, lot E-28); pacman
+  # already needs it, named here so that Evidence does not lean on that.
+  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa libarchive)
   cd "sherlockos-$pkgver"
   _install_programs evidence
   # The one program meant for the user, in the PATH: its desktop entry runs `evidence`.
@@ -578,6 +580,8 @@ package_sherlockos-store() {
   install -d "$pkgdir/usr/bin"
   ln -s ../lib/sherlockos/sherlockos-store "$pkgdir/usr/bin/sherlockos-store"
   install -Dm644 desktop/store/supplies.desktop "$pkgdir/usr/share/applications/supplies.desktop"
+  # What the home page puts forward (lot ST-06b).
+  install -Dm644 distro/store/featured.conf "$pkgdir/usr/share/sherlockos/store/featured.conf"
 }
 
 package_sherlockos-module-creation() {

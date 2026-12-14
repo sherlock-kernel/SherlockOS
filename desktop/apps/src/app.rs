@@ -140,6 +140,9 @@ pub fn session_backdrop() -> Backdrop {
 
 /// Desktop file id of Evidence, which « Afficher dans Evidence » starts.
 const EVIDENCE: &str = "evidence";
+/// Desktop file id of Supplies, the store, which « Désinstaller… » opens at the application's
+/// sheet (`sherlockos-store --app <desktop id>`, lot ST-09).
+const SUPPLIES: &str = "supplies";
 
 /// An entry of a tile's menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +155,8 @@ pub enum Entry {
     Show,
     /// « Lancer avec la carte graphique dédiée » (ADR 0062).
     DedicatedGpu,
+    /// « Désinstaller… »: the store's sheet, which shows what goes before the password.
+    Uninstall,
 }
 
 impl Entry {
@@ -161,6 +166,7 @@ impl Entry {
             Self::Unpin => dock_texts::UNPIN.get(),
             Self::Show => texts::SHOW.get(),
             Self::DedicatedGpu => dock_texts::ON_DEDICATED_GPU.get(),
+            Self::Uninstall => texts::UNINSTALL.get(),
         }
     }
 }
@@ -1106,11 +1112,38 @@ impl View {
         if self.gpu_run.is_some() {
             entries.insert(1, (Entry::DedicatedGpu, true));
         }
+        // Not Supplies itself: the store is part of SherlockOS.
+        if self.supplies().is_some() && tile.id() != SUPPLIES {
+            entries.push((Entry::Uninstall, true));
+        }
         self.menu = Some(Menu {
             place,
             at: self.pointer,
             entries,
         });
+    }
+
+    /// Supplies, when it is installed.
+    fn supplies(&self) -> Option<&Tile> {
+        self.catalog.tiles().iter().find(|t| t.id() == SUPPLIES)
+    }
+
+    /// Opens the store at the sheet of the application `id` (its desktop id: the store finds
+    /// it among its sources), then fades out.
+    fn uninstall(&mut self, id: &str) -> Task<Message> {
+        let command = self.supplies().and_then(|supplies| {
+            let (program, _) = supplies.entry.command(&[])?;
+            Some(Command {
+                program,
+                args: vec!["--app".into(), id.into()],
+                dir: None,
+                app: Some(supplies.entry.id.clone()),
+            })
+        });
+        let Some(command) = command else {
+            return Task::none();
+        };
+        self.start(command)
     }
 
     /// Evidence, when it is installed.
@@ -1138,6 +1171,7 @@ impl View {
                 Task::none()
             }
             Entry::Show => self.show_in_evidence(menu.place),
+            Entry::Uninstall => self.uninstall(&id),
             Entry::DedicatedGpu => {
                 let Some(gpu_run) = self.gpu_run.clone() else {
                     return Task::none();

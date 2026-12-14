@@ -29,6 +29,9 @@ iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["m
 # `O_NONBLOCK` and `O_NOCTTY`, to open an icon file without blocking on a FIFO: the version the
 # bar and the dock already pin.
 libc = "=0.2.191"
+# The windows of the shell socket, to bring the application of a clicked notification forward
+# (lot Q-286): the version shell-protocol pulls.
+wayland-client = "=0.31.15"
 # Do not disturb (workspace crate).
 # Icons named by a theme name, looked up as the launcher and the dock do (workspace crates,
 # lot D-23d).
@@ -50,6 +53,10 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 [dev-dependencies]
 # Headless rendering of the bubbles, like the bar and the dock.
 iced_test = "=0.14.0"
+# A fake compositor for the click test (lot Q-286): the server side of the shell protocol, the
+# versions the dock's test uses.
+shell-protocol = { path = "../shell-protocol", features = ["client", "server"] }
+wayland-server = "=0.31.14"
 
 [lints]
 workspace = true

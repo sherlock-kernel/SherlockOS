@@ -103,6 +103,8 @@ pub struct View {
     pub firmware: Install,
     /// « Installer » of the firmware pressed once: the second press confirms.
     pub firmware_armed: bool,
+    /// The AUR packages the user installed himself (`aur.rs`).
+    pub aur: crate::aur::View,
 }
 
 /// What the service does not list: the drivers this machine lacks, the applications of Flatpak
@@ -149,6 +151,8 @@ pub enum Msg {
     /// The firmware: the first press arms, the second installs.
     InstallFirmware,
     FirmwareInstalled(Install),
+    /// The AUR's section.
+    Aur(crate::aur::Msg),
 }
 
 impl View {
@@ -157,11 +161,14 @@ impl View {
             // A change on its way shows itself once written.
             Msg::Tick if self.writing.is_none() => {
                 let paths = self.paths.clone();
-                return Task::perform(async move { read(&paths) }, |read| {
+                let read = Task::perform(async move { read(&paths) }, |read| {
                     Msg::Read(Box::new(read))
                 });
+                let aur = self.aur.update(crate::aur::Msg::Tick).map(Msg::Aur);
+                return Task::batch([read, aur]);
             }
-            Msg::Tick => {}
+            Msg::Tick => return self.aur.update(crate::aur::Msg::Tick).map(Msg::Aur),
+            Msg::Aur(message) => return self.aur.update(message).map(Msg::Aur),
             Msg::Read(read) => {
                 if self.writing.is_some() {
                     return Task::none();
@@ -200,9 +207,15 @@ impl View {
                 self.started = Some(Started { action, before });
                 self.start_refused = false;
                 let paths = self.paths.clone();
-                return Task::perform(async move { start(&paths, action) }, move |ok| {
+                let started = Task::perform(async move { start(&paths, action) }, move |ok| {
                     Msg::Started(action, ok)
                 });
+                // « Rechercher » asks the AUR too, as the user.
+                if action == Action::Check {
+                    let aur = self.aur.update(crate::aur::Msg::Check).map(Msg::Aur);
+                    return Task::batch([started, aur]);
+                }
+                return started;
             }
             Msg::Started(_, ok) => {
                 if !ok {
@@ -316,6 +329,8 @@ pub struct Settings {
     pub time: u32,
     /// On battery, the least charge left to install, in percent.
     pub min_battery: u8,
+    /// The AUR packages already approved updated by themselves (ADR 0067), off by default.
+    pub aur_auto: bool,
 }
 
 impl Default for Settings {
@@ -324,6 +339,7 @@ impl Default for Settings {
             mode: Mode::Auto,
             time: 3 * 60,
             min_battery: 40,
+            aur_auto: false,
         }
     }
 }
@@ -334,6 +350,7 @@ pub enum Pair {
     Mode(Mode),
     Time(u32),
     MinBattery(u8),
+    AurAuto(bool),
 }
 
 impl Pair {
@@ -342,6 +359,7 @@ impl Pair {
             Self::Mode(mode) => format!("mode={}", mode.key()),
             Self::Time(m) => format!("time={:02}:{:02}", m / 60 % 24, m % 60),
             Self::MinBattery(p) => format!("min_battery={}", p.min(100)),
+            Self::AurAuto(on) => format!("aur_auto={}", if on { "yes" } else { "no" }),
         }
     }
 
@@ -351,6 +369,7 @@ impl Pair {
             Self::Mode(mode) => settings.mode = mode,
             Self::Time(m) => settings.time = m % (24 * 60),
             Self::MinBattery(p) => settings.min_battery = p.min(100),
+            Self::AurAuto(on) => settings.aur_auto = on,
         }
     }
 }
@@ -387,6 +406,11 @@ pub fn parse_settings(text: &str) -> Settings {
                     settings.min_battery = p;
                 }
             }
+            "aur_auto" => match value {
+                "yes" => settings.aur_auto = true,
+                "no" => settings.aur_auto = false,
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -977,22 +1001,28 @@ mod tests {
     fn the_settings_are_read_by_the_script_s_rules() {
         let text = include_str!("../../../distro/update/update.conf");
         assert_eq!(parse_settings(text), Settings::default());
-        let read = parse_settings("mode = notify # mine\ntime=04:30\nmin_battery=25\nmode=never\n");
+        let read = parse_settings(
+            "mode = notify # mine\ntime=04:30\nmin_battery=25\nmode=never\naur_auto=yes\n",
+        );
         assert_eq!(
             read,
             Settings {
                 mode: Mode::Never,
                 time: 4 * 60 + 30,
-                min_battery: 25
+                min_battery: 25,
+                aur_auto: true,
             }
         );
         // Out of bounds: the default stays, as sherlockos-update keeps it.
-        let wrong = parse_settings("mode=sometimes\ntime=24:00\ntime=3:00\nmin_battery=101\n");
+        let wrong = parse_settings(
+            "mode=sometimes\ntime=24:00\ntime=3:00\nmin_battery=101\naur_auto=YES\n",
+        );
         assert_eq!(wrong, Settings::default());
         for pair in [
             Pair::Mode(Mode::Notify),
             Pair::Time(22 * 60 + 30),
             Pair::MinBattery(0),
+            Pair::AurAuto(true),
         ] {
             let mut expected = Settings::default();
             pair.apply(&mut expected);

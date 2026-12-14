@@ -1535,6 +1535,7 @@ name = "games"
 version = "2027.0.0"
 dependencies = [
  "libc",
+ "mime-apps",
  "serde_json",
  "sha2",
  "thiserror 2.0.21",
@@ -2838,6 +2839,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
+ "wayland-server",
  "zbus",
 ]
 
@@ -3937,6 +3940,7 @@ name = "sherlockd"
 version = "2027.0.0"
 dependencies = [
  "anyhow",
+ "app-catalog",
  "appearance-config",
  "desktop-config",
  "games",
@@ -4306,6 +4310,7 @@ dependencies = [
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
+ "zbus",
 ]
 
 [[package]]

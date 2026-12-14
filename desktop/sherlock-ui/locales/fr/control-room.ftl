@@ -38,6 +38,24 @@ cr-ok = OK
 cr-device-name = Nom de l'appareil
 cr-bluetooth-refused = Le système a refusé l'opération Bluetooth.
 cr-bluetooth-failed = Le service Bluetooth ne répond pas. Réessaie dans un instant.
+cr-bt-no-answer = Pas de réponse de { $name }. Vérifie qu'il est allumé et à portée, puis réessaie.
+cr-bt-no-answer-pairing = Pas de réponse de { $name }. Mets l'appareil en mode appairage et réessaie.
+cr-bt-no-answer-audio = Pas de réponse de { $name }. Mets l'appareil en mode appairage (souvent : maintiens son bouton d'appairage jusqu'à ce qu'une lumière clignote) et réessaie.
+cr-bt-no-answer-apple = Pas de réponse de { $name }. Mets l'appareil en mode appairage (pour des AirPods : boîtier ouvert, maintiens le bouton à l'arrière jusqu'à ce que la lumière clignote en blanc) et réessaie.
+cr-bt-rejected = { $name } a refusé l'appairage, ou le code ne correspondait pas. Réessaie en vérifiant le code sur les deux appareils.
+cr-bt-canceled = Appairage de { $name } annulé.
+cr-bt-in-progress = Une connexion ou un appairage est déjà en cours. Attends quelques secondes et réessaie.
+cr-bt-unavailable = { $name } n'offre aucun service utilisable ici. Pour un casque ou des écouteurs, le son du système (PipeWire) doit être démarré.
+cr-bt-key-missing = { $name } ne reconnaît plus cet ordinateur. Oublie-le ici, puis appaire-le à nouveau.
+cr-bt-not-ready = L'adaptateur Bluetooth n'est pas prêt. Réessaie dans un instant.
+cr-bt-gone = { $name } n'est plus à portée. Rapproche-le, puis réessaie.
+cr-bt-other = L'opération Bluetooth avec { $name } a échoué. Réessaie.
+cr-bt-other-plain = L'opération Bluetooth a échoué. Réessaie.
+cr-beacons-apple = Des AirPods à appairer ? Ouvre le boîtier et maintiens le bouton à l'arrière jusqu'à ce que la lumière clignote en blanc : ils apparaissent alors ici.
+cr-beacons = { $count ->
+    [one] { $count } balise masquée : un appareil qui signale sa présence, comme « Localiser » d'Apple, mais qui ne s'appaire pas tel quel.
+   *[other] { $count } balises masquées : des appareils qui signalent leur présence, comme « Localiser » d'Apple, mais qui ne s'appairent pas tels quels.
+}
 cr-sound = Son
 cr-sound-about = Sortie, entrée et volume.
 cr-lock = Verrouillage
@@ -1033,3 +1051,74 @@ cr-fan-number = Ventilateur { $number }
 cr-fan-rpm = { $rpm } tr/min
 cr-fan-point = { $temp } °C : { $percent } %
 cr-fans-words = ventilateurs ventilateur refroidissement vitesse tours rpm courbe bruit thermique profil asus
+
+## The AUR packages the user installed himself (ADR 0067, docs/aur.md)
+cr-aur = Paquets AUR
+cr-aur-words = aur yay paru makepkg pkgbuild paquets mainteneur construire compiler recette
+cr-aur-available = { $count ->
+    [one] Un paquet installé depuis l'AUR a une nouvelle version. Rien n'est construit avant que tu aies lu ses changements et confirmé.
+   *[other] { $count } paquets installés depuis l'AUR ont une nouvelle version. Rien n'est construit avant que tu aies lu leurs changements et confirmé.
+}
+cr-aur-up-to-date = Les paquets installés depuis l'AUR sont à jour.
+cr-aur-none = Aucun paquet n'est installé depuis l'AUR.
+cr-aur-not-checked = L'AUR n'a pas encore été consulté.
+cr-aur-checking = Recherche dans l'AUR…
+cr-aur-offline = L'AUR n'a pas pu être joint. Nouvel essai dans une heure.
+cr-aur-rate-limited = L'AUR limite les demandes. Nouvel essai dans quelques heures.
+cr-aur-error = L'AUR a donné une réponse illisible. Nouvel essai dans une heure.
+cr-aur-helper = { $helper } est installé : il peut aussi mettre à jour ces paquets. Évite « { $helper } -Syu » : SherlockOS met le système à jour à sa date.
+cr-aur-unknown = { $count ->
+    [one] Un paquet installé à la main n'est pas dans l'AUR : { $names }.
+   *[other] { $count } paquets installés à la main ne sont pas dans l'AUR : { $names }.
+}
+cr-aur-maintainer = Mainteneur : { $name }
+cr-aur-orphan = Ce paquet n'a plus de mainteneur.
+cr-aur-new-maintainer = Nouveau mainteneur : { $name }, à la place de { $previous }. Lis ses changements avec attention.
+cr-aur-new-maintainer-badge = Nouveau mainteneur
+cr-aur-out-of-date = Signalé périmé sur l'AUR.
+cr-aur-new-hosts = Télécharge désormais depuis : { $hosts }
+cr-aur-history-missing = La version installée n'est pas dans l'historique de la recette : la recette entière est affichée.
+cr-aur-diff-cut = Les changements sont trop longs pour être tous affichés. Ils sont en entier dans { $path }.
+cr-aur-no-diff = La recette n'a pas pu être téléchargée. Rien ne peut être construit.
+cr-aur-show-changes = Voir les changements
+cr-aur-hide-changes = Masquer les changements
+cr-aur-update = Mettre à jour…
+cr-aur-planning = Préparation…
+cr-aur-plan-help = { $name } { $version } sera construit sur cet ordinateur, avec tes droits, dans un bac à sable, puis installé avec le mot de passe administrateur. Un point de retour est pris avant.
+cr-aur-plan-dependencies = { $count ->
+    [one] Une dépendance vient des dépôts du système ({ $size }) :
+   *[other] { $count } dépendances viennent des dépôts du système ({ $size }) :
+}
+cr-aur-acknowledge = J'ai lu les changements du nouveau mainteneur
+cr-aur-confirm = Construire et installer
+cr-aur-cancel = Annuler
+cr-aur-close = Fermer
+cr-aur-step-dependencies = Installation des dépendances…
+cr-aur-step-build = Construction… Elle peut prendre plusieurs minutes.
+cr-aur-step-install = Installation…
+cr-aur-done = Installé. Un point de retour a été pris avant.
+cr-aur-failed-plan = La mise à jour n'a pas pu être préparée.
+cr-aur-failed-refused = La mise à jour n'a pas été autorisée. Rien n'a été installé.
+cr-aur-failed-dependencies = Les dépendances n'ont pas pu être installées. Rien d'autre n'a changé.
+cr-aur-failed-build = La construction a échoué. Rien n'a été installé. Son journal : { $path }
+cr-aur-failed-install = L'installation a échoué. Le point de retour pris avant permet de revenir en arrière.
+cr-aur-reason = Cause : { $reason }
+cr-aur-refused-unknown = Cette mise à jour n'est plus listée. Recherche à nouveau.
+cr-aur-refused-no-recipe = La recette n'a pas pu être téléchargée.
+cr-aur-refused-arch = Ce paquet n'est pas fait pour cet ordinateur.
+cr-aur-refused-nothing = Aucun paquet de cette recette n'est installé.
+cr-aur-refused-base-devel = Les outils de construction manquent : installe le paquet base-devel.
+cr-aur-refused-first = Mets d'abord à jour { $name }, dont ce paquet a besoin.
+cr-aur-refused-dependency = Ce paquet a besoin de { $name }, un autre paquet de l'AUR qui n'est pas installé. SherlockOS n'installe pas de nouveau paquet de l'AUR.
+cr-aur-refused-outdated = Installe d'abord la mise à jour du système : les dépendances de ce paquet en ont besoin.
+cr-aur-auto = Mettre à jour automatiquement les paquets AUR déjà approuvés
+cr-aur-auto-help = Seulement les paquets dont tu as déjà confirmé une mise à jour ici, tant que leur mainteneur, les adresses de leurs sources et leurs dépendances ne changent pas. Leurs changements ne sont plus lus avant : un mainteneur qui devient malveillant n'est pas arrêté. Le mot de passe administrateur est demandé.
+cr-aur-auto-words = automatique automatiquement aur approuvés approuvé yay paru mise à jour
+cr-aur-waiting = Pas mis à jour automatiquement : { $why }.
+cr-aur-why-maintainer = son mainteneur a changé
+cr-aur-why-flagged = il est signalé périmé
+cr-aur-why-hosts = ses sources viennent d'une nouvelle adresse
+cr-aur-why-dependencies = il lui faut un paquet que le système n'a pas
+cr-aur-why-recipe = sa recette n'a pas pu être lue
+cr-aur-why-build = sa construction a échoué
+cr-aur-why-install = son installation a échoué

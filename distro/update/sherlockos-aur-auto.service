@@ -1,0 +1,19 @@
+# The automatic option of the AUR (ADR 0067, docs/aur.md): with aur_auto=yes in
+# /etc/sherlockos/update.conf, the AUR packages the user already updated in Control Room are
+# updated when their maintainer, their sources' hosts and their dependencies have not changed and
+# the AUR does not flag them; built by sherlockos-aur-autobuild@.service, installed between two
+# snapshots. Off: it says so and stops.
+[Unit]
+Description=SherlockOS: automatic updates of the approved AUR packages
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/aur.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sherlockos/sherlockos-update aur auto
+SyslogIdentifier=sherlockos-aur-auto
+SuccessExitStatus=69 75
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h

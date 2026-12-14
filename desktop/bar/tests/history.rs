@@ -181,6 +181,11 @@ mod tests {
         assert!(core.open(open).is_none());
         // Again: it is no longer open.
         assert!(zbus::block_on(history::invoke(&client, stopped, "restart", None)).is_err());
+        // A click on it in the centre, closed as it is (lot Q-286): the daemon takes it, and
+        // takes the user to its application; an id the history no longer has is an error.
+        zbus::block_on(history::open(&client, stopped, Some("centre-token"))).unwrap();
+        zbus::block_on(history::open(&client, build, None)).unwrap();
+        assert!(zbus::block_on(history::open(&client, 999, None)).is_err());
 
         zbus::block_on(history::clear(&client)).unwrap();
         changed(&changes);
