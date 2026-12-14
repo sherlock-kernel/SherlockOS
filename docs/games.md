@@ -806,7 +806,7 @@ source's. The table is read from the code (`desktop/games/src/source/*.rs`, the 
 | « Revenir au jeu » | `steam_app_<id>` | before: no; **after: by its processes** | `star-citizen` | before: no; **after: by its processes** | before: no; **after: by its processes** | before: not seen running; **after: by its processes** |
 | Window kept in front in game mode, out of « Fenêtres » | yes | before: no; **after: `HEROIC_APP_NAME`** | yes (Wine's class) | before: no; **after: `INST_ID` and `INST_MC_DIR`** | before: no; **after: `SHERLOCKOS_GAME`** | no |
 | « Quitter le jeu » from the menu | yes | before: no; **after: its processes ended** | before: no; **after: `StarCitizen.exe` ended, the launcher kept** | yes (its Java) | yes | before: no; **after: its processes ended** |
-| Graphics card chosen per game (J-43) | yes, in its launch options | no: Heroic, already running, starts the game with its own environment | no: the RSI Launcher starts it | no: Prism starts it | before: given to the program the interface starts, but not offered in « Options »; **after: offered there** | no |
+| Graphics card chosen per game (J-43) | yes, in its launch options | before: no, Heroic starts the game with its own environment; **after (G-21): yes**, written into its settings by `sherlockos-heroic` before Heroic starts | no: the RSI Launcher starts it | no: Prism starts it | before: given to the program the interface starts, but not offered in « Options »; **after: offered there** | no |
 | Card the game renders on, read back | yes | **after: yes** (its processes) | **after: yes** | **after: yes** | **after: yes** | no |
 | Proton shown | chosen per game | read only (Heroic's setting) | before: nothing; **after: « GE-Proton », read only** | — (Java) | its GE-Proton for a Windows program | no |
 | MangoHud counter | yes | no | no | no | before: no; **after (G-14e): yes**, started by the interface with MangoHud's variables | no |
@@ -1952,7 +1952,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 | Row | Shown | A does |
 | --- | --- | --- |
 | « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
-| « Carte graphique » · the choice | Two cards, the dedicated one with its driver, a Steam game (lot J-43) | Its page: « Automatique » (« Suit le réglage du Menu : carte graphique dédiée. », or the integrated chip when « Menu » says so), « Carte graphique dédiée », « Puce graphique intégrée » (« Consomme moins d'énergie. Moins rapide. »), the one made checked; help « S'applique au prochain lancement. Steam redémarre alors une fois. » |
+| « Carte graphique » · the choice | Two cards, the dedicated one with its driver, a game of Steam (lot J-43), added by hand (G-14) or of Heroic (G-21) | Its page: « Automatique » (« Suit le réglage du Menu : carte graphique dédiée. », or the integrated chip when « Menu » says so, or beside an NVIDIA card for a game outside Steam, lot G-21), « Carte graphique dédiée », « Puce graphique intégrée » (« Consomme moins d'énergie. Moins rapide. »), the one made checked; help « S'applique au prochain lancement. Steam redémarre alors une fois. » for Steam's, « S'applique au prochain démarrage de Heroic. » for Heroic's, « S'applique au prochain lancement. » otherwise |
 | « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
 | « Compteur de performances », a switch | MangoHud installed, a Steam game or a game added by hand (lot G-14e: the interface starts it with MangoHud's variables) | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
 | « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
@@ -2033,16 +2033,17 @@ documented way); a client started by the user, not by the interface, does not gi
 ## The graphics card of a game (lot J-43, issue #874)
 
 Stability rule 9 (the driver). With two cards and the dedicated one's driver, each game gets the
-card chosen for it in « Options », or « Menu »'s (« Automatique » is the dedicated card), and
+card chosen for it in « Options », or « Menu »'s (« Automatique » is the dedicated card, except
+for the games outside Steam beside an NVIDIA card since lot G-21: « Hybrid machines » below), and
 Steam's client gets none: given to the client (lot J-44), the variables made its web helper
 open NVIDIA's card, which stayed awake with no game (seen on the reference laptop: the web helper
 in `nvidia-smi`, 19 W at P8).
 
 | Card | Variables (`offload.rs`) |
 | --- | --- |
-| Dedicated, bound to `nvidia` | `__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia` |
-| Dedicated, another driver | `DRI_PRIME=1` |
-| Integrated | `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1`: Mesa's device selection layer lists only the chip that drives the screen to Vulkan, whatever the other card's vendor (DXVK and VKD3D would pick the dedicated card first). OpenGL stays on that chip by itself |
+| Dedicated, bound to `nvidia` | `__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia`, then (lot G-21) `MESA_VK_DEVICE_SELECT=10de:<device>`, `DXVK_FILTER_DEVICE_NAME=NVIDIA VKD3D_FILTER_DEVICE_NAME=NVIDIA` |
+| Dedicated, another driver | `DRI_PRIME=1`, then `MESA_VK_DEVICE_SELECT=<vendor>:<device>`, and the two filters when the vendors differ |
+| Integrated | `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1`: Mesa's device selection layer lists only the chip that drives the screen to Vulkan, whatever the other card's vendor (DXVK and VKD3D would pick the dedicated card first); then (lot G-21) `MESA_VK_DEVICE_SELECT=<vendor>:<device>` of that chip, and `DXVK_FILTER_DEVICE_NAME` and `VKD3D_FILTER_DEVICE_NAME` (`RADV` or `Intel`) when the vendors differ, which hold where the layer is missing. OpenGL stays on that chip by itself |
 
 **Given to the game alone.** « Jouer » writes them first in the game's launch options
 (`Software/Valve/Steam/apps/<appid>/LaunchOptions` of the account's `localconfig.vdf`), closed by
@@ -2086,6 +2087,77 @@ only read: Detroit, under Proton Experimental, ran on the NVIDIA card with the v
 to the client, `nvidia-smi` listing it with 1465 MiB and the web helper with 5 MiB, AMD's
 `fdinfo` 12 KiB of VRAM and 2 MiB of GTT); the integrated chip's variable inside the Steam
 Linux Runtime (checked with `vulkaninfo` on the host only); an AMD dedicated card.
+
+## Hybrid machines (lot G-21, ADR 0068)
+
+A laptop with an integrated chip that drives the screen and an NVIDIA card. The case: the author's
+ASUS laptop (AMD Renoir, RTX 3060 Mobile, NVIDIA 620.73.04, supergfxd), Heroic's Flatpak 2.22.4,
+Petit Planet from Epic on GE-Proton11-17. HoYoPlay stayed white (its Chromium, refused a Vulkan
+surface once by Wine, tried both adapters again 1495 times), then the game stayed white (DXVK on
+the RTX: `Presenter: Failed to query present modes: -13`, under XWayland and Wine's Wayland driver,
+with or without the PRIME variables). `DXVK_FILTER_DEVICE_NAME=RADV` made both work.
+
+**What the compositor offers the NVIDIA card** (read in `desktop/compositor` for this lot):
+
+| What | The compositor | What NVIDIA's driver needs on a hybrid laptop |
+| --- | --- | --- |
+| linux-dmabuf | version 5, a default feedback: the main device is the render node of the chip that renders (the AMD chip), one tranche of every format and modifier its EGL imports, `LINEAR` included, external-only ones too (`dmabuf.rs`, `udev.rs::enable_dmabuf`); each buffer checked then imported by the renderer | a main device that is not its own tells it to draw then copy into a linear buffer the AMD chip reads (PRIME); `LINEAR` among the main device's formats. Mutter and KWin offer the same, the integrated chip's node first |
+| Explicit sync | `linux-drm-syncobj-v1` on the AMD chip's DRM device, when its driver waits on a timeline with an eventfd (`syncobj.rs`); a syncobj is a DRM object of the kernel, its file imported across devices | used by NVIDIA's Wayland WSI when offered (kernel 6.8 or later for its two fixes) |
+| XWayland | started with Mesa's EGL vendor only and the GBM backends without NVIDIA's (`mesa.rs`), its glamor on the AMD chip; DRI3 names the main device | an X11 client on the RTX allocates its buffers itself and hands them over through DRI3 and Present; XWayland imports them on the AMD chip |
+| The environment of what the session starts | `__EGL_VENDOR_LIBRARY_FILENAMES` of Mesa (EGL of OpenGL programs only); never `VK_DRIVER_FILES` (the shell's own, given back to children) | Vulkan's ICDs untouched: DXVK saw both cards |
+
+Nothing there refuses the NVIDIA card's buffers, and the same session on the same laptop showed a
+Steam game drawn by the RTX (Detroit, lot J-43). What differs in the failure is Heroic's Flatpak
+(NVIDIA's userspace from `org.freedesktop.Platform.GL.nvidia-620-73-04`), umu and GE-Proton. NVIDIA's
+open-gpu-kernel-modules issue 698 is alike: Vulkan games of Flatpaks failing beside a sleeping NVIDIA
+card, until `vulkaninfo` runs once on the host, or `nvidia-persistenced` runs. So the compositor is
+not changed (ADR 0068, « Not chosen »).
+
+**The policy** (`sherlock_ui::gpu`, `offload.rs`):
+- Every game started by SherlockOS sees one card: the variables of « The graphics card of a game »
+  above, from `sherlock_ui::gpu::game_environment`.
+- « Automatique » is the dedicated card for Steam's games, the integrated chip for every other
+  launcher's when the dedicated card is bound to `nvidia` (`automatic_game_card`); « Menu »'s line
+  says « Les jeux de Steam utilisent la carte graphique dédiée, les autres la puce intégrée. »,
+  and a game's « Automatique » « Suit le réglage du Menu : puce graphique intégrée. ». A dedicated
+  card of another driver takes every game, as before.
+- **Heroic's games** offer « Carte graphique » in « Options » (help: « S'applique au prochain
+  démarrage de Heroic. »). `sherlockos-heroic fix-games` (run by `open` and before each launch from
+  the interface, only while Heroic is not running) writes, into each installed game's settings
+  (Epic, GOG, Amazon), the variables of its card (`games-cards`, else « Menu »'s `card=` of
+  `games-onboarding`, else « Automatique »), taken from `sherlockos-gpu-run --game <card>` and
+  closed by `SHERLOCKOS_CARD=<card>`; at the next change ours are replaced, nothing else. A game
+  whose settings hold one of these variables without the mark (the author's
+  `DXVK_FILTER_DEVICE_NAME=RADV`) is left alone. Before Heroic's first start, its defaults get
+  « Automatique »'s card too, for the games installed while it runs.
+- **The Windows launchers** (the EA app, Ubisoft Connect, Battle.net, the Rockstar Games Launcher,
+  `wine-launcher.sh`): the launcher and the games it starts get « Menu »'s card, unless a card's
+  variable is set already. HoYoPlay is part of its game in Heroic. Star Citizen's RSI Launcher is
+  not changed.
+
+**Tests**: `a_game_sees_one_card_on_a_hybrid_machine` and `the_name_filter_needs_two_vendors`
+(`sherlock_ui::gpu`, a fake sysfs of the laptop); `the_game_variables_are_printed_for_the_helpers`
+(`gpu-run`); `the_card_of_each_game_is_kept_and_given` (`offload.rs`, a Heroic game on the
+integrated chip by « Automatique »); `test-heroic.sh` (every game its card, Fortnite chosen
+dedicated, the user's own kept, « Menu »'s change replacing ours once, Heroic's defaults);
+`test-wine-launchers.sh` (« Automatique », « Menu »'s card, the user's kept).
+
+**Not verified on a machine**: everything on the laptop. The desktop has one card, where nothing
+changes. To test there, in this order:
+1. Petit Planet with nothing of the user's: remove `DXVK_FILTER_DEVICE_NAME=RADV` from its
+   settings in Heroic, close Heroic, open it from « Lanceurs »; its settings then hold
+   `SHERLOCKOS_CARD=integrated` and the variables; HoYoPlay and the game show.
+2. Whether the RTX presents from the Flatpak once it is awake: with the card « Carte graphique
+   dédiée » for the game, run `vulkaninfo --summary` on the host (not in the Flatpak), then
+   launch; or `sudo systemctl start nvidia-persistenced` first. If it shows, the cause is the
+   sleeping card seen from the Flatpak (issue 698), not the compositor.
+3. A Windows game added by hand with « Carte graphique dédiée » (umu on the host, outside any
+   Flatpak) says whether umu and GE-Proton present from the RTX.
+4. `ls -l /dev/nvidia*`, `cat /sys/bus/pci/devices/0000:01:00.0/power/runtime_status` before the
+   launch, and the game's `DXVK` lines (`PROTON_LOG=1` in Heroic), for the record.
+
+When 2 or 3 shows the RTX presenting, `automatic_game_card` goes back to the dedicated card for
+those launchers (ADR 0068, « Consequences »).
 
 ## « Téléchargements » (lot J-45, issue #864)
 

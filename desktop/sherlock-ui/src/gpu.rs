@@ -400,6 +400,143 @@ pub fn offload_env_from(drm: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The card a game runs on, on a machine with a dedicated card (lot G-21, ADR 0068).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameCard {
+    /// The chip that drives the screen.
+    Integrated,
+    /// The card that does not.
+    Dedicated,
+}
+
+impl GameCard {
+    /// Its word in the Games interface's files and on `sherlockos-gpu-run --game`'s line.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Integrated => "integrated",
+            Self::Dedicated => "dedicated",
+        }
+    }
+}
+
+/// Where « Automatique » sends a game on this machine (ADR 0068). On a dedicated card bound to
+/// `nvidia`, only Steam's games are seen presenting their frames from it (Detroit, on the
+/// reference laptop, lot J-43): the games of Heroic's Flatpak never did (Petit Planet, GE-Proton
+/// through umu: `Failed to query present modes: -13` from DXVK on the NVIDIA card, white
+/// windows), so every other launcher's go to the chip that drives the screen until they are. A
+/// dedicated card of another driver takes every game, as before.
+pub fn automatic_game_card(chips: &[Chip], steam: bool) -> GameCard {
+    let nvidia = dedicated_environment(chips)
+        .is_some_and(|env| env.iter().any(|(k, _)| *k == "__NV_PRIME_RENDER_OFFLOAD"));
+    match (nvidia, steam) {
+        (true, false) => GameCard::Integrated,
+        _ => GameCard::Dedicated,
+    }
+}
+
+/// `automatic_game_card` for the chips under `drm`.
+pub fn automatic_game_card_from(drm: &Path, steam: bool) -> GameCard {
+    automatic_game_card(&chips(drm), steam)
+}
+
+/// The word of a chip's Vulkan device name that names it alone beside a card of another
+/// vendor, for DXVK's and VKD3D-Proton's filters (substrings of `deviceName`): RADV's
+/// « AMD Radeon Graphics (RADV RENOIR) », ANV's « Intel(R) UHD Graphics 620 (KBL GT2) »,
+/// « NVIDIA GeForce RTX 3060 Laptop GPU ».
+fn device_word(chip: &Chip) -> Option<&'static str> {
+    match chip.driver.as_str() {
+        "amdgpu" => Some("RADV"),
+        "i915" | "xe" => Some("Intel"),
+        "nvidia" => Some("NVIDIA"),
+        _ => None,
+    }
+}
+
+/// The variables that put a game on `card` and leave it alone visible to the game's Vulkan
+/// (lot G-21, ADR 0068), from `chips` and their PCI device ids (`devices`, in the same order;
+/// `None` where unknown). Empty on a machine without a dedicated card (`dedicated_environment`).
+///
+/// - Mesa's device selection layer: `MESA_VK_DEVICE_SELECT=<vendor>:<device>` makes the card
+///   the default device, and on the integrated chip `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1`
+///   lists it alone (lot J-43).
+/// - DXVK's and VKD3D-Proton's own filters, which hold where the layer is not installed (a
+///   Flatpak's runtime, the Steam Linux Runtime): `DXVK_FILTER_DEVICE_NAME` and
+///   `VKD3D_FILTER_DEVICE_NAME`, a word of the card's device name, only when the two cards are
+///   of different vendors. With two devices, DXVK picks the dedicated one, and a Chromium
+///   launcher (HoYoPlay, the Rockstar Games Launcher…) whose surface Wine refuses once tries
+///   every adapter again, without end (1495 times for HoYoPlay on the reference laptop).
+/// - On the dedicated card, its offload variables (`dedicated_environment`) first.
+pub fn game_environment_of(
+    chips: &[Chip],
+    devices: &[Option<u16>],
+    card: GameCard,
+) -> Vec<(String, String)> {
+    let Some(offload) = dedicated_environment(chips) else {
+        return Vec::new();
+    };
+    let Some(screen) = screen_chip(chips) else {
+        return Vec::new();
+    };
+    let index = |wanted: &Chip| chips.iter().position(|c| std::ptr::eq(c, wanted));
+    let other = chips
+        .iter()
+        .find(|c| !std::ptr::eq(*c, screen) && !c.boot_vga);
+    let (chosen, beside) = match card {
+        GameCard::Integrated => (Some(screen), other),
+        GameCard::Dedicated => (other, Some(screen)),
+    };
+    let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    let mut env: Vec<(String, String)> = match card {
+        GameCard::Integrated => vec![pair("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE", "1")],
+        GameCard::Dedicated => offload.iter().map(|(k, v)| pair(k, v)).collect(),
+    };
+    let Some(chosen) = chosen else {
+        return env;
+    };
+    if let Some(Some(device)) = index(chosen).and_then(|i| devices.get(i)) {
+        env.push((
+            "MESA_VK_DEVICE_SELECT".to_owned(),
+            format!("{:04x}:{device:04x}", chosen.vendor),
+        ));
+    }
+    let alone = beside.is_none_or(|b| b.vendor != chosen.vendor);
+    if let (true, Some(word)) = (alone, device_word(chosen)) {
+        env.push(pair("DXVK_FILTER_DEVICE_NAME", word));
+        env.push(pair("VKD3D_FILTER_DEVICE_NAME", word));
+    }
+    env
+}
+
+/// The PCI device id of a card, from its `device` folder (`/sys/class/drm/card0/device/device`).
+pub fn pci_device(device: &Path) -> Option<u16> {
+    let id = std::fs::read_to_string(device.join("device")).ok()?;
+    u16::from_str_radix(id.trim().trim_start_matches("0x"), 16).ok()
+}
+
+/// `game_environment_of` for the cards under `drm` (`/sys/class/drm`), read without waking
+/// any.
+pub fn game_environment(drm: &Path, card: GameCard) -> Vec<(String, String)> {
+    let Ok(entries) = std::fs::read_dir(drm) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(Chip, Option<u16>)> = entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.strip_prefix("card")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .filter_map(|entry| {
+            let device = entry.path().join("device");
+            Some((chip(&device)?, pci_device(&device)))
+        })
+        .collect();
+    found.sort_by_key(|(c, _)| !c.boot_vga);
+    let (chips, devices): (Vec<Chip>, Vec<Option<u16>>) = found.into_iter().unzip();
+    game_environment_of(&chips, &devices, card)
+}
+
 /// The Vulkan driver manifests in the loader's folders (`$XDG_DATA_DIRS`, `/etc`).
 fn manifests() -> Vec<PathBuf> {
     let data = std::env::var("XDG_DATA_DIRS")
@@ -713,6 +850,87 @@ mod tests {
             ])
         );
         Ok(())
+    }
+
+    /// Lot G-21: the laptop of the white Petit Planet (AMD Renoir, RTX 3060 Mobile). Each card
+    /// a game is given leaves it alone visible to DXVK, VKD3D-Proton and Mesa's layer; the
+    /// device ids come from sysfs.
+    #[test]
+    fn a_game_sees_one_card_on_a_hybrid_machine() -> std::io::Result<()> {
+        let root = fake_drm(
+            "game",
+            &[
+                ("card0", "0x10de", "nvidia", "0"),
+                ("card1", "0x1002", "amdgpu", "1"),
+            ],
+        )?;
+        std::fs::write(root.join("card0/device/device"), "0x2560\n")?;
+        std::fs::write(root.join("card1/device/device"), "0x1636\n")?;
+        let integrated = game_environment(&root, GameCard::Integrated);
+        let dedicated = game_environment(&root, GameCard::Dedicated);
+        let automatic = (
+            automatic_game_card_from(&root, false),
+            automatic_game_card_from(&root, true),
+        );
+        std::fs::remove_dir_all(&root)?;
+        let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            list.iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        assert_eq!(
+            integrated,
+            pairs(&[
+                ("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE", "1"),
+                ("MESA_VK_DEVICE_SELECT", "1002:1636"),
+                ("DXVK_FILTER_DEVICE_NAME", "RADV"),
+                ("VKD3D_FILTER_DEVICE_NAME", "RADV"),
+            ])
+        );
+        assert_eq!(
+            dedicated,
+            pairs(&[
+                ("__NV_PRIME_RENDER_OFFLOAD", "1"),
+                ("__VK_LAYER_NV_optimus", "NVIDIA_only"),
+                ("__GLX_VENDOR_LIBRARY_NAME", "nvidia"),
+                ("MESA_VK_DEVICE_SELECT", "10de:2560"),
+                ("DXVK_FILTER_DEVICE_NAME", "NVIDIA"),
+                ("VKD3D_FILTER_DEVICE_NAME", "NVIDIA"),
+            ])
+        );
+        // « Automatique »: Steam's games on the NVIDIA card, the others on the AMD chip.
+        assert_eq!(automatic, (GameCard::Integrated, GameCard::Dedicated));
+        Ok(())
+    }
+
+    /// Two chips of one vendor share their driver's name: no name filter, Mesa's layer alone;
+    /// a device id unknown is left out; another dedicated card than NVIDIA's takes every game;
+    /// one card gives nothing.
+    #[test]
+    fn the_name_filter_needs_two_vendors() {
+        let apu = [chip(AMD, AMDGPU, true), chip(AMD, AMDGPU, false)];
+        assert_eq!(
+            game_environment_of(&apu, &[Some(0x1636), None], GameCard::Dedicated),
+            vec![("DRI_PRIME".to_owned(), "1".to_owned())]
+        );
+        assert_eq!(
+            game_environment_of(&apu, &[Some(0x1636), None], GameCard::Integrated),
+            vec![
+                (
+                    "MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE".to_owned(),
+                    "1".to_owned()
+                ),
+                ("MESA_VK_DEVICE_SELECT".to_owned(), "1002:1636".to_owned()),
+            ]
+        );
+        assert_eq!(automatic_game_card(&apu, false), GameCard::Dedicated);
+        let intel = [chip(0x8086, "i915", true), chip(0x10de, "nvidia", false)];
+        let env = game_environment_of(&intel, &[None, None], GameCard::Integrated);
+        assert!(env.contains(&("DXVK_FILTER_DEVICE_NAME".to_owned(), "Intel".to_owned())));
+        assert!(!env.iter().any(|(k, _)| k == "MESA_VK_DEVICE_SELECT"));
+        let one = [chip(0x10de, "nvidia", true)];
+        assert!(game_environment_of(&one, &[Some(0x2489)], GameCard::Integrated).is_empty());
+        assert!(game_environment(Path::new("/nonexistent/drm"), GameCard::Dedicated).is_empty());
     }
 
     #[test]

@@ -231,7 +231,13 @@ impl App {
             },
             Action::Choose(card) => Choice {
                 line: (card == Card::Automatic)
-                    .then(|| line(t::MENU_CARD_AUTO_LINE))
+                    .then(|| {
+                        line(if self.gpu.steam_only {
+                            t::MENU_CARD_AUTO_LINE_STEAM
+                        } else {
+                            t::MENU_CARD_AUTO_LINE
+                        })
+                    })
                     .flatten(),
                 ..plain(
                     Lead::Nothing,

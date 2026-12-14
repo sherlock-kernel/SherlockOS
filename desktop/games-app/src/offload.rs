@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use games::source::Id;
-use sherlock_ui::gpu::Chip;
+use sherlock_ui::gpu::{Chip, GameCard};
 
 /// The variable that closes the card's words in a game's launch options.
 pub use games::source::steam::CARD_MARK;
@@ -21,24 +21,21 @@ const RENDERING: u64 = 64 << 20;
 /// Choices read at most.
 const MAX_CHOICES: usize = 1000;
 
-/// The variables for the cards under `drm`.
+/// The variables of the dedicated card for the cards under `drm` (lot G-21): its offload, and
+/// it alone visible to the game's Vulkan (`sherlock_ui::gpu::game_environment`).
 pub fn variables(drm: &Path) -> Vec<(String, String)> {
-    sherlock_ui::gpu::offload_env_from(drm)
+    sherlock_ui::gpu::game_environment(drm, GameCard::Dedicated)
 }
 
 /// The variables that keep a game on the chip that drives the screen when there is a dedicated
 /// card: Mesa's device selection layer lists that chip alone to Vulkan, whatever the vendor of
-/// the other (DXVK and VKD3D would pick the dedicated card first). OpenGL stays on it unless
-/// told otherwise.
+/// the other (DXVK and VKD3D would pick the dedicated card first), and DXVK's and VKD3D's own
+/// filters name it where the layer is missing (lot G-21). OpenGL stays on it unless told
+/// otherwise.
 pub fn integrated_variables(drm: &Path) -> Vec<(String, String)> {
-    if sherlock_ui::gpu::dedicated_from(drm).is_none() {
-        return Vec::new();
-    }
-    vec![(
-        "MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE".to_owned(),
-        "1".to_owned(),
-    )]
+    sherlock_ui::gpu::game_environment(drm, GameCard::Integrated)
 }
+
 /// The vendors of the card that drives the screen and of the dedicated one, if any.
 pub fn vendors(drm: &Path) -> (Option<&'static str>, Option<&'static str>) {
     let chips = sherlock_ui::gpu::chips(drm);
@@ -84,10 +81,11 @@ impl Card {
     }
 
     /// The card this choice means, `default` being the one of « Menu »: « Automatique » follows
-    /// it, and is the dedicated card there.
-    pub fn resolve(self, default: Self) -> Self {
+    /// it, and is `automatic` there (the dedicated card, or the integrated chip for a game that
+    /// is not Steam's beside an NVIDIA card, ADR 0068).
+    pub fn resolve(self, default: Self, automatic: Self) -> Self {
         match (self, default) {
-            (Self::Automatic, Self::Automatic) => Self::Dedicated,
+            (Self::Automatic, Self::Automatic) => automatic,
             (Self::Automatic, other) => other,
             (chosen, _) => chosen,
         }
@@ -105,6 +103,9 @@ pub struct Cards {
     pub file: Option<PathBuf>,
     /// Read back after a launch, forgotten when the game's choice changes.
     pub seen: HashMap<Id, Card>,
+    /// « Automatique » sends only Steam's games to the dedicated card, the others' to the
+    /// integrated chip: a dedicated card bound to `nvidia` (lot G-21, ADR 0068).
+    pub steam_only: bool,
 }
 
 impl Cards {
@@ -125,6 +126,8 @@ impl Cards {
             chosen,
             file: Some(file),
             seen: HashMap::new(),
+            steam_only: sherlock_ui::gpu::automatic_game_card_from(drm, false)
+                == GameCard::Integrated,
         }
     }
 
@@ -168,9 +171,18 @@ impl Cards {
         }
     }
 
+    /// What « Automatique » of « Menu » means for `id` (`steam_only`).
+    pub fn automatic(&self, id: &Id) -> Card {
+        if self.steam_only && id.source() != games::source::steam::KEY {
+            Card::Integrated
+        } else {
+            Card::Dedicated
+        }
+    }
+
     /// The card `id` starts on, `default` being the choice of « Menu ».
     pub fn planned(&self, id: &Id, default: Card) -> Card {
-        self.of(id).resolve(default)
+        self.of(id).resolve(default, self.automatic(id))
     }
 
     /// The variables `id` gets in its launch options, `CARD_MARK` last: none without a choice
@@ -451,7 +463,12 @@ mod tests {
         let file = dir.join("config/sherlockos/games-cards");
         let mut cards = Cards::read(&drm, file.clone());
         assert!(cards.choice());
-        assert_eq!(cards.dedicated.len(), 3, "NVIDIA's PRIME render offload");
+        assert_eq!(
+            cards.dedicated.len(),
+            5,
+            "NVIDIA's PRIME render offload, DXVK's and VKD3D's filters"
+        );
+        assert!(cards.steam_only, "an NVIDIA card");
         let (one, two) = (games::source::steam::id(620), games::source::steam::id(400));
         cards.seen.insert(one.clone(), Card::Dedicated);
         cards.choose(&one, Card::Integrated);
@@ -463,13 +480,13 @@ mod tests {
         assert_eq!(again.of(&one), Card::Integrated);
         assert_eq!(again.of(&two), Card::Automatic);
         let mark = (CARD_MARK.to_owned(), "integrated".to_owned());
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
         assert_eq!(
             cards.given(&one, Card::Automatic),
             [
-                (
-                    "MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE".to_owned(),
-                    "1".to_owned()
-                ),
+                pair("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE", "1"),
+                pair("DXVK_FILTER_DEVICE_NAME", "RADV"),
+                pair("VKD3D_FILTER_DEVICE_NAME", "RADV"),
                 mark
             ]
         );
@@ -478,6 +495,21 @@ mod tests {
         assert_eq!(given.last().unwrap().1, "dedicated");
         assert_eq!(cards.planned(&two, Card::Integrated), Card::Integrated);
         assert_eq!(cards.planned(&one, Card::Dedicated), Card::Integrated);
+        // Lot G-21: beside an NVIDIA card, « Automatique » keeps a game that is not Steam's on
+        // the integrated chip; « Menu »'s own choice and the game's still win.
+        let heroic = Id::new("heroic", "legendary:petitplanet");
+        assert_eq!(cards.planned(&heroic, Card::Automatic), Card::Integrated);
+        assert_eq!(
+            cards.given(&heroic, Card::Automatic).last().unwrap().1,
+            "integrated"
+        );
+        assert_eq!(cards.planned(&heroic, Card::Dedicated), Card::Dedicated);
+        assert_eq!(cards.planned(&two, Card::Automatic), Card::Dedicated);
+        let other = Cards {
+            steam_only: false,
+            ..cards.clone()
+        };
+        assert_eq!(other.planned(&heroic, Card::Automatic), Card::Dedicated);
         cards.choose(&one, Card::Automatic);
         assert!(Cards::read(&drm, file).chosen.is_empty());
         assert!(Cards::default().given(&two, Card::Automatic).is_empty());

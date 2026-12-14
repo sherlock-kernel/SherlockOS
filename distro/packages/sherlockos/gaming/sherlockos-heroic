@@ -9,8 +9,9 @@
 #   sherlockos-heroic open        install when missing, then open Heroic
 #   sherlockos-heroic status      installed, installing or absent
 #   sherlockos-heroic fix-games   HoYoverse's games get the settings their anti-cheat needs
-#                                 (UMU_USE_STEAM=1…), only while Heroic is not running; `open`
-#                                 does it before starting Heroic
+#                                 (UMU_USE_STEAM=1…), and with two cards every game its graphics
+#                                 card, only while Heroic is not running; `open` does it before
+#                                 starting Heroic
 #
 # Heroic is the Flatpak com.heroicgameslauncher.hgl from Flathub, installed for the user (no
 # root), as Discord is; a native Heroic (`heroic` in the search path, the AUR's) is used as it is.
@@ -155,9 +156,10 @@ configure() {
     fi
     name=$(latest_proton) || die "no GE-Proton in $proton_dir"
     mkdir -p "$heroic_dir"
-    python3 -I - "$proton_dir/$name/proton" "$name" "$prefixes" "$heroic_dir/config.json.tmp" <<'EOF'
+    python3 -I - "$proton_dir/$name/proton" "$name" "$prefixes" "$heroic_dir/config.json.tmp" \
+        "$(card_variables)" <<'EOF'
 import json, sys
-proton, name, prefixes, path = sys.argv[1:]
+proton, name, prefixes, path, cards = sys.argv[1:]
 config = {
     "defaultSettings": {
         "wineVersion": {"bin": proton, "name": name, "type": "proton"},
@@ -168,6 +170,16 @@ config = {
     },
     "version": "v0",
 }
+# With two cards, a game installed while Heroic runs takes « Automatique »'s card from here
+# (lot G-21); fix-games writes each game's own at Heroic's next start.
+for line in cards.splitlines():
+    card, _, rest = line.partition(" ")
+    if card != "auto":
+        continue
+    pairs = [w.split("=", 1) for w in rest.split() if "=" in w]
+    offloaded = any(k in ("__NV_PRIME_RENDER_OFFLOAD", "DRI_PRIME") for k, _ in pairs)
+    pairs.append(["SHERLOCKOS_CARD", "dedicated" if offloaded else "integrated"])
+    config["defaultSettings"]["enviromentOptions"] = [{"key": k, "value": v} for k, v in pairs]
 with open(path, "w", encoding="utf-8") as file:
     json.dump(config, file, indent=2)
 EOF
@@ -189,25 +201,56 @@ heroic_running() {
     grep -qx "$APP" < <(flatpak ps --columns=application 2>/dev/null)
 }
 
+# The graphics card of every game, on a machine with a dedicated card (lot G-21, ADR 0068): the
+# variables of the card chosen for it in the Games interface ($XDG_CONFIG_HOME/sherlockos/
+# games-cards, `heroic:<runner>:<appName> <card>`), or in its « Menu » (`card=` of
+# $XDG_STATE_HOME/sherlockos/games-onboarding), « Automatique » otherwise: the integrated chip
+# beside an NVIDIA card, whose frames Heroic's games never showed (Petit Planet white, DXVK's
+# `Failed to query present modes: -13`). The variables come from `sherlockos-gpu-run --game`, the
+# Games interface's own code: the card alone visible to DXVK, VKD3D-Proton and Mesa's layer, so
+# that HoYoPlay's Chromium cannot try two adapters without end. They are closed by
+# SHERLOCKOS_CARD=<card>; a game whose settings name one of them without it is the user's choice,
+# left alone. Printed as `<card> <NAME=value>…`, a line per card; nothing with one card.
+card_variables() {
+    local card lines
+    command -v sherlockos-gpu-run >/dev/null || return 0
+    for card in integrated dedicated auto; do
+        lines=$(sherlockos-gpu-run --game "$card" 2>/dev/null) || return 0
+        [[ -n $lines ]] || return 0
+        printf '%s %s\n' "$card" "$(tr '\n' ' ' <<<"$lines")"
+    done
+}
+
 # HoYoverse's games from Epic (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Petit Planet,
 # Honkai Impact 3rd): their anti-cheat (HoYoKProtect, mhypbase.dll) loads its kernel driver unless
 # it runs in the environment of Steam, and the game exits (`initDriver Failed: Error [4,643,0]`).
 # Each one's own settings get, when they lack them, UMU_USE_STEAM=1 (umu starts the game through
-# its steam.exe), WINE_DISABLE_VULKAN_OPWR=1 and PROTON_USE_XALIA=0 (docs/games.md). Only while
-# Heroic is not running; nothing else of the game's settings changes.
+# its steam.exe), WINE_DISABLE_VULKAN_OPWR=1 and PROTON_USE_XALIA=0 (docs/games.md). Every game,
+# with two cards, gets its card (card_variables). Only while Heroic is not running; nothing else
+# of the game's settings changes.
 fix_games() {
-    local installed="$heroic_dir/legendaryConfig/legendary/installed.json"
+    local state_home cards
     if heroic_running; then
         say "Heroic is running: the games' settings are left for its next start"
         return 0
     fi
-    [[ -f $installed ]] || return 0
-    python3 -I - "$installed" "$heroic_dir" <<'EOF'
+    state_home=$(xdg "${XDG_STATE_HOME:-}" "$HOME/.local/state")
+    cards=$(card_variables)
+    python3 -I - "$heroic_dir" "$config_home/sherlockos/games-cards" \
+        "$state_home/sherlockos/games-onboarding" "$cards" <<'EOF'
 import json, os, re, sys
 
-installed_path, heroic = sys.argv[1:]
+heroic, chosen_path, menu_path, cards_text = sys.argv[1:]
 NEEDED = [("UMU_USE_STEAM", "1"), ("WINE_DISABLE_VULKAN_OPWR", "1"), ("PROTON_USE_XALIA", "0")]
 TITLES = {"genshin impact", "honkai star rail", "zenless zone zero", "petit planet", "honkai impact 3rd"}
+MARK = "SHERLOCKOS_CARD"
+# Every variable a card may give (sherlock_ui::gpu::game_environment).
+CARD_KEYS = {
+    "MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE", "MESA_VK_DEVICE_SELECT", "DXVK_FILTER_DEVICE_NAME",
+    "VKD3D_FILTER_DEVICE_NAME", "__NV_PRIME_RENDER_OFFLOAD", "__VK_LAYER_NV_optimus",
+    "__GLX_VENDOR_LIBRARY_NAME", "DRI_PRIME", MARK,
+}
+APP = re.compile(r"[A-Za-z0-9_.-]+")
 
 
 def plain(title):
@@ -245,22 +288,72 @@ def load(path):
             value = json.load(file)
     except FileNotFoundError:
         return None
-    return value if isinstance(value, dict) else None
+    return value if isinstance(value, (dict, list)) else None
 
 
-try:
-    games = load(installed_path) or {}
-except (OSError, ValueError) as error:
-    sys.exit(f"sherlockos-heroic: {installed_path}: {error}")
+def lines(path):
+    try:
+        with open(path, encoding="utf-8") as file:
+            return file.read(1 << 20).splitlines()
+    except OSError:
+        return []
+
+
+def games():
+    """(runner, appName, Legendary's entry or None) of every game Heroic installed."""
+    found = []
+    try:
+        legendary = load(os.path.join(heroic, "legendaryConfig/legendary/installed.json")) or {}
+    except (OSError, ValueError) as error:
+        print(f"sherlockos-heroic: Legendary's installed.json: {error}", file=sys.stderr)
+        legendary = {}
+    if isinstance(legendary, dict):
+        found += [("legendary", app, game) for app, game in sorted(legendary.items())
+                  if isinstance(game, dict) and not game.get("is_dlc")]
+    for runner, name, key in [("gog", "gog_store/installed.json", "appName"),
+                              ("nile", "nile_config/nile/installed.json", "id")]:
+        try:
+            listed = load(os.path.join(heroic, name)) or []
+        except (OSError, ValueError):
+            listed = []
+        if isinstance(listed, dict):
+            listed = listed.get("installed") or []
+        if isinstance(listed, list):
+            found += [(runner, str(g.get(key, "")), None) for g in listed
+                      if isinstance(g, dict) and not g.get("is_dlc")]
+    return found
+
+
+# The variables of each card, the card « Automatique » means, the choices made.
+cards = {}
+for line in cards_text.splitlines():
+    card, _, rest = line.partition(" ")
+    pairs = [w.split("=", 1) for w in rest.split() if "=" in w]
+    cards[card] = [(k, v) for k, v in pairs if k in CARD_KEYS]
+if cards.get("auto") is not None:
+    offloaded = any(k in ("__NV_PRIME_RENDER_OFFLOAD", "DRI_PRIME") for k, _ in cards["auto"])
+    auto = "dedicated" if offloaded else "integrated"
+chosen = {}
+for line in lines(chosen_path):
+    words = line.split()
+    if len(words) == 2 and words[0].startswith("heroic:") and words[1] in ("dedicated", "integrated"):
+        chosen[words[0][len("heroic:"):]] = words[1]
+menu = "auto"
+for line in lines(menu_path):
+    if line.startswith("card=") and line[5:].strip() in ("dedicated", "integrated"):
+        menu = line[5:].strip()
+
 try:
     defaults = (load(os.path.join(heroic, "config.json")) or {}).get("defaultSettings") or {}
-except (OSError, ValueError):
+except (OSError, ValueError, AttributeError):
     defaults = {}
 
-for app, game in sorted(games.items()):
-    if not isinstance(game, dict) or game.get("is_dlc") or not hoyoverse(game):
+for runner, app, game in games():
+    if not APP.fullmatch(app) or app.startswith("."):
         continue
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", app) or app.startswith("."):
+    needed = list(NEEDED) if game is not None and hoyoverse(game) else []
+    card = chosen.get(f"{runner}:{app}", menu) if len(cards) == 3 else None
+    if not needed and card is None:
         continue
     path = os.path.join(heroic, "GamesConfig", app + ".json")
     try:
@@ -269,8 +362,10 @@ for app, game in sorted(games.items()):
         print(f"sherlockos-heroic: {path} is not read ({error}): left as it is", file=sys.stderr)
         continue
     if config is None:
-        # Heroic never wrote the game's settings: they are its defaults, these three added.
+        # Heroic never wrote the game's settings: they are its defaults, ours added.
         config = {app: {}, "version": "v0", "explicit": True}
+    if not isinstance(config, dict):
+        continue
     settings = config.setdefault(app, {})
     if not isinstance(settings, dict):
         continue
@@ -282,17 +377,33 @@ for app, game in sorted(games.items()):
     if not isinstance(options, list):
         continue
     # A key is there under its name, or written « NAME=value » in Heroic's field.
-    present = {str(o.get("key", "")).split("=", 1)[0].strip() for o in options if isinstance(o, dict)}
-    missing = [(key, value) for key, value in NEEDED if key not in present]
-    if not missing:
+    def name(option):
+        return str(option.get("key", "")).split("=", 1)[0].strip() if isinstance(option, dict) else ""
+    present = {name(o) for o in options}
+    wanted = options
+    said = []
+    if card is not None:
+        ours = MARK in present
+        if ours or not (present & CARD_KEYS):
+            resolved = auto if card == "auto" else card
+            given = cards[card] + [(MARK, resolved)]
+            kept = [o for o in options if not (ours and name(o) in CARD_KEYS)]
+            wanted = kept + [{"key": k, "value": v} for k, v in given]
+            if wanted != options:
+                said.append(f"the {resolved} graphics card")
+    missing = [(key, value) for key, value in needed if key not in present]
+    if missing:
+        wanted = wanted + [{"key": k, "value": v} for k, v in missing]
+        said.append(", ".join(k for k, _ in missing))
+    if not said:
         continue
-    settings["enviromentOptions"] = options + [{"key": k, "value": v} for k, v in missing]
+    settings["enviromentOptions"] = wanted
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as file:
         json.dump(config, file, indent=2)
     os.replace(path + ".tmp", path)
-    title = game.get("title", app)
-    print(f"sherlockos-heroic: {title}: {', '.join(k for k, _ in missing)} added", file=sys.stderr)
+    title = game.get("title", app) if game is not None else app
+    print(f"sherlockos-heroic: {title}: {'; '.join(said)} added", file=sys.stderr)
 EOF
 }
 

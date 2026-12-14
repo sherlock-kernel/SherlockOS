@@ -4,7 +4,8 @@
 # Heroic's defaults, then opens it; the next one opens it only; a config.json of Heroic's is
 # never changed; a GE-Proton whose checksum does not match is not used; GE-Proton's release
 # named as before 11-17 still read; HoYoverse's games get UMU_USE_STEAM and the two others in
-# their own settings, only when missing and only while Heroic is not running. `just
+# their own settings, only when missing and only while Heroic is not running; with two cards,
+# every game its graphics card, the user's own left alone (lot G-21). `just
 # test-update`, and the `scripts` job of the CI.
 set -euo pipefail
 
@@ -72,6 +73,25 @@ ps) if [[ -f $FAKE_ROOT/running ]]; then echo com.heroicgameslauncher.hgl; fi ;;
 esac
 STUB
 printf '#!/bin/sh\nexit 1\n' >"$root/bin/pgrep"
+# sherlockos-gpu-run --game: one card (nothing) unless $FAKE_CARDS, then the reference laptop's
+# (an AMD chip that drives the screen, an RTX 3060 Mobile), « auto » being the AMD chip.
+cat >"$root/bin/sherlockos-gpu-run" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 == --game ]] || exit 2
+[[ -n ${FAKE_CARDS:-} ]] || exit 0
+case $2 in
+integrated | auto)
+    printf '%s\n' MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1 MESA_VK_DEVICE_SELECT=1002:1636 \
+        DXVK_FILTER_DEVICE_NAME=RADV VKD3D_FILTER_DEVICE_NAME=RADV
+    ;;
+dedicated)
+    printf '%s\n' __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only \
+        __GLX_VENDOR_LIBRARY_NAME=nvidia MESA_VK_DEVICE_SELECT=10de:2560 \
+        DXVK_FILTER_DEVICE_NAME=NVIDIA VKD3D_FILTER_DEVICE_NAME=NVIDIA
+    ;;
+*) exit 2 ;;
+esac
+STUB
 chmod 755 "$root/bin/"*
 export PATH="$root/bin:/usr/bin:/bin" FAKE_CALLS="$root/calls" FAKE_RELEASE="$release"
 export FAKE_ROOT="$root" HOME="$root/home"
@@ -219,5 +239,68 @@ before=$(cat "$heroic"/GamesConfig/*.json)
 "$script" fix-games >"$root/log" 2>&1 || fail "the second fix-games failed"
 [[ $(cat "$heroic"/GamesConfig/*.json) == "$before" ]] || fail "the games' settings written twice"
 ! grep -q 'added' "$root/log" || fail "the second fix-games added something"
+
+# Two cards (lot G-21): every game gets its card, closed by SHERLOCKOS_CARD. « Automatique »
+# is the AMD chip; Fortnite was given the NVIDIA card in the Games interface; a GOG game whose
+# settings name a card's variable of the user's own is left alone; a game of Amazon gets it too.
+export FAKE_CARDS=1
+mkdir -p "$HOME/.config/sherlockos" "$heroic/gog_store" "$heroic/nile_config/nile"
+echo 'heroic:legendary:Fortnite dedicated' >"$HOME/.config/sherlockos/games-cards"
+echo '{"installed": [{"appName": "1207658924", "platform": "windows"}]}' >"$heroic/gog_store/installed.json"
+echo '[{"id": "amzn1.adg.product.0a1b", "path": "/games/x"}]' >"$heroic/nile_config/nile/installed.json"
+cat >"$heroic/GamesConfig/1207658924.json" <<'EOF'
+{"1207658924": {"enviromentOptions": [{"key": "DXVK_FILTER_DEVICE_NAME", "value": "RADV"}]}, "version": "v0"}
+EOF
+gog=$(cat "$heroic/GamesConfig/1207658924.json")
+"$script" fix-games >"$root/log" 2>&1 || { cat "$root/log" >&2; fail "fix-games with two cards failed"; }
+[[ $(cat "$heroic/GamesConfig/1207658924.json") == "$gog" ]] || fail "the user's own card was replaced"
+check_cards() {
+    python3 -I - "$heroic/GamesConfig" "$1" <<'EOF'
+import json, os, sys
+folder, menu = sys.argv[1:]
+amd = [("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE", "1"), ("MESA_VK_DEVICE_SELECT", "1002:1636"),
+       ("DXVK_FILTER_DEVICE_NAME", "RADV"), ("VKD3D_FILTER_DEVICE_NAME", "RADV"),
+       ("SHERLOCKOS_CARD", "integrated")]
+nvidia = [("__NV_PRIME_RENDER_OFFLOAD", "1"), ("__VK_LAYER_NV_optimus", "NVIDIA_only"),
+          ("__GLX_VENDOR_LIBRARY_NAME", "nvidia"), ("MESA_VK_DEVICE_SELECT", "10de:2560"),
+          ("DXVK_FILTER_DEVICE_NAME", "NVIDIA"), ("VKD3D_FILTER_DEVICE_NAME", "NVIDIA"),
+          ("SHERLOCKOS_CARD", "dedicated")]
+auto = nvidia if menu == "dedicated" else amd
+def env(app):
+    config = json.load(open(os.path.join(folder, app + ".json")))
+    return config[app], [(o["key"], o["value"]) for o in config[app]["enviromentOptions"]]
+hoyo = [("UMU_USE_STEAM", "1"), ("WINE_DISABLE_VULKAN_OPWR", "1"), ("PROTON_USE_XALIA", "0")]
+settings, options = env("Fortnite")
+assert settings["showFps"] is True and options == [("DXVK_HUD", "fps")] + nvidia, options
+settings, options = env("zzz")
+assert options == [("DXVK_HUD", "fps")] + hoyo + auto, options
+settings, options = env("41869934302e4b8cafac2d3c0e7c293d")
+assert settings["showFps"] is True and options == [("DXVK_HUD", "fps")] + hoyo + auto, options
+settings, options = env("amzn1.adg.product.0a1b")
+assert options == [("DXVK_HUD", "fps")] + auto, options
+EOF
+}
+check_cards auto || fail "the cards are not given to Heroic's games"
+grep -q 'the integrated graphics card added' "$root/log" || fail "fix-games does not say the card"
+
+# « Menu » says the dedicated card: ours replaced, once; then nothing written again.
+mkdir -p "$HOME/.local/state/sherlockos"
+printf 'done=1\ncard=dedicated\n' >"$HOME/.local/state/sherlockos/games-onboarding"
+"$script" fix-games >"$root/log" 2>&1 || fail "fix-games after « Menu »'s change failed"
+check_cards dedicated || fail "the card of « Menu » is not given"
+before=$(cat "$heroic"/GamesConfig/*.json)
+"$script" fix-games >"$root/log" 2>&1 || fail "the next fix-games failed"
+[[ $(cat "$heroic"/GamesConfig/*.json) == "$before" ]] || fail "the cards written twice"
+
+# A Heroic never started, two cards: its defaults hold « Automatique »'s card.
+rm -rf "$HOME" "$root/installed"
+"$script" open >"$root/log" 2>&1 || { cat "$root/log" >&2; fail "the first open with two cards failed"; }
+python3 -I - "$heroic/config.json" <<'EOF' || fail "Heroic's defaults lack the card"
+import json, sys
+options = json.load(open(sys.argv[1]))["defaultSettings"]["enviromentOptions"]
+pairs = [(o["key"], o["value"]) for o in options]
+assert ("DXVK_FILTER_DEVICE_NAME", "RADV") in pairs and pairs[-1] == ("SHERLOCKOS_CARD", "integrated"), pairs
+EOF
+unset FAKE_CARDS
 
 echo "sherlockos-heroic: ok"

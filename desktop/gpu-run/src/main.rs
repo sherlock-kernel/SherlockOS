@@ -2,10 +2,19 @@
 //! graphics card, like Arch's `prime-run` (ADR 0062, `docs/hardware.md`). The card and its
 //! environment come from `sherlock_ui::gpu`, read from `/sys/class/drm`. Without a dedicated
 //! card the program starts unchanged. The program replaces this one (`exec`).
+//!
+//! `sherlockos-gpu-run --game <integrated|dedicated|auto>` prints instead the variables a game
+//! gets on that card, `NAME=value` a line, none on a machine with one card (lot G-21,
+//! ADR 0068): what the helpers of Heroic and of the Windows launchers give their games, from
+//! the same code as the Games interface (`sherlock_ui::gpu::game_environment`). `auto` is
+//! « Automatique » for a game that is not Steam's.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, ExitCode};
+
+use sherlock_ui::gpu::GameCard;
 
 /// What the shell's renderer choice sets (ADR 0018) and a program on the dedicated card must
 /// not inherit: the Vulkan loader would see only the driver of the chip that drives the screen.
@@ -36,8 +45,42 @@ fn command(
     Some(command)
 }
 
+/// The card `--game` names, `auto` resolved for a game that is not Steam's.
+fn game_card(word: &OsStr, drm: &Path) -> Option<GameCard> {
+    match word.to_str()? {
+        "integrated" => Some(GameCard::Integrated),
+        "dedicated" => Some(GameCard::Dedicated),
+        "auto" => Some(sherlock_ui::gpu::automatic_game_card_from(drm, false)),
+        _ => None,
+    }
+}
+
+/// The lines `--game` prints.
+fn game_lines(card: GameCard, drm: &Path) -> String {
+    sherlock_ui::gpu::game_environment(drm, card)
+        .into_iter()
+        .map(|(k, v)| format!("{k}={v}\n"))
+        .collect()
+}
+
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--game") {
+        let drm = Path::new("/sys/class/drm");
+        let Some(card) = args
+            .get(1)
+            .filter(|_| args.len() == 2)
+            .and_then(|w| game_card(w, drm))
+        else {
+            let _ = std::io::Write::write_all(
+                &mut std::io::stderr(),
+                b"usage: sherlockos-gpu-run --game integrated|dedicated|auto\n",
+            );
+            return ExitCode::from(2);
+        };
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), game_lines(card, drm).as_bytes());
+        return ExitCode::SUCCESS;
+    }
     let Some(mut command) = command(&args, sherlock_ui::gpu::dedicated()) else {
         // A usage error: the program to start is missing.
         let _ = std::io::Write::write_all(
@@ -64,6 +107,26 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
+    }
+
+    /// `--game`: the words of the cards, `auto` resolved, nothing on a machine without cards.
+    #[test]
+    fn the_game_variables_are_printed_for_the_helpers() {
+        let none = Path::new("/nonexistent/drm");
+        assert_eq!(
+            game_card(OsStr::new("integrated"), none),
+            Some(GameCard::Integrated)
+        );
+        assert_eq!(
+            game_card(OsStr::new("dedicated"), none),
+            Some(GameCard::Dedicated)
+        );
+        assert_eq!(
+            game_card(OsStr::new("auto"), none),
+            Some(GameCard::Dedicated)
+        );
+        assert_eq!(game_card(OsStr::new("nvidia"), none), None);
+        assert_eq!(game_lines(GameCard::Integrated, none), "");
     }
 
     #[test]
