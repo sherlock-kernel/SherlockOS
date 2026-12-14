@@ -206,12 +206,39 @@ fn more_cards_come_on_demand() {
     assert!(simulator(&app).find("Afficher plus").is_err());
 }
 
+/// What `sherlockos-update` left: three updates waiting, GIMP's among them; Spotify has a
+/// new version on Flathub.
+fn waiting_updates(system: &System) {
+    let state = &system.paths.update_state;
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    std::fs::write(
+        state,
+        "checked=2026-12-14T03:00:12Z\nresult=available\navailable=3\n",
+    )
+    .unwrap();
+    std::fs::write(
+        state.with_file_name("plan"),
+        "gimp 3.0.6-1 3.0.8-1\nlibfoo 1.0-1 1.1-1\nvlc 3.0.21-1 3.0.22-1\n",
+    )
+    .unwrap();
+    std::fs::write(system.dir.join("flathub-updates"), "com.spotify.Client\n").unwrap();
+}
+
 #[test]
-fn updates_are_control_rooms() {
+fn updates_say_what_waits_and_stay_control_rooms() {
     let system = fixture::system("updates");
+    waiting_updates(&system);
     let mut app = loaded(&system);
     let _ = app.update(Message::Open(Section::Updates));
-    assert!(shows(&app, "Les mises à jour se font dans Control Room"));
+    assert!(shows(&app, "Lecture de l'état des mises à jour…"));
+    let read = crate::updates::read_updates(&system.paths, true);
+    let _ = app.update(Message::UpdatesRead(Box::new(read)));
+    assert!(shows(&app, "3 mises à jour attendent."));
+    // GIMP is installed from Arch and in the plan; VLC is in the plan, not installed.
+    assert!(shows(&app, "GIMP") && shows(&app, "3.0.6-1 → 3.0.8-1"));
+    assert!(simulator(&app).find("VLC").is_err());
+    assert!(shows(&app, "Spotify"), "Flathub's new version");
+    assert!(shows(&app, "4"), "the count beside the section");
     assert!(matches!(
         clicked(&app, "Ouvrir Control Room")[..],
         [Message::OpenUpdates]
@@ -221,6 +248,97 @@ fn updates_are_control_rooms() {
         &app,
         "Control Room ne s'est pas ouvert. Réessaie dans un instant."
     ));
+    // Offline, flatpak is not asked; Flathub's versions are said unknown.
+    let log = system.dir.join("flatpak.log");
+    let _ = std::fs::remove_file(&log);
+    let offline = crate::updates::read_updates(&system.paths, false);
+    assert!(!log.exists());
+    let _ = app.update(Message::UpdatesRead(Box::new(offline)));
+    assert!(shows(
+        &app,
+        "Flathub n'est pas joignable\u{a0}: ses nouvelles versions ne sont pas connues."
+    ));
+    std::fs::write(&system.paths.update_state, "result=up-to-date\n").unwrap();
+    let read = crate::updates::read_updates(&system.paths, true);
+    let _ = app.update(Message::UpdatesRead(Box::new(read)));
+    assert!(shows(&app, "Le système est à jour."));
+}
+
+#[test]
+fn installed_ones_by_their_source_each_with_its_button() {
+    let system = fixture::system("installed");
+    let mut app = loaded(&system);
+    let _ = app.update(Message::Open(Section::Installed));
+    settle(&mut app);
+    assert!(shows(&app, "DEPUIS ARCH LINUX") && shows(&app, "DEPUIS FLATHUB"));
+    assert!(shows(&app, "Thunderbird") && shows(&app, "Spotify") && shows(&app, "GIMP"));
+    let removing = clicked(&app, "Retirer");
+    assert!(
+        matches!(&removing[..], [Message::RemoveApp(id)] if id == "org.gimp.GIMP"),
+        "{removing:?}"
+    );
+    let _ = app.update(Message::RemoveApp("org.gimp.GIMP".into()));
+    let sheet = app.sheet.as_ref().unwrap();
+    assert_eq!(sheet.id, "org.gimp.GIMP");
+    assert_eq!(sheet.action, crate::sheet::Action::Asked, "its plan asked");
+}
+
+#[test]
+fn offline_the_sheets_stay_readable() {
+    let system = fixture::system("offline");
+    let mut app = loaded(&system);
+    let _ = app.update(Message::Connectivity(false));
+    assert!(shows(
+        &app,
+        "Hors ligne\u{a0}: les fiches restent lisibles, les captures d'écran et les installations \
+         reviennent avec la connexion."
+    ));
+    let _ = app.update(Message::OpenSheet("org.gimp.GIMP".into()));
+    settle_sheet(&mut app, &system);
+    assert!(shows(
+        &app,
+        "Les captures d'écran reviennent avec la connexion."
+    ));
+    assert!(
+        !system.dir.join("curl.log").exists(),
+        "nothing asked of the network"
+    );
+    assert!(shows(
+        &app,
+        "GIMP est un éditeur d'images libre, pour retoucher des photos et dessiner."
+    ));
+    // Back online: the screenshots come.
+    let _ = app.update(Message::Connectivity(true));
+    settle_sheet(&mut app, &system);
+    assert_eq!(app.sheet.as_ref().unwrap().shots.len(), 2);
+}
+
+#[test]
+fn an_old_flathub_catalog_says_its_age_and_is_refreshed() {
+    let system = fixture::system("old");
+    let catalog = system
+        .locations
+        .root
+        .join("var/lib/flatpak/appstream/flathub/x86_64/active/appstream.xml.gz");
+    let touched = std::process::Command::new("touch")
+        .args(["-d", "10 days ago"])
+        .arg(&catalog)
+        .status()
+        .unwrap();
+    assert!(touched.success());
+    let app = loaded(&system);
+    assert!(shows(
+        &app,
+        "Le catalogue de Flathub a 10 jours\u{a0}: il se met à jour avec le système, ou à \
+         l'ouverture de Supplies quand l'ordinateur est en ligne."
+    ));
+    assert!(crate::updates::older_than(
+        app.shelf.as_ref().unwrap().flathub_updated,
+        crate::app::REFRESH_AFTER
+    ));
+    assert!(crate::updates::refresh_flathub(&system.paths));
+    let log = std::fs::read_to_string(system.dir.join("flatpak.log")).unwrap();
+    assert_eq!(log.trim(), "update --appstream --system flathub");
 }
 
 #[test]
@@ -432,9 +550,16 @@ fn captures_of_the_store() {
     let _ = search.update(Message::Search("musique".into()));
     settle(&mut search);
     pages.push(("search", search));
+    waiting_updates(&system);
     let mut updates = loaded(&system);
     let _ = updates.update(Message::Open(Section::Updates));
+    let read = crate::updates::read_updates(&system.paths, true);
+    let _ = updates.update(Message::UpdatesRead(Box::new(read)));
     pages.push(("updates", updates));
+    let mut installed = loaded(&system);
+    let _ = installed.update(Message::Open(Section::Installed));
+    settle(&mut installed);
+    pages.push(("installed", installed));
     let mut sheet = loaded(&system);
     let _ = sheet.update(Message::Open(Section::Category(Category::Creativity)));
     let _ = sheet.update(Message::OpenSheet("org.inkscape.Inkscape".into()));

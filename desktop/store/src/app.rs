@@ -22,6 +22,11 @@ use crate::system::Paths;
 
 mod act;
 pub use act::{PATIENCE, TICK};
+
+/// Flathub's catalog is refreshed when it is older than a day (ADR 0065, « Offline »).
+pub const REFRESH_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+/// Its age is said past a week.
+pub const OLD_AFTER: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
 #[cfg(test)]
 mod apply_tests;
 #[cfg(test)]
@@ -106,6 +111,14 @@ pub enum Message {
     Tick,
     /// The removed Flatpak's data deleted, or not.
     DataDeleted(bool),
+    /// What « Mises à jour » shows, read (lot ST-06).
+    UpdatesRead(Box<crate::updates::Updates>),
+    /// NetworkManager's answer: online.
+    Connectivity(bool),
+    /// Flathub's catalog refreshed, or not.
+    Refreshed(bool),
+    /// « Retirer » of « Installées »: the sheet open, its plan asked.
+    RemoveApp(String),
     /// « Ouvrir Control Room » of « Mises à jour », and whether it started.
     OpenUpdates,
     Started(bool),
@@ -134,6 +147,12 @@ pub struct App {
     pub asked: Option<String>,
     pub settings: Settings,
     pub paths: Paths,
+    /// « Mises à jour », once read.
+    pub updates: Option<crate::updates::Updates>,
+    /// As NetworkManager says; online until it says otherwise.
+    pub online: bool,
+    /// Flathub's catalog refreshed once already, or asked.
+    refreshed: bool,
     /// Where icons are looked for by name.
     lookup: Option<Lookup>,
     /// The system's root and the home, where installed Flatpaks are read.
@@ -157,6 +176,9 @@ impl App {
         let app = Self {
             sheet: None,
             asked: None,
+            updates: None,
+            online: true,
+            refreshed: false,
             settings: Settings::read(paths.settings.as_deref()),
             paths,
             root: locations.root.clone(),
@@ -222,16 +244,54 @@ impl App {
                     sheet.data = None;
                 }
                 let replanned = self.plan_sheet();
-                return match self.asked.take() {
-                    Some(id) => Task::batch([listed, self.open_sheet(&id)]),
-                    None => Task::batch([listed, replanned]),
+                let checked = self.check_connectivity();
+                let opened = match self.asked.take() {
+                    Some(id) => self.open_sheet(&id),
+                    None => replanned,
                 };
+                return Task::batch([listed, opened, checked, self.read_updates()]);
             }
             Message::Open(section) => {
                 self.section = section;
                 self.query.clear();
                 self.sheet = None;
-                return self.list();
+                let read = match section {
+                    Section::Updates => self.read_updates(),
+                    _ => Task::none(),
+                };
+                return Task::batch([self.list(), read]);
+            }
+            Message::UpdatesRead(updates) => self.updates = Some(*updates),
+            Message::Connectivity(online) => {
+                let back = online && !self.online;
+                self.online = online;
+                let stale = self.shelf.as_ref().is_some_and(|shelf| {
+                    crate::updates::older_than(shelf.flathub_updated, REFRESH_AFTER)
+                });
+                let mut tasks = Vec::new();
+                if online && stale && !self.refreshed {
+                    self.refreshed = true;
+                    let paths = self.paths.clone();
+                    tasks.push(Task::perform(
+                        async move { crate::updates::refresh_flathub(&paths) },
+                        Message::Refreshed,
+                    ));
+                }
+                if back {
+                    // The screenshots and Flathub's updates, which waited for the network.
+                    if let Some(sheet) = &mut self.sheet {
+                        sheet.shots.clear();
+                    }
+                    tasks.push(self.read_sheet());
+                    tasks.push(self.read_updates());
+                }
+                return Task::batch(tasks);
+            }
+            Message::Refreshed(true) => return self.reload(),
+            Message::Refreshed(false) => {}
+            Message::RemoveApp(id) => {
+                let opened = self.open_sheet(&id);
+                return Task::batch([opened, self.ask()]);
             }
             Message::Search(query) => {
                 self.query = query;
@@ -380,7 +440,8 @@ impl App {
             .filter(|o| matches!(o.component.source, app_catalog::Source::Flathub))
             .and_then(|o| o.component.bundle.clone());
         let read_sandbox = sheet.sandbox.is_none() && bundle.is_some();
-        let shots: Vec<String> = match self.settings.screenshots && sheet.shots.is_empty() {
+        let fetch = self.settings.screenshots && self.online && sheet.shots.is_empty();
+        let shots: Vec<String> = match fetch {
             true => {
                 let components: Vec<_> = entry.app.offers.iter().map(|o| &o.component).collect();
                 screenshots::chosen(&components)
@@ -421,6 +482,27 @@ impl App {
         Task::batch(tasks)
     }
 
+    /// Asks NetworkManager whether the computer is online.
+    fn check_connectivity(&self) -> Task<Message> {
+        let paths = self.paths.clone();
+        Task::perform(
+            async move { crate::apply::online(&paths) },
+            Message::Connectivity,
+        )
+    }
+
+    /// Reads what « Mises à jour » shows, when it is the section.
+    fn read_updates(&self) -> Task<Message> {
+        if self.section != Section::Updates {
+            return Task::none();
+        }
+        let (paths, online) = (self.paths.clone(), self.online);
+        Task::perform(
+            async move { crate::updates::read_updates(&paths, online) },
+            |updates| Message::UpdatesRead(Box::new(updates)),
+        )
+    }
+
     /// Lists the page again after the section, the search or the catalog changed, from its
     /// first cards.
     fn list(&mut self) -> Task<Message> {
@@ -430,6 +512,10 @@ impl App {
             (Some(shelf), Some(scope)) => shelf.find("", scope),
             _ => Vec::new(),
         };
+        // « Installées » lists them all, with their icons.
+        if self.section == Section::Installed && !self.searching() {
+            self.shown = self.results.len();
+        }
         self.draw_icons()
     }
 

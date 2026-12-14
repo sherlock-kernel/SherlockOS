@@ -41,6 +41,8 @@ pub const NOTICE_MAX_WIDTH: f32 = 560.0;
 /// The sheet (lot ST-05): its icon, the widest its text grows, its screenshots' height and how
 /// many share a row, the gaps between its parts, the width of a detail's label.
 pub const SHEET_ICON: f32 = 64.0;
+/// The icon of a row of « Installées » (lot ST-06).
+pub const ROW_ICON: f32 = 36.0;
 pub const SHEET_MAX_WIDTH: f32 = 880.0;
 pub const SHOT_HEIGHT: f32 = 220.0;
 pub const SHOTS_PER_ROW: usize = 2;
@@ -65,7 +67,6 @@ pub mod text {
     pub const NOTHING_INSTALLED: Tr = Tr("store-nothing-installed");
     pub const UPDATES: Tr = Tr("store-updates");
     pub const UPDATES_LINE: Tr = Tr("store-updates-line");
-    pub const UPDATES_NOTICE: Tr = Tr("store-updates-notice");
     pub const UPDATES_NOTICE_LINE: Tr = Tr("store-updates-notice-line");
     pub const OPEN_CONTROL_ROOM: Tr = Tr("store-open-control-room");
     pub const OPEN_FAILED: Tr = Tr("store-open-failed");
@@ -195,6 +196,33 @@ pub mod text {
 
     pub fn failed_pacman(snapshot: u32) -> String {
         crate::t!("store-failed-pacman", snapshot = snapshot)
+    }
+
+    pub const INSTALLED_ARCH: Tr = Tr("store-installed-arch");
+    pub const INSTALLED_FLATHUB: Tr = Tr("store-installed-flathub");
+    pub const INSTALLED_USER: Tr = Tr("store-installed-user");
+    pub const INSTALLED_SHERLOCKOS: Tr = Tr("store-installed-sherlockos");
+    pub const UPDATES_UP_TO_DATE: Tr = Tr("store-updates-up-to-date");
+    pub const UPDATES_READY: Tr = Tr("store-updates-ready");
+    pub const UPDATES_RESTART: Tr = Tr("store-updates-restart");
+    pub const UPDATES_PROBLEM: Tr = Tr("store-updates-problem");
+    pub const UPDATES_NEVER: Tr = Tr("store-updates-never");
+    pub const UPDATES_APPS: Tr = Tr("store-updates-apps");
+    pub const UPDATES_FLATHUB: Tr = Tr("store-updates-flathub");
+    pub const UPDATES_FLATHUB_NONE: Tr = Tr("store-updates-flathub-none");
+    pub const UPDATES_FLATHUB_OFFLINE: Tr = Tr("store-updates-flathub-offline");
+    pub const UPDATES_FLATHUB_FAILED: Tr = Tr("store-updates-flathub-failed");
+    pub const UPDATES_READING: Tr = Tr("store-updates-reading");
+    pub const OFFLINE_BANNER: Tr = Tr("store-offline-banner");
+    pub const SCREENSHOTS_OFFLINE: Tr = Tr("store-screenshots-offline");
+
+    /// « 12 mises à jour attendent. »
+    pub fn updates_waiting(count: u32) -> String {
+        crate::t!("store-updates-waiting", count = count)
+    }
+
+    pub fn flathub_age(days: u64) -> String {
+        crate::t!("store-flathub-age", days = days)
     }
 
     /// « Ces dossiers : Musique, Images ».

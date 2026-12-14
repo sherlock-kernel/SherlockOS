@@ -3,7 +3,8 @@
 //! installed by pacman, Spotify in the system's Flatpak installation, and a hicolor theme that
 //! holds the icons of the two packages installed, as their packages would. `flatpak` and `curl`
 //! are stood in for (lot ST-05): `flatpak remote-info --show-metadata` answers the metadata of
-//! `flathub/<id>` and fails for any other (Flathub out of reach); `curl` copies the picture of
+//! `flathub/<id>` and fails for any other (Flathub out of reach), `remote-ls --updates` answers
+//! `flathub-updates` or fails, `update --appstream` succeeds, each call written to `flatpak.log`; `curl` copies the picture of
 //! `mirror/<name>` (`screenshots::file_name`) and fails for any other, each call written to
 //! `curl.log`.
 
@@ -176,11 +177,16 @@ pub fn system(name: &str) -> System {
     script(
         &flatpak,
         &format!(
-            "[ \"$1 $3\" = \"remote-info --show-metadata\" ] || exit 2\n\
+            "echo \"$*\" >> \"{dir}/flatpak.log\"\n\
+             if [ \"$1 $2\" = \"remote-ls --updates\" ]; then\n\
+             cat \"{dir}/flathub-updates\" 2>/dev/null && exit 0\n\
+             echo 'error: Unable to load summary from remote flathub' >&2; exit 1\nfi\n\
+             [ \"$1 $2\" = \"update --appstream\" ] && exit 0\n\
+             [ \"$1 $3\" = \"remote-info --show-metadata\" ] || exit 2\n\
              id=$(echo \"$5\" | cut -d/ -f2)\n\
-             cat \"{}/flathub/$id\" 2>/dev/null && exit 0\n\
+             cat \"{dir}/flathub/$id\" 2>/dev/null && exit 0\n\
              echo 'error: Unable to load summary from remote flathub' >&2\nexit 1\n",
-            dir.display()
+            dir = dir.display()
         ),
     );
     let curl = dir.join("bin/curl");
