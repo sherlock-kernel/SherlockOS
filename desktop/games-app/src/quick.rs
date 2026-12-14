@@ -657,7 +657,7 @@ pub struct Companion {
 
 /// The launchers that are companions: the RSI Launcher (lot G-08), the Windows launchers on
 /// Proton (lot G-16).
-pub const COMPANIONS: [Companion; 2] = [
+pub const COMPANIONS: [Companion; 3] = [
     Companion {
         key: RSI_LAUNCHER_KEY,
         source: games::source::rsi::KEY,
@@ -669,6 +669,12 @@ pub const COMPANIONS: [Companion; 2] = [
         source: games::source::wine::ea::LAUNCHER.key,
         name: games::source::wine::ea::LAUNCHER.name,
         tray: "ea app",
+    },
+    Companion {
+        key: games::source::wine::ubisoft::LAUNCHER.key,
+        source: games::source::wine::ubisoft::LAUNCHER.key,
+        name: games::source::wine::ubisoft::LAUNCHER.name,
+        tray: "ubisoft",
     },
 ];
 
