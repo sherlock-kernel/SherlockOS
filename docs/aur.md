@@ -12,6 +12,9 @@ the update only once he confirmed. This page says how; it grows with the lots AU
 | --- | --- | --- |
 | `distro/update/sherlockos-update-aur` | `/usr/lib/sherlockos/sherlockos-update-aur` | The functions of `sherlockos-update aur`, sourced by `sherlockos-update` |
 | `distro/update/sherlockos-aur-check.service`, `.timer` | `/usr/lib/systemd/user/` | The check, in each user's service manager; the timer enabled for every user by the package |
+| `distro/update/sherlockos-aur-build@.service` | `/usr/lib/systemd/user/` | The build of one base, in the user's service manager, in its sandbox |
+| `distro/update/sherlockos-aur@.service` | `/usr/lib/systemd/system/` | The dependencies (`deps-…`) or the install (`install-…`) of one base, as root |
+| `distro/update/50-sherlockos-aur.rules` | `/usr/share/polkit-1/rules.d/` | Starting it asks the administrator's password, kept a few minutes; only for the user's own build |
 | `distro/update/tests/test-aur.sh` | | The tests, in the Arch container (`just test-update`) |
 
 ## The check: `sherlockos-update aur check`
@@ -84,6 +87,88 @@ The state, one line each:
 
 The values hold no space: each was checked against its pattern.
 
+## The update of one base
+
+Nothing below starts by itself: Control Room runs it once the user read the diff and confirmed
+(AU-02). Four steps, each with its own record, each started from the session.
+
+### The plan: `sherlockos-update aur plan <base>`, as the user
+
+From the state's line of the base (refused, `refused=unknown`, without one: no update listed), its
+commit (`refused=no-recipe` without), the `.SRCINFO` of that commit, read as text:
+
+| Line | Content |
+| --- | --- |
+| `base=`, `commit=`, `maintainer=`, `version=` | What is updated, to what |
+| `package <name> <version> <arch>` | Each package of the base that is installed (`pacman -Qqm`): a split package's others are not added. `arch` is `any` or `x86_64`, else `refused=arch`; none installed, `refused=nothing` |
+| `host <host>` | The hosts of its sources |
+| `key <fingerprint>` | The PGP keys of `validpgpkeys`, fetched into the build's own keyring |
+| `dep <spec>` | A dependency (`depends`, `makedepends`, `checkdepends` and their `_x86_64`) that `pacman -T` says is not satisfied, found in the system's databases |
+| `install <repo> <name> <version> <size>` | What pacman would install for them: `pacman -S --needed --asdeps --print`, never `-y` |
+| `download=` | Their bytes |
+| `fingerprint=` | The update's: SHA-256 of the `base=`, `commit=`, `package` and `dep` lines, 16 digits |
+| `deps_fingerprint=`, `deps_unit=` | The dependencies': of the `base=` and `install` lines (without sizes); `sherlockos-aur@deps-<user>-<base escaped>-<it>.service` |
+| `build_unit=` | `sherlockos-aur-build@<base escaped>.service` |
+| `install_unit=` | `sherlockos-aur@install-<user>-<base escaped>-<fingerprint>.service` |
+
+Refusals, with nothing to confirm: `refused=base-devel` (no `makepkg` or `fakeroot`);
+`refused=aur-first` and `first=<base>` (a dependency is an AUR package installed whose own update
+is listed: that one first, Control Room lists it first); `refused=aur-dependency` and
+`dependency=<name>` (a dependency is neither in the repositories nor an AUR package installed:
+SherlockOS never installs a new AUR package); `refused=outdated` and `newer=` (pacman would bring a
+package the system has in another version: a partial upgrade, the system's update first).
+
+The plan is written to `~/.cache/sherlockos/aur/<base>/plan`, for the build and for root.
+
+### The dependencies: `sherlockos-aur@deps-…`, as root
+
+Started through systemd (polkit: the password, only for the user's own instance). It takes the
+updates' lock (75, busy), finds the user's folder (`getent passwd`, a uid from 1000 to 59999), reads
+his plan (a regular file of his, not a link, 1 MiB at most), resolves its `dep` lines again with
+pacman and refuses when the fingerprint of what it would install is not the instance's, or when a
+package of it is installed in another version. Then a snapshot « Avant les dépendances de <base> »,
+`pacman -S --needed --asdeps --noconfirm`, the snapshot after, and the names installed kept in
+`/var/lib/sherlockos-update/aur/deps-<base>`.
+
+### The build: `sherlockos-aur-build@<base>`, as the user
+
+A unit of the user's service manager, running `sherlockos-update aur build <base>`: never as root
+(status 2), the plan read again and its fingerprint checked; the commit's files extracted with
+`git archive` into `src` (no `.git`); the keys fetched (`gpg --recv-keys` from
+`keyserver.ubuntu.com`, two minutes); then `makepkg --cleanbuild --noconfirm --noprogressbar
+--nocolor` in `src`, with `HOME`, `BUILDDIR`, `PKGDEST`, `SRCDEST`, `LOGDEST` and `GNUPGHOME` in the
+base's folder. Never `-s`, `-i` nor `-y`: a dependency missing fails it. Each package of the plan
+must be in `out`, by its name, version and architecture. Its record, `status` in the base's folder:
+`result=` `running`, `built` or `failed`, `step=` `checkout`, `keys`, `build` or `done`, `reason=`,
+`fingerprint=`, `files=`; what makepkg says in `build.log`.
+
+The unit's sandbox (ADR 0067): `ProtectHome=tmpfs` with only `~/.cache/sherlockos/aur/<base>`
+bound in, `ProtectSystem=strict`, `InaccessiblePaths=%t` (the runtime folder: no session bus, no
+Wayland, no PipeWire), `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, `RestrictSUIDSGID`, the
+kernel's tunables, modules and logs, the control groups, the clock and the host name protected;
+`DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, `XAUTHORITY`, `SSH_AUTH_SOCK` unset;
+`Nice=10`, idle I/O, 4 hours at most. The network stays. **Not yet tried on a real machine**:
+whether `makepkg`, `fakeroot` and `gpg` work in it.
+
+### The install: `sherlockos-aur@install-…`, as root
+
+The lock, the user's plan as above, its fingerprint the instance's. Already at the planned
+versions: done, nothing else. For each `package` line: not one of ADR 0057's protected packages nor
+ours, in no sync database, an AUR package installed here (`pacman -Qqm`); its file in `out` (a
+regular file of the user, not a link) copied to `/var/lib/sherlockos-update/aur/stage/<base>`
+(0700), its `.PKGINFO` read with `bsdtar`: the name, the version and the architecture of the plan.
+Then a snapshot « Avant la mise à jour AUR de <base> », `pacman -U --noconfirm` of root's copies, each
+version checked, the dependencies of `deps-<base>` that `pacman -Qdtq` lists removed (`pacman -R`,
+its makedepends), the snapshot after, and the base **approved**: `<base> <maintainer> <hosts>` in
+`/var/lib/sherlockos-update/aur/approved`, which the check compares the maintainer with.
+
+Root's record, `/var/lib/sherlockos-update/aur/run`: `changed=`, `action=` (`deps`, `install`),
+`base=`, `user=`, `fingerprint=`, `result=` (`running`, `done`, `failed`), `step=`, `reason=`,
+`snapshot=`.
+
+Journals: `journalctl --user -u 'sherlockos-aur-build@*'`, `journalctl -u 'sherlockos-aur@*'`,
+`/var/log/pacman.log`.
+
 ## What the AUR learns
 
 Once a day at most, the names of the foreign packages of the machine, from its address, with
@@ -106,5 +191,18 @@ first, cut at 256 KiB, the whole recipe when the version is not in the history; 
 maintainer changed, against the first seen and against root's approvals; an orphan flagged out of
 date; offline, 429 (and nothing asked for 6 hours) and an answer that cannot be read keeping the
 last list; a maintainer or a version that cannot be read left out; refused as root.
-`test-package.sh` checks the files installed, the timer enabled for every user, the user units
+The plan: the package, its dependencies resolved, the host, the maintainer, the units by the base
+escaped, the same fingerprint twice; refused without an update, for a partial upgrade, for an AUR
+dependency not installed, and after an AUR dependency's own update. Root's dependencies: another
+fingerprint refused with nothing installed, an instance not escaped or of a user of no account
+refused, busy while pacman runs, then installed `--asdeps` between two snapshots. The build:
+`makepkg --cleanbuild` and nothing else, in the base's folder, the commit's files without `.git`; a
+plan changed after, makepkg failing, a key that cannot be fetched: failed, at their step; never as
+root. Root's install: another fingerprint, a link in place of the package, a `.PKGINFO` of another
+version, a name of the repositories, a package not installed here: refused with nothing installed;
+then installed from root's copy between two snapshots, the makedepends removed, the dependency
+kept, the base approved; again: nothing done. The polkit rule run by Node.js: the password for the
+user's own `deps` and `install`, no for another user's, not active, not local, another verb, a name
+not escaped. The build unit's sandbox properties.
+`test-package.sh` checks the files installed, the timer enabled for every user, the units
 accepted by `systemd-analyze verify`.
