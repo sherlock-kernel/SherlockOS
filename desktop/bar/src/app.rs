@@ -49,6 +49,7 @@ use crate::source::shell::{self, Auto};
 use crate::source::sound::{Pactl, Sound};
 use crate::source::watch;
 use crate::source::workspaces::{AppMenu, Desktop, Group};
+use crate::system::network;
 use crate::unfold::Unfold;
 use crate::{bus, user};
 
@@ -141,6 +142,11 @@ pub struct Bar {
     pub link: Option<Link>,
     /// The Bluetooth radio; `None` without an adapter: no indicator.
     pub radio: Option<Radio>,
+    /// The connection whose captive portal was opened (lot Q-282): opened once per join, again
+    /// once the Internet answered and a portal comes back.
+    pub portal_opened: Option<String>,
+    /// A captive portal holds: NetworkManager is asked to check again (`live::recheck`).
+    pub portal: bool,
     /// Do not disturb holds: the moon among the indicators (D-23e).
     pub do_not_disturb: bool,
     /// The applications sharing the screen through the portal (lot D-28d): the indicator
@@ -210,6 +216,10 @@ pub enum Message {
     Link(Option<Link>),
     /// The Bluetooth radio as BlueZ reports it.
     Radio(Option<Radio>),
+    /// What NetworkManager's connectivity check says (lot Q-282).
+    Reach(Option<network::Reach>),
+    /// The notification of a captive portal was sent, or why not.
+    PortalNotified(Result<(), String>),
     /// The applications sharing the screen, from the portal.
     Sharing(Vec<String>),
     /// « Arrêter le partage ».
@@ -330,6 +340,54 @@ impl Bar {
         (bar, pins::load())
     }
 
+    /// What the connectivity check says: a captive portal behind a connection opens its page
+    /// in the browser with a notification, once for that connection (lot Q-282).
+    pub fn reach(&mut self, reach: Option<network::Reach>) -> Task<Message> {
+        match reach {
+            Some(network::Reach::Portal(portal)) => {
+                self.portal = true;
+                if self.portal_opened.as_deref() != Some(portal.connection.as_str()) {
+                    self.portal_opened = Some(portal.connection.clone());
+                    return self.open_portal(portal);
+                }
+            }
+            Some(network::Reach::Full) => {
+                self.portal = false;
+                self.portal_opened = None;
+            }
+            Some(network::Reach::Other) | None => self.portal = false,
+        }
+        Task::none()
+    }
+
+    /// Opens the page of `portal` with the default browser, which the portal answers with its
+    /// login page, and says so in a notification.
+    fn open_portal(&self, portal: network::Portal) -> Task<Message> {
+        self.programs
+            .start_with(crate::programs::BROWSER, &[portal.page.as_str()]);
+        let name = if portal.name.is_empty() {
+            "Wi-Fi"
+        } else {
+            portal.name.as_str()
+        };
+        let title = strings::top_bar::portal_title(name);
+        Task::perform(
+            async move {
+                let bus = bus::session().await.map_err(|e| e.to_string())?;
+                system_services::notify::send(
+                    &bus,
+                    strings::top_bar::PORTAL_APP.get(),
+                    &title,
+                    strings::top_bar::PORTAL_BODY.get(),
+                )
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+            },
+            Message::PortalNotified,
+        )
+    }
+
     pub fn menu_open(&self) -> bool {
         self.menu.is_some()
     }
@@ -400,6 +458,12 @@ impl Bar {
             Subscription::run(|| watch(Pactl::default(), "sound")).map(Message::Sound),
             Subscription::run(live::link).map(Message::Link),
             Subscription::run(live::bluetooth).map(Message::Radio),
+            Subscription::run(live::reach).map(Message::Reach),
+            if self.portal {
+                Subscription::run(live::recheck).map(|never| match never {})
+            } else {
+                Subscription::none()
+            },
             Subscription::run(crate::screen_share::watch).map(Message::Sharing),
             Subscription::run(|| watch(Auto::default(), "workspaces")).map(Message::Desktop),
             Subscription::run(crate::tray::watch).map(Message::Tray),
@@ -488,6 +552,11 @@ impl Bar {
             Message::Sound(sound) => self.sound = Some(sound),
             Message::Link(link) => self.link = link,
             Message::Radio(radio) => self.radio = radio,
+            Message::Reach(reach) => return self.reach(reach),
+            Message::PortalNotified(Err(error)) => {
+                tracing::warn!(%error, "the notification of the captive portal is not shown");
+            }
+            Message::PortalNotified(Ok(())) => {}
             Message::Sharing(apps) => {
                 let now = animated::clock();
                 match (self.sharing.is_empty(), apps.is_empty()) {
@@ -1910,6 +1979,42 @@ mod tests {
 
     fn ran(record: &Ran) -> Vec<String> {
         record.0.lock().unwrap().clone()
+    }
+
+    /// Lot Q-282: a captive portal opens its page in the browser once per connection, again
+    /// once the Internet answered and a portal comes back; NetworkManager is asked to check
+    /// again while it holds.
+    #[test]
+    fn a_captive_portal_opens_its_page_once_per_connection() {
+        use crate::system::network::{Portal, Reach};
+        let (mut bar, record) = recorded();
+        let portal = |connection: &str| {
+            Some(Reach::Portal(Portal {
+                connection: connection.to_owned(),
+                name: String::from("CESI_HotSpot"),
+                page: String::from("http://ping.archlinux.org/nm-check.txt"),
+            }))
+        };
+        let opened = "xdg-open http://ping.archlinux.org/nm-check.txt";
+        let _ = bar.update(Message::Reach(Some(Reach::Other)));
+        assert!(ran(&record).is_empty() && !bar.portal);
+        let _ = bar.update(Message::Reach(portal("/nm/ActiveConnection/3")));
+        assert_eq!(ran(&record), [opened]);
+        assert!(bar.portal);
+        // The same portal read again, or for a while unknown: not opened again.
+        let _ = bar.update(Message::Reach(portal("/nm/ActiveConnection/3")));
+        let _ = bar.update(Message::Reach(None));
+        assert!(!bar.portal);
+        let _ = bar.update(Message::Reach(portal("/nm/ActiveConnection/3")));
+        assert_eq!(ran(&record).len(), 1);
+        // Joined again: a new connection, a new page.
+        let _ = bar.update(Message::Reach(portal("/nm/ActiveConnection/4")));
+        assert_eq!(ran(&record).len(), 2);
+        // Logged in, then the portal back (its session ended): opened again.
+        let _ = bar.update(Message::Reach(Some(Reach::Full)));
+        assert!(!bar.portal && bar.portal_opened.is_none());
+        let _ = bar.update(Message::Reach(portal("/nm/ActiveConnection/4")));
+        assert_eq!(ran(&record), [opened, opened, opened]);
     }
 
     /// Lot A-32: the first entry opens Sherlock's panel through the launcher's service, and the
