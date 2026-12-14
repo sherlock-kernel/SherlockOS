@@ -170,6 +170,7 @@ a launcher installed later shows at the next reading.
 | EA app | `source/wine.rs`, `source/wine/ea.rs` | `ea:<game>` | The EA app installed by `sherlockos-ea-app` on GE-Proton and its progress, its installed games, launch, the game running, its end (lot G-16, below) |
 | Ubisoft Connect | `source/wine.rs`, `source/wine/ubisoft.rs` | `ubisoft:<game>-<id>` | Ubisoft Connect installed by `sherlockos-ubisoft-connect`, its installed games from the prefix's registry, launch by `uplay://launch/<id>/0`, the game running, its end (lot G-17, below) |
 | Battle.net | `source/wine.rs`, `source/wine/battlenet.rs` | `battlenet:<uid>` | Battle.net installed by `sherlockos-battlenet`, its installed games from its agent's `product.db`, launch by `--exec="launch <code>"`, the game running, its end (lot G-18, below) |
+| Rockstar Games Launcher | `source/wine.rs`, `source/wine/rockstar.rs` | `rockstar:<title>` | The launcher installed by `sherlockos-rockstar`, its installed games from the prefix's registry, launch by `-launchTitleInFolder`, the game running, its end (lot G-19, below) |
 | Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
@@ -178,7 +179,7 @@ starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nil
 (Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
 to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
 `rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `ea`,
-`ubisoft`, `battlenet` and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
+`ubisoft`, `battlenet`, `rockstar` and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
 digit, never `..`), so that
 no id reaches a launcher as an option, a path or another kind of URL.
 
@@ -199,9 +200,9 @@ server empties it and adds the compositor's activation token).
    folders are concerned; what it prints or writes is data, never a command.
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
-Planned next, each as a module: installs and removals of Heroic's games from our interface;
-Ubisoft Connect, Battle.net and the Rockstar Games Launcher as Windows launchers on Proton, as
-the EA app is since lot G-16. A game added by hand has its source since lot G-10, Star Citizen its own
+Planned next, each as a module: installs and removals of Heroic's games from our interface. The
+EA app, Ubisoft Connect, Battle.net and the Rockstar Games Launcher are Windows launchers on
+Proton since lots G-16 to G-19. A game added by hand has its source since lot G-10, Star Citizen its own
 since lot G-08: the Star Citizen Linux Users Group's way is not Lutris' (below).
 
 ### Prism Launcher (lot G-09)
@@ -470,7 +471,7 @@ true (Heroic 2.22.4, Lutris 0.5.23):
 - **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
   prefix; nothing to add.
 
-## The Windows launchers on Proton (lots G-16 to G-18)
+## The Windows launchers on Proton (lots G-16 to G-19)
 
 Every game of SherlockOS runs on Proton. The launchers that only exist for Windows run on
 GE-Proton through umu, each in a prefix of its own, as the RSI Launcher does (lot G-08): one
@@ -501,9 +502,10 @@ helper per launcher, one source of games for all of them (`source/wine.rs`), eac
   bundle: pinned by its SHA-256 (`5367f20c…2e1270`, the certificate Microsoft's PKI repository
   serves). Its certificate lives three days: it is checked at its timestamp's time
   (2025-09-08 for the installer of that day). Battle.net's by « Blizzard Entertainment, Inc. »
-  (in the system's bundle).
+  and the Rockstar Games Launcher's by « Rockstar Games, Inc. » (both in the system's bundle).
 - **umu**: `GAMEID` and `STORE` are set (the EA app: `umu-ea`, `ea`; Ubisoft Connect:
-  `umu-ubisoftconnect`, `ubisoft`; Battle.net: `umu-battlenet`, `battlenet`). umu's database
+  `umu-ubisoftconnect`, `ubisoft`; Battle.net: `umu-battlenet`, `battlenet`; Rockstar: `umu-rockstar`, `none`, protonfixes
+  having no store of Rockstar's). umu's database
   (`Open-Wine-Components/umu-database`, `umu-database.csv`, read on 2026-12-14) has no entry for
   the launchers themselves: no `umu-ea`, `umu-ubisoftconnect`, `umu-battlenet` nor `umu-rockstar`;
   its only Rockstar rows are GTA V's and Red Dead Redemption 2's own (`umu-271590`,
@@ -650,6 +652,36 @@ helper per launcher, one source of games for all of them (`source/wine.rs`), eac
   (Call of Duty's change with the yearly titles), `--exec` handed to a Battle.net running, the
   mark inherited by its games, its windows' classes, its tray item's name. **Not done**:
   covers, sizes, installing or removing games from our interface.
+
+### Rockstar Games Launcher (lot G-19)
+
+- **`sherlockos-rockstar`**, prefix `~/Games/rockstar`. The installer:
+  `https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe` (the
+  launcher's site's address, and Lutris'), signed by « Rockstar Games, Inc. ». No silent mode is
+  known: its window shows and the player follows it; it then starts the launcher, which the
+  helper does not wait for (`SETTLE`, 2 minutes at most). The launcher is then
+  `drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe`.
+- **Its games** (`source/wine/rockstar.rs`): the keys right under
+  `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Rockstar Games\` of the prefix's `system.reg`,
+  each a title with its `InstallFolder`; the launcher's own key and Social Club's, deeper keys,
+  a folder outside the prefix or not there are left out. The name is the key's
+  (`Grand Theft Auto V`), the id its slug (`rockstar:grand-theft-auto-v`). The launcher's
+  `titles.dat` (in the user's documents) is not read: the registry is enough to find the games.
+- **« Jouer »** runs `Launcher.exe -launchTitleInFolder <InstallFolder>` in the prefix (`run`),
+  the launcher's command line for a title: it signs the account in and starts the game.
+- **The companion**: `rockstar`, by the classes of its programs (`launcher.exe`,
+  `launcherpatcher.exe`, `rockstarservice.exe`, `socialclubhelper.exe`,
+  `rockstarerrorhandler.exe`). `launcher.exe` is many launchers' name, so for the compositor a
+  window of these is Rockstar's only when its process has `SHERLOCKOS_LAUNCHER=rockstar`, and
+  the Games interface counts only such processes. The desktop's dock hides `launcher.exe`
+  windows (a game's launcher, whatever it is). Its tray item is looked for by « rockstar ».
+- **Tests**: `source/wine/rockstar.rs` (the library from a `system.reg`, the keys left out, the
+  launch), `cargo test -p compositor` (`launcher.exe` a companion with Rockstar's mark only),
+  `test-wine-launchers.sh` (Rockstar's installer and signer, a game by its folder).
+- **Not verified on a machine**: the launcher's install and start under GE-Proton, its registry
+  keys (the ones Playnite's Rockstar integration reads), `-launchTitleInFolder` under Wine, the
+  classes of its windows, its tray item's name. **Not done**: covers, sizes, installing or
+  removing games from our interface.
 
 ## Games added by hand (lot G-10)
 

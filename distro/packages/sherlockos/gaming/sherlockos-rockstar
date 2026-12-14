@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# sherlockos-rockstar: installs the Rockstar Games Launcher in a Proton prefix of its own,
+# ~/Games/rockstar, and starts it there, or one of its games by the launcher's own command line,
+# Launcher.exe -launchTitleInFolder <folder> (lot G-19, docs/games.md). GE-Proton through umu, as
+# every game of SherlockOS.
+#
+#   sherlockos-rockstar install|open|status [--prefix DIR]
+#   sherlockos-rockstar launch [--prefix DIR] [-- ARG...]
+#   sherlockos-rockstar run [--prefix DIR] -- EXE [ARG...]
+#
+# The installer is Rockstar's own (gamedownloads.rockstargames.com, the address of the
+# launcher's site, and Lutris'), checked against its Authenticode signature by « Rockstar Games,
+# Inc. »: Rockstar publishes no checksum. It has no silent mode known: its window shows, the
+# player follows it, then it starts the launcher. What the commands do: wine-launcher.sh.
+set -euo pipefail
+shopt -s nullglob
+
+readonly NAME=sherlockos-rockstar
+readonly KEY=rockstar
+readonly TITLE="Rockstar Games Launcher"
+readonly PREFIX_NAME=rockstar
+# umu's database has no id for the Rockstar Games Launcher (2026-12-14): its Rockstar rows are
+# GTA V's and Red Dead Redemption 2's own (umu-271590, umu-1174180), for the game started alone,
+# not for the launcher; protonfixes has no store of Rockstar's.
+readonly GAMEID=umu-rockstar
+readonly STORE=none
+readonly INSTALLER_URL=https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe
+readonly INSTALLER_FILE=Rockstar-Games-Launcher.exe
+readonly INSTALLER_ARGS=()
+readonly SIGNERS=("Rockstar Games, Inc.")
+readonly ROOTS=()
+readonly LAUNCHER_EXE="drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe"
+readonly SETTLE=120
+readonly MIN_FREE_GIB=10
+
+# shellcheck source=wine-launcher.sh
+source "${SHERLOCKOS_GAMING_LIB:-/usr/lib/sherlockos/gaming}/wine-launcher.sh"
+main "$@"

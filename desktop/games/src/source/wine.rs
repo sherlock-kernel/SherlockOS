@@ -1,5 +1,5 @@
 //! The Windows launchers on Proton (lot G-16 and after): the EA app, Ubisoft Connect (lot
-//! G-17), Battle.net (lot G-18), each in a prefix of
+//! G-17), Battle.net (lot G-18), the Rockstar Games Launcher (lot G-19), each in a prefix of
 //! its own under `~/Games`, made, filled and started by SherlockOS's helper
 //! `sherlockos-<launcher>` with GE-Proton through umu, as the RSI Launcher is (lot G-08,
 //! `docs/games.md`). One source per launcher, the same code: a launcher is a `Launcher`, its
@@ -20,6 +20,7 @@
 pub mod battlenet;
 pub mod ea;
 pub mod registry;
+pub mod rockstar;
 pub mod ubisoft;
 
 use std::io::Read as _;
@@ -80,7 +81,12 @@ impl Launcher {
 }
 
 /// Every launcher of this kind.
-pub const LAUNCHERS: [&Launcher; 3] = [&ea::LAUNCHER, &ubisoft::LAUNCHER, &battlenet::LAUNCHER];
+pub const LAUNCHERS: [&Launcher; 4] = [
+    &ea::LAUNCHER,
+    &ubisoft::LAUNCHER,
+    &battlenet::LAUNCHER,
+    &rockstar::LAUNCHER,
+];
 
 /// The launcher of `key`.
 pub fn launcher(key: &str) -> Option<&'static Launcher> {
