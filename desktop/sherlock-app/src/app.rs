@@ -84,7 +84,7 @@ pub enum Message {
 /// What a key of the window does (lot A-36).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
-    /// Échap: closes what is open over the conversation (the new name, the question of a
+    /// « Échap »: closes what is open over the conversation (the new name, the question of a
     /// deletion, the journal, the list on a narrow window), else stops the request.
     Escape,
     /// Ctrl + K or Ctrl + F: the search of the list.
@@ -572,7 +572,7 @@ impl App {
 }
 
 /// What `key` with `modifiers` does in the window, if anything (lot A-36): Ctrl + N, Ctrl + K
-/// or F, Ctrl + L, Ctrl + Maj + C, Échap.
+/// or F, Ctrl + L, Ctrl + Maj + C, « Échap ».
 pub fn shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Message> {
     use keyboard::key::Named;
     if *key == keyboard::Key::Named(Named::Escape) {

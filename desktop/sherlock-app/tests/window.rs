@@ -84,7 +84,7 @@ mod tests {
         ui.find(what).is_ok()
     }
 
-    /// Lot A-36: the keys of the window; Échap closes one thing at a time, then stops; on a
+    /// Lot A-36: the keys of the window; « Échap » closes one thing at a time, then stops; on a
     /// narrow window the list folds behind a button of the title bar.
     #[test]
     fn the_keys_close_one_thing_at_a_time_and_the_list_folds_when_narrow() {
