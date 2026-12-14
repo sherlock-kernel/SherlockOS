@@ -53,6 +53,9 @@ appearance-config = { path = "../../desktop/appearance-config" }
 # The games server (J-26): the sources of games (Steam, Lutris, Heroic) behind one trait, shared
 # with the Games interface (workspace crate).
 games = { path = "../../desktop/games" }
+# The store's catalog (ST-07): the applications the packages server searches, reads and
+# plans (workspace crate).
+app-catalog = { path = "../../desktop/app-catalog" }
 # Sherlock's single state, which its presences follow (A-24): standard library only.
 sherlock-state = { path = "../sherlock-state" }
 # The local memory's file (A-23), shared with Control Room (workspace crate).
