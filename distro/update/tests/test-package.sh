@@ -21,7 +21,7 @@ trap 'rm -rf "$root"' EXIT
 install -d "$root/build"
 cp "$repo/distro/packages/sherlockos-update/PKGBUILD" "$repo"/distro/update/sherlockos-update* \
     "$repo"/distro/update/sherlockos-pacnew "$repo"/distro/update/sherlockos-module@.service "$repo"/distro/update/sherlockos-app@.service \
-    "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
+    "$repo"/distro/update/sherlockos-aur-check.service "$repo"/distro/update/sherlockos-migrate "$repo"/distro/update/*.{timer,rules,policy} \
     "$repo"/distro/update/update.{conf,schema.json} "$root/build/"
 # A migration of the test, to see it shipped.
 printf '#!/bin/sh\nexit 0\n' >"$root/build/0001-test"
@@ -37,11 +37,13 @@ done
 for file in /etc/sherlockos/update.conf /usr/share/sherlockos/update.schema.json \
     /usr/share/polkit-1/rules.d/50-sherlockos-update.rules /usr/share/polkit-1/actions/org.sherlockos.update.policy \
     /usr/share/polkit-1/rules.d/50-sherlockos-module.rules /usr/lib/sherlockos/sherlockos-update-modules \
-    /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps; do
+    /usr/share/polkit-1/rules.d/50-sherlockos-app.rules /usr/lib/sherlockos/sherlockos-update-apps \
+    /usr/lib/sherlockos/sherlockos-update-aur; do
     check "$file is installed" test -f "$file"
 done
 check "the modules' functions are sourced, not run" test ! -x /usr/lib/sherlockos/sherlockos-update-modules
 check "the applications' too" test ! -x /usr/lib/sherlockos/sherlockos-update-apps
+check "the AUR's too" test ! -x /usr/lib/sherlockos/sherlockos-update-aur
 check "pkexec runs the settings, and nothing else, for the action" grep -q \
     '<annotate key="org.freedesktop.policykit.exec.path">/usr/lib/sherlockos/sherlockos-update-settings</annotate>' \
     /usr/share/polkit-1/actions/org.sherlockos.update.policy
@@ -52,6 +54,12 @@ check "the timer is enabled by the package" \
 for unit in sherlockos-update.service sherlockos-update-now.service sherlockos-update-check.service \
     sherlockos-update.timer; do
     check "systemd accepts $unit" systemd-analyze verify "/usr/lib/systemd/system/$unit"
+done
+# The AUR's check, in each user's service manager (docs/aur.md).
+check "the AUR's timer is enabled for every user" \
+    test "$(readlink /usr/lib/systemd/user/timers.target.wants/sherlockos-aur-check.timer)" == ../sherlockos-aur-check.timer
+for unit in sherlockos-aur-check.service sherlockos-aur-check.timer; do
+    check "systemd accepts the user's $unit" systemd-analyze verify "/usr/lib/systemd/user/$unit"
 done
 # The template of the modules, verified through an instance of it.
 install -d "$root/units"

@@ -44,6 +44,10 @@ pub struct Window {
     pub id: u64,
     /// Wayland `app_id`, or X11 class through XWayland.
     pub app_id: String,
+    /// The X11 instance, empty for a Wayland window (shell protocol version 11, lot D-74).
+    pub instance: String,
+    /// The process of its client, when the compositor says it (version 11, lot D-74).
+    pub pid: Option<u32>,
     pub title: String,
     /// Has the keyboard focus.
     pub activated: bool,
@@ -92,17 +96,17 @@ pub struct Windows {
 
 impl Windows {
     /// Number of windows that `owns` claims, and whether one of them is active.
-    pub fn of(&self, owns: impl Fn(&str) -> bool) -> (usize, bool) {
+    pub fn of(&self, owns: impl Fn(&Window) -> bool) -> (usize, bool) {
         self.list
             .iter()
-            .filter(|w| owns(&w.app_id))
+            .filter(|w| owns(w))
             .fold((0, false), |(n, active), w| (n + 1, active || w.activated))
     }
 
     /// The windows that `owns` claims, the least recent first: by the last time they got the
     /// keyboard, then in the order they came.
-    pub fn owned(&self, owns: impl Fn(&str) -> bool) -> Vec<&Window> {
-        let mut owned: Vec<&Window> = self.list.iter().filter(|w| owns(&w.app_id)).collect();
+    pub fn owned(&self, owns: impl Fn(&Window) -> bool) -> Vec<&Window> {
+        let mut owned: Vec<&Window> = self.list.iter().filter(|w| owns(w)).collect();
         owned.sort_by_key(|w| w.recency);
         owned
     }
@@ -301,8 +305,9 @@ pub fn click(windows: &[&Window], controllable: bool) -> Click {
     }
 }
 
-/// Which windows are an application's own, by `app_id`.
-pub type Owns = Box<dyn Fn(&str) -> bool + Send + Sync>;
+/// Which windows are an application's own: by their names and process (lot D-74). A window
+/// of the wlroots protocol has only its `app_id`.
+pub type Owns = Box<dyn Fn(&Window) -> bool + Send + Sync>;
 
 /// Which windows a request goes to, by `app_id` and title.
 type Pick = Box<dyn Fn(&str, &str) -> bool + Send>;
@@ -433,7 +438,11 @@ impl WlrControl {
 
 impl Control for WlrControl {
     fn send(&self, request: Request, owns: Owns) {
-        Self::spawn(request, Box::new(move |app_id, _| owns(app_id)), false);
+        Self::spawn(
+            request,
+            Box::new(move |app_id, _| owns(&Window::new(0, app_id, false))),
+            false,
+        );
     }
 
     /// The handles of another connection carry no id: the first window with the same
@@ -571,7 +580,11 @@ impl Control for Recorder {
         let placed = places
             .into_iter()
             .map(|p| Placed {
-                app_id: self.probe.iter().find(|a| (p.owns)(a)).cloned(),
+                app_id: self
+                    .probe
+                    .iter()
+                    .find(|a| (p.owns)(&Window::new(0, a, false)))
+                    .cloned(),
                 output: p.output,
                 rectangle: p.rectangle,
             })
@@ -732,7 +745,7 @@ impl Toplevels {
                     activated: t.activated,
                     minimized: t.minimized,
                     recency: t.recency,
-                    attention: false,
+                    ..Window::default()
                 })
                 .collect(),
             controllable: true,
@@ -869,9 +882,9 @@ mod tests {
     fn the_placeholder_reads_its_variables() {
         let Placeholder(windows) = Placeholder::new("org.kde.konsole, firefox,", Some("firefox"));
         assert_eq!(windows.list.len(), 2);
-        assert_eq!(windows.of(|id| id == "firefox"), (1, true));
-        assert_eq!(windows.of(|id| id == "org.kde.konsole"), (1, false));
-        assert_eq!(windows.of(|id| id == "kate"), (0, false));
+        assert_eq!(windows.of(|w| w.app_id == "firefox"), (1, true));
+        assert_eq!(windows.of(|w| w.app_id == "org.kde.konsole"), (1, false));
+        assert_eq!(windows.of(|w| w.app_id == "kate"), (0, false));
         assert!(!windows.controllable, "a placeholder acts on nothing");
     }
 

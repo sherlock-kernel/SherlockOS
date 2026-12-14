@@ -137,6 +137,17 @@ In order of value for the effort.
 8. **Hints on the right** (Big Picture, PS5). Moving the hints to the bottom right frees the
    left for the busy line. Low value, noted for completeness.
 
+## 5b. The settings of the console (lot J-59)
+
+The owner's complaint after the beta 4: the game mode could not join a Wi-Fi network, choose a
+headset or see what was left on the disk without going back to the desktop. Every console has
+settings of its own; the game mode now has « Paramètres », from « Menu » and from « Accès
+rapide » (over a game too), laid out as the Steam Deck's: the sections on the left, their rows
+on the right, the panels' rows (G-13), LB RB between sections, B back. A password is typed on a
+page of its own, the on-screen keyboard with its symbols (⇧ twice). What it holds, what was left
+out and why: `docs/games.md`, « Paramètres ». To keep « Menu » on a 720p screen without
+scrolling, « Premiers pas » moved to « Système ».
+
 ## 6. What was verified, what was not
 
 - Verified: the visual tests' renders at 1440 × 900, 1920 × 1080 and 1280 × 720, both themes;

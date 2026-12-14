@@ -416,6 +416,9 @@ struct WindowData {
     /// When the window was last given the keyboard, as a count of `State::focus` calls; 0 if
     /// never.
     focused_at: Cell<u64>,
+    /// The process of its client, once asked (lot D-74): an X11 one costs a round trip to the
+    /// X server, made once.
+    client_pid: Cell<Option<u32>>,
 }
 
 fn window_data(window: &Window) -> &WindowData {
