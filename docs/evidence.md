@@ -350,7 +350,7 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   « Fichiers cachés » (checked when shown), « Trier par » (name, modified, size, kind, git; the
   checked one again reverses the order, like a column header), « Vue » (« Liste » checked).
   « Coller » is greyed while nothing is copied. **Greyed because Evidence cannot do it yet**:
-  « Compresser », « Propriétés », and the « Grille » and « Colonnes » views.
+  the « Grille » and « Colonnes » views.
   The keyboard passes over greyed entries. A submenu opens on the left when the window has no
   room on the right, and moves up to stay inside; the menu stays inside the window. A right
   click while the menu is open opens it again on the row or background under the pointer
@@ -615,6 +615,23 @@ of the protocol removes its cause.
   (`Report::moved`); the sources zipped with the paths made shifted every pair after a skipped
   one. « Coller » in the menu of the background is offered when the session's clipboard holds
   files of another application (`dnd::Event::Clipboard`), as Ctrl+V already pasted them.
+  The keys (lot E-26, D3): over Evidence's own drag, Ctrl copies, Shift moves, Alt or
+  Ctrl+Shift make links (`ops::link_into`, symbolic links to the absolute paths, « nom (copie) »
+  when the name is taken, undone by Ctrl+Z); during another application's drag, which keeps the
+  keyboard, the compositor reads the same keys and chooses the action (`docs/compositor.md`,
+  "Drag and drop"): Evidence offers and takes `copy`, `move` and `ask`, `ask` being its links,
+  and says what it takes again at each motion so that a key pressed on the way counts. Before,
+  Ctrl+drag from Dolphin or Files into Evidence moved.
+  More targets (lot E-27, D6, D7, D8): the tabs, the path bar's segments and the devices mounted
+  in the sidebar take drops too, as the favourites and the trash did; each is found by its id
+  (`crumb-<i>`, `tab-<i>`, `device-<i>`) at each motion, since a spring changes the path bar.
+  The place under the files lights up with the list's drop style (`drag::target`), and so does
+  the folder under them in the columns; held `drag::SPRING_DELAY` there, a folder of the sidebar
+  or of the path bar opens and a tab shows itself, once. Files hovering in the row-high band at
+  the top or bottom of the listing scroll it, as the lasso does (`lasso_speed`). Test:
+  `tabs_the_path_bar_and_the_sidebar_take_drops_and_spring`, captures
+  `evidence-drop-places-{dark,light}-{1366,720}` (a tab lit), references in
+  `desktop/visual-check/references`.
 - **The clipboard.** Ctrl + C and Ctrl + X also put the files on the session's clipboard
   (`copy` or `cut` in `x-special/gnome-copied-files`, `text/uri-list`, the paths as text).
   Ctrl + V reads the session's clipboard first: files copied in Dolphin, Nautilus or another
@@ -622,6 +639,54 @@ of the protocol removes its cause.
 - **Security.** What comes from another application is read off the interface thread, 4 MiB
   and 10,000 files at most, each piece awaited 5 s at most; only local `file://` addresses are
   kept, absolute and without `..` (`src/transfer.rs`).
+
+## Archives (lot E-28)
+
+Evidence extracts zip, 7z, rar, tar and its compressions (gz, bz2, xz, zst, lz4, lzma, lz), and
+compresses a selection to a zip (`src/archive.rs`, `src/app/archives.rs`). The work is
+libarchive's `bsdtar`, which pacman already needs and the `sherlockos-evidence` package names.
+
+- **Where.** Right click on archives: « Extraire ici » and « Extraire dans un dossier »
+  after « Ouvrir avec ». The preview panel's first button is « Extraire » on an archive.
+  « Compresser », after « Dupliquer », makes `name.zip` (one item) or `Archive.zip` (several) beside
+  the selection.
+- **Opening an archive** (double click, Enter, « Ouvrir ») extracts it beside itself, unless
+  the user chose another application for the type. `evidence.desktop` declares the archive
+  types, so that an archive opened from another application (a browser's download) comes to
+  Evidence: its folder opens and the archive is extracted. Before this lot no application of
+  the system declared `application/zip`: opening a zip did nothing.
+- **Result.** A single item at the archive's top level comes out under its own name (a zip
+  holding one AppImage gives the AppImage); several come out in a folder named after the
+  archive (`Etcher-linux-x64-2.1.12/`). A taken name gets « (copie) ». Ctrl+Z puts what came
+  out in the trash.
+- **Safety.** `bsdtar` writes into a hidden folder of its own beside the archive, then the
+  result is renamed into place without replacing anything: stopped (« Arrêter » in the status
+  bar) or failed, the hidden folder is removed and nothing half-written is left. It refuses
+  absolute names, `..` and writes through links, as it does by default. It runs with no input
+  and no terminal: asked a password it cannot read, it gives up instead of waiting.
+- **Permissions** are kept: an executable stays executable.
+- **Names.** A zip made on Windows names its files in CP437 without the UTF-8 flag: when the
+  listing shows bytes that are not UTF-8, the names are read as CP437 (« cafés.txt » and not
+  « caf\202s.txt »).
+- **Password.** An encrypted zip (ZipCrypto or AES) opens a sheet that asks for the password; a
+  wrong one asks again, with « Mot de passe incorrect. ». The password is passed to `bsdtar` on
+  its command line and kept nowhere.
+- **Progress.** The entries are counted first (`bsdtar -t`), then each one extracted advances the
+  status bar's progress.
+
+## Properties (lot E-29)
+
+« Propriétés » (right click on one item, Ctrl+I) opens a sheet over the window
+(`src/properties.rs`, `src/app/properties.rs`): kind, size (a folder's counted off the
+interface thread, items and bytes, links not followed, other disks left out, stopped when the
+sheet closes), place, where a link points, modified and created dates, owner. Then the
+permissions as Files and the Finder say them, no octal: for the owner, the group and everyone
+else, « Aucun », « Lire » or « Lire et écrire » (a folder's « Lire » includes going in),
+and for a file « Exécutable comme programme ». A choice is applied at once (`chmod`), the
+sheet showing what the disk then says; a refusal is written under the choices. An item that
+is not the user's shows its permissions without letting them change. Escape, Enter or
+« Fermer » close it. The facts and permissions scroll on a small window. Not undone by
+Ctrl+Z.
 
 ## Keyboard
 
@@ -637,6 +702,7 @@ field has the focus.
 | Alt+Left, Alt+Right | Back, forward |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
 | Ctrl+D | Duplicate |
+| Ctrl+I | Properties |
 | Ctrl+Shift+C | Copy the path |
 | F2 | Rename (Enter confirms; Escape leaves the field, a second Escape cancels) |
 | Ctrl+Shift+N | New folder |
@@ -646,6 +712,7 @@ field has the focus.
 | Ctrl+F | Search |
 | F5, Ctrl+R | Reload |
 | Space | Show or hide the preview |
+| Letters, digits | Go to the first item whose name starts with what was typed (lot E-30): case and French accents aside, a space inside a name is part of it, the same letter again goes to the next item with it, a pause of a second starts a new name |
 | Menu key, Shift+F10 | Context menu; arrows, Right for the submenu, Enter, Escape |
 | Tab, Shift+Tab | Move the focus through buttons and fields |
 | Escape | Clear the search and the selection |

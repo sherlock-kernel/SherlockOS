@@ -13,6 +13,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use notifications::bring::Target;
     use notifications::core::{Core, Event, Sink};
     use notifications::history;
     use notifications::server::{self, INTERFACE, NAME, PATH};
@@ -580,5 +581,173 @@ mod tests {
         changed.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(history(&client).is_empty());
         assert!(core.open(first).is_some());
+    }
+
+    /// What the core asked to bring forward (lot Q-286).
+    fn recorder(core: &Core) -> Receiver<Target> {
+        let (sender, receiver) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        core.set_bring(Box::new(move |target: &Target| {
+            let _ = sender.lock().unwrap().send(target.clone());
+        }));
+        receiver
+    }
+
+    fn brought(targets: &Receiver<Target>) -> Target {
+        targets
+            .recv_timeout(Duration::from_secs(5))
+            .expect("brought forward")
+    }
+
+    /// The signals of a notification go to its application alone, and a click brings the
+    /// application forward before it hears of it (lot Q-286): its window when it has one, else
+    /// it starts, with the click's token, when the click runs no action of its own.
+    #[test]
+    fn a_click_brings_the_application_forward_and_its_signals_go_to_it_alone() {
+        let bus = Bus::start("bring");
+        let (core, _events, _) = bus.serve();
+        let targets = recorder(&core);
+        let client = bus.connect();
+        let signals = signals(&client);
+        let other = bus.connect();
+        let overheard = signals_of(&other);
+        let firefox = HashMap::from([("desktop-entry", Value::from("org.mozilla.firefox"))]);
+        let id = notify(
+            &client,
+            0,
+            "Message",
+            &["default", "Ouvrir"],
+            firefox.clone(),
+            0,
+        );
+        core.click_activated(id, Some("click-token"));
+        let target = brought(&targets);
+        assert_eq!(target.desktop_entry.as_deref(), Some("org.mozilla.firefox"));
+        assert_eq!(target.app_name, "test");
+        // The application runs, since it asked for a click: its window only, and the token is
+        // the application's, to use as it likes.
+        assert!(!target.launch && target.token.is_none());
+        for expected in [
+            ("ActivationToken", "click-token"),
+            ("ActionInvoked", "default"),
+            ("NotificationClosed", "2"),
+        ] {
+            let (member, got, argument) = next(&signals);
+            assert_eq!(
+                (member.as_str(), got, argument.as_str()),
+                (expected.0, id, expected.1)
+            );
+        }
+        // No default action: the window, or the application started with the token.
+        let id = notify(&client, 0, "Sans action", &[], firefox.clone(), 0);
+        core.click_activated(id, Some("token-2"));
+        let target = brought(&targets);
+        assert!(target.launch);
+        assert_eq!(target.token.as_deref(), Some("token-2"));
+        assert_eq!(
+            next(&signals),
+            (String::from("NotificationClosed"), id, String::from("2"))
+        );
+        // A button runs the application's action, and brings nothing forward.
+        let id = notify(&client, 0, "Bouton", &["reply", "Répondre"], firefox, 0);
+        core.invoke(id, "reply");
+        assert_eq!(next(&signals).0, "ActionInvoked");
+        assert_eq!(next(&signals).0, "NotificationClosed");
+        assert!(targets.try_recv().is_err());
+        // Another program of the session heard none of it.
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(overheard.try_iter().count(), 0);
+    }
+
+    /// The signals of `org.freedesktop.Notifications` that reach `client`, whoever they are
+    /// addressed to: what an ordinary program's match rule gets.
+    fn signals_of(client: &Connection) -> Receiver<String> {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(INTERFACE)
+            .unwrap()
+            .build();
+        let iterator = MessageIterator::for_match_rule(rule, client, None).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            for message in iterator.flatten() {
+                let member = message.header().member().map(|m| m.to_string());
+                if sender.send(member.unwrap_or_default()).is_err() {
+                    return;
+                }
+            }
+        });
+        receiver
+    }
+
+    /// `Open` of the history: a notification of the centre does what its bubble did, even once
+    /// it closed, while its application is still on the bus; gone, the application starts.
+    #[test]
+    fn a_click_in_the_centre_takes_the_user_to_the_application_even_once_closed() {
+        let bus = Bus::start("open");
+        let (core, _events, _) = bus.serve();
+        let targets = recorder(&core);
+        let client = bus.connect();
+        let signals = signals(&client);
+        let centre = bus.connect();
+        let open = |id: u32, token: &str| {
+            centre.call_method(
+                Some(NAME),
+                history::PATH,
+                Some(history::INTERFACE),
+                "Open",
+                &(id, token),
+            )
+        };
+        let thunderbird =
+            HashMap::from([("desktop-entry", Value::from("org.mozilla.Thunderbird"))]);
+        let actions = ["default", "Ouvrir"];
+        // Expired, its application still running.
+        let id = notify(&client, 0, "Courrier", &actions, thunderbird.clone(), 1);
+        assert_eq!(
+            next(&signals),
+            (String::from("NotificationClosed"), id, String::from("1"))
+        );
+        open(id, "centre-token").unwrap();
+        let target = brought(&targets);
+        assert!(!target.launch);
+        assert_eq!(
+            target.desktop_entry.as_deref(),
+            Some("org.mozilla.Thunderbird")
+        );
+        assert_eq!(
+            next(&signals),
+            (
+                String::from("ActivationToken"),
+                id,
+                String::from("centre-token")
+            )
+        );
+        assert_eq!(
+            next(&signals),
+            (String::from("ActionInvoked"), id, String::from("default"))
+        );
+        // Still open: as a click on its bubble.
+        let id = notify(&client, 0, "Ouverte", &actions, thunderbird.clone(), 0);
+        open(id, "").unwrap();
+        assert!(!brought(&targets).launch);
+        assert_eq!(next(&signals).0, "ActionInvoked");
+        assert_eq!(
+            next(&signals),
+            (String::from("NotificationClosed"), id, String::from("2"))
+        );
+        // Its application gone: started again, with the token.
+        let gone = bus.connect();
+        let id = notify(&gone, 0, "Partie", &actions, thunderbird, 0);
+        drop(gone);
+        // Its connection closed before the click.
+        std::thread::sleep(Duration::from_millis(200));
+        core.close(id);
+        open(id, "late-token").unwrap();
+        let target = brought(&targets);
+        assert!(target.launch);
+        assert_eq!(target.token.as_deref(), Some("late-token"));
+        // An id the history does not have.
+        assert!(open(999, "").is_err());
     }
 }

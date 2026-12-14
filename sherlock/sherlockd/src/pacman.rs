@@ -106,15 +106,15 @@ fn size_bytes(text: &str) -> u64 {
 }
 
 /// What a program printed, and how it ended (`None`: killed by a signal).
-struct Ran {
-    code: Option<i32>,
-    stdout: String,
-    stderr: String,
+pub(crate) struct Ran {
+    pub(crate) code: Option<i32>,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
 }
 
 impl Ran {
     /// The error lines pacman printed (`error: …`), for the model.
-    fn errors(&self) -> String {
+    pub(crate) fn errors(&self) -> String {
         let lines: Vec<&str> = self
             .stderr
             .lines()
@@ -134,7 +134,7 @@ impl Ran {
 /// Runs `program` with `args`, an emptied environment, no input, within `timeout`. A program
 /// still running past it is killed when it can be; one that runs as root (pacman, through
 /// pkexec) cannot be, and is left to finish: a package half installed is worse.
-fn run(program: &Path, args: &[String], timeout: Duration) -> Result<Ran, String> {
+pub(crate) fn run(program: &Path, args: &[String], timeout: Duration) -> Result<Ran, String> {
     let name = program
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

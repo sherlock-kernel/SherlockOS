@@ -62,4 +62,8 @@ pub mod text {
     pub const JOINING: Tr = Tr("games-settings-joining");
     pub const RESTART_GAME: Tr = Tr("games-settings-restart-game");
     pub const FAILED: Tr = Tr("games-settings-failed");
+    pub const AUTH_TITLE: Tr = Tr("games-settings-auth-title");
+    pub const AUTH_AGAIN: Tr = Tr("games-settings-auth-again");
+    pub const AUTH_CHECKING: Tr = Tr("games-settings-auth-checking");
+    pub const AUTH_CANCEL: Tr = Tr("games-settings-auth-cancel");
 }

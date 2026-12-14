@@ -485,6 +485,17 @@ pub mod text {
     pub const PAIRING: Tr = Tr("panel-pairing");
     /// A pairing that ended badly, said on its device's line (issue #948).
     pub const PAIR_FAILED: Tr = Tr("panel-pair-failed");
+    // Why, when it is known (lot Q-284): short, on the device's line.
+    pub const BT_NO_ANSWER: Tr = Tr("panel-bt-no-answer");
+    pub const BT_NO_ANSWER_PAIRING: Tr = Tr("panel-bt-no-answer-pairing");
+    pub const BT_REJECTED: Tr = Tr("panel-bt-rejected");
+    pub const BT_CANCELED: Tr = Tr("panel-bt-canceled");
+    pub const BT_IN_PROGRESS: Tr = Tr("panel-bt-in-progress");
+    pub const BT_UNAVAILABLE: Tr = Tr("panel-bt-unavailable");
+    pub const BT_KEY_MISSING: Tr = Tr("panel-bt-key-missing");
+    pub const BT_NOT_READY: Tr = Tr("panel-bt-not-ready");
+    pub const BT_GONE: Tr = Tr("panel-bt-gone");
+    pub const BT_SERVICE_DOWN: Tr = Tr("panel-bt-service-down");
     pub const CONFIRM_BUTTON: Tr = Tr("panel-confirm-button");
     pub const CANCEL: Tr = Tr("panel-cancel");
     pub const FORGET: Tr = Tr("panel-forget");

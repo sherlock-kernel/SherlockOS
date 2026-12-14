@@ -3,10 +3,16 @@
 //! asks the user, and forgetting a device. Shared by the quick settings of the bar and
 //! Control Room's Bluetooth page (lot D-26o): every call takes the connection it goes through,
 //! a system bus with a time limit on its calls, from a task off the interface thread.
+//!
+//! Lot Q-284: the beacons a scan hears (Apple's « Find My » and Continuity advertisements, LE
+//! devices that offer nothing to connect to, or that are not in pairing mode) are counted, not
+//! offered to pair; and a failed action says why (`Trouble`): the device does not answer, it
+//! refused, something is already under way, no profile to use, or BlueZ itself is gone.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use futures::channel::{mpsc, oneshot};
 use futures::stream::{self, BoxStream};
@@ -15,7 +21,7 @@ use zbus::Connection;
 use zbus::message::Header;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
-use crate::bus::set;
+use crate::bus::{ACTION_TIMEOUT, READ_TIMEOUT, set};
 use crate::{Problem, Result};
 
 pub const SERVICE: &str = "org.bluez";
@@ -32,6 +38,17 @@ pub const AGENT_PATH: &str = "/org/sherlockos/agent";
 const CAPABILITY: &str = "KeyboardDisplay";
 /// Devices found by a scan listed at most, besides the paired ones.
 pub const MAX_FOUND: usize = 12;
+/// Apple's company identifier in `ManufacturerData` (Bluetooth SIG assigned numbers).
+pub const APPLE: u16 = 0x004C;
+/// The first byte of Apple's data, the kind of its message, that BlueZ shows on devices a scan
+/// hears: Proximity Pairing (0x07) is AirPods' case being opened, the rest are Continuity's
+/// (AirDrop, Handoff, Nearby, « Find My » 0x12…). None of them is a device to pair from here:
+/// AirPods pair as a classic device, with a class and a name, once in pairing mode.
+const APPLE_BEACONS: [u8; 12] = [
+    0x02, 0x05, 0x07, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x12,
+];
+/// The marker of an action a device left unanswered, BlueZ still answering: `Trouble::NoAnswer`.
+const NO_ANSWER: &str = "org.sherlockos.Bluetooth.NoAnswer";
 
 /// What a device is, from its BlueZ `Icon` (a freedesktop icon name).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +88,18 @@ pub struct Device {
     pub connected: bool,
     /// Its battery, 0 to 100, when it says (`org.bluez.Battery1`).
     pub battery: Option<u8>,
+    /// Made by Apple, by its own word: Apple's identifier in its advertisement or its Device ID
+    /// (`Modalias` `bluetooth:v004C…`). Only then do the texts name AirPods.
+    pub apple: bool,
+}
+
+/// What a scan heard and left out of the list: beacons, not devices to pair.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Beacons {
+    pub count: usize,
+    /// One of them is Apple's (« Find My », AirPods' case, an iPhone near): AirPods to pair must
+    /// be put in pairing mode, they are not this beacon.
+    pub apple: bool,
 }
 
 /// The first Bluetooth adapter.
@@ -82,6 +111,8 @@ pub struct Bluetooth {
     pub connected: usize,
     /// The paired devices, connected ones first, then the named ones a scan found.
     pub devices: Vec<Device>,
+    /// The beacons left out of `devices`.
+    pub beacons: Beacons,
 }
 
 type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
@@ -100,6 +131,91 @@ fn property<T: TryFrom<OwnedValue>>(
 /// A boolean property, false when it is missing.
 fn flag(properties: &HashMap<String, OwnedValue>, name: &str) -> bool {
     property(properties, name).unwrap_or(false)
+}
+
+/// The data of `ManufacturerData` (`a{qv}`, each value `ay`), by company.
+fn manufacturer_data(properties: &HashMap<String, OwnedValue>) -> Vec<(u16, Vec<u8>)> {
+    let Some(Value::Dict(dict)) = properties.get("ManufacturerData").map(|v| &**v) else {
+        return Vec::new();
+    };
+    dict.iter()
+        .filter_map(|(company, data)| {
+            let Value::U16(company) = company else {
+                return None;
+            };
+            let data = match data {
+                Value::Value(inner) => &**inner,
+                other => other,
+            };
+            let Value::Array(bytes) = data else {
+                return None;
+            };
+            let bytes = bytes
+                .iter()
+                .filter_map(|b| match b {
+                    Value::U8(b) => Some(*b),
+                    _ => None,
+                })
+                .collect();
+            Some((*company, bytes))
+        })
+        .collect()
+}
+
+/// Made by Apple, by its advertisement or its Device ID.
+fn by_apple(properties: &HashMap<String, OwnedValue>) -> bool {
+    let modalias: Option<String> = property(properties, "Modalias");
+    manufacturer_data(properties)
+        .iter()
+        .any(|(company, _)| *company == APPLE)
+        || modalias.is_some_and(|m| m.to_ascii_lowercase().starts_with("bluetooth:v004c"))
+}
+
+/// What a device found by a scan is, from what BlueZ knows of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Heard {
+    /// A device to offer: paired, or one that can be paired.
+    Device,
+    /// A beacon: `true` when it is Apple's.
+    Beacon(bool),
+}
+
+/// Whether a device is a beacon, on facts BlueZ gives (lot Q-284). A device paired, trusted or
+/// connected never is; nor is one a classic inquiry heard (it has a `Class`). Without one, a
+/// beacon is: Apple's advertisement of one of its kinds (`APPLE_BEACONS`) from an address that
+/// is random or with « Find My »; an LE device whose flags say it is not discoverable (not in
+/// pairing mode); without flags, an LE device from a random address that offers nothing (no
+/// service, no appearance). BlueZ does not expose whether an advertisement is connectable.
+fn heard(properties: &HashMap<String, OwnedValue>) -> Heard {
+    let known = ["Paired", "Trusted", "Connected", "Bonded"]
+        .iter()
+        .any(|name| flag(properties, name));
+    if known || properties.contains_key("Class") {
+        return Heard::Device;
+    }
+    let random = property::<String>(properties, "AddressType").as_deref() == Some("random");
+    let apple = manufacturer_data(properties)
+        .into_iter()
+        .filter(|(company, _)| *company == APPLE)
+        .filter_map(|(_, data)| data.first().copied())
+        .any(|kind| APPLE_BEACONS.contains(&kind) && (random || kind == 0x12));
+    if apple {
+        return Heard::Beacon(true);
+    }
+    // LE flags: bit 0 limited, bit 1 general discoverable mode, that is in pairing mode.
+    let flags: Option<Vec<u8>> = property(properties, "AdvertisingFlags");
+    match flags.as_deref().and_then(<[u8]>::first) {
+        Some(flags) if flags & 0x03 != 0 => return Heard::Device,
+        Some(_) => return Heard::Beacon(by_apple(properties)),
+        None => {}
+    }
+    let uuids: Vec<String> = property(properties, "UUIDs").unwrap_or_default();
+    let offers = !uuids.is_empty() || properties.contains_key("Appearance");
+    if random && !offers {
+        Heard::Beacon(false)
+    } else {
+        Heard::Device
+    }
 }
 
 /// A device of the objects, if it has a name to show: a device found without one would only
@@ -130,6 +246,7 @@ fn device(path: &str, interfaces: &Interfaces) -> Option<Device> {
         paired,
         connected: flag(properties, "Connected"),
         battery,
+        apple: by_apple(properties),
     })
 }
 
@@ -176,12 +293,21 @@ fn listed(objects: &Objects, keep: impl Fn(&Device) -> bool) -> Result<Bluetooth
         return Err(Problem::Absent(String::from("no Bluetooth adapter")));
     };
     let prefix = format!("{adapter}/");
-    let mut devices: Vec<Device> = objects
-        .iter()
-        .filter(|(path, _)| path.as_str().starts_with(&prefix))
-        .filter_map(|(path, interfaces)| device(path.as_str(), interfaces))
-        .filter(|d| keep(d))
-        .collect();
+    let mut beacons = Beacons::default();
+    let mut devices: Vec<Device> = Vec::new();
+    for (path, interfaces) in objects {
+        if !path.as_str().starts_with(&prefix) {
+            continue;
+        }
+        if let Some(Heard::Beacon(apple)) = interfaces.get(DEVICE).map(heard) {
+            beacons.count += 1;
+            beacons.apple |= apple;
+            continue;
+        }
+        if let Some(device) = device(path.as_str(), interfaces).filter(|d| keep(d)) {
+            devices.push(device);
+        }
+    }
     devices.sort_by(|a, b| {
         (b.paired, b.connected)
             .cmp(&(a.paired, a.connected))
@@ -194,6 +320,7 @@ fn listed(objects: &Objects, keep: impl Fn(&Device) -> bool) -> Result<Bluetooth
         powered,
         connected: devices.iter().filter(|d| d.connected).count(),
         devices,
+        beacons,
     })
 }
 
@@ -218,8 +345,173 @@ pub async fn discover(bus: &Connection, adapter: &str, on: bool) -> Result<()> {
     call(bus, adapter, ADAPTER, method).await
 }
 
+/// Connects a paired device: its profiles, audio through PipeWire's BlueZ plugin. Already
+/// connected is done.
 pub async fn connect(bus: &Connection, device: &str) -> Result<()> {
-    call(bus, device, DEVICE, "Connect").await
+    match device_call(bus, device, "Connect", limit(bus)).await {
+        Err(problem) if already_connected(&problem) => Ok(()),
+        done => done,
+    }
+}
+
+fn already_connected(problem: &Problem) -> bool {
+    let (name, detail) = bluez_error(problem);
+    name == "org.bluez.Error.AlreadyConnected" || detail.ends_with("connection-already-connected")
+}
+
+/// The time limit of `bus`, that of the actions without one.
+fn limit(bus: &Connection) -> Duration {
+    bus.method_timeout().unwrap_or(ACTION_TIMEOUT)
+}
+
+/// How long `Pair` may take: twice the limit of the connection (120 s on the bus of actions),
+/// more than D-Bus's default 25 s. The device answers, then the user reads and confirms a code,
+/// then BlueZ exchanges the keys.
+fn pair_limit(bus: &Connection) -> Duration {
+    limit(bus) * 2
+}
+
+/// Calls `method` of a device with a time limit of its own, `limit`, instead of the
+/// connection's. Past it, BlueZ is asked whether it still answers: if it does, the device is
+/// the one that did not (`Trouble::NoAnswer`); else BlueZ is gone (`Problem::Absent`).
+async fn device_call(bus: &Connection, device: &str, method: &str, limit: Duration) -> Result<()> {
+    let proxy = zbus::Proxy::new(bus, SERVICE, device, DEVICE).await?;
+    let call = async {
+        proxy
+            .call_with_flags::<_, _, ()>(method, Default::default(), &())
+            .await
+            .map(|_| true)
+    };
+    let late = async {
+        async_io::Timer::after(limit).await;
+        Ok(false)
+    };
+    if futures_lite::future::or(call, late).await? {
+        return Ok(());
+    }
+    if alive(bus).await {
+        Err(Problem::Failed(format!(
+            "{NO_ANSWER}: {method} unanswered after {} s",
+            limit.as_secs_f32()
+        )))
+    } else {
+        Err(Problem::Absent(format!(
+            "BlueZ does not answer since {method}"
+        )))
+    }
+}
+
+/// BlueZ answers a ping within `READ_TIMEOUT`.
+async fn alive(bus: &Connection) -> bool {
+    let ping = async {
+        bus.call_method(
+            Some(SERVICE),
+            "/",
+            Some("org.freedesktop.DBus.Peer"),
+            "Ping",
+            &(),
+        )
+        .await
+        .is_ok()
+    };
+    let late = async {
+        async_io::Timer::after(READ_TIMEOUT).await;
+        false
+    };
+    futures_lite::future::or(ping, late).await
+}
+
+/// Why a Bluetooth action failed, for the words the user reads (lot Q-284).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    /// The device did not answer: off, out of reach, or not in pairing mode.
+    NoAnswer,
+    /// The device refused the pairing, or the codes did not match.
+    Rejected,
+    /// The user, or the device, cancelled.
+    Canceled,
+    /// Another connection or pairing is under way.
+    InProgress,
+    /// No profile of the device can be used here: for audio, PipeWire's BlueZ plugin is not
+    /// running, or the device offers nothing this computer knows.
+    Unavailable,
+    /// The device lost the keys of this computer: forget it, then pair it again.
+    KeyMissing,
+    /// The adapter is off or not ready.
+    NotReady,
+    /// The device left: BlueZ no longer knows it.
+    Gone,
+    /// polkit or D-Bus refused the action.
+    NotAllowed,
+    /// BlueZ is not on the bus, or does not answer.
+    ServiceDown,
+    Other,
+}
+
+/// The name of a D-Bus error in a problem's text (`org.bluez.Error.Failed: Page Timeout`), and
+/// what follows it.
+fn bluez_error(problem: &Problem) -> (&str, &str) {
+    let text = match problem {
+        Problem::Absent(text) | Problem::Refused(text) | Problem::Failed(text) => text.as_str(),
+    };
+    text.split_once(": ").unwrap_or((text, ""))
+}
+
+/// What went wrong, from BlueZ's error: its name, and for `Failed` the reason BlueZ gives since
+/// 5.66 (`br-connection-page-timeout`, `le-connection-abort-by-local`…).
+pub fn trouble(problem: &Problem) -> Trouble {
+    let (name, detail) = bluez_error(problem);
+    let detail = detail.to_ascii_lowercase();
+    let reason = detail
+        .strip_prefix("br-connection-")
+        .or_else(|| detail.strip_prefix("le-connection-"));
+    if let Some(reason) = reason {
+        return match reason {
+            "page-timeout" | "timeout" | "abort-by-local" | "aborted-by-local"
+            | "aborted-by-remote" | "abort-by-remote" | "unknown" => Trouble::NoAnswer,
+            "profile-unavailable" | "not-supported" | "sdp-search" => Trouble::Unavailable,
+            "busy" | "concurrent-connection-limit" | "already-connected" => Trouble::InProgress,
+            "adapter-not-powered" => Trouble::NotReady,
+            "canceled" => Trouble::Canceled,
+            "refused" => Trouble::Rejected,
+            "key-missing" => Trouble::KeyMissing,
+            _ => Trouble::Other,
+        };
+    }
+    match name.strip_prefix("org.bluez.Error.") {
+        Some("AuthenticationFailed" | "AuthenticationRejected" | "Rejected") => Trouble::Rejected,
+        Some("AuthenticationCanceled" | "Canceled") => Trouble::Canceled,
+        Some("AuthenticationTimeout" | "ConnectionAttemptFailed") => Trouble::NoAnswer,
+        Some("InProgress" | "Busy" | "AlreadyExists" | "AlreadyConnected") => Trouble::InProgress,
+        Some("NotAvailable" | "NotSupported" | "ProfileUnavailable") => Trouble::Unavailable,
+        Some("NotReady" | "NotPowered") => Trouble::NotReady,
+        Some("DoesNotExist") => Trouble::Gone,
+        Some("NotAuthorized" | "NotPermitted") => Trouble::NotAllowed,
+        Some("Failed") => {
+            if ["page timeout", "host is down", "timed out", "timeout"]
+                .iter()
+                .any(|t| detail.contains(t))
+            {
+                Trouble::NoAnswer
+            } else if ["protocol not available", "profile", "not supported"]
+                .iter()
+                .any(|t| detail.contains(t))
+            {
+                Trouble::Unavailable
+            } else if detail.contains("in progress") || detail.contains("busy") {
+                Trouble::InProgress
+            } else {
+                Trouble::Other
+            }
+        }
+        _ if name == NO_ANSWER => Trouble::NoAnswer,
+        _ if name == "org.freedesktop.DBus.Error.UnknownObject" => Trouble::Gone,
+        _ => match problem {
+            Problem::Refused(_) => Trouble::NotAllowed,
+            Problem::Absent(_) => Trouble::ServiceDown,
+            Problem::Failed(_) => Trouble::Other,
+        },
+    }
 }
 
 pub async fn disconnect(bus: &Connection, device: &str) -> Result<()> {
@@ -619,7 +911,7 @@ async fn pair_with(
     };
     if !bus.object_server().at(AGENT_PATH, agent).await? {
         return Err(Problem::Failed(String::from(
-            "a pairing is already under way",
+            "org.bluez.Error.InProgress: a pairing is already under way",
         )));
     }
     // BlueZ asks the agent right after the pairing starts: zbus must read its calls by then
@@ -644,11 +936,22 @@ async fn pair_with(
     let paired = match registered {
         Ok(_) => {
             cleanup.pairing = true;
-            let paired = call(bus, device, DEVICE, "Pair").await;
+            let paired = device_call(bus, device, "Pair", pair_limit(bus)).await;
             cleanup.pairing = false;
             match paired {
                 Ok(()) => trust_connect(bus, device).await,
-                Err(problem) => Err(problem),
+                // Paired already (by an earlier try that ended late): trusted and connected.
+                Err(problem) if bluez_error(&problem).0 == "org.bluez.Error.AlreadyExists" => {
+                    trust_connect(bus, device).await
+                }
+                Err(problem) => {
+                    if trouble(&problem) == Trouble::NoAnswer
+                        && let Err(left) = cancel_pairing(bus, device).await
+                    {
+                        tracing::warn!(%left, "the pairing left could not be cancelled");
+                    }
+                    Err(problem)
+                }
             }
         }
         Err(error) => Err(Problem::from(error)),
@@ -719,6 +1022,267 @@ mod tests {
             listed(&Objects::new(), |_| true),
             Err(Problem::Absent(_))
         ));
+    }
+
+    fn owned(v: Value<'_>) -> OwnedValue {
+        OwnedValue::try_from(v).unwrap()
+    }
+
+    /// `ManufacturerData` as BlueZ sends it: `a{qv}`, each value an `ay`.
+    fn manufacturer(company: u16, data: &[u8]) -> OwnedValue {
+        let mut dict = zbus::zvariant::Dict::new(
+            &zbus::zvariant::Signature::U16,
+            &zbus::zvariant::Signature::Variant,
+        );
+        dict.append(
+            Value::U16(company),
+            Value::Value(Box::new(Value::from(data.to_vec()))),
+        )
+        .unwrap();
+        owned(Value::Dict(dict))
+    }
+
+    /// Properties of `org.bluez.Device1` as `bluetoothctl info` shows them.
+    fn properties(list: Vec<(&str, OwnedValue)>) -> HashMap<String, OwnedValue> {
+        list.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
+    }
+
+    fn text(s: &str) -> OwnedValue {
+        owned(Value::from(s))
+    }
+
+    fn yes_no(b: bool) -> OwnedValue {
+        owned(Value::from(b))
+    }
+
+    /// The AirPods of the report (Q-284): « Find My » from a random address, the name BlueZ
+    /// kept in its cache, nothing paired.
+    fn find_my(named: bool) -> HashMap<String, OwnedValue> {
+        let mut data = vec![0x12, 0x19, 0x10];
+        data.extend([0xA5; 22]);
+        data.extend([0x01, 0x00]);
+        let mut list = vec![
+            ("Address", text("74:77:86:0D:A3:6C")),
+            ("AddressType", text("random")),
+            ("Alias", text("74-77-86-0D-A3-6C")),
+            ("Paired", yes_no(false)),
+            ("Bonded", yes_no(false)),
+            ("Trusted", yes_no(false)),
+            ("Blocked", yes_no(false)),
+            ("LegacyPairing", yes_no(false)),
+            ("Connected", yes_no(false)),
+            ("ServicesResolved", yes_no(false)),
+            ("RSSI", owned(Value::I16(-62))),
+            ("ManufacturerData", manufacturer(APPLE, &data)),
+        ];
+        if named {
+            list.push(("Name", text("AirPods Pro")));
+            list.push(("Alias", text("AirPods Pro")));
+        }
+        properties(list)
+    }
+
+    /// The same AirPods in pairing mode (case open, button held): heard by a classic inquiry,
+    /// with their class (audio, headphones) and their Device ID.
+    fn airpods_pairing() -> HashMap<String, OwnedValue> {
+        properties(vec![
+            ("Address", text("74:77:86:0D:A3:6D")),
+            ("AddressType", text("public")),
+            ("Name", text("AirPods Pro")),
+            ("Alias", text("AirPods Pro")),
+            ("Class", owned(Value::U32(0x0024_0418))),
+            ("Icon", text("audio-headphones")),
+            ("Paired", yes_no(false)),
+            ("Trusted", yes_no(false)),
+            ("Connected", yes_no(false)),
+            ("LegacyPairing", yes_no(false)),
+            ("Modalias", text("bluetooth:v004Cp2014d0E36")),
+            (
+                "UUIDs",
+                owned(Value::from(vec![
+                    "0000110b-0000-1000-8000-00805f9b34fb",
+                    "0000111e-0000-1000-8000-00805f9b34fb",
+                ])),
+            ),
+            ("RSSI", owned(Value::I16(-48))),
+        ])
+    }
+
+    #[test]
+    fn beacons_are_told_from_devices_on_what_bluez_says() {
+        // « Find My », named from BlueZ's cache or not: a beacon of Apple's.
+        assert_eq!(heard(&find_my(true)), Heard::Beacon(true));
+        assert_eq!(heard(&find_my(false)), Heard::Beacon(true));
+        // The AirPods in pairing mode: a device, Apple's by its Device ID.
+        let pairing = airpods_pairing();
+        assert_eq!(heard(&pairing), Heard::Device);
+        assert!(by_apple(&pairing));
+        // An iPhone near (Nearby Info, 0x10) from a random address.
+        let iphone = properties(vec![
+            ("AddressType", text("random")),
+            ("Alias", text("5C-1A-2B-3C-4D-5E")),
+            (
+                "ManufacturerData",
+                manufacturer(APPLE, &[0x10, 0x05, 0x01, 0x18, 0x3A, 0x7B, 0x21]),
+            ),
+        ]);
+        assert_eq!(heard(&iphone), Heard::Beacon(true));
+        // A mouse in pairing mode over LE: random address, HID service, an appearance, flags
+        // « limited discoverable, no BR/EDR ».
+        let mouse = properties(vec![
+            ("AddressType", text("random")),
+            ("Name", text("Souris MX")),
+            ("Appearance", owned(Value::U16(0x03C2))),
+            ("Icon", text("input-mouse")),
+            (
+                "UUIDs",
+                owned(Value::from(vec!["00001812-0000-1000-8000-00805f9b34fb"])),
+            ),
+            ("AdvertisingFlags", owned(Value::from(vec![0x05u8]))),
+        ]);
+        assert_eq!(heard(&mouse), Heard::Device);
+        // The same mouse bonded to another computer: flags without a discoverable mode.
+        let mut elsewhere = mouse.clone();
+        elsewhere.insert(
+            String::from("AdvertisingFlags"),
+            owned(Value::from(vec![0x04u8])),
+        );
+        assert_eq!(heard(&elsewhere), Heard::Beacon(false));
+        // A tag from a random address that offers nothing (Microsoft's data alone).
+        let tag = properties(vec![
+            ("AddressType", text("random")),
+            ("Name", text("Balise")),
+            (
+                "ManufacturerData",
+                manufacturer(0x0006, &[0x01, 0x09, 0x20]),
+            ),
+        ]);
+        assert_eq!(heard(&tag), Heard::Beacon(false));
+        // The same with flags that say it is in pairing mode: a device.
+        let mut discoverable = tag.clone();
+        discoverable.insert(
+            String::from("AdvertisingFlags"),
+            owned(Value::from(vec![0x06u8])),
+        );
+        assert_eq!(heard(&discoverable), Heard::Device);
+        // Paired, it is always a device, whatever it advertises.
+        let mut paired = find_my(true);
+        paired.insert(String::from("Paired"), yes_no(true));
+        assert_eq!(heard(&paired), Heard::Device);
+        // A classic headset of another maker: a device, not Apple's.
+        let headset = properties(vec![
+            ("AddressType", text("public")),
+            ("Name", text("Casque")),
+            ("Class", owned(Value::U32(0x0024_0404))),
+            ("Icon", text("audio-headset")),
+        ]);
+        assert_eq!(heard(&headset), Heard::Device);
+        assert!(!by_apple(&headset));
+    }
+
+    #[test]
+    fn the_list_leaves_the_beacons_out_and_counts_them() {
+        let path = |p: &str| OwnedObjectPath::try_from(p).unwrap();
+        let adapter = HashMap::from([(String::from("Powered"), owned(Value::from(true)))]);
+        let only = |p| HashMap::from([(String::from(DEVICE), p)]);
+        let mut objects: Objects = HashMap::from([
+            (
+                path("/org/bluez/hci0"),
+                HashMap::from([(String::from(ADAPTER), adapter)]),
+            ),
+            (path("/org/bluez/hci0/dev_1"), only(find_my(true))),
+        ]);
+        // The report: only the beacon, so nothing to pair; the page says why.
+        let read = listed(&objects, |_| true).unwrap();
+        assert!(read.devices.is_empty());
+        assert_eq!(
+            read.beacons,
+            Beacons {
+                count: 1,
+                apple: true
+            }
+        );
+        // Once in pairing mode, the AirPods are offered, as Apple's and audio.
+        objects.insert(path("/org/bluez/hci0/dev_2"), only(airpods_pairing()));
+        let read = listed(&objects, |_| true).unwrap();
+        let names: Vec<(&str, Kind, bool)> = read
+            .devices
+            .iter()
+            .map(|d| (d.name.as_str(), d.kind, d.apple))
+            .collect();
+        assert_eq!(names, [("AirPods Pro", Kind::Audio, true)]);
+        assert_eq!(read.beacons.count, 1);
+    }
+
+    #[test]
+    fn bluez_errors_say_what_went_wrong() {
+        let failed = |text: &str| trouble(&Problem::Failed(text.to_owned()));
+        // What BlueZ 5.7x answers `Pair` and `Connect`.
+        for text in [
+            "org.bluez.Error.ConnectionAttemptFailed: Page Timeout",
+            "org.bluez.Error.AuthenticationTimeout: Authentication Timeout",
+            "org.bluez.Error.Failed: br-connection-page-timeout",
+            "org.bluez.Error.Failed: le-connection-abort-by-local",
+            "org.bluez.Error.Failed: Host is down",
+            "org.sherlockos.Bluetooth.NoAnswer: Pair unanswered after 120 s",
+        ] {
+            assert_eq!(failed(text), Trouble::NoAnswer, "{text}");
+        }
+        for text in [
+            "org.bluez.Error.AuthenticationFailed: Authentication Failed",
+            "org.bluez.Error.AuthenticationRejected: Authentication Rejected",
+            "org.bluez.Error.Failed: br-connection-refused",
+        ] {
+            assert_eq!(failed(text), Trouble::Rejected, "{text}");
+        }
+        assert_eq!(
+            failed("org.bluez.Error.AuthenticationCanceled: Authentication Canceled"),
+            Trouble::Canceled
+        );
+        for text in [
+            "org.bluez.Error.InProgress: In Progress",
+            "org.bluez.Error.InProgress: a pairing is already under way",
+            "org.bluez.Error.Failed: br-connection-busy",
+        ] {
+            assert_eq!(failed(text), Trouble::InProgress, "{text}");
+        }
+        for text in [
+            "org.bluez.Error.Failed: br-connection-profile-unavailable",
+            "org.bluez.Error.Failed: Protocol not available",
+            "org.bluez.Error.NotAvailable: Operation currently not available",
+        ] {
+            assert_eq!(failed(text), Trouble::Unavailable, "{text}");
+        }
+        assert_eq!(
+            failed("org.bluez.Error.Failed: br-connection-key-missing"),
+            Trouble::KeyMissing
+        );
+        assert_eq!(
+            failed("org.bluez.Error.NotReady: Resource Not Ready"),
+            Trouble::NotReady
+        );
+        assert_eq!(
+            failed("org.bluez.Error.DoesNotExist: Does Not Exist"),
+            Trouble::Gone
+        );
+        assert_eq!(
+            failed("org.bluez.Error.Failed: Input/output error"),
+            Trouble::Other
+        );
+        // BlueZ itself gone, or a call that timed out with it: the service, not the device.
+        let absent = Problem::Absent(String::from(
+            "org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable",
+        ));
+        assert_eq!(trouble(&absent), Trouble::ServiceDown);
+        let late = Problem::Absent(String::from("I/O error: timed out"));
+        assert_eq!(trouble(&late), Trouble::ServiceDown);
+        let polkit = Problem::Refused(String::from(
+            "org.freedesktop.DBus.Error.AccessDenied: Rejected send message",
+        ));
+        assert_eq!(trouble(&polkit), Trouble::NotAllowed);
+        assert!(already_connected(&Problem::Failed(String::from(
+            "org.bluez.Error.AlreadyConnected: Already Connected"
+        ))));
     }
 
     #[test]

@@ -266,6 +266,7 @@ evidence-status-empty = No items
 evidence-status-selected = { $items }, { $count } selected
 evidence-copying = Copying { $items }…
 evidence-moving = Moving { $items }…
+evidence-linking = Making links to { $items }…
 evidence-trashed = { $count ->
     [one] Moved to the Trash.
    *[other] { $count } items moved to the Trash.
@@ -289,3 +290,35 @@ evidence-empty-trash-detail = { $count ->
 evidence-in-git = { $size }, { $state } in git
 evidence-already-exists = “{ $name }” already exists here.
 evidence-system-error = The system refused the operation: { $detail }
+
+# Archives (lot E-28).
+evidence-extract = Extract
+evidence-extract-here = Extract here
+evidence-extract-folder = Extract into a folder
+evidence-extracting = Extracting “{ $name }”…
+evidence-compressing = Compressing { $items }…
+evidence-archive-name = Archive
+evidence-archive-tool-missing = Archives cannot be opened: bsdtar is missing (libarchive package).
+evidence-archive-unreadable = This archive cannot be read: { $reason }
+evidence-archive-password-title = Password of “{ $name }”
+evidence-archive-password-detail = This archive is protected by a password.
+evidence-archive-password-wrong = Wrong password. Try again.
+evidence-archive-password = Password
+
+# Properties (lot E-29).
+evidence-key-properties = Ctrl+I
+evidence-properties-contents = { $items }, { $size }
+evidence-properties-counting = Counting the size…
+evidence-properties-owner = Owner
+evidence-properties-link = Link to
+evidence-properties-created = Created
+evidence-properties-opened = Opened
+evidence-properties-access = Permissions
+evidence-access-owner = Owner ({ $name })
+evidence-access-group = Group ({ $name })
+evidence-access-others = Everyone else
+evidence-access-none = None
+evidence-access-read = Read
+evidence-access-read-write = Read and write
+evidence-executable = Run as a program
+evidence-properties-not-mine = Only its owner can change its permissions.

@@ -14,7 +14,7 @@ use sherlock_ui::{metrics, typography};
 
 use super::{Message, Page, Quick, Service, act, notice, on_system};
 use crate::system::Problem;
-use crate::system::bluetooth::{self, Asked, Device, Kind, Pairing};
+use crate::system::bluetooth::{self, Asked, Device, Kind, Pairing, Trouble};
 use crate::system::{self};
 
 impl Quick {
@@ -334,14 +334,25 @@ impl Quick {
     }
 }
 
-/// What a device's line says after its connection (`paired`) or its pairing failed: the system
-/// refused it, or it did not happen.
+/// What a device's line says after its connection (`paired`) or its pairing failed: why, when
+/// BlueZ says (lot Q-284), else that it did not happen.
 fn device_failure(problem: &Problem, paired: bool) -> &'static str {
-    match (problem, paired) {
-        (Problem::Refused(_), _) => words::REFUSED.get(),
-        (_, true) => words::JOIN_FAILED.get(),
-        (_, false) => words::PAIR_FAILED.get(),
-    }
+    let text = match (bluetooth::trouble(problem), paired) {
+        (Trouble::NotAllowed, _) => words::REFUSED,
+        (Trouble::NoAnswer, true) => words::BT_NO_ANSWER,
+        (Trouble::NoAnswer, false) => words::BT_NO_ANSWER_PAIRING,
+        (Trouble::Rejected, _) => words::BT_REJECTED,
+        (Trouble::Canceled, _) => words::BT_CANCELED,
+        (Trouble::InProgress, _) => words::BT_IN_PROGRESS,
+        (Trouble::Unavailable, _) => words::BT_UNAVAILABLE,
+        (Trouble::KeyMissing, _) => words::BT_KEY_MISSING,
+        (Trouble::NotReady, _) => words::BT_NOT_READY,
+        (Trouble::Gone, _) => words::BT_GONE,
+        (Trouble::ServiceDown, _) => words::BT_SERVICE_DOWN,
+        (Trouble::Other, true) => words::JOIN_FAILED,
+        (Trouble::Other, false) => words::PAIR_FAILED,
+    };
+    text.get()
 }
 
 fn switch_bluetooth(_: bool) -> Message {

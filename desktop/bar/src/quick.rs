@@ -1955,6 +1955,7 @@ mod tests {
                 powered,
                 connected: 0,
                 devices: Vec::new(),
+                beacons: Default::default(),
             }))
         };
         // The first state read shows at once.
@@ -1987,6 +1988,7 @@ mod tests {
             paired,
             connected,
             battery,
+            apple: false,
         };
         let mut quick = Quick::default();
         let _ = quick.update(Message::Bluetooth(Load::Ready(Bluetooth {
@@ -1998,6 +2000,7 @@ mod tests {
                 device("dev_2", "Souris", Kind::Mouse, true, false, None),
                 device("dev_3", "Clavier", Kind::Keyboard, false, false, None),
             ],
+            beacons: Default::default(),
         })));
         quick
     }
@@ -2042,7 +2045,17 @@ mod tests {
             line(&quick, mouse),
             (words::CONNECTING.get().to_owned(), true)
         );
-        let failed = Err(Problem::Failed(String::from("br-connection-page-timeout")));
+        // Lot Q-284: BlueZ's reason says why.
+        let failed = Err(Problem::Failed(String::from(
+            "org.bluez.Error.Failed: br-connection-page-timeout",
+        )));
+        let _ = quick.update(Message::DeviceDone(failed));
+        assert_eq!(
+            line(&quick, mouse),
+            (words::BT_NO_ANSWER.get().to_owned(), false)
+        );
+        let _ = quick.update(Message::Device(mouse.to_owned()));
+        let failed = Err(Problem::Failed(String::from("Input/output error")));
         let _ = quick.update(Message::DeviceDone(failed));
         assert_eq!(
             line(&quick, mouse),

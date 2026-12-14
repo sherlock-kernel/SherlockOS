@@ -103,6 +103,24 @@ pub enum Command {
 pub enum Action {
     Copy,
     Move,
+    /// Links to the files (lot E-26): Wayland's `ask`, which the compositor chooses when Alt
+    /// or Ctrl+Shift is held, as Dolphin and Files show their menu for it.
+    Link,
+}
+
+impl Action {
+    fn wayland(self) -> DndAction {
+        match self {
+            Self::Copy => DndAction::Copy,
+            Self::Move => DndAction::Move,
+            Self::Link => DndAction::Ask,
+        }
+    }
+}
+
+/// The actions Evidence takes and gives: `ask` is its links.
+fn actions() -> DndAction {
+    DndAction::Copy | DndAction::Move | DndAction::Ask
 }
 
 /// What happens on the Wayland side.
@@ -686,7 +704,7 @@ impl Worker {
         transfer::OFFERED
             .iter()
             .for_each(|t| source.offer(t.to_string()));
-        source.set_actions(DndAction::Copy | DndAction::Move);
+        source.set_actions(actions());
         tracing::info!(files = count, serial, offered = ?transfer::OFFERED, "drag started");
         let icon = icon.and_then(|icon| self.icon_surface(&icon, qh));
         device.start_drag(Some(&source), surface, icon.as_ref(), serial);
@@ -741,12 +759,9 @@ impl Worker {
         let chosen = self.chosen(&over.offer);
         if let (Some(mime), true) = (chosen, self.accept) {
             over.offer.accept(over.serial, Some(mime.to_string()));
-            let preferred = match self.preferred {
-                Action::Copy => DndAction::Copy,
-                Action::Move => DndAction::Move,
-            };
-            over.offer
-                .set_actions(DndAction::Copy | DndAction::Move, preferred);
+            // Said again at each motion: the compositor chooses the action from the keys held
+            // then (lot E-26), which Evidence does not see during another window's drag.
+            over.offer.set_actions(actions(), self.preferred.wayland());
         } else {
             over.offer.accept(over.serial, None);
             over.offer
@@ -812,8 +827,12 @@ impl Worker {
                     };
                     tracing::info!(files = paths.len(), ?action, "drop received");
                     // Version 3: the drop is done once read; the files are copied or moved
-                    // by Evidence, off the interface thread.
+                    // by Evidence, off the interface thread. `ask` must become one action
+                    // before the end: links take nothing from the source, a copy.
                     if offer.version() >= 3 {
+                        if action == Action::Link {
+                            offer.set_actions(DndAction::Copy, DndAction::Copy);
+                        }
                         offer.finish();
                     }
                     self.send(Event::Dropped(over.at.0, over.at.1, action, paths));
@@ -1010,6 +1029,7 @@ impl Dispatch<WlDataDevice, ()> for Worker {
                 if let Some(over) = worker.over.as_mut() {
                     over.at = (x as f32, y as f32);
                     let at = over.at;
+                    worker.answer();
                     worker.send(Event::Over(at.0, at.1));
                 }
             }
@@ -1073,6 +1093,7 @@ impl Dispatch<WlDataOffer, ()> for Worker {
                     over.action = match action {
                         a if a.contains(DndAction::Copy) => Some(Action::Copy),
                         a if a.contains(DndAction::Move) => Some(Action::Move),
+                        a if a.contains(DndAction::Ask) => Some(Action::Link),
                         _ => None,
                     };
                 }
