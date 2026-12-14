@@ -6,8 +6,13 @@
 
 pub mod app;
 pub mod icons;
+pub mod sandbox;
+pub mod screenshots;
+pub mod settings;
+pub mod sheet;
 pub mod shelf;
 pub mod shell;
+pub mod system;
 pub mod view;
 
 /// The fonts and the text size of the window, for the runtime and the captures.

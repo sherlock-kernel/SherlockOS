@@ -27,6 +27,8 @@ the system half updated, and never installs a kernel without the NVIDIA modules 
 | `distro/update/50-sherlockos-app.rules` | `/usr/share/polkit-1/rules.d/` | Starting it asks the administrator's password, kept a few minutes; nothing else of it |
 | `distro/update/sherlockos-update-aur` | `/usr/lib/sherlockos/sherlockos-update-aur` | The AUR packages the user installed himself, sourced by `sherlockos-update aur` (`docs/aur.md`) |
 | `distro/update/sherlockos-aur-check.service`, `.timer` | `/usr/lib/systemd/user/` | Their check, as each user, once a day (`docs/aur.md`) |
+| `distro/update/sherlockos-aur-build@.service` | `/usr/lib/systemd/user/` | The build of an AUR update the user confirmed, as him, in a sandbox (`docs/aur.md`) |
+| `distro/update/sherlockos-aur@.service`, `50-sherlockos-aur.rules` | `/usr/lib/systemd/system/`, `/usr/share/polkit-1/rules.d/` | Its dependencies and its install, as root, with the administrator's password (`docs/aur.md`) |
 | `distro/update/org.sherlockos.update.policy` | `/usr/share/polkit-1/actions/` | The action of pkexec for the settings: the administrator's password, kept a few minutes |
 | `distro/update/update.conf` | `/etc/sherlockos/update.conf` | The settings, written by Control Room, kept on upgrade |
 | `distro/update/update.schema.json` | `/usr/share/sherlockos/update.schema.json` | Their keys, values and defaults |

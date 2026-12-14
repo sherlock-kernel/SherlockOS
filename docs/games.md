@@ -172,13 +172,15 @@ a launcher installed later shows at the next reading.
 | Battle.net | `source/wine.rs`, `source/wine/battlenet.rs` | `battlenet:<uid>` | Battle.net installed by `sherlockos-battlenet`, its installed games from its agent's `product.db`, launch by `--exec="launch <code>"`, the game running, its end (lot G-18, below) |
 | Rockstar Games Launcher | `source/wine.rs`, `source/wine/rockstar.rs` | `rockstar:<title>` | The launcher installed by `sherlockos-rockstar`, its installed games from the prefix's registry, launch by `-launchTitleInFolder`, the game running, its end (lot G-19, below) |
 | Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
+| Installed as applications | `source/applications.rs` | `app:<desktop id>` | The desktop entries of the session whose categories say it is a game (`Game`, `ActionGame`…), from Arch's packages or Flathub, which the Applications view leaves to the game mode: not the launchers nor their games' shortcuts, not hidden ones nor SherlockOS's own. Launch as the entry says, play time counted by the interface, « Ouvrir dans Supplies » opens the store at its sheet, where it is removed (lot ST-09). A source only when one is installed; the folders are `XDG_DATA_DIRS`' (`Places::data_dirs`) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
 starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
 (Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
 to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
-`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `ea`,
+`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `app`:
+`[A-Za-z0-9._-]`, 1 to 255, starting with neither `-` nor `.`; `ea`,
 `ubisoft`, `battlenet`, `rockstar` and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
 digit, never `..`), so that
 no id reaches a launcher as an option, a path or another kind of URL.
@@ -1349,6 +1351,18 @@ its Documents' link come from `Source::details`, read with the library.
   `iced::widget::operation::scroll_to`), so that its lines are laid out whole and clipped; the hero
   leaves room once the focus is below the grid's first line, or on it when that line would not
   fit whole under the hero (a small laptop).
+- **The wheel and the touchpad** (lot J-58, as on a console or Steam's Big Picture): they
+  scroll the grid freely, the library's and the home's page alike, and the focus stays on its
+  tile, its ring and its grown copy going with the line. The focused tile grown at the edge of
+  its line is moved in by its growth at most, less and less once the line goes past the edge
+  (`view::moved_in`), so that a scrolled tile is cut as its neighbours are instead of staying
+  pinned while the rest moves (the bug the owner saw). A turn of the wheel stops the slide under
+  way; the next frames leave the grid where the wheel put it. Only a key or the stick moving the
+  focus brings the view back to it, in a slide from where the wheel left the grid (its offset read
+  through `on_scroll`), not a jump. The home's lines of tiles never take the wheel
+  (`view/unwheeled.rs`): a sideways swipe no longer slides a line under its focused tile, and a
+  slanted one scrolls the page. Tests: `wheel.rs`, the simulator scrolled by a notch and by
+  pixels, at 1280 by 720 and 1920 by 1080.
 - **Loading**: until the library is read once, placeholders of the hero, the panel and a line of
   covers breathe between two opacities.
 - **Pictures** are cropped to the box they fill, with their corners rounded, by the interface
@@ -1754,9 +1768,9 @@ The card chosen is given to the games by lot J-43 (« The graphics card of a gam
 « Revoir la présentation » went: signing in later is the account row.
 
 **« Mettre en veille » and « Éteindre » (lot J-53, decision 4, rule 9).** `system-services::machine`
-calls `org.freedesktop.login1.Manager.Suspend` or `PowerOff` with `interactive` false (the game
-mode has no polkit agent: what polkit would ask a password for, other people's sessions open, is
-refused and said: « Impossible de mettre l'ordinateur en veille… » or « …d'éteindre… », in the
+calls `org.freedesktop.login1.Manager.Suspend` or `PowerOff` with `interactive` false (what
+polkit would ask a password for, other people's sessions open, is refused rather than asked, and
+said: « Impossible de mettre l'ordinateur en veille… » or « …d'éteindre… », in the
 journal too). **Sleep goes through the lock:** the interface does not lock, it asks logind, whose
 `PrepareForSleep(true)` the compositor (the same one in both modes) answers by locking the session
 and darkening the screens before it releases its delay inhibitor (`compositor/src/triggers.rs`,
@@ -1838,7 +1852,9 @@ start says « Impossible d'ouvrir la page de connexion du réseau. Réessaie de
 offers them through `wlr-output-management` with Control Room's 15-second confirmation, and a
 wrong mode on a television with no way back from the sofa is worse than going to the desktop
 once; the row says where it is set. Changing the language: it takes a new session to apply.
-Bluetooth, the polkit agent and the updates come with the next lots.
+The updates of the system are left to Control Room for now: their state is read by Control
+Room's `updates.rs`, which would have to move to a shared crate first rather than be copied.
+Bluetooth comes with a later lot.
 
 Tests: `settings.rs` (the sections the machine has, the panes and LB RB, a network joined by
 what it asks, the focus kept when the list moves, the output chosen on its page, the power rows
@@ -1853,6 +1869,32 @@ and the hold, `os-release` and the disks), `osk.rs` (the symbols),
 `games-settings-system-dark-1080p`, `games-settings-quick-light-720p`. **Not verified on a
 machine**: a real network joined and forgotten from the page, a portal's page in the browser
 over the game mode, the output moved to a television's HDMI, the restart.
+
+## The password polkit asks for, in the game mode (lot J-60)
+
+KDE's polkit dialog needs a keyboard and a pointer, and shows behind a game. In the game mode the
+Games interface started by the session (`--session`) is the session's polkit agent itself
+(`system_services::agent`, `src/app/polkit.rs`, `src/view/auth.rs`); the session no longer starts
+KDE's there (`sherlockos-session`). It registers with polkit for its logind session
+(`XDG_SESSION_ID`, subject `unix-session`); when another agent holds the session already, it
+leaves it to that one and says so in the journal. A question shows as a page of its own over the
+interface: « Mot de passe demandé », polkit's message (in the session's language when the action
+has a translation), « Pour le compte : joueur », the field and the on-screen keyboard. With a game
+or another window in front, the surface of « Accès rapide » opens for it and closes once it is
+over. A types, ≡ or « OK » sends, B cancels; a physical keyboard types and Enter sends. The
+password goes to polkit's helper (`polkit-agent-helper-1`, through `admin::answer`, as Control
+Room's own agent), never checked by the interface; a wrong one is asked again with « Mot de passe
+incorrect. Réessaie. », three times at most (`agent::TRIES`). polkit taking the question back
+(the program gave up) closes the page.
+
+Tests: `system-services/tests/agent.rs` (against a fake polkit on a private bus and a fake
+helper: registered for the session, a second agent refused, a wrong password asked again, the
+right one accepted, cancelled by the user and by polkit, the helper never run then),
+`polkit_s_password_is_typed_with_the_controller` (`app/tests.rs`),
+`the_game_mode_starts_only_the_games_interface` (`compositor/tests/session.rs`: KDE's agent not
+started in the game mode). Captures: `captures_of_polkit_s_password`, `games-polkit-<theme>-<size>`
+and `games-polkit-again-<theme>-<size>` (over a game). **Not verified on a machine**: a real
+polkit asking (`pkexec`, an update, NetworkManager's system connection), PAM's answer.
 
 ## A game's page (lot J-41)
 

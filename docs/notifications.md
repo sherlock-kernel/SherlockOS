@@ -21,6 +21,7 @@ D-Bus).
 | --- | --- |
 | `lib.rs` | The surface (`surface`), iced settings, startup (`run`) |
 | `server.rs` | The D-Bus interface, taking the name (`start`) |
+| `bring.rs` | A click takes the user to the application: its window through the shell protocol, or the application started (lot Q-286) |
 | `core.rs` | The state, without D-Bus nor screen: open notifications, which show, timers, Do not disturb, history |
 | `model.rs` | A notification read from the arguments of `Notify`, every field bounded: urgency, timeout, icon, actions |
 | `picture.rs` | Icon files read by the daemon: regular files only, size and format checked |
@@ -45,6 +46,7 @@ and write the same file without pulling iced or zbus.
 | `CloseNotification` | Closes it and sends `NotificationClosed` with reason 3. An unknown or closed id, or one of another sender, gets the empty error the specification asks for (`org.freedesktop.DBus.Error.Failed`) |
 | `GetCapabilities` | `actions`, `body`, `body-markup`, `icon-static` |
 | `GetServerInformation` | `notifications`, `SherlockOS` (the OS has no name yet), the crate version, `1.2` |
+| Signals | Each signal of a notification is addressed to its sender, the unique bus name that called `Notify` (lot Q-286): that application tells its notifications apart by id, and no other program learns which button was pressed or receives an id it could mistake for its own. A monitor (`dbus-monitor`) still sees them. Without a sender (a direct connection), sent to all |
 | `NotificationClosed` | Reason 1 when it expires, 2 when the user closes it (click, action), 3 on `CloseNotification`, 4 when the daemon closes it itself (too many waiting, hidden by Do not disturb) |
 | `ActionInvoked` | A button, or `default` for a click on the bubble |
 | `ActivationToken` | Just before `ActionInvoked` for a click on a bubble: the `xdg-activation-v1` token the compositor gave for that click (lot Q-52), with which the application brings its window forward. From the bar's notification centre too, through `InvokeActivated` (lot Q-52d), with the token of the click in the centre |
@@ -61,7 +63,63 @@ not disturb.
 **Actions.** Pairs of key and label. `default` is no button: a click on the bubble invokes it.
 The others are buttons, the first one primary (green), as in the board. After an action the
 notification closes (reason 2), unless it has the `resident` hint. A click on a bubble without a
-default action closes it.
+default action closes it, and takes the user to the application (below).
+
+## A click takes the user to the application (lot Q-286)
+
+The owner's report: a click on a notification took him neither to the application nor to the
+right place in it. What the click did was right by the specification (`ActivationToken`, then
+`ActionInvoked` with `default`, then `NotificationClosed` with reason 2), and the compositor
+honoured the token (`compositor/tests/shell.rs`, see `docs/compositor.md`, Activation). But
+only an application that reads `ActivationToken` and hands it to `xdg_activation_v1.activate`
+could come forward: an X11 program, an older toolkit, a portal backend or an application that
+ignores the signal asked to come forward without the right, and only got the `attention`
+state. And a click on a bubble without a default action only closed it.
+
+Now a click on the bubble (`Core::click_activated`, on a thread of its own, `app.rs`) first
+brings the application forward, as GNOME does (`bring.rs`):
+
+- **Which application.** The `desktop-entry` hint (`org.mozilla.firefox`, `.desktop` taken off;
+  only letters, digits, `.`, `-`, `_`, 255 bytes at most, anything else dropped), else the
+  application name when it is one word (`Firefox`). Its desktop file, found among the
+  `applications` folders of the session, adds its `StartupWMClass` and the program of its
+  `Exec` (not `env`, `flatpak` nor `sh`).
+- **Its window.** The daemon connects to the shell socket (it is a shell program), lists the
+  windows with `sherlock_shell_manager_v1`, and picks the application's the way the dock
+  matches a window to its icon (`app_id` or X11 class equal to one of the names, ignoring case,
+  or the last part of a reverse-DNS name equal to the other, short, one): its active window,
+  else the last one shown, else the last one minimized. `sherlock_shell_toplevel_v1.activate`
+  raises it, out of its minimized state and on its workspace, with the keyboard, then a
+  roundtrip: the compositor did it before the application hears of the click.
+- **Then the signals.** An application that uses the token brings forward the window it
+  chooses (the message, the tab) with it, after: it has the last word.
+- **No window.** With no default action (the click runs nothing of the application's), the
+  application starts from its desktop entry, in a scope of its own as the dock starts
+  applications (`mime_apps::launch`), with the token of the click (`XDG_ACTIVATION_TOKEN`,
+  `DESKTOP_STARTUP_ID`). With one, nothing starts: the application, which is running, answers
+  the action.
+
+A button runs the application's action and brings nothing forward: « Marquer comme lu » must
+not.
+
+**Portal notifications** (`org.freedesktop.portal.Notification`, Flatpaks that use it). The
+session's `sherlockos-portals.conf` gives every portal without a line of its own to GTK's
+backend (`default=gtk`), Notification included. Without GNOME Shell there is no
+`org.gtk.Notifications`, and xdg-desktop-portal-gtk (1.15.3 on the author's machine) falls back
+to `org.freedesktop.Notifications`: the sender is then the backend, which sets `desktop-entry`
+to the Flatpak's application id, hears `ActivationToken` and `ActionInvoked` on its own
+connection, and activates the application through `org.freedesktop.Application.ActivateAction`
+or `Activate` when it is D-Bus activatable, else through the portal's own `ActionInvoked`. The
+daemon brings the Flatpak's window forward by that id. Discord's Flatpak itself talks to
+`org.freedesktop.Notifications` directly (Electron), with `Discord` as its name, which matches
+its `com.discordapp.Discord` windows.
+
+**What the applications expect.** Firefox, Thunderbird, Electron (Discord) and Steam send a
+`default` action with their notifications and focus their window when it is invoked; libnotify
+0.8 and later reads `ActivationToken` for them (`notify_notification_get_activation_token`).
+Steam runs under XWayland: its `_NET_ACTIVE_WINDOW` after the click is granted by the token the
+click created (`docs/compositor.md`, Activation, X11). Whatever each of them does with the
+token, its window is now brought forward by the daemon first.
 
 **Icons.** In the order of the specification: `image-data` (also `image_data`, `icon_data`),
 then `image-path` (also `image_path`), then `app_icon`.
@@ -249,6 +307,7 @@ same well-known name, `org.freedesktop.Notifications`, at `/org/sherlockos/Notif
 | `Clear()` | Empties the history (« Tout effacer »). Open notifications stay on screen |
 | `Remove(au ids)` | Takes these notifications out of the history (« × » in the centre, D-23d); those still on screen close, dismissed (reason 2). 100 ids read at most |
 | `InvokeAction(u id, s key)` | Runs the action of a notification still open, as its button would: `ActionInvoked`, then it closes (reason 2) unless it is resident. An id no longer open, or a key it does not have, gets `org.freedesktop.DBus.Error.Failed` |
+| `Open(u id, s token)` | A click on the notification in the centre (lot Q-286): while it is open, what a click on its bubble does. Closed (expired, dismissed), its application is still brought forward, and, when it declared a default action and its sender is still on the bus (`NameHasOwner`), it hears `ActivationToken` and `ActionInvoked` with `default` again (no second `NotificationClosed`); its sender gone, the application starts from its desktop entry, with the token. The bar then takes it out of the history. An id the history no longer has gets `org.freedesktop.DBus.Error.Failed`. Runs on a thread of its own, never the bus's executor |
 | `InvokeActivated(u id, s key, s token)` | `InvokeAction`, preceded by `ActivationToken` with `token`, the `xdg-activation-v1` token the bar asked for the click in the centre (lot Q-52d). An empty token, or one longer than `MAX_TOKEN_BYTES` (256), is not passed on: the action still runs |
 | `Changed` (signal) | The history changed: a notification came or was replaced, closed, or the history was emptied. A listener reads `List` again |
 
@@ -355,6 +414,15 @@ with the bar and the dock.
 - **Contrast** (`sherlock-ui`): titles, bodies and button labels on the bubble glass over each
   desktop disc, in both themes.
 
+- **A click takes the user to the application** (lot Q-286). `tests/dbus.rs`: the target brought
+  forward (desktop entry, start or not, token), the signals in their order to the sender, none
+  to another client of the bus; `Open` from the centre on an open, a closed and a gone
+  application's notification. `tests/click.rs`: a test application with a default action, a
+  fake compositor serving the shell protocol: its window shown (not the minimized one, not
+  another application's) gets `activate` before the application hears `ActivationToken`.
+  `bring.rs`: the names of Firefox, Thunderbird, Steam and Discord's Flatpak matched to their
+  windows, which window is picked. `model.rs`: the hint kept or dropped.
+
 `dbus-daemon` is needed by the D-Bus tests: Arch's package `dbus`.
 
 ## Languages (I-10)
@@ -381,8 +449,8 @@ both themes (`notifications-i18n-*`).
 
 - Muting in game mode: there is no game mode yet; it will set Do not disturb, or a state of its
   own in the same file.
-- Sound, `ActivationToken` (specification 1.2, optional), `x-` and `category` hints: read and
-  ignored.
+- Sound, `x-` and `category` hints: read and ignored. (`ActivationToken` came with lot Q-52,
+  `desktop-entry` with lot Q-286.)
 - Several outputs: the surface opens on the active output.
 
 ## Sherlock (lot A-27)

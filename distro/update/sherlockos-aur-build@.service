@@ -1,0 +1,40 @@
+# Builds the update of an AUR package the user installed himself, as him, after he read what
+# changed and confirmed it in Control Room (ADR 0067, docs/aur.md): makepkg --cleanbuild on the
+# commit of the plan, in ~/.cache/sherlockos/aur/<base>, never as root, never -s, -i nor -y. The
+# instance is the package base as systemd-escape writes it (claude\x2ddesktop). A unit of the
+# user's service manager: closing the window never stops it, its log goes to his journal.
+#
+# The sandbox, through the user manager's own namespaces: the home empty but for the build's
+# folder (no other file, no SSH key, no browser profile), the system read only, no runtime folder
+# (no session bus, no Wayland, no PipeWire, no keyring), no new privileges. The network stays:
+# sources are downloaded, and many recipes fetch in prepare().
+[Unit]
+Description=SherlockOS: AUR build of %I
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/aur.md
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sherlockos/sherlockos-update aur build %I
+SyslogIdentifier=sherlockos-aur-build
+Environment=HOME=%h
+UnsetEnvironment=DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS XAUTHORITY SSH_AUTH_SOCK XDG_CACHE_HOME
+ProtectHome=tmpfs
+BindPaths=%h/.cache/sherlockos/aur/%I
+InaccessiblePaths=%t
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+Nice=10
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
+TimeoutStartSec=4h

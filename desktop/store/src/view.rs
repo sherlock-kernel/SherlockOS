@@ -18,6 +18,9 @@ use sherlock_ui::{color, metrics, theme, typography};
 use crate::app::{App, Message, Section, WindowAction};
 use crate::shelf::{Entry, Scope, Shelf};
 
+mod sheet;
+pub use sheet::source_words;
+
 /// The search field's id.
 pub const SEARCH: &str = "search";
 
@@ -165,9 +168,16 @@ impl App {
         .into()
     }
 
-    /// The page: its title and line, then what it holds.
+    /// The page: its title and line, then what it holds; or the sheet open over it.
     fn page(&self) -> Element<'_, Message> {
         let (vertical, horizontal) = look::PAGE_PADDING;
+        if let Some((entry, sheet)) = self.sheet_app() {
+            return container(self.sheet(entry, sheet))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding([vertical, horizontal])
+                .into();
+        }
         let (title, line, content): (String, String, Element<'_, Message>) = match &self.shelf {
             None => (
                 self.section.label().to_owned(),
@@ -263,7 +273,7 @@ impl App {
     }
 
     /// An application: its icon, its name, its summary, its sources in words, and
-    /// « Installée » when it is.
+    /// « Installée » when it is. A click opens its sheet.
     fn card(&self, entry: &Entry) -> Element<'_, Message> {
         let p = color::palette();
         let picture: Element<'_, Message> = match self.icons.get(entry.id()) {
@@ -271,7 +281,7 @@ impl App {
                 .width(look::CARD_ICON)
                 .height(look::CARD_ICON)
                 .into(),
-            _ => initial(entry.name()),
+            _ => initial(entry.name(), look::CARD_ICON),
         };
         let mut foot = row![
             text(sources(entry))
@@ -295,7 +305,7 @@ impl App {
         ]
         .spacing(look::CARD_LINE_GAP)
         .width(Length::Fill);
-        container(
+        button(
             row![picture, texts]
                 .spacing(look::CARD_ICON_GAP)
                 .align_y(Alignment::Start),
@@ -303,7 +313,8 @@ impl App {
         .width(Length::Fill)
         .height(look::CARD_HEIGHT)
         .padding(look::CARD_PADDING)
-        .style(look::card)
+        .style(look::tile)
+        .on_press(Message::OpenSheet(entry.id().to_owned()))
         .into()
     }
 
@@ -388,8 +399,8 @@ fn category_tile<'a>(category: Category, count: usize) -> Element<'a, Message> {
         .into()
 }
 
-/// The initial of an application without an icon, on a tile of its size.
-fn initial<'a>(name: &str) -> Element<'a, Message> {
+/// The initial of an application without an icon, on a tile `side` wide.
+fn initial<'a>(name: &str, side: f32) -> Element<'a, Message> {
     let letter: String = name
         .chars()
         .next()
@@ -398,10 +409,10 @@ fn initial<'a>(name: &str) -> Element<'a, Message> {
     container(
         text(letter)
             .font(typography::UI_SEMIBOLD)
-            .size(look::CARD_ICON * look::LETTER_RATIO)
+            .size(side * look::LETTER_RATIO)
             .color(color::palette().text_secondary),
     )
-    .center(look::CARD_ICON)
+    .center(side)
     .style(look::initial)
     .into()
 }
