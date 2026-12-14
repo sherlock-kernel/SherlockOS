@@ -30,7 +30,7 @@ pub const CARD_LINE_GAP: f32 = 2.0;
 pub const MAX_COLUMNS: usize = 4;
 /// The tiles of the categories on « Découvrir ».
 pub const TILE_MIN_WIDTH: f32 = 200.0;
-pub const TILE_HEIGHT: f32 = 104.0;
+pub const TILE_HEIGHT: f32 = 88.0;
 /// An application without an icon shows its initial, this share of the icon's side.
 pub const LETTER_RATIO: f32 = 0.42;
 pub const INITIAL_RADIUS: f32 = 12.0;

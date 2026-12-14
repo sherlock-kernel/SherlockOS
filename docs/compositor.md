@@ -1251,8 +1251,31 @@ a notification, a second launch. `State::request_activation` (`activation.rs`) d
   `NormalState` (smithay's `unminimize_request`) is handled the same. A pager (source 2) is
   obeyed; an application (source 1) when a token was granted within the last 10 s and not used
   by another X11 request (an X11 application cannot hand the token back: the click on its tray
-  icon granted one), or when its process already has the keyboard.
-- **Tests.** `tests/shell.rs`: a token from a click on the dock brings a minimized window of
+  icon granted one), or when its process already has the keyboard. A menu (override-redirect
+  window) is never activated, as with KWin or Mutter: it is no window the compositor manages,
+  and the keyboard stays with its window (lot Q-283).
+- **The X focus from one X11 window to another** (lot Q-283). smithay sets the X focus to `None`
+  when an X11 window loses the keyboard, then on the new window. When the new one takes the
+  focus by `SetInputFocus` (`WM_HINTS` input set or absent), that `None` step is skipped
+  (`State::x11_handover`, read in `focus.rs`): a window the application focused itself sees no
+  `FocusOut`. A globally active window (input unset, `WM_TAKE_FOCUS`) still goes through `None`:
+  it takes the focus itself, and the keys must not go to the old window meanwhile.
+
+  Steam's client (SDL3 under XWayland) shows a context menu or the top menus (« Steam »,
+  « View », « Games »…) as an override-redirect popup, then brings it forward with
+  `k_EWindowBringToFrontAndForceOS`: `SetInputFocus` on the popup, then `_NET_ACTIVE_WINDOW`
+  (source 1). The menu closes on the DOM `blur` of its window, that is on any X `FocusOut`. The
+  compositor used to grant that request (same process as the window with the keyboard): the
+  keyboard went to the menu, the X focus through `None`, and the menu closed as soon as it
+  opened. Its dialogs (« Add a Non-Steam Game », `steam://AddNonSteamGame`) got the same
+  `FocusOut` then `FocusIn` when the keyboard came to them after Steam had focused them. Firefox
+  and GTK 3 menus under XWayland grab the pointer and the keyboard and never ask for their menu
+  with `_NET_ACTIVE_WINDOW`; Wayland menus (`xdg_popup`) do not go through this code.
+- **Tests.** `tests/x11_focus.rs` (real XWayland, an x11rb client playing Steam's: a main
+  window, an override-redirect menu with `WM_TRANSIENT_FOR` and `_NET_WM_WINDOW_TYPE_POPUP_MENU`,
+  then a dialog, each focused by the client and asked for): neither gets a `FocusOut`, the menu
+  stays mapped, the keyboard stays with the main window while the menu is open and goes to the
+  dialog. `tests/shell.rs`: a token from a click on the dock brings a minimized window of
   another workspace back; used again it does nothing; without a serial, or with another
   client's, the window asks for attention, until it gets the keyboard. `tests/xwayland.rs`:
   `WM_CHANGE_STATE` and `_NET_ACTIVE_WINDOW` from the application ask for attention, a pager's
