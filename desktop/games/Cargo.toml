@@ -19,6 +19,8 @@ sha2 = "=0.10.9"
 # Typed errors of the library: the version the workspace already pins.
 thiserror = "=2.0.21"
 tracing = "=0.1.44"
+# The desktop entries of the games installed as applications (`source::applications`).
+mime-apps = { path = "../mime-apps" }
 
 [lints]
 workspace = true

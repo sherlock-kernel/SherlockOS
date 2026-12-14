@@ -5,6 +5,7 @@
 //! are tested on temporary folders. `app` and `view` make up the iced application.
 
 pub mod app;
+pub mod archive;
 pub mod ask;
 pub mod clock;
 pub mod devices;
@@ -27,6 +28,7 @@ pub mod portal;
 pub mod prefs;
 pub mod preview;
 pub mod probe;
+pub mod properties;
 pub mod selection;
 pub mod shell;
 pub mod smb;

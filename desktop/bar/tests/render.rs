@@ -410,6 +410,7 @@ fn board_quick(state: &mut Bar) {
             powered: false,
             connected: 0,
             devices: Vec::new(),
+            beacons: Default::default(),
         })),
         quick::Message::Sound(Load::Ready(Output {
             sound: Sound {
@@ -565,6 +566,7 @@ fn the_rows_spin_while_they_connect_and_say_how_they_failed() {
                 paired,
                 connected,
                 battery: None,
+                apple: false,
             };
             let _ = state
                 .quick
@@ -577,6 +579,7 @@ fn the_rows_spin_while_they_connect_and_say_how_they_failed() {
                         device("dev_2", "Souris", Kind::Mouse, true, false),
                         device("dev_3", "Clavier", Kind::Keyboard, false, false),
                     ],
+                    beacons: Default::default(),
                 })));
             let _ = state.quick.update(quick::Message::ShowDevices(true));
             state.quick.tick(state.quick.now + Duration::from_secs(5));
@@ -1133,6 +1136,7 @@ fn the_bluetooth_devices_render_in_both_themes() {
         paired,
         connected,
         battery,
+        apple: false,
     };
     for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
         in_theme(which, || {
@@ -1150,6 +1154,7 @@ fn the_bluetooth_devices_render_in_both_themes() {
                         device("dev_2", "Souris", Kind::Mouse, true, false, None),
                         device("dev_3", "Clavier", Kind::Keyboard, false, false, None),
                     ],
+                    beacons: Default::default(),
                 })));
             let _ = state.quick.update(quick::Message::ShowDevices(true));
             state.quick.tick(state.quick.now + Duration::from_secs(5));

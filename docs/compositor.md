@@ -1280,6 +1280,17 @@ a notification, a second launch. `State::request_activation` (`activation.rs`) d
   client's, the window asks for attention, until it gets the keyboard. `tests/xwayland.rs`:
   `WM_CHANGE_STATE` and `_NET_ACTIVE_WINDOW` from the application ask for attention, a pager's
   activates.
+- **A click on a notification** (lot Q-286). The bubbles are a layer surface of the shell
+  socket that never takes the keyboard: a press on them is still a press given to their client,
+  and the token it asks with that serial is granted. Handed to an application whose window is
+  behind the one that has the keyboard, it raises that window to the top and gives it the
+  keyboard; `sherlock_shell_toplevel_v1.activate`, which the notification daemon now sends
+  itself before the application hears of the click (`docs/notifications.md`, « A click takes
+  the user to the application »), does the same for an application that never uses the token.
+  Nothing changed in `activation.rs`: the owner's « the click does not go to the application »
+  came from the applications that do not use the token, and from the daemon, which did nothing
+  else. `tests/shell.rs`,
+  `a_click_on_a_notification_brings_its_application_forward_though_it_is_not_focused`.
 
 ## Drag and drop (lot D-29c)
 
@@ -1296,6 +1307,13 @@ Between Wayland clients, smithay's grab (`DnDGrab`) does the protocol. The compo
   the icon surface. A client that wants that animation destroys its icon after it.
 - **The cursor**: the arrow during a drag, with a plus over an X11 window that takes a copy,
   the refusal over one that takes nothing.
+- **The keys held choose the action** (lot E-26, `dnd::action_choice`, through
+  `DataDeviceHandler::action_choice`), as in mutter and KWin: Ctrl copies, Shift moves, Alt or
+  Ctrl+Shift asks (`ask`: Evidence makes links, Dolphin and Files show their menu), among the
+  actions both sides allow; without a key, the target's preferred one. The target cannot read
+  them itself: the window that started the drag keeps the keyboard. smithay asks each time the
+  target says what it takes (`set_actions`), which Evidence does at each motion, so the action
+  follows a key pressed or released on the way.
 
 ### From Wayland to X11 (XDND)
 
@@ -2665,7 +2683,8 @@ Two session entries start the same script. `sherlockos.desktop` (« SherlockOS �
 mode`) runs `sherlockos-session --game`: the compositor starts `sherlockos-games --session` alone,
 our full-screen Games interface, started again when it stops. No bar, dock, notification daemon,
 launcher, applications view, companion, Sherlock watchers, `sherlock-conversations` nor
-autostart; the polkit agent, the portals, the bus and the keyring stay. The programs read the mode
+autostart; the portals, the bus and the keyring stay, and the Games interface is the polkit agent
+(lot J-60, `docs/games.md`): KDE's is not started. The programs read the mode
 in `SHERLOCKOS_MODE` (`game` or `desktop`). `sherlockos-games` comes with lot J-24: without it
 the script logs `sherlockos-games is not installed` and starts the desktop instead.
 
@@ -2956,7 +2975,7 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   the list (paths, or names looked for in `PATH`). Without any, the log says
   `session: warning: no polkit agent installed`, and polkit refuses what needs a password. The
   agent registers with polkit for this login session only: the Plasma session beside it keeps
-  its own.
+  its own. Not in the game mode, whose Games interface is the agent (lot J-60).
 - **Keyring.** Applications keep their passwords through the Secret Service on the session bus.
   `gnome-keyring-daemon --start --components=secrets` starts before the compositor, on the bus
   of the session, and the variables it prints (`GNOME_KEYRING_CONTROL`…) are exported to the
@@ -2985,7 +3004,9 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   file and the display, the script gives the activation environment of the bus
   `WAYLAND_DISPLAY`, `DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP`, `XDG_SESSION_TYPE`
   and `XDG_DATA_DIRS`, with `--systemd` on the user's shared bus (the portals are systemd user
-  services there). The setting is never written into the home folder. Reading it from
+  services there), and since lot D-55 the language (`LANG`, `LANGUAGE`, `LC_*` when set) and
+  `DCONF_PROFILE`, so that the open and save dialogs follow the session's theme and language
+  (see "Open and save dialogs" in `docs/portal.md`). The setting is never written into the home folder. Reading it from
   `XDG_DATA_DIRS` needs xdg-desktop-portal 1.18 or later (Debian 13 has 1.20).
 - **Screen sharing and screenshots** through the portals are not there yet. Since lot D-28b
   the compositor offers a capture protocol to the shell socket (see "Screen capture"); the

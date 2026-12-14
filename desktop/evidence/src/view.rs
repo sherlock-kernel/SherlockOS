@@ -19,8 +19,8 @@ use sherlock_ui::theme::{self, Tone};
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{
-    App, Command, HintTarget, Location, Menu, MenuItem, Message, RENAME, SEARCH, Sub, ViewMode,
-    WindowAction, view_label,
+    App, Command, DropPlace, HintTarget, Location, Menu, MenuItem, Message, RENAME, SEARCH, Sub,
+    ViewMode, WindowAction, view_label,
 };
 use crate::clock;
 use crate::devices::Volume;
@@ -216,6 +216,12 @@ impl App {
         if let Some(login) = &self.login {
             layers.push(self.login_sheet(login));
         }
+        if let Some(ask) = &self.ask_password {
+            layers.push(self.password_sheet(ask));
+        }
+        if let Some(sheet) = &self.properties {
+            layers.push(self.properties_sheet(sheet));
+        }
         if let Some((_, _, _, names)) = &self.pending_paste {
             layers.push(self.taken_dialog(names));
         }
@@ -404,6 +410,21 @@ impl App {
         }
     }
 
+    /// `content`, lit while files hover over the place it stands for (lot E-27), as the folder
+    /// rows of the list.
+    pub(crate) fn drop_lit<'a>(
+        &self,
+        content: impl Into<Element<'a, Message>>,
+        place: &DropPlace,
+    ) -> Element<'a, Message> {
+        match self.place_light(place) {
+            Some(light) => container(content)
+                .style(sherlock_ui::drag::target(light))
+                .into(),
+            None => content.into(),
+        }
+    }
+
     fn sidebar(&self) -> Element<'_, Message> {
         let active = self.active_place();
         let mut nav = Column::new().push(ui::nav_section(t::FAVORITES.get()));
@@ -417,22 +438,29 @@ impl App {
             }
             let go = exists.then_some(Message::Go(here));
             let face = crate::places::face(&self.config.faces, &place.path);
-            // Its id: a drop on it goes into it (lot E-19).
-            nav = nav.push(
-                container(ui::nav_item_with(
-                    self.folder_picture(face, metrics::ICON_SIZE),
-                    place.label,
-                    None,
-                    active == Some(i),
-                    go,
-                ))
-                .id(crate::app::place_id(Some(i))),
+            // Its id: a drop on it goes into it (lot E-19), lit while files hover (E-27).
+            let item = ui::nav_item_with(
+                self.folder_picture(face, metrics::ICON_SIZE),
+                place.label,
+                None,
+                active == Some(i),
+                go,
             );
+            let place = DropPlace::Folder(place.path.clone());
+            nav =
+                nav.push(container(self.drop_lit(item, &place)).id(crate::app::place_id(Some(i))));
         }
         if !self.volumes.is_empty() {
             nav = nav.push(ui::nav_section(t::DEVICES.get()));
-            for volume in &self.volumes {
-                nav = nav.push(self.device_item(volume));
+            for (i, volume) in self.volumes.iter().enumerate() {
+                // A device mounted takes a drop (lot E-27).
+                let item = match &volume.mount_point {
+                    Some(point) => {
+                        self.drop_lit(self.device_item(volume), &DropPlace::Folder(point.clone()))
+                    }
+                    None => self.device_item(volume),
+                };
+                nav = nav.push(container(item).id(crate::app::device_id(i)));
             }
         }
         // The file servers of the network (lot E-07): a click connects, the eject button
@@ -488,15 +516,15 @@ impl App {
             ));
         if self.config.trash.is_some() {
             let active = self.location == Location::Trash;
+            let item = ui::nav_item_with(
+                self.folder_picture(folder::Folder::Trash, metrics::ICON_SIZE),
+                t::TRASH,
+                None,
+                active,
+                Some(Message::Go(Location::Trash)),
+            );
             nav = nav.push(
-                container(ui::nav_item_with(
-                    self.folder_picture(folder::Folder::Trash, metrics::ICON_SIZE),
-                    t::TRASH,
-                    None,
-                    active,
-                    Some(Message::Go(Location::Trash)),
-                ))
-                .id(crate::app::place_id(None)),
+                container(self.drop_lit(item, &DropPlace::Trash)).id(crate::app::place_id(None)),
             );
         }
         nav = self.tags_section(nav);
@@ -936,8 +964,12 @@ impl App {
                 } else {
                     body
                 };
+                // An archive's first button extracts it beside itself (lot E-28).
+                let archive = !in_trash && crate::archive::is_archive(&entry.path);
                 let action = if in_trash {
                     ui::primary_block(t::RESTORE.get(), Some(Message::Run(Command::Restore)))
+                } else if archive {
+                    ui::primary_block(t::EXTRACT.get(), Some(Message::Run(Command::ExtractHere)))
                 } else {
                     ui::primary_block(t::OPEN.get(), Some(Message::Run(Command::Open)))
                 };
@@ -1099,11 +1131,16 @@ impl App {
                 .align_y(Alignment::Center);
             let tab = if active { tab.style(theme::inset) } else { tab };
             let tab = hoverable(tab, color::palette().hover, metrics::CRUMB_RADIUS).key(i as u64);
+            let tab = mouse_area(tab)
+                .on_press(Message::PressTab(i))
+                .on_enter(Message::OverTab(i))
+                .on_middle_press(Message::CloseTab(i));
+            // A drop on a tab goes into its folder; held there, the tab shows (lot E-27).
             bar = bar.push(
-                mouse_area(tab)
-                    .on_press(Message::PressTab(i))
-                    .on_enter(Message::OverTab(i))
-                    .on_middle_press(Message::CloseTab(i)),
+                container(self.drop_lit(tab, &DropPlace::Tab(i)))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .id(crate::app::tab_id(i)),
             );
         }
         let height = (more::TAB_BAR_HEIGHT * level).round();
@@ -1113,6 +1150,151 @@ impl App {
             .padding([more::TAB_PADDING, metrics::TOOLBAR_PADDING])
             .clip(true);
         column![reveal(bar).opacity(level), ui::divider()].into()
+    }
+
+    /// « Propriétés » (lot E-29): what the item is, where, its dates and owner, then who may
+    /// read, write and run it, each a segmented control applied at once.
+    fn properties_sheet<'a>(&'a self, sheet: &'a crate::app::Properties) -> Element<'a, Message> {
+        use crate::properties::{Access, Who};
+        let info = &sheet.info;
+        let secondary = color::palette().text_secondary;
+        let name = info
+            .path
+            .file_name()
+            .map(|n| crate::pathbar::visible(&n.to_string_lossy()).into_owned())
+            .unwrap_or_else(|| info.path.display().to_string());
+        let size = match (info.is_dir, sheet.counted) {
+            (false, _) => texts::size(info.size),
+            (true, Some((bytes, items))) => t::properties_contents(items, bytes),
+            (true, None) => t::PROPERTIES_COUNTING.get().to_owned(),
+        };
+        let date =
+            |when: Option<std::time::SystemTime>| when.and_then(clock::local).map(texts::full_date);
+        let lines = [
+            (t::COLUMN_KIND, Some(sheet.kind.clone())),
+            (t::COLUMN_SIZE, Some(size)),
+            (
+                t::LOCATION,
+                info.path.parent().map(|p| p.display().to_string()),
+            ),
+            (
+                t::PROPERTIES_LINK,
+                info.target.as_ref().map(|p| p.display().to_string()),
+            ),
+            (t::COLUMN_MODIFIED, date(info.modified)),
+            (t::PROPERTIES_CREATED, date(info.created)),
+            (t::PROPERTIES_OWNER, Some(info.owner.clone())),
+        ];
+        let lines = lines.into_iter().filter_map(|(label, value)| {
+            let value = value?;
+            Some(
+                row![
+                    ui::section_label(label.get()).width(Length::FillPortion(2)),
+                    ui::body(value)
+                        .color(secondary)
+                        .width(Length::FillPortion(5)),
+                ]
+                .spacing(metrics::BUTTON_STACK_GAP)
+                .into(),
+            )
+        });
+        let facts = Column::with_children(lines).spacing(metrics::BUTTON_STACK_GAP);
+        let who_label = |who: Who| match who {
+            Who::Owner => t::access_owner(&info.owner),
+            Who::Group => t::access_group(&info.group),
+            Who::Others => t::ACCESS_OTHERS.get().to_owned(),
+        };
+        let mut access = Column::new()
+            .spacing(metrics::BUTTON_STACK_GAP)
+            .push(ui::section_label(t::PROPERTIES_ACCESS.get()));
+        for who in Who::ALL {
+            let now = crate::properties::access(info.mode, who);
+            let choices = Access::ALL
+                .into_iter()
+                .map(|choice| {
+                    let label = match choice {
+                        Access::None => t::ACCESS_NONE.get(),
+                        Access::Read => t::ACCESS_READ.get(),
+                        Access::ReadWrite => t::ACCESS_READ_WRITE.get(),
+                    };
+                    // The chosen one keeps a message too: without one it would be drawn
+                    // disabled, its label faded on the thumb.
+                    let message = info.mine.then_some(Message::SetAccess(who, choice));
+                    (label, choice == now, message)
+                })
+                .collect();
+            access = access.push(
+                column![
+                    ui::body(who_label(who)).color(secondary),
+                    ui::segmented(choices)
+                ]
+                .spacing(metrics::BUTTON_STACK_GAP / 2.0),
+            );
+        }
+        if !info.is_dir {
+            let on = crate::properties::executable(info.mode);
+            let toggle: Option<fn(bool) -> Message> = info.mine.then_some(Message::SetExecutable);
+            access = access.push(ui::checkbox(t::EXECUTABLE.get(), on, toggle));
+        }
+        let note = match (&sheet.error, info.mine) {
+            (Some(error), _) => Some(ui::body(error.clone()).color(color::palette().salmon_text)),
+            (None, false) => Some(ui::description(t::PROPERTIES_NOT_MINE)),
+            (None, true) => None,
+        };
+        // On a small window the facts and the permissions scroll, the title and « Fermer » stay.
+        let body = column![facts, access]
+            .push(note)
+            .spacing(metrics::PREVIEW_GAP);
+        // The window's height less the title, « Fermer », the panel's margins and the veil's.
+        let room = (self.size.height - more::PROPERTIES_CHROME).max(more::PROPERTIES_LEAST);
+        let body = container(scroll(body).height(Length::Shrink)).max_height(room);
+        let card = column![
+            ui::body(name)
+                .font(typography::UI_SEMIBOLD)
+                .size(typography::CARD_TITLE_SIZE),
+            body,
+        ]
+        .push(row![
+            space::horizontal(),
+            ui::primary_button(t::CLOSE.get(), Some(Message::PropertiesClose)),
+        ])
+        .spacing(metrics::PREVIEW_GAP);
+        let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
+        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+    }
+
+    /// The sheet that asks an archive's password (lot E-28), as the server's.
+    fn password_sheet<'a>(&'a self, ask: &'a crate::app::AskPassword) -> Element<'a, Message> {
+        let name = ask
+            .archive
+            .file_name()
+            .map(|n| crate::pathbar::visible(&n.to_string_lossy()).into_owned())
+            .unwrap_or_default();
+        let detail = if ask.wrong {
+            ui::description(t::ARCHIVE_PASSWORD_WRONG).color(color::palette().salmon_text)
+        } else {
+            ui::description(t::ARCHIVE_PASSWORD_DETAIL)
+        };
+        let card = column![
+            ui::body(t::archive_password_title(&name))
+                .font(typography::UI_SEMIBOLD)
+                .size(typography::CARD_TITLE_SIZE),
+            detail,
+            ui::text_field(t::ARCHIVE_PASSWORD.get(), &ask.password, None)
+                .id(crate::app::PASSWORD_FIELD)
+                .secure(true)
+                .on_input(Message::PasswordInput)
+                .on_submit(Message::PasswordSubmit),
+            row![
+                space::horizontal(),
+                ui::secondary_button(t::CANCEL.get(), Some(Message::PasswordCancel)),
+                ui::primary_button(t::EXTRACT.get(), Some(Message::PasswordSubmit)),
+            ]
+            .spacing(metrics::BUTTON_STACK_GAP),
+        ]
+        .spacing(metrics::PREVIEW_GAP);
+        let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
+        opaque(container(panel).center(Length::Fill).style(theme::scrim))
     }
 
     /// The sheet that asks a server's name and password (lot E-07b), fading in.

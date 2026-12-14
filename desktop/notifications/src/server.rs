@@ -58,14 +58,15 @@ impl Server {
         &self,
         id: u32,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<()> {
         // The specification asks for an empty error when the notification does not exist; one
         // of another application does not exist for this one.
-        if !self.core.close_from(id, &sender(&header)) {
+        let sender = sender(&header);
+        if !self.core.close_from(id, &sender) {
             return Err(zbus::fdo::Error::Failed(String::new()));
         }
-        Self::notification_closed(&emitter, id, Reason::Closed as u32).await?;
+        // To the application, as every signal of its notifications (`Core::emit`).
+        self.core.signal_closed_to(&sender, id, Reason::Closed);
         Ok(())
     }
 

@@ -230,6 +230,9 @@ impl App {
         if let Some(coming) = self.coming(width, status.cloned().unwrap_or_default()) {
             cards.push(coming);
         }
+        if let Some(aur) = self.aur_card(width) {
+            cards.push(aur);
+        }
         cards.push(self.update_settings(width, settings));
         if let Some(number) = status.and_then(|s| s.snapshot) {
             let value = ui::body(t::snapshot_number(number));

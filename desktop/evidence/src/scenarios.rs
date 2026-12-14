@@ -48,6 +48,7 @@ impl Bench {
             desktops: Vec::new(),
             locales: Vec::new(),
             thumbnails: None,
+            open: None,
         };
         let (mut app, task) = App::new(config);
         drain(&mut app, task);
@@ -440,6 +441,7 @@ fn window_renders_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -655,6 +657,7 @@ fn frame_cost() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -743,6 +746,7 @@ fn devices_mount_open_unmount_and_eject_through_their_source() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -836,6 +840,7 @@ fn open_with_lists_installed_applications_and_remembers_a_default() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -1360,9 +1365,9 @@ fn the_menu_offers_what_fits_its_target() {
         "-Coller",
         "Renommer",
         "Dupliquer",
-        "-Compresser",
+        "Compresser",
         "Copier le chemin",
-        "-Propriétés",
+        "Propriétés",
         "Étiquettes",
         "Mettre à la Corbeille",
     ];
@@ -1741,6 +1746,7 @@ fn a_silent_bus_never_delays_the_first_view() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let start = Instant::now();
     let (mut app, task) = App::new(config);
@@ -1810,6 +1816,7 @@ fn bench_with_apps(name: &str, names: &[String]) -> Bench {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -2020,6 +2027,29 @@ fn a_drop_asks_for_taken_names_is_undone_and_keeps_its_folder() {
     assert!(!bench.path("projet/0-avant/b.txt").exists());
 }
 
+/// Lot E-26: a drop with Alt makes links to the files, undone by Ctrl+Z (the link to the
+/// trash, the file untouched).
+#[test]
+fn a_drop_with_alt_makes_links() {
+    use crate::dnd::{Action, Event};
+    let mut bench = Bench::new("drop-link");
+    let outside = bench.path("note.txt");
+    fs::write(&outside, "une note").expect("write");
+    let (x, y) = row_point(1);
+    bench.send(Message::Dnd(Event::Over(x, y)));
+    bench.send(Message::Dnd(Event::Dropped(
+        x,
+        y,
+        Action::Link,
+        vec![outside.clone()],
+    )));
+    let link = bench.path("projet/note.txt");
+    assert_eq!(fs::read_link(&link).expect("a link"), outside);
+    bench.ctrl("z");
+    assert!(fs::symlink_metadata(&link).is_err(), "the link went");
+    assert_eq!(read(&outside), "une note");
+}
+
 /// Lot E-25: files copied in another application make « Coller » available in the menu of the
 /// background, as Ctrl+V already pastes them.
 #[test]
@@ -2035,6 +2065,102 @@ fn files_of_the_session_clipboard_make_paste_available() {
         labels(&bench).contains(&format!("-{paste}")),
         "greyed again"
     );
+}
+
+/// Lot E-27: a tab, a segment of the path bar and a favourite take a drop and light up under
+/// it; held there, a tab shows itself and a folder opens; the listing scrolls when files hover
+/// near its bottom edge. Captures of a favourite and a tab lit, dark and light, at 1366 × 768
+/// and 720 × 460: `target/tmp/evidence-drop-places-{dark,light}-{1366,720}`.
+#[test]
+fn tabs_the_path_bar_and_the_sidebar_take_drops_and_spring() {
+    use crate::app::DropPlace;
+    use crate::dnd::{Action, Event};
+    let mut bench = bench_with_files("drop-places", 40);
+    let project = bench.path("projet");
+    let src = bench.path("projet/src");
+    // A second tab, on « src »; the first shown.
+    bench.ctrl("t");
+    bench.send(Message::Go(Location::Folder(src.clone())));
+    bench.key(Key::Named(Named::Tab), Modifiers::CTRL);
+    assert_eq!(bench.app.location, Location::Folder(project.clone()));
+    // Where the places are, as the operation finds them in a real window.
+    let rect =
+        |x: f32, y: f32| iced::Rectangle::new(iced::Point::new(x, y), iced::Size::new(80.0, 24.0));
+    let (tab, crumb, home) = ((700.0, 100.0), (400.0, 60.0), (40.0, 120.0));
+    let places = vec![
+        (DropPlace::Tab(1), rect(tab.0 - 10.0, tab.1 - 10.0)),
+        (
+            DropPlace::Folder(bench.path("")),
+            rect(crumb.0 - 10.0, crumb.1 - 10.0),
+        ),
+        (
+            DropPlace::Folder(bench.path("Documents")),
+            rect(home.0 - 10.0, home.1 - 10.0),
+        ),
+    ];
+    bench.send(Message::PlaceBounds(places));
+
+    // Over the favourite: it lights, the listing does not.
+    bench.send(Message::Dnd(Event::Over(home.0, home.1)));
+    let documents = DropPlace::Folder(bench.path("Documents"));
+    assert_eq!(bench.app.place_light(&documents), Some(1.0));
+    assert!(bench.app.drop_light().is_none());
+    // Over the tab: it lights; captured with it.
+    bench.send(Message::Dnd(Event::Over(tab.0, tab.1)));
+    assert_eq!(bench.app.place_light(&DropPlace::Tab(1)), Some(1.0));
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-drop-places-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    // Dropped on the tab: into its folder, « src ».
+    let one = bench.path("projet/f00.txt");
+    bench.send(Message::Dnd(Event::Dropped(
+        tab.0,
+        tab.1,
+        Action::Move,
+        vec![one],
+    )));
+    assert!(src.join("f00.txt").exists());
+    // On the path bar's home: into the home folder.
+    let two = bench.path("projet/f01.txt");
+    bench.send(Message::Dnd(Event::Over(crumb.0, crumb.1)));
+    bench.send(Message::Dnd(Event::Dropped(
+        crumb.0,
+        crumb.1,
+        Action::Move,
+        vec![two],
+    )));
+    assert!(bench.path("f01.txt").exists());
+
+    // Held over the tab, it shows itself once.
+    bench.send(Message::Dnd(Event::Over(tab.0, tab.1)));
+    assert!(
+        bench.app.animating(Duration::ZERO),
+        "the frames tick for the spring"
+    );
+    std::thread::sleep(sherlock_ui::drag::SPRING_DELAY + Duration::from_millis(20));
+    bench.send(Message::Frame(std::time::Instant::now()));
+    assert_eq!(bench.app.location, Location::Folder(src.clone()));
+    bench.send(Message::Dnd(Event::Left));
+
+    // Files hovering near the bottom of a long listing scroll it; in its middle, not.
+    bench.key(Key::Named(Named::Tab), Modifiers::CTRL);
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    bench.app.settle();
+    let middle = row_point(3);
+    bench.send(Message::Dnd(Event::Over(middle.0, middle.1)));
+    assert_eq!(bench.app.lasso_speed(), 0.0);
+    let bottom = 768.0 - metrics::STATUS_BAR_HEIGHT - metrics::BORDER_WIDTH - 4.0;
+    bench.send(Message::Dnd(Event::Over(middle.0, bottom)));
+    assert!(bench.app.lasso_speed() > 0.0, "the listing scrolls");
 }
 
 #[test]
@@ -2401,6 +2527,167 @@ fn space_opens_the_large_preview() {
     assert!(!bench.app.looking);
 }
 
+/// Lot E-30: typing a name on the list goes to the item, case and accents aside; the same
+/// letter again goes to the next item with it; a space in the middle of a name is part of it,
+/// alone it opens the preview; a pause starts a new name.
+#[test]
+fn typing_a_name_goes_to_the_item() {
+    let mut bench = Bench::new("type-ahead");
+    for name in [
+        "Été 2026.txt",
+        "été notes.txt",
+        "budget.ods",
+        "bilan.pdf",
+        "Zèbre",
+    ] {
+        fs::write(bench.path(&format!("projet/{name}")), "x").expect("write");
+    }
+    bench.press(Named::F5);
+    let typed = |bench: &mut Bench, text: &str| {
+        for c in text.chars() {
+            bench.key(Key::Character(c.to_string().into()), Modifiers::empty());
+        }
+        bench.app.single().map(|e| e.name.clone())
+    };
+    assert_eq!(typed(&mut bench, "bu").as_deref(), Some("budget.ods"));
+    bench.app.typed.1 = None;
+    assert_eq!(typed(&mut bench, "ZE").as_deref(), Some("Zèbre"));
+    bench.app.typed.1 = None;
+    assert_eq!(typed(&mut bench, "ete").as_deref(), Some("Été 2026.txt"));
+    bench.press(Named::Space);
+    assert!(
+        !bench.app.looking,
+        "a space while typing is part of the name"
+    );
+    assert_eq!(typed(&mut bench, "n").as_deref(), Some("été notes.txt"));
+    bench.app.typed.1 = None;
+    // « b » then « b » again: the next item starting with « b ».
+    let first = typed(&mut bench, "b");
+    let second = typed(&mut bench, "b");
+    assert_eq!(first.as_deref(), Some("bilan.pdf"));
+    assert_eq!(second.as_deref(), Some("budget.ods"));
+    bench.app.typed.1 = None;
+    bench.press(Named::Space);
+    assert!(bench.app.looking, "alone, Space opens the preview");
+}
+
+/// Lot E-29: Ctrl+I opens « Propriétés » on the item selected; its permissions change on the
+/// disk at once; a folder's size is counted; Escape closes it. Captures of the sheet, dark and
+/// light, at 1366 × 768 and 720 × 460: `target/tmp/evidence-properties-{dark,light}-{1366,720}`.
+#[test]
+fn properties_show_an_item_and_change_its_permissions() {
+    use crate::properties::{Access, Who};
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut bench = Bench::new("properties");
+    let file = bench.path("projet/a.txt");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("chmod");
+    let mode = |path: &Path| fs::metadata(path).expect("mode").permissions().mode() & 0o777;
+
+    bench.select("a.txt");
+    bench.ctrl("i");
+    let sheet = bench.app.properties.as_ref().expect("the sheet is open");
+    assert!(sheet.info.mine && sheet.info.size == 12);
+    bench.send(Message::SetExecutable(true));
+    assert_eq!(mode(&file), 0o755);
+    bench.send(Message::SetAccess(Who::Others, Access::None));
+    assert_eq!(mode(&file), 0o750);
+    assert_eq!(
+        bench.app.properties.as_ref().map(|s| s.info.mode),
+        Some(0o750),
+        "the sheet shows the disk"
+    );
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-properties-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    bench.press(Named::Escape);
+    assert!(bench.app.properties.is_none());
+
+    // A folder: its size counted.
+    fs::write(bench.path("projet/src/main.rs"), "fn main() {}").expect("write");
+    bench.select("src");
+    bench.ctrl("i");
+    let counted = bench.app.properties.as_ref().and_then(|s| s.counted);
+    assert_eq!(counted, Some((12, 1)));
+    bench.send(Message::PropertiesClose);
+    assert!(bench.app.properties.is_none());
+}
+
+/// Lot E-28: « Compresser » makes a zip of the selection; on an archive, the menu offers
+/// « Extraire ici » and « Extraire dans un dossier » and Open extracts it beside itself, undone
+/// by Ctrl+Z; a zip with a password asks for it, again when it is wrong. Captures of the
+/// password's sheet, dark and light, at 1366 × 768 and 720 × 460:
+/// `target/tmp/evidence-archive-password-{dark,light}-{1366,720}`.
+#[test]
+fn archives_are_extracted_compressed_and_ask_their_password() {
+    use crate::app::Command;
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("archives");
+    bench.select("a.txt");
+    bench.send(Message::Run(Command::Compress));
+    let zip = bench.path("projet/a.txt.zip");
+    assert!(zip.exists(), "{:?}", bench.names());
+
+    bench.select("a.txt.zip");
+    let labels = menu_labels(&bench.app.menu_items(true));
+    let at = |label: &str| labels.iter().position(|l| l == label);
+    assert_eq!(at(t::EXTRACT_HERE.get()), Some(2), "{labels:?}");
+    assert_eq!(at(t::EXTRACT_FOLDER.get()), Some(3));
+    assert!(at(sherlock_ui::evidence::COMPRESS.get()).is_some());
+
+    // Opened, it comes out beside itself; Ctrl+Z puts what came out in the trash.
+    fs::remove_file(bench.path("projet/a.txt")).expect("remove");
+    bench.send(Message::Run(Command::Open));
+    assert_eq!(read(&bench.path("projet/a.txt")), "contenu de a");
+    bench.ctrl("z");
+    assert!(!bench.path("projet/a.txt").exists());
+
+    // A zip with a password.
+    fs::write(bench.path("projet/secret.txt"), "chut").expect("write");
+    let status = std::process::Command::new("bsdtar")
+        .args(["--format", "zip", "--options", "zip:encryption=zipcrypt"])
+        .args(["--passphrase", "sesame", "-cf", "coffre.zip", "secret.txt"])
+        .current_dir(bench.path("projet"))
+        .status()
+        .expect("bsdtar");
+    assert!(status.success());
+    fs::remove_file(bench.path("projet/secret.txt")).expect("remove");
+    bench.press(Named::F5);
+    bench.select("coffre.zip");
+    bench.send(Message::Run(Command::ExtractHere));
+    assert!(bench.app.ask_password.as_ref().is_some_and(|a| !a.wrong));
+    bench.send(Message::PasswordInput("faux".into()));
+    bench.send(Message::PasswordSubmit);
+    assert!(
+        bench.app.ask_password.as_ref().is_some_and(|a| a.wrong),
+        "asked again"
+    );
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-archive-password-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    bench.send(Message::PasswordInput("sesame".into()));
+    bench.send(Message::PasswordSubmit);
+    assert!(bench.app.ask_password.is_none());
+    assert_eq!(read(&bench.path("projet/secret.txt")), "chut");
+}
+
 /// A paste onto names already taken asks first: replace (the old one to the trash), keep both,
 /// skip, or call it off (lot E-11).
 #[test]
@@ -2718,6 +3005,7 @@ fn views_bench(name: &str, count: usize) -> Bench {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -2816,6 +3104,7 @@ fn the_grid_renders_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -2934,6 +3223,7 @@ fn the_columns_render_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3032,6 +3322,7 @@ fn the_gallery_renders_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3144,6 +3435,7 @@ fn the_unfolded_list_renders_headless() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: None,
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3200,6 +3492,7 @@ fn the_grid_shows_the_thumbnails_of_what_is_in_sight() {
         desktops: Vec::new(),
         locales: Vec::new(),
         thumbnails: Some(cache.clone()),
+        open: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);

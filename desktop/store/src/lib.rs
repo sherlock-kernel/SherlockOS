@@ -5,9 +5,18 @@
 //! window's state, `view` its drawing, `shell` its Wayland window. See `docs/store.md`.
 
 pub mod app;
+pub mod apply;
+pub mod discover;
 pub mod icons;
+pub mod plan;
+pub mod sandbox;
+pub mod screenshots;
+pub mod settings;
+pub mod sheet;
 pub mod shelf;
 pub mod shell;
+pub mod system;
+pub mod updates;
 pub mod view;
 
 /// The fonts and the text size of the window, for the runtime and the captures.
