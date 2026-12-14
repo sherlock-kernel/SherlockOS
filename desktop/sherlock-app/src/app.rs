@@ -79,6 +79,11 @@ pub enum Message {
     Sidebar,
     /// The keys of the window (lot A-36).
     Key(Shortcut),
+    /// A suggestion of the welcome put in the field; the notice under the field closed; a
+    /// failure's button (lot A-38).
+    Suggest(String),
+    Dismiss,
+    Fix(crate::outside::Fix),
 }
 
 /// What a key of the window does (lot A-36).
@@ -243,7 +248,13 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Listed(Ok(list)) => self.list = list,
+            Message::Listed(Ok(list)) => {
+                self.list = list;
+                // The service answers again: its absence is no longer news (lot A-38).
+                if self.notice == Some(t::NO_SERVICE) {
+                    self.notice = None;
+                }
+            }
             Message::Listed(Err(why)) => self.notice = Some(notice(&why)),
             Message::Open(id) => {
                 self.settings = None;
@@ -402,6 +413,16 @@ impl App {
             Message::Resized(size) => self.width = size.width,
             Message::Sidebar => self.sidebar = !self.sidebar,
             Message::Key(key) => return self.shortcut(key),
+            Message::Suggest(text) => {
+                let _ = self.update(Message::Compose(text));
+                // At the end of the words, to send or to finish.
+                self.field.perform(iced::widget::text_editor::Action::Move(
+                    iced::widget::text_editor::Motion::DocumentEnd,
+                ));
+                return iced::widget::operation::focus(crate::view::FIELD);
+            }
+            Message::Dismiss => self.notice = None,
+            Message::Fix(fix) => fix.open(),
             Message::Instance(Asked::Attach(path)) => {
                 let path = path.display().to_string();
                 if !self.attached.contains(&path)

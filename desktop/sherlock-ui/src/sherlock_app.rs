@@ -43,8 +43,14 @@ pub const ROW_HEIGHT: f32 = 44.0;
 pub const ROW_GAP: f32 = 2.0;
 pub const SIDEBAR_PADDING: f32 = 12.0;
 pub const DAY_PADDING: f32 = 8.0;
-/// The empty conversation: Sherlock's welcome, its title size.
+/// The empty conversation: Sherlock's welcome, its title size; his head above it, and the
+/// widest its suggestions run (lot A-38).
 pub const WELCOME_SIZE: f32 = 26.0;
+pub const WELCOME_HEAD: f32 = 64.0;
+pub const WELCOME_WIDTH: f32 = 560.0;
+/// A failure in the conversation (lot A-38): its padding, its radius.
+pub const FAILURE_PADDING: f32 = 12.0;
+pub const FAILURE_RADIUS: f32 = 12.0;
 /// Markdown (lot A-28d2): the gap between its blocks, the padding of a code block and of
 /// inline code.
 pub const MARKDOWN_SPACING: f32 = 10.0;
@@ -90,6 +96,19 @@ pub mod text {
     pub const MINIMIZE: Tr = Tr("sherlock-app-minimize");
     pub const MAXIMIZE: Tr = Tr("sherlock-app-maximize");
     pub const CLOSE: Tr = Tr("sherlock-app-close");
+    /// Errors and empty states (lot A-38): the welcome's suggestions and keys, a failure's
+    /// buttons, the notice's.
+    pub const SUGGESTIONS: [Tr; 4] = [
+        Tr("sherlock-app-suggestion-slow"),
+        Tr("sherlock-app-suggestion-space"),
+        Tr("sherlock-app-suggestion-games"),
+        Tr("sherlock-app-suggestion-crash"),
+    ];
+    pub const WELCOME_KEYS: Tr = Tr("sherlock-app-welcome-keys");
+    pub const FIX_NETWORK: Tr = Tr("sherlock-app-fix-network");
+    pub const FIX_LOGIN: Tr = Tr("sherlock-app-fix-login");
+    pub const FIX_INSTALL: Tr = Tr("sherlock-app-fix-install");
+    pub const DISMISS: Tr = Tr("sherlock-app-dismiss");
     /// The button of the title bar that shows the list on a narrow window (lot A-36).
     pub const SHOW_LIST: Tr = Tr("sherlock-app-show-list");
     /// The button of a code block (lot A-28d2).
@@ -301,6 +320,19 @@ mod styles {
             background: Background::Color(iced::Color::TRANSPARENT),
             border: iced::Border::default(),
             ..field
+        }
+    }
+
+    /// A failure in the conversation (lot A-38): a soft amber card, as a warning.
+    pub fn failure(theme: &Theme) -> container::Style {
+        let p = theme::palette(theme);
+        container::Style {
+            background: Some(Background::Color(p.card.mix(p.amber, 0.10).into())),
+            border: border::width(metrics::BORDER_WIDTH)
+                .color(p.amber)
+                .rounded(super::FAILURE_RADIUS),
+            text_color: Some(p.text_primary.into()),
+            ..container::Style::default()
         }
     }
 

@@ -26,9 +26,9 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 
 | Part | What it shows |
 | --- | --- |
-| The list, on the left (260) | « Nouvelle conversation » in green, the search, « Projets » (each with how many conversations it holds), then the conversations, the most recent first under their day (« Aujourd'hui », « Hier », « Cette semaine », « Plus tôt »; not while a search ranks them). Each row has its title, semibold when open on the green of the entry open, and a quiet second line: the line a search found, else its time today or yesterday and « lanceur » when it came from there. Hover and press fade in, as in every navigation; a hairline parts the list from the conversation (lot A-31c). Empty: « Aucune conversation pour l'instant. » |
+| The list, on the left (260) | « Nouvelle conversation » in green, the search, « Projets » (each with how many conversations it holds), then the conversations, the most recent first under their day (« Aujourd'hui », « Hier », « Cette semaine », « Plus tôt »; not while a search ranks them). Each row has its title, semibold when open on the green of the entry open, and a quiet second line: the line a search found, else its time today or yesterday and « lanceur » when it came from there. Hover and press fade in, as in every navigation; a hairline parts the list from the conversation (lot A-31c). Empty: « Aucune conversation. Écris à Sherlock pour en commencer une. » |
 | The conversation, on the right | Its header: the title in Space Grotesk, its project or « lanceur » under it, then its place, « Journal », « Renommer », « Supprimer », over a hairline. The requests in a soft accent bubble on the right (a request holding a code fence, such as Inquiry's, shows it as a code block with « Copier »); under each, Sherlock's mark (his logo and name), the stream of his steps, his texts, the answer, or why there is none. 760 wide at most, centered, scrolled to its end |
-| Nothing open | « Demande à Sherlock » and its line, as on the Sherlock board |
+| Nothing open | His head, « Demande à Sherlock » and its line, four requests to start from, the keys (lot A-38) |
 | The field, at the bottom | « Ta demande », several lines (lot A-34); « Entrée » or « Envoyer » sends it, in the conversation open or in a new one made for it, « Maj + Entrée » goes to the line. While a request runs, « Arrêter » takes the place of « Envoyer » and the field stays writable |
 
 - **The words as they are written**: the `delta` events of a request (lot A-28c) show at the end
@@ -81,6 +81,24 @@ The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field 
   conversation, on a veil whose click closes it; a conversation chosen closes it too. The
   project's dropdown leaves the header there. The window learns its size from iced's resize
   events.
+
+## Errors and empty states (lot A-38)
+
+- **Nothing open**: his head (64 px), « Demande à Sherlock » and what he does, then four
+  requests to start from (« Pourquoi mon ordinateur est-il lent ? », « Libère de la place sur le
+  disque », « Prépare tout pour jouer avec Steam », « Explique la dernière erreur du système »):
+  a click puts one in the field, focused, to send or to change; nothing is sent. Under them, the
+  keys. The empty list says « Aucune conversation. Écris à Sherlock pour en commencer une. ».
+- **A failure** is a soft amber card with its warning, in the conversation, with the button
+  that fixes it when one does: « Réglages réseau » offline (`control-room --page network`),
+  « Ouvrir Claude Code » when it is not logged in (`sherlockos-terminal -e claude`: the user logs
+  in, Sherlock never does it in their place), « Comment l'installer » when it is missing (its
+  setup page, as a link). « Réessayer » (lot A-34) is under the last. A request stopped or
+  interrupted stays a quiet line. Each program starts in a systemd scope of its own, never
+  through a shell (`outside::Fix`).
+- **The notice under the field** (the service not found, three requests running, a
+  conversation too long or newer) has its warning and a button that closes it; the service's
+  absence goes by itself once the list is read again.
 
 ## The steps as a stream (lot A-31)
 
@@ -290,7 +308,9 @@ references (`desktop/visual-check/references`). With A-34: the field written whi
 on two lines, kept when an earlier request is accepted; « Réessayer » handing the last request;
 « Copier la réponse » under each answer, « Réessayer » under the last once ended. With A-36:
 the keys, « Échap » closing one thing at a time then stopping, the list folded on a narrow
-window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-28d2: `outside` (only the web and mail open); the Markdown
+window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-38: a suggestion
+put in the field and not sent; the failures' buttons and their commands; the notice closed,
+and gone by itself once the service answers; capture `sherlock-app-failed`. With A-28d2: `outside` (only the web and mail open); the Markdown
 of an answer and of words being written, parsed once, the code block's « Copier »; capture
 `sherlock-app-markdown`. With A-28d3: the list searched through a real service (only the
 answer to the query typed counts, the field emptied brings the list back), the conversation

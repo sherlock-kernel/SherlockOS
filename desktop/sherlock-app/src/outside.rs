@@ -23,6 +23,46 @@ pub fn open_link(url: &str) {
     }
 }
 
+/// What a failure's button opens (lot A-38): Control Room's network page, a terminal running
+/// Claude Code for the user to log in (Sherlock never logs in in their place), Claude Code's
+/// installation page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fix {
+    Network,
+    Login,
+    Install,
+}
+
+/// Claude Code's installation page, as the launcher's sentence names it.
+pub const INSTALL_PAGE: &str = "https://code.claude.com/docs/en/setup";
+
+impl Fix {
+    /// The program and its arguments; `None` for the page, opened as a link.
+    pub fn command(self) -> Option<(&'static str, &'static [&'static str])> {
+        match self {
+            Fix::Network => Some(("control-room", &["--page", "network"])),
+            Fix::Login => Some(("sherlockos-terminal", &["-e", "claude"])),
+            Fix::Install => None,
+        }
+    }
+
+    /// Opens it, in a systemd scope of its own; never through a shell.
+    pub fn open(self) {
+        let Some((program, args)) = self.command() else {
+            open_link(INSTALL_PAGE);
+            return;
+        };
+        let started = mime_apps::launch::command(program, program)
+            .args(args)
+            .stdin(Stdio::null())
+            .spawn();
+        match started {
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(error) => tracing::warn!(%error, program, "the fix cannot be opened"),
+        }
+    }
+}
+
 /// Copies `text` with `wl-copy`, which keeps offering it once the window is closed, as the
 /// launcher does.
 pub fn copy(text: &str) {
