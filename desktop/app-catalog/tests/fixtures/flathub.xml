@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the tests in the shape of the flathub remote's appstream.xml.gz, as flatpak
+     keeps it in /var/lib/flatpak/appstream/flathub/x86_64/active (2026-12-14). -->
+<components version="0.8" origin="flatpak">
+  <component type="desktop-application">
+    <id>org.gimp.GIMP</id>
+    <name>GNU Image Manipulation Program</name>
+    <name xml:lang="fr">Éditeur d’image GIMP</name>
+    <summary>High-end image creation and manipulation</summary>
+    <project_license>GPL-3.0+ AND LGPL-3.0+</project_license>
+    <description>
+      <p>GIMP is an acronym for GNU Image Manipulation Program.</p>
+    </description>
+    <developer>
+      <name>The GIMP team</name>
+    </developer>
+    <launchable type="desktop-id">org.gimp.GIMP.desktop</launchable>
+    <icon height="64" type="cached" width="64">org.gimp.GIMP.png</icon>
+    <icon height="64" scale="2" type="cached" width="64">org.gimp.GIMP.png</icon>
+    <icon height="128" type="remote" width="128">https://dl.flathub.org/media/org/gimp/GIMP/800933a5/icons/128x128/org.gimp.GIMP.png</icon>
+    <icon height="128" type="cached" width="128">org.gimp.GIMP.png</icon>
+    <icon type="stock">org.gimp.GIMP</icon>
+    <url type="homepage">https://www.gimp.org/</url>
+    <categories>
+      <category>Graphics</category>
+    </categories>
+    <screenshots>
+      <screenshot type="default">
+        <caption>Scene 4 cut 15 of &quot;ZeMarmot&quot; being edited in GIMP</caption>
+        <image height="1080" type="source" width="1920">https://dl.flathub.org/media/org/gimp/GIMP/800933a5/screenshots/image-1_orig.png</image>
+        <image height="423" type="thumbnail" width="752">https://dl.flathub.org/media/org/gimp/GIMP/800933a5/screenshots/image-1_752x423@1.png</image>
+      </screenshot>
+      <screenshot>
+        <image type="source">https://www.gimp.org/screenshots/elsewhere.png</image>
+      </screenshot>
+    </screenshots>
+    <keywords>
+      <keyword>GIMP</keyword>
+      <keyword>Photoshop</keyword>
+    </keywords>
+    <releases>
+      <release version="3.2.0" timestamp="1790000000"/>
+    </releases>
+    <content_rating type="oars-1.1"/>
+  <custom><value key="flathub::verification::verified">true</value>
+  <value key="flathub::verification::method">website</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.gnome.Platform/x86_64/49" sdk="org.gnome.Sdk/x86_64/49">app/org.gimp.GIMP/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>com.spotify.Client</id>
+    <name>Spotify</name>
+    <summary>Online music streaming service</summary>
+    <project_license>LicenseRef-proprietary=https://www.spotify.com/us/legal/end-user-agreement/</project_license>
+    <developer_name>Spotify</developer_name>
+    <launchable type="desktop-id">com.spotify.Client.desktop</launchable>
+    <icon height="64" type="cached" width="64">com.spotify.Client.png</icon>
+    <url type="homepage">https://www.spotify.com</url>
+    <categories>
+      <category>Audio</category>
+      <category>Music</category>
+    </categories>
+  <custom><value key="flathub::build::build_log_url">https://builds.flathub.org/api/pipelines/x/log_url</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/25.08">app/com.spotify.Client/x86_64/stable</bundle>
+    <metadata>
+       <value key="X-Flatpak-Tags">proprietary</value>
+    </metadata>
+  </component>
+  <component type="desktop-application" date_eol="2026-05-16">
+    <id>org.example.Retired</id>
+    <name>Retired</name>
+    <summary>An application no longer maintained</summary>
+    <launchable type="desktop-id">org.example.Retired.desktop</launchable>
+    <bundle type="flatpak">app/org.example.Retired/x86_64/stable</bundle>
+  </component>
+  <component type="runtime">
+    <id>org.gnome.Platform</id>
+    <name>GNOME Application Platform version 49</name>
+    <bundle type="flatpak">runtime/org.gnome.Platform/x86_64/49</bundle>
+  </component>
+  <component type="addon">
+    <id>org.gimp.GIMP.Plugin.GMic</id>
+    <extends>org.gimp.GIMP</extends>
+    <name>G'MIC</name>
+    <bundle type="flatpak">runtime/org.gimp.GIMP.Plugin.GMic/x86_64/3</bundle>
+  </component>
+  <component type="font">
+    <id>org.example.Font</id>
+    <name>A font</name>
+  </component>
+  <component type="desktop-application">
+    <id>org.example.Nameless</id>
+    <summary>No name: left out</summary>
+    <bundle type="flatpak">app/org.example.Nameless/x86_64/stable</bundle>
+  </component>
+</components>
