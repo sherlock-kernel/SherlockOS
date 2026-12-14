@@ -302,11 +302,17 @@ mod tests {
     }
 
     /// Lot J-23 (ADR 0062): `--game` starts our Games interface and nothing of the desktop; the
-    /// programs learn the mode.
+    /// programs learn the mode. The interface is the polkit agent: KDE's is not started (lot
+    /// J-60).
     #[test]
     fn the_game_mode_starts_only_the_games_interface() {
         let s = Session::new("game");
         let o = s.dir.join("out");
+        let agent = s.dir.join("agent");
+        write(
+            &agent,
+            &format!("#!/bin/sh\necho > '{}/agent'\nsleep 3\n", o.display()),
+        );
         write(
             &s.dir.join("bin/sherlockos-games"),
             &format!(
@@ -314,10 +320,17 @@ mod tests {
                 o.display()
             ),
         );
-        let (status, log) = s.run_status_with(&["--game"], &[]);
+        let agents = agent.display().to_string();
+        let (status, log) = s.run_status_with(&["--game"], &[("SHERLOCKOS_POLKIT_AGENTS", agents)]);
         assert!(status.success(), "{log}");
         assert_eq!(s.out("games").trim(), "--session", "{log}");
-        for program in ["bar", "dock", "notifications", "sherlockos-autostart"] {
+        for program in [
+            "bar",
+            "dock",
+            "notifications",
+            "sherlockos-autostart",
+            "agent",
+        ] {
             assert!(
                 !s.dir.join("out").join(program).exists(),
                 "{program}: {log}"

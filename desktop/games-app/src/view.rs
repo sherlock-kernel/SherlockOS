@@ -15,6 +15,7 @@ use sherlock_ui::typography;
 
 use crate::app::{App, Busy, Message, Picture, Screen, Sheet, Tab, Target};
 
+mod auth;
 mod controllers;
 mod downloads;
 mod home;
@@ -223,6 +224,10 @@ impl App {
         // Over « Accès rapide » when it is open, in its own surface.
         if let Some(leave) = self.leave.as_ref().filter(|_| self.menu.is_none()) {
             layers = layers.push(self.leave_layer(leave));
+        }
+        // polkit's question, over everything (lot J-60).
+        if let Some(auth) = self.auth.as_ref().filter(|_| self.menu.is_none()) {
+            layers = layers.push(self.auth_layer(auth));
         }
         layers.into()
     }
