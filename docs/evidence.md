@@ -936,6 +936,9 @@ whole, over the design board's blurred shadow.
 
 ## Limits
 
+The audit of December 2026 (`docs/design/evidence-audit.md`, lot E-24) lists what is still wrong
+or missing, ranked, and the lots that follow it.
+
 - No folder watching: the list reloads after each operation, with F5 or Ctrl+R.
 - The clipboard is internal: copy and cut between Evidence and another application are not
   shared (the path is copied to the system clipboard with Ctrl+Shift+C).
