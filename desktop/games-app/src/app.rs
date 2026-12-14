@@ -2600,6 +2600,8 @@ impl App {
             }
             Press::Select if self.hold.is_none() => menu.select(),
             Press::Options if menu.focused() == Some(Item::Discord) => Ask::CloseDiscord,
+            // X on the volume: the outputs (lot J-61).
+            Press::Options if menu.outputs_offered() => menu.outputs_asked(),
             // X on an icon of the notification area: its menu (lot G-12b).
             Press::Options if matches!(menu.focused(), Some(Item::Tray(_))) => {
                 menu.tray_menu_asked()
@@ -2762,6 +2764,7 @@ impl App {
                         }
                     }
                     Ask::Brightness(b) => menu.status.brightness = Some(*b),
+                    Ask::Output(name) => menu.status.output = Some(name.clone()),
                     Ask::Fps(f) => menu.status.fps = *f,
                     _ => {}
                 }

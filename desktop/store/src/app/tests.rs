@@ -24,16 +24,16 @@ fn settings() -> Settings {
     }
 }
 
-fn simulator(app: &App) -> Simulator<'_, Message> {
+pub(super) fn simulator(app: &App) -> Simulator<'_, Message> {
     Simulator::with_size(settings(), look::WINDOW, app.view())
 }
 
-fn shows(app: &App, text: &str) -> bool {
+pub(super) fn shows(app: &App, text: &str) -> bool {
     simulator(app).find(text).is_ok()
 }
 
 /// Supplies before its catalog is there, on the system of the test.
-fn loading(system: &System) -> App {
+pub(super) fn loading(system: &System) -> App {
     App::new(
         system.locations.clone(),
         Some(system.lookup.clone()),
@@ -44,7 +44,7 @@ fn loading(system: &System) -> App {
 
 /// Supplies with the catalog of the test loaded, as its task does, and the icons of the cards
 /// shown drawn.
-fn loaded(system: &System) -> App {
+pub(super) fn loaded(system: &System) -> App {
     let mut app = loading(system);
     let catalog = load_catalog(&system.locations, &Bounds::default(), "fr_FR.UTF-8");
     let _ = app.update(Message::Loaded(Box::new(Shelf::new(catalog))));
@@ -52,7 +52,7 @@ fn loaded(system: &System) -> App {
 }
 
 /// What the tasks would do: the icons of the cards shown, drawn now.
-fn settle(app: &mut App) {
+pub(super) fn settle(app: &mut App) {
     let shelf = app.shelf.as_ref().unwrap();
     let wanted: Vec<Wanted> = app
         .cards()
@@ -65,7 +65,7 @@ fn settle(app: &mut App) {
 }
 
 /// What the sheet's tasks would do: its sandbox read, its screenshots fetched, now.
-fn settle_sheet(app: &mut App, system: &System) {
+pub(super) fn settle_sheet(app: &mut App, system: &System) {
     settle(app);
     let Some((entry, sheet)) = app.sheet_app() else {
         return;
@@ -89,7 +89,7 @@ fn settle_sheet(app: &mut App, system: &System) {
     }
 }
 
-fn clicked(app: &App, label: &str) -> Vec<Message> {
+pub(super) fn clicked(app: &App, label: &str) -> Vec<Message> {
     let mut ui = simulator(app);
     ui.click(label).unwrap();
     ui.into_messages().collect()
@@ -401,7 +401,7 @@ fn screenshots_off_are_never_fetched() {
 }
 
 /// Writes the window's capture to `target/tmp/store-<name>-tiny-skia.png`.
-fn capture(app: &App, name: &str, size: (f32, f32)) {
+pub(super) fn capture(app: &App, name: &str, size: (f32, f32)) {
     let mut ui = Simulator::with_size(settings(), size, app.view());
     let snapshot = ui.snapshot(&theme::window_theme()).unwrap();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");

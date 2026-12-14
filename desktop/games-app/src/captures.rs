@@ -265,6 +265,18 @@ fn quick_status() -> crate::quick::Status {
             volume: 65,
             muted: false,
         }),
+        // The speakers and a television (lot J-61): « Sortie audio » under the volume.
+        outputs: vec![
+            system_services::audio::Endpoint {
+                name: "speakers".into(),
+                description: "Haut-parleurs intégrés".into(),
+            },
+            system_services::audio::Endpoint {
+                name: "hdmi".into(),
+                description: "Téléviseur (HDMI)".into(),
+            },
+        ],
+        output: Some("hdmi".into()),
         brightness: Some(80),
         wifi: Some(Wifi {
             enabled: true,
@@ -486,6 +498,16 @@ fn captures_of_the_screens() {
     let _ = app.update(Message::Press(Press::Move(Direction::Down)));
     settle(&mut app);
     capture_over_game(&app, "quick-access", BOARD);
+    // X on the volume: the outputs (lot J-61), then back.
+    if let Some(menu) = &mut app.menu {
+        menu.focus_on(&crate::quick::Item::Volume);
+    }
+    settle(&mut app);
+    capture_over_game(&app, "quick-access-volume", BOARD);
+    let _ = app.update(Message::Press(Press::Options));
+    settle(&mut app);
+    capture_over_game(&app, "quick-access-outputs", BOARD);
+    let _ = app.update(Message::Press(Press::Back));
     // The Wi-Fi's networks on their page, then a password.
     if let Some(menu) = &mut app.menu {
         menu.focus_on(&crate::quick::Item::Wifi);

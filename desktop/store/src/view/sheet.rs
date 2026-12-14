@@ -33,7 +33,10 @@ impl App {
         let mut parts = Column::new()
             .spacing(look::SHEET_GAP)
             .max_width(look::SHEET_MAX_WIDTH);
-        parts = parts.push(self.sheet_head(entry, offer));
+        parts = parts.push(self.sheet_head(entry, offer, sheet));
+        if let Some(panel) = super::act::panel(sheet) {
+            parts = parts.push(panel);
+        }
         if main.end_of_life.is_some() {
             parts = parts.push(ui::warning(t::END_OF_LIFE.get()));
         }
@@ -53,7 +56,12 @@ impl App {
     }
 
     /// The icon, the name, the developer and Flathub's mark, the summary.
-    fn sheet_head<'a>(&'a self, entry: &'a Entry, offer: &'a Offer) -> Element<'a, Message> {
+    fn sheet_head<'a>(
+        &'a self,
+        entry: &'a Entry,
+        offer: &'a Offer,
+        sheet: &'a Sheet,
+    ) -> Element<'a, Message> {
         let p = color::palette();
         let picture: Element<'a, Message> = match self.icons.get(entry.id()) {
             Some(Some(handle)) => image(handle.clone())
@@ -87,10 +95,13 @@ impl App {
         ]
         .spacing(metrics::GAP_TIGHT)
         .width(Length::Fill);
-        row![picture, texts]
+        let mut head = row![picture, texts]
             .spacing(look::CARD_ICON_GAP)
-            .align_y(Alignment::Start)
-            .into()
+            .align_y(Alignment::Start);
+        if let Some(button) = super::act::button(offer, sheet) {
+            head = head.push(button);
+        }
+        head.into()
     }
 
     /// The details: the source in words, the licence, the developer, the homepage, the sandbox
@@ -105,6 +116,14 @@ impl App {
             (Some(licence), false) => licence.clone(),
             (None, false) => t::LICENCE_UNKNOWN.get().to_owned(),
         };
+        if let Some(Reading::Read(Ok(plan))) = &sheet.plan {
+            if let Some(version) = super::act::version(plan, component.pkgname.as_deref()) {
+                rows = rows.push(detail(t::VERSION.get(), ui::body(version)));
+            }
+            if let Some(size) = super::act::size(plan) {
+                rows = rows.push(detail(t::SIZE.get(), ui::body(size)));
+            }
+        }
         rows = rows.push(detail(t::LICENCE.get(), ui::body(licence)));
         if let Some(developer) = &component.developer {
             rows = rows.push(detail(t::DEVELOPER.get(), ui::body(developer.as_str())));
