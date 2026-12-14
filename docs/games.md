@@ -172,13 +172,15 @@ a launcher installed later shows at the next reading.
 | Battle.net | `source/wine.rs`, `source/wine/battlenet.rs` | `battlenet:<uid>` | Battle.net installed by `sherlockos-battlenet`, its installed games from its agent's `product.db`, launch by `--exec="launch <code>"`, the game running, its end (lot G-18, below) |
 | Rockstar Games Launcher | `source/wine.rs`, `source/wine/rockstar.rs` | `rockstar:<title>` | The launcher installed by `sherlockos-rockstar`, its installed games from the prefix's registry, launch by `-launchTitleInFolder`, the game running, its end (lot G-19, below) |
 | Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
+| Installed as applications | `source/applications.rs` | `app:<desktop id>` | The desktop entries of the session whose categories say it is a game (`Game`, `ActionGame`…), from Arch's packages or Flathub, which the Applications view leaves to the game mode: not the launchers nor their games' shortcuts, not hidden ones nor SherlockOS's own. Launch as the entry says, play time counted by the interface, « Ouvrir dans Supplies » opens the store at its sheet, where it is removed (lot ST-09). A source only when one is installed; the folders are `XDG_DATA_DIRS`' (`Places::data_dirs`) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
 whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-9-]`, not
 starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
 (Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
 to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
-`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `ea`,
+`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `app`:
+`[A-Za-z0-9._-]`, 1 to 255, starting with neither `-` nor `.`; `ea`,
 `ubisoft`, `battlenet`, `rockstar` and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
 digit, never `..`), so that
 no id reaches a launcher as an option, a path or another kind of URL.

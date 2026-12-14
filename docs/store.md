@@ -375,6 +375,9 @@ afficher » and where the catalogs come from. Every text is in `store.ftl` (Fren
 A page is a `Section` (its label and glyph in `view.rs`) and an arm of `App::page`; ST-05's sheet
 can be a state of its own (`Option<sheet>`) drawn in place of the page, opened by a message on a
 card, and ST-09's `--app <id>` reads `Shelf::position(id)` once `Loaded` comes.
+Lot ST-09 opens it from elsewhere: « Désinstaller… » in the Applications view
+(`docs/apps.md`) and « Ouvrir dans Supplies » of a game installed as an application in the Games
+app (`docs/games.md`, source `app:`) both run `sherlockos-store --app <desktop id>`.
 
 ### Its desktop entry and package
 
