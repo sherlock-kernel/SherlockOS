@@ -200,9 +200,9 @@ server empties it and adds the compositor's activation token).
    folders are concerned; what it prints or writes is data, never a command.
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
-Planned next, each as a module: installs and removals of Heroic's games from our interface;
-Ubisoft Connect, Battle.net and the Rockstar Games Launcher as Windows launchers on Proton, as
-the EA app is since lot G-16. A game added by hand has its source since lot G-10, Star Citizen its own
+Planned next, each as a module: installs and removals of Heroic's games from our interface. The
+EA app, Ubisoft Connect, Battle.net and the Rockstar Games Launcher are Windows launchers on
+Proton since lots G-16 to G-19. A game added by hand has its source since lot G-10, Star Citizen its own
 since lot G-08: the Star Citizen Linux Users Group's way is not Lutris' (below).
 
 ### Prism Launcher (lot G-09)
