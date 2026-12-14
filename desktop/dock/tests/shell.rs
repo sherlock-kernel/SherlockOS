@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use dock::shell::Shell;
-use dock::windows::{Control, Place, Request, Source, SourceError};
+use dock::windows::{Control, Place, Request, Source, SourceError, Window};
 use shell_protocol::server::sherlock_shell_manager_v1::{self as manager, SherlockShellManagerV1};
 use shell_protocol::server::sherlock_shell_toplevel_v1::{
     self as toplevel, SherlockShellToplevelV1,
@@ -272,7 +272,10 @@ fn the_shell_windows_are_read_as_they_come_and_go() {
     let mut shell = Shell::with_connection(connection).expect("manager bound");
     let windows = shell.read().expect("read");
     assert!(windows.controllable);
-    assert_eq!(windows.of(|id| id == "org.example.terminal"), (1, true));
+    assert_eq!(
+        windows.of(|w| w.app_id == "org.example.terminal"),
+        (1, true)
+    );
 
     // An application starts: its window comes.
     fake.changes
@@ -281,7 +284,7 @@ fn the_shell_windows_are_read_as_they_come_and_go() {
     assert!(shell.wait(), "a change came");
     let windows = shell.read().expect("read");
     assert_eq!(windows.list.len(), 2);
-    assert_eq!(windows.of(|id| id == "QuickExample"), (1, false));
+    assert_eq!(windows.of(|w| w.app_id == "QuickExample"), (1, false));
 
     fake.changes
         .send(Change::Close("org.example.terminal"))
@@ -289,7 +292,10 @@ fn the_shell_windows_are_read_as_they_come_and_go() {
     assert!(shell.wait());
     let windows = shell.read().expect("read");
     assert_eq!(windows.list.len(), 1);
-    assert_eq!(windows.of(|id| id == "org.example.terminal"), (0, false));
+    assert_eq!(
+        windows.of(|w| w.app_id == "org.example.terminal"),
+        (0, false)
+    );
 }
 
 #[test]
@@ -332,12 +338,15 @@ fn a_closed_window_is_published_with_its_batch_only() {
     let mut shell = waiting.join().expect("waiting thread");
     let windows = shell.read().expect("read");
     assert_eq!(windows.list.len(), 1);
-    assert_eq!(windows.of(|id| id == "org.example.terminal"), (0, false));
+    assert_eq!(
+        windows.of(|w| w.app_id == "org.example.terminal"),
+        (0, false)
+    );
 }
 
 fn place(app_id: &'static str, rectangle: (i32, i32, i32, i32)) -> Place {
     Place {
-        owns: Box::new(move |a| a == app_id),
+        owns: Box::new(move |w: &Window| w.app_id == app_id),
         output: String::from("eDP-1"),
         rectangle,
     }
@@ -355,9 +364,18 @@ fn the_windows_are_acted_on_and_placed_on_the_watching_connection() {
     let control = shell.control();
 
     // The terminal is in front: a click minimizes it. « Quitter » on the other one closes it.
-    control.send(Request::Minimize, Box::new(|a| a == "org.example.terminal"));
-    control.send(Request::Close, Box::new(|a| a == "QuickExample"));
-    control.send(Request::Activate, Box::new(|a| a == "org.example.terminal"));
+    control.send(
+        Request::Minimize,
+        Box::new(|w: &Window| w.app_id == "org.example.terminal"),
+    );
+    control.send(
+        Request::Close,
+        Box::new(|w: &Window| w.app_id == "QuickExample"),
+    );
+    control.send(
+        Request::Activate,
+        Box::new(|w: &Window| w.app_id == "org.example.terminal"),
+    );
     // Its icon: sent once, not again while it stays.
     control.place(vec![place("org.example.terminal", (10, 820, 52, 52))]);
     control.place(vec![place("org.example.terminal", (10, 820, 52, 52))]);
@@ -460,9 +478,10 @@ fn an_application_is_forced_to_quit_through_version_6() {
     let mut shell = Shell::with_connection(connection).expect("manager bound");
     let windows = shell.read().expect("read");
     assert!(windows.force, "version 6 offers it");
-    shell
-        .control()
-        .send(Request::Kill, Box::new(|a| a == "org.example.frozen"));
+    shell.control().send(
+        Request::Kill,
+        Box::new(|w: &Window| w.app_id == "org.example.frozen"),
+    );
     assert_eq!(
         fake.asked(1),
         [("org.example.frozen", String::from("kill"))]
