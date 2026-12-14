@@ -167,6 +167,7 @@ a launcher installed later shows at the next reading.
 | Heroic | `source/heroic.rs` | `heroic:legendary:<appName>`, `heroic:gog:<appName>`, `heroic:nile:<appName>` | Its installed games (Epic through Legendary, GOG, Amazon through Nile), play time, covers from its cache, launch through Heroic, the game running; Heroic installed by `sherlockos-heroic` (lot G-11, below) |
 | Prism Launcher | `source/prism.rs` | `prism:<instance>` | Its Minecraft instances, last launch and play time, launch, the game running, its end |
 | RSI Launcher | `source/rsi.rs` | `rsi:star-citizen` | Star Citizen: its install by `sherlockos-star-citizen` and its progress, the launcher, the game running (lot G-08, below) |
+| EA app | `source/wine.rs`, `source/wine/ea.rs` | `ea:<game>` | The EA app installed by `sherlockos-ea-app` on GE-Proton and its progress, its installed games, launch, the game running, its end (lot G-16, below) |
 | Added by hand | `source/manual.rs` | `manual:<slug>` | The programs the user added: launch through umu and GE-Proton for Windows, as they are for Linux, the game running, play time, its log (lot G-10, below) |
 
 A game's `Id` starts with its source's key, as ADR 0044 named them; `Id::parse` asks the source
@@ -174,7 +175,9 @@ whether the rest is one of its names (`steam`: 1 to 10 digits; `lutris`: `[a-z0-
 starting with `-`; `heroic`: `legendary` or `gog`, then `[A-Za-z0-9_-]`, or `nile`, then the same and `.`
 (Amazon's `amzn1.adg.product.<uuid>`), starting with a letter or a digit, never `..`; `prism`: 1
 to 100 bytes of letters, digits, spaces and `_-.()+`, not starting with `-`, `.` or a space;
-`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last), so that
+`rsi`: `star-citizen` only; `manual`: `[a-z0-9-]`, 1 to 64, `-` neither first nor last; `ea`
+and the other Windows launchers on Proton: `[a-z0-9._-]`, 1 to 64, starting with a letter or a
+digit, never `..`), so that
 no id reaches a launcher as an option, a path or another kind of URL.
 
 `Capabilities` says what a source does; the interface offers only those actions for a game, and
@@ -194,8 +197,9 @@ server empties it and adds the compositor's activation token).
    folders are concerned; what it prints or writes is data, never a command.
 4. Tests on a temporary home: its listing, its ids, the hostile names it leaves out.
 
-Planned next, each as a module: installs and removals of Heroic's games from our interface,
-Battle.net through Lutris. A game added by hand has its source since lot G-10, Star Citizen its own
+Planned next, each as a module: installs and removals of Heroic's games from our interface;
+Ubisoft Connect, Battle.net and the Rockstar Games Launcher as Windows launchers on Proton, as
+the EA app is since lot G-16. A game added by hand has its source since lot G-10, Star Citizen its own
 since lot G-08: the Star Citizen Linux Users Group's way is not Lutris' (below).
 
 ### Prism Launcher (lot G-09)
@@ -451,19 +455,118 @@ Proton: Heroic's run on GE-Proton through umu, which Heroic supports itself.
 
 ### EA app, Ubisoft Connect, Battle.net
 
-Not done in this lot; what exists today (Heroic 2.22.4, Lutris 0.5.23):
+Since lot G-16 the EA app is a launcher of its own on GE-Proton (below), as Ubisoft Connect,
+Battle.net and the Rockstar Games Launcher are to be. What Heroic and Lutris do for them stays
+true (Heroic 2.22.4, Lutris 0.5.23):
 
 - **Through Heroic**: an Epic game published by EA or Ubisoft starts through the EA app or
   Ubisoft Connect, which Legendary installs in the game's prefix (`--origin`, `--ubisoft` of
   `legendary launch`): it runs on the same GE-Proton. Heroic has no EA, Ubisoft or Battle.net
-  store; their launchers alone can be added as « sideloaded » Windows programs, which Heroic
-  does not support for them.
-- **Through Lutris**: Lutris has services for Battle.net, the EA app and Ubisoft Connect (their
-  libraries, their installers from lutris.net), and its Wine runner now runs GE-Proton through
-  umu. It is the recommended way for those three: Lutris is already a source here
-  (`lutris:<slug>`), and Battle.net through Lutris is planned (above).
+  store.
+- **Through Lutris**: Lutris has services for Battle.net, the EA app and Ubisoft Connect; a game
+  Lutris installed is Lutris' (`lutris:<slug>`).
 - **Steam**: a game of EA or Ubisoft bought on Steam starts its launcher inside Steam's Proton
   prefix; nothing to add.
+
+## The Windows launchers on Proton (lot G-16)
+
+Every game of SherlockOS runs on Proton. The launchers that only exist for Windows run on
+GE-Proton through umu, each in a prefix of its own, as the RSI Launcher does (lot G-08): one
+helper per launcher, one source of games for all of them (`source/wine.rs`), each launcher a
+`Launcher` that names its programs and reads its games (`source/wine/<launcher>.rs`).
+
+- **The helper** `sherlockos-<launcher>` (`distro/packages/sherlockos/gaming`, in `/usr/bin` with
+  the module Gaming; what they share in `/usr/lib/sherlockos/gaming/wine-launcher.sh`):
+  `install`, `open` (install when missing, then the launcher), `launch [-- ARG…]` (the launcher
+  with its own arguments: an address it opens, its command line), `run -- EXE [ARG…]` (a
+  program of the prefix, a game: an absolute path inside the prefix's `drive_c`, a link out of
+  it refused), `status`, each with `--prefix`. The prefix is `~/Games/<launcher>`, marked
+  `.sherlockos-proton`. umu downloads GE-Proton and Steam's runtime the first time, about 1 GB,
+  GE-Proton's against the checksum of its release.
+- **The installer** is the publisher's, from its own address, downloaded into
+  `~/.cache/sherlockos/<key>`. The publishers give no checksum of it: its **Authenticode
+  signature** is checked instead, as Windows checks it before running it, by
+  `sherlockos-authenticode` (Python's standard library and the `openssl` command): the program's
+  digest is the one the signature holds, the signer's signature over its attributes verifies,
+  its certificate is for code signing and chains to a root of the system's bundle (or to a root
+  pinned by its SHA-256, which the signature carries), and its organization is the publisher's.
+  A certificate expired since is checked at the time of the signature's timestamp, read but its
+  own signature not checked. A program not signed by the publisher is removed, not run, and the
+  install fails with `checksum`. Checked against the real installers on 2026-12-14: the EA app's
+  is signed by « Electronic Arts, Inc. » (DigiCert's chain, in the system's bundle).
+- **umu**: `GAMEID` and `STORE` are set (the EA app: `umu-ea`, `ea`). umu's database
+  (`Open-Wine-Components/umu-database`, `umu-database.csv`, read on 2026-12-14) has no entry for
+  the launchers themselves: no `umu-ea`, `umu-ubisoftconnect`, `umu-battlenet` nor `umu-rockstar`;
+  its only Rockstar rows are GTA V's and Red Dead Redemption 2's own (`umu-271590`,
+  `umu-1174180`, « Standalone Rockstar installer »), for the game started alone. protonfixes
+  then runs no fix but its store's defaults (`gamefixes-ea`, empty). The fixes of a game are
+  umu's for the program umu starts: a game the launcher starts gets the launcher's, so
+  per-game fixes do not apply here, as under Lutris. What GE-Proton itself does for the launchers
+  (its Wine knows several of them by their programs) applies.
+- **The state** for « Lanceurs », as Heroic's: `~/.local/share/sherlockos/games/<key>-install`
+  (`running <pid> <done> <total>`, the installer's bytes; the installer's own run counts as
+  done), its log beside it (`<key>-install.log`); `failed <reason>` when it failed (`space`,
+  `download`, `checksum`, `prepare`, `installer`, `missing`, `other`). The tile says « Installer,
+  puis ouvrir », « Installation… 40 % », then « Ouvrir tel quel »; a failed install shows as not
+  installed, the next one writes over it.
+- **The installer's run**: with Proton's verb `run`, in the background; the helper waits until
+  the launcher's program is in the prefix, then lets the installer go on at most `SETTLE`
+  seconds: some installers start the launcher at their end and never return.
+- **The mark**: `launch` and `run` give the program `SHERLOCKOS_LAUNCHER=<key>`, which Wine hands
+  down to every program the launcher starts. A process of the user with it whose Windows
+  program (its command line, `C:\…` or `Z:\<prefix>\drive_c\…`) is in a game's folder is that
+  game: « Revenir au jeu » (its processes, lot G-14), the card it renders on, « Quitter le jeu »
+  (`SIGTERM` to its programs, the launcher kept), the play time SherlockOS counts
+  (`played.rs`). Processes with the mark and no game yet: « le lanceur démarre »
+  (`Starting::Launcher`). For the compositor, a window whose process has the mark is a game's
+  (kept on the screen in the game mode, out of « Fenêtres »), unless it is one of the launcher's
+  own programs: those are a **companion** (ADR 0066): closing hides it in the game mode, and its
+  row in « Accès rapide » (« EA app », « Ouvert », « Masqué » or « En arrière-plan ») brings it
+  back. The dock of the desktop never shows the launcher's windows (`mime_apps::games`). The
+  launcher's output goes to `<prefix>/sherlockos-launch.log`.
+
+### EA app (lot G-16)
+
+- **`sherlockos-ea-app`**, prefix `~/Games/ea-app`. The installer:
+  `https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe`
+  (the address of the EA app's site, and Lutris'), signed by « Electronic Arts, Inc. », run with
+  `EAX_LAUNCH_CLIENT=0` (Lutris' way: no client at its end). The EA app is then
+  `drive_c/Program Files/Electronic Arts/EA Desktop/EA Desktop/EALauncher.exe`; when it lands
+  in a folder named after its version (`EA Desktop/<version>/EA Desktop`) it is moved there,
+  as Lutris does. No winetricks: Proton has the fonts and the runtime the EA app needs.
+- **Its games** (`source/wine/ea.rs`): each folder of `drive_c/Program Files/EA Games` (the EA
+  app's default) with a manifest `__Installer/installerdata.xml` (EA's « DiP » manifest, which
+  Origin wrote and the EA app still does): its title (`<gameTitle locale="fr_FR">`, else
+  `en_US`, else the first; `<localeInfo><title>` in Origin's older manifests), its program
+  (`<runtime><launcher><filePath>`, `[<registry key>]` then a path in the game's folder, a trial
+  left out; a path out of the folder is refused). The id is the folder's name made a slug
+  (`ea:the-sims-4`).
+- **« Jouer »** runs the game's program in the prefix (`run`): EA's games hand over to the EA app
+  themselves for the account and their DRM. `origin2://game/launch?offerIds=<offer>` would ask
+  the EA app, but the offer's id is only in the EA app's own list, which it keeps encrypted
+  (`ProgramData/EA Desktop/…/IS`), and on EA's servers. A game whose program is not found opens
+  the EA app. « Options » › « Ouvrir dans EA app » opens it too: installing, updating and
+  removing games stay there.
+- **The companion**: `ea`, by the classes of the EA app's programs (`eadesktop.exe`,
+  `ealauncher.exe`, `eabackgroundservice.exe`, `ealocalhostsvc.exe`, `eaconnect_microsoft.exe`,
+  `qtwebengineprocess.exe`, `link2ea.exe`, `igoproxy64.exe`); its tray item is looked for by
+  « ea app ».
+- **Tests**: `cargo test -p games` (`source/wine.rs`: ids, paths, the mark, the processes, the
+  launch of each kind; `source/wine/ea.rs`: a manifest of DiP 4 and one of DiP 2, hostile
+  paths, the library), `cargo test -p games-app` (a launcher's row in « Accès rapide »),
+  `cargo test -p compositor` (the companion, the mark),
+  `distro/packages/sherlockos/gaming/tests/test-wine-launchers.sh` (`just test-update`: the
+  helper with umu-run, curl and df stood in for: the first `open`, the next one, a game run,
+  programs out of the prefix refused, an installer not signed, too little room; then
+  `sherlockos-authenticode` against a program signed in the test by a CA of its own:
+  accepted, then refused changed, by another signer, under a root not trusted).
+- **Not verified on a machine** (nothing of the EA app was installed for this lot): the EA
+  app's install and start under GE-Proton through umu, the classes of its windows, the
+  manifests of today's games (written from the format as it is known, not read from a real
+  install), a game started by its program
+  handing over to the EA app, the mark handed down by Wine to the games the EA app starts, its
+  tray item's name. **Not done**: games installed elsewhere than `Program Files/EA Games`,
+  covers, sizes, installing or removing games from our interface, uninstalling the EA app.
 
 ## Games added by hand (lot G-10)
 

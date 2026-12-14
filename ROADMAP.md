@@ -413,6 +413,7 @@ multilib and Docker are in review, held for the base and its modules (S-30, ADR 
 | J-19 | sched_ext: game mode switches `scx_lavd` on and off when it ends; Arch's `scx-scheds` in the image (ADR 0042) | Done (#522) |
 | Q-279 | Pointer lock and confinement (`zwp_pointer_constraints_v1`) and relative motion (`zwp_relative_pointer_manager_v1`) for games that look around with the mouse, native Wayland and through XWayland; a held pointer brings neither the dock nor the bar out | In review |
 | G-11 | Heroic Games Launcher (Epic, GOG, Amazon) as a launcher and a source of games: its Flatpak installed by « Lanceurs », GE-Proton through umu as its default, its library, covers, launch and the game running | In review |
+| G-16 | The EA app on GE-Proton through umu, in a prefix of its own: `sherlockos-ea-app` installs it from EA's installer, its Authenticode signature checked; its games from their manifests, launch, the game running, its end; the EA app a companion of the game mode | In review |
 
 ## J9: Lab
 

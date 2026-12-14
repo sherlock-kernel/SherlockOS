@@ -2333,32 +2333,33 @@ impl App {
         run(program, args, Failure::Open("Discord".into()))
     }
 
-    /// Brings the RSI Launcher back (ADR 0066): its windows hidden or behind, shown again by the
+    /// Brings a launcher back (ADR 0066): its windows hidden or behind, shown again by the
     /// compositor; without a window (in its tray), its tray item, then the launcher started
     /// again, which brings the one running in front.
-    fn quick_rsi_launcher(&mut self, panel: quick::Panel) -> Task<Message> {
-        let Some(places) = self.quick_places.clone() else {
+    fn quick_launcher(&mut self, key: &str, panel: quick::Panel) -> Task<Message> {
+        let (Some(places), Some(companion)) = (self.quick_places.clone(), quick::companion(key))
+        else {
             return Task::none();
         };
         let close = self.toggle_quick();
-        let failure = || Failure::Open("RSI Launcher".into());
+        let failure = move || Failure::Open(companion.name.into());
         let bring = if panel == quick::Panel::Closed {
             let launch = self
                 .sources
                 .iter()
-                .find(|s| s.key() == games::source::rsi::KEY)
+                .find(|s| s.key() == companion.source)
                 .and_then(|s| s.launcher())
                 .map(|l| (l.program, l.args));
             Task::perform(
                 async move {
-                    quick::bring_back("rsi launcher", launch)
+                    quick::bring_back(companion.tray, launch)
                         .map_err(|error| notice::failed(failure(), &error))
                 },
                 Message::QuickDone,
             )
         } else {
             // A small file: written at once.
-            match quick::ask_companion(&places, quick::RSI_LAUNCHER_KEY, true) {
+            match quick::ask_companion(&places, companion.key, true) {
                 Ok(()) => Task::none(),
                 Err(error) => {
                     Task::done(Message::QuickDone(Err(notice::failed(failure(), &error))))
@@ -2586,9 +2587,15 @@ impl App {
             }
             Ask::CloseWindow(id) => ask_window(places, id, false),
             Ask::CloseDiscord => self.close_discord(),
-            Ask::RsiLauncher => {
-                let panel = menu.status.rsi_launcher.unwrap_or_default();
-                self.quick_rsi_launcher(panel)
+            Ask::Launcher(key) => {
+                let panel = menu
+                    .status
+                    .launchers
+                    .iter()
+                    .find(|(c, _)| c.key == key)
+                    .map(|(_, panel)| *panel)
+                    .unwrap_or_default();
+                self.quick_launcher(key, panel)
             }
             // Shown or hidden at once over the game, kept for it as in its « Options ».
             Ask::Counter => {

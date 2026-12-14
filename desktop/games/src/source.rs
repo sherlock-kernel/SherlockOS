@@ -6,7 +6,8 @@
 //!
 //! A game is named by an `Id` that starts with its source, as ADR 0044 named them:
 //! `steam:<appid>`, `lutris:<slug>`, `heroic:<runner>:<appName>` (`legendary`, `gog` or `nile`),
-//! `rsi:star-citizen`. A source checks the rest of
+//! `rsi:star-citizen`, `ea:<game>` (the Windows launchers on Proton, `source::wine`). A source
+//! checks the rest of
 //! the id itself (`Source::valid`), so that no id ever reaches a launcher as an option, a path
 //! or a URL of another kind.
 //!
@@ -19,6 +20,7 @@ pub mod manual;
 pub mod prism;
 pub mod rsi;
 pub mod steam;
+pub mod wine;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -54,6 +56,7 @@ impl Id {
             prism::KEY => prism::valid(local),
             rsi::KEY => rsi::valid(local),
             manual::KEY => manual::valid(local),
+            key if wine::launcher(key).is_some() => wine::valid(local),
             _ => false,
         };
         valid.then(|| Self(text.to_owned()))
@@ -688,6 +691,11 @@ pub fn discover(places: &Places) -> Vec<Box<dyn Source>> {
     }
     if let Some(rsi) = rsi::Rsi::find(places) {
         found.push(Box::new(rsi));
+    }
+    for launcher in wine::LAUNCHERS {
+        if let Some(source) = wine::WineSource::find(places, launcher) {
+            found.push(Box::new(source));
+        }
     }
     if let Some(manual) = manual::Manual::find(places) {
         found.push(Box::new(manual));

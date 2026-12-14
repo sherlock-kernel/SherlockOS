@@ -52,8 +52,9 @@ pub enum Item {
     Counter,
     Screenshot,
     Discord,
-    /// The RSI Launcher, a companion of the game mode, while it runs (ADR 0066).
-    RsiLauncher,
+    /// A launcher, a companion of the game mode, while it runs (ADR 0066): its word in
+    /// `COMPANIONS`.
+    Launcher(&'static str),
     /// Another window of the game mode, by its place in « Fenêtres » (lot J-47).
     Window(usize),
     Desktop,
@@ -82,8 +83,9 @@ pub struct Status {
     pub limiter: bool,
     pub fps: u32,
     pub discord: Discord,
-    /// The RSI Launcher's window as the compositor says, while it runs (ADR 0066).
-    pub rsi_launcher: Option<Panel>,
+    /// The launchers that run, companions of the game mode, each with its window as the
+    /// compositor says (ADR 0066).
+    pub launchers: Vec<(Companion, Panel)>,
     /// The other windows of the game mode, as the compositor lists them (lot J-47).
     pub windows: Vec<OtherWindow>,
 }
@@ -225,8 +227,8 @@ pub enum Ask {
     CloseWindow(u32),
     /// Ends Discord's Flatpak (X on its tile while it runs): « Quitter Discord ».
     CloseDiscord,
-    /// Brings the RSI Launcher back (ADR 0066).
-    RsiLauncher,
+    /// Brings a launcher back (ADR 0066): its word in `COMPANIONS`.
+    Launcher(&'static str),
     Desktop,
     /// Ends the game: held, never pressed.
     HoldQuit,
@@ -282,9 +284,12 @@ impl Quick {
         rows.extend(self.performances().into_iter().map(|item| vec![item]));
         rows.push(vec![Item::Screenshot, Item::Discord]);
         // The companions that run beside the game, under Discord (ADR 0066).
-        if self.status.rsi_launcher.is_some() {
-            rows.push(vec![Item::RsiLauncher]);
-        }
+        rows.extend(
+            self.status
+                .launchers
+                .iter()
+                .map(|(companion, _)| vec![Item::Launcher(companion.key)]),
+        );
         rows.extend((0..self.status.windows.len()).map(|i| vec![Item::Window(i)]));
         rows.push(vec![Item::Desktop]);
         rows
@@ -458,7 +463,7 @@ impl Quick {
             Some(Item::Counter) => Ask::Counter,
             Some(Item::Screenshot) => Ask::Screenshot,
             Some(Item::Discord) => Ask::Discord,
-            Some(Item::RsiLauncher) => Ask::RsiLauncher,
+            Some(Item::Launcher(key)) => Ask::Launcher(key),
             Some(Item::Window(i)) => self
                 .status
                 .windows
@@ -637,6 +642,48 @@ pub const COMPANION_REQUEST_FILE: &str = "sherlockos-companion-request";
 /// The companions' words in those files.
 pub const DISCORD_KEY: &str = "discord";
 pub const RSI_LAUNCHER_KEY: &str = "rsi-launcher";
+
+/// A launcher that is a companion of the game mode (ADR 0066).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Companion {
+    /// Its word in the compositor's files (`desktop/compositor/src/game_panel.rs`).
+    pub key: &'static str,
+    /// The key of its source of games.
+    pub source: &'static str,
+    pub name: &'static str,
+    /// What its tray item's id or title holds, in lower case.
+    pub tray: &'static str,
+}
+
+/// The launchers that are companions: the RSI Launcher (lot G-08), the Windows launchers on
+/// Proton (lot G-16).
+pub const COMPANIONS: [Companion; 2] = [
+    Companion {
+        key: RSI_LAUNCHER_KEY,
+        source: games::source::rsi::KEY,
+        name: "RSI Launcher",
+        tray: "rsi launcher",
+    },
+    Companion {
+        key: games::source::wine::ea::LAUNCHER.key,
+        source: games::source::wine::ea::LAUNCHER.key,
+        name: games::source::wine::ea::LAUNCHER.name,
+        tray: "ea app",
+    },
+];
+
+/// The companion of `key`.
+pub fn companion(key: &str) -> Option<Companion> {
+    COMPANIONS.into_iter().find(|c| c.key == key)
+}
+
+/// Whether the launcher `companion` runs now, the user's.
+fn companion_runs(companion: &Companion) -> bool {
+    if companion.source == games::source::rsi::KEY {
+        return games::source::rsi::processes(Path::new("/proc"), own_uid()).launcher;
+    }
+    games::source::wine::launcher(companion.source).is_some_and(games::source::wine::runs)
+}
 
 /// Where a companion's windows stand in `text`, the compositor's file.
 pub fn panel_in(text: &str, key: &str) -> Panel {
@@ -1011,9 +1058,13 @@ pub async fn read(places: Option<Places>) -> Status {
         status.limiter = limiter_installed(places);
         status.fps = read_fps(&places.mangohud());
         status.discord = discord(places);
-        let launcher = games::source::rsi::processes(Path::new("/proc"), own_uid()).launcher;
-        let panel = companion_panel(places, RSI_LAUNCHER_KEY);
-        status.rsi_launcher = (launcher || panel != Panel::Closed).then_some(panel);
+        status.launchers = COMPANIONS
+            .into_iter()
+            .filter_map(|companion| {
+                let panel = companion_panel(places, companion.key);
+                (panel != Panel::Closed || companion_runs(&companion)).then_some((companion, panel))
+            })
+            .collect();
         status.windows = other_windows(places);
     }
     if let Ok(bus) = zbus::Connection::system().await {
@@ -1217,7 +1268,7 @@ mod tests {
             limiter: true,
             fps: 0,
             discord: Discord::Absent,
-            rsi_launcher: None,
+            launchers: Vec::new(),
             windows: Vec::new(),
         }
     }
@@ -1353,9 +1404,9 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// ADR 0066: the RSI Launcher's row, only while it runs, under « Outils »; A brings it back.
+    /// ADR 0066: a launcher's row, only while it runs, under « Outils »; A brings it back.
     #[test]
-    fn the_rsi_launcher_has_a_row_while_it_runs() {
+    fn a_launcher_has_a_row_while_it_runs() {
         let mut quick = Quick {
             status: status(),
             ..Quick::default()
@@ -1365,15 +1416,22 @@ mod tests {
                 .rows()
                 .iter()
                 .flatten()
-                .any(|i| *i == Item::RsiLauncher)
+                .any(|i| matches!(i, Item::Launcher(_)))
         );
-        quick.status.rsi_launcher = Some(Panel::Closed);
+        quick.status.launchers = vec![
+            (COMPANIONS[0], Panel::Closed),
+            (companion("ea").unwrap(), Panel::Shown),
+        ];
         let rows = quick.rows();
-        let at = rows.iter().position(|r| r == &[Item::RsiLauncher]).unwrap();
+        let at = rows
+            .iter()
+            .position(|r| r == &[Item::Launcher(RSI_LAUNCHER_KEY)])
+            .unwrap();
         assert_eq!(rows[at - 1], [Item::Screenshot, Item::Discord]);
-        assert_eq!(rows[at + 1], [Item::Desktop]);
-        quick.focus_on(&Item::RsiLauncher);
-        assert_eq!(quick.select(), Ask::RsiLauncher);
+        assert_eq!(rows[at + 1], [Item::Launcher("ea")]);
+        assert_eq!(rows[at + 2], [Item::Desktop]);
+        quick.focus_on(&Item::Launcher("ea"));
+        assert_eq!(quick.select(), Ask::Launcher("ea"));
     }
 
     /// Lot J-46: the game's strip only while one runs, the switches side by side, the group
