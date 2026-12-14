@@ -55,6 +55,10 @@ pub enum Item {
     /// A launcher, a companion of the game mode, while it runs (ADR 0066): its word in
     /// `COMPANIONS`.
     Launcher(&'static str),
+    /// An icon of the notification area, by its place (lot G-12b).
+    Tray(usize),
+    /// An entry of the menu of an icon of the notification area, by its place in its page.
+    MenuEntry(usize),
     /// Another window of the game mode, by its place in « Fenêtres » (lot J-47).
     Window(usize),
     Desktop,
@@ -68,6 +72,8 @@ pub enum Page {
     Networks,
     Fps,
     Power,
+    /// The menu of an icon of the notification area (lot G-12b).
+    TrayMenu,
 }
 
 /// What the machine is, as last read.
@@ -88,6 +94,26 @@ pub struct Status {
     pub launchers: Vec<(Companion, Panel)>,
     /// The other windows of the game mode, as the compositor lists them (lot J-47).
     pub windows: Vec<OtherWindow>,
+    /// The icons of the notification area, as the watcher lists them (lot G-12b).
+    pub tray: Vec<crate::tray::Item>,
+}
+
+/// The menu of an icon of the notification area, open as a page (lot G-12b): its levels, the
+/// first one the menu itself, the last one shown.
+#[derive(Debug, Clone, Default)]
+pub struct TrayMenu {
+    /// The item's key and the object path of its menu.
+    pub key: String,
+    pub menu: String,
+    /// Each level opened: its title and its entries.
+    pub levels: Vec<(String, Vec<crate::tray::Entry>)>,
+}
+
+impl TrayMenu {
+    /// The level shown: its title and its entries.
+    pub fn shown(&self) -> Option<&(String, Vec<crate::tray::Entry>)> {
+        self.levels.last()
+    }
 }
 
 /// Another window open in the game mode: a browser from Steam, a program a game started.
@@ -203,6 +229,8 @@ pub struct Quick {
     pub game: bool,
     /// The game running's « Compteur de performances », when it can be set (lot J-42).
     pub counter: Option<bool>,
+    /// The menu of an icon of the notification area, while its page shows (lot G-12b).
+    pub tray_menu: Option<TrayMenu>,
 }
 
 /// What a press in the panel asks the interface.
@@ -229,6 +257,14 @@ pub enum Ask {
     CloseDiscord,
     /// Brings a launcher back (ADR 0066): its word in `COMPANIONS`.
     Launcher(&'static str),
+    /// A on an icon of the notification area: `Activate`, by its key (lot G-12b).
+    TrayActivate(String),
+    /// X on an icon, or A on one that is only a menu: its menu read, by its place.
+    TrayMenu(usize),
+    /// A on an entry that opens a menu of its own: its entries read, by its id and its label.
+    TraySubmenu(i32, String),
+    /// A on an entry: `Event` « clicked », by its id.
+    TrayClicked(i32),
     Desktop,
     /// Ends the game: held, never pressed.
     HoldQuit,
@@ -248,6 +284,11 @@ impl Quick {
                 return rows;
             }
             Page::Fps => return FPS.iter().map(|f| vec![Item::Rate(*f)]).collect(),
+            Page::TrayMenu => {
+                let count = self.tray_menu.as_ref().and_then(TrayMenu::shown);
+                let count = count.map_or(0, |(_, entries)| entries.len());
+                return (0..count).map(|i| vec![Item::MenuEntry(i)]).collect();
+            }
             Page::Power => {
                 let available = self.status.power.as_ref().map(|p| p.available.clone());
                 return available
@@ -290,6 +331,8 @@ impl Quick {
                 .iter()
                 .map(|(companion, _)| vec![Item::Launcher(companion.key)]),
         );
+        // The icons of the notification area (lot G-12b).
+        rows.extend((0..self.status.tray.len()).map(|i| vec![Item::Tray(i)]));
         rows.extend((0..self.status.windows.len()).map(|i| vec![Item::Window(i)]));
         rows.push(vec![Item::Desktop]);
         rows
@@ -349,6 +392,15 @@ impl Quick {
         if self.page == Page::Main {
             return false;
         }
+        // A submenu goes back to the level it was opened from.
+        if let Some(menu) = &mut self.tray_menu
+            && menu.levels.len() > 1
+        {
+            menu.levels.pop();
+            self.focus = Focus::default();
+            return true;
+        }
+        self.tray_menu = None;
         self.page = Page::Main;
         self.focus = self.back_to;
         true
@@ -464,6 +516,20 @@ impl Quick {
             Some(Item::Screenshot) => Ask::Screenshot,
             Some(Item::Discord) => Ask::Discord,
             Some(Item::Launcher(key)) => Ask::Launcher(key),
+            Some(Item::Tray(i)) => match self.status.tray.get(i) {
+                Some(item) if item.item_is_menu && item.menu.is_some() => Ask::TrayMenu(i),
+                Some(item) => Ask::TrayActivate(item.key.clone()),
+                None => Ask::Nothing,
+            },
+            Some(Item::MenuEntry(i)) => {
+                let entry = self.tray_menu.as_ref().and_then(TrayMenu::shown);
+                match entry.and_then(|(_, entries)| entries.get(i)) {
+                    Some(entry) if !entry.enabled => Ask::Nothing,
+                    Some(entry) if entry.submenu => Ask::TraySubmenu(entry.id, entry.label.clone()),
+                    Some(entry) => Ask::TrayClicked(entry.id),
+                    None => Ask::Nothing,
+                }
+            }
             Some(Item::Window(i)) => self
                 .status
                 .windows
@@ -476,6 +542,44 @@ impl Quick {
 }
 
 impl Quick {
+    /// X on an icon of the notification area: its menu (lot G-12b).
+    pub fn tray_menu_asked(&self) -> Ask {
+        match self.focused() {
+            Some(Item::Tray(i)) if i < self.status.tray.len() => Ask::TrayMenu(i),
+            _ => Ask::Nothing,
+        }
+    }
+
+    /// A level of an icon's menu read: the page opened on its first level, or the level pushed
+    /// over the one shown, its first entry focused.
+    pub fn tray_menu_read(
+        &mut self,
+        key: String,
+        menu: String,
+        title: String,
+        entries: Vec<crate::tray::Entry>,
+    ) {
+        match &mut self.tray_menu {
+            Some(open) if self.page == Page::TrayMenu && open.key == key => {
+                open.levels.push((title, entries));
+                self.focus = Focus::default();
+            }
+            _ => {
+                if self.page == Page::Main {
+                    self.open(Page::TrayMenu);
+                } else {
+                    self.page = Page::TrayMenu;
+                    self.focus = Focus::default();
+                }
+                self.tray_menu = Some(TrayMenu {
+                    key,
+                    menu,
+                    levels: vec![(title, entries)],
+                });
+            }
+        }
+    }
+
     /// X on a window of « Fenêtres »: closed, its row gone at once; the focus stays on the
     /// row now in its place.
     pub fn close_window(&mut self) -> Ask {
@@ -1072,6 +1176,7 @@ pub async fn read(places: Option<Places>) -> Status {
             })
             .collect();
         status.windows = other_windows(places);
+        status.tray = crate::tray::items().await;
     }
     if let Ok(bus) = zbus::Connection::system().await {
         status.wifi = network::read(&bus).await.ok();
@@ -1276,6 +1381,7 @@ mod tests {
             discord: Discord::Absent,
             launchers: Vec::new(),
             windows: Vec::new(),
+            tray: Vec::new(),
         }
     }
 
@@ -1438,6 +1544,95 @@ mod tests {
         assert_eq!(rows[at + 2], [Item::Desktop]);
         quick.focus_on(&Item::Launcher("ea"));
         assert_eq!(quick.select(), Ask::Launcher("ea"));
+    }
+
+    /// Lot G-12b: the icons of the notification area under the companions; A activates one, X
+    /// (or A on an icon that is only a menu) reads its menu; a submenu is a level of its own,
+    /// which B leaves for the level before, then for the first page.
+    #[test]
+    fn the_notification_area_s_icons_and_their_menus() {
+        use crate::tray::{Entry, Item as TrayItem};
+        let icon = |key: &str, name: &str, menu: bool, only: bool| TrayItem {
+            key: key.to_owned(),
+            name: name.to_owned(),
+            icon: None,
+            menu: menu.then(|| String::from("/MenuBar")),
+            item_is_menu: only,
+        };
+        let mut quick = Quick {
+            status: status(),
+            ..Quick::default()
+        };
+        quick.status.launchers = vec![(COMPANIONS[0], Panel::Hidden)];
+        quick.status.tray = vec![
+            icon(":1.4/StatusNotifierItem", "Discord", true, false),
+            icon(":1.9/StatusNotifierItem", "Wine", true, true),
+        ];
+        let rows = quick.rows();
+        let at = rows.iter().position(|r| r == &[Item::Tray(0)]).unwrap();
+        assert_eq!(rows[at - 1], [Item::Launcher(RSI_LAUNCHER_KEY)]);
+        assert_eq!(rows[at + 1], [Item::Tray(1)]);
+        quick.focus_on(&Item::Tray(0));
+        assert_eq!(
+            quick.select(),
+            Ask::TrayActivate(String::from(":1.4/StatusNotifierItem"))
+        );
+        assert_eq!(quick.tray_menu_asked(), Ask::TrayMenu(0));
+        quick.focus_on(&Item::Tray(1));
+        assert_eq!(quick.select(), Ask::TrayMenu(1), "only a menu: A opens it");
+
+        let entry = |id, label: &str, enabled, submenu| Entry {
+            id,
+            label: label.to_owned(),
+            enabled,
+            toggle: None,
+            submenu,
+        };
+        let key = String::from(":1.4/StatusNotifierItem");
+        let path = String::from("/MenuBar");
+        quick.focus_on(&Item::Tray(0));
+        quick.tray_menu_read(
+            key.clone(),
+            path.clone(),
+            String::from("Discord"),
+            vec![
+                entry(1, "Couper le micro", true, false),
+                entry(2, "Grisé", false, false),
+                entry(3, "Plus", true, true),
+            ],
+        );
+        assert_eq!(quick.page, Page::TrayMenu);
+        assert_eq!(
+            quick.rows(),
+            vec![
+                vec![Item::MenuEntry(0)],
+                vec![Item::MenuEntry(1)],
+                vec![Item::MenuEntry(2)]
+            ]
+        );
+        assert_eq!(quick.select(), Ask::TrayClicked(1));
+        quick.focus = Focus::at(1, 0);
+        assert_eq!(quick.select(), Ask::Nothing, "greyed");
+        quick.focus = Focus::at(2, 0);
+        assert_eq!(quick.select(), Ask::TraySubmenu(3, String::from("Plus")));
+        quick.tray_menu_read(
+            key,
+            path,
+            String::from("Plus"),
+            vec![entry(9, "Aide", true, false)],
+        );
+        assert_eq!(quick.rows(), vec![vec![Item::MenuEntry(0)]]);
+        assert_eq!(quick.select(), Ask::TrayClicked(9));
+        assert!(quick.back(), "back to the menu");
+        assert_eq!(quick.rows().len(), 3);
+        assert!(quick.back(), "back to the first page");
+        assert_eq!((quick.page, quick.tray_menu.is_none()), (Page::Main, true));
+        assert_eq!(
+            quick.focused(),
+            Some(Item::Tray(0)),
+            "on the icon it opened from"
+        );
+        assert!(!quick.back());
     }
 
     /// Lot J-46: the game's strip only while one runs, the switches side by side, the group

@@ -373,6 +373,9 @@ games-leave-stay = Stay
 games-hold-desktop = Hold to go back to the desktop
 games-quick-windows = Windows
 games-hint-close-window = Close the window
+# The notification area in « Accès rapide » (lot G-12b): its group, and X on an icon.
+games-quick-tray = Notification area
+games-hint-tray-menu = Menu
 games-options-card-auto-dedicated = Follows the Menu's setting: dedicated graphics card.
 games-options-card-auto-integrated = Follows the Menu's setting: integrated graphics chip.
 games-options-card-integrated-line = Uses less power. Slower.

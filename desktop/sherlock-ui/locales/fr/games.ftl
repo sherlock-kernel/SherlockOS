@@ -376,6 +376,9 @@ games-leave-stay = Rester
 games-hold-desktop = Maintiens pour revenir au bureau
 games-quick-windows = Fenêtres
 games-hint-close-window = Fermer la fenêtre
+# The notification area in « Accès rapide » (lot G-12b): its group, and X on an icon.
+games-quick-tray = Zone de notification
+games-hint-tray-menu = Menu
 games-options-card-auto-dedicated = Suit le réglage du Menu : carte graphique dédiée.
 games-options-card-auto-integrated = Suit le réglage du Menu : puce graphique intégrée.
 games-options-card-integrated-line = Consomme moins d'énergie. Moins rapide.
