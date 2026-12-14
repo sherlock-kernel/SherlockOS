@@ -123,6 +123,22 @@ check "ready: a notification" "$notify" ready 2
 # check-language: allow-next-line
 check "chosen, « Installer » starts the update now" \
     grep -qx 'start --no-block sherlockos-update-now.service' "$root/systemctl"
+# The AUR's (docs/aur.md): « Voir » opens the updates page.
+cat >"$root/bin/control-room" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$FAKE_ROOT/control-room"
+STUB
+chmod +x "$root/bin/control-room"
+echo show >"$root/answer"
+check "aur: a notification" env SHERLOCKOS_CONTROL_ROOM="$root/bin/control-room" "$notify" aur 2
+# check-language: allow-next-line
+check "« Mises à jour AUR disponibles »" grep -qx 'Mises à jour AUR disponibles' "$root/notification"
+# check-language: allow-next-line
+check "two packages, plural" grep -q "^2 paquets installés depuis l'AUR ont une nouvelle version\." "$root/notification"
+# check-language: allow-next-line
+check "with the action « Voir »" grep -qx -- '--action=show=Voir' "$root/notification"
+for _ in $(seq 1 50); do [[ ! -s "$root/control-room" ]] || break; sleep 0.1; done
+check "chosen, Control Room opens its updates page" grep -qx -- '--page updates' "$root/control-room"
 echo "" >"$root/answer"
 check "problems: the snapshot to go back to is named" "$notify" problems 2 41
 # check-language: allow-next-line

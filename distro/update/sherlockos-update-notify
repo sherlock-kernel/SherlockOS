@@ -4,7 +4,10 @@
 # (docs/updates.md). Its texts are interface text, in the user's language (lot Q-275: French or
 # English).
 #
-#   sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware [COUNT] [SNAPSHOT]
+#   sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware|aur [COUNT] [SNAPSHOT]
+#
+# aur is sent by the user's own AUR check (`sherlockos-update aur check`, docs/aur.md); its
+# action opens the updates page of Control Room.
 #
 # The restart action restarts the computer (logind lets the user of the active session do it);
 # the install action starts sherlockos-update-now.service (allowed by 50-sherlockos-update.rules).
@@ -127,6 +130,19 @@ case "$kind" in
         body="$(say "$count device$en_plural of your computer can get new firmware. It is not installed automatically. Install it with fwupd, from "'“Firmware”'" in Control Room." "$count appareil$plural de ton ordinateur $can recevoir un nouveau firmware. Il n'est pas installé automatiquement. Installe-le avec fwupd, dans Control Room, page Firmwares.")"
         urgency=low
         ;;
+    aur)
+        # check-language: allow-next-line
+        title="$(say "AUR updates available" "Mises à jour AUR disponibles")"
+        verb=a
+        [[ -z "$plural" ]] || verb=ont
+        en_verb=has
+        [[ -z "$en_plural" ]] || en_verb=have
+        # check-language: allow-next-line
+        body="$(say "$count package$en_plural installed from the AUR $en_verb a new version. Nothing is built before you read the changes and confirm." "$count paquet$plural installé$plural depuis l'AUR $verb une nouvelle version. Rien n'est construit avant que tu lises les changements et confirmes.")"
+        # check-language: allow-next-line
+        action=(--action=show="$(say Show Voir)")
+        urgency=low
+        ;;
     held)
         # check-language: allow-next-line
         title="$(say "Update on hold" "Mise à jour en attente")"
@@ -135,7 +151,7 @@ case "$kind" in
         urgency=low
         ;;
     *)
-        printf 'usage: sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware [COUNT] [SNAPSHOT]\n' >&2
+        printf 'usage: sherlockos-update-notify installed|restart|ready|problems|error|held|rolled-back|pacnew|firmware|aur [COUNT] [SNAPSHOT]\n' >&2
         exit 2
         ;;
 esac
@@ -163,6 +179,7 @@ answer="$(notify-send "${options[@]}" "${action[@]}" --wait "$title" "$body")" |
 case "$answer" in
     restart) systemctl reboot ;;
     install) systemctl start --no-block sherlockos-update-now.service ;;
+    show) "${SHERLOCKOS_CONTROL_ROOM:-/usr/bin/control-room}" --page updates >/dev/null 2>&1 & ;;
     explain) ask_sherlock "$explain" ;;
     repair) ask_sherlock "$repair" ;;
 esac
