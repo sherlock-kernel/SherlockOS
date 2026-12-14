@@ -11,13 +11,11 @@ use std::time::Instant;
 use iced::{Point, Task};
 use sherlock_ui::{color, drag};
 
-use super::{App, Clip, Location, Message, done};
+use super::{App, Clip, Location, Message};
 use crate::dnd::{self, Action, Command, Event, Link};
 use crate::listing::Kind;
-use crate::ops;
 use crate::selection::Click;
 use crate::transfer::Mode;
-use sherlock_ui::texts::evidence as texts;
 
 /// The application's share of drag and drop.
 #[derive(Default)]
@@ -33,6 +31,9 @@ pub(crate) struct Dnd {
     /// The sidebar's places and where they are, asked when a drag starts or comes in (lot
     /// E-19): a drop on one goes into it, or to the trash.
     pub(crate) places: Vec<(Place, iced::Rectangle)>,
+    /// The session's clipboard holds files, of Evidence or of another application: « Coller »
+    /// is offered (lot E-25).
+    pub(crate) session_files: bool,
 }
 
 /// A place of the sidebar that takes a drop.
@@ -87,8 +88,10 @@ impl iced::advanced::widget::Operation<Vec<(Place, iced::Rectangle)>> for FindPl
 
 /// Files dragged over the window.
 pub(crate) struct Over {
-    /// The folder row under the pointer, if a drop there is allowed, and since when.
-    pub(crate) target: Option<usize>,
+    /// The folder under the pointer, if a drop there is allowed, and since when. By its path,
+    /// not its index: the folder shown may be read again while the files hover, and an index
+    /// would then name another item (lot E-25).
+    pub(crate) target: Option<PathBuf>,
     /// The sidebar's place under the pointer.
     pub(crate) place: Option<Place>,
     pub(crate) since: Instant,
@@ -250,6 +253,8 @@ impl App {
         }
     }
 
+    /// The action asked by the keys held: Ctrl copies, else a move, which becomes a copy across
+    /// disks unless Shift forces it (`bring`).
     fn drop_action(&self) -> Action {
         match self.modifiers.control() {
             true => Action::Copy,
@@ -289,10 +294,17 @@ impl App {
         (entry.kind == Kind::Folder && !dragged).then_some(index)
     }
 
-    /// Where a drop at `target` lands.
-    fn drop_dir(&self, target: Option<usize>) -> Option<PathBuf> {
+    /// The folder under `at`, by its path.
+    fn folder_path_at(&self, at: Point) -> Option<PathBuf> {
+        self.folder_at(at)
+            .and_then(|i| self.entries.get(i))
+            .map(|e| e.path.clone())
+    }
+
+    /// Where a drop on the folder `target` (or on the folder shown) lands.
+    fn drop_dir(&self, target: Option<&PathBuf>) -> Option<PathBuf> {
         match target {
-            Some(i) => self.entries.get(i).map(|e| e.path.clone()),
+            Some(dir) => Some(dir.clone()),
             None => match &self.location {
                 Location::Folder(dir) => Some(dir.clone()),
                 Location::Trash => None,
@@ -305,27 +317,31 @@ impl App {
             Event::Over(x, y) => {
                 let at = Point::new(x, y);
                 let place = self.place_at(at);
-                let target = self.folder_at(at).filter(|_| place.is_none());
+                let target = self.folder_path_at(at).filter(|_| place.is_none());
                 let find = self.dnd.over.is_none().then(|| self.find_places());
-                // Dropped back in the folder they come from, the files would not move.
+                // Dropped back in the folder they come from, the files would not move; with
+                // Ctrl, they are duplicated there, as in the other file managers (lot E-25).
                 let here = self.drop_dir(None);
                 let home = target.is_none()
+                    && self.drop_action() == Action::Move
                     && self
                         .dnd
                         .out
                         .as_ref()
                         .is_some_and(|out| out.iter().all(|p| p.parent() == here.as_deref()));
-                let allowed = place.is_some() || !home && self.drop_dir(target).is_some();
-                let changed = self.dnd.over.as_ref().map(|o| (o.target, o.allowed));
-                if changed != Some((target, allowed)) {
+                let allowed = place.is_some() || !home && self.drop_dir(target.as_ref()).is_some();
+                let changed = self
+                    .dnd
+                    .over
+                    .as_ref()
+                    .map(|o| (o.target.clone(), o.allowed));
+                if changed.as_ref() != Some(&(target.clone(), allowed)) {
                     tracing::debug!(x, y, ?target, allowed, "files dragged over the window");
-                }
-                if changed != Some((target, allowed)) {
                     let since = match self.dnd.over.as_ref() {
                         Some(o) if o.target == target => o.since,
                         _ => Instant::now(),
                     };
-                    if changed.map(|c| c.1) != Some(allowed) {
+                    if changed.as_ref().map(|c| c.1) != Some(allowed) {
                         self.dnd.send(Command::Accept(allowed));
                     }
                     if changed.is_none() {
@@ -353,17 +369,22 @@ impl App {
                     ?place,
                     "files dropped on the window"
                 );
+                // Shift held over Evidence's own drag forces a move, even across disks.
+                let forced = self.modifiers.shift();
                 match place {
                     Some(Place::Trash) => return self.trash_paths(paths),
-                    Some(Place::Folder(dir)) => return self.bring(dir, action, paths),
+                    Some(Place::Folder(dir)) => return self.bring(dir, action, paths, forced),
                     None => {}
                 }
-                let target = over.and_then(|o| o.target);
-                let target = target.or_else(|| self.folder_at(Point::new(x, y)));
-                let Some(dest) = self.drop_dir(target) else {
+                // The folder lit, if it is still listed; else the one under the drop.
+                let target = over
+                    .and_then(|o| o.target)
+                    .filter(|t| self.entries.iter().any(|e| e.path == *t))
+                    .or_else(|| self.folder_path_at(Point::new(x, y)));
+                let Some(dest) = self.drop_dir(target.as_ref()) else {
                     return Task::none();
                 };
-                return self.bring(dest, action, paths);
+                return self.bring(dest, action, paths, forced);
             }
             Event::DragEnded(taken) => {
                 self.dnd.out = None;
@@ -384,15 +405,27 @@ impl App {
                         Action::Move
                     }
                 };
-                return self.bring(dest, action, paths);
+                // Cut by the user: moved wherever they are.
+                return self.bring(dest, action, paths, true);
             }
             Event::Pasted(None) => return self.paste(),
+            Event::Clipboard(files) => self.dnd.session_files = files,
         }
         Task::none()
     }
 
-    /// Copies or moves `paths` into `dest`, off the interface thread.
-    fn bring(&mut self, dest: PathBuf, action: Action, paths: Vec<PathBuf>) -> Task<Message> {
+    /// Copies or moves `paths` into `dest` as Ctrl+V does (lot E-25): the names already taken
+    /// there are looked for first, off the interface thread, and the user chooses « Remplacer »,
+    /// « Garder les deux » or « Ignorer »; then the transfer shows its progress, can be stopped,
+    /// and is undone by Ctrl+Z. A move across disks is a copy, unless `forced` (Shift, or files
+    /// cut by the user): the four other file managers do the same.
+    pub(super) fn bring(
+        &mut self,
+        dest: PathBuf,
+        action: Action,
+        paths: Vec<PathBuf>,
+        forced: bool,
+    ) -> Task<Message> {
         let paths: Vec<PathBuf> = paths
             .into_iter()
             // Moved where they are, nothing happens; a folder never goes into itself.
@@ -402,14 +435,15 @@ impl App {
         if paths.is_empty() {
             return Task::none();
         }
-        match action {
-            Action::Copy => self.spawn(texts::copying(paths.len()), move || {
-                done(ops::copy_into(&paths, &dest)?)
-            }),
-            Action::Move => self.spawn(texts::moving(paths.len()), move || {
-                done(ops::move_into(&paths, &dest)?)
-            }),
-        }
+        Task::perform(
+            async move {
+                let moving = action == Action::Move
+                    && (forced || !crate::transfer_job::crosses_disks(&paths, &dest));
+                let names = crate::transfer_job::taken(&paths, &dest);
+                (paths, dest, moving, names)
+            },
+            |(paths, dest, moving, names)| Message::Taken(paths, dest, moving, names),
+        )
     }
 
     /// The folder under a drop has waited long enough: it opens (spring-loaded folders).
@@ -417,17 +451,13 @@ impl App {
         let Some(over) = self.dnd.over.as_mut() else {
             return Task::none();
         };
-        let Some(index) = over
-            .target
-            .filter(|_| over.since.elapsed() >= drag::SPRING_DELAY)
-        else {
+        if over.since.elapsed() < drag::SPRING_DELAY {
+            return Task::none();
+        }
+        let Some(dir) = over.target.take() else {
             return Task::none();
         };
-        over.target = None;
         over.since = Instant::now();
-        let Some(dir) = self.entries.get(index).map(|e| e.path.clone()) else {
-            return Task::none();
-        };
         self.update(Message::Go(Location::Folder(dir)))
     }
 
@@ -439,7 +469,11 @@ impl App {
     /// How lit the drop target is, between 0 and 1: steady, then blinking before it opens.
     pub(crate) fn drop_light(&self) -> Option<(Option<usize>, f32)> {
         let over = self.dnd.over.as_ref().filter(|o| o.allowed)?;
-        let Some(target) = over.target else {
+        let Some(target) = over
+            .target
+            .as_ref()
+            .and_then(|t| self.entries.iter().position(|e| e.path == *t))
+        else {
             return Some((None, 1.0));
         };
         let waited = over.since.elapsed().as_secs_f32();
