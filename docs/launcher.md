@@ -329,7 +329,7 @@ grows to its height (560 at most, less on a short screen), the query is the firs
 **On the conversations' service** (lot A-28h, ADR 0058): the panel is a client of
 `sherlock-conversations --serve` (`docs/sherlock-conversations.md`), started when nobody answers
 as the application does. Its first request makes a conversation of the store, source
-`launcher`: kept in the history of Sherlock's application, marked « lanceur », and named after
+`launcher`: kept in the history of Sherlock's application, marked « Depuis le lanceur », and named after
 that request. Each request runs on a thread of its own (`sherlock::run`): the conversation
 followed past what the store kept, then asked, its live events handed to the panel until its
 end. The service runs `sherlockd --ask` and builds its recap from the store; the panel keeps
@@ -687,7 +687,11 @@ RUST_LOG=launcher=debug cargo run -p launcher
 - calculator (`calc.rs`): priorities, `^` to the right, unary minus, modulo and percent, comma
   and point, division by zero, invalid expressions, a lone number, deep nesting, the writing of
   results;
-- « Demander à Sherlock » (`ask.rs`): the query as typed. The panel (`sherlock.rs`, lot A-19):
+- « Demander à Sherlock » (`ask.rs`): the query as typed. The panel's field shows Sherlock's
+  head, not the search's magnifier: a question, as in his application (lot A-39). A tool
+  without a sentence is said by a name to read (« J'utilise l'outil vider le cache », not
+  `mcp__ailleurs__vider_le-cache`); the consent window keeps its exact name. The panel
+  (`sherlock.rs`, lot A-19):
   the events fill an exchange and Sherlock's mood follows; the reasons without an answer, the
   service's words included; the conversation of the store as the journal's session, a step
   still waiting stopped by the end. `tests/conversations.rs` (lot A-28h), on a real service

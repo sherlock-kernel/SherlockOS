@@ -97,7 +97,7 @@ struct Said {
 const FRENCH: Said = Said {
     results: ["Échap", "Entrée", "APPLICATIONS"],
     system: ["Éteindre", "Éteins l'ordinateur"],
-    plan: ["Attend ton accord", "J'utilise l'outil containers_list"],
+    plan: ["Attend ton accord", "J'utilise l'outil containers list"],
     journal: ["restart, avec ton accord", "Lecture : list_packages"],
 };
 
@@ -106,7 +106,7 @@ const ENGLISH: Said = Said {
     system: ["Shut down", "Turn off the computer"],
     plan: [
         "Waiting for your permission",
-        "I use the tool containers_list",
+        "I use the tool containers list",
     ],
     journal: ["restart, with your permission", "Read: list_packages"],
 };

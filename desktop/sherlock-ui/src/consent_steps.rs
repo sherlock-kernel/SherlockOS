@@ -306,6 +306,18 @@ pub fn narrate_in(language: Language, tool: &str, arguments: &str) -> Described 
     sentence_in(language, "sherlock-step-", tool, arguments)
 }
 
+/// A tool's name as words: its last part after the server's (`mcp__<server>__<tool>`), its
+/// `_` and `-` as spaces.
+fn readable(tool: &str) -> String {
+    let last = tool.rsplit("__").next().unwrap_or(tool);
+    let words: Vec<&str> = last.split(['_', '-']).filter(|w| !w.is_empty()).collect();
+    if words.is_empty() {
+        tool.to_owned()
+    } else {
+        words.join(" ")
+    }
+}
+
 /// The sentence of `tool` among the messages that start with `prefix`.
 fn sentence_in(language: Language, prefix: &str, tool: &str, arguments: &str) -> Described {
     let translate = |key: &str, args: &[(&str, crate::i18n::Value<'_>)]| {
@@ -313,6 +325,14 @@ fn sentence_in(language: Language, prefix: &str, tool: &str, arguments: &str) ->
     };
     let parsed: Option<serde_json::Map<String, Value>> = serde_json::from_str(arguments).ok();
     let Some(template) = template(tool) else {
+        // In the stream, a name to read (lot A-39): « redemarrer conteneur », not
+        // `mcp__conteneurs__redemarrer_conteneur`. The consent window keeps the exact name: it is
+        // what the user allows.
+        let tool = if prefix == "sherlock-step-" {
+            readable(tool)
+        } else {
+            tool.to_owned()
+        };
         return Described {
             family: Family::Other,
             segments: fill(
@@ -320,7 +340,7 @@ fn sentence_in(language: Language, prefix: &str, tool: &str, arguments: &str) ->
                     &format!("{prefix}unknown-tool"),
                     &[("tool", marker(0).into())],
                 ),
-                &[tool.to_owned()],
+                &[tool],
             ),
         };
     };
@@ -533,6 +553,10 @@ mod tests {
         let other = describe("mcp__ailleurs__vider", "{}");
         assert_eq!(other.family, Family::Other);
         assert_eq!(other.plain(), "Utiliser l'outil « mcp__ailleurs__vider »");
+        // In the stream, a name to read (lot A-39); the consent window keeps it whole.
+        let step = narrate_in(Language::French, "mcp__ailleurs__vider_le-cache", "{}");
+        assert_eq!(step.plain(), "J'utilise l'outil « vider le cache »");
+        assert_eq!(readable("__"), "__");
         let prefixed = describe("mcp__sherlock__lire_fichier", r#"{"chemin": "/a"}"#);
         assert_eq!(prefixed.plain(), "Lire « /a »");
         let cut = describe("lire_fichier", r#"{"chemin": "/a…"#);
