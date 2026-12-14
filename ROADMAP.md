@@ -352,6 +352,13 @@ Code and Docker.
 | A-26 | Sherlock searches the clipboard history, with a consent each time (ADR 0053, proposed) | Done |
 | A-23b, A-23c | Control Room's page to see, change and erase Sherlock's memory, on the Sherlock page; a change made on the file as it is, a fact kept meanwhile left | Done |
 | A-28 | Sherlock's application: conversations kept and searched, attached files, projects, the hand-over from the launcher (ADR 0058, accepted) | Done (A-28a to A-28f, #704 to #733) |
+| A-33 | Sherlock's interface audited against the assistants people know, its problems ranked (`docs/design/sherlock-audit.md`) | Done |
+| A-34 | The conversation view: a composer that stays writable while Sherlock answers, multi-line; his head as his mark; « Copier » and « Réessayer » under an answer; code blocks with their language | Planned |
+| A-35 | Consent cards: the step that waits says where the question is; sentences instead of tools' names in the stream and the journal | Planned |
+| A-36 | Summoning and the window: the field focused, Échap, Ctrl+K, the list folded on a narrow window | Planned |
+| A-37 | History: pin, rename and delete from the list, a quieter header | Planned |
+| A-38 | Errors and empty states: failures with their action, a welcome with suggestions | Planned |
+| A-39 | Polish and wording across Sherlock's surfaces | Planned |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base
