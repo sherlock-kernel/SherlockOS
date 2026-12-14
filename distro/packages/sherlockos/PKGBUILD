@@ -462,6 +462,9 @@ package_sherlockos-base() {
     firefox flatpak
     # A text editor in a console, for a system whose session does not start (lot G-05): nano.
     nano
+    # The catalog of Arch's applications the store reads (ADR 0065, lot ST-01): AppStream data
+    # of core, extra and multilib and their icons, at the system's date, updated with it.
+    archlinux-appstream-data
   )
   # The modules' descriptions, which sherlockos-update's `module` command, the installer and Control
   # Room read (docs/modules.md).

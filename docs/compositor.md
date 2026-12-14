@@ -2687,15 +2687,17 @@ with a button « Passer en mode jeu » that switches; a second Super + G within 
 (`SHERLOCKOS_NEXT_MODE` unset) nothing is asked: the script refuses anyway. In the game mode it
 runs `$SHERLOCKOS_BIN/sherlockos-games --quick-access`, which opens or closes the
 Games interface's Quick Access menu (lot J-29, `docs/games.md`); while locked, it does nothing.
+Since lot J-55, Super alone (pressed then released with nothing in between, the tap of lot Q-269)
+does the same in the game mode, as the Windows key alone was expected to.
 
 **The desktop's shortcuts in the game mode** (lot J-47, issue #878): they go to the game instead,
 because what they open (desktop windows, layer panels) has no bar nor dock to be found again
 there: Super + Space (the launcher), Super + comma (Control Room), Super + V (the clipboard), F4
-and the four finger pinch (the applications), Mission Control (Super alone, Super + Tab, Ctrl +
+and the four finger pinch (the applications), Mission Control (Super + Tab, Ctrl +
 Up, Ctrl + Down, F3, the three finger swipe), the workspaces (Super + 1 to 9, Super + Ctrl + Left
 or Right), the snaps (Super + arrows), Super + P (the projection) and Super + Shift + S (the
 screenshot tool). Still taken: the session's keys (Ctrl + Alt + Fn, Ctrl + Alt + Backspace), the
-lock's (Super + L, Super + Shift + Escape), Super + G, the media keys, Print Screen and
+lock's (Super + L, Super + Shift + Escape), Super + G and Super alone (« Accès rapide », lot J-55), the media keys, Print Screen and
 Sherlock's (his consent window, Super + click). `Shortcut::acts_in_game_mode` decides it; the
 test `tests/game_mode_keys.rs` runs the compositor in the game mode.
 
@@ -3588,7 +3590,7 @@ lot (`sherlock_ui::mission_control`), to review with the design.
 
 | Input (Alt in place of Super with `--nested`) | Effect |
 | --- | --- |
-| Super alone, pressed then released with nothing in between | Does not open Mission Control: it opens, or closes, the launcher, as Super + Space does (lot Q-269) |
+| Super alone, pressed then released with nothing in between | Does not open Mission Control: it opens, or closes, the launcher, as Super + Space does (lot Q-269). In the game mode, « Accès rapide », as Super + G (lot J-55) |
 | Super + Tab | Opens, or closes |
 | Ctrl + Up, F3 alone, or the Mission Control key (`XF86LaunchA`) | Opens, or closes, as on macOS (lot D-33c) |
 | Ctrl + Down | App Expose of the application in front (its windows of every workspace, minimized ones included since lot D-48), or closes (lot D-33c) |

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the tests: a metainfo file as a program installs it, its translations inline. -->
+<component type="desktop-application">
+  <id>org.sherlockos.Example</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Example</name>
+  <name xml:lang="fr">Exemple</name>
+  <summary>An example of our programs</summary>
+  <summary xml:lang="fr">Un exemple de nos programmes</summary>
+  <description>
+    <p>Shows what a metainfo file holds.</p>
+    <p xml:lang="fr">Montre ce que contient un fichier metainfo.</p>
+  </description>
+  <launchable type="desktop-id">org.sherlockos.Example.desktop</launchable>
+  <icon type="stock">org.sherlockos.Example</icon>
+  <developer id="org.sherlockos">
+    <name>SherlockOS</name>
+  </developer>
+  <keywords>
+    <keyword>example</keyword>
+    <keyword xml:lang="fr">exemple</keyword>
+  </keywords>
+  <custom><value key="flathub::verification::verified">true</value></custom>
+</component>

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made up for the tests in the shape of Arch's archlinux-appstream-data (extra.xml.gz,
+     20261017): a few applications, and what the store leaves out. -->
+<components version="1.0" origin="archlinux-arch-extra" time="2026-10-17T10:07:46Z">
+<component type="desktop-application">
+  <id>org.gimp.GIMP</id>
+  <name xml:lang="de">GNU Image Manipulation Program</name>
+  <name>GNU Image Manipulation Program</name>
+  <name xml:lang="fr">Éditeur d’image GIMP</name>
+  <name xml:lang="fr-CA">Éditeur d’images GIMP</name>
+  <summary>High-end image creation and manipulation</summary>
+  <summary xml:lang="fr">Création et retouche d’images de haut niveau</summary>
+  <project_license>GPL-3.0+ AND LGPL-3.0+</project_license>
+  <description xml:lang="de">
+    <p>GIMP ist ein Akronym für GNU Image Manipulation Program.</p>
+  </description>
+  <description>
+    <p>GIMP is an acronym for GNU Image Manipulation Program. It is Community-driven Free Software
+      for high-end image creation and manipulation.</p>
+    <ul>
+      <li>A paint program</li>
+      <li>An <em>expert</em> photo retouching program</li>
+    </ul>
+  </description>
+  <description xml:lang="fr">
+    <p>GIMP est l’acronyme de GNU Image Manipulation Program.</p>
+    <ol>
+      <li>Peindre</li>
+      <li>Retoucher avec <code>gimp --batch</code></li>
+    </ol>
+  </description>
+  <developer>
+    <name>The GIMP team</name>
+  </developer>
+  <developer_name>The GIMP team (old form)</developer_name>
+  <pkgname>gimp</pkgname>
+  <launchable type="desktop-id">gimp.desktop</launchable>
+  <icon type="cached" width="48" height="48">gimp_gimp.jxl</icon>
+  <icon type="cached" width="64" height="64">gimp_gimp.jxl</icon>
+  <icon type="cached" width="128" height="128">gimp_gimp.jxl</icon>
+  <icon type="stock">gimp</icon>
+  <url type="homepage">https://www.gimp.org/</url>
+  <url type="bugtracker">https://gitlab.archlinux.org/archlinux/packaging/packages/gimp/-/issues</url>
+  <categories>
+    <category>Graphics</category>
+    <category>2DGraphics</category>
+    <category>RasterGraphics</category>
+  </categories>
+  <keywords>
+    <keyword>GIMP</keyword>
+    <keyword>photo</keyword>
+  </keywords>
+  <keywords xml:lang="fr">
+    <keyword>GIMP</keyword>
+    <keyword>retouche</keyword>
+  </keywords>
+  <provides>
+    <binary>gimp-3.2</binary>
+    <mediatype>image/x-xcf</mediatype>
+  </provides>
+  <screenshots>
+    <screenshot type="default">
+      <caption>GIMP painting</caption>
+      <image type="source">https://www.gimp.org/screenshots/Screenshot-gimp-3.0-painting.jpg</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="3.2.0" timestamp="1790000000"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
+<component type="desktop-application">
+  <id>org.kde.krita</id>
+  <name>Krita</name>
+  <summary>Digital Painting, Creative Freedom</summary>
+  <project_license>GPL-3.0-only</project_license>
+  <developer_name>Krita Foundation</developer_name>
+  <pkgname>krita</pkgname>
+  <launchable type="desktop-id">org.kde.krita.desktop</launchable>
+  <icon type="cached" width="64" height="64">krita_krita.jxl</icon>
+  <url type="homepage">https://krita.org/</url>
+  <categories>
+    <category>Graphics</category>
+  </categories>
+</component>
+<component type="desktop">
+  <id>acme.desktop</id>
+  <name>Acme</name>
+  <summary>Editor from Plan 9</summary>
+  <pkgname>plan9port</pkgname>
+</component>
+<component type="console-application">
+  <id>org.example.cli</id>
+  <name>A command</name>
+  <pkgname>example-cli</pkgname>
+</component>
+<component type="addon">
+  <id>org.gimp.GIMP.Plugin.Resynthesizer</id>
+  <extends>org.gimp.GIMP</extends>
+  <name>Resynthesizer</name>
+  <pkgname>gimp-plugin-resynthesizer</pkgname>
+</component>
+<component type="font">
+  <id>org.example.font</id>
+  <name>A font</name>
+  <pkgname>ttf-example</pkgname>
+</component>
+<component type="desktop-application" merge="append">
+  <id>org.kde.krita</id>
+  <name>Krita, amended</name>
+</component>
+</components>

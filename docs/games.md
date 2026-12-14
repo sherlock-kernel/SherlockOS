@@ -1019,7 +1019,7 @@ The map of `docs/design/game-mode-ux.md` (section 4). Buttons are read by their 
 | LB, RB | Shift + Tab, Tab | Previous, next section, at the top level only |
 | LT, RT | Page Up, Page Down | One screen up or down in a grid, never past its first or last line |
 | — | Home, End | The first and the last cover of the grid |
-| ◉ (guide) | Super + G | « Accès rapide » |
+| ◉ (guide) | Super alone (pressed then released with nothing in between), Super + G | « Accès rapide » (the compositor's keys, lot J-55) |
 
 The triggers are read as buttons (`BTN_TL2`, `BTN_TR2`: Nintendo's), as axes (`ABS_Z`,
 `ABS_RZ`: Xbox's driver) or as both (PlayStation's), one press either way; an axis counts as a
@@ -1207,7 +1207,7 @@ handed to Steam, no sheet of ours; two of them in `docs/games/`), written to
 
 ## The Quick Access menu (lots J-29 and J-46)
 
-The guide button of a controller (Xbox, PS, Home) or Super + G opens « Accès rapide », over a
+The guide button of a controller (Xbox, PS, Home), Super alone (lot J-55) or Super + G opens « Accès rapide », over a
 game and in the interface alike: the compositor starts `sherlockos-games --quick-access`, which
 hands the toggle to the running interface through its single-instance service
 (`launcher::service`, socket `sherlockos-games` in `$XDG_RUNTIME_DIR`); the controllers are read
@@ -1219,7 +1219,7 @@ while it is open); it takes the keyboard while it is open only, and closing it g
 focus back. Since lot J-46 it draws the panel of lot J-36 (`view/quick.rs` on `view/panel.rs`),
 as its board in `docs/design/planches`: 440 wide on the right, sliding in, over what runs dimmed a little;
 its title with the controller's charge (and the computer's battery when it has one) and the
-time. B goes back from a second page, then closes it, as the guide button, Super + G and a click
+time. B goes back from a second page, then closes it, as the guide button, Super, Super + G and a click
 on the dimmed part do. Rows are 46 high below 800 of height, where the list scrolls with the
 focus and « Revenir au bureau » stays pinned at the bottom.
 
@@ -1461,7 +1461,7 @@ at its first step.
 | --- | --- |
 | « Tes comptes » | A card per service: its name (no maker's logo, our generic icons), its state, its action. Steam and Discord; the other services come with their sources, not before (a card without an action was a promise, issue #868) |
 | « Ta manette » | The controller seen last, its charge, « Tester la vibration », and its buttons in its own marks, lit once tried: a button's first press there only lights it (B tried does not leave the step) |
-| « Trois boutons à connaître » | A « Choisir », B « Revenir en arrière », the guide button « Accès rapide : son, Discord, quitter le jeu », in the marks of the controller used last, or « Entrée », « Échap », « Super + G » after the keyboard; « Terminer » |
+| « Trois boutons à connaître » | A « Choisir », B « Revenir en arrière », the guide button « Accès rapide : son, Discord, quitter le jeu », in the marks of the controller used last, or « Entrée », « Échap », « Super » after the keyboard (« Au clavier, c'est la touche Super seule, ou Super + G. », lot J-55); « Terminer » |
 
 Gone with lot J-50: the welcome (its sentence said nothing the first step does not), « Où
 installer tes jeux » (Steam's own install dialog chooses, #884; a `library=` line of an older
