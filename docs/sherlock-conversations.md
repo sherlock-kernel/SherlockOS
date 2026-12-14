@@ -65,7 +65,7 @@ stops reading never holds the service.
 | `{"op": "follow", "id"}` | The stored events, `{"event": "live", "running"}`, then the live ones as they come, until the client goes |
 | `{"op": "stop", "id"}` | The request's process group killed, `stopped` stored; `not-running` otherwise |
 | `{"op": "list"}`, `{"op": "search", "query"}` | `conversations`, `hits` (each with its `excerpt`) |
-| `{"op": "rename", "id", "title"}`, `{"op": "delete", "id"}`, `{"op": "delete-all"}` | `{"ok": true}`; a deletion stops what runs first |
+| `{"op": "rename", "id", "title"}`, `{"op": "pin", "id", "pinned"}` (lot A-37), `{"op": "delete", "id"}`, `{"op": "delete-all"}` | `{"ok": true}`; a deletion stops what runs first |
 
 A failure is `{"ok": false, "error": …}` with one word: `unknown`, `invalid`, `busy`, `full`,
 `newer`, `too-many`, `not-running`, `io`.

@@ -144,6 +144,12 @@ impl Client {
             .map(drop)
     }
 
+    /// Pins or unpins `id` (lot A-37).
+    pub fn pin(&self, id: &Id, pinned: bool) -> Result<(), ClientError> {
+        self.call(&json!({ "op": "pin", "id": id.as_str(), "pinned": pinned }))
+            .map(drop)
+    }
+
     pub fn delete(&self, id: &Id) -> Result<(), ClientError> {
         self.call(&json!({ "op": "delete", "id": id.as_str() }))
             .map(drop)

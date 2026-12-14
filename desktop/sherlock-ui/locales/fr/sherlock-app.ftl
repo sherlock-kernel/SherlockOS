@@ -76,3 +76,6 @@ sherlock-app-fix-network = Réglages réseau
 sherlock-app-fix-login = Ouvrir Claude Code
 sherlock-app-fix-install = Comment l'installer
 sherlock-app-dismiss = Fermer le message
+sherlock-app-pin = Épingler la conversation
+sherlock-app-unpin = Retirer des conversations épinglées
+sherlock-app-pinned = Épinglées

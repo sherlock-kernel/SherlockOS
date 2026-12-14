@@ -27,7 +27,7 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 | Part | What it shows |
 | --- | --- |
 | The list, on the left (260) | « Nouvelle conversation » in green, the search, « Projets » (each with how many conversations it holds), then the conversations, the most recent first under their day (« Aujourd'hui », « Hier », « Cette semaine », « Plus tôt »; not while a search ranks them). Each row has its title, semibold when open on the green of the entry open, and a quiet second line: the line a search found, else its time today or yesterday and « lanceur » when it came from there. Hover and press fade in, as in every navigation; a hairline parts the list from the conversation (lot A-31c). Empty: « Aucune conversation. Écris à Sherlock pour en commencer une. » |
-| The conversation, on the right | Its header: the title in Space Grotesk, its project or « lanceur » under it, then its place, « Journal », « Renommer », « Supprimer », over a hairline. The requests in a soft accent bubble on the right (a request holding a code fence, such as Inquiry's, shows it as a code block with « Copier »); under each, Sherlock's mark (his logo and name), the stream of his steps, his texts, the answer, or why there is none. 760 wide at most, centered, scrolled to its end |
+| The conversation, on the right | Its header: the title in Space Grotesk, its project or « lanceur » under it, then its place, « Journal », the star that pins it and the bin (lot A-37), over a hairline; a click on the title renames it. The requests in a soft accent bubble on the right (a request holding a code fence, such as Inquiry's, shows it as a code block with « Copier »); under each, Sherlock's mark (his logo and name), the stream of his steps, his texts, the answer, or why there is none. 760 wide at most, centered, scrolled to its end |
 | Nothing open | His head, « Demande à Sherlock » and its line, four requests to start from, the keys (lot A-38) |
 | The field, at the bottom | « Ta demande », several lines (lot A-34); « Entrée » or « Envoyer » sends it, in the conversation open or in a new one made for it, « Maj + Entrée » goes to the line. While a request runs, « Arrêter » takes the place of « Envoyer » and the field stays writable |
 
@@ -81,6 +81,19 @@ The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field 
   conversation, on a veil whose click closes it; a conversation chosen closes it too. The
   project's dropdown leaves the header there. The window learns its size from iced's resize
   events.
+
+## Pinned conversations (lot A-37)
+
+- **The star** of the header pins the conversation open, or unpins it: the service's
+  `{"op": "pin", "id", "pinned"}`, written as a `pin` event in the conversation's file (so that
+  the list is rebuilt with it) and kept in the index's `pinned`; a pin moves nothing up. The
+  star is in the accent while it is pinned; its tooltip says « Épingler la conversation » or
+  « Retirer des conversations épinglées ».
+- **The list** shows the pinned ones first, under « Épinglées », then the others by day; a
+  search ranks them all as it finds them.
+- Tests: `the_pinned_conversations_come_first_and_the_header_is_quiet` (the order, the header
+  without « Renommer » nor « Supprimer », the title that renames), the store's rebuild with a
+  pin; capture `sherlock-app-pinned`.
 
 ## Errors and empty states (lot A-38)
 
@@ -215,10 +228,11 @@ and Inquiry (`sherlock_ui::sherlock::steps`).
   and Sherlock's words, 50 at most). The conversations found replace the list, each with the
   line where the first word is, unless it only repeats the title; « Rien trouvé. » otherwise.
   An answer for a query no longer typed is dropped. The field emptied, the list comes back.
-- **The header** of the conversation open: its title, « Renommer », « Supprimer ».
-- **« Renommer »** puts the title in a field, focused; Enter or « Enregistrer » sends the new name
+- **The header** of the conversation open: its title, then quiet icons (lot A-37): the star
+  that pins it, the bin that deletes it; their names in their tooltips.
+- **A click on the title** (« Renommer » before lot A-37) puts the title in a field, focused; Enter or « Enregistrer » sends the new name
   (the service keeps it on one line, 120 bytes at most). An empty name changes nothing.
-- **« Supprimer »** asks first: « Supprimer définitivement », and the line « Le journal des actions de Sherlock
+- **The bin** asks first: « Supprimer définitivement », and the line « Le journal des actions de Sherlock
   est conservé. ». Confirmed, the service stops what runs there
   and removes the file; the window comes back to a new conversation, the list read again.
 

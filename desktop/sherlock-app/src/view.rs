@@ -1,7 +1,7 @@
 //! The window: its title bar, the list of the conversations on the left, the conversation open
 //! on the right with the field at the bottom.
 
-use iced::widget::{Column, Space, column, container, mouse_area, row, space, svg, text};
+use iced::widget::{Column, Space, button, column, container, mouse_area, row, space, svg, text};
 use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::app_icon::AppIcon;
 use sherlock_ui::component as ui;
@@ -145,25 +145,37 @@ impl App {
         }
         let today = day(appearance_config::epoch_now());
         let mut last_day = None;
-        for (summary, excerpt) in shown {
+        let label = |said: &str| {
+            let label = text(said.to_owned())
+                .size(look::EXCERPT_SIZE)
+                .font(typography::UI_SEMIBOLD)
+                .color(color::palette().text_tertiary);
+            container(label).padding(Padding {
+                top: look::DAY_PADDING,
+                bottom: 2.0,
+                left: metrics::NAV_ITEM_PADDING,
+                right: 0.0,
+            })
+        };
+        // The pinned ones first, under « Épinglées », unless a search ranks them (lot A-37).
+        let ranked = self.hits.is_some();
+        let (pinned, rest): (Vec<_>, Vec<_>) =
+            shown.into_iter().partition(|(s, _)| s.pinned && !ranked);
+        if !pinned.is_empty() {
+            list = list.push(label(t::PINNED.get()));
+        }
+        let first_unpinned = pinned.len();
+        for (index, (summary, excerpt)) in pinned.into_iter().chain(rest).enumerate() {
             let when = today
                 .zip(day(summary.updated))
                 .map(|(t, d)| look::Day::of(t, d));
             // Under their day, unless a search ranks them.
-            if self.hits.is_none()
+            if !ranked
+                && index >= first_unpinned
                 && let Some(when) = when
                 && last_day.replace(when) != Some(when)
             {
-                let label = text(when.label())
-                    .size(look::EXCERPT_SIZE)
-                    .font(typography::UI_SEMIBOLD)
-                    .color(color::palette().text_tertiary);
-                list = list.push(container(label).padding(Padding {
-                    top: look::DAY_PADDING,
-                    bottom: 2.0,
-                    left: metrics::NAV_ITEM_PADDING,
-                    right: 0.0,
-                }));
+                list = list.push(label(when.label()));
             }
             let active = self
                 .open
@@ -226,7 +238,15 @@ impl App {
             .align_y(Alignment::Center)
             .into(),
             None => row![
-                self.heading(title),
+                // A click on the title renames it (lot A-37), as « Renommer » did.
+                button(self.heading(title))
+                    .padding(0)
+                    .width(Length::Fill)
+                    .style(|_, _| button::Style {
+                        text_color: color::palette().text_primary.into(),
+                        ..button::Style::default()
+                    })
+                    .on_press(Message::Rename),
                 // Into a project, or out of any (lot A-28g); not on a narrow window.
                 (!self.narrow()).then(|| ui::dropdown(
                     self.places(),
@@ -240,8 +260,22 @@ impl App {
                     self.journal.is_some(),
                     Some(Message::Journal)
                 ),
-                ui::secondary_button(t::RENAME.get(), Some(Message::Rename)),
-                ui::danger_button(t::DELETE.get(), Some(Message::Delete)),
+                // Quiet icons, the deletion confirmed in their place (lot A-37).
+                {
+                    let pinned = self.open_summary().is_some_and(|s| s.pinned);
+                    let label = if pinned { t::UNPIN } else { t::PIN };
+                    ui::toolbar_toggle(
+                        sherlock_ui::icon::Icon::Star,
+                        label.get(),
+                        pinned,
+                        Some(Message::Pin),
+                    )
+                },
+                ui::toolbar_button(
+                    sherlock_ui::icon::Icon::Trash,
+                    t::DELETE.get(),
+                    Some(Message::Delete)
+                ),
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center)
