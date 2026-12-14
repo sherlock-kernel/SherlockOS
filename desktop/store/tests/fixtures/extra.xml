@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the store's window (lot ST-04), in the shape of Arch's extra.xml.gz:
+     a few applications of each category. -->
+<components version="1.0" origin="archlinux-arch-extra">
+  <component type="desktop-application">
+    <id>org.gimp.GIMP</id>
+    <name>GIMP</name>
+    <summary>High-end image creation and manipulation</summary>
+    <summary xml:lang="fr">Création et retouche d'images</summary>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer><name>The GIMP team</name></developer>
+    <pkgname>gimp</pkgname>
+    <launchable type="desktop-id">gimp.desktop</launchable>
+    <icon type="cached" width="48" height="48">gimp_gimp.jxl</icon>
+    <icon type="cached" width="64" height="64">gimp_gimp.jxl</icon>
+    <icon type="cached" width="128" height="128">gimp_gimp.jxl</icon>
+    <icon type="stock">gimp</icon>
+    <categories><category>Graphics</category><category>2DGraphics</category><category>RasterGraphics</category></categories>
+    <keywords><keyword>photo</keyword><keyword>retouche</keyword></keywords>
+    <description>
+      <p>GIMP is a cross-platform image editor.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>GIMP est un éditeur d'images libre, pour retoucher des photos et dessiner.</p>
+      <p>Il lit et écrit la plupart des formats, dont <code>.xcf</code>, PNG et JPEG.</p>
+    </description>
+    <url type="homepage">https://www.gimp.org/</url>
+  </component>
+  <component type="desktop-application">
+    <id>org.inkscape.Inkscape</id>
+    <name>Inkscape</name>
+    <summary>Vector graphics editor</summary>
+    <summary xml:lang="fr">Dessin vectoriel</summary>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer><name>Inkscape</name></developer>
+    <pkgname>inkscape</pkgname>
+    <launchable type="desktop-id">org.inkscape.Inkscape.desktop</launchable>
+    <icon type="cached" width="48" height="48">inkscape_org.inkscape.Inkscape.jxl</icon>
+    <icon type="cached" width="64" height="64">inkscape_org.inkscape.Inkscape.jxl</icon>
+    <icon type="cached" width="128" height="128">inkscape_org.inkscape.Inkscape.jxl</icon>
+    <icon type="stock">org.inkscape.Inkscape</icon>
+    <categories><category>Graphics</category><category>VectorGraphics</category></categories>
+    <keywords><keyword>svg</keyword><keyword>dessin</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>libreoffice-writer</id>
+    <name>LibreOffice Writer</name>
+    <summary>Create and edit text documents</summary>
+    <summary xml:lang="fr">Crée et modifie des documents texte</summary>
+    <project_license>MPL-2.0</project_license>
+    <developer><name>The Document Foundation</name></developer>
+    <pkgname>libreoffice-fresh</pkgname>
+    <launchable type="desktop-id">libreoffice-writer.desktop</launchable>
+    <icon type="cached" width="48" height="48">libreoffice-fresh_libreoffice-writer.jxl</icon>
+    <icon type="cached" width="64" height="64">libreoffice-fresh_libreoffice-writer.jxl</icon>
+    <icon type="cached" width="128" height="128">libreoffice-fresh_libreoffice-writer.jxl</icon>
+    <icon type="stock">libreoffice-writer</icon>
+    <categories><category>Office</category><category>WordProcessor</category></categories>
+    <keywords><keyword>word</keyword><keyword>traitement de texte</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.mozilla.Thunderbird</id>
+    <name>Thunderbird</name>
+    <summary>Email, calendar and chat</summary>
+    <summary xml:lang="fr">Courriel, agenda et messagerie</summary>
+    <project_license>MPL-2.0</project_license>
+    <developer><name>Mozilla</name></developer>
+    <pkgname>thunderbird</pkgname>
+    <launchable type="desktop-id">org.mozilla.Thunderbird.desktop</launchable>
+    <icon type="cached" width="48" height="48">thunderbird_org.mozilla.Thunderbird.jxl</icon>
+    <icon type="cached" width="64" height="64">thunderbird_org.mozilla.Thunderbird.jxl</icon>
+    <icon type="cached" width="128" height="128">thunderbird_org.mozilla.Thunderbird.jxl</icon>
+    <icon type="stock">org.mozilla.Thunderbird</icon>
+    <categories><category>Network</category><category>Email</category></categories>
+    <keywords><keyword>mail</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.videolan.VLC</id>
+    <name>VLC</name>
+    <summary>Plays videos, music and streams</summary>
+    <summary xml:lang="fr">Lit les vidéos, la musique et les flux</summary>
+    <project_license>GPL-2.0-or-later</project_license>
+    <developer><name>VideoLAN</name></developer>
+    <pkgname>vlc</pkgname>
+    <launchable type="desktop-id">vlc.desktop</launchable>
+    <icon type="cached" width="48" height="48">vlc_vlc.jxl</icon>
+    <icon type="cached" width="64" height="64">vlc_vlc.jxl</icon>
+    <icon type="cached" width="128" height="128">vlc_vlc.jxl</icon>
+    <icon type="stock">vlc</icon>
+    <categories><category>AudioVideo</category><category>Player</category><category>Video</category></categories>
+    <keywords><keyword>film</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.kde.kate</id>
+    <name>Kate</name>
+    <summary>Advanced text editor</summary>
+    <summary xml:lang="fr">Éditeur de texte avancé</summary>
+    <project_license>LGPL-2.0-or-later</project_license>
+    <developer><name>KDE</name></developer>
+    <pkgname>kate</pkgname>
+    <launchable type="desktop-id">org.kde.kate.desktop</launchable>
+    <icon type="cached" width="48" height="48">kate_org.kde.kate.jxl</icon>
+    <icon type="cached" width="64" height="64">kate_org.kde.kate.jxl</icon>
+    <icon type="cached" width="128" height="128">kate_org.kde.kate.jxl</icon>
+    <icon type="stock">org.kde.kate</icon>
+    <categories><category>Utility</category><category>TextEditor</category><category>Development</category></categories>
+    <keywords><keyword>code</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>net.lutris.Lutris</id>
+    <name>Lutris</name>
+    <summary>Video game preservation platform</summary>
+    <summary xml:lang="fr">Lance et installe des jeux de toutes provenances</summary>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer><name>Lutris Team</name></developer>
+    <pkgname>lutris</pkgname>
+    <launchable type="desktop-id">net.lutris.Lutris.desktop</launchable>
+    <icon type="cached" width="48" height="48">lutris_net.lutris.Lutris.jxl</icon>
+    <icon type="cached" width="64" height="64">lutris_net.lutris.Lutris.jxl</icon>
+    <icon type="cached" width="128" height="128">lutris_net.lutris.Lutris.jxl</icon>
+    <icon type="stock">net.lutris.Lutris</icon>
+    <categories><category>Game</category></categories>
+    <keywords><keyword>jeux</keyword><keyword>wine</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.keepassxc.KeePassXC</id>
+    <name>KeePassXC</name>
+    <summary>Community-driven port of KeePass</summary>
+    <summary xml:lang="fr">Gestionnaire de mots de passe</summary>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer><name>KeePassXC Team</name></developer>
+    <pkgname>keepassxc</pkgname>
+    <launchable type="desktop-id">org.keepassxc.KeePassXC.desktop</launchable>
+    <icon type="cached" width="48" height="48">keepassxc_org.keepassxc.KeePassXC.jxl</icon>
+    <icon type="cached" width="64" height="64">keepassxc_org.keepassxc.KeePassXC.jxl</icon>
+    <icon type="cached" width="128" height="128">keepassxc_org.keepassxc.KeePassXC.jxl</icon>
+    <icon type="stock">org.keepassxc.KeePassXC</icon>
+    <categories><category>Utility</category><category>Security</category></categories>
+    <keywords><keyword>password</keyword><keyword>mot de passe</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.gnome.Calculator</id>
+    <name>Calculatrice</name>
+    <summary>Perform arithmetic, scientific or financial calculations</summary>
+    <summary xml:lang="fr">Calculs arithmétiques, scientifiques ou financiers</summary>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer><name>The GNOME Project</name></developer>
+    <pkgname>gnome-calculator</pkgname>
+    <launchable type="desktop-id">org.gnome.Calculator.desktop</launchable>
+    <icon type="cached" width="48" height="48">gnome-calculator_org.gnome.Calculator.jxl</icon>
+    <icon type="cached" width="64" height="64">gnome-calculator_org.gnome.Calculator.jxl</icon>
+    <icon type="cached" width="128" height="128">gnome-calculator_org.gnome.Calculator.jxl</icon>
+    <icon type="stock">org.gnome.Calculator</icon>
+    <categories><category>Utility</category><category>Calculator</category></categories>
+    <keywords><keyword>calcul</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.prismlauncher.PrismLauncher</id>
+    <name>Prism Launcher</name>
+    <summary>Custom launcher for Minecraft</summary>
+    <summary xml:lang="fr">Lanceur de Minecraft</summary>
+    <project_license>GPL-3.0-only</project_license>
+    <developer><name>Prism Launcher</name></developer>
+    <pkgname>prismlauncher</pkgname>
+    <launchable type="desktop-id">org.prismlauncher.PrismLauncher.desktop</launchable>
+    <icon type="cached" width="48" height="48">prismlauncher_org.prismlauncher.PrismLauncher.jxl</icon>
+    <icon type="cached" width="64" height="64">prismlauncher_org.prismlauncher.PrismLauncher.jxl</icon>
+    <icon type="cached" width="128" height="128">prismlauncher_org.prismlauncher.PrismLauncher.jxl</icon>
+    <icon type="stock">org.prismlauncher.PrismLauncher</icon>
+    <categories><category>Game</category></categories>
+    <keywords><keyword>minecraft</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.audacityteam.Audacity</id>
+    <name>Audacity</name>
+    <summary>Record and edit audio files</summary>
+    <summary xml:lang="fr">Enregistre et monte des fichiers audio</summary>
+    <project_license>GPL-2.0-or-later</project_license>
+    <developer><name>Audacity Team</name></developer>
+    <pkgname>audacity</pkgname>
+    <launchable type="desktop-id">audacity.desktop</launchable>
+    <icon type="cached" width="48" height="48">audacity_audacity.jxl</icon>
+    <icon type="cached" width="64" height="64">audacity_audacity.jxl</icon>
+    <icon type="cached" width="128" height="128">audacity_audacity.jxl</icon>
+    <icon type="stock">audacity</icon>
+    <categories><category>AudioVideo</category><category>Audio</category><category>AudioVideoEditing</category></categories>
+    <keywords><keyword>son</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.qbittorrent.qBittorrent</id>
+    <name>qBittorrent</name>
+    <summary>BitTorrent client</summary>
+    <summary xml:lang="fr">Client BitTorrent</summary>
+    <project_license>GPL-2.0-or-later</project_license>
+    <developer><name>qBittorrent</name></developer>
+    <pkgname>qbittorrent</pkgname>
+    <launchable type="desktop-id">org.qbittorrent.qBittorrent.desktop</launchable>
+    <icon type="cached" width="48" height="48">qbittorrent_org.qbittorrent.qBittorrent.jxl</icon>
+    <icon type="cached" width="64" height="64">qbittorrent_org.qbittorrent.qBittorrent.jxl</icon>
+    <icon type="cached" width="128" height="128">qbittorrent_org.qbittorrent.qBittorrent.jxl</icon>
+    <icon type="stock">org.qbittorrent.qBittorrent</icon>
+    <categories><category>Network</category><category>FileTransfer</category><category>P2P</category></categories>
+    <keywords><keyword>torrent</keyword></keywords>
+  </component>
+</components>

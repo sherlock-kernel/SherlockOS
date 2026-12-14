@@ -307,13 +307,43 @@ pub(crate) fn is_game(window: &Window) -> bool {
         return false;
     };
     let names = [surface.class(), surface.instance()];
-    let names = names.iter().map(String::as_str);
-    names_a_game(names.clone())
-        || crate::game_panel::Companion::of(names).is_none()
+    names_a_game(names.iter().map(String::as_str))
+        || crate::game_panel::companion_of(window).is_none()
             && window
                 .user_data()
                 .get_or_insert(|| GameWindow(started_for_a_game(surface)))
                 .0
+}
+
+/// The launcher mark of a window's process (`SHERLOCKOS_LAUNCHER`, lot G-16), read once.
+struct Mark(Option<String>);
+
+/// The launcher mark of `window`'s process, if it carries one: the helpers of the Windows
+/// launchers give it to their programs, Wine to every program they start.
+pub(crate) fn launcher_mark(window: &Window) -> Option<String> {
+    let surface = window.x11_surface()?;
+    window
+        .user_data()
+        .get_or_insert(|| {
+            let environ = pid(surface).and_then(|pid| {
+                let file = std::fs::File::open(format!("/proc/{pid}/environ")).ok()?;
+                let mut environ = Vec::new();
+                file.take(MAX_ENVIRON).read_to_end(&mut environ).ok()?;
+                Some(environ)
+            });
+            Mark(environ.as_deref().and_then(environ_mark))
+        })
+        .0
+        .clone()
+}
+
+/// The value of `SHERLOCKOS_LAUNCHER` in a process environment, when set.
+pub fn environ_mark(environ: &[u8]) -> Option<String> {
+    environ.split(|b| *b == 0).find_map(|var| {
+        var.strip_prefix(b"SHERLOCKOS_LAUNCHER=")
+            .filter(|value| !value.is_empty())
+            .map(|value| String::from_utf8_lossy(value).into_owned())
+    })
 }
 
 /// Whether the process of the X11 window `surface` was started by a launcher for a game.
@@ -698,6 +728,14 @@ mod tests {
         assert!(environ_names_a_game(b"SHERLOCKOS_GAME=manual:celeste\0"));
         assert!(environ_names_a_game(b"SHERLOCKOS_LAUNCHER=ea\0"));
         assert!(!environ_names_a_game(b"SHERLOCKOS_LAUNCHER=\0"));
+        assert_eq!(
+            environ_mark(b"HOME=/h\0SHERLOCKOS_LAUNCHER=rockstar\0").as_deref(),
+            Some("rockstar")
+        );
+        assert_eq!(
+            environ_mark(b"SHERLOCKOS_LAUNCHER=\0XSHERLOCKOS_LAUNCHER=a\0"),
+            None
+        );
         assert!(environ_names_a_game(
             b"INST_ID=1.20.1\0INST_MC_DIR=/h/i/1.20.1/minecraft\0"
         ));

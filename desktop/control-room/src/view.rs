@@ -486,7 +486,9 @@ impl App {
 pub(crate) fn row_icon(setting: Setting) -> Option<Icon> {
     match setting {
         Setting::SecurityFixes => Some(Icon::Shield),
-        Setting::OurPackages | Setting::ArchPackages | Setting::FlatpakApps => Some(Icon::Package),
+        Setting::OurPackages | Setting::ArchPackages | Setting::FlatpakApps | Setting::Aur => {
+            Some(Icon::Package)
+        }
         Setting::Drivers | Setting::Firmware | Setting::NvidiaDriver => Some(Icon::Chip),
         _ => None,
     }

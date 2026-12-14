@@ -78,6 +78,37 @@ fn run(program: PathBuf, args: Vec<String>, failure: Failure) -> Task<Message> {
     }
 }
 
+/// A call to an icon of the notification area (lot G-12b), its failure said with its name.
+fn tray_task(
+    name: String,
+    call: impl std::future::Future<Output = zbus::Result<()>> + Send + 'static,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            call.await
+                .map_err(|error| notice::failed(Failure::Open(name), &error))
+        },
+        Message::QuickDone,
+    )
+}
+
+/// The entries under `parent` of the menu `path` of the item `key`, read off the interface
+/// thread, for a page titled `title` (lot G-12b).
+fn tray_menu_task(key: String, path: String, title: String, parent: i32) -> Task<Message> {
+    let failure = Failure::Open(title.clone());
+    Task::perform(
+        async move {
+            let read = crate::tray::menu(key.clone(), path.clone(), parent).await;
+            read.map(|entries| (key, path, title, entries))
+                .map_err(|error| notice::failed(failure, &error))
+        },
+        |read| match read {
+            Ok((key, path, title, entries)) => Message::TrayMenuRead(key, path, title, entries),
+            Err(failure) => Message::QuickDone(Err(failure)),
+        },
+    )
+}
+
 /// Asks the compositor to show another window of the game mode, or to close it (lot J-47). A
 /// request that cannot be written is only logged: the row stays, or comes back, as it is.
 fn ask_window(places: Option<quick::Places>, id: u32, show: bool) -> Task<Message> {
@@ -332,8 +363,13 @@ pub enum Message {
     Released(Press),
     /// Text typed on a physical keyboard.
     Typed(String),
-    /// The pointer pressed a button or turned the wheel: the last input (lot J-35).
+    /// The pointer pressed a button: the last input (lot J-35).
     Pointer,
+    /// The wheel turned or the touchpad scrolled: the last input too, and the grid is left
+    /// where it is put (lot J-58).
+    Wheel,
+    /// The grid's scrollable is at this offset, as it says.
+    GridScrolled(f32),
     /// The pointer pressed or let go the confirmation held.
     HoldStart,
     HoldEnd,
@@ -352,8 +388,20 @@ pub enum Message {
     QuickAdjust(quick::Item, bool),
     QuickRead(Box<quick::Status>),
     QuickDone(Result<(), Failure>),
+    /// A level of the menu of an icon of the notification area read (lot G-12b): the item's
+    /// key, its menu's path, the level's title and its entries.
+    TrayMenuRead(String, String, String, Vec<crate::tray::Entry>),
     /// A network joined, by its name.
     Joined(String, Result<system_services::network::Outcome, Failure>),
+    /// « Paramètres » (lot J-59): what it shows read, a change done, a row or a section
+    /// clicked, a value moved by the pointer.
+    SettingsRead(Box<crate::settings::Status>),
+    SettingsDone(settings::Done),
+    SettingsItem(crate::settings::Item),
+    SettingsAdjust(crate::settings::Item, bool),
+    SettingsSection(crate::settings::Section),
+    /// What the session's polkit agent says (lot J-60).
+    Polkit(system_services::agent::Event),
     /// The capture of « Accès rapide » taken by the compositor, or not (lot J-40).
     Captured(bool),
     /// Sherlock's diagnosis of a game, and the end of its journal.
@@ -486,6 +534,10 @@ pub struct App {
     quick_window: Option<window::Id>,
     pub quick_keyboard: Option<(Keyboard, system_services::network::Network)>,
     pub quick_places: Option<quick::Places>,
+    /// « Paramètres », while it shows (lot J-59).
+    pub settings: Option<crate::settings::Settings>,
+    /// The password polkit asks for, while it shows (lot J-60).
+    pub auth: Option<polkit::Auth>,
     /// Sherlock asked about a game, while his sheet shows (lot J-51).
     pub sherlock: Option<sherlock::Case>,
     /// The facts of the page's game, read as it opened.
@@ -681,6 +733,8 @@ impl App {
             quick_window: None,
             quick_keyboard: None,
             quick_places: None,
+            settings: None,
+            auth: None,
             service: None,
             sherlock: None,
             facts: None,
@@ -1310,6 +1364,15 @@ impl App {
         )
     }
 
+    fn pointer_used(&mut self) {
+        // Steam's desktop configuration clicks with the controller: its copy left out.
+        let echo = self.last_pad.is_some_and(|(_, at)| at.elapsed() < ECHO);
+        if !echo {
+            self.input
+                .used(Input::Pointer, self.hold.is_some(), Instant::now());
+        }
+    }
+
     /// Moves the grid to where its slide is now.
     fn scroll_grid(&self) -> Task<Message> {
         let offset = iced::widget::scrollable::AbsoluteOffset {
@@ -1343,6 +1406,7 @@ impl App {
                 }
                 self.launch_tick(now);
                 let restart = self.discord_watch(now);
+                let settings = self.read_settings();
                 if now.duration_since(self.last_full) > FULL {
                     self.last_full = now;
                     return Task::batch([
@@ -1351,9 +1415,10 @@ impl App {
                         self.probe(),
                         toast,
                         restart,
+                        settings,
                     ]);
                 }
-                return Task::batch([self.refresh(), self.probe(), toast, restart]);
+                return Task::batch([self.refresh(), self.probe(), toast, restart, settings]);
             }
             Message::Frame(now) => {
                 self.motion.now = now;
@@ -1364,6 +1429,9 @@ impl App {
                     pad::rumble(None, RUMBLE_DONE.0, RUMBLE_DONE.1, RUMBLE_DONE.2);
                     if self.leave.is_some() {
                         return self.leave_now();
+                    }
+                    if self.settings_active() {
+                        return self.settings_held();
                     }
                     if self.focused() == Some(Target::Account(accounts::Action::PowerOff)) {
                         return self.power_off();
@@ -1397,14 +1465,12 @@ impl App {
                     return self.press(press);
                 }
             }
-            Message::Pointer => {
-                // Steam's desktop configuration clicks with the controller: its copy left out.
-                let echo = self.last_pad.is_some_and(|(_, at)| at.elapsed() < ECHO);
-                if !echo {
-                    self.input
-                        .used(Input::Pointer, self.hold.is_some(), Instant::now());
-                }
+            Message::Pointer => self.pointer_used(),
+            Message::Wheel => {
+                self.pointer_used();
+                self.motion.wheel(self.grid_start());
             }
+            Message::GridScrolled(offset) => self.motion.scrolled(offset),
             Message::Activate(target) => return self.activate(target),
             Message::Picture(id, kind, Some(handle)) => {
                 self.pictures.insert((id, kind), handle);
@@ -1522,6 +1588,11 @@ impl App {
             Message::Typed(text) => {
                 self.input
                     .used(Input::Keyboard, self.hold.is_some(), Instant::now());
+                if let Some(auth) = self.auth.as_mut().filter(|a| !a.checking) {
+                    auth.keyboard.onscreen = false;
+                    auth.keyboard.type_text(&text);
+                    return Task::none();
+                }
                 return self.search_typed(&text);
             }
             Message::Leave(answer) => return self.answer_leave(Some(answer)),
@@ -1612,6 +1683,11 @@ impl App {
                     menu.status = *status;
                 }
             }
+            Message::TrayMenuRead(key, path, title, entries) => {
+                if let Some(menu) = &mut self.menu {
+                    menu.tray_menu_read(key, path, title, entries);
+                }
+            }
             Message::Captured(saved) => {
                 let said = if saved {
                     t::CAPTURE_SAVED
@@ -1627,6 +1703,16 @@ impl App {
                 };
                 return Task::batch([self.read_quick(), said]);
             }
+            Message::SettingsRead(status) => self.settings_read(*status),
+            Message::SettingsDone(done) => return self.settings_done(done),
+            Message::SettingsItem(item) => return self.settings_at(item, None),
+            Message::SettingsAdjust(item, up) => return self.settings_at(item, Some(up)),
+            Message::SettingsSection(section) => {
+                if let Some(page) = &mut self.settings {
+                    page.point_section(section);
+                }
+            }
+            Message::Polkit(event) => return self.polkit(event),
             Message::Joined(network, result) => {
                 use system_services::network::Outcome;
                 let said = match result {
@@ -1856,11 +1942,17 @@ impl App {
     }
 
     fn press(&mut self, press: Press) -> Task<Message> {
+        if self.auth.is_some() {
+            return self.auth_press(press);
+        }
         if press == Press::Home {
             return self.toggle_quick_to_game();
         }
         if self.leave.is_some() {
             return self.leave_press(press);
+        }
+        if self.settings_active() {
+            return self.settings_press(press);
         }
         if self.menu.is_some() {
             return self.quick_press(press);
@@ -2162,6 +2254,9 @@ impl App {
         if let Some(leave) = &self.leave {
             return leave.held() && leave.focus == leave::Answer::Go;
         }
+        if self.settings_active() {
+            return self.settings.as_ref().is_some_and(|s| s.holds());
+        }
         if self.sheet == Some(Sheet::Sherlock) {
             return self.sherlock_holding();
         }
@@ -2203,12 +2298,19 @@ impl App {
     }
 
     /// Opens the Quick Access menu over everything, or closes it.
-    fn toggle_quick(&mut self) -> Task<Message> {
+    pub(crate) fn toggle_quick(&mut self) -> Task<Message> {
         // The question of « Revenir au bureau » goes with the panel, and with the one it covers.
         self.leave = None;
         if let Some(id) = self.quick_window.take() {
             self.menu = None;
             self.quick_keyboard = None;
+            if self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.from == crate::settings::Origin::Quick)
+            {
+                self.settings = None;
+            }
             self.hold = None;
             return Task::done(Message::RemoveWindow(id));
         }
@@ -2498,6 +2600,12 @@ impl App {
             }
             Press::Select if self.hold.is_none() => menu.select(),
             Press::Options if menu.focused() == Some(Item::Discord) => Ask::CloseDiscord,
+            // X on the volume: the outputs (lot J-61).
+            Press::Options if menu.outputs_offered() => menu.outputs_asked(),
+            // X on an icon of the notification area: its menu (lot G-12b).
+            Press::Options if matches!(menu.focused(), Some(Item::Tray(_))) => {
+                menu.tray_menu_asked()
+            }
             // X closes the window of « Fenêtres » focused (lot J-47).
             Press::Options => menu.close_window(),
             // B goes back from a second page, then closes.
@@ -2597,6 +2705,44 @@ impl App {
                     .unwrap_or_default();
                 self.quick_launcher(key, panel)
             }
+            Ask::TrayActivate(key) => {
+                let name = menu.status.tray.iter().find(|i| i.key == key);
+                let name = name.map(|i| i.name.clone()).unwrap_or_default();
+                // The panel out of the way of the window the application shows.
+                let close = self.toggle_quick();
+                Task::batch([close, tray_task(name, crate::tray::activate_item(key))])
+            }
+            Ask::TrayMenu(i) => {
+                let Some(item) = menu.status.tray.get(i).cloned() else {
+                    return Task::none();
+                };
+                match item.menu {
+                    Some(path) => tray_menu_task(item.key, path, item.name, 0),
+                    // No menu on the bus: the application shows its own.
+                    None => {
+                        let close = self.toggle_quick();
+                        let asked = crate::tray::context_menu(item.key);
+                        Task::batch([close, tray_task(item.name, asked)])
+                    }
+                }
+            }
+            Ask::TraySubmenu(id, label) => match &menu.tray_menu {
+                Some(open) => tray_menu_task(open.key.clone(), open.menu.clone(), label, id),
+                None => Task::none(),
+            },
+            Ask::TrayClicked(id) => {
+                let Some(open) = menu.tray_menu.clone() else {
+                    return Task::none();
+                };
+                let name = open
+                    .levels
+                    .first()
+                    .map(|(t, _)| t.clone())
+                    .unwrap_or_default();
+                let close = self.toggle_quick();
+                let clicked = crate::tray::clicked(open.key, open.menu, id);
+                Task::batch([close, tray_task(name, clicked)])
+            }
             // Shown or hidden at once over the game, kept for it as in its « Options ».
             Ask::Counter => {
                 if let Some(id) = self.quick.running.clone() {
@@ -2607,6 +2753,7 @@ impl App {
                 Task::none()
             }
             Ask::Desktop => self.ask_desktop(),
+            Ask::Settings(section) => self.open_settings(crate::settings::Origin::Quick, section),
             change => {
                 // Shown at once, made off the interface thread, then read again.
                 match &change {
@@ -2617,6 +2764,7 @@ impl App {
                         }
                     }
                     Ask::Brightness(b) => menu.status.brightness = Some(*b),
+                    Ask::Output(name) => menu.status.output = Some(name.clone()),
                     Ask::Fps(f) => menu.status.fps = *f,
                     _ => {}
                 }
@@ -2995,6 +3143,12 @@ impl App {
             } else {
                 Subscription::none()
             },
+            // The session's polkit agent: the game mode's only (lot J-60).
+            if self.session {
+                Subscription::run(polkit::questions)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
@@ -3034,9 +3188,8 @@ pub(crate) fn on_event(event: Event, status: event::Status, id: window::Id) -> O
                 _ => Some(Message::Typed(String::from(" "))),
             }
         }
-        Event::Mouse(
-            iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::WheelScrolled { .. },
-        ) => Some(Message::Pointer),
+        Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => Some(Message::Pointer),
+        Event::Mouse(iced::mouse::Event::WheelScrolled { .. }) => Some(Message::Wheel),
         Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => match key.as_ref() {
             keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space) => {
                 Some(Message::Released(Press::Select))
@@ -3199,6 +3352,8 @@ pub(crate) mod library;
 pub(crate) mod notices;
 pub(crate) mod options;
 pub(crate) mod page;
+pub(crate) mod polkit;
+pub(crate) mod settings;
 pub(crate) mod sherlock;
 pub(crate) mod steps;
 #[cfg(test)]

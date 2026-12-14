@@ -169,6 +169,29 @@ impl Thread {
         None
     }
 
+    /// The last request of the conversation, as it was sent (« Réessayer », lot A-34).
+    pub fn last_request(&self) -> Option<&str> {
+        self.parts.iter().rev().find_map(|part| match part {
+            Part::Request(text) => Some(text.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Sherlock's words after the request at `parts[from]`, up to the next request: what
+    /// « Copier la réponse » copies, his texts one paragraph each (lot A-34).
+    pub fn answer_after(&self, from: usize) -> String {
+        self.parts
+            .iter()
+            .skip(from + 1)
+            .take_while(|part| !matches!(part, Part::Request(_)))
+            .filter_map(|part| match part {
+                Part::Said(text) => Some(text.trim()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
     /// A part still coming in at `now`, or a step about to change: the window asks for frames.
     pub fn moving(&self, now: Duration) -> bool {
         let coming = |born: &Duration| now < *born + steps::APPEAR;

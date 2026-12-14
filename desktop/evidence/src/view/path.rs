@@ -175,7 +175,13 @@ impl App {
                 trail = trail.push(chevron());
             }
             let current = i + 1 == count;
-            trail = trail.push(ui::crumb(label, current, Some(Message::Go(location))));
+            // A drop on a segment goes into its folder; held there, it opens (lot E-27).
+            let place = match &location {
+                Location::Folder(dir) => crate::app::DropPlace::Folder(dir.clone()),
+                Location::Trash => crate::app::DropPlace::Trash,
+            };
+            let crumb = ui::crumb(label, current, Some(Message::Go(location)));
+            trail = trail.push(container(self.drop_lit(crumb, &place)).id(crate::app::crumb_id(i)));
         }
         let bar = container(trail)
             .width(Length::Fill)

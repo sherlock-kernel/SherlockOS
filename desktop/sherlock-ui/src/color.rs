@@ -377,6 +377,8 @@ pub const TILE_LAB: Color = Color::rgb(0x2F, 0x7A, 0x52);
 pub const TILE_GAMES: Color = ACCENT;
 /// Installer: deep blue.
 pub const TILE_INSTALLER: Color = Color::rgb(0x21, 0x47, 0x62);
+/// The store (Supplies): the brown of a crate.
+pub const TILE_STORE: Color = Color::rgb(0x7A, 0x5A, 0x2F);
 /// The dock's « Applications » button (D-41): slate blue.
 pub const TILE_APPLICATIONS: Color = Color::rgb(0x33, 0x49, 0x6A);
 /// Light blue of two knobs of the settings icon.

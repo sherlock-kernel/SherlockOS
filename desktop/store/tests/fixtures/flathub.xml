@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the store's window (lot ST-04), in the shape of the flathub remote's
+     appstream.xml.gz. -->
+<components version="0.8" origin="flatpak">
+  <component type="desktop-application">
+    <id>org.gimp.GIMP</id>
+    <name>GIMP</name>
+    <summary>High-end image creation and manipulation</summary>
+    <summary xml:lang="fr">Création et retouche d'images</summary>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer><name>The GIMP team</name></developer>
+    <launchable type="desktop-id">org.gimp.GIMP.desktop</launchable>
+    <icon type="cached" width="64" height="64">org.gimp.GIMP.png</icon>
+    <icon type="cached" width="128" height="128">org.gimp.GIMP.png</icon>
+    <icon type="stock">org.gimp.GIMP</icon>
+    <categories><category>Graphics</category></categories>
+    <url type="homepage">https://www.gimp.org/</url>
+    <screenshots>
+      <screenshot type="default">
+        <image type="source" width="1920" height="1080">https://dl.flathub.org/media/org/gimp/GIMP/0a1b/screenshots/image-1_orig.png</image>
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/org/gimp/GIMP/0a1b/screenshots/image-1_1248x702.png</image>
+        <image type="thumbnail" width="624" height="351">https://dl.flathub.org/media/org/gimp/GIMP/0a1b/screenshots/image-1_624x351.png</image>
+      </screenshot>
+      <screenshot>
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/org/gimp/GIMP/0a1b/screenshots/image-2_1248x702.png</image>
+      </screenshot>
+      <screenshot>
+        <image type="source">https://www.gimp.org/elsewhere.png</image>
+      </screenshot>
+    </screenshots>
+    <bundle type="flatpak">app/org.gimp.GIMP/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>com.spotify.Client</id>
+    <name>Spotify</name>
+    <summary>Online music streaming service</summary>
+    <summary xml:lang="fr">Écoute de musique en ligne</summary>
+    <project_license>LicenseRef-proprietary</project_license>
+    <developer><name>Spotify</name></developer>
+    <launchable type="desktop-id">com.spotify.Client.desktop</launchable>
+    <icon type="cached" width="64" height="64">com.spotify.Client.png</icon>
+    <icon type="cached" width="128" height="128">com.spotify.Client.png</icon>
+    <icon type="stock">com.spotify.Client</icon>
+    <categories><category>Audio</category><category>Music</category></categories>
+    <keywords><keyword>musique</keyword></keywords>
+    <description>
+      <p>Spotify gives you access to music and podcasts.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Spotify donne accès à des millions de titres et de podcasts.</p>
+      <ul><li>Des listes de lecture faites pour toi</li><li>L'écoute <em>hors ligne</em> avec un abonnement</li></ul>
+    </description>
+    <screenshots>
+      <screenshot type="default">
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/com/spotify/Client/9f8e/screenshots/image-1_1248x702.png</image>
+      </screenshot>
+    </screenshots>
+    <custom><value key="flathub::verification::verified">true</value></custom>
+    <bundle type="flatpak">app/com.spotify.Client/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>com.discordapp.Discord</id>
+    <name>Discord</name>
+    <summary>Messaging, voice and video client</summary>
+    <summary xml:lang="fr">Messagerie, voix et vidéo</summary>
+    <project_license>LicenseRef-proprietary</project_license>
+    <developer><name>Discord Inc.</name></developer>
+    <launchable type="desktop-id">com.discordapp.Discord.desktop</launchable>
+    <icon type="cached" width="64" height="64">com.discordapp.Discord.png</icon>
+    <icon type="cached" width="128" height="128">com.discordapp.Discord.png</icon>
+    <icon type="stock">com.discordapp.Discord</icon>
+    <categories><category>Network</category><category>InstantMessaging</category></categories>
+    <keywords><keyword>chat</keyword></keywords>
+    <bundle type="flatpak">app/com.discordapp.Discord/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>md.obsidian.Obsidian</id>
+    <name>Obsidian</name>
+    <summary>Markdown-based knowledge base</summary>
+    <summary xml:lang="fr">Base de notes en Markdown</summary>
+    <project_license>LicenseRef-proprietary</project_license>
+    <developer><name>Obsidian</name></developer>
+    <launchable type="desktop-id">md.obsidian.Obsidian.desktop</launchable>
+    <icon type="cached" width="64" height="64">md.obsidian.Obsidian.png</icon>
+    <icon type="cached" width="128" height="128">md.obsidian.Obsidian.png</icon>
+    <icon type="stock">md.obsidian.Obsidian</icon>
+    <categories><category>Office</category></categories>
+    <keywords><keyword>notes</keyword></keywords>
+    <bundle type="flatpak">app/md.obsidian.Obsidian/x86_64/stable</bundle>
+    <releases>
+      <release version="1.10.6" date="2025-11-20"/>
+      <release version="1.10.5" date="2025-11-02"/>
+    </releases>
+  </component>
+  <component type="desktop-application">
+    <id>com.heroicgameslauncher.hgl</id>
+    <name>Heroic Games Launcher</name>
+    <summary>An Epic Games, GOG and Amazon Prime Games launcher</summary>
+    <summary xml:lang="fr">Lanceur pour Epic Games, GOG et Amazon</summary>
+    <project_license>GPL-3.0-only</project_license>
+    <developer><name>Heroic Games Launcher</name></developer>
+    <launchable type="desktop-id">com.heroicgameslauncher.hgl.desktop</launchable>
+    <icon type="cached" width="64" height="64">com.heroicgameslauncher.hgl.png</icon>
+    <icon type="cached" width="128" height="128">com.heroicgameslauncher.hgl.png</icon>
+    <icon type="stock">com.heroicgameslauncher.hgl</icon>
+    <categories><category>Game</category></categories>
+    <keywords><keyword>epic</keyword><keyword>gog</keyword></keywords>
+    <bundle type="flatpak">app/com.heroicgameslauncher.hgl/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>us.zoom.Zoom</id>
+    <name>Zoom</name>
+    <summary>Video conferencing</summary>
+    <summary xml:lang="fr">Visioconférence</summary>
+    <project_license>LicenseRef-proprietary</project_license>
+    <developer><name>Zoom</name></developer>
+    <launchable type="desktop-id">Zoom.desktop</launchable>
+    <icon type="cached" width="64" height="64">us.zoom.Zoom.png</icon>
+    <icon type="cached" width="128" height="128">us.zoom.Zoom.png</icon>
+    <icon type="stock">Zoom</icon>
+    <categories><category>Network</category><category>VideoConference</category></categories>
+    <keywords><keyword>réunion</keyword></keywords>
+    <bundle type="flatpak">app/us.zoom.Zoom/x86_64/stable</bundle>
+    <releases>
+      <release version="9.9.9" date="2099-01-01"/>
+    </releases>
+  </component>
+  <component type="desktop-application">
+    <id>org.signal.Signal</id>
+    <name>Signal Desktop</name>
+    <summary>Private messenger</summary>
+    <summary xml:lang="fr">Messagerie privée</summary>
+    <project_license>AGPL-3.0-only</project_license>
+    <developer><name>Signal</name></developer>
+    <launchable type="desktop-id">org.signal.Signal.desktop</launchable>
+    <icon type="cached" width="64" height="64">org.signal.Signal.png</icon>
+    <icon type="cached" width="128" height="128">org.signal.Signal.png</icon>
+    <icon type="stock">org.signal.Signal</icon>
+    <categories><category>Network</category><category>InstantMessaging</category><category>Chat</category></categories>
+    <keywords><keyword>messages</keyword></keywords>
+    <bundle type="flatpak">app/org.signal.Signal/x86_64/stable</bundle>
+    <releases>
+      <release version="7.80.0" timestamp="1764547200"/>
+    </releases>
+  </component>
+  <component type="desktop-application">
+    <id>org.blender.Blender</id>
+    <name>Blender</name>
+    <summary>Free and open source 3D creation suite</summary>
+    <summary xml:lang="fr">Création 3D</summary>
+    <project_license>GPL-2.0-or-later</project_license>
+    <developer><name>Blender Foundation</name></developer>
+    <launchable type="desktop-id">org.blender.Blender.desktop</launchable>
+    <icon type="cached" width="64" height="64">org.blender.Blender.png</icon>
+    <icon type="cached" width="128" height="128">org.blender.Blender.png</icon>
+    <icon type="stock">org.blender.Blender</icon>
+    <categories><category>Graphics</category><category>3DGraphics</category></categories>
+    <keywords><keyword>3d</keyword><keyword>modélisation</keyword></keywords>
+    <bundle type="flatpak">app/org.blender.Blender/x86_64/stable</bundle>
+    <releases>
+      <release version="5.0.0" date="2025-11-18"/>
+    </releases>
+  </component>
+  <component type="desktop-application">
+    <id>org.onlyoffice.desktopeditors</id>
+    <name>ONLYOFFICE</name>
+    <summary>Office suite</summary>
+    <summary xml:lang="fr">Suite bureautique</summary>
+    <project_license>AGPL-3.0-only</project_license>
+    <developer><name>Ascensio System SIA</name></developer>
+    <launchable type="desktop-id">org.onlyoffice.desktopeditors.desktop</launchable>
+    <icon type="cached" width="64" height="64">org.onlyoffice.desktopeditors.png</icon>
+    <icon type="cached" width="128" height="128">org.onlyoffice.desktopeditors.png</icon>
+    <icon type="stock">org.onlyoffice.desktopeditors</icon>
+    <categories><category>Office</category><category>WordProcessor</category><category>Spreadsheet</category></categories>
+    <keywords><keyword>docx</keyword></keywords>
+    <bundle type="flatpak">app/org.onlyoffice.desktopeditors/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>org.inkscape.Inkscape</id>
+    <name>Inkscape</name>
+    <summary>Vector graphics editor</summary>
+    <summary xml:lang="fr">Dessin vectoriel</summary>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer><name>Inkscape</name></developer>
+    <launchable type="desktop-id">org.inkscape.Inkscape.desktop</launchable>
+    <categories><category>Graphics</category><category>VectorGraphics</category></categories>
+    <url type="homepage">https://inkscape.org/</url>
+    <screenshots>
+      <screenshot type="default">
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/org/inkscape/Inkscape/5c6d/screenshots/image-1_1248x702.png</image>
+      </screenshot>
+    </screenshots>
+    <custom><value key="flathub::verification::verified">true</value></custom>
+    <bundle type="flatpak">app/org.inkscape.Inkscape/x86_64/stable</bundle>
+  </component>
+</components>

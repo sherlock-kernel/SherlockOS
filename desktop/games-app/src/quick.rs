@@ -37,6 +37,8 @@ pub enum Item {
     /// « Quitter le jeu »: held.
     Quit,
     Volume,
+    /// An output of the page « Sortie audio », by its place.
+    OutputChoice(usize),
     Brightness,
     Wifi,
     /// A network of the page « Wi-Fi », by its place.
@@ -55,8 +57,15 @@ pub enum Item {
     /// A launcher, a companion of the game mode, while it runs (ADR 0066): its word in
     /// `COMPANIONS`.
     Launcher(&'static str),
+    /// An icon of the notification area, by its place (lot G-12b).
+    Tray(usize),
+    /// An entry of the menu of an icon of the notification area, by its place in its page.
+    MenuEntry(usize),
     /// Another window of the game mode, by its place in « Fenêtres » (lot J-47).
     Window(usize),
+    /// « Paramètres » (lot J-59), on a section's rows when it names one (« Plus de réglages »
+    /// under the networks).
+    Settings(Option<crate::settings::Section>),
     Desktop,
 }
 
@@ -66,14 +75,21 @@ pub enum Page {
     #[default]
     Main,
     Networks,
+    /// « Sortie audio »: the outputs (lot J-61).
+    Outputs,
     Fps,
     Power,
+    /// The menu of an icon of the notification area (lot G-12b).
+    TrayMenu,
 }
 
 /// What the machine is, as last read.
 #[derive(Debug, Clone, Default)]
 pub struct Status {
     pub sound: Option<Sound>,
+    /// The outputs PipeWire lists and the one sound goes to (lot J-61).
+    pub outputs: Vec<system_services::audio::Endpoint>,
+    pub output: Option<String>,
     pub brightness: Option<u8>,
     pub wifi: Option<Wifi>,
     pub bluetooth: Option<bool>,
@@ -88,6 +104,26 @@ pub struct Status {
     pub launchers: Vec<(Companion, Panel)>,
     /// The other windows of the game mode, as the compositor lists them (lot J-47).
     pub windows: Vec<OtherWindow>,
+    /// The icons of the notification area, as the watcher lists them (lot G-12b).
+    pub tray: Vec<crate::tray::Item>,
+}
+
+/// The menu of an icon of the notification area, open as a page (lot G-12b): its levels, the
+/// first one the menu itself, the last one shown.
+#[derive(Debug, Clone, Default)]
+pub struct TrayMenu {
+    /// The item's key and the object path of its menu.
+    pub key: String,
+    pub menu: String,
+    /// Each level opened: its title and its entries.
+    pub levels: Vec<(String, Vec<crate::tray::Entry>)>,
+}
+
+impl TrayMenu {
+    /// The level shown: its title and its entries.
+    pub fn shown(&self) -> Option<&(String, Vec<crate::tray::Entry>)> {
+        self.levels.last()
+    }
 }
 
 /// Another window open in the game mode: a browser from Steam, a program a game started.
@@ -203,6 +239,8 @@ pub struct Quick {
     pub game: bool,
     /// The game running's « Compteur de performances », when it can be set (lot J-42).
     pub counter: Option<bool>,
+    /// The menu of an icon of the notification area, while its page shows (lot G-12b).
+    pub tray_menu: Option<TrayMenu>,
 }
 
 /// What a press in the panel asks the interface.
@@ -210,6 +248,8 @@ pub struct Quick {
 pub enum Ask {
     Nothing,
     Volume(u16),
+    /// Sound to this output, by its name, the streams playing moved (lot J-61).
+    Output(String),
     Brightness(u8),
     Wifi(bool),
     Bluetooth(bool),
@@ -229,6 +269,16 @@ pub enum Ask {
     CloseDiscord,
     /// Brings a launcher back (ADR 0066): its word in `COMPANIONS`.
     Launcher(&'static str),
+    /// « Paramètres » shown in the panel's surface (lot J-59).
+    Settings(Option<crate::settings::Section>),
+    /// A on an icon of the notification area: `Activate`, by its key (lot G-12b).
+    TrayActivate(String),
+    /// X on an icon, or A on one that is only a menu: its menu read, by its place.
+    TrayMenu(usize),
+    /// A on an entry that opens a menu of its own: its entries read, by its id and its label.
+    TraySubmenu(i32, String),
+    /// A on an entry: `Event` « clicked », by its id.
+    TrayClicked(i32),
     Desktop,
     /// Ends the game: held, never pressed.
     HoldQuit,
@@ -245,9 +295,20 @@ impl Quick {
             Page::Networks => {
                 let mut rows = vec![vec![Item::Wifi]];
                 rows.extend((0..self.networks().len()).map(|i| vec![Item::Network(i)]));
+                rows.push(vec![Item::Settings(Some(crate::settings::Section::Wifi))]);
                 return rows;
             }
+            Page::Outputs => {
+                return (0..self.status.outputs.len())
+                    .map(|i| vec![Item::OutputChoice(i)])
+                    .collect();
+            }
             Page::Fps => return FPS.iter().map(|f| vec![Item::Rate(*f)]).collect(),
+            Page::TrayMenu => {
+                let count = self.tray_menu.as_ref().and_then(TrayMenu::shown);
+                let count = count.map_or(0, |(_, entries)| entries.len());
+                return (0..count).map(|i| vec![Item::MenuEntry(i)]).collect();
+            }
             Page::Power => {
                 let available = self.status.power.as_ref().map(|p| p.available.clone());
                 return available
@@ -290,7 +351,10 @@ impl Quick {
                 .iter()
                 .map(|(companion, _)| vec![Item::Launcher(companion.key)]),
         );
+        // The icons of the notification area (lot G-12b).
+        rows.extend((0..self.status.tray.len()).map(|i| vec![Item::Tray(i)]));
         rows.extend((0..self.status.windows.len()).map(|i| vec![Item::Window(i)]));
+        rows.push(vec![Item::Settings(None)]);
         rows.push(vec![Item::Desktop]);
         rows
     }
@@ -349,6 +413,15 @@ impl Quick {
         if self.page == Page::Main {
             return false;
         }
+        // A submenu goes back to the level it was opened from.
+        if let Some(menu) = &mut self.tray_menu
+            && menu.levels.len() > 1
+        {
+            menu.levels.pop();
+            self.focus = Focus::default();
+            return true;
+        }
+        self.tray_menu = None;
         self.page = Page::Main;
         self.focus = self.back_to;
         true
@@ -398,6 +471,32 @@ impl Quick {
         }
         let rows = Rows(self.rows().iter().map(Vec::len).collect());
         self.focus = self.focus.moved(&rows, direction);
+        Ask::Nothing
+    }
+
+    /// Speakers, a television's HDMI, a headset: X on the volume opens them when there are two
+    /// or more, on the one sound goes to (lot J-61). The panel has no room for a row of its own.
+    pub fn outputs_offered(&self) -> bool {
+        self.page == Page::Main
+            && self.focused() == Some(Item::Volume)
+            && self.status.outputs.len() > 1
+    }
+
+    /// X on the volume: the outputs' page.
+    pub fn outputs_asked(&mut self) -> Ask {
+        if !self.outputs_offered() {
+            return Ask::Nothing;
+        }
+        let chosen = self.status.output.clone();
+        self.open(Page::Outputs);
+        if let Some(at) = self
+            .status
+            .outputs
+            .iter()
+            .position(|e| Some(&e.name) == chosen.as_ref())
+        {
+            self.focus = Focus::at(at, 0);
+        }
         Ask::Nothing
     }
 
@@ -452,6 +551,11 @@ impl Quick {
                 }
                 Ask::Nothing
             }
+            Some(Item::OutputChoice(i)) => {
+                let name = self.status.outputs.get(i).map(|e| e.name.clone());
+                self.back();
+                name.map_or(Ask::Nothing, Ask::Output)
+            }
             Some(Item::Rate(fps)) => {
                 self.back();
                 Ask::Fps(fps)
@@ -464,11 +568,26 @@ impl Quick {
             Some(Item::Screenshot) => Ask::Screenshot,
             Some(Item::Discord) => Ask::Discord,
             Some(Item::Launcher(key)) => Ask::Launcher(key),
+            Some(Item::Tray(i)) => match self.status.tray.get(i) {
+                Some(item) if item.item_is_menu && item.menu.is_some() => Ask::TrayMenu(i),
+                Some(item) => Ask::TrayActivate(item.key.clone()),
+                None => Ask::Nothing,
+            },
+            Some(Item::MenuEntry(i)) => {
+                let entry = self.tray_menu.as_ref().and_then(TrayMenu::shown);
+                match entry.and_then(|(_, entries)| entries.get(i)) {
+                    Some(entry) if !entry.enabled => Ask::Nothing,
+                    Some(entry) if entry.submenu => Ask::TraySubmenu(entry.id, entry.label.clone()),
+                    Some(entry) => Ask::TrayClicked(entry.id),
+                    None => Ask::Nothing,
+                }
+            }
             Some(Item::Window(i)) => self
                 .status
                 .windows
                 .get(i)
                 .map_or(Ask::Nothing, |w| Ask::ShowWindow(w.id)),
+            Some(Item::Settings(section)) => Ask::Settings(section),
             Some(Item::Desktop) => Ask::Desktop,
             Some(Item::Brightness) | None => Ask::Nothing,
         }
@@ -476,6 +595,44 @@ impl Quick {
 }
 
 impl Quick {
+    /// X on an icon of the notification area: its menu (lot G-12b).
+    pub fn tray_menu_asked(&self) -> Ask {
+        match self.focused() {
+            Some(Item::Tray(i)) if i < self.status.tray.len() => Ask::TrayMenu(i),
+            _ => Ask::Nothing,
+        }
+    }
+
+    /// A level of an icon's menu read: the page opened on its first level, or the level pushed
+    /// over the one shown, its first entry focused.
+    pub fn tray_menu_read(
+        &mut self,
+        key: String,
+        menu: String,
+        title: String,
+        entries: Vec<crate::tray::Entry>,
+    ) {
+        match &mut self.tray_menu {
+            Some(open) if self.page == Page::TrayMenu && open.key == key => {
+                open.levels.push((title, entries));
+                self.focus = Focus::default();
+            }
+            _ => {
+                if self.page == Page::Main {
+                    self.open(Page::TrayMenu);
+                } else {
+                    self.page = Page::TrayMenu;
+                    self.focus = Focus::default();
+                }
+                self.tray_menu = Some(TrayMenu {
+                    key,
+                    menu,
+                    levels: vec![(title, entries)],
+                });
+            }
+        }
+    }
+
     /// X on a window of « Fenêtres »: closed, its row gone at once; the focus stays on the
     /// row now in its place.
     pub fn close_window(&mut self) -> Ask {
@@ -657,7 +814,7 @@ pub struct Companion {
 
 /// The launchers that are companions: the RSI Launcher (lot G-08), the Windows launchers on
 /// Proton (lot G-16).
-pub const COMPANIONS: [Companion; 3] = [
+pub const COMPANIONS: [Companion; 5] = [
     Companion {
         key: RSI_LAUNCHER_KEY,
         source: games::source::rsi::KEY,
@@ -675,6 +832,18 @@ pub const COMPANIONS: [Companion; 3] = [
         source: games::source::wine::ubisoft::LAUNCHER.key,
         name: games::source::wine::ubisoft::LAUNCHER.name,
         tray: "ubisoft",
+    },
+    Companion {
+        key: games::source::wine::battlenet::LAUNCHER.key,
+        source: games::source::wine::battlenet::LAUNCHER.key,
+        name: games::source::wine::battlenet::LAUNCHER.name,
+        tray: "battle.net",
+    },
+    Companion {
+        key: games::source::wine::rockstar::LAUNCHER.key,
+        source: games::source::wine::rockstar::LAUNCHER.key,
+        name: games::source::wine::rockstar::LAUNCHER.name,
+        tray: "rockstar",
     },
 ];
 
@@ -1046,14 +1215,20 @@ fn last_line(text: &str) -> Option<String> {
     Some(bounded)
 }
 
+/// Opens a page with the default browser: the login page of a captive portal (lot J-59).
+pub const BROWSER: &str = "xdg-open";
+
 /// The file that asks the compositor for a screenshot of the screen, in the runtime folder.
 pub const SCREENSHOT_FILE: &str = "sherlockos-screenshot-request";
 
 /// Reads what the menu shows. Off the interface thread: it asks the session's services.
 pub async fn read(places: Option<Places>) -> Status {
     let mixer = Mixer::find();
+    let pactl = system_services::audio::Pactl::default();
     let mut status = Status {
         sound: mixer.sound(Device::Output).ok(),
+        outputs: pactl.endpoints(Device::Output).unwrap_or_default(),
+        output: pactl.default_name(Device::Output).ok(),
         brightness: backlight::find(Path::new(backlight::SYSFS))
             .ok()
             .map(|b| b.percent()),
@@ -1072,6 +1247,7 @@ pub async fn read(places: Option<Places>) -> Status {
             })
             .collect();
         status.windows = other_windows(places);
+        status.tray = crate::tray::items().await;
     }
     if let Ok(bus) = zbus::Connection::system().await {
         status.wifi = network::read(&bus).await.ok();
@@ -1112,7 +1288,7 @@ pub async fn online() -> Option<bool> {
 /// (issue #872).
 pub async fn apply(ask: Ask, status: Status, places: Option<Places>) -> Result<(), Failure> {
     let failure = match &ask {
-        Ask::Volume(_) => Failure::Sound,
+        Ask::Volume(_) | Ask::Output(_) => Failure::Sound,
         Ask::Brightness(_) => Failure::Brightness,
         Ask::Wifi(_) => Failure::NetworkManager,
         Ask::Bluetooth(_) => Failure::Bluetooth,
@@ -1130,6 +1306,9 @@ async fn change(ask: Ask, status: Status, places: Option<Places>) -> Result<(), 
     match ask {
         Ask::Volume(0) => Mixer::find().mute(Device::Output, true).map_err(failed),
         Ask::Volume(percent) => Mixer::find().set_volume(percent).map_err(failed),
+        Ask::Output(name) => system_services::audio::Pactl::default()
+            .set_default_moving(Device::Output, &name)
+            .map_err(failed),
         Ask::Brightness(percent) => {
             let bus = zbus::Connection::system()
                 .await
@@ -1241,6 +1420,8 @@ mod tests {
                 volume: 40,
                 muted: false,
             }),
+            outputs: Vec::new(),
+            output: None,
             brightness: Some(70),
             wifi: Some(Wifi {
                 enabled: true,
@@ -1276,6 +1457,7 @@ mod tests {
             discord: Discord::Absent,
             launchers: Vec::new(),
             windows: Vec::new(),
+            tray: Vec::new(),
         }
     }
 
@@ -1435,9 +1617,99 @@ mod tests {
             .unwrap();
         assert_eq!(rows[at - 1], [Item::Screenshot, Item::Discord]);
         assert_eq!(rows[at + 1], [Item::Launcher("ea")]);
-        assert_eq!(rows[at + 2], [Item::Desktop]);
+        assert_eq!(rows[at + 2], [Item::Settings(None)]);
+        assert_eq!(rows[at + 3], [Item::Desktop]);
         quick.focus_on(&Item::Launcher("ea"));
         assert_eq!(quick.select(), Ask::Launcher("ea"));
+    }
+
+    /// Lot G-12b: the icons of the notification area under the companions; A activates one, X
+    /// (or A on an icon that is only a menu) reads its menu; a submenu is a level of its own,
+    /// which B leaves for the level before, then for the first page.
+    #[test]
+    fn the_notification_area_s_icons_and_their_menus() {
+        use crate::tray::{Entry, Item as TrayItem};
+        let icon = |key: &str, name: &str, menu: bool, only: bool| TrayItem {
+            key: key.to_owned(),
+            name: name.to_owned(),
+            icon: None,
+            menu: menu.then(|| String::from("/MenuBar")),
+            item_is_menu: only,
+        };
+        let mut quick = Quick {
+            status: status(),
+            ..Quick::default()
+        };
+        quick.status.launchers = vec![(COMPANIONS[0], Panel::Hidden)];
+        quick.status.tray = vec![
+            icon(":1.4/StatusNotifierItem", "Discord", true, false),
+            icon(":1.9/StatusNotifierItem", "Wine", true, true),
+        ];
+        let rows = quick.rows();
+        let at = rows.iter().position(|r| r == &[Item::Tray(0)]).unwrap();
+        assert_eq!(rows[at - 1], [Item::Launcher(RSI_LAUNCHER_KEY)]);
+        assert_eq!(rows[at + 1], [Item::Tray(1)]);
+        quick.focus_on(&Item::Tray(0));
+        assert_eq!(
+            quick.select(),
+            Ask::TrayActivate(String::from(":1.4/StatusNotifierItem"))
+        );
+        assert_eq!(quick.tray_menu_asked(), Ask::TrayMenu(0));
+        quick.focus_on(&Item::Tray(1));
+        assert_eq!(quick.select(), Ask::TrayMenu(1), "only a menu: A opens it");
+
+        let entry = |id, label: &str, enabled, submenu| Entry {
+            id,
+            label: label.to_owned(),
+            enabled,
+            toggle: None,
+            submenu,
+        };
+        let key = String::from(":1.4/StatusNotifierItem");
+        let path = String::from("/MenuBar");
+        quick.focus_on(&Item::Tray(0));
+        quick.tray_menu_read(
+            key.clone(),
+            path.clone(),
+            String::from("Discord"),
+            vec![
+                entry(1, "Couper le micro", true, false),
+                entry(2, "Grisé", false, false),
+                entry(3, "Plus", true, true),
+            ],
+        );
+        assert_eq!(quick.page, Page::TrayMenu);
+        assert_eq!(
+            quick.rows(),
+            vec![
+                vec![Item::MenuEntry(0)],
+                vec![Item::MenuEntry(1)],
+                vec![Item::MenuEntry(2)]
+            ]
+        );
+        assert_eq!(quick.select(), Ask::TrayClicked(1));
+        quick.focus = Focus::at(1, 0);
+        assert_eq!(quick.select(), Ask::Nothing, "greyed");
+        quick.focus = Focus::at(2, 0);
+        assert_eq!(quick.select(), Ask::TraySubmenu(3, String::from("Plus")));
+        quick.tray_menu_read(
+            key,
+            path,
+            String::from("Plus"),
+            vec![entry(9, "Aide", true, false)],
+        );
+        assert_eq!(quick.rows(), vec![vec![Item::MenuEntry(0)]]);
+        assert_eq!(quick.select(), Ask::TrayClicked(9));
+        assert!(quick.back(), "back to the menu");
+        assert_eq!(quick.rows().len(), 3);
+        assert!(quick.back(), "back to the first page");
+        assert_eq!((quick.page, quick.tray_menu.is_none()), (Page::Main, true));
+        assert_eq!(
+            quick.focused(),
+            Some(Item::Tray(0)),
+            "on the icon it opened from"
+        );
+        assert!(!quick.back());
     }
 
     /// Lot J-46: the game's strip only while one runs, the switches side by side, the group
@@ -1462,13 +1734,14 @@ mod tests {
                 vec![Item::Power],
                 vec![Item::Counter],
                 vec![Item::Screenshot, Item::Discord],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop],
             ]
         );
         assert_eq!(quick.focused(), Some(Item::Resume), "the game first");
         assert_eq!(quick.select(), Ask::Close, "« Revenir au jeu »");
         quick.game = false;
-        assert_eq!(quick.rows().len(), 7, "no strip, no counter");
+        assert_eq!(quick.rows().len(), 8, "no strip, no counter");
         assert_eq!(quick.rows().last().unwrap(), &[Item::Desktop]);
         quick.status.brightness = None;
         quick.status.power = None;
@@ -1479,6 +1752,7 @@ mod tests {
                 vec![Item::Volume],
                 vec![Item::Wifi, Item::Bluetooth],
                 vec![Item::Screenshot, Item::Discord],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop],
             ],
             "no brightness on a desktop, no daemon, no MangoHud"
@@ -1526,10 +1800,11 @@ mod tests {
         };
         let rows = quick.rows();
         assert_eq!(
-            rows[rows.len() - 3..],
+            rows[rows.len() - 4..],
             [
                 vec![Item::Window(0)],
                 vec![Item::Window(1)],
+                vec![Item::Settings(None)],
                 vec![Item::Desktop]
             ],
             "after « Outils », before the last row"
@@ -1538,7 +1813,7 @@ mod tests {
         assert_eq!(quick.select(), Ask::ShowWindow(12));
         assert_eq!(quick.close_window(), Ask::CloseWindow(12));
         assert_eq!(quick.status.windows.len(), 1, "its row gone at once");
-        assert_eq!(quick.focused(), Some(Item::Desktop));
+        assert_eq!(quick.focused(), Some(Item::Settings(None)));
         assert_eq!(
             quick.close_window(),
             Ask::Nothing,
@@ -1589,6 +1864,8 @@ mod tests {
         assert_eq!(quick.focused(), Some(Item::Discord));
         assert_eq!(quick.select(), Ask::Discord);
         quick.moved(Direction::Down);
+        assert_eq!(quick.select(), Ask::Settings(None));
+        quick.moved(Direction::Down);
         assert_eq!(quick.select(), Ask::Desktop);
         quick.focus = Focus::at(0, 1);
         assert_eq!(quick.select(), Ask::HoldQuit, "never at a press");
@@ -1623,6 +1900,40 @@ mod tests {
         assert_eq!(quick.focused(), Some(Item::Power));
     }
 
+    /// Lot J-61: with two outputs or more, X on the volume opens them; A on one sends the sound
+    /// there and comes back.
+    #[test]
+    fn the_sound_output_is_chosen_on_its_page() {
+        use system_services::audio::Endpoint;
+        let endpoint = |name: &str| Endpoint {
+            name: name.into(),
+            description: name.to_uppercase(),
+        };
+        let mut quick = Quick {
+            status: status(),
+            ..Quick::default()
+        };
+        quick.focus_on(&Item::Volume);
+        assert!(
+            !quick.outputs_offered(),
+            "one output or none: nothing to choose"
+        );
+        quick.status.outputs = vec![endpoint("speakers"), endpoint("hdmi")];
+        quick.status.output = Some("hdmi".into());
+        assert!(quick.outputs_offered());
+        assert_eq!(quick.outputs_asked(), Ask::Nothing);
+        assert_eq!(quick.page, Page::Outputs);
+        assert_eq!(
+            quick.focused(),
+            Some(Item::OutputChoice(1)),
+            "on the one chosen"
+        );
+        quick.moved(Direction::Up);
+        assert_eq!(quick.select(), Ask::Output("speakers".into()));
+        assert_eq!(quick.page, Page::Main);
+        assert_eq!(quick.focused(), Some(Item::Volume));
+    }
+
     #[test]
     fn the_wifi_opens_its_networks_and_asks_a_password() {
         let mut quick = Quick {
@@ -1632,7 +1943,11 @@ mod tests {
         quick.focus_on(&Item::Wifi);
         assert_eq!(quick.select(), Ask::Nothing);
         assert_eq!(quick.page, Page::Networks);
-        assert_eq!(quick.rows().len(), 3, "the switch, two networks");
+        assert_eq!(
+            quick.rows().len(),
+            4,
+            "the switch, two networks, « Plus de réglages »"
+        );
         quick.moved(Direction::Down);
         assert_eq!(quick.select(), Ask::Nothing, "the one connected");
         quick.moved(Direction::Down);
@@ -1640,6 +1955,12 @@ mod tests {
             panic!("a password is asked");
         };
         assert_eq!(network.ssid, "Voisin");
+        // Under the networks, the Wi-Fi's page of « Paramètres » (lot J-59).
+        quick.moved(Direction::Down);
+        assert_eq!(
+            quick.select(),
+            Ask::Settings(Some(crate::settings::Section::Wifi))
+        );
         quick.focus = Focus::default();
         assert_eq!(
             quick.select(),

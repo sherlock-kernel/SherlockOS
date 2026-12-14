@@ -7,6 +7,7 @@ apps-grid = Grille
 apps-list = Liste
 apps-nothing = Aucune application
 apps-show = Afficher dans Evidence
+apps-uninstall = Désinstaller…
 # The chips of the categories, in their order.
 apps-all = Toutes
 apps-productivity = Productivité
@@ -17,3 +18,5 @@ apps-multimedia = Multimédia
 apps-utilities = Utilitaires
 apps-system = Système
 apps-other = Autres
+# The store's category of games, which the view leaves to the Games app (lot ST-04).
+apps-games = Jeux

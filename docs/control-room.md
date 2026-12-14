@@ -198,7 +198,8 @@ is a slice of the host window: its resolution cannot change and it cannot turn.
 **Network (lot D-26n).** The « Réseau » page switches the Wi-Fi on or off, lists the networks
 around (read again every 5 seconds while the page is open, « Rechercher » asks for a new scan),
 and joins one: an open network at once; a protected one through its saved connection, else
-with the password asked under it; a network flagged WEP or 802.1X (WPA2 or WPA3 Enterprise, as
+with the password asked under it (an Enhanced Open network, OWE, is an open one, lot Q-282: see
+the bar's documentation); a network flagged WEP or 802.1X (WPA2 or WPA3 Enterprise, as
 eduroam) with a form: WEP and its key, or « Entreprise » with PEAP or TTLS (MSCHAPv2 inside),
 the identity, the password and the domain the server's certificate must name. « Autre
 réseau… » joins a hidden network by its name. « Oublier » deletes the saved connection of the
@@ -279,6 +280,29 @@ One device at a time: its line says « Connexion… » or « Appairage… » and
 The page follows what BlueZ announces (`bluetooth::changes`): another program connecting a
 device, a battery level, a device found. `control-room --page bluetooth` opens it, as the
 bar's « Réglages Bluetooth… » does.
+
+**Why an action failed, and beacons (lot Q-284).** A failure says why, from BlueZ's error
+(`bluetooth::trouble`), with the device's name: no answer (`Page Timeout`,
+`ConnectionAttemptFailed`, `br-connection-page-timeout`, `le-connection-abort-by-local`, or a
+call left unanswered while BlueZ still answers a ping): « Pas de réponse de … », with how to
+put it in pairing mode, AirPods' way (case open, the button at the back held until the light
+flashes white) only for a device of Apple's (`ManufacturerData` 0x004C or `Modalias`
+`bluetooth:v004C`); refused or a wrong code; cancelled; already under way; no usable profile
+(`br-connection-profile-unavailable`: for audio, PipeWire's BlueZ plugin is not running); the
+device lost its keys (forget, then pair again); the adapter not ready; the device gone. Only
+BlueZ absent from the bus, or a call that timed out while BlueZ itself no longer answers,
+says « Le service Bluetooth ne répond pas ». `Pair` has twice the limit of the actions
+(120 s, more than D-Bus's 25 s); `AlreadyExists` goes on to trust and connect, and
+`AlreadyConnected` is done.
+
+A scan hears beacons that are not devices to pair: Apple's Continuity and « Find My »
+advertisements (kinds 0x02 to 0x12, from a random address, or « Find My » from any),
+LE devices whose flags say they are not discoverable, and, without flags, LE devices from a
+random address that offer no service and no appearance. A device paired, trusted or
+connected, or heard by a classic inquiry (it has a `Class`), never is one. They are counted
+under « Appareils à proximité » (« 1 balise masquée… »), with, when one is Apple's, how to put
+AirPods in pairing mode: they then show as a classic device, named, with an audio class.
+BlueZ does not say whether an advertisement is connectable, so that is not a criterion.
 
 ### Dock (D-26l)
 
@@ -473,6 +497,28 @@ page opens and every 5 s while it stays open (`src/updates.rs`, `src/pages/updat
   Flatpak with a new version (`flatpak remote-ls --updates --app`), updated with the system. The
   drivers and the applications are read as the page opens and after an installation, not every
   5 s.
+- **« Paquets AUR »** (lot AU-02, ADR 0067, `docs/aur.md`; `src/aur.rs`, `src/pages/aur.rs`), when
+  an AUR package is installed or the check could not answer: what the user's own check found
+  (`~/.local/state/sherlockos/aur/state`, read every 5 s), the foreign packages the AUR does not
+  know, yay or paru installed. Each update: `name old → new`, its maintainer, in amber when it
+  changed (« Nouveau mainteneur », with a badge), when there is none, when the package is flagged
+  out of date, when its sources come from a new host, when the installed version is not in the
+  recipe's history. « Voir les changements » opens the recipe's diff since the installed version
+  (`~/.cache/sherlockos/aur/<base>/diff`), coloured as `git diff` does, its first 600 lines and
+  where the rest is. « Mettre à jour… » asks `sherlockos-update aur plan <base>` and says what will
+  happen (built here with the user's rights in a sandbox, installed with the administrator's
+  password, a snapshot first), the dependencies from the repositories and their size, or why it
+  cannot (another AUR update first, a partial upgrade, base-devel missing…). A new maintainer:
+  « Construire et installer » waits for the box « J'ai lu les changements du nouveau mainteneur ».
+  Then root's `sherlockos-aur@deps-…` when there are dependencies, the user's
+  `sherlockos-aur-build@<base>` (`systemctl --user`), root's `sherlockos-aur@install-…`, each
+  started when the previous one's record (`/var/lib/sherlockos-update/aur/run`, the build's
+  `status`) says it is done; a failure says its step and its cause, the build's its log. « Rechercher
+  des mises à jour » asks the AUR too (`sherlockos-update aur check --now`). Lot AU-04 adds the
+  toggle « Mettre à jour automatiquement les paquets AUR déjà approuvés » (`aur_auto` of
+  `update.conf`, through pkexec as the other settings, what it gives up said under it) and, under
+  a package root's automatic run left to the user, why (« Pas mis à jour automatiquement : son
+  mainteneur a changé. »), read from `/var/lib/sherlockos-update/aur/automatic`.
 - **« Réglages »** (lot D-26k3): the mode, the time and the battery, written through `pkexec`
   (polkit asks the administrator's password, kept a few minutes); one change at a time, a
   refusal said under its row. « Installer sans interrompre » says when the service never installs: during a
@@ -494,6 +540,12 @@ page opens and every 5 s while it stays open (`src/updates.rs`, `src/pages/updat
 | A restart asked | ![Updates, restart](control-room/updates-restart-wide-dark.png) |
 | A run under way | ![Updates, progress](control-room/updates-progress-wide-dark.png) |
 | Drivers, firmware armed, applications | ![Updates, firmware](control-room/updates-firmware-wide-dark.png) |
+| AUR: a diff open, a new maintainer, dark | ![Updates, AUR](control-room/updates-aur-wide-dark.png) |
+| AUR, light | ![Updates, AUR, light](control-room/updates-aur-wide-light.png) |
+| AUR, narrow | ![Updates, AUR, narrow](control-room/updates-aur-narrow-light.png) |
+| AUR, in English | ![Updates, AUR, English](control-room/updates-aur-en-wide-light.png) |
+| AUR: the plan, confirmed | ![Updates, AUR, confirm](control-room/updates-aur-confirm-wide-light.png) |
+| AUR: the automatic option, an update it left | ![Updates, AUR, automatic](control-room/updates-aur-auto-wide-light.png) |
 
 ### Users (D-26r)
 
@@ -943,6 +995,11 @@ pairing; and the narrow window, light:
 
 ![Bluetooth](control-room/bluetooth-wide-dark.png)
 ![Bluetooth, pairing](control-room/bluetooth-pairing-wide-dark.png)
+
+The report of lot Q-284: nothing paired, only AirPods' « Find My » heard, and a pairing that
+got no answer:
+
+![Bluetooth, beacons](control-room/bluetooth-beacons-wide-dark.png)
 ![Bluetooth, narrow, light](control-room/bluetooth-narrow-light.png)
 
 Search: the part of each name that matched, in green:

@@ -214,6 +214,9 @@ pub struct Report {
     pub paths: Vec<PathBuf>,
     /// Sockets and device files found in copied folders: never read, never recreated.
     pub skipped: usize,
+    /// The items moved, each from where it was to where it is: what undoes a move (lot E-25).
+    /// Those left where they were (skipped, or already there) are not in it.
+    pub moved: Vec<(PathBuf, PathBuf)>,
 }
 
 /// Times of a source, to keep them on the copy.
@@ -411,6 +414,20 @@ pub fn move_into(sources: &[PathBuf], dest: &Path) -> Result<Report> {
             check_not_inside(source, dest)?;
         }
         move_path(source, &target, &mut report)?;
+        report.moved.push((source.clone(), target.clone()));
+        report.paths.push(target);
+    }
+    Ok(report)
+}
+
+/// Makes in `dest` a symbolic link to each source, under its name, or « nom (copie) » when the
+/// name is taken: a drop with Alt (lot E-26). The links point to the absolute paths.
+pub fn link_into(sources: &[PathBuf], dest: &Path) -> Result<Report> {
+    let mut report = Report::default();
+    for source in sources {
+        let is_dir = fs::metadata(source).is_ok_and(|m| m.is_dir());
+        let target = dest.join(free_name(dest, file_name(source)?, is_dir));
+        std::os::unix::fs::symlink(source, &target)?;
         report.paths.push(target);
     }
     Ok(report)

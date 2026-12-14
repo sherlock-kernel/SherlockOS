@@ -1467,6 +1467,9 @@ pub mod text {
     /// The group of the other windows of the game mode, in « Accès rapide » (lot J-47).
     pub const QUICK_WINDOWS: Tr = Tr("games-quick-windows");
     pub const HINT_CLOSE_WINDOW: Tr = Tr("games-hint-close-window");
+    /// The notification area in « Accès rapide » (lot G-12b).
+    pub const QUICK_TRAY: Tr = Tr("games-quick-tray");
+    pub const HINT_TRAY_MENU: Tr = Tr("games-hint-tray-menu");
     // The card of a game, in its « Options » (lot J-43).
     pub const OPTIONS_CARD_AUTO_DEDICATED: Tr = Tr("games-options-card-auto-dedicated");
     pub const OPTIONS_CARD_AUTO_INTEGRATED: Tr = Tr("games-options-card-auto-integrated");
@@ -1483,6 +1486,10 @@ pub mod text {
     pub const PAIR_CODE_LINE: Tr = Tr("games-pair-code-line");
     pub const PAIR_CONFIRM: Tr = Tr("games-pair-confirm");
     pub const PAIR_FAILED: Tr = Tr("games-pair-failed");
+    // Why, when it is known (lot Q-284).
+    pub const PAIR_REJECTED: Tr = Tr("games-pair-rejected");
+    pub const PAIR_BUSY: Tr = Tr("games-pair-busy");
+    pub const PAIR_SERVICE_DOWN: Tr = Tr("games-pair-service-down");
     pub const PAIR_SEARCH_FAILED: Tr = Tr("games-pair-search-failed");
     pub const PAIRED: Tr = Tr("games-paired");
     // « Téléchargements » of lot J-45.

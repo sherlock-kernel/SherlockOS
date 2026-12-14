@@ -8,7 +8,6 @@ use sherlock_ui::component as ui;
 use sherlock_ui::control_room::texts as t;
 use sherlock_ui::panels::{self, Glyph, text as words};
 use sherlock_ui::{color, ellipsis::ellipsis, metrics, typography};
-use system_services::Problem;
 use system_services::bluetooth::{Asked, Bluetooth, Device, Kind};
 
 use crate::app::{App, Message};
@@ -42,10 +41,8 @@ impl App {
             switch.into(),
             false,
         )];
-        match &state.failure {
-            Some(Problem::Refused(_)) => first.push(error_line(t::BLUETOOTH_REFUSED.get())),
-            Some(_) => first.push(error_line(t::BLUETOOTH_FAILED.get())),
-            None => {}
+        if let Some(failure) = &state.failure {
+            first.push(error_line(failure.as_str()));
         }
         let mut cards = vec![self.card(None, first)];
         if !read.powered {
@@ -67,6 +64,14 @@ impl App {
         let mut around: Vec<Element<'_, Message>> = found.iter().map(|d| self.found(d)).collect();
         if around.is_empty() {
             around.push(ui::description(t::NOTHING_NEARBY).into());
+        }
+        // The beacons left out (lot Q-284): said, so that a device heard by `bluetoothctl` and
+        // missing here is explained; and how to put AirPods in pairing mode when Apple's are.
+        if read.beacons.count > 0 {
+            around.push(ui::description(t::beacons(read.beacons.count)).into());
+        }
+        if read.beacons.apple && !found.iter().any(|d| d.apple) {
+            around.push(ui::description(t::BEACONS_APPLE).into());
         }
         let searching = state.scanning.is_some().then(|| {
             row![

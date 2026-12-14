@@ -21,10 +21,13 @@ mod pad;
 mod picture;
 mod quick;
 mod scheduler;
+mod settings;
 mod shell;
 mod surroundings;
 mod tray;
 mod view;
+#[cfg(test)]
+mod wheel;
 
 fn main() -> ExitCode {
     // Before anything else: the renderer is chosen through the environment (ADR 0018).
@@ -56,6 +59,10 @@ fn main() -> ExitCode {
     }
     sherlock_ui::i18n::init();
     let session = std::env::args().skip(1).any(|a| a == "--session");
+    // The game mode's session has no bar: its notification area is served here (lot G-12b).
+    if session {
+        tray::serve();
+    }
     match shell::run(session) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

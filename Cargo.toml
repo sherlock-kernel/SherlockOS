@@ -5,6 +5,7 @@ exclude = ["third_party"]
 resolver = "3"
 members = [
     "desktop/app-catalog",
+    "desktop/app-search",
     "desktop/appearance-config",
     "desktop/apps",
     "desktop/autostart",
@@ -38,6 +39,8 @@ members = [
     "desktop/sherlock-app",
     "desktop/sherlock-ui",
     "desktop/shell-protocol",
+    "desktop/status-notifier",
+    "desktop/store",
     "desktop/system-services",
     "desktop/terminal",
     "desktop/toolkit-theme",

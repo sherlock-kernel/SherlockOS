@@ -67,6 +67,17 @@ pub mod top_bar {
     pub const LOG_OUT: Tr = Tr("bar-log-out");
     pub const REBOOT: Tr = Tr("bar-reboot");
     pub const POWER_OFF: Tr = Tr("bar-power-off");
+    /// The notification of a captive portal (lot Q-282): « Connexion requise pour CESI_HotSpot »,
+    /// its page opened in the browser.
+    pub fn portal_title(network: &str) -> String {
+        crate::t!("bar-portal-title", network = network)
+    }
+    pub const PORTAL_BODY: Tr = Tr("bar-portal-body");
+    /// The application the notification comes from.
+    pub const PORTAL_APP: Tr = Tr("bar-portal-app");
+    /// A click on that notification opens the page again (lot Q-286): the label of its default
+    /// action, which the bubble shows no button for.
+    pub const PORTAL_OPEN: Tr = Tr("bar-portal-open");
     /// The shortcuts the compositor binds, shown beside their entry (lot Q-31).
     pub const SETTINGS_KEYS: &str = "Super+,";
     pub const LOCK_KEYS: &str = "Super+L";

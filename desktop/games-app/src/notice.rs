@@ -35,6 +35,10 @@ pub enum Failure {
     /// Logind refused the sleep or the power off (lot J-53).
     Sleep,
     PowerOff,
+    /// Logind refused the restart of « Paramètres » (lot J-59).
+    Restart,
+    /// The browser did not open the login page of a captive portal (lot J-59).
+    Portal,
     /// « Ajouter un jeu » (lot G-10): a file that is not a program, or the list not written.
     AddGame,
     /// The desktop's file chooser did not open.
@@ -73,6 +77,8 @@ impl Failure {
             Self::Discord => t::DISCORD.get().to_owned(),
             Self::Sleep => t::SLEEP.get().to_owned(),
             Self::PowerOff => t::POWER_OFF.get().to_owned(),
+            Self::Restart => t::RESTART.get().to_owned(),
+            Self::Portal => t::PORTAL.get().to_owned(),
             Self::AddGame => t::ADD.get().to_owned(),
             Self::Chooser => t::CHOOSER.get().to_owned(),
         }
@@ -92,6 +98,8 @@ impl Failure {
                 | Self::FrameLimit
                 | Self::Sleep
                 | Self::PowerOff
+                | Self::Restart
+                | Self::Portal
                 | Self::AddGame
                 | Self::Chooser
         )
@@ -152,6 +160,8 @@ mod tests {
             Failure::Discord,
             Failure::Sleep,
             Failure::PowerOff,
+            Failure::Restart,
+            Failure::Portal,
             Failure::AddGame,
             Failure::Chooser,
             Failure::Remove("Nébuleuse".into()),

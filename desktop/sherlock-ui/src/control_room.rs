@@ -266,6 +266,46 @@ pub mod texts {
     pub const DEVICE_NAME: Tr = Tr("cr-device-name");
     pub const BLUETOOTH_REFUSED: Tr = Tr("cr-bluetooth-refused");
     pub const BLUETOOTH_FAILED: Tr = Tr("cr-bluetooth-failed");
+    // Why an action failed, said with the device's name (lot Q-284): `bluetooth_trouble`.
+    pub const BT_NO_ANSWER: Tr = Tr("cr-bt-no-answer");
+    pub const BT_NO_ANSWER_PAIRING: Tr = Tr("cr-bt-no-answer-pairing");
+    pub const BT_NO_ANSWER_AUDIO: Tr = Tr("cr-bt-no-answer-audio");
+    pub const BT_NO_ANSWER_APPLE: Tr = Tr("cr-bt-no-answer-apple");
+    pub const BT_REJECTED: Tr = Tr("cr-bt-rejected");
+    pub const BT_CANCELED: Tr = Tr("cr-bt-canceled");
+    pub const BT_IN_PROGRESS: Tr = Tr("cr-bt-in-progress");
+    pub const BT_UNAVAILABLE: Tr = Tr("cr-bt-unavailable");
+    pub const BT_KEY_MISSING: Tr = Tr("cr-bt-key-missing");
+    pub const BT_NOT_READY: Tr = Tr("cr-bt-not-ready");
+    pub const BT_GONE: Tr = Tr("cr-bt-gone");
+    pub const BT_OTHER: Tr = Tr("cr-bt-other");
+    pub const BT_OTHER_PLAIN: Tr = Tr("cr-bt-other-plain");
+    // The beacons a scan heard, left out of the list (lot Q-284).
+    pub const BEACONS_APPLE: Tr = Tr("cr-beacons-apple");
+
+    /// What a failed Bluetooth action says: `trouble`, one of the `BT_…` texts, with the name of
+    /// the device.
+    pub fn bluetooth_trouble(trouble: Tr, name: &str) -> String {
+        match trouble {
+            BT_NO_ANSWER => crate::t!("cr-bt-no-answer", name = name),
+            BT_NO_ANSWER_PAIRING => crate::t!("cr-bt-no-answer-pairing", name = name),
+            BT_NO_ANSWER_AUDIO => crate::t!("cr-bt-no-answer-audio", name = name),
+            BT_NO_ANSWER_APPLE => crate::t!("cr-bt-no-answer-apple", name = name),
+            BT_REJECTED => crate::t!("cr-bt-rejected", name = name),
+            BT_CANCELED => crate::t!("cr-bt-canceled", name = name),
+            BT_UNAVAILABLE => crate::t!("cr-bt-unavailable", name = name),
+            BT_KEY_MISSING => crate::t!("cr-bt-key-missing", name = name),
+            BT_GONE => crate::t!("cr-bt-gone", name = name),
+            BT_OTHER => crate::t!("cr-bt-other", name = name),
+            // The texts without a name.
+            other => other.get().to_owned(),
+        }
+    }
+
+    /// The beacons left out of the devices nearby.
+    pub fn beacons(count: usize) -> String {
+        crate::t!("cr-beacons", count = count)
+    }
     pub const SOUND: Tr = Tr("cr-sound");
     pub const SOUND_ABOUT: Tr = Tr("cr-sound-about");
     pub const LOCK: Tr = Tr("cr-lock");
@@ -1192,6 +1232,52 @@ pub mod texts {
     pub const FIRMWARE_DONE: Tr = Tr("cr-firmware-done");
     pub const FLATPAK_APPS: Tr = Tr("cr-flatpak-apps");
     pub const FLATPAK_WORDS: Tr = Tr("cr-flatpak-words");
+    pub const AUR: Tr = Tr("cr-aur");
+    pub const AUR_WORDS: Tr = Tr("cr-aur-words");
+    pub const AUR_AUTO: Tr = Tr("cr-aur-auto");
+    pub const AUR_AUTO_HELP: Tr = Tr("cr-aur-auto-help");
+    pub const AUR_AUTO_WORDS: Tr = Tr("cr-aur-auto-words");
+    pub const AUR_WHY_MAINTAINER: Tr = Tr("cr-aur-why-maintainer");
+    pub const AUR_WHY_FLAGGED: Tr = Tr("cr-aur-why-flagged");
+    pub const AUR_WHY_HOSTS: Tr = Tr("cr-aur-why-hosts");
+    pub const AUR_WHY_DEPENDENCIES: Tr = Tr("cr-aur-why-dependencies");
+    pub const AUR_WHY_RECIPE: Tr = Tr("cr-aur-why-recipe");
+    pub const AUR_WHY_BUILD: Tr = Tr("cr-aur-why-build");
+    pub const AUR_WHY_INSTALL: Tr = Tr("cr-aur-why-install");
+    pub const AUR_UP_TO_DATE: Tr = Tr("cr-aur-up-to-date");
+    pub const AUR_NONE: Tr = Tr("cr-aur-none");
+    pub const AUR_NOT_CHECKED: Tr = Tr("cr-aur-not-checked");
+    pub const AUR_CHECKING: Tr = Tr("cr-aur-checking");
+    pub const AUR_OFFLINE: Tr = Tr("cr-aur-offline");
+    pub const AUR_RATE_LIMITED: Tr = Tr("cr-aur-rate-limited");
+    pub const AUR_ERROR: Tr = Tr("cr-aur-error");
+    pub const AUR_ORPHAN: Tr = Tr("cr-aur-orphan");
+    pub const AUR_NEW_MAINTAINER_BADGE: Tr = Tr("cr-aur-new-maintainer-badge");
+    pub const AUR_OUT_OF_DATE: Tr = Tr("cr-aur-out-of-date");
+    pub const AUR_HISTORY_MISSING: Tr = Tr("cr-aur-history-missing");
+    pub const AUR_NO_DIFF: Tr = Tr("cr-aur-no-diff");
+    pub const AUR_SHOW_CHANGES: Tr = Tr("cr-aur-show-changes");
+    pub const AUR_HIDE_CHANGES: Tr = Tr("cr-aur-hide-changes");
+    pub const AUR_UPDATE: Tr = Tr("cr-aur-update");
+    pub const AUR_PLANNING: Tr = Tr("cr-aur-planning");
+    pub const AUR_ACKNOWLEDGE: Tr = Tr("cr-aur-acknowledge");
+    pub const AUR_CONFIRM: Tr = Tr("cr-aur-confirm");
+    pub const AUR_CANCEL: Tr = Tr("cr-aur-cancel");
+    pub const AUR_CLOSE: Tr = Tr("cr-aur-close");
+    pub const AUR_STEP_DEPENDENCIES: Tr = Tr("cr-aur-step-dependencies");
+    pub const AUR_STEP_BUILD: Tr = Tr("cr-aur-step-build");
+    pub const AUR_STEP_INSTALL: Tr = Tr("cr-aur-step-install");
+    pub const AUR_DONE: Tr = Tr("cr-aur-done");
+    pub const AUR_FAILED_PLAN: Tr = Tr("cr-aur-failed-plan");
+    pub const AUR_FAILED_REFUSED: Tr = Tr("cr-aur-failed-refused");
+    pub const AUR_FAILED_DEPENDENCIES: Tr = Tr("cr-aur-failed-dependencies");
+    pub const AUR_FAILED_INSTALL: Tr = Tr("cr-aur-failed-install");
+    pub const AUR_REFUSED_UNKNOWN: Tr = Tr("cr-aur-refused-unknown");
+    pub const AUR_REFUSED_NO_RECIPE: Tr = Tr("cr-aur-refused-no-recipe");
+    pub const AUR_REFUSED_ARCH: Tr = Tr("cr-aur-refused-arch");
+    pub const AUR_REFUSED_NOTHING: Tr = Tr("cr-aur-refused-nothing");
+    pub const AUR_REFUSED_BASE_DEVEL: Tr = Tr("cr-aur-refused-base-devel");
+    pub const AUR_REFUSED_OUTDATED: Tr = Tr("cr-aur-refused-outdated");
     pub const SEVERITY_CRITICAL: Tr = Tr("cr-severity-critical");
     pub const SEVERITY_HIGH: Tr = Tr("cr-severity-high");
     pub const SEVERITY_MEDIUM: Tr = Tr("cr-severity-medium");
@@ -1373,6 +1459,63 @@ pub mod texts {
     /// « et 12 autres ».
     pub fn more(count: usize) -> String {
         crate::t!("cr-more", count = count)
+    }
+
+    pub fn aur_available(count: usize) -> String {
+        crate::t!("cr-aur-available", count = count)
+    }
+
+    pub fn aur_helper(helper: &str) -> String {
+        crate::t!("cr-aur-helper", helper = helper)
+    }
+
+    pub fn aur_unknown(count: usize, names: &str) -> String {
+        crate::t!("cr-aur-unknown", count = count, names = names)
+    }
+
+    pub fn aur_maintainer(name: &str) -> String {
+        crate::t!("cr-aur-maintainer", name = name)
+    }
+
+    pub fn aur_new_maintainer(name: &str, previous: &str) -> String {
+        crate::t!("cr-aur-new-maintainer", name = name, previous = previous)
+    }
+
+    pub fn aur_new_hosts(hosts: &str) -> String {
+        crate::t!("cr-aur-new-hosts", hosts = hosts)
+    }
+
+    pub fn aur_diff_cut(path: &str) -> String {
+        crate::t!("cr-aur-diff-cut", path = path)
+    }
+
+    pub fn aur_plan_help(name: &str, version: &str) -> String {
+        crate::t!("cr-aur-plan-help", name = name, version = version)
+    }
+
+    pub fn aur_plan_dependencies(count: usize, size: &str) -> String {
+        crate::t!("cr-aur-plan-dependencies", count = count, size = size)
+    }
+
+    pub fn aur_failed_build(path: &str) -> String {
+        crate::t!("cr-aur-failed-build", path = path)
+    }
+
+    /// « Pas mis à jour automatiquement : son mainteneur a changé. »
+    pub fn aur_waiting(why: &str) -> String {
+        crate::t!("cr-aur-waiting", why = why)
+    }
+
+    pub fn aur_reason(reason: &str) -> String {
+        crate::t!("cr-aur-reason", reason = reason)
+    }
+
+    pub fn aur_refused_first(name: &str) -> String {
+        crate::t!("cr-aur-refused-first", name = name)
+    }
+
+    pub fn aur_refused_dependency(name: &str) -> String {
+        crate::t!("cr-aur-refused-dependency", name = name)
     }
 
     /// « Étape 3 sur 7 : point de retour ».

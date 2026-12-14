@@ -288,6 +288,13 @@ folders that come after (that is how a user removes a system application). So is
 whose `TryExec` program is missing. `NoDisplay=true` keeps the application, but the defaults
 never pick it.
 
+Since lot D-74 the dock reads them again when an `applications` folder of these changes
+(`watch::applications`: inotify on each folder, one that does not exist yet, such as the first
+Flatpak's `exports/share/applications`, waited for), 400 ms after the last change. Before, the
+catalog was read once at startup: an application installed during the session showed its window
+as an unknown `app_id` (the initial on a tile, no name, no « Garder dans le Dock ») until the next
+login, while the launcher, which reads the folders at each opening, already showed it.
+
 The `mime-apps` crate (D-27) lists and reads the dock's desktop entries (since S-DOCK-1): the
 same folders as the launcher and the applications view, sub-folders included (Wine's
 `wine/Programs/…` gives the id `wine-Programs-…`, which « Garder dans le Dock » writes), and the
@@ -673,7 +680,15 @@ The open applications that no pinned icon owns come after a separator (the board
 1 by 40, `rgba(255,255,255,0.28)`), in the order their windows came: with their desktop entry
 when one owns the window, otherwise as their `app_id` on a tile. Their menu offers « Garder
 dans le dock », which adds them at the end of the pinned list; a pinned application that is
-still open moves after the separator when it is removed.
+still open moves after the separator when it is removed. An open application that no entry owns
+is kept as GNOME does (lot D-74): the dock writes an entry for it,
+`$XDG_DATA_HOME/applications/sherlockos-pinned-<name>.desktop`, from what `/proc` says of its
+window's process: its command line (the AppImage file rather than the program in its temporary
+mount, a bare name that `PATH` no longer finds replaced by the program's path), its name, its
+class as `StartupWMClass` so that its windows are its own, its class as `Icon` when the icon
+theme has one, `NoDisplay=true` so that the launcher and the Applications view do not list it,
+and `X-SherlockOS-Pinned=true`. The dock reads the applications again and pins it. Without a
+process (the wlroots source, a placeholder), the entry is disabled.
 
 ![An open application after the separator](../desktop/dock/screenshots/dock-open.png)
  A source implements `windows::Source`, like the bar's
@@ -694,12 +709,55 @@ A window that asks for attention (`attention`, version 5 of the shell protocol, 
 compositor refused it the keyboard because no click let it come forward) makes the icon of its
 application bounce `ATTENTION_HOPS` hops (3), the launch bounce's, then rest; a window that keeps
 asking bounces once, and again only after it stopped asking. The dock binds the shell manager
-up to version 9 (4 for App Expose, 6 for « Forcer à quitter », 9 for the window previews).
+up to version 11 (4 for App Expose, 6 for « Forcer à quitter », 9 for the window previews, 10
+for their strip, 11 for the identity of a window).
 
-A window belongs to a pinned application when its `app_id` (or X11 class) is the desktop file
-id or its `StartupWMClass`, ignoring case; or, when one is a reverse-DNS name and the other is
-not, the last part of it: `konsole` belongs to `org.kde.konsole.desktop`, and since lot D-21d
-`org.kde.konsole` belongs to `konsole.desktop` as well.
+### The application of a window (lot D-74)
+
+A window says little of itself: a Wayland `app_id`, or an X11 class and instance, which each
+application picks as it likes. Electron takes them from its `package.json` (Claude Desktop's AUR
+package changed its desktop file three times: `claude.desktop`, `claude-desktop.desktop`, then
+`com.anthropic.Claude.desktop`, while its XWayland window says `Claude`), Chromium's web apps a
+hash, Flatpak applications often their program (Heroic's window says `heroic`, its entry is
+`com.heroicgameslauncher.hgl.desktop`). Since version 11 of `sherlock_shell_v1` the compositor
+also gives the X11 instance and the process of each window's client (`identity`): the peer of
+its Wayland connection (SO_PEERCRED), or the X server's own view of an X11 client (X-Resource),
+never `_NET_WM_PID`, which a Flatpak gives in its own namespace; asked once per window.
+
+`mime_apps::identity::owner` finds the entry, in this order:
+
+1. **The sandbox**: a Flatpak (`/proc/<pid>/root/.flatpak-info`, else the cgroup
+   `app-flatpak-<id>-<n>.scope`) or a Snap (cgroup `snap.<name>.<app>…scope`) owns its windows;
+   the rules below choose among its own entries (`<id>.desktop`, `<id>.*`, `<name>_*`), its main
+   one otherwise. An AUR Heroic and its Flatpak installed side by side are told apart.
+2. **The names**, the X11 instance first (`crx_<hash>` of a web app whose class is `Chromium`),
+   then the `app_id` or class: the entry of that desktop id, ignoring case, else the entry whose
+   `StartupWMClass` it is, one shown in menus before a `NoDisplay` one (VS Code's window is
+   `code.desktop`'s, not its URL handler's).
+3. **Chromium's web apps** on Wayland: `chrome-<hash>-<profile>` is the entry whose
+   `StartupWMClass` is `crx_<hash>`.
+4. **Electron's `--class <name>`** on the process's command line, as a name of rule 2.
+5. **A reverse-DNS name and a short one**, by the last part: `konsole` and `org.kde.konsole`
+   (lot D-21d).
+6. **The scope the session started it in** (`app-sherlockos-<id>-<n>.scope`, lot D-53), read
+   back to its desktop id, when the process is the one started there, or the one its wrapper
+   script (`sh`, `bash`…) started: a program started from a terminal, or by another application,
+   is in their scope and is not theirs.
+7. **An AppImage or a program by its file**: `APPIMAGE` in the process's environment, or its
+   `/proc/<pid>/exe`, against the program of each entry's `Exec` (past `env` and
+   `sherlockos-gpu-run`, found in `PATH` when it has no slash, links followed): the entries
+   AppImageLauncher writes.
+8. **The program's name** against the name of the entries' `Exec` program, when it is not an
+   interpreter or a runtime many applications share (`python*`, `electron*`, `java*`, shells,
+   `flatpak`, `wine`…); an interpreter's window is its script's.
+
+`identity::Identities` keeps the answers by window (its names and pid), 256 at most, and starts
+again with each new catalog. Every question about a window asks it: which icon owns it, its dots,
+the clicks and the requests that bring it forward or close it, the attention bounce, the
+previews, App Expose, the minimize rectangles (the shell thread asks the same object), the
+session's applications. Without a catalog (the tests' items), an icon falls back on the names
+alone. The launcher and the Applications view show no running state and bring no window
+forward: they only start applications, so they have nothing to match.
 
 **On our compositor** (D-18c2). The dock opens one connection to the shell socket, on the
 thread of its source, and sends its requests on that same connection from the interface thread
@@ -948,9 +1006,16 @@ that takes or refuses them, the drop, the action and each file.
 The dock does not show the launchers and the games: an entry that `mime_apps::games::is_game_related`
 names (`Game` or a `*Game` category, `steam`, `com.valvesoftware.Steam`, `lutris`,
 `net.lutris.Lutris`, `heroic`, `com.heroicgameslauncher.hgl`, an `Exec` with a launcher's URL) has
-no icon, pinned or open, and the windows of Steam, `steamwebhelper` and Proton's `steam_app_<id>`
-have none either. The pinned list keeps a game of the user's file, unseen (the dock writes its own
-list back, not the icons'), so that nothing is lost. The defaults no longer have a games slot.
+no icon when pinned, and the windows of a game (its entry, Proton's `steam_app_<id>`, the classes
+Wine gives the Windows launchers) have none either. The pinned list keeps a game of the user's
+file, unseen (the dock writes its own list back, not the icons'), so that nothing is lost. The
+defaults no longer have a games slot.
+
+Since lot D-74 (ADR 0062 amended), a launcher the user opened himself on the desktop (Steam,
+Lutris, Heroic, Prism Launcher, `mime_apps::games::is_launcher`) has its icon while it is open,
+under its own entry, as any application: its window could not be reached from the dock
+otherwise. Keeping it in the dock (« Garder dans le Dock ») is offered only while the games show
+on the desktop: pinned with the setting off, it would vanish at once.
 
 With « Afficher les jeux et lanceurs sur le Bureau » on (Control Room, Default applications;
 `desktop = on` in `games.conf`, issue #944), they have their icons again, pinned or open; only
@@ -981,7 +1046,7 @@ Since lot D-21c the entries follow the dock menu of macOS:
 | Separator, then « Nouvelle fenêtre », or « Ouvrir » when the application has no window | The application has an `Exec` |
 | The other actions of its desktop entry (`Actions=`, their French `Name`), « Nouvel onglet », « Nouvelle fenêtre de navigation privée »… | The application has an `Exec` |
 | Separator, then « Options » (lot D-21i): the title of the group, as macOS's submenu, never an action | |
-| « Garder dans le Dock », checked while it is pinned: a click pins an open application, or unpins a pinned one | Open with a desktop entry, or pinned, Sherlock included |
+| « Garder dans le Dock », checked while it is pinned: a click pins an open application, or unpins a pinned one; an open application without entry gets one first (lot D-74) | Open with a desktop entry (a launcher or a game only while they show on the desktop), open without one but with a known process, or pinned, Sherlock included |
 | « Ouvrir à l’ouverture de session », checked while its desktop file is in `$XDG_CONFIG_HOME/autostart` without `Hidden=true` (read by the session, lot D-44): a click copies its desktop file there (bounded to 256 KiB, atomic write), or takes it out | It has a desktop entry |
 | « Afficher dans Evidence »: Evidence opens on the folder of its desktop file | It has a desktop entry |
 | Separator, then « Afficher toutes les fenêtres » (App Expose, lot D-21c2) | The source offers App Expose, the windows can be acted on, and one is shown |
@@ -1151,6 +1216,15 @@ X focus): the keyboard steps were checked in the nested KWin.
 - **Open applications**: after the separator, with their entry or their `app_id`, glyphs looked
   up once; « Garder dans le dock » and « Retirer du dock » move an open application across the
   separator; a new configuration moves and resizes the dock.
+- **Application of a window** (lot D-74, `mime_apps::identity` and `tests/identity.rs`): real
+  desktop files (Claude Desktop's three AUR packagings, Heroic's and Discord's Flatpak exports,
+  Steam's, VS Code's and its URL handler, a Chromium web app, an AppImageLauncher entry) against
+  the names their windows give, and a fake `/proc`: a Flatpak by `.flatpak-info` and by its
+  cgroup, an AUR Heroic beside its Flatpak, a Snap, our scope through a wrapper script, a program
+  started from a terminal that is not the terminal's, an AppImage, a program found in `PATH`
+  through a link, an interpreter's script, Electron's `--class`; the answers remembered and
+  forgotten; Heroic shown with the games hidden and kept once they show; an AppImage without
+  entry kept through `sherlockos-pinned-tool.desktop`, then one icon with its dot.
 - **Hover band**: a point above the bar in the gap between two grown icons keeps the hover and
   picks no icon; crossing it keeps the magnification, leaving the band lets it go.
 - **Menu identity**: the pinned order changes while a menu is open; « Retirer du dock »

@@ -17,7 +17,7 @@ use iced::futures::stream::{self, BoxStream};
 use sherlock_ui::games::text as t;
 use sherlock_ui::i18n::Tr;
 use system_services::Problem;
-use system_services::bluetooth::{self, Asked, Bluetooth, Pairing, Reply};
+use system_services::bluetooth::{self, Asked, Bluetooth, Pairing, Reply, Trouble};
 
 use super::{App, Message, Target};
 use crate::pad::{self, Controller, Details};
@@ -328,7 +328,13 @@ impl App {
                 search.pairing = None;
                 search.busy = None;
                 search.asked = None;
-                search.failure = Some(t::PAIR_FAILED);
+                // Why, when BlueZ says (lot Q-284); « mode appairage » otherwise.
+                search.failure = Some(match bluetooth::trouble(&problem) {
+                    Trouble::Rejected => t::PAIR_REJECTED,
+                    Trouble::InProgress => t::PAIR_BUSY,
+                    Trouble::ServiceDown | Trouble::NotReady => t::PAIR_SERVICE_DOWN,
+                    _ => t::PAIR_FAILED,
+                });
                 return read();
             }
         }

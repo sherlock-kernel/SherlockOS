@@ -35,20 +35,33 @@ mod tests {
         Client::new(&service::socket(&dir.join("run")))
     }
 
-    /// Writes the window's capture to `target/tmp/<name>-tiny-skia.png`: still, what comes in
-    /// at rest (« Réduire les animations »).
+    /// Writes the window's captures to `target/tmp/<name>-<theme>-<size>-tiny-skia.png`:
+    /// dark at the window's first size, light at a narrow one (lot A-34); still, what comes in
+    /// at rest (« Réduire les animations »). The theme is the process's: one capture at a time.
     fn capture(app: &App, name: &str) {
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         sherlock_ui::motion::set_reduced(true);
-        let (width, height) = look::WINDOW;
-        let mut ui = Simulator::with_size(sherlock_app::settings(), (width, height), app.view());
-        let snapshot = ui.snapshot(&theme::theme()).unwrap();
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
-        let _ = snapshot.matches_image(&path);
-        assert!(
-            path.with_file_name(format!("{name}-tiny-skia.png"))
-                .exists()
-        );
+        for (theme_name, theme, size) in [
+            ("dark-wide", sherlock_ui::color::Theme::Dark, look::WINDOW),
+            ("light-narrow", sherlock_ui::color::Theme::Light, NARROW),
+        ] {
+            sherlock_ui::color::set_active(theme);
+            let name = format!("{name}-{theme_name}");
+            let mut ui = Simulator::with_size(sherlock_app::settings(), size, app.view());
+            let snapshot = ui.snapshot(&theme::theme()).unwrap();
+            let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
+            let _ = snapshot.matches_image(&path);
+            assert!(
+                path.with_file_name(format!("{name}-tiny-skia.png"))
+                    .exists()
+            );
+        }
+        sherlock_ui::color::set_active(sherlock_ui::color::Theme::Dark);
     }
+
+    /// The narrow window of the captures: a laptop's half screen.
+    const NARROW: (f32, f32) = (820.0, 600.0);
 
     /// Whether Sherlock said `what`, ended or being written: his words are rich text, which
     /// the simulator's selector does not read; the captures show them.
@@ -142,6 +155,12 @@ mod tests {
             let _ = app.update(Message::Event(event));
         }
         assert!(found(&app, "Copier"), "the code block's button");
+        assert!(found(&app, "sh"), "the code block's language");
+        assert!(
+            found(&app, "Copier la réponse"),
+            "under the first answer (lot A-34)"
+        );
+        assert!(!found(&app, "Réessayer"), "not while he answers");
         assert_eq!(app.thread.rendered.len(), 1);
         let items = app.thread.rendered.values().next().unwrap().items().len();
         assert_eq!(items, 6, "title, paragraph, list, table, code, paragraph");
@@ -150,6 +169,12 @@ mod tests {
             "written as it comes"
         );
         capture(&app, "sherlock-app-markdown");
+        // Ended, the last request can be sent again.
+        let _ = app.update(Message::Event(
+            json!({"event": "answer", "text": "Relancée."}),
+        ));
+        assert!(found(&app, "Réessayer"));
+        capture(&app, "sherlock-app-answered");
         assert!(!sherlock_app::outside::openable("file:///etc/passwd"));
     }
 

@@ -1,0 +1,21 @@
+# Asks the AUR, as the user, for the versions of the packages he installed from it himself, and
+# writes what changed in their recipes for Control Room (ADR 0067, docs/aur.md). Nothing is built
+# nor installed. A unit of the user's service manager, started by its timer; Control Room's button
+# to check runs the same command with --now.
+[Unit]
+Description=AUR packages of SherlockOS, checked
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/aur.md
+# Not for the accounts of the system (the login screen's).
+ConditionUser=!@system
+# Never on the install key, which runs from memory.
+ConditionPathExists=!/run/archiso
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sherlockos/sherlockos-update aur check --scheduled
+# 10 updates found, 69 the AUR not reached, 75 not asked (too soon, or busy): answers, not failures.
+SuccessExitStatus=10 69 75
+SyslogIdentifier=sherlockos-aur
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min

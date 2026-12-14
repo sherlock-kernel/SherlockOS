@@ -1,0 +1,50 @@
+[package]
+name = "store"
+description = "Supplies, the store of SherlockOS: Arch's and Flathub's applications in one window (ADR 0065)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-store"
+path = "src/main.rs"
+
+[dependencies]
+# The catalogs merged, with the installed state (workspace crate, lots ST-01 and ST-02).
+app-catalog = { path = "../app-catalog" }
+# The launcher's fuzzy search and dictionary of synonyms (workspace crate, lot D-73).
+app-search = { path = "../app-search" }
+# Shell toolkit (ADR 0014): `thread-pool` loads the catalog and draws the icons off the interface
+# thread. The version the Lab pins.
+iced = { version = "=0.14.0", default-features = false, features = ["thread-pool"] }
+# Wayland runtime (ADR 0029): an `xdg_toplevel` window, as the Lab's. Same version.
+iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
+# The theme of the appearance file, followed live (workspace crate).
+appearance-config = { path = "../appearance-config" }
+# The session's data folders, where the icon themes are (workspace crate).
+mime-apps = { path = "../mime-apps" }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+# Icons looked up by name in the session's themes, as the Applications view (workspace crate).
+icon-theme = { path = "../icon-theme" }
+sherlock-ui = { path = "../sherlock-ui" }
+# The screenshots of a sheet, decoded within bounds (lot ST-05): the version and features the
+# other programs pin, PNG and JPEG as Flathub's mirror serves them.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+# systemd's StartUnit with polkit's interactive authorization, NetworkManager's connectivity
+# (lot ST-05b): the version and features Control Room pins.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+
+[dev-dependencies]
+# The captures and the window's tests: iced's headless simulator, the version the other
+# programs pin.
+iced_test = "=0.14.0"
+
+[lints]
+workspace = true

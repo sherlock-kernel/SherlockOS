@@ -15,6 +15,14 @@ const LAUNCHERS: [&str; 7] = [
     "org.prismlauncher.PrismLauncher",
 ];
 
+/// Whether `id`, a desktop file id or a window's `app_id`, is a game launcher's: Steam, Lutris,
+/// Heroic or Prism Launcher. Its windows have an icon on the desktop when the user opens it
+/// there (lot D-74).
+pub fn is_launcher(id: &str) -> bool {
+    let id = id.strip_suffix(".desktop").unwrap_or(id);
+    LAUNCHERS.iter().any(|l| l.eq_ignore_ascii_case(id))
+}
+
 /// The start of the URLs that start a game in a launcher.
 const URLS: [&str; 3] = ["steam://rungameid/", "lutris:rungame/", "heroic://launch"];
 
@@ -32,12 +40,17 @@ pub fn is_game_related(id: &str, categories: &[String], exec: &str) -> bool {
 }
 
 /// The classes Wine gives the windows of the Windows launchers on Proton, after their programs:
-/// the EA app's (lot G-16), Ubisoft Connect's (lot G-17).
-const WINDOWS_LAUNCHERS: [&str; 4] = [
+/// the EA app's (lot G-16), Ubisoft Connect's (lot G-17), Battle.net's (lot G-18), the Rockstar
+/// Games Launcher's (lot G-19: `launcher.exe`, a name other launchers of games have too).
+const WINDOWS_LAUNCHERS: [&str; 8] = [
     "ealauncher.exe",
     "eadesktop.exe",
     "ubisoftconnect.exe",
     "upc.exe",
+    "battle.net.exe",
+    "battle.net launcher.exe",
+    "launcher.exe",
+    "socialclubhelper.exe",
 ];
 
 /// Whether the windows with this `app_id` (Wayland) or class (X11) are a launcher's or a
@@ -91,6 +104,8 @@ mod tests {
             "EADesktop.exe",
             "ealauncher.exe",
             "UbisoftConnect.exe",
+            "Battle.net.exe",
+            "Launcher.exe",
         ] {
             assert!(is_game_window(id), "{id}");
         }
@@ -135,6 +150,8 @@ mod tests {
             assert!(related(id, &["Network"], "launcher"), "{id}");
         }
         assert!(!related("steamcmd.desktop", &["Network"], "steamcmd"));
+        assert!(is_launcher("com.heroicgameslauncher.hgl.desktop") && is_launcher("Heroic"));
+        assert!(!is_launcher("steam_app_220") && !is_launcher("org.kde.konsole"));
         assert!(!related("org.kde.konsole.desktop", &[], "konsole"));
     }
 
