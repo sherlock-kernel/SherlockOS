@@ -39,10 +39,15 @@ pub fn lookup() -> icon_theme::Lookup {
     icon_theme::session_lookup(&data, Some(&home), theme.as_deref()).context("Applications")
 }
 
-/// Runs Supplies until its window closes.
-pub fn run() -> Result<(), iced_exwlshell::Error> {
-    let boot = || {
-        let (mut app, task) = App::new(Locations::system(), Some(lookup()));
+/// Runs Supplies until its window closes, on the sheet of `sheet` when given (`--app <id>`).
+pub fn run(sheet: Option<String>) -> Result<(), iced_exwlshell::Error> {
+    let boot = move || {
+        let (mut app, task) = App::new(
+            Locations::system(),
+            Some(lookup()),
+            crate::system::Paths::session(),
+        );
+        app.asked = sheet.clone();
         let open = app.open_window(window());
         (app, Task::batch([open, task]))
     };

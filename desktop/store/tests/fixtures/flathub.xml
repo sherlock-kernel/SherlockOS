@@ -14,6 +14,20 @@
     <icon type="cached" width="128" height="128">org.gimp.GIMP.png</icon>
     <icon type="stock">org.gimp.GIMP</icon>
     <categories><category>Graphics</category></categories>
+    <url type="homepage">https://www.gimp.org/</url>
+    <screenshots>
+      <screenshot type="default">
+        <image type="source" width="1920" height="1080">https://dl.flathub.org/media/org/gimp/GIMP/0a1b/screenshots/image-1_orig.png</image>
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/org/gimp/GIMP/0a1b/screenshots/image-1_1248x702.png</image>
+        <image type="thumbnail" width="624" height="351">https://dl.flathub.org/media/org/gimp/GIMP/0a1b/screenshots/image-1_624x351.png</image>
+      </screenshot>
+      <screenshot>
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/org/gimp/GIMP/0a1b/screenshots/image-2_1248x702.png</image>
+      </screenshot>
+      <screenshot>
+        <image type="source">https://www.gimp.org/elsewhere.png</image>
+      </screenshot>
+    </screenshots>
     <bundle type="flatpak">app/org.gimp.GIMP/x86_64/stable</bundle>
   </component>
   <component type="desktop-application">
@@ -29,6 +43,19 @@
     <icon type="stock">com.spotify.Client</icon>
     <categories><category>Audio</category><category>Music</category></categories>
     <keywords><keyword>musique</keyword></keywords>
+    <description>
+      <p>Spotify gives you access to music and podcasts.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Spotify donne accès à des millions de titres et de podcasts.</p>
+      <ul><li>Des listes de lecture faites pour toi</li><li>L'écoute <em>hors ligne</em> avec un abonnement</li></ul>
+    </description>
+    <screenshots>
+      <screenshot type="default">
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/com/spotify/Client/9f8e/screenshots/image-1_1248x702.png</image>
+      </screenshot>
+    </screenshots>
+    <custom><value key="flathub::verification::verified">true</value></custom>
     <bundle type="flatpak">app/com.spotify.Client/x86_64/stable</bundle>
   </component>
   <component type="desktop-application">
@@ -135,5 +162,23 @@
     <categories><category>Office</category><category>WordProcessor</category><category>Spreadsheet</category></categories>
     <keywords><keyword>docx</keyword></keywords>
     <bundle type="flatpak">app/org.onlyoffice.desktopeditors/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>org.inkscape.Inkscape</id>
+    <name>Inkscape</name>
+    <summary>Vector graphics editor</summary>
+    <summary xml:lang="fr">Dessin vectoriel</summary>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer><name>Inkscape</name></developer>
+    <launchable type="desktop-id">org.inkscape.Inkscape.desktop</launchable>
+    <categories><category>Graphics</category><category>VectorGraphics</category></categories>
+    <url type="homepage">https://inkscape.org/</url>
+    <screenshots>
+      <screenshot type="default">
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/org/inkscape/Inkscape/5c6d/screenshots/image-1_1248x702.png</image>
+      </screenshot>
+    </screenshots>
+    <custom><value key="flathub::verification::verified">true</value></custom>
+    <bundle type="flatpak">app/org.inkscape.Inkscape/x86_64/stable</bundle>
   </component>
 </components>
