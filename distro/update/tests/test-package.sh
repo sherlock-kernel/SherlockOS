@@ -58,10 +58,11 @@ install -d "$root/units"
 ln -s /usr/lib/systemd/system/sherlockos-module@.service "$root/units/sherlockos-module@add-office.service"
 check "systemd accepts sherlockos-module@add-office.service" \
     systemd-analyze verify "$root/units/sherlockos-module@add-office.service"
-# The store's, with an escaped name as its instance (docs/store.md).
-app_unit='sherlockos-app@add-arch:python\x2dfoo-0123456789abcdef.service'
-ln -s /usr/lib/systemd/system/sherlockos-app@.service "$root/units/$app_unit"
-check "systemd accepts $app_unit" systemd-analyze verify "$root/units/$app_unit"
+# The store's: the template verified through an instance (systemd-analyze reads a « : » of its
+# arguments as an alias; test-apps.sh checks the escapes against systemd-escape).
+ln -s /usr/lib/systemd/system/sherlockos-app@.service "$root/units/sherlockos-app@add-test.service"
+check "systemd accepts sherlockos-app@add-test.service" \
+    systemd-analyze verify "$root/units/sherlockos-app@add-test.service"
 check "the instance given as it is" grep -qx 'ExecStart=/usr/lib/sherlockos/sherlockos-update app unit %i' \
     /usr/lib/systemd/system/sherlockos-app@.service
 # Read, then refused as a command: the settings are read, nothing runs.
