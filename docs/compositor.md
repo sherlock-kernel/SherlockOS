@@ -483,7 +483,7 @@ sees `wayland-2` and not `wayland-2-shell` (see ADR 0021).
   an X11 window, whose `_NET_WM_PID` the compositor cannot vouch for, is only asked to close.
   Version 7 (lot I-02d) adds the keyboard layouts (see "Keyboard"). Version 8 (lot D-36e)
   adds `gtk_menu`, the menu bar of a GTK application (see "Global menu"). Version 9 (lot D-50)
-  adds `show_previews` and `hide_previews` (see "Window previews"); version 10 adds the `previews_shown` event. Only the clients of the shell socket see the global. A toplevel has the version of its
+  adds `show_previews` and `hide_previews` (see "Window previews"); version 10 adds the `previews_shown` event; version 11 the `identity` event of a window, its X11 instance and the process of its client (the peer of its Wayland connection, or the X server's X-Resource answer for an X11 one, never `_NET_WM_PID`; asked once per window and kept in its data), for the dock to find its application (lot D-74, `docs/dock.md`). Only the clients of the shell socket see the global. A toplevel has the version of its
   manager.
 - **Workspace of a window.** `workspace` gives the id of its workspace, the one
   `ext_workspace_handle_v1.id` gives; `move_to_workspace` moves it (see "Workspaces"), an
