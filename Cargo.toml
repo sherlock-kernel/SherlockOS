@@ -4,6 +4,7 @@
 exclude = ["third_party"]
 resolver = "3"
 members = [
+    "desktop/app-catalog",
     "desktop/appearance-config",
     "desktop/apps",
     "desktop/autostart",

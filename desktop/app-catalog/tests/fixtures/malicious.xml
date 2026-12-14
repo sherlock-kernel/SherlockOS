@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the tests: a catalog that tries what a catalog should not do. -->
+<!DOCTYPE components [
+  <!ENTITY lol "lol">
+  <!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">
+]>
+<components version="0.8" origin="../../../etc">
+  <component type="desktop-application">
+    <id>org.example.Tricky</id>
+    <name>Tricky &lol2; &amp; &#233;</name>
+    <summary>Looks<b> fine</b></summary>
+    <description>
+      <p>Click <a href="https://evil.example/">here</a> now<script>alert("x")</script>.</p>
+      <h1>A heading dropped whole</h1>
+      text outside a paragraph
+      <p xml:lang="fr">Un paragraphe traduit</p>
+      <ul>
+        <li>One <em>two <code>three</code></em> four</li>
+        <p>Not an item</p>
+        <li><img src="https://evil.example/pixel.png"/>Five</li>
+      </ul>
+      <p><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a>deep</a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></p>
+    </description>
+    <pkgname>-rf /</pkgname>
+    <bundle type="flatpak">app/../../x86_64/stable</bundle>
+    <launchable type="desktop-id">../../evil.desktop</launchable>
+    <icon type="cached" width="64" height="64">../../../etc/passwd</icon>
+    <icon type="cached" width="999999" height="64">huge.png</icon>
+    <icon type="cached" width="64" height="64" scale="9">scaled.png</icon>
+    <icon type="cached" width="64" height="64">fine.png</icon>
+    <icon type="stock">/usr/share/icons/evil.png</icon>
+    <url type="homepage">javascript:alert(1)</url>
+    <categories>
+      <category>Graphics; rm -rf</category>
+      <category>Utility</category>
+    </categories>
+    <screenshots>
+      <screenshot type="default">
+        <image type="source">https://tracker.example/pixel.png?who=you</image>
+        <image type="source">http://dl.flathub.org/media/plain-http.png</image>
+        <image type="source">https://dl.flathub.org.evil.example/media/x.png</image>
+        <image type="source">https://dl.flathub.org/media/ok.png</image>
+      </screenshot>
+      <screenshot>
+        <image type="source">https://tracker.example/other.png</image>
+      </screenshot>
+    </screenshots>
+    <custom><value key="flathub::verification::verified">true</value></custom>
+  </component>
+</components>
