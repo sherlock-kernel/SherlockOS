@@ -54,6 +54,20 @@ mod tests {
             }
         }
 
+        /// The text of `file` once it holds `wanted`, the loop turning meanwhile; what it holds
+        /// after 10 s otherwise, for the assertion to show.
+        fn wait_for(&mut self, file: &std::path::Path, wanted: &str) -> String {
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                self.turn();
+                let text = std::fs::read_to_string(file).unwrap_or_default();
+                if text.contains(wanted) || std::time::Instant::now() > until {
+                    return text;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
         fn turn(&mut self) {
             for _ in 0..3 {
                 self.event_loop
@@ -182,9 +196,9 @@ mod tests {
         let quiet = std::fs::read_to_string(&notifications).unwrap();
         assert!(quiet.contains("DoNotDisturb=true"), "{quiet}");
         h.state.save_screens();
-        h.turn();
-        std::thread::sleep(Duration::from_millis(100));
-        let saved = std::fs::read_to_string(&displays).unwrap();
+        // Saved in the background: waited for until it is written, never a fixed delay (a slow
+        // runner took more than 100 ms, lot J-56).
+        let saved = h.wait_for(&displays, "projection = duplicate");
         assert!(saved.contains("projection = duplicate"), "{saved}");
         // Unplugged, plugged again: duplicated again, without a key.
         let projector = h.outputs()[1].clone();
