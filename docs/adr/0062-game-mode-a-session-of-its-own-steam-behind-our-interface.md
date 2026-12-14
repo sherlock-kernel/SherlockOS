@@ -218,6 +218,21 @@ prefix with every download checked, and whose « Jouer » opens the RSI Launcher
 signs in and starts the game. Listed only once installed or installing; the RSI Launcher is on
 « Lanceurs » and installs itself the first time (`docs/games.md`).
 
+**Amended on 2026-12-14 (lot D-74): a launcher opened on the desktop has its icon while it is
+open.** The author opened Heroic on the desktop and saw its window in the dock under a wrong,
+generic name and icon, which he could not pin. Hiding the windows of a launcher the user opened
+himself left him no way back to it from the dock, which the amendment of lot J-32 (« integrate,
+never restrict ») already ruled out for the game mode. On the desktop, a window of Steam, Lutris,
+Heroic or Prism Launcher (`mime_apps::games::is_launcher`) now has its icon while it is open,
+whatever « Afficher les jeux et lanceurs sur le Bureau » says, under its own entry, found by the
+dock's identification of windows (`docs/dock.md`, "The application of a window"). The setting
+still decides what the Applications view, the launcher's search and the pinned list show: a
+pinned launcher stays hidden while it is off (issue #944), so « Garder dans le Dock » is offered
+for a launcher only while it is on. The games' own windows (their entries, Proton's
+`steam_app_<id>`, the Windows launchers on Proton) keep the rule of this record. Steam's client
+started by the Games interface is hidden by the compositor as before, and `steamwebhelper` never
+has an icon.
+
 ## Consequences
 
 - J-20 is this record. J-21: the `games` crate's reading of Steam (KeyValues, binary

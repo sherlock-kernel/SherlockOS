@@ -192,6 +192,12 @@ impl App {
                 None,
                 End::Nothing,
             ),
+            Action::Settings => plain(
+                Lead::Icon(Icon::Gauge),
+                sherlock_ui::games_settings::text::TITLE.get(),
+                None,
+                End::Chevron,
+            ),
             Action::Desktop => plain(
                 Lead::Icon(Icon::Desktop),
                 t::BACK_TO_DESKTOP.get(),
