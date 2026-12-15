@@ -680,6 +680,21 @@ impl App {
         }
     }
 
+    /// The room of the conversation's column: the window, less the list and the context
+    /// panel when they stand beside it.
+    pub fn column_width(&self) -> f32 {
+        use sherlock_ui::sherlock_app::{PANEL_WIDTH, SIDEBAR_WIDTH};
+        let list = match self.list_beside() {
+            true => SIDEBAR_WIDTH,
+            false => 0.0,
+        };
+        let panel = match self.panel_place() {
+            PanelPlace::Beside => PANEL_WIDTH,
+            _ => 0.0,
+        };
+        self.width - list - panel
+    }
+
     /// Shows the context panel and reads the journal it holds, or hides it.
     fn toggle_panel(&mut self) -> Task<Message> {
         if self.close_panel() {

@@ -45,6 +45,8 @@ pub const COMPOSER_MIN_HEIGHT: f32 = 46.0;
 pub const COMPOSER_ROW_GAP: f32 = 6.0;
 pub const MODEL_WIDTH: f32 = 132.0;
 pub const HINT_SIZE: f32 = 11.5;
+/// The column's room from which the keys' hint shows in the composer's row (lot SH-03).
+pub const HINT_FROM: f32 = 700.0;
 /// The welcome around the composer (lot SH-03): his head, the cards of the suggestions.
 pub const WELCOME_MARK: f32 = 44.0;
 pub const SUGGESTION_HEIGHT: f32 = 64.0;

@@ -498,8 +498,8 @@ impl App {
         ]
         .spacing(look::COMPOSER_ROW_GAP)
         .align_y(Alignment::Center);
-        // The keys, while there is room for them.
-        if self.width >= sherlock_ui::sherlock_app::FOLD_WIDTH {
+        // The keys, while the column has room for them on the row.
+        if self.column_width() >= look::HINT_FROM {
             controls = controls.push(
                 text(t::HINT.get())
                     .size(look::HINT_SIZE)
@@ -672,9 +672,15 @@ impl App {
                     .style(theme::inset),
             );
         }
-        column![chips.wrap(), ui::description(t::ATTACHED.get())]
-            .spacing(metrics::GAP_TIGHT)
-            .into()
+        // In line with the field's words.
+        container(
+            column![chips.wrap(), ui::description(t::ATTACHED.get())].spacing(metrics::GAP_TIGHT),
+        )
+        .padding([
+            metrics::GAP_TIGHT,
+            metrics::FIELD_PADDING - metrics::GAP_TIGHT,
+        ])
+        .into()
     }
 }
 
