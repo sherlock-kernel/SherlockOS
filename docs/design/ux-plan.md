@@ -27,6 +27,7 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | Lot | What changed |
 | --- | --- |
 | UX-01 | The administrator's password is asked by our sheet (`sherlockos-auth`, `docs/auth-agent.md`), no longer by KDE's dialog |
+| UX-07a | The microphone, the camera, the speakers and the position are asked by our access sheet (`sherlock-portal --ask`, `docs/portal.md`), no longer by a GTK dialog; the account's information, « Ouvrir avec » and screenshots are the rest of UX-07 |
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 | UX-09b | Supplies and the Lab can be used without a pointer: every card, tile, row and link of Supplies is a stop of Tab, the arrows move in the grid, the focus is scrolled into view; the Lab takes Tab and Escape. A test clicks all over each window and holds that the keyboard reaches the same. Left of UX-09: the kit's dropdown, slider and list button (UX-09c), the consent's hold (UX-09d) |

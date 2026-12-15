@@ -574,7 +574,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-04 | The keyring opens with the session; what is still asked (another keyring, a GPG passphrase) in our sheet | Planned |
 | UX-05 | A NetworkManager secret agent in our sheet: VPN, 802.1X, a Wi-Fi password that changed | Planned |
 | UX-06 | The Bluetooth agent lives with the session: pairings started by the device, services to authorize | Planned |
-| UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
+| UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | In progress (UX-07a) |
+| UX-07a | The access sheet, a first part of UX-07: what an application is allowed (the microphone, the camera, the speakers, the position) is asked by `sherlock-portal --ask` in our words, no longer by a GTK dialog; only a click allows, after a delay; GTK's backend takes the question when the sheet cannot show (`docs/portal.md`) | Done |
 | UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
 | UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | In progress (UX-09a, UX-09b) |
 | UX-09a | Supplies' keyboard, a first part of UX-09: Escape goes back one thing at a time (the plan asked, the sheet, the search), Ctrl + F goes to the search field, Tab and Shift + Tab move the focus | Done |
