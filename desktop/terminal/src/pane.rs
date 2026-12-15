@@ -186,6 +186,8 @@ impl EventListener for Listener {
 pub enum Inside {
     Container(String),
     Sandbox(String),
+    /// A saved host, through ssh (lot T-05).
+    Remote(crate::remote::Remote),
 }
 
 /// What to run in a new pane.
@@ -315,6 +317,10 @@ impl Pane {
             }
             None => None,
         };
+        // ssh's helper, when the keyring holds the host's secret (`remote`).
+        if let Some(Inside::Remote(remote)) = &launch.inside {
+            env.extend(remote.env.iter().cloned());
+        }
         let options = tty::Options {
             shell,
             working_directory: launch.directory.clone().filter(|d| d.is_dir()),

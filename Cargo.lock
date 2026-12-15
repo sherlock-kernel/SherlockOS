@@ -4442,6 +4442,7 @@ dependencies = [
  "image",
  "libc",
  "polling",
+ "remote-hosts",
  "serde_json",
  "sherlock-app",
  "sherlock-conversations",

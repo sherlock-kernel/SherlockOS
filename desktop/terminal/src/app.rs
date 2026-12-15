@@ -89,6 +89,8 @@ pub enum Message {
     MenuBar(crate::menubar::Event),
     /// Files or text dropped on the window (lot T-03).
     Dropped(crate::dnd::Drop),
+    /// The saved SSH hosts: their palette, form and key card (lot T-05).
+    Hosts(crate::hosts::HostMsg),
 }
 
 /// What a block's buttons do.
@@ -110,6 +112,8 @@ pub enum PaletteMode {
     Commands,
     History,
     Ask,
+    /// The saved SSH hosts (lot T-05).
+    Hosts,
 }
 
 /// The overlay: its mode, what is typed, the entry chosen.
@@ -126,6 +130,10 @@ pub enum Entry {
     Action(Action, &'static str, Option<&'static str>),
     Recipe(String, Option<String>),
     History(String),
+    /// A saved host, and the two entries after them.
+    Host(Box<remote_hosts::Host>),
+    NewHost,
+    ImportHosts,
 }
 
 impl Entry {
@@ -134,6 +142,9 @@ impl Entry {
             Self::Action(_, label, _) => (*label).to_owned(),
             Self::Recipe(command, _) => look::palette_recipe(command),
             Self::History(command) => command.clone(),
+            Self::Host(host) => host.name.clone(),
+            Self::NewHost => crate::hosts::text::NEW.get().to_owned(),
+            Self::ImportHosts => crate::hosts::text::IMPORT.get().to_owned(),
         }
     }
 }
@@ -221,6 +232,8 @@ pub struct App {
     pub clock: Option<String>,
     /// Where each pane was drawn, for a drop (`place`).
     pub places: crate::place::Places,
+    /// The saved SSH hosts (lot T-05), read when first wanted.
+    pub hosts: crate::hosts::Hosts,
 }
 
 /// The id of the palette's field, for the focus.
@@ -262,6 +275,7 @@ impl App {
             clock: None,
             menubar: None,
             places: crate::place::Places::default(),
+            hosts: crate::hosts::Hosts::default(),
         }
     }
 
@@ -498,6 +512,7 @@ impl App {
             }
             Message::Pasted(None) => {}
             Message::Dropped(drop) => self.dropped(&drop),
+            Message::Hosts(message) => return self.hosts_update(message),
             Message::Menu(action) => {
                 self.menu = None;
                 return self.menu_action(action);
@@ -756,6 +771,10 @@ impl App {
             Action::Palette => return self.open_palette(PaletteMode::Commands),
             Action::History => return self.open_palette(PaletteMode::History),
             Action::Ask => return self.open_palette(PaletteMode::Ask),
+            Action::Hosts => {
+                self.hosts.ensure_loaded();
+                return self.open_palette(PaletteMode::Hosts);
+            }
             Action::ToggleSidebar => {
                 self.sidebar = !self.sidebar;
                 self.sync_menubar();
@@ -1129,6 +1148,11 @@ impl App {
             inside: Some(crate::pane::Inside::Container(name.to_owned())),
             read_back: false,
         };
+        self.open_tab(&launch);
+    }
+
+    /// A new tab running `launch`, made active.
+    pub fn open_tab(&mut self, launch: &Launch) {
         let Some(notes) = self.notes.clone() else {
             return;
         };
@@ -1136,9 +1160,9 @@ impl App {
         let cell = crate::grid::cell_size(self.font_size);
         let id = self.next;
         self.next += 1;
-        match Pane::spawn(id, &launch, size, cell, notes) {
+        match Pane::spawn(id, launch, size, cell, notes) {
             Ok(pane) => self.add_tab(pane),
-            Err(error) => tracing::warn!(%error, "no terminal in the container"),
+            Err(error) => tracing::warn!(%error, "no terminal for the new tab"),
         }
     }
 
@@ -1161,6 +1185,19 @@ impl App {
         let query = palette.query.to_lowercase();
         match palette.mode {
             PaletteMode::Ask => Vec::new(),
+            PaletteMode::Hosts => {
+                let mut entries: Vec<Entry> = self
+                    .hosts
+                    .store
+                    .ordered()
+                    .into_iter()
+                    .filter(|h| h.matches(&palette.query))
+                    .map(|h| Entry::Host(Box::new(h.clone())))
+                    .collect();
+                entries.push(Entry::NewHost);
+                entries.push(Entry::ImportHosts);
+                entries
+            }
             PaletteMode::History => self
                 .history
                 .search(&palette.query, 60)
@@ -1178,6 +1215,11 @@ impl App {
                     );
                 }
                 let actions = [
+                    (
+                        Action::Hosts,
+                        crate::hosts::text::ACTION.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-hosts").get()),
+                    ),
                     (
                         Action::Ask,
                         t::ACTION_ASK.get(),
@@ -1273,6 +1315,11 @@ impl App {
                 }
                 Task::none()
             }
+            Some(Entry::Host(host)) => {
+                self.hosts_update(crate::hosts::HostMsg::Connect(host.alias.clone()))
+            }
+            Some(Entry::NewHost) => self.hosts_update(crate::hosts::HostMsg::Edit(None)),
+            Some(Entry::ImportHosts) => self.hosts_update(crate::hosts::HostMsg::Import),
             None => Task::none(),
         }
     }
@@ -1371,6 +1418,18 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The host's form and key card close with Escape (lot T-05).
+        let host_keys = if self.hosts.editor.is_some() || self.hosts.prompt.is_some() {
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::Hosts(crate::hosts::HostMsg::CloseEditor)),
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
         let menubar = if crate::menubar::enabled() {
             Subscription::run_with(crate::menubar::Start(self.menubar_state()), |start| {
                 crate::menubar::events(start.0.clone())
@@ -1382,6 +1441,7 @@ impl App {
         Subscription::batch([
             menubar,
             palette_keys,
+            host_keys,
             notes,
             followed,
             appearance,

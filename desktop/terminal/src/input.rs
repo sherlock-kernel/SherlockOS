@@ -61,6 +61,8 @@ pub enum Action {
     ToggleSidebar,
     CopyOutput,
     Rerun,
+    /// Ctrl + Shift + H: the saved SSH hosts (lot T-05).
+    Hosts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +134,7 @@ pub fn shortcut(key: &Key, physical: Physical, modifiers: Modifiers) -> Option<A
             "x" => Some(Action::Explain),
             "s" => Some(Action::Ask),
             "b" => Some(Action::ToggleSidebar),
+            "h" => Some(Action::Hosts),
             "+" | "=" => Some(Action::ZoomIn),
             _ => None,
         };
