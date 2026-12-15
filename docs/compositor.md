@@ -1904,6 +1904,34 @@ Accessibility page do the same, read live (`State::window_animations`): until lo
 only reached the menus, a window still opened and closed with its animation
 (`tests/reduced_motion.rs`).
 
+**Nothing else moves either (lot UX-03).** With one of those two settings
+(`sherlock_ui::motion::still`), every spring and fade of the compositor is at its target at
+once, since the kit's `Animation` and `Fade` are:
+
+| What | With the setting |
+| --- | --- |
+| A snap, a maximize, a restore, the preview of a zone | The window and the preview are at their place and size in the next frame |
+| A raise, and the step back of the windows it covers | No scale: the window is in front |
+| Corners, border and shadow of a window maximized or restored | At once |
+| The slide between workspaces | The next workspace is the only one on the screen; a touchpad swipe still follows the fingers, then lands at once |
+| Mission Control, App Expose | Open or closed, never in between; a title appears at once under the pointer |
+| The on-screen display | There, then gone; no stretch at an end of the gauge, which says it |
+| The desktop's arrival after the login | The bar and the dock in place, no zoom of the wallpaper, every window at once |
+| The curtain of the lock and of the session's opening | Up at once |
+| A drag refused, the thumbnail of a screenshot, the screenshot tool, the bar and dock over a fullscreen window | At once |
+
+Three things are kept on purpose. The veil before the inactivity's lock comes in
+`REDUCED_FADE` (200 ms) and stays: it is a warning, it must be seen coming. The rings of the
+clicks (`Fade::always`) and the pointer that grows when shaken are marks the user asked
+for. And what follows the hand is not an animation: a window dragged, a
+three-finger swipe held.
+
+Tests: `anim.rs`, `when_nothing_may_move_everything_is_at_its_place_at_every_instant` (a
+window opened, snapped, raised, stepped back, maximized; the preview; the workspaces), and
+`tests/reduced_motion.rs`, `with_reduced_motion_nothing_of_the_desktop_slides_nor_scales`
+(workspaces, Mission Control, the on-screen display, the arrival, each seen moving first with
+the setting off).
+
 **Tests.** `motion.rs` (sherlock-ui): the durations, scales and curves. `anim.rs`: the opening
 grows and fades in together without a bounce, still moving at 200 ms, over at 250; the bar
 scales with the window around the center of both; a skipped opening shows at once.
