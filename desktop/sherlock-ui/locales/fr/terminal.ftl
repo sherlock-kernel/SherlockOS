@@ -343,3 +343,33 @@ terminal-snippet-tags-hint = disque, maintenance
 terminal-snippet-invalid = Un extrait a un nom et une commande.
 terminal-snippet-lines = Cet extrait a plusieurs lignes, et le shell de l'onglet les lancerait l'une après l'autre en les recevant : il n'est pas inséré.
 terminal-snippet-no-tab = Aucun onglet où insérer l'extrait.
+
+# Les fichiers d'un serveur à côté de son terminal (lot T-22).
+terminal-files = Fichiers du serveur
+terminal-key-files = Ctrl+Maj+O
+terminal-files-up = Dossier parent
+terminal-files-refresh = Relire le dossier
+terminal-files-new-folder = Nouveau dossier
+terminal-files-name-hint = Nom du dossier
+terminal-files-create = Créer
+terminal-files-cancel = Annuler
+terminal-files-cd = Aller ici dans le terminal
+terminal-files-close = Fermer les fichiers
+terminal-files-empty = Ce dossier est vide.
+terminal-files-drop = Déposez des fichiers ici pour les envoyer dans ce dossier.
+terminal-files-local = Cet onglet est sur cette machine
+terminal-files-local-line = Les fichiers d'un serveur s'affichent ici, à côté d'un onglet connecté depuis « Serveurs ».
+terminal-files-retry = Réessayer
+terminal-files-unreachable = Le serveur ne répond pas.
+terminal-files-login = La connexion de l'onglet n'est pas encore ouverte : connectez-vous dans le terminal, puis réessayez.
+terminal-files-not-found = Ce dossier n'existe plus.
+terminal-files-denied = Le serveur refuse l'accès à ce dossier.
+terminal-files-name = Ce nom ne peut pas servir : il est vide, ou contient « / » ou un retour à la ligne.
+terminal-files-sending = Transfert en cours…
+terminal-files-keys = Flèches : choisir · Entrée : ouvrir · Retour arrière : remonter · Échap : revenir au terminal
+terminal-files-downloaded = « { $name } » est dans { $folder }.
+terminal-files-made = Dossier « { $name } » créé.
+terminal-files-sent = { $count ->
+    [one] Un élément envoyé.
+   *[other] { $count } éléments envoyés.
+}

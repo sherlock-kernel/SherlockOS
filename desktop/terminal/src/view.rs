@@ -157,6 +157,9 @@ impl App {
             if self.panel.as_ref().is_some_and(|p| !p.fix) {
                 body = body.push(self.panel());
             }
+            if self.files.shown {
+                body = body.push(rule_vertical()).push(self.files_panel());
+            }
         }
         let window = column![
             self.title_bar(),
@@ -228,6 +231,11 @@ impl App {
         }
         let line = line
             .push(self.servers_button())
+            .push(ui::icon_button(
+                Icon::Folder,
+                crate::files_panel::text::ACTION.get(),
+                Some(Message::Action(Action::Files)),
+            ))
             .push(ui::icon_button(
                 Icon::Search,
                 t::SEARCH.get(),
@@ -456,6 +464,7 @@ impl App {
     ) -> Element<'a, Message> {
         let font_size = self.font_size;
         let keys = focused
+            && !(self.files.shown && self.files.keys)
             && self.palette.is_none()
             && self.hosts.editor.is_none()
             && self.hosts.prompt.is_none();
