@@ -3214,3 +3214,20 @@ fn polkit_s_password_is_typed_with_the_controller() {
     let _ = app.update(Message::Polkit(Event::Done("c2".into(), false)));
     assert!(app.auth.is_none() && app.menu.is_none());
 }
+
+/// Lot UX-03: the interface takes the theme of the appearance file, at its start and when
+/// it changes. Until this lot it read neither the theme nor the Accessibility settings, and
+/// stayed dark and moving whatever Control Room said. (That following the file applies
+/// « Réduire les animations » to the process is `appearance_config`'s; what the interface
+/// does with it is `motion::tests::when_nothing_may_move_everything_is_at_its_end`.)
+#[test]
+fn the_theme_of_the_appearance_file_is_taken_when_it_changes() {
+    use sherlock_ui::color::{self, Theme};
+    let before = color::active();
+    let mut app = app();
+    for theme in [Theme::Light, Theme::Dark, Theme::Light] {
+        let _ = app.update(Message::Theme(theme));
+        assert_eq!(color::active(), theme);
+    }
+    color::set_active(before);
+}

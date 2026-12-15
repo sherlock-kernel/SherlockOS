@@ -40,9 +40,20 @@ impl Server {
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
         #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
     ) -> u32 {
+        let sender = sender(&header);
+        // Who it is, asked once per sender (lot Q-292): the application when its name and
+        // hints say nothing (`origin`). Awaited, never blocking: the reply comes through this
+        // executor.
+        let pid = if sender.is_empty() || self.core.knows_sender(&sender) {
+            None
+        } else {
+            process_of(connection, &sender).await
+        };
         self.core.notify(Request {
-            sender: sender(&header),
+            sender,
+            pid,
             app_name,
             replaces_id,
             app_icon,
@@ -51,6 +62,7 @@ impl Server {
             actions,
             hints,
             expire_timeout,
+            ..Request::default()
         })
     }
 
@@ -103,6 +115,13 @@ impl Server {
 /// The unique bus name of the caller, empty on a direct connection.
 fn sender(header: &Header<'_>) -> String {
     header.sender().map(|s| s.to_string()).unwrap_or_default()
+}
+
+/// The process of the unique bus name `sender` (`GetConnectionUnixProcessID`).
+async fn process_of(connection: &zbus::Connection, sender: &str) -> Option<u32> {
+    let name = zbus::names::BusName::try_from(sender).ok()?;
+    let proxy = zbus::fdo::DBusProxy::new(connection).await.ok()?;
+    proxy.get_connection_unix_process_id(name).await.ok()
 }
 
 /// Serves `core` on the bus `builder` connects to. `Ok(None)` when another daemon already owns

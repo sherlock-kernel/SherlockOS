@@ -1,6 +1,6 @@
 //! The « À propos » page (lot D-26e): the system's version, the name of its major and its
-//! build, a link to the release notes, and the machine: its model, processor, memory, graphics
-//! cards, system disk and kernel (`about.rs`). Nothing to change: what cannot be read is left
+//! build, a link to the release notes, and the machine: its model, processor, memory, memory
+//! swap (lot S-40), graphics cards, system disk and kernel (`about.rs`). Nothing to change: what cannot be read is left
 //! out.
 
 use iced::Element;
@@ -63,6 +63,24 @@ impl App {
             let help = t::MEMORY_SIZE_HELP.get();
             let size = value(&t::gigabytes(gib));
             machine.push(self.row(Setting::Memory, width, help, size, false));
+        }
+        // zram first, then the swap file (lot S-40): their sum, and each in the help.
+        if let Some(swap) = &about.swap {
+            let total: u64 = swap.iter().map(|s| s.tenths).sum();
+            let (shown, help) = match total {
+                0 => (
+                    t::SWAP_NONE.get().to_owned(),
+                    t::SWAP_NONE_HELP.get().to_owned(),
+                ),
+                _ => {
+                    let parts: Vec<String> = swap
+                        .iter()
+                        .map(|s| t::swap_part(s.kind.into(), &t::gigabyte_tenths(s.tenths)))
+                        .collect();
+                    (t::gigabyte_tenths(total), parts.join(" "))
+                }
+            };
+            machine.push(self.row(Setting::Swap, width, help, value(&shown), false));
         }
         if !about.graphics.is_empty() {
             let cards = about

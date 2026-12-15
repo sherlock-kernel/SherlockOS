@@ -97,6 +97,10 @@ pub enum Event<'a> {
     Failed {
         step: Step,
         message: &'a str,
+        /// What went wrong, when it is one of the things the window has its own sentence
+        /// for (lot UX-08).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cause: Option<Cause>,
     },
     /// The encrypted disk's recovery key, to show once (ADR 0050).
     RecoveryKey {
@@ -113,6 +117,93 @@ pub enum RunError {
     Command(String, String),
     #[error("{0}")]
     Refused(String),
+}
+
+/// A failure the installer's window says in its own words (lot UX-08), instead of the line
+/// of the tool that met it, which the user cannot do anything with. Anything else has no
+/// cause: the window then names the step, and keeps the line for who asks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Cause {
+    /// The disk, or the room left beside the other system, is smaller than SherlockOS.
+    Small,
+    /// No room left on the disk written to.
+    Full,
+    /// The disk answered a read or a write with an error.
+    Disk,
+    /// Something else holds the disk.
+    Busy,
+    /// The disk is no longer there.
+    Gone,
+    /// The disk refuses to be written to.
+    ReadOnly,
+    /// The network left while the system came from it.
+    Network,
+}
+
+impl Cause {
+    /// The cause the system gives with `errno`.
+    pub fn of_errno(errno: i32) -> Option<Self> {
+        // The numbers of `errno(3)` on Linux, the only system the engine runs on.
+        Some(match errno {
+            28 => Self::Full,
+            5 => Self::Disk,
+            16 => Self::Busy,
+            6 | 19 | 123 => Self::Gone,
+            30 => Self::ReadOnly,
+            100 | 101 | 110 | 111 | 113 => Self::Network,
+            _ => return None,
+        })
+    }
+
+    /// The cause a tool's line says. The tools run with `LC_ALL=C` (`Runner::command`): their
+    /// lines are the C library's and curl's own, in English whatever the session speaks.
+    pub fn of_line(line: &str) -> Option<Self> {
+        let line = line.to_lowercase();
+        let says = |words: &[&str]| words.iter().any(|w| line.contains(w));
+        // The engine's own refusals first (`check`, `write_system`): they say more than the
+        // tool's line they may quote.
+        if says(&["sherlockos needs", "smaller than the system's image"]) {
+            Some(Self::Small)
+        } else if says(&["is in use (mounted or swap)"]) {
+            Some(Self::Busy)
+        } else if says(&["no space left on device"]) {
+            Some(Self::Full)
+        } else if says(&["input/output error"]) {
+            Some(Self::Disk)
+        } else if says(&["device or resource busy"]) {
+            Some(Self::Busy)
+        } else if says(&["no such device", "no medium found"]) {
+            Some(Self::Gone)
+        } else if says(&["read-only file system"]) {
+            Some(Self::ReadOnly)
+        } else if says(&[
+            "could not resolve host",
+            "temporary failure in name resolution",
+            "failed retrieving file",
+            "network is unreachable",
+            "no route to host",
+            "connection timed out",
+            "connection refused",
+            "operation too slow",
+            "failed to connect",
+            "cannot be downloaded",
+        ]) {
+            Some(Self::Network)
+        } else {
+            None
+        }
+    }
+}
+
+impl RunError {
+    /// What went wrong, when the window has a sentence for it.
+    pub fn cause(&self) -> Option<Cause> {
+        match self {
+            Self::Io(_, err) => err.raw_os_error().and_then(Cause::of_errno),
+            Self::Command(_, line) | Self::Refused(line) => Cause::of_line(line),
+        }
+    }
 }
 
 fn io_error(what: impl std::fmt::Display) -> impl FnOnce(io::Error) -> RunError {
@@ -166,6 +257,7 @@ pub fn install(plan: &Plan, paths: &Paths, events: &mut dyn Write) -> Result<(),
             runner.emit(&Event::Failed {
                 step: operation.step,
                 message: &message,
+                cause: err.cause(),
             });
             if state.mounted {
                 let target = paths.target.display().to_string();
@@ -387,7 +479,9 @@ impl Runner<'_> {
                 if state.luks.is_some() {
                     self.configure_luks(state)?;
                 }
-                self.grub_password()
+                self.grub_password()?;
+                self.swap_file();
+                Ok(())
             }
             Step::Account => self.account(),
             Step::Keyring => {
@@ -1415,6 +1509,21 @@ impl Runner<'_> {
         Ok(())
     }
 
+    /// The swap file in `/swap`, behind zram (lot S-40, ADR 0071), once fstab is written: made
+    /// by the system's own `sherlockos-swapfile`, the program of its migration, which sizes it for
+    /// this machine, leaves it out on a disk with less than 64 GiB free and adds its fstab line;
+    /// turned on at the first start. Never a reason to stop: zram is there, and the journal says
+    /// why the file is not.
+    fn swap_file(&mut self) {
+        if !self.target(steps::SWAPFILE_PROGRAM).is_file() {
+            self.note("no sherlockos-swapfile in the system: no swap file");
+            return;
+        }
+        if let Err(err) = self.chroot(&[steps::SWAPFILE_PROGRAM]) {
+            self.note(&format!("!! no swap file: {err}"));
+        }
+    }
+
     /// The Wi-Fi joined on the key, carried into the installed system, so that it starts on that
     /// network (issue #832). Never a reason to stop: without it, the system asks for the network
     /// at its first session. Neither the network's name (a profile's file is named after it) nor
@@ -1724,6 +1833,86 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
+
+    /// Lot UX-08: the failures the window says in its own words are known by their cause,
+    /// from the system's error or from the line of the tool, which runs with `LC_ALL=C`.
+    #[test]
+    fn a_failure_the_window_has_a_sentence_for_carries_its_cause() {
+        let io = |errno| RunError::Io("write".into(), io::Error::from_raw_os_error(errno));
+        assert_eq!(io(28).cause(), Some(Cause::Full));
+        assert_eq!(io(5).cause(), Some(Cause::Disk));
+        assert_eq!(io(16).cause(), Some(Cause::Busy));
+        assert_eq!(io(19).cause(), Some(Cause::Gone));
+        assert_eq!(io(30).cause(), Some(Cause::ReadOnly));
+        assert_eq!(io(101).cause(), Some(Cause::Network));
+        // Not found, not permitted: nothing the user can be told more about.
+        assert_eq!(io(2).cause(), None);
+        assert_eq!(io(1).cause(), None);
+        let tool = |line: &str| RunError::Command("mkfs.btrfs /dev/sda2".into(), line.into());
+        for (line, cause) in [
+            ("write error: No space left on device", Cause::Full),
+            ("ERROR: unable to read: Input/output error", Cause::Disk),
+            ("/dev/sda2: Device or resource busy", Cause::Busy),
+            ("open /dev/sda: No such device or address", Cause::Gone),
+            ("mount: /mnt: Read-only file system.", Cause::ReadOnly),
+            (
+                "curl: (6) Could not resolve host: packages.sherlockos.org",
+                Cause::Network,
+            ),
+            (
+                "error: failed retrieving file 'core.db' from mirror",
+                Cause::Network,
+            ),
+        ] {
+            assert_eq!(tool(line).cause(), Some(cause), "{line}");
+        }
+        assert_eq!(tool("unrecognized option '--frobnicate'").cause(), None);
+        // The engine's own refusals, as `check` and `write_system` write them.
+        let refused = |line: &str| RunError::Refused(line.into()).cause();
+        assert_eq!(
+            refused("/dev/sda holds 8000000000 bytes, SherlockOS needs 20000000000"),
+            Some(Cause::Small)
+        );
+        assert_eq!(
+            refused("1000 bytes free on /dev/sda, SherlockOS needs 20000000000"),
+            Some(Cause::Small)
+        );
+        assert_eq!(
+            refused("/dev/sda3 is smaller than the system's image"),
+            Some(Cause::Small)
+        );
+        assert_eq!(
+            refused("/dev/sda is in use (mounted or swap)"),
+            Some(Cause::Busy)
+        );
+        assert_eq!(
+            refused("the index cannot be downloaded: timed out"),
+            Some(Cause::Network)
+        );
+        assert_eq!(refused("/dev/sda has no EFI partition to share"), None);
+    }
+
+    /// The event keeps its shape for a failure without cause, and names the cause in a word
+    /// otherwise.
+    #[test]
+    fn the_failed_event_names_its_cause_in_a_word() {
+        let event = |cause| {
+            serde_json::to_string(&Event::Failed {
+                step: Step::Partition,
+                message: "sfdisk",
+                cause,
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            event(None),
+            r#"{"event":"failed","step":"partition","message":"sfdisk"}"#
+        );
+        assert_eq!(
+            event(Some(Cause::ReadOnly)),
+            r#"{"event":"failed","step":"partition","message":"sfdisk","cause":"read-only"}"#
+        );
+    }
 
     /// A Wi-Fi profile as NetworkManager writes it once the network page joined a WPA2 network
     /// (made-up name and password).

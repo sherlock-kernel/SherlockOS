@@ -1,0 +1,36 @@
+[package]
+name = "dynamic-lock"
+description = "The session locks when the user's phone leaves (ADR 0074): the presence state machine and the locker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-dynamic-lock"
+path = "src/main.rs"
+
+[dependencies]
+# The setting `dynamic-lock.conf` (workspace crate).
+desktop-config = { path = "../desktop-config" }
+# logind's LockSession on the system bus: the version and features system-services pins
+# (blocking API, its own small executor, no tokio).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+thiserror = "=2.0.21"
+# The L2CAP channel and the raw HCI socket, poll(2): the version the workspace pins.
+libc = "=0.2.191"
+tracing = "=0.1.44"
+# BlueZ read and watched on the system bus (workspace crate).
+system-services = { path = "../system-services" }
+# The notification's texts (workspace crate), without iced.
+sherlock-ui = { path = "../sherlock-ui", default-features = false }
+# The service's log on its error output, which sherlockos-session writes to the session log: the
+# version the programs that log already pin.
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+[lints]
+workspace = true

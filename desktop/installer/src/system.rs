@@ -9,11 +9,13 @@ use std::time::Duration;
 
 use iced::futures::channel::mpsc;
 use install_engine::disks::{self, Disk};
+use install_engine::run::Cause;
 use install_engine::{Plan, Step};
 use serde::Deserialize;
 use system_services::network::{self as nm, Credentials, Network, Outcome, Wifi};
 use system_services::{Problem, bus};
 
+use crate::failure::{Failure, Said};
 use crate::model::Link;
 
 /// The engine, as the package installs it.
@@ -261,6 +263,9 @@ pub enum Event {
     Failed {
         step: Step,
         message: String,
+        /// What went wrong, when the window has a sentence for it (lot UX-08).
+        #[serde(default)]
+        cause: Option<Cause>,
     },
     /// The encrypted disk's recovery key, shown once at the end (ADR 0050).
     RecoveryKey {
@@ -268,11 +273,15 @@ pub enum Event {
     },
     /// Not from the engine: it could not be started, or stopped without saying why.
     #[serde(skip)]
-    Stopped(String),
+    Stopped(Failure),
 }
 
 /// Hashes the password with `openssl passwd -6`, the password on its standard input only.
-pub fn hash(password: &str) -> Result<String, String> {
+pub fn hash(password: &str) -> Result<String, Failure> {
+    hash_with(password).map_err(|line| Failure::new(Said::Password, line))
+}
+
+fn hash_with(password: &str) -> Result<String, String> {
     let mut child = Command::new("openssl")
         .args(["passwd", "-6", "-stdin"])
         .stdin(Stdio::piped())
@@ -304,12 +313,13 @@ pub fn install(plan: &Plan) -> mpsc::UnboundedReceiver<Event> {
     let spawned = std::thread::Builder::new()
         .name("engine".into())
         .spawn(move || {
-            let stop = |message: String| {
-                let _ = sender.unbounded_send(Event::Stopped(message));
+            let stop = |failure: Failure| {
+                let _ = sender.unbounded_send(Event::Stopped(failure));
             };
+            let unstarted = |line: String| Failure::new(Said::Unstarted, line);
             let text = match text {
                 Ok(text) => text,
-                Err(err) => return stop(err.to_string()),
+                Err(err) => return stop(unstarted(err.to_string())),
             };
             let child = Command::new("pkexec")
                 .args([ENGINE, "run", "-"])
@@ -319,13 +329,13 @@ pub fn install(plan: &Plan) -> mpsc::UnboundedReceiver<Event> {
                 .spawn();
             let mut child = match child {
                 Ok(child) => child,
-                Err(err) => return stop(format!("pkexec: {err}")),
+                Err(err) => return stop(unstarted(format!("pkexec: {err}"))),
             };
             if let Some(mut stdin) = child.stdin.take() {
                 // Dropped at the end of this block: the engine reads up to the end of the plan.
-                if let Err(err) = stdin.write_all(text.as_bytes()) {
-                    return stop(format!("pkexec: {err}"));
-                }
+                // A pipe closed here is `pkexec` gone before the engine read: its status, below,
+                // says why (the question closed, most often).
+                let _ = stdin.write_all(text.as_bytes());
             }
             let mut finished = false;
             if let Some(stdout) = child.stdout.take() {
@@ -340,8 +350,12 @@ pub fn install(plan: &Plan) -> mpsc::UnboundedReceiver<Event> {
                 }
             }
             match child.wait() {
-                Ok(status) if !finished => stop(format!("{status}")),
-                Err(err) if !finished => stop(err.to_string()),
+                Ok(status) if !finished => stop(Failure::of_pkexec(
+                    status.code(),
+                    status.to_string(),
+                    Said::Ended,
+                )),
+                Err(err) if !finished => stop(Failure::new(Said::Ended, err.to_string())),
                 _ => {}
             }
         });
@@ -352,18 +366,29 @@ pub fn install(plan: &Plan) -> mpsc::UnboundedReceiver<Event> {
 }
 
 /// Reads Windows on `device` as root, writing nothing (`sherlockos-install probe`, ADR 0049).
-pub fn probe(device: &std::path::Path) -> Result<install_engine::probe::Probe, String> {
+pub fn probe(device: &std::path::Path) -> Result<install_engine::probe::Probe, Failure> {
     let output = Command::new("pkexec")
         .arg(ENGINE)
         .arg("probe")
         .arg(device)
         .stdin(Stdio::null())
         .output()
-        .map_err(|err| format!("pkexec: {err}"))?;
+        .map_err(|err| Failure::new(Said::Unstarted, format!("pkexec: {err}")))?;
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+        let line = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let line = if line.is_empty() {
+            output.status.to_string()
+        } else {
+            line
+        };
+        return Err(Failure::of_pkexec(
+            output.status.code(),
+            line,
+            Said::Windows,
+        ));
     }
-    serde_json::from_slice(&output.stdout).map_err(|err| err.to_string())
+    serde_json::from_slice(&output.stdout)
+        .map_err(|err| Failure::new(Said::Windows, err.to_string()))
 }
 
 /// Whether the machine is a laptop, which the window encrypts by default (ADR 0050): its

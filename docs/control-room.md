@@ -149,10 +149,12 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Son » | Output and microphone to use, the volume of each | PipeWire, through `pactl` | « Every application » |
 | « Bluetooth » | « Mettre en pause quand tu retires un écouteur » (ADR 0073, lot EB-05b), on by default | `$XDG_CONFIG_HOME/sherlockos/earbuds.conf` (`pause-on-removal`) | « `sherlockos-earbuds` », « at the next earbud taken out » |
 | « Verrouillage » | Delay before the lock: 1 to 60 minutes, or never; « Prévenir avant de verrouiller »: 5, 10, 15 or 30 s of darkened screens with a countdown, or « Non » (D-25o) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`idle-minutes`, `warn-seconds`) | « Compositor (D-25a », « D-25o) » |
+| « Verrouillage » | « Verrouiller quand mon téléphone s'éloigne », the phone among the paired phones, « Sensibilité »: « Basse », « Moyenne » or « Haute » (lot DL-04, ADR 0074) | `$XDG_CONFIG_HOME/sherlockos/dynamic-lock.conf` (`enabled`, `phone`, `sensitivity`) | « `sherlockos-dynamic-lock` within a second » |
 | « Énergie » | When the screens go off without input: 1 to 60 minutes, or never (D-32); the brightness, the energy profile and the battery are not files (below) | `$XDG_CONFIG_HOME/sherlockos/power.conf` (`screen-off-minutes`) | « Compositor (D-38) » |
 | « Presse-papiers » | Clipboard history on or off, kept on disk or in memory (lot D-42) | `$XDG_CONFIG_HOME/sherlockos/clipboard.conf` (`history`, `keep-on-disk`) | « Compositor (D-42) » |
 | « Sherlock », « Présences » | Where Sherlock shows itself (lot A-24c): in its panel, the companion on the screen, its head in the bar, each on or off; « Tenues de saison », his outfit by the date (lot M-02) | `$XDG_CONFIG_HOME/sherlockos/sherlock.conf` (`panel`, `companion`, `bar`, `seasons`) | « the launcher as its panel opens », « the companion », « the bar within 250 ms », « the outfit when the model is read next » |
 | « Sherlock » | Its alerts (lot A-22): disk almost full and its threshold (5 to 25 % free), failed service, worn battery and its threshold (50 to 80 % of its capacity), updates waiting, each on or off | `$XDG_CONFIG_HOME/sherlockos/alerts.conf` (`disk`, `disk-percent`, `units`, `battery`, `battery-percent`, `updates`) | « `sherlockd --watch` », « at its next round (A-22) » |
+| « Sherlock », « Toujours autorisées » | The actions Sherlock runs without asking (lot A-59, ADR 0031): each tool kept with « Toujours autoriser » in the consent window, by its name, with « Retirer », which makes Sherlock ask for it again; read each time the page opens, written off the interface thread on the file as it is | `$XDG_CONFIG_HOME/sherlockos/sherlock-allowed.conf` (`desktop_config::consent`) | « Sherlock's consent window » in `docs/compositor.md` |
 | « Sherlock », « Mémoire » | Sherlock's memory (lot A-23b): each fact read, changed in place (`sherlock_memory::sentence`'s rules: one line, 180 bytes, nothing hidden, no Markdown mark at its start, the reason shown otherwise) or forgotten, and « Tout oublier », pressed twice; read again each time the page opens, read and written off the interface thread; each change made on the file as it is when written, by the fact's text, so that a fact Sherlock kept meanwhile stays (lot A-23c) | `$XDG_STATE_HOME/sherlock/memoire.md` (`sherlock-memory`) | « sherlockd's memory server (A-23) » |
 | « Sherlock », « Serveurs MCP » | The user's MCP servers (lot A-44, ADR 0070): each with its command line or why it is left out (a wrong name, one of Sherlock's own, neither command nor address; a remote one kept and not started), switched on or off; « Vérifier » runs `sherlockd --mcp-check` on a thread of its own and says how many tools, in how long, or why it does not start, then shows each tool on its switch and the end of the server's log (`$XDG_STATE_HOME/sherlock/mcp/<name>.log`); « Retirer », pressed twice; « Ajouter un serveur »: a name, a command line split as a shell would without expanding anything, `NAME=value` variables, checked at once once added; « Importer de Claude Desktop » when its file is there, taking only the names not here yet; « Ouvrir le fichier ». Read again each time the page opens, read and written off the interface thread, each change made on the file as it is when written | `$XDG_CONFIG_HOME/sherlock/mcp.json` (`sherlock-mcp`), `$XDG_CONFIG_HOME/Claude/claude_desktop_config.json` read only | « sherlockd's MCP clients (A-43) » |
 | « Mises à jour » | The mode of the automatic updates (« Installer », « Me prévenir », « Jamais »), their time (half-hour steps) and the least battery they install on (lot D-26k3) | `/etc/sherlockos/update.conf` (`mode`, `time`, `min_battery`), through `pkexec sherlockos-update-settings` | « `sherlockos-update` (S-19) » |
@@ -219,6 +221,48 @@ network in use, with its secrets. Every call goes to NetworkManager on the syste
 interface thread (`system_services::network`, shared with the bar), and polkit asks where its
 policy wants it; the secrets are bounded (256 bytes, 32 for a name) and never logged.
 
+**The saved networks (lot UX-30).** The networks around come in the parts the bar shows them
+in (`network::arranged`): the one in use, « Réseaux connus » (the saved ones around), then
+« Autres réseaux » by signal. Under them, « Réseaux enregistrés » lists every Wi-Fi connection
+NetworkManager keeps (`system_services::saved_wifi`), around or not: « Connecté », « À portée »
+or « Hors de portée ». A saved network out of reach is there and nowhere else. They are in
+the order NetworkManager tries them when several are around: the highest
+`connection.autoconnect-priority` first, then the one used last (`connection.timestamp`),
+then by name. A network opens on its settings, which arrive as a row of a list does
+(`motion::Appear::ROW`; at once with « Réduire les animations »):
+
+| Setting | What it changes |
+| --- | --- |
+| « Rejoindre automatiquement » | `connection.autoconnect` |
+| « Connexion limitée » | `connection.metered`: yes, or back to NetworkManager's own guess |
+| « Mot de passe », « Afficher » | Reads the password NetworkManager keeps (`GetSecrets`), once polkit let it; only for a personal network or a WEP key |
+| « Oublier ce réseau » | Deletes the connection, after « Oublier … ? » was confirmed |
+
+A setting is changed as NetworkManager's own tools change one: the connection's settings are
+read, one key changes, and the whole goes back to `Update`, which keeps the secrets it has
+when it is given none. Only Wi-Fi connections are changed or deleted from here.
+
+Before a password is shown, Control Room asks polkit for the action
+`org.sherlockos.wifi.show-password` (`system_services::authority`, the policy
+`org.sherlockos.wifi.policy`): an administrator's password, every time, typed in the
+session's sheet under « Afficher le mot de passe d'un réseau Wi-Fi » (`docs/auth-agent.md`).
+Nothing runs as root for it, and the check does not replace NetworkManager's own policy,
+which still decides who may read the secret: it is the question a password manager asks
+before it shows a password. Refused or given up, nothing is read. Shown, the password is
+hidden again after a minute, when another network is opened, when « Masquer » is pressed or
+when the page is left, and the memory that held it is wiped; it is never logged.
+
+Tests: `system-services/tests/saved_wifi.rs` runs the module against a stand-in for
+NetworkManager's settings and for polkit on a private bus (the list and its order with a
+cable among the connections, a change sent back whole with its key alone changed and no
+secret, a network forgotten, a cable neither changed nor deleted, a password read, polkit
+asked for this program with a question allowed, its no and an unknown action); `scenarios/
+network.rs` drives the page on the same kind of data (the parts, a network opened, the
+question before forgetting, a password shown only once read and not staying, a failure said
+under its network) and writes `network-saved-*`.
+
+![The saved networks, one opened](../desktop/visual-check/references/control-room-network-saved-wide-dark.png)
+
 **One window (lot D-26n).** `control-room --page <id>` opens a page: `displays`, `network`,
 `bluetooth`, `energy`, `sound`, `appearance`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
 `$XDG_RUNTIME_DIR/sherlockos-control-room.sock`; a second one hands it its page (one line of at
@@ -252,6 +296,16 @@ everything at once; « Garder après la déconnexion » is disabled while the hi
 
 **Lock.** `lock.conf` is the file of D-25a, read by the compositor live; Control Room writes it
 with `desktop_config::lock`.
+
+**Dynamic lock.** `dynamic-lock.conf` is written with `desktop_config::dynamic_lock` (lot DL-04,
+`src/dynamic_lock.rs`, `docs/dynamic-lock.md`). While « Verrouillage » is open, the page reads
+the paired phones from BlueZ (no scan) at each of its signals, and the service's `State` on the
+session bus every 2 s. Without a paired phone, the card says to pair one and leads to
+« Bluetooth ». When the switch is turned on with no phone chosen, it takes the first paired phone.
+Turned off, it keeps the phone for next time. Under the menus: the service's state with the
+phone's name, the phone's battery when BlueZ gives one (`Battery1`), or « Le service du
+verrouillage dynamique ne répond pas » when nobody answers on the bus. The file is not one of
+`sherlockd`'s settings: Sherlock does not turn the dynamic lock on or off.
 
 **Default applications.** Each kind covers several types: the browser `x-scheme-handler/https`,
 `http` and `text/html`; images PNG, JPEG, GIF and WebP; and so on (`apps::Kind::types`). The
@@ -465,7 +519,10 @@ page opens (`src/about.rs`), each part left out when it cannot be read.
 - « Cet ordinateur »: the model from DMI (`/sys/class/dmi/id`: the maker as people say it, « Lenovo »
   for « LENOVO »; Lenovo's model is in `product_version`; what a firmware writes when nobody told
   it, « To Be Filled By O.E.M. », is left out), the processor and its logical cores
-  (`/proc/cpuinfo`), the memory (`MemTotal`, in GiB rounded up), each graphics card
+  (`/proc/cpuinfo`), the memory (`MemTotal`, in GiB rounded up), the « Mémoire d'échange » (lot
+  S-40, `docs/disk.md`: `/proc/swaps`, their sum, and in the help line zram « compressés en
+  mémoire », then the swap file « dans un fichier sur le disque », or a partition, each to a tenth
+  of GiB; « Aucune » without one; read only), each graphics card
   (`/sys/class/drm/card*`, named by its PCI ids in hwdata's `pci.ids`, a dependency of the
   package: « NVIDIA GeForce RTX 3060 Mobile / Max-Q »; its ids without the file), and the system
   disk, its size and free room (`statvfs` of `/`).
@@ -834,7 +891,10 @@ The field on top of the sidebar finds a setting by its name, its page or the wor
 for it (`texts::*_WORDS`), without case nor accents. Every word typed must be found. Names that
 start with the query come first. The part of the name that matched is drawn in green. Enter or a
 click opens the page of the setting, and the setting is lit with the selection's blue, which
-fades out over `SPOTLIGHT`. Escape empties the field. Ctrl+F puts the keyboard in it.
+fades out over `SPOTLIGHT` (a `Fade::always`: it is the answer and moves nothing, so it shows
+under « Réduire les animations » too, when the page is there at once and the results do not
+come one after the other; lot UX-03, test
+`when_nothing_may_move_a_page_is_there_at_once_and_the_found_setting_is_still_lit`). Escape empties the field. Ctrl+F puts the keyboard in it.
 
 ## Motion and sizes
 
@@ -970,8 +1030,10 @@ appearance file (`ReduceMotion`, `ReduceTransparency`, `IncreaseContrast`, `Effe
 a slow machine, the compositor sets « Réduits » by itself at the first session, unless one was
 chosen: lot D-26q, "Light mode" in `docs/compositor.md`):
 
-- reduce motion: `sherlock_ui::motion::set_reduced` (what only decorates jumps to its end), and
-  in the compositor no opening or closing animation and no minimize effect;
+- reduce motion: `sherlock_ui::motion::set_reduced`, read through `motion::still()`: every
+  spring and fade of the kit is at its target at once (lot UX-03, "Motion" in
+  `docs/sherlock-ui.md`), and in the compositor nothing slides, scales nor bounces
+  (`docs/compositor.md`);
 - reduce transparency: every glass of the palette opaque, laid over the desktop color (the
   compositor has no blur to replace: the veil is the glass itself);
 - increase contrast: the opaque glass, borders and dividers two and a half times as present,

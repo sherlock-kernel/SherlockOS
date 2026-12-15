@@ -10,6 +10,7 @@ use sherlock_ui::notifications as ui;
 use zbus::zvariant::OwnedValue;
 
 use crate::markup::{self, Span};
+use crate::origin::Origin;
 use crate::picture;
 
 /// The key of the action a click on the bubble itself triggers.
@@ -41,8 +42,9 @@ pub enum Reason {
 }
 
 /// The picture of a notification, from the `image-data`, `image-path` hints or `app_icon`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum Icon {
+    #[default]
     None,
     /// An icon name of the theme: not looked up yet (see `docs/notifications.md`).
     Name(String),
@@ -61,6 +63,11 @@ pub enum Icon {
 #[derive(Debug, Default)]
 pub struct Request {
     pub sender: String,
+    /// The process of the sender, when the server asked the bus for it (lot Q-292).
+    pub pid: Option<u32>,
+    /// The application it comes from, when the core found it (`origin::Resolver`); else the
+    /// application name as it came.
+    pub origin: Option<Arc<Origin>>,
     pub app_name: String,
     pub replaces_id: u32,
     pub app_icon: String,
@@ -76,7 +83,11 @@ pub struct Notification {
     pub id: u32,
     /// The unique bus name of the application: only it may replace or close the notification.
     pub sender: String,
+    /// The application name as the application gave it.
     pub app_name: String,
+    /// The application it comes from (lot Q-292): the name and the icon shown, the desktop
+    /// entry a click brings forward.
+    pub origin: Arc<Origin>,
     pub summary: String,
     pub body: Vec<Span>,
     pub icon: Icon,
@@ -118,10 +129,14 @@ impl Notification {
             .take(MAX_ACTIONS)
             .map(|[key, label]| (key.clone(), markup::clean(label, ui::MAX_LABEL_CHARS)))
             .collect();
+        let origin = request
+            .origin
+            .unwrap_or_else(|| Arc::new(Origin::plain(&request.app_name)));
         Self {
             id,
             sender: request.sender,
             app_name: markup::clean(&request.app_name, ui::MAX_APP_NAME_CHARS),
+            origin,
             summary: markup::clean(&request.summary, ui::MAX_SUMMARY_CHARS),
             body: markup::parse(&request.body, ui::MAX_BODY_CHARS),
             icon: icon(&request.app_icon, hints),
@@ -129,11 +144,26 @@ impl Notification {
             urgency,
             timeout,
             resident: hint::<bool>(hints, "resident").unwrap_or(false),
-            desktop_entry: hint::<String>(hints, "desktop-entry")
-                .as_deref()
-                .and_then(desktop_entry),
+            desktop_entry: desktop_entry_hint(hints),
             received: SystemTime::now(),
         }
+    }
+
+    /// The name of its application, « Application » when none was found.
+    pub fn app(&self) -> &str {
+        if self.origin.unknown() {
+            ui::text::UNKNOWN_APP.get()
+        } else {
+            &self.origin.name
+        }
+    }
+
+    /// The desktop entry of its application: the one found, else the hint's.
+    pub fn app_entry(&self) -> Option<&str> {
+        self.origin
+            .desktop_id
+            .as_deref()
+            .or(self.desktop_entry.as_deref())
     }
 
     /// Whether a click on the bubble invokes an action.
@@ -151,16 +181,34 @@ impl Notification {
     }
 }
 
+/// The `desktop-entry` hint of `hints`, as it is kept.
+pub fn desktop_entry_hint(hints: &HashMap<String, OwnedValue>) -> Option<String> {
+    hint::<String>(hints, "desktop-entry")
+        .as_deref()
+        .and_then(desktop_entry)
+}
+
+/// The `desktop-entry` hint of `hints` as it came, when it is a desktop file id: an id that
+/// ends in `.desktop` of its own (`org.telegram.desktop`) is not cut (lot Q-292).
+pub fn raw_desktop_entry_hint(hints: &HashMap<String, OwnedValue>) -> Option<String> {
+    hint::<String>(hints, "desktop-entry").filter(|id| desktop_id(id))
+}
+
 /// A `desktop-entry` hint as it is kept: `.desktop` taken off, a desktop file id only.
 pub fn desktop_entry(value: &str) -> Option<String> {
     let id = value.strip_suffix(".desktop").unwrap_or(value);
-    let valid = !id.is_empty()
+    desktop_id(id).then(|| id.to_owned())
+}
+
+/// Whether `id` is a desktop file id: letters, digits, `.`, `-` and `_`, not starting with a
+/// dot or a dash, `MAX_DESKTOP_ENTRY_BYTES` at most.
+pub fn desktop_id(id: &str) -> bool {
+    !id.is_empty()
         && id.len() <= MAX_DESKTOP_ENTRY_BYTES
         && !id.starts_with(['.', '-'])
         && id
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
-    valid.then(|| id.to_owned())
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
 fn hint<T>(hints: &HashMap<String, OwnedValue>, key: &str) -> Option<T>
@@ -186,7 +234,16 @@ fn icon(app_icon: &str, hints: &HashMap<String, OwnedValue>) -> Icon {
 }
 
 /// An icon given as text: a `file://` URI or an absolute path, read now; or a theme name.
-fn named(text: &str) -> Icon {
+pub(crate) fn named(text: &str) -> Icon {
+    named_with(text, themed)
+}
+
+/// `named`, the theme names looked up in `lookup` (the tests' folders).
+pub(crate) fn named_in(text: &str, lookup: &icon_theme::Lookup) -> Icon {
+    named_with(text, |name| themed_in(lookup, name))
+}
+
+fn named_with(text: &str, themed: impl Fn(&str) -> Icon) -> Icon {
     let text = text.trim();
     match text.strip_prefix("file://").unwrap_or(text) {
         "" => Icon::None,

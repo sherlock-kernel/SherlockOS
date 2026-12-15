@@ -31,6 +31,8 @@ pub enum Fix {
     Network,
     Login,
     Install,
+    /// Sherlock's page of Control Room, from the settings (lot A-53).
+    Settings,
 }
 
 /// Claude Code's installation page, as the launcher's sentence names it.
@@ -43,6 +45,7 @@ impl Fix {
             Fix::Network => Some(("control-room", &["--page", "network"])),
             Fix::Login => Some(("sherlockos-terminal", &["-e", "claude"])),
             Fix::Install => None,
+            Fix::Settings => Some(("control-room", &["--page", "sherlock"])),
         }
     }
 

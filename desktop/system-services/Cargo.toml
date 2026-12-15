@@ -31,5 +31,16 @@ futures = { version = "=0.3.34", default-features = false, features = ["std", "a
 async-io = "=2.6.0"
 futures-lite = { version = "=2.6.1", default-features = false, features = ["std"] }
 
+# The keyring's prompter (lot UX-04): the password typed in the sheet goes back to the keyring
+# under gcr's secret exchange (`sx-aes-1`), which is a Diffie-Hellman agreement on the 1536-bit
+# group of IKE, HKDF with SHA-256 and AES-128 in CBC. RustCrypto's crates, none written here;
+# `sha2` and `base64` at the versions the workspace already builds.
+crypto-bigint = { version = "=0.5.5", default-features = false, features = ["zeroize"] }
+hkdf = "=0.12.4"
+sha2 = "=0.10.9"
+aes = { version = "=0.8.4", features = ["zeroize"] }
+cbc = { version = "=0.1.2", features = ["alloc", "zeroize"] }
+base64 = "=0.22.1"
+
 [lints]
 workspace = true

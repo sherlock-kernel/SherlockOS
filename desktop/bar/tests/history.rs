@@ -17,6 +17,7 @@ mod tests {
     use bar::history;
     use iced::futures::StreamExt;
     use notifications::core::{Core, Sink};
+    use notifications::origin::Resolver;
     use notifications::server;
     use zbus::zvariant::Value;
 
@@ -70,10 +71,13 @@ mod tests {
             })
         }
 
-        /// The notification daemon on this bus, without bubbles.
+        /// The notification daemon on this bus, without bubbles, and without the session's
+        /// desktop files or processes to find the applications among (lot Q-292).
         fn serve(&self) -> Arc<Core> {
             let sink: Sink = Box::new(|_| {});
             let core = Core::new(sink, None);
+            let nothing = self.dir.join("origins");
+            core.set_origins(Resolver::new(Vec::new(), Vec::new(), nothing, Vec::new()));
             let builder =
                 zbus::blocking::connection::Builder::address(self.address.as_str()).unwrap();
             let served = server::start(builder, &core).unwrap();

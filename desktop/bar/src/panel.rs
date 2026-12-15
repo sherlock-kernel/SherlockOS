@@ -3,7 +3,7 @@
 //! notification centre under it (opened by the clock), as on a Mac. Their size, their place,
 //! and their views.
 
-use iced::widget::{Column, column, container, mouse_area, opaque, row, space, text};
+use iced::widget::{Column, column, container, mouse_area, opaque, row, space, svg, text};
 use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::component::{self as ui};
 use sherlock_ui::icon::Icon;
@@ -29,6 +29,9 @@ thread_local! {
     /// The logical height of the bar's screen, when the compositor gave it: a panel never goes
     /// past its bottom (UI-08). On the interface thread, set when a panel opens.
     static SCREEN_HEIGHT: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+    /// Whether the panel of the clock keeps room for « En cours de lecture » (D-79): set when
+    /// a popup opens, from the players there then, and kept while it is open.
+    static MEDIA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Room kept free under a panel, above the bottom of the screen (where the dock may be).
@@ -40,6 +43,38 @@ pub const CENTER_MIN: f32 = 120.0;
 /// Tells the panels the logical height of the screen (`None`: unknown, the board's sizes).
 pub fn reserve_screen(height: Option<f32>) {
     SCREEN_HEIGHT.with(|cell| cell.set(height));
+}
+
+/// Tells the panel of the clock whether to keep room for « En cours de lecture ».
+pub fn reserve_media(on: bool) {
+    MEDIA.with(|cell| cell.set(on));
+}
+
+/// The room « En cours de lecture » takes in the panel of the clock: its glass and the gap
+/// above it, when the panel keeps room for it.
+pub fn media_room() -> f32 {
+    if MEDIA.with(std::cell::Cell::get) {
+        panels::MEDIA_HEIGHT + panels::PANEL_GAP
+    } else {
+        0.0
+    }
+}
+
+/// The height of the notification centre, and of everything, in the panel of the clock with or
+/// without the card (`card`), within the panel's content: the centre takes the room the card
+/// leaves (more when it left after the panel opened, less when it came), `CENTER_MIN` at least;
+/// beyond, everything scrolls.
+pub fn calendar_heights(card: bool) -> (f32, f32) {
+    let (_, content) = Panel::Calendar.content_size();
+    let above = panels::CALENDAR_HEIGHT
+        + panels::PANEL_GAP
+        + if card {
+            panels::MEDIA_HEIGHT + panels::PANEL_GAP
+        } else {
+            0.0
+        };
+    let center = (content - above).max(CENTER_MIN);
+    (center, above + center)
 }
 
 /// The height a panel may take under the bar, down to `SCREEN_ROOM` above the bottom of the
@@ -57,7 +92,7 @@ pub fn available() -> f32 {
 /// The height of the notification centre under the calendar: the board's, else what the
 /// screen leaves, `CENTER_MIN` at least.
 pub fn center_height() -> f32 {
-    let left = available() - panels::CALENDAR_HEIGHT - panels::PANEL_GAP;
+    let left = available() - panels::CALENDAR_HEIGHT - panels::PANEL_GAP - media_room();
     left.clamp(CENTER_MIN, panels::CENTER_HEIGHT)
 }
 
@@ -76,7 +111,7 @@ impl Panel {
             Self::Control => (panels::QUICK_WIDTH, panels::CONTROL_HEIGHT),
             Self::Calendar => (
                 panels::CENTER_WIDTH,
-                panels::CALENDAR_HEIGHT + panels::PANEL_GAP + center_height(),
+                panels::CALENDAR_HEIGHT + panels::PANEL_GAP + media_room() + center_height(),
             ),
         }
     }
@@ -243,7 +278,7 @@ fn notice(line: &str) -> Element<'_, Message> {
     container(line).center(Length::Fill).into()
 }
 
-/// The card of an application: its tile and name and « × » that clears them all, then its newest
+/// The card of an application: its icon (or initial) and name and « × » that clears them all, then its newest
 /// notifications, all of them once `open` (« N autres notifications », D-23d).
 fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message> {
     let initial: String = group
@@ -252,13 +287,21 @@ fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message>
         .next()
         .map(|c| c.to_uppercase().collect())
         .unwrap_or_default();
-    let tile = container(
-        text(initial)
-            .font(typography::UI_SEMIBOLD)
-            .size(panels::TILE_LETTER_SIZE),
-    )
-    .center(panels::TILE)
-    .style(panels::tile);
+    // The icon of the application the daemon found (lot Q-292), else its initial.
+    let tile: Element<'_, Message> = match &group.icon {
+        Some(icon) => svg(icon.clone())
+            .width(panels::TILE)
+            .height(panels::TILE)
+            .into(),
+        None => container(
+            text(initial)
+                .font(typography::UI_SEMIBOLD)
+                .size(panels::TILE_LETTER_SIZE),
+        )
+        .center(panels::TILE)
+        .style(panels::tile)
+        .into(),
+    };
     let small = |s: &str| -> Element<'_, Message> {
         text(s.to_owned())
             .font(typography::UI)
@@ -541,6 +584,42 @@ mod tests {
         assert_eq!(height, Panel::Calendar.content_size().1);
         assert!(center_height() < panels::CENTER_HEIGHT);
         reserve_screen(None);
+    }
+
+    #[test]
+    fn the_media_card_takes_its_room_from_the_screen_then_from_the_centre() {
+        let top = metrics::TOP_BAR_MARGIN_TOP + metrics::TOP_BAR_HEIGHT + panels::BELOW_BAR;
+        reserve_media(true);
+        // On the 1440 × 900 reference screen everything fits, the centre whole.
+        reserve_screen(Some(900.0));
+        let (_, height) = Panel::Calendar.size();
+        assert_eq!(height, Panel::Calendar.content_size().1);
+        assert!(top + height + SCREEN_ROOM <= 900.0);
+        assert_eq!(center_height(), panels::CENTER_HEIGHT);
+        assert_eq!(calendar_heights(true), (panels::CENTER_HEIGHT, height));
+        // The player quits while the panel is open: the centre takes its room.
+        let (center, all) = calendar_heights(false);
+        assert_eq!(all, height);
+        assert_eq!(
+            center,
+            panels::CENTER_HEIGHT + panels::MEDIA_HEIGHT + panels::PANEL_GAP
+        );
+        // On every screen, the panel within it.
+        for screen in SCREENS {
+            reserve_screen(Some(screen));
+            let (_, height) = Panel::Calendar.size();
+            assert!(top + height + SCREEN_ROOM <= screen + 0.01, "{screen}");
+        }
+        // A player came after the panel opened without room for it: the centre gives it room.
+        reserve_media(false);
+        reserve_screen(None);
+        let (center, all) = calendar_heights(true);
+        assert_eq!(all, Panel::Calendar.content_size().1);
+        assert_eq!(
+            center,
+            panels::CENTER_HEIGHT - panels::MEDIA_HEIGHT - panels::PANEL_GAP
+        );
+        assert!(center >= CENTER_MIN);
     }
 
     #[test]

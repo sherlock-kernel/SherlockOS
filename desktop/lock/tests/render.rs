@@ -266,6 +266,60 @@ mod tests {
         states(color::Theme::Light, (1366.0, 768.0), "-1366x768-light");
     }
 
+    /// Lot D-80d: « Verr. Maj activé » under the pill while Caps Lock is on, read in the
+    /// compositor's file at each key, its release included; an error takes its place.
+    #[test]
+    fn caps_lock_shows_under_the_pill_in_both_themes() {
+        use sherlock_ui::caps_lock::{self, CapsLock};
+        let _one = THEME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("lock-caps");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(caps_lock::FILE);
+        let size = (1920.0, 1080.0);
+        for (which, suffix) in [(color::Theme::Dark, ""), (color::Theme::Light, "-light")] {
+            color::set_active(which);
+            std::fs::write(&file, "").unwrap();
+            let Screen {
+                lock,
+                primary,
+                other,
+                pam,
+                runner,
+            } = screen(size);
+            let lock = lock.with_caps_lock(CapsLock::at(Some(file.clone())));
+            let mut s = Screen {
+                lock,
+                primary,
+                other,
+                pam,
+                runner,
+            };
+            let on = caps_lock::ON.get();
+            show_form(&mut s);
+            assert!(!shows(&s.lock, s.primary, on), "off");
+            std::fs::write(&file, "caps\n").unwrap();
+            key(&mut s, Key::Other, "");
+            assert!(shows(&s.lock, s.primary, on), "on at the press");
+            snapshot(&s.lock, s.primary, size, &format!("caps-lock{suffix}"));
+            std::fs::write(&file, "num\n").unwrap();
+            let _ = s.lock.update(Message::KeyReleased);
+            assert!(!shows(&s.lock, s.primary, on), "off at the release");
+            // A refused password says so in its place.
+            std::fs::write(&file, "caps\n").unwrap();
+            let _ = s.lock.update(Message::KeyReleased);
+            let _ = s
+                .lock
+                .update(Message::Typed(Secret::new("motdepas".into())));
+            let _ = s.lock.update(Message::Submit);
+            checked(&mut s, Err(AuthError::Refused));
+            assert!(!shows(&s.lock, s.primary, on), "the error first");
+        }
+        color::set_active(color::Theme::Dark);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The two other reference screens: the rest, the form and the second screen.
     #[test]
     fn the_rest_and_the_form_render_on_large_screens() {
@@ -411,11 +465,11 @@ mod tests {
         assert_eq!(s.lock.form_moving(s.other), None, "arrived");
         assert_eq!(s.lock.password_len(), typed, "what was typed stays");
         // Reduced motion: it jumps.
-        sherlock_ui::motion::set_reduced(true);
+        sherlock_ui::motion::set_thread_still(Some(true));
         let _ = s.lock.update(Message::Here(s.primary));
         assert_eq!(s.lock.form_moving(s.other), None);
         assert_eq!(s.lock.primary(), Some(s.primary));
-        sherlock_ui::motion::set_reduced(false);
+        sherlock_ui::motion::set_thread_still(None);
     }
 
     #[test]

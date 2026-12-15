@@ -512,6 +512,92 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The answers on `stream`, once there are some.
+    fn answered(h: &mut Harness, stream: &mut UnixStream) -> String {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let text = answers(h, stream);
+            if !text.is_empty() || std::time::Instant::now() > end {
+                return text;
+            }
+        }
+    }
+
+    /// « Toujours autoriser » (lot A-59): for a single action only, kept in the file, then
+    /// granted without the window; never for a destructive call, nor a plan with one.
+    #[test]
+    fn always_allow_keeps_an_action_and_never_a_destructive_call() {
+        let (mut h, _shown) = two_windows();
+        let (dir, mut stream) = consent(&mut h);
+        let file = dir.join("sherlock-allowed.conf");
+        h.state.set_consent_allowed_file(Some(file.clone()));
+        ask(&mut h, &mut stream, 1, "action");
+        let layout = h.state.consent_layout(&h.output(0)).unwrap();
+        let always = layout.always.expect("« Toujours autoriser » for an action");
+        assert!(always.loc.x + always.size.w < layout.deny.loc.x);
+        assert!(layout.hint.join(" ").contains("Control Room"));
+        // Before the window is armed, a click keeps nothing.
+        let middle = always.loc + always.size.downscale(2.0).to_point();
+        h.click(middle);
+        assert!(h.state.consent_shown() && !file.exists());
+        std::thread::sleep(sherlock_ui::consent::ARMING);
+        h.click(middle);
+        assert!(!h.state.consent_shown());
+        assert_eq!(
+            answers(&mut h, &mut stream),
+            "{\"decision\":\"granted\",\"id\":1}\n"
+        );
+        let kept = std::fs::read_to_string(&file).unwrap();
+        assert!(kept.ends_with("\naction vider_corbeille\n"), "{kept}");
+        // The same tool again: granted without the window.
+        let line =
+            "{\"id\":2,\"tool\":\"vider_corbeille\",\"level\":\"action\",\"arguments\":\"{}\"}\n";
+        stream.write_all(line.as_bytes()).unwrap();
+        assert_eq!(
+            answered(&mut h, &mut stream),
+            "{\"decision\":\"granted\",\"id\":2}\n"
+        );
+        assert!(!h.state.consent_shown());
+        // A plan of kept actions and reads: granted at once, nothing held.
+        let plan = "{\"id\":3,\"plan\":[{\"tool\":\"lister\",\"level\":\"read\",\"arguments\":\"{}\"},\
+                    {\"tool\":\"vider_corbeille\",\"level\":\"action\",\"arguments\":\"{}\"}]}\n";
+        stream.write_all(plan.as_bytes()).unwrap();
+        let text = answered(&mut h, &mut stream);
+        assert!(
+            text.contains("\"id\":3") && text.contains("granted"),
+            "{text}"
+        );
+        assert!(!h.state.consent_shown());
+        // The same tool asked as destructive: the window, held, and no « Toujours autoriser ».
+        ask(&mut h, &mut stream, 4, "destructive");
+        let layout = h.state.consent_layout(&h.output(0)).unwrap();
+        assert!(layout.always.is_none() && layout.destructive);
+        std::thread::sleep(sherlock_ui::consent::ARMING);
+        h.tap(KEY_ESCAPE);
+        assert!(answered(&mut h, &mut stream).contains("denied"));
+        // A file written by hand cannot make a destructive call pass.
+        std::fs::write(
+            &file,
+            "destructive vider_corbeille\naction vider_corbeille\n",
+        )
+        .unwrap();
+        ask(&mut h, &mut stream, 5, "destructive");
+        assert!(h.state.consent_shown());
+        h.tap(KEY_ESCAPE);
+        std::thread::sleep(sherlock_ui::consent::ARMING);
+        h.tap(KEY_ESCAPE);
+        // Taken back (Control Room): asked again.
+        std::fs::write(&file, "").unwrap();
+        let _ = answers(&mut h, &mut stream);
+        ask(&mut h, &mut stream, 6, "action");
+        assert!(h.state.consent_shown());
+        // Without a file (a test that sets none, or a tool's name shown altered): no button.
+        h.state.set_consent_allowed_file(None);
+        let layout = h.state.consent_layout(&h.output(0)).unwrap();
+        assert!(layout.always.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// One plan, one consent (lot A-21): the whole plan shown once, « Autoriser » for it, and
     /// each destructive step confirmed by its own held button.
     #[test]

@@ -10,7 +10,11 @@ applications=/usr/local/share/applications
 # The application icons, a hicolor theme that only the session sees (sherlockos-session puts
 # this folder first in XDG_DATA_DIRS).
 data=/usr/local/share/sherlockos
-programs="compositor bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion sherlockos-auth notifications evidence sherlockos-lock control-room sherlockos-autostart sherlock-portal sherlockd sherlock-app sherlock-conversations sherlockos-games sherlockos-earbuds"
+programs="compositor bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion sherlockos-auth notifications evidence sherlockos-lock control-room sherlockos-autostart sherlock-portal sherlockd sherlock-app sherlock-conversations sherlockos-games"
+# The dynamic lock's service (ADR 0074).
+programs="$programs sherlockos-dynamic-lock"
+# The earbuds' service (ADR 0073).
+programs="$programs sherlockos-earbuds"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"

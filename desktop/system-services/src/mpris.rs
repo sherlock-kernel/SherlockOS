@@ -10,8 +10,11 @@ use crate::{Problem, Result};
 
 /// Every player owns a name under this prefix.
 pub const PREFIX: &str = "org.mpris.MediaPlayer2.";
-const PATH: &str = "/org/mpris/MediaPlayer2";
-const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+/// The object of a player, and its two interfaces: the application (`Identity`, `Raise`) and
+/// what it plays (shared with the bar's « En cours de lecture », lot D-79).
+pub const PATH: &str = "/org/mpris/MediaPlayer2";
+pub const ROOT: &str = "org.mpris.MediaPlayer2";
+pub const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
 /// What a media key asks of the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

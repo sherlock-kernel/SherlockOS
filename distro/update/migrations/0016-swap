@@ -1,0 +1,93 @@
+#!/bin/sh
+# Lot S-40, on systems installed before it: memory swap as a new installation has it (ADR 0071,
+# docs/disk.md). zram came with the update: zram-generator, a dependency of sherlockos-base, and
+# its settings in /usr/lib/systemd/zram-generator.conf; it is started here rather than at the next
+# start, with the kernel's settings for it. Then the subvolume @swap on /swap, outside the
+# snapshots of @, and the swap file in it when the disk has room (sherlockos-swapfile).
+#
+# A swap of the user's is left as it is: their own zram settings in /etc win over ours; a zram of
+# another tool keeps ours off (a /etc/systemd/zram-generator.conf that names no device, as
+# zram-generator documents); a partition or a swap file means no swap file of ours. A root that
+# is not btrfs, or not SherlockOS's layout, gets zram only. Runs again as well: what is there is
+# left.
+#
+# SHERLOCKOS_ROOT, for the tests only: the folder that stands for /. SHERLOCKOS_SWAPFILE: the
+# program that makes the swap file, /usr/lib/sherlockos/sherlockos-swapfile by default.
+set -eu
+
+root="${SHERLOCKOS_ROOT:-}"
+fstab="$root/etc/fstab"
+swapfile="${SHERLOCKOS_SWAPFILE:-/usr/lib/sherlockos/sherlockos-swapfile}"
+ours=/usr/lib/systemd/zram-generator.conf
+theirs=/etc/systemd/zram-generator.conf
+
+# zram. The zram swaps on, one a word.
+zram_on=$(swapon --show=NAME --noheadings | grep '^/dev/zram' | tr '\n' ' ' | sed 's/ $//')
+first=${zram_on%% *}
+if [ -e "$root$theirs" ] || [ -n "$(ls -A "$root$theirs.d" 2>/dev/null)" ]; then
+	echo "zram: the settings of $theirs are the user's: left as they are"
+elif [ -n "$zram_on" ] && ! systemctl is-active --quiet "systemd-zram-setup@${first#/dev/}.service"; then
+	install -d "$root/etc/systemd"
+	{
+		echo "# Written by SherlockOS's migration 0016-swap: a zram swap of another tool was on"
+		echo "# ($zram_on), so SherlockOS's ($ours) is kept off. Remove this file to use it."
+	} >"$root$theirs"
+	echo "zram: $zram_on is another tool's: SherlockOS's kept off by $theirs, which names no device"
+elif [ ! -e "$root$ours" ]; then
+	echo "zram: no $ours: sherlockos-base is not up to date"
+else
+	systemctl daemon-reload
+	if [ -n "$zram_on" ]; then
+		echo "zram: on already ($zram_on)"
+	# The swap unit zram-generator writes: it starts the device's set-up, then turns the swap on.
+	# The set-up alone (systemd-zram-setup@zram0.service) leaves it off until the next start.
+	elif systemctl start dev-zram0.swap; then
+		echo "zram: on, $(swapon --show=NAME,SIZE --noheadings | awk '$1 == "/dev/zram0" { print $2 }')"
+	else
+		echo "zram: not started now; it starts with the system"
+	fi
+fi
+# The kernel's settings for zram (60-sherlockos-zram.conf), read again as at a start.
+systemctl restart systemd-sysctl.service || echo "the kernel's settings are read at the next start"
+
+# @swap on /swap, in SherlockOS's layout only. The line of @log gives the file system and the
+# options of SherlockOS's subvolumes, as in 0009-containers.
+if [ "$(findmnt -n -o FSTYPE /)" != btrfs ]; then
+	echo "the root is not btrfs: zram only, no swap file"
+	exit 0
+fi
+log_line=$(awk '$1 !~ /^#/ && $2 == "/var/log" && $3 == "btrfs" && $4 ~ /(^|,)subvol=\/@log(,|$)/' "$fstab")
+if [ -z "$log_line" ]; then
+	echo "no subvolume @log on /var/log in $fstab: not SherlockOS's layout, zram only"
+	exit 0
+fi
+if awk '$1 !~ /^#/ && $2 == "/swap" { found = 1 } END { exit !found }' "$fstab"; then
+	echo "/swap is in $fstab already"
+else
+	top=$(mktemp -d "$root/run/sherlockos-subvolumes.XXXXXX")
+	finish() {
+		umount "$top" 2>/dev/null || true
+		rmdir "$top" 2>/dev/null || true
+	}
+	trap finish EXIT
+	mount -t btrfs -o subvolid=5 "$(findmnt -n -v -o SOURCE /)" "$top"
+	[ -d "$top/@swap" ] || btrfs subvolume create "$top/@swap" >/dev/null
+	finish
+	trap - EXIT
+	mkdir -p "$root/swap"
+	printf '%s\n' "$log_line" |
+		awk '{ sub(/subvol=\/@log/, "subvol=/@swap", $4); print $1, "/swap", $3, $4, "0 0" }' |
+		cat "$fstab" - >"$fstab.new"
+	mv -f "$fstab.new" "$fstab"
+	systemctl daemon-reload
+	mount /swap
+	echo "/swap mounted from the subvolume @swap"
+fi
+
+# The swap file: its own rules (a swap already there, the room on the disk). Never a reason for
+# the update to fail: zram is on, the file is a backstop.
+if [ ! -x "$swapfile" ]; then
+	echo "no $swapfile: sherlockos-base is not up to date, no swap file"
+elif ! "$swapfile" --now; then
+	echo "no swap file: zram only"
+fi

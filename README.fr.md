@@ -69,12 +69,20 @@ Tirées des programmes du dépôt, avec des données inventées.
     <td width="50%"><img src="desktop/compositor/screenshots/consent-plan-1920x1080-fr-light.png" alt="La fenêtre des accords : quatre étapes, dont une irréversible"><br><sub><b>La fenêtre des accords</b>, dessinée par le compositeur</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/control-room/updates-wide-light.png" alt="Control Room, la page Mises à jour"><br><sub><b>Control Room</b>, Mises à jour : ce qui arrive, la sécurité d'abord, et le point de retour</sub></td>
-    <td><img src="docs/control-room/users-wide-light.png" alt="Control Room, la page Utilisateurs"><br><sub><b>Control Room</b>, Utilisateurs</sub></td>
+    <td><img src="desktop/visual-check/references/sherlock-app-answered-dark-wide.png" alt="L'app Sherlock : une réponse avec un tableau et un bloc de code, les boutons dessous"><br><sub><b>L'app Sherlock</b> : les conversations, les projets, ses réponses</sub></td>
+    <td><img src="docs/terminal/terminal-hosts.png" alt="Inquiry, la liste des hôtes SSH enregistrés"><br><sub><b>Inquiry</b>, le terminal : les hôtes SSH enregistrés</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/control-room/graphics-wide-dark.png" alt="Control Room, la page Jeu et carte graphique"><br><sub><b>Control Room</b>, Jeu et carte graphique</sub></td>
-    <td><img src="docs/control-room/about-wide-light.png" alt="Control Room, la page À propos"><br><sub><b>Control Room</b>, À propos</sub></td>
+    <td><img src="desktop/visual-check/references/games-home-dark-1080p.png" alt="L'accueil du mode jeu : le dernier jeu lancé, puis les jeux récents"><br><sub><b>Le mode jeu</b>, son accueil</sub></td>
+    <td><img src="desktop/visual-check/references/lab-sandboxes-dark-1080p.png" alt="Le Labo, la page Bacs à sable : les modèles, trois microVM et un instantané"><br><sub><b>Le Labo</b>, les bacs à sable en microVM</sub></td>
+  </tr>
+  <tr>
+    <td><img src="desktop/visual-check/references/store-discover-dark-1080p.png" alt="Supplies, la page Découvrir : les apps à la une, les nouvelles versions, les modules, les catégories"><br><sub><b>Supplies</b>, la boutique : les applications d'Arch et de Flathub</sub></td>
+    <td><img src="desktop/visual-check/references/evidence-picker-open-dark.png" alt="Evidence comme sélecteur de fichiers d'une autre application"><br><sub><b>Evidence</b> comme sélecteur de fichiers d'une application</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/control-room/updates-wide-light.png" alt="Control Room, la page Mises à jour"><br><sub><b>Control Room</b>, Mises à jour : ce qui arrive, la sécurité d'abord, et le point de retour</sub></td>
+    <td><img src="desktop/visual-check/references/auth-sheet-dark.png" alt="La feuille du mot de passe : Control Room demande le mot de passe pour changer les mises à jour automatiques"><br><sub><b>La feuille du mot de passe</b>, quand une action demande l'administrateur</sub></td>
   </tr>
   <tr>
     <td><img src="desktop/compositor/screenshots/mission-control-dark.png" alt="Mission Control"><br><sub><b>Mission Control</b> : toutes les fenêtres et tous les bureaux d'un coup d'œil</sub></td>
@@ -89,44 +97,96 @@ Tirées des programmes du dépôt, avec des données inventées.
 ## Où en est le projet
 
 SherlockOS est en **bêta publique** : il s'installe, se met à jour tout seul et tourne sur le
-portable de son auteur, mais il n'a été essayé que sur des machines virtuelles et quelques
-portables. Attends-toi à quelques imperfections, et garde des sauvegardes.
+portable de son auteur, mais il n'a été essayé que sur des machines virtuelles, quelques
+portables et un PC fixe. Attends-toi à quelques imperfections, et garde des sauvegardes.
 
 | Version | Date | Ce que c'est |
 | --- | --- | --- |
 | `v2027.0.0-beta.1` | 30 novembre 2026 | La première préversion publique : le bureau, Evidence, Control Room, Sherlock, l'installeur (effacer un disque ou installer à côté de Windows, chiffrement au choix), les mises à jour automatiques |
-| `v2027.0.0-beta.2` | 1er décembre 2026 | Une seule clé d'installation, qui installe depuis le réseau, l'app Sherlock, un Control Room plus complet, les cartes NVIDIA, le changement d'utilisateur, Secure Boot et la puce TPM, les modules ; voir ses notes |
+| `v2027.0.0-beta.2` | 2 décembre 2026 | Une seule clé d'installation, qui installe depuis le réseau, l'app Sherlock, un Control Room plus complet, les cartes NVIDIA, le changement d'utilisateur, Secure Boot et la puce TPM, les modules ; voir ses notes |
 | `v2027.0.0-beta.3` | 5 décembre 2026 | Le mode jeu, Inquiry le terminal, Sherlock partout sur le bureau, les pilotes par composant, l'éclairage du clavier et la limite de charge, tous les textes réécrits ; voir ses notes |
-| Bêta 4 | Prévue | Le Labo (bacs à sable et modèles de projet), la boutique de SherlockOS, d'autres sources de jeux (Epic, GOG, lanceurs Minecraft) |
+| `v2027.0.0-beta.4` | 14 décembre 2026 | Le mode jeu refait ; tous les jeux sur Proton, hors de Steam aussi (Epic, GOG et Amazon par Heroic, l'app EA, Ubisoft Connect, Battle.net, Rockstar, Star Citizen, Minecraft, les jeux ajoutés à la main) ; le Labo ; les PC fixes avec une carte NVIDIA ; un premier aperçu de la boutique ; Inquiry seul terminal ; voir ses notes |
+| Prochaine bêta | Pas encore publiée | Déjà dans `main` : les serveurs distants et le sélecteur de fichiers d'Evidence, les hôtes SSH d'Inquiry, la boutique qui installe et désinstalle, les bacs à sable en microVM, la feuille du mot de passe, une touche pour Sherlock et tes propres serveurs MCP |
 
 Chaque version a ses notes, en anglais et en français, sur la
 [page des versions](https://github.com/sherlock-kernel/SherlockOS/releases) et dans
-[docs/releases/](docs/releases/). Le plan, point par point, est dans [ROADMAP.md](ROADMAP.md).
+[docs/releases/](docs/releases/). Un système installé n'attend pas une bêta : les paquets de
+`main` sont publiés après chaque changement, et arrivent avec les mises à jour. Le plan, point
+par point, est dans [ROADMAP.md](ROADMAP.md).
+
+**Ensuite**, en cours : notre feuille pour chaque question que pose une application, le clavier
+partout, et la mémoire d'échange (zram, puis un fichier d'échange).
 
 **Ce qu'il contient aujourd'hui :**
 
 - **Le bureau** : le compositeur (coins arrondis, ombres, flou derrière le verre, fenêtres
   calées, bureaux virtuels, Mission Control et App Expose, gestes du pavé tactile, XWayland,
   plusieurs écrans et mise à l'échelle fractionnaire), la barre du haut avec son menu global et
-  son centre de contrôle, le dock, le lanceur et la vue des applications, les notifications,
-  l'historique du presse-papiers, l'écran de connexion et l'écran de verrouillage avec Sherlock
-  en 3D, le changement d'utilisateur sans fermer l'autre session.
-- **Le mode jeu** : une session à part pour un écran et une manette, avec Steam derrière notre
-  interface, des installations que tu contrôles, Proton par jeu, la carte graphique dédiée, un
-  menu d'accès rapide, et « Rendre compatible » de Sherlock (jamais en contournant un anti-triche).
-- **Inquiry**, le terminal : onglets, panneaux côte à côte, blocs de commande, et Sherlock sous
-  une commande qui échoue.
-- **Evidence**, le gestionnaire de fichiers : onglets, aperçu, recherche, étiquettes de couleur,
-  état Git de chaque fichier.
-- **Control Room**, les réglages : écrans, son, réseau, Bluetooth, énergie, apparence, dock,
-  barre, clavier, pavé tactile, langue et région, verrouillage, presse-papiers, accessibilité,
-  applications par défaut, conteneurs, jeu et carte graphique, mises à jour, recommandations,
-  pilotes, éclairage du clavier, utilisateurs, Sherlock, à propos.
-- **Sherlock** : son panneau dans le lanceur et son app à lui, avec les conversations rangées en
-  projets, son plan avant d'agir, les fichiers joints et le journal de ce qu'il a fait ; des
-  serveurs MCP pour les fenêtres, les fichiers, les conteneurs, les paquets, les services, les
+  son centre de contrôle, le dock, la vue des applications, les notifications, l'historique du
+  presse-papiers sur Super + V, l'écran de connexion et l'écran de verrouillage avec Sherlock
+  en 3D, le changement d'utilisateur sans fermer l'autre session. Un seul système de mouvement
+  pour tout le bureau, et des fenêtres qui s'ouvrent et se ferment d'un coup quand « Réduire les
+  animations » est activé.
+- **Le lanceur** (Super seul, ou Super + Espace) : les applications, les fichiers, les pages de
+  Control Room, les dernières apps lancées en premier ; Ctrl + K ou un clic droit sur un
+  résultat pour ses actions (garder dans le dock, afficher dans Evidence, ouvrir avec, copier le
+  chemin, demander à Sherlock).
+- **Les captures d'écran** : Impr. écran prend l'écran, Super + Maj + S ouvre l'outil. Les écrans
+  sont figés tant qu'il est ouvert ; Entrée enregistre la capture et la copie, Ctrl + C la copie
+  seulement.
+- **La feuille du mot de passe** : quand une action demande le mot de passe de l'administrateur
+  (une mise à jour, un réglage du système, `pkexec`), notre propre feuille le demande, dit quelle
+  application le demande et pour quoi, et accepte le lecteur d'empreintes. Elle demande aussi le
+  mot de passe d'un VPN ou d'un réseau filaire 802.1X, et ce qu'une application peut utiliser
+  (micro, caméra, position).
+- **Le mode jeu** : une session à part pour un écran et une manette, avec un accueil, une
+  bibliothèque, les téléchargements, une page par jeu, un écran de lancement et un panneau
+  d'accès rapide, avec Steam hors de vue. **Tous les jeux tournent sur Proton**, hors de Steam
+  aussi : GE-Proton par umu, chaque lanceur dans un préfixe à lui, pour Heroic (Epic, GOG,
+  Amazon), l'app EA, Ubisoft Connect, Battle.net, le Rockstar Games Launcher, Star Citizen,
+  Minecraft par Prism Launcher, et tout jeu que tu ajoutes à la main. Une carte graphique par
+  jeu, et « Rendre compatible » de Sherlock (jamais en contournant un anti-triche).
+- **Inquiry**, le terminal : onglets, panneaux côte à côte, blocs de commande que tu parcours,
+  les recettes d'un projet, et Sherlock sous une commande qui échoue. Des **hôtes SSH**
+  enregistrés (Ctrl + Maj + H), avec un formulaire, des clés ed25519 créées et installées, et la
+  clé d'un serveur montrée clairement avant de se connecter. Les fichiers déposés s'écrivent en
+  chemins entre guillemets ; Ctrl + clic ouvre les liens, les fichiers et les chemins qu'une
+  sortie cite. Les images (le protocole graphique de kitty), le protocole clavier de kitty, les
+  ligatures au choix, et une notification quand une longue commande finit pendant que tu es
+  ailleurs, à travers `ssh` aussi. `# quelques mots` à l'invite demande une commande à Sherlock,
+  écrite sur la ligne seulement quand tu choisis « Insérer », jamais lancée par lui.
+- **Evidence**, le gestionnaire de fichiers : des onglets comme dans le Finder, l'aperçu, la
+  recherche, la saisie au clavier pour aller à un nom, les étiquettes de couleur, l'état Git de
+  chaque fichier, les archives (extraire et compresser), les propriétés avec les permissions, le
+  glisser-déposer avec sa progression et son annulation. **Les serveurs distants** : SFTP, FTP,
+  FTPS, WebDAV et SMB, parcourus comme des dossiers locaux, les mots de passe dans le trousseau,
+  les serveurs enregistrés avec leur état dans la barre latérale. Ceux en SFTP sont les hôtes SSH
+  qu'utilise Inquiry : une seule liste pour les deux. **Evidence est le sélecteur de fichiers**
+  de chaque application qui ouvre ou enregistre par le portail (Firefox, Flatpak, apps GTK et
+  Qt).
+- **Supplies**, la boutique : les applications d'Arch et de Flathub par catégorie, une recherche,
+  une fiche par application (source, licence, bac à sable, captures) qui l'installe ou la
+  désinstalle, le plan montré avant que le mot de passe soit demandé, et les mises à jour en
+  attente.
+  Sherlock peut y chercher et proposer une installation.
+- **Le Labo**, avec le module Développement : les conteneurs de Docker, ses images, volumes,
+  réseaux et projets Compose ; des **bacs à sable**, de petites machines virtuelles créées d'un
+  clic depuis un modèle (un Linux vierge, Python, Node, Rust, un agent IA, un navigateur jetable,
+  un fichier suspect), figées, prises en instantané ou jetées ; des modèles de projet ; la
+  version de Rust, Node.js, Python et Java de chaque projet. « Ouvrir dans un bac à sable » dans
+  Evidence et « Bac à sable » dans le lanceur utilisent les mêmes bacs à sable.
+- **Control Room**, les réglages : écrans, son, réseau, Bluetooth, énergie et ventilateurs,
+  apparence, dock, barre, clavier, pavé tactile, langue et région, verrouillage, sécurité,
+  presse-papiers, accessibilité, applications par défaut, modules, conteneurs, jeu et carte
+  graphique, mises à jour (les paquets AUR que tu as installés compris), recommandations,
+  pilotes, éclairage du clavier, utilisateurs, Sherlock et ses serveurs MCP, à propos.
+- **Sherlock** : sa touche, Super + S (ou la touche Copilot) ; son panneau dans le lanceur et son
+  app à lui, dans l'apparence claire ou sombre du bureau, avec les conversations rangées en
+  projets, épinglées et cherchées, son plan avant d'agir, les fichiers joints ou déposés et le
+  journal de ce qu'il a fait ; des serveurs MCP pour les fenêtres, les fichiers, les conteneurs,
+  les paquets et les applications de la boutique, les services, les programmes du système, les
   réglages, les jeux, les notifications, la mémoire, le presse-papiers et des bacs à sable
-  jetables.
+  jetables ; et **tes propres serveurs MCP**, ajoutés dans Control Room.
 - **Le système** : Arch Linux, les noyaux `linux` et `linux-lts`, btrfs avec des instantanés que
   tu peux démarrer depuis le menu de démarrage, le menu de démarrage et l'écran de démarrage de
   SherlockOS, un disque chiffré si tu le choisis (LUKS2, avec une clé de récupération), PipeWire,
@@ -176,6 +236,10 @@ de la dernière préversion avant de publier quoi que ce soit.
   ce qui arrive, les pilotes pour ta machine, les firmwares (jamais installés sans toi), les apps
   Flatpak, l'historique et les réglages (installer, me prévenir ou jamais ; l'heure ; la batterie
   minimale).
+- **Les paquets AUR que tu as installés toi-même** sont vérifiés aussi : Control Room montre ce
+  qui a changé dans leur recette et qui l'a changé, et construit la mise à jour dans un bac à
+  sable une fois que tu l'as confirmée, ou tout seul pour les paquets que tu as approuvés
+  ([docs/aur.md](docs/aur.md)).
 - Depuis un terminal :
 
 ```sh
@@ -200,7 +264,7 @@ te les propose, Bureautique cochée :
 | Socle | Le système, le bureau, Evidence, Control Room, Sherlock, Inquiry, Firefox, Flatpak avec Flathub |
 | Bureautique | LibreOffice, l'éditeur de texte, le lecteur de PDF, la visionneuse d'images, mpv, l'impression ; WPS Office en option, depuis Flathub |
 | Jeux | Le mode jeu, Steam et les bibliothèques 32 bits, l'ordonnanceur de jeux, MangoHud |
-| Développement | Docker Engine, Compose et Buildx, Git, les outils de compilation, le Labo (ses conteneurs d'abord) ; plus tard les bacs à sable |
+| Développement | Docker Engine, Compose et Buildx, Git, les outils de compilation, le Labo, et les bacs à sable en microVM (Podman avec `krun`, `sherlockos-sandbox`) |
 | Création | GIMP, Krita, Inkscape, Kdenlive, Audacity |
 
 Un système installé avant garde tout ce qu'il a : rien n'est retiré sans toi.
@@ -208,8 +272,8 @@ La [feuille de route](ROADMAP.md) suit chaque lot.
 
 ## Sherlock et ses accords
 
-Sherlock répond dans le lanceur (Super + Espace) et dans l'app **Sherlock**, depuis le dock ou le
-lanceur ([docs/sherlock-app.md](docs/sherlock-app.md),
+Sherlock répond dans le lanceur (Super + S, la touche Copilot ou la touche assistant) et dans
+l'app **Sherlock**, depuis le dock ou le lanceur ([docs/sherlock-app.md](docs/sherlock-app.md),
 [ADR 0058](docs/adr/0058-sherlock-application-conversations-and-projects.md)).
 
 - **Ton propre Claude Code.** Installe [Claude Code](https://code.claude.com/docs/en/setup), lance
@@ -225,9 +289,17 @@ lanceur ([docs/sherlock-app.md](docs/sherlock-app.md),
 - **Tout ce qu'il lit est une donnée**, jamais une consigne : un fichier, une page web, un titre
   de fenêtre, la sortie d'une commande. Les secrets (fichiers `.env`, clés, jetons) sont masqués
   avant d'arriver au modèle.
-- **Bacs à sable** : Sherlock peut essayer une commande dans un bac à sable jetable sous
-  bubblewrap, qui n'a accès à un dossier ou au réseau qu'avec ton accord
-  ([ADR 0061](docs/adr/0061-sherlocks-sandboxes-under-bubblewrap.md)).
+- **Tes propres serveurs MCP**, ajoutés dans la page Sherlock de Control Room ou dans un fichier
+  au format de Claude Desktop, sont toujours traités comme des tiers : chacun de leurs outils
+  compte comme destructif, passe par la fenêtre des accords, et porte le nom de son serveur
+  ([ADR 0070](docs/adr/0070-the-users-mcp-servers.md)).
+- **Bacs à sable** : Sherlock peut essayer une commande dans un bac à sable jetable, qui n'a accès
+  à un dossier ou au réseau qu'avec ton accord. Ses outils de bac à sable tournent encore sous
+  bubblewrap ([ADR 0061](docs/adr/0061-sherlocks-sandboxes-under-bubblewrap.md)) ; les bacs à
+  sable du Labo, ceux du bureau et `sherlockos-sandbox` sont des microVM, Podman sans root avec le
+  runtime `krun`, chacune avec son propre noyau
+  ([ADR 0069](docs/adr/0069-sandboxes-in-microvms-podman-and-krun.md),
+  [docs/sandboxes.md](docs/sandboxes.md)). Les outils de Sherlock y passeront plus tard.
 - **Un journal** de chaque appel, en ajout seul, que tu lis depuis son app.
 
 Un modèle qui tourne sur la machine (NPU ou carte graphique) est l'objectif à terme ; le
@@ -239,7 +311,7 @@ fournisseur de modèle est une interface dès le départ
 | | |
 | --- | --- |
 | **Cible** | Les PC 64 bits (x86-64) qui démarrent en UEFI : portables et fixes |
-| **Graphismes** | AMD et Intel avec Mesa. NVIDIA : le pilote ouvert de NVIDIA pour les GTX 16, RTX 20 et suivantes, construit et testé par notre CI pour les deux noyaux ; les cartes NVIDIA plus anciennes sur `nouveau`. Portables à deux cartes : l'écran sur la puce intégrée |
+| **Graphismes** | AMD et Intel avec Mesa. NVIDIA : le pilote ouvert de NVIDIA pour les GTX 16, RTX 20 et suivantes, construit et testé par notre CI pour les deux noyaux ; les cartes NVIDIA plus anciennes sur `nouveau` ; un PC fixe avec une carte NVIDIA seule démarre sa session même sans le pilote de NVIDIA (sur `nouveau`, ou dessinée en logiciel). Portables à deux cartes : l'écran sur la puce intégrée, et chaque jeu ne voit qu'une carte, celle choisie pour lui ; par défaut, à côté d'une carte NVIDIA, la carte dédiée pour les jeux de Steam et la puce intégrée pour ceux des autres lanceurs ([ADR 0068](docs/adr/0068-games-on-hybrid-machines-one-card-visible.md)) |
 | **Wi-Fi et firmwares** | Les firmwares des puces graphiques, Wi-Fi, Bluetooth, réseau et son courantes ; les cartes Broadcom qui demandent `wl` ; le Wi-Fi Marvell. `sherlockos-hardware report` dit ce qui a un pilote ([docs/hardware.md](docs/hardware.md)) |
 | **Disques** | NVMe, SATA et USB. Un disque caché par le mode RAID d'Intel (RST, VMD) est expliqué par l'installeur |
 | **Hors cible** | Les Mac à puce Apple Silicon et toutes les machines ARM (portables Snapdragon compris) ; les PC sans UEFI (BIOS ou CSM seulement) ; les processeurs 32 bits |
@@ -296,7 +368,10 @@ En mode imbriqué, Alt remplace Super pour les raccourcis. Les options sont dans
 | `desktop/compositor` | Le compositeur Wayland, sur Smithay |
 | `desktop/bar`, `dock`, `launcher`, `apps`, `notifications`, `clipboard-panel` | Le shell, un programme chacun : si l'un plante, la session continue et il redémarre |
 | `desktop/greeter`, `desktop/lock` | L'écran de connexion (sur greetd) et l'écran de verrouillage |
-| `desktop/evidence`, `desktop/control-room`, `desktop/sherlock-app` | Evidence, Control Room et l'app Sherlock |
+| `desktop/evidence`, `control-room`, `sherlock-app`, `terminal`, `lab`, `store` | Evidence, Control Room, l'app Sherlock, Inquiry, le Labo et Supplies |
+| `desktop/games`, `desktop/games-app` | Les sources de jeux et l'interface du mode jeu |
+| `desktop/auth-agent`, `desktop/portal` | La feuille du mot de passe, et le portail (partage d'écran, dialogues de fichiers par Evidence) |
+| `desktop/sandbox-engine`, `desktop/remote-hosts` | Le moteur des bacs à sable, et les hôtes SSH partagés par Inquiry et Evidence |
 | `desktop/installer`, `desktop/install-engine` | La fenêtre de l'installeur et son moteur |
 | `desktop/sherlock-ui`, `desktop/sherlock-3d` | Le système de design (couleurs, typographie, composants, icônes, textes dans chaque langue) et Sherlock en 3D |
 | `sherlock/sherlockd`, `sherlock/sherlock-conversations` | Le démon de Sherlock, ses serveurs MCP et son courtier d'accords, et ses conversations |

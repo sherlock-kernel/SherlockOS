@@ -80,12 +80,15 @@ image, then writes on `ttyS0`:
 - Docker, when it is installed (the module Development, ADR 0060): the daemon, cgroups v2,
   Compose and Buildx, a container without network made from the system's `cat`, the
   administrators in the group `docker`; and always where its data is (`docs/containers.md`);
+- `sherlockos: swap <name> <type> <size> <priority>;…; swappiness <n>`, on a system with
+  `sherlockos-base`'s zram settings (lot S-40, `docs/disk.md`): what swap is on;
 - `BOOT-OK`, only if the state is `running` (no unit failed), our packages are installed,
   `localectl` gives a language (`en_US` or `fr_FR`), a console keymap and an XKB layout, and on
   the key `LANG=en_US.UTF-8`, `VC Keymap: us` and `X11 Layout: us`, `live` is not an
   administrator, NetworkManager is `connected` when there is a card, the kernel accepts the NVIDIA module
 built for it, the NVIDIA modules are not proposed to a machine without an NVIDIA card, Docker's
-container ran when Docker is there, the login screen is up, the house cursor theme has its
+container ran when Docker is there, `/dev/zram0` is on at priority 100 with `vm.swappiness` at 180
+and the swap file fstab lists is on at priority 10 (lot S-40), the login screen is up, the house cursor theme has its
 arrow (and the kiosk's compositor found it, on the key), and on the key the console log level
 was 3 at most, with `quiet`.
 
