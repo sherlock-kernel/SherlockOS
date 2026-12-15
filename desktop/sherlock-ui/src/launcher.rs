@@ -240,6 +240,17 @@ pub mod text {
     /// Control Room's pages (lot A-45), and the applications started last, on an empty query.
     pub const SETTINGS: Tr = Tr("launcher-settings");
     pub const RECENT: Tr = Tr("launcher-recent");
+    /// A result's actions (lot A-46): Ctrl + K or a right click.
+    pub const ACTIONS: Tr = Tr("launcher-actions");
+    pub const ACTIONS_KEY: Tr = Tr("launcher-actions-key");
+    pub const OPEN: Tr = Tr("launcher-open");
+    pub const REVEAL: Tr = Tr("launcher-reveal");
+    pub const COPY_PATH: Tr = Tr("launcher-copy-path");
+
+    /// « Ouvrir avec Kate ».
+    pub fn open_with(app: &str) -> String {
+        crate::t!("launcher-open-with", app = app)
+    }
 
     /// The calculator's line, then the line once the result is copied.
     pub const COPY: Tr = Tr("launcher-copy");
@@ -298,10 +309,13 @@ pub enum Glyph {
     Folder,
     /// Two sliders: a page of Control Room (lot A-45).
     Settings,
+    /// A result's actions (lot A-46): two sheets, copy; a pin, the dock.
+    Copy,
+    Pin,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Calculator,
         Self::Lock,
         Self::LogOut,
@@ -311,6 +325,8 @@ impl Glyph {
         Self::File,
         Self::Folder,
         Self::Settings,
+        Self::Copy,
+        Self::Pin,
     ];
 
     /// Path on the 24 grid.
@@ -328,6 +344,8 @@ impl Glyph {
             Self::File => crate::icon::Icon::Document.path(),
             Self::Folder => crate::icon::Icon::Folder.path(),
             Self::Settings => crate::icon::Icon::Arrange.path(),
+            Self::Copy => "M9 9h10v11H9zM15 9V4H5v11h4",
+            Self::Pin => "M12 16v5M8 4h8M9 4l-1 7-3 5h14l-3-5-1-7",
         }
     }
 
@@ -342,6 +360,7 @@ impl Glyph {
                 | Self::PowerOff
                 | Self::Gamepad
                 | Self::Settings
+                | Self::Pin
         )
     }
 
