@@ -12,6 +12,7 @@ pub mod head;
 pub mod history;
 pub mod live;
 pub mod locate;
+pub mod media;
 pub mod menu;
 pub mod names;
 pub mod panel;

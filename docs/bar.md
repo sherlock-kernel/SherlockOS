@@ -409,7 +409,8 @@ menus are Kate 25.04's, as it exports them.
   all levels together), 8 levels of submenus, 256 characters of a label, and 4 key combinations
   of 4 keys of 32 characters in a shortcut; the rest is left out. The notification centre keeps
   of `List` the daemon's own bounds (`history::MAX_ENTRIES`, 100 notifications; the application
-  name, title, body and labels cut to the daemon's lengths; 32 actions with keys of 256 bytes),
+  name, title, body and labels cut to the daemon's lengths; 32 actions with keys of 256 bytes;
+  an icon name or path of 4096 bytes, an icon file read by its path of 4 MiB),
   since a program that takes the daemon's name after it could send more.
 - **A menu.** An `xdg_popup` of the bar under its button, 6 below the bar, like the Sherlock
   menu: the menu glass, entries of 30, separators, the shortcut on the right in tertiary text
@@ -782,8 +783,9 @@ a warning. A test places both panels at 1440 and 1920, in software and on the GP
 
 ### Notification centre
 
-The history of the notification daemon, newest first, a card per application (tile with its
-initial, name, time), its three newest notifications in it and « N autres notifications » under
+The history of the notification daemon, newest first, a card per application (the icon of the
+application the daemon found, else a tile with its initial; its name, « Application » when the
+daemon found none, lot Q-292; time), its three newest notifications in it and « N autres notifications » under
 them. A card of one notification looks like the board's; a card of several puts each time on
 the right of its title. The time is the hour on the day it came, the short date before. A
 notification still open keeps its buttons (three at most, the first one primary, `default`
@@ -1031,7 +1033,10 @@ them.
   `/dev/urandom`), or a code it shows (`DisplayPinCode`, `DisplayPasskey`), with « Confirmer »
   and « Annuler ». Nothing is answered by itself: the agent waits for the click.
   `RequestAuthorization` and `AuthorizeService` are refused, always; a « Just Works » pairing
-  started by `Pair` does not ask.
+  started by `Pair` does not ask. What a device starts itself (it asks to pair, or a service
+  of a paired device asks to connect) is not this agent's: since lot UX-06 the session's
+  default agent asks it in the password sheet (`docs/auth-agent.md`). BlueZ asks the agent of
+  the program that called `Pair` first, so the bar's pairings stay in its panel.
 - **Closing the panel during a pairing** stops it at once: the iced task of the pairing is
   aborted, its stream dropped, and a guard cancels the pairing (`CancelPairing`, while `Pair`
   has not answered) and unregisters the agent, on the connection's own executor. Only the end
@@ -1118,6 +1123,42 @@ Page Down and Page Up show the next and previous months, Home comes back to toda
 
 The dates are computed by `calendar.rs` (Gregorian, Sakamoto's weekday), not by the C library:
 only today comes from `localtime_r`.
+
+### Now playing (D-79)
+
+What a media player plays, under the calendar, as in the date panel of GNOME and macOS: the card
+« En cours de lecture » (lot D-79, in progress). It is driven by MPRIS on the session bus: every
+name `org.mpris.MediaPlayer2.*` is a player, a browser giving one per tab that plays, a music
+application one for itself. `playerctld`, which repeats another player under its own name, is
+left out.
+
+| Module | Role |
+| --- | --- |
+| `media.rs` | The players and the one shown: a track from `Metadata` (title, artists, album, the page's site, the picture's address, the length), the `Can*` properties, the position counted from `Rate` |
+| `media/dbus.rs` | The players on the session bus: read when the bar starts, followed on their signals, and what the card asks of them (`PlayPause`, `Next`, `Previous`, `SetPosition` or `Seek`, `Raise`) |
+| `system-services/src/mpris.rs` | The names and interfaces of MPRIS, shared with the media keys (`docs/media-keys.md`) |
+
+**Which player.** A stopped player shows nothing; the others are shown one at a time. The card
+shows the one that started playing last, or that the user chose last; before any of that, one
+that plays, else the first by name. A player that quits takes the next one in its place.
+
+**The position.** MPRIS does not announce the position while a track plays: it is read when a
+player appears and after each change of state, of rate or of track, then counted on locally from
+the time passed and the rate (`Player::position_at`), within the track's length. A pause holds
+the position where it was; `Seeked` sets it again; another track starts at 0 until it is read.
+
+**Live, without polling.** The bar lists the names once, reads each player (`GetAll` of both
+interfaces, and the process that owns the name), then only follows signals, subscribed before
+the list is read so that nothing is lost between the two: `NameOwnerChanged` for the names under
+`org.mpris.MediaPlayer2` (a player that comes or quits), `PropertiesChanged` on
+`/org/mpris/MediaPlayer2` (its state, its track, its rate, its rights) and `Seeked`. A signal
+comes from the unique name of a connection: the bar keeps which players each one owns. A
+property only named as changed (`invalidated`) reads the player again; a player whose object
+was not there yet when its name came is read at its first signal. After a change of state, of
+rate or of track, its `Position` is read once. A player that hangs costs the 5 s of the bus
+(`bus::TIMEOUT`), never the interface: everything runs in iced's subscription.
+
+**Bounds.** At most 16 players (`media::MAX_PLAYERS`), a text cut at 512 characters, 8 artists.
 
 ### Keyboard
 
@@ -1410,6 +1451,17 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   reading again. In `unfold.rs`, the progress of a panel unfolding, folding from where it is,
   and resting; in `quick.rs`, a tile's colors mixing then resting, the page sliding in, and a
   burst of fifty changes giving two reads; in `bus.rs`, a burst of signals coalesced.
+- **Now playing** (`media.rs`, D-79): a track read from what players send (an artist as a
+  list or a single text, a length of any integer type, a negative one ignored, a title cut at
+  its bound) and its line under the title (the artists, else the album, else the page's site);
+  the position counted while it plays, held on a pause, set by a jump, twice as fast at rate 2,
+  never past the end, from 0 on another track; the player shown among several (a stopped one
+  hidden, the one that started last, the one chosen, the next one when it quits).
+- **Players on a bus** (`tests/media.rs`, D-79): fake MPRIS players on a private bus started by
+  the test (its own `dbus-daemon`): one that appears playing, read whole (name, desktop entry,
+  track, rights, its process); its track changed, paused, a jump with `SetPosition` seen as
+  `Seeked`; a second player paused, then playing and shown; `Raise`; each one quitting. Players
+  there before the bar are read at once, and `playerctld` is left out.
 - **Calendar** (`calendar.rs`): leap years (2000, 1900, 2028), weekdays of known dates, months
   across years, the grid of November and December 2026 and of February 2027 and 2028.
 - **Panels** (`panel.rs`): both panels land at 54, their right edge at 1428, with and without
