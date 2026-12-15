@@ -92,7 +92,10 @@ pub fn appearance(path: &PathBuf) -> UnboundedReceiver<Theme> {
 /// started. Its end is waited for on a thread of its own, so that it leaves no zombie.
 /// Opens Control Room at `page` (`updates`, `modules`).
 pub fn open_control_room(page: &str) -> bool {
-    let started = std::process::Command::new("control-room")
+    let mut command = std::process::Command::new("control-room");
+    // Its own renderer choice, made from the user's environment (lot Q-294).
+    sherlock_ui::gpu::for_child(&mut command);
+    let started = command
         .args(["--page", page])
         .stdin(std::process::Stdio::null())
         .spawn();
