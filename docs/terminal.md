@@ -412,6 +412,17 @@ two neighbours share their edge exactly: no seam, no doubled line (lot T-02). Bo
 JetBrains Mono's own faces, bundled with the program (`typography::CODE_FACES`). Bold draws the first eight colors in their bright version, as xterm. The cursor
 is a green block, hollow in a pane without the keyboard; it never blinks (identity rules).
 
+**Fonts, Powerline and ligatures (lot T-12).** The Powerline separators (U+E0B0 to U+E0BF:
+the arrows, the halves of circles, the slopes, solid and thin) are drawn on their cell, row by
+row of pixels, like the box drawing: they meet the segment beside them exactly, whatever the font
+(`paint::powerline`). What JetBrains Mono lacks comes from the session's fonts through the
+renderer's fallback; Chinese, Japanese and Korean need `noto-fonts-cjk`, an optional dependency
+of the package (not in the image: without it, those characters show as boxes). JetBrains Mono's
+ligatures (`->`, `=>`, `!=`, `>=`) are a choice: « Ligatures de la police » in the « Affichage »
+menu and the palette, off at first, kept in `$XDG_CONFIG_HOME/sherlockos/inquiry.conf`
+(`ligatures = true`); with it, the runs of ASCII are shaped too, and a ligature spans the cells
+of its characters.
+
 Tabs and widths (lot Q-281). The engine moves a TAB to the next stop (every 8 columns; HTS, TBC,
 CHT and CBT set, clear and cross them) and keeps the `\t` in the cell where it started, for the
 copy: it is drawn as room, never as a glyph, so `ls`'s columns stand on their stops. A copy
@@ -556,8 +567,8 @@ ordinary terminal, by lots:
 - The board writes the typed line at 14 pixels; it is the grid's 12.5 here (same cells as the
   output). The app's name stays « Inquiry » where the board says « Terminal ».
 - zsh and fish integration is tested by its scripts only when the shells are installed (the CI
-  has bash). The diagonals `╱╲╳` and Powerline glyphs come from the font.
-- The input method's preedit (compose works), images, ligatures.
+  has bash). The diagonals `╱╲╳` come from the font.
+- The input method's preedit (compose works), images.
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).
