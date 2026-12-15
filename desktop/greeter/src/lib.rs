@@ -209,7 +209,10 @@ pub fn run() -> Result<(), iced_exwlshell::Error> {
         );
         greeter.set_keyboard_file(keyboard.clone());
         // Other sessions open: an administrator's password before a power off (ADR 0056).
-        let greeter = greeter.with_admin(Arc::new(lock::admin::Logind::default()));
+        let greeter = greeter
+            .with_admin(Arc::new(lock::admin::Logind::default()))
+            // « Verr. Maj activé » under the password (lot D-80d).
+            .with_caps_lock(sherlock_ui::caps_lock::CapsLock::session());
         match &switch {
             Some((seat, marker)) => greeter.with_switch(seat.clone(), Some(marker.clone())),
             None => greeter,
