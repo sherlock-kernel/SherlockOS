@@ -320,6 +320,21 @@ pub mod evidence {
     pub const FORWARD: Tr = Tr("evidence-forward");
     /// The close button of a tab (lot D-27b).
     pub const CLOSE_TAB: Tr = Tr("evidence-close-tab");
+    /// The tabs' commands (lot E-37): the menus in the bar, the tab's right-click menu, the
+    /// « + » of the tab bar, a folder's « Ouvrir dans un nouvel onglet ».
+    pub const NEW_TAB: Tr = Tr("evidence-new-tab");
+    pub const CLOSE_OTHER_TABS: Tr = Tr("evidence-close-other-tabs");
+    pub const DUPLICATE_TAB: Tr = Tr("evidence-duplicate-tab");
+    pub const TAB_TO_WINDOW: Tr = Tr("evidence-tab-to-window");
+    pub const MOVE_TAB_TO_WINDOW: Tr = Tr("evidence-move-tab-to-window");
+    pub const SHOW_TAB_BAR: Tr = Tr("evidence-show-tab-bar");
+    pub const HIDE_TAB_BAR: Tr = Tr("evidence-hide-tab-bar");
+    pub const NEXT_TAB: Tr = Tr("evidence-next-tab");
+    pub const PREVIOUS_TAB: Tr = Tr("evidence-previous-tab");
+    pub const OPEN_IN_NEW_TAB: Tr = Tr("evidence-open-in-new-tab");
+    pub const RESTORE_TABS: Tr = Tr("evidence-restore-tabs");
+    pub const KEY_NEW_TAB: Tr = Tr("evidence-key-new-tab");
+    pub const KEY_CLOSE_TAB: Tr = Tr("evidence-key-close-tab");
     /// The path bar in text mode, and the « Aller au dossier » sheet (lot E-04).
     pub const PATH_PLACEHOLDER: Tr = Tr("evidence-path-placeholder");
     pub const GO_TO_FOLDER: Tr = Tr("evidence-go-to-folder");

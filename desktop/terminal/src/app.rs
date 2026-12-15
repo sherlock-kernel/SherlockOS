@@ -74,6 +74,10 @@ pub enum Message {
     Context(PaneId, Box<crate::context::Context>),
     /// A block: text selected in its output, its buttons, Sherlock's under it.
     OutputSelected((PaneId, u64), String),
+    /// A click on a folder's pill: the folder opens in the file manager (lot T-07b).
+    OpenFolder(PaneId, std::path::PathBuf),
+    /// Ctrl+click on a link of a finished block's output (lot T-07b).
+    OutputLink(PaneId, crate::row_links::Target),
     Block(PaneId, u64, BlockAction),
     /// A recipe of the sidebar or the palette, run in a new block.
     RunRecipe(String),
@@ -238,6 +242,8 @@ pub struct App {
     pub places: crate::place::Places,
     /// The heights of the blocks at the last layout, for the keyboard's moves (lot T-09).
     pub heights: crate::place::Heights,
+    /// Where the choices that last are kept (lot T-12); none in the tests.
+    pub prefs_path: Option<std::path::PathBuf>,
     /// The saved SSH hosts (lot T-05), read when first wanted.
     pub hosts: crate::hosts::Hosts,
 }
@@ -282,6 +288,7 @@ impl App {
             menubar: None,
             places: crate::place::Places::default(),
             heights: crate::place::Heights::default(),
+            prefs_path: None,
             hosts: crate::hosts::Hosts::default(),
         }
     }
@@ -297,6 +304,7 @@ impl App {
     pub fn menubar_state(&self) -> crate::menubar::State {
         crate::menubar::State {
             sidebar: self.sidebar,
+            ligatures: crate::paint::ligatures(),
         }
     }
 
@@ -477,9 +485,19 @@ impl App {
             return;
         };
         self.focus_pane(id);
-        if let Some(pane) = self.panes.get(&id) {
-            pane.paste(&crate::dropped::typed(&drop.dropped));
+        let Some(pane) = self.panes.get(&id) else {
+            return;
+        };
+        // Alt held (lot T-07b): at a prompt with nothing typed, `cd` to the folder.
+        if drop.asked
+            && let Some(folder) = crate::dropped::cd_target(&drop.dropped)
+            && pane.session.at_prompt()
+            && pane.typed().is_some_and(|(typed, _)| typed.is_empty())
+        {
+            pane.run(&crate::dropped::cd_command(&folder));
+            return;
         }
+        pane.paste(&crate::dropped::typed(&drop.dropped));
     }
 
     /// The search and the menu belong to the pane that had the keyboard.
@@ -584,6 +602,20 @@ impl App {
                     pane.context = *context;
                 }
             }
+            Message::OpenFolder(id, folder) => {
+                if self.panes.get(&id).is_some_and(|p| p.inside.is_none()) && folder.is_dir() {
+                    crate::files::open(&folder);
+                }
+            }
+            Message::OutputLink(id, target) => match target {
+                crate::row_links::Target::Url(url) => self.open_link(id, &url),
+                crate::row_links::Target::Path(path) => {
+                    let here = self.panes.get(&id).is_some_and(|p| p.inside.is_none());
+                    if let Some(path) = here.then(|| crate::files::path_target(path)).flatten() {
+                        crate::files::open(&path);
+                    }
+                }
+            },
             Message::OutputSelected(_, text) => {
                 self.selected = Some(text.clone());
                 return iced::clipboard::write_primary(text);
@@ -842,6 +874,18 @@ impl App {
             Action::Hosts => {
                 self.hosts.ensure_loaded();
                 return self.open_palette(PaletteMode::Hosts);
+            }
+            Action::ToggleLigatures => {
+                let prefs = crate::prefs::Prefs {
+                    ligatures: !crate::paint::ligatures(),
+                };
+                crate::paint::set_ligatures(prefs.ligatures);
+                if let Some(path) = &self.prefs_path
+                    && let Err(error) = crate::prefs::save(path, prefs)
+                {
+                    tracing::warn!(%error, "the choice of the ligatures is not kept");
+                }
+                self.sync_menubar();
             }
             Action::ToggleSidebar => {
                 self.sidebar = !self.sidebar;
@@ -1361,6 +1405,7 @@ impl App {
                         t::ACTION_SIDEBAR.get(),
                         Some(look::keys::SIDEBAR.get()),
                     ),
+                    (Action::ToggleLigatures, t::LIGATURES.get(), None),
                     (
                         Action::ClearHistory,
                         t::CLEAR.get(),

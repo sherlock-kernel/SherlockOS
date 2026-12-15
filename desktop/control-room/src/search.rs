@@ -1076,6 +1076,21 @@ mod tests {
         assert!(found.contains(&t::TAP_TO_CLICK.get()));
     }
 
+    /// The launcher finds the pages by `sherlock_ui`'s list (lot A-45): the same pages, in the
+    /// sidebar's order, by the same ids and names.
+    #[test]
+    fn the_launcher_s_pages_are_these() {
+        let theirs: Vec<(&str, &str, &str)> = sherlock_ui::launcher::CONTROL_ROOM_PAGES
+            .iter()
+            .map(|(id, name, about)| (*id, name.get(), about.get()))
+            .collect();
+        let ours: Vec<(&str, &str, &str)> = Page::ALL
+            .iter()
+            .map(|page| (page.id(), page.name(), page.about()))
+            .collect();
+        assert_eq!(theirs, ours);
+    }
+
     #[test]
     fn every_setting_is_on_a_page_with_a_name() {
         for setting in Setting::ALL {

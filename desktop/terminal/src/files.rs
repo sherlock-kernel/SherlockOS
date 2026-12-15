@@ -10,7 +10,11 @@ use std::process::Stdio;
 /// What a click on `url` opens: the path, or its folder for what would run. `None`: not a
 /// local file, or nothing there.
 pub fn target(url: &str) -> Option<PathBuf> {
-    let path = crate::dropped::local_path(url)?;
+    path_target(crate::dropped::local_path(url)?)
+}
+
+/// What a click on the path `path` opens (lot T-07b, a path an output names): as `target`.
+pub fn path_target(path: PathBuf) -> Option<PathBuf> {
     let meta = std::fs::metadata(&path).ok()?;
     if meta.is_dir() || !runs(&path, meta.permissions().mode()) {
         return Some(path);

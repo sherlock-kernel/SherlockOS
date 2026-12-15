@@ -64,6 +64,11 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
         program: tmp.0.join("no-sherlockos-update").into_os_string(),
         systemctl: tmp.0.join("no-systemctl").into_os_string(),
     };
+    // Never the user's MCP servers nor Claude Desktop's (lot A-44).
+    app.mcp = crate::mcp::Mcp::at(
+        Some(tmp.0.join("config").join(sherlock_mcp::FILE)),
+        Some(tmp.0.join("config").join(sherlock_mcp::CLAUDE_DESKTOP)),
+    );
     (tmp, app)
 }
 
@@ -1564,6 +1569,71 @@ fn captures_of_sherlock_s_memory() {
             let _ = app.update(Message::Memory(Memory::Save));
             app.settle();
             let path = capture(&app, "sherlock-memory-edit-wide", SIZES[0].0);
+            assert!(path.exists(), "{}", path.display());
+        }
+    }
+}
+
+/// Lot A-44: « Serveurs MCP » on the Sherlock page: a server checked, its tools open with one
+/// switched off and its log; one switched off; a remote one; a wrong name; then the form of a
+/// new one with its problem. The card is the page's last: a window 2600 high shows it whole.
+/// Both themes, `control-room-sherlock-mcp-tall-<theme>`, and `control-room-sherlock-mcp-form-tall`.
+#[test]
+fn captures_of_the_mcp_servers() {
+    use crate::mcp::{Change as Mcp, Check};
+    const TALL: (f32, f32) = (1920.0, 2600.0);
+    let file = r#"{"mcpServers": {
+        "github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
+                   "env": {"GITHUB_TOKEN": "ghp_x"}, "disabledTools": ["delete_repository"]},
+        "notes": {"command": "/usr/bin/notes-mcp", "disabled": true},
+        "remote": {"type": "http", "url": "https://mcp.example.com/mcp"},
+        "bad name": {"command": "x"}
+    }}"#;
+    let tools = vec![
+        (
+            "create_issue".to_owned(),
+            "Opens an issue in a repository.".to_owned(),
+        ),
+        (
+            "search_code".to_owned(),
+            "Searches code across repositories.".to_owned(),
+        ),
+        (
+            "delete_repository".to_owned(),
+            "Deletes a repository.".to_owned(),
+        ),
+    ];
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = in_theme(which);
+        let (_tmp, mut app) = bench("capture-mcp", Vec::new());
+        let _ = app.update(Message::Go(Page::Sherlock));
+        let config = sherlock_mcp::Config::parse(file).expect("file");
+        let _ = app.update(Message::Mcp(Mcp::Read(Ok(config), None)));
+        let took = std::time::Duration::from_millis(1830);
+        let _ = app.update(Message::Mcp(Mcp::Checked(
+            "github".into(),
+            Check::Done(tools.clone(), took),
+        )));
+        let _ = app.update(Message::Mcp(Mcp::Log(
+            "github".into(),
+            "GitHub MCP Server running on stdio\n".into(),
+        )));
+        assert_eq!(
+            app.mcp.open.as_deref(),
+            Some("github"),
+            "a check opens its tools"
+        );
+        let _ = app.update(Message::Set(Change::Mode(Mode::Auto)));
+        app.settle();
+        let path = capture(&app, &format!("sherlock-mcp-tall-{theme_name}"), TALL);
+        assert!(path.exists(), "{}", path.display());
+        if which == Theme::Dark {
+            let _ = app.update(Message::Mcp(Mcp::Add));
+            let _ = app.update(Message::Mcp(Mcp::Name("files".into())));
+            let _ = app.update(Message::Mcp(Mcp::Command("files-mcp 'open".into())));
+            let _ = app.update(Message::Mcp(Mcp::Save));
+            app.settle();
+            let path = capture(&app, "sherlock-mcp-form-tall", TALL);
             assert!(path.exists(), "{}", path.display());
         }
     }

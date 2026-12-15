@@ -920,6 +920,9 @@ pub fn set_test_root(root: &Path) {
     TEST_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
 }
 
+    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join("gvfs"))
+}
+
 /// Whether `path` is on a server mounted by gvfs: no inotify there, no trash, and each look at
 /// a file goes over the network.
 pub fn is_remote(path: &Path) -> bool {

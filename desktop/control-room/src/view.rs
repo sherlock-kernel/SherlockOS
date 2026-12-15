@@ -51,7 +51,7 @@ impl App {
             // Finder's (lot CR-01c): the window's body is painted beside it, not under it, in
             // one piece under the line and the page (lot Q-289).
             let page = size.width - cr::SIDEBAR_WIDTH - metrics::BORDER_WIDTH;
-            let sidebar = self.sidebar_with(theme::sidebar_glass);
+            let sidebar = self.sidebar_with(true);
             return sherlock_ui::glass::sidebar_window(
                 top,
                 Some((cr::SIDEBAR_WIDTH, sidebar)),
@@ -132,14 +132,11 @@ impl App {
 
     /// The search, then the pages, or the settings found while a query is typed.
     fn sidebar(&self) -> Element<'_, Message> {
-        self.sidebar_with(theme::sidebar)
+        self.sidebar_with(false)
     }
 
-    /// The sidebar, in `style`: opaque over the page, glass beside it (lot CR-01c).
-    fn sidebar_with(
-        &self,
-        style: fn(&iced::Theme) -> iced::widget::container::Style,
-    ) -> Element<'_, Message> {
+    /// The sidebar: opaque over the page, of `glass` beside it (lot CR-01c).
+    fn sidebar_with(&self, glass: bool) -> Element<'_, Message> {
         let mut nav = Column::new().spacing(cr::NAV_GAP).push(
             container(ui::search_field(
                 t::SEARCH.get(),
@@ -192,17 +189,19 @@ impl App {
                 );
             }
         }
+        // The list scrolls over the whole sidebar, its padding inside: its foot fades into the
+        // sidebar across its width, down to the window's foot (lots Q-193, Q-290).
         let (vertical, side) = cr::SIDEBAR_PADDING;
-        container(
-            scroll(nav)
-                .height(Length::Fill)
-                .fade_end(color::palette().sidebar),
-        )
-        .width(cr::SIDEBAR_WIDTH)
-        .height(Length::Fill)
-        .padding([vertical, side])
-        .style(style)
-        .into()
+        let list = sherlock_ui::glass::sidebar_list(nav, [vertical, side]);
+        let (list, style): (_, fn(&iced::Theme) -> iced::widget::container::Style) = match glass {
+            true => (list, theme::sidebar_glass),
+            false => (list.fade_end(color::palette().sidebar), theme::sidebar),
+        };
+        container(list)
+            .width(cr::SIDEBAR_WIDTH)
+            .height(Length::Fill)
+            .style(style)
+            .into()
     }
 
     /// What the sidebar counts after a page's name: the checks of « Recommandations » that ask

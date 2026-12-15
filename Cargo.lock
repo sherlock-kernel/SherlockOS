@@ -343,6 +343,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "628d228f918ac3b82fe590352cc719d30664a0c13ca3a60266fe02c7132d480a"
 
 [[package]]
+name = "auth-agent"
+version = "2027.0.0"
+dependencies = [
+ "compositor",
+ "iced",
+ "iced_exwlshell",
+ "iced_test",
+ "icon-theme",
+ "launcher",
+ "mime-apps",
+ "shell-protocol",
+ "sherlock-ui",
+ "smithay",
+ "system-services",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -750,6 +770,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde_json",
  "settings-files",
+ "sherlock-mcp",
  "sherlock-memory",
  "sherlock-ui",
  "smithay",
@@ -3741,6 +3762,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sandbox-engine"
+version = "2027.0.0"
+dependencies = [
+ "libc",
+ "sandbox-guest",
+ "serde",
+ "serde_json",
+ "sherlock-ui",
+]
+
+[[package]]
+name = "sandbox-guest"
+version = "2027.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3899,6 +3938,7 @@ dependencies = [
  "iced",
  "iced_exwlshell",
  "iced_test",
+ "libc",
  "mime-apps",
  "serde_json",
  "sherlock-conversations",
@@ -3906,6 +3946,8 @@ dependencies = [
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]

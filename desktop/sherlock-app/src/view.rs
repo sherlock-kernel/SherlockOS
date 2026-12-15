@@ -8,7 +8,7 @@ use sherlock_ui::component as ui;
 use sherlock_ui::launcher::sherlock::text as steps;
 use sherlock_ui::sherlock::steps as stream;
 use sherlock_ui::sherlock_app::{self as look, text as t};
-use sherlock_ui::{color, metrics, theme, typography};
+use sherlock_ui::{color, metrics, motion, theme, typography};
 
 use crate::app::{App, Message, WindowAction};
 use crate::project::Edit;
@@ -116,9 +116,15 @@ impl App {
     /// recent first under their day (lot A-31c), or those found with the line where the first
     /// word is.
     fn sidebar(&self) -> Element<'_, Message> {
-        let new: Element<'_, Message> = ui::primary_button(t::NEW.get(), Some(Message::New))
-            .width(Length::Fill)
-            .into();
+        // A quiet row with its pen, as the navigations' (lot A-50): the green is the send's.
+        let new: Element<'_, Message> = ui::nav_item(
+            sherlock_ui::icon::Icon::Compose,
+            t::NEW.get(),
+            None,
+            false,
+            Some(Message::New),
+        )
+        .into();
         let width = look::SIDEBAR_WIDTH - 2.0 * look::SIDEBAR_PADDING;
         let search = ui::search_field(
             t::SEARCH.get(),
@@ -262,8 +268,10 @@ impl App {
                     |place| Message::Project(Edit::Move(place)),
                     look::PLACE_WIDTH,
                 )),
-                // The journal of the conversation, or of everything (lot A-28e).
-                ui::chip(
+                // The journal of the conversation, or of everything (lot A-28e): a quiet icon
+                // beside the others (lot A-50).
+                ui::toolbar_toggle(
+                    sherlock_ui::icon::Icon::History,
                     steps::JOURNAL.get(),
                     self.journal.is_some(),
                     Some(Message::Journal)
@@ -358,11 +366,13 @@ impl App {
                 let parts = container(parts)
                     .max_width(look::THREAD_MAX_WIDTH)
                     .padding(look::THREAD_PADDING);
-                // A conversation opened fades in.
-                let t = stream::arrived(self.opened, self.now);
+                // A conversation opened rises into place, as a page (lot A-50).
+                let pose = self.opened.map_or(motion::Pose::REST, |at| {
+                    motion::Appear::PAGE.entering(self.now.saturating_sub(at))
+                });
                 let parts = sherlock_ui::animated::reveal(parts)
-                    .opacity(t)
-                    .offset(0.0, stream::APPEAR_OFFSET * (1.0 - t));
+                    .opacity(pose.opacity)
+                    .offset(0.0, pose.offset);
                 sherlock_ui::scroll::scroll(container(parts).center_x(Length::Fill))
                     .anchor_bottom()
                     .height(Length::Fill)
@@ -399,11 +409,17 @@ impl App {
             .max_height(look::COMPOSER_MAX_HEIGHT)
             .padding([vertical, metrics::FIELD_PADDING])
             .style(look::composer_editor);
+        // A round button (lot A-50): the arrow sends, the square stops.
         let action: Element<'_, Message> = if self.thread.running {
-            ui::secondary_button(t::STOP.get(), Some(Message::Stop)).into()
+            look::send_button(
+                sherlock_ui::icon::Icon::Stop,
+                t::STOP.get(),
+                Some(Message::Stop),
+            )
+            .into()
         } else {
             let send = (!self.composer.trim().is_empty() && !waiting).then_some(Message::Send);
-            ui::primary_button(t::SEND.get(), send).into()
+            look::send_button(sherlock_ui::icon::Icon::ArrowUp, t::SEND.get(), send).into()
         };
         // A single line beside the button's middle; several, the button at their foot.
         let several = self.composer.contains('\n');
@@ -636,18 +652,13 @@ pub fn thread_with(
 /// The quiet buttons under the answer to the request at `parts[from]`: « Copier la réponse »
 /// when Sherlock said something, « Réessayer » under the `last` one.
 fn answer_actions(thread: &Thread, from: usize, last: bool) -> Option<Element<'_, Message>> {
-    let answer = thread.answer_after(from);
     let mut row = iced::widget::Row::new()
         .spacing(metrics::GAP_TIGHT)
         .align_y(Alignment::Center);
-    let mut any = false;
-    if !answer.is_empty() {
-        row = row.push(action(t::COPY_ANSWER.get(), Message::Copy(answer)));
-        any = true;
-    }
-    if last {
-        row = row.push(action(t::RETRY.get(), Message::Retry));
-        any = true;
+    let actions = answer_actions_of(thread, from, last);
+    let any = !actions.is_empty();
+    for (glyph, label, message) in actions {
+        row = row.push(action(glyph, label, message));
     }
     // Pulled up to the words it acts on.
     any.then(|| {
@@ -660,17 +671,67 @@ fn answer_actions(thread: &Thread, from: usize, last: bool) -> Option<Element<'_
     })
 }
 
-/// A quiet button under an answer: its words only, veiled on hover.
-fn action(label: &'static str, message: Message) -> Element<'static, Message> {
-    iced::widget::button(
-        text(label)
-            .size(look::ACTION_SIZE)
-            .color(color::palette().text_secondary),
-    )
-    .padding([2.0, look::ACTION_PADDING])
-    .on_press(message)
-    .style(theme::toolbar_button)
-    .into()
+/// The buttons under the answer to the request at `parts[from]`, in order: each its icon, its
+/// words (its tooltip) and what it does.
+pub fn answer_actions_of(
+    thread: &Thread,
+    from: usize,
+    last: bool,
+) -> Vec<(sherlock_ui::icon::Icon, &'static str, Message)> {
+    let answer = thread.answer_after(from);
+    let mut actions = Vec::new();
+    if !answer.is_empty() {
+        actions.push((
+            sherlock_ui::icon::Icon::Copy,
+            t::COPY_ANSWER.get(),
+            Message::Copy(answer),
+        ));
+    }
+    if last {
+        actions.push((
+            sherlock_ui::icon::Icon::Restart,
+            t::RETRY.get(),
+            Message::Retry,
+        ));
+    }
+    actions
+}
+
+impl App {
+    /// What the buttons under the last answer say, as `thread_with` shows them: none while
+    /// Sherlock answers (lot A-50: their words are tooltips).
+    pub fn last_answer_actions(&self) -> Vec<&'static str> {
+        let last = self
+            .thread
+            .parts
+            .iter()
+            .rposition(|part| matches!(part, Part::Request(_)));
+        match last {
+            Some(from) if !self.thread.running => answer_actions_of(&self.thread, from, true)
+                .into_iter()
+                .map(|(_, label, _)| label)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What the round button of the field says: « Arrêter » while a request runs, else
+    /// « Envoyer ».
+    pub fn composer_action(&self) -> &'static str {
+        match self.thread.running {
+            true => t::STOP.get(),
+            false => t::SEND.get(),
+        }
+    }
+}
+
+/// A quiet button under an answer (lot A-50): its icon, its words as its tooltip.
+fn action(
+    glyph: sherlock_ui::icon::Icon,
+    label: &'static str,
+    message: Message,
+) -> Element<'static, Message> {
+    ui::icon_button(glyph, label, Some(message)).into()
 }
 
 /// Why a request has no answer (lot A-38): stopped or interrupted, a quiet line; anything

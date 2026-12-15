@@ -1004,6 +1004,18 @@ that the edges stay one pixel soft.
   pieces of body at a fractional scale lets the desktop through. Test: `tests/sidebar_seam.rs`
   draws a window over black then over white at 100, 125, 150 and 200 %, in both themes: right of
   the glass no pixel changes; the former layout, drawn the same way, shows the desktop.
+  Its list is `sidebar_list(content, padding)` (lot Q-290): the scroll over the whole glass, its
+  padding inside, so that its foot reaches the glass's edges and the window's bottom edge, where
+  the compositor cuts it with the window's continuous corner, its border over it. The foot fades
+  into the glass while the list goes on below (`fade_into_glass`), on opaque glass only. The fade
+  was drawn inside the padding before, in the opaque sidebar's color: a dark band with square
+  ends over the translucent glass, short of the window's foot, inside its rounded corner and its
+  border, which looked doubled. Test: `tests/sidebar_foot.rs` draws the window over a color of no
+  theme, cuts and borders it as the compositor does (`corner::signed_distance`, the shape of
+  `clip.frag` and `shape.frag`), at 100, 125, 150 and 200 %, both themes, translucent and
+  opaque: at the bottom-left corner only that color outside the shape, the glass alone inside
+  down to the border, one border ring across the corner and along both edges; the foot fades on
+  opaque glass, not on translucent glass; the former layout shows its band.
 - **Automatic** (lot D-37b): with `layer-shell`, `surface::shadowed` with the `Menu` or
   `Panel` elevation asks for the blur over its rounded bounds by itself: every menu, submenu,
   floating menu and panel of the shell. `Flat` does not: it only learns the renderer.
@@ -1076,6 +1088,10 @@ the end of the linger.
 
 Use it as iced's: `scroll(column).id(LIST).on_scroll(...).height(Length::Fill)`, and
 `.anchor_bottom()` for a conversation;
+`.fade_end(color)` fades the content into the opaque surface of that color under the area at its
+bottom edge while more of it lies below (lot Q-193), and `.fade_into_glass()` into the glass
+under it, only while that glass is opaque: a veil of the glass's tint over translucent glass is a
+darker band, which no color avoids (lot Q-290);
 `.elastic(false)` turns the stretch off for one area. It scrolls vertically only: no area of the
 desktop scrolls sideways. The launcher's conversation and notes, the portal's chooser and the
 bar's tray grid use it too: no vertical area keeps iced's own scrollable.
