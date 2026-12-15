@@ -35,6 +35,7 @@ members = [
     "desktop/mime-apps",
     "desktop/notifications",
     "desktop/notifications-config",
+    "desktop/owly-session",
     "desktop/portal",
     "desktop/remote-hosts",
     "desktop/sandbox-engine",

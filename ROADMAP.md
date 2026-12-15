@@ -563,6 +563,24 @@ The AUR packages the user installed himself, updated after he read what changed 
 | - | Secure Boot with the machine's own keys (`sbctl`), the encrypted disk unlocked by the TPM2 | Planned (beta 2) |
 | S-30 | A base and modules (Office, Gaming, Development, Creation), chosen at the installation and changed in Control Room (ADR 0060) | ADR in `main` (#712); the lots planned |
 
+## Files with Apple devices
+
+Sending files to and receiving files from iPhones, iPads and Macs, through Owly (ADR 0072):
+receiving opened from the control centre for a short time, a sheet before the Wi-Fi is cut,
+each request accepted or refused with its preview, sending from Evidence, the launcher and the
+screenshots.
+
+| ID | Item | State |
+| --- | --- | --- |
+| AD-01 | ADR 0072: Owly packaged and driven through its JSON interface, in the base; the modes onto the owner's rules; the Wi-Fi always given back; the name | Done (#1148) |
+| AD-02 | The `owly` package (pinned, upstream pull request 149, the preview in JSON, the MT7921 tested) with `hostapd`, in `sherlockos-hardware`; merged after the owner's test on the reference laptop (rule 9) | In review (#1149), waits for the owner's test |
+| AD-03 | `owly-session`: the card, the events, the processes and their time limits, tested against a fake `owly` | In review: AD-03a the card, the events and the cleaning (#1153), AD-03b the processes (#1155), AD-03c the receiving window (#1158) |
+| AD-04 | `sherlockos-share`, the sharing agent: receiving, the confirmation and request sheets, the notifications | Planned |
+| AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | Planned |
+| AD-06 | Sending: the device picker and the progress, from Evidence, the launcher and the screenshots | Planned |
+| AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Planned |
+| AD-08 | The documentation and the manual test plan for the reference laptop | Planned |
+
 ## Interface and experience
 
 The audit of every surface, of its motion and of the windows without our style, the direction and
