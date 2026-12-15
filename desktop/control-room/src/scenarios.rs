@@ -2990,3 +2990,58 @@ fn the_dynamic_lock_takes_a_paired_phone() {
         assert!(text.contains("phone = A4:C3:F0:12:34:56"), "{text}");
     }
 }
+
+/// Lot DL-05: on the Bluetooth page, the phone the dynamic lock watches says so after its line
+/// (« Connecté · 64 % · Verrouillage dynamique »); another phone, or the setting off, does not.
+#[test]
+fn the_bluetooth_page_names_the_phone_the_dynamic_lock_watches() {
+    use crate::bluetooth::Msg;
+    use system_services::bluetooth::{Bluetooth, Device, Kind as DeviceKind};
+    let _theme = in_theme(Theme::Dark);
+    let phone = |path: &str, name: &str| Device {
+        path: path.to_owned(),
+        name: name.to_owned(),
+        kind: DeviceKind::Phone,
+        paired: true,
+        connected: true,
+        battery: Some(64),
+        apple: false,
+    };
+    let read = Bluetooth {
+        adapter: String::from("/org/bluez/hci0"),
+        powered: true,
+        connected: 2,
+        devices: vec![
+            phone("/org/bluez/hci0/dev_A4_C3_F0_12_34_56", "Pixel de Camille"),
+            phone("/org/bluez/hci0/dev_A4_C3_F0_65_43_21", "Ancien téléphone"),
+        ],
+        beacons: Default::default(),
+    };
+    let (_tmp, mut app) = bench("dynamic-lock-bluetooth", Vec::new());
+    let _ = app.update(Message::Go(Page::Bluetooth));
+    let _ = app.update(Message::Bluetooth(Msg::Read(Ok(read))));
+    let watched = format!(
+        "{} · {}",
+        sherlock_ui::panels::text::device_line(true, Some(64)),
+        sherlock_ui::dynamic_lock::WATCHED.get()
+    );
+    let mut ui = simulator(&app, SIZES[0].0);
+    assert!(
+        ui.find(watched.as_str()).is_err(),
+        "off: no phone is watched"
+    );
+    drop(ui);
+    let address = "A4:C3:F0:12:34:56".parse().expect("an address");
+    app.settings.dynamic_lock.enabled = true;
+    app.settings.dynamic_lock.phone = Some(address);
+    let mut ui = simulator(&app, SIZES[0].0);
+    assert!(
+        ui.find(watched.as_str()).is_ok(),
+        "the watched phone says so"
+    );
+    drop(ui);
+    // One line only says so: the other phone keeps its own.
+    let plain = sherlock_ui::panels::text::device_line(true, Some(64));
+    let mut ui = simulator(&app, SIZES[0].0);
+    assert!(ui.find(plain.as_str()).is_ok(), "the other phone");
+}

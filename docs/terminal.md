@@ -408,15 +408,21 @@ their states); « Ouvrir dans Sherlock » continues it there.
 
 ## A command asked in words (lot T-10)
 
-With « Commandes demandées en mots (#) » checked (the « Affichage » menu, or the palette; kept
-in `inquiry.conf` as `words = true`), a line typed at the prompt as `# some words` asks Sherlock
+On by default when Sherlock's service is there (lot T-15), turned off with « Commandes
+demandées en mots (#) » (the « Affichage » menu, or the palette; kept in `inquiry.conf` as
+`words = false`). The empty prompt says so on its right: « # pour demander une commande à
+Sherlock ». A line typed at the prompt as `# some words` asks Sherlock
 for a command when Enter is pressed: the line is emptied, the words go to him with the folder,
 and his command shows on a card above the prompt. « Insérer » types it on the line (pasted, so
 several lines are not run), « Annuler » puts the card away; a command that may erase data or
 change the system carries the same warning as « Corriger ». Nothing is ever run by him.
 
-- **Opt-in.** Off until chosen: `#` then stays a comment for the shell. Nothing goes to Sherlock
-  before that Enter; `#!` is never a request.
+- **Said before it is sent.** The first request does not leave: a card above the prompt says
+  what Enter sends and where (« Entrée envoie ces mots et le nom du dossier à Sherlock, qui les
+  confie à Claude Code (Anthropic)… »), with « Demander », which sends it and is not asked
+  again, and « Désactiver », which turns the requests off in one click (the line stays, a
+  comment for the shell). Nothing goes to Sherlock before an Enter; `#!` is never a request;
+  off, `#` is the shell's comment as before.
 - **Minimal.** The request uses the conversations' service as « Corriger » does (ADR 0058), and
   the card is « Corriger »'s, keyed to the prompt instead of a block. A command that starts in the
   pane puts it away.
@@ -466,10 +472,17 @@ row of pixels, like the box drawing: they meet the segment beside them exactly, 
 (`paint::powerline`). What JetBrains Mono lacks comes from the session's fonts through the
 renderer's fallback; Chinese, Japanese and Korean need `noto-fonts-cjk`, an optional dependency
 of the package (not in the image: without it, those characters show as boxes). JetBrains Mono's
-ligatures (`->`, `=>`, `!=`, `>=`) are a choice: « Ligatures de la police » in the « Affichage »
-menu and the palette, off at first, kept in `$XDG_CONFIG_HOME/sherlockos/inquiry.conf`
-(`ligatures = true`); with it, the runs of ASCII are shaped too, and a ligature spans the cells
-of its characters.
+ligatures (`->`, `=>`, `!=`, `>=`) are on by default (lot T-15) and turned off with « Ligatures
+de la police » in the « Affichage » menu or the palette, a choice kept in
+`$XDG_CONFIG_HOME/sherlockos/inquiry.conf` (`ligatures = false`); with them, the runs of ASCII
+are shaped too, and a ligature spans the cells of its characters.
+
+**The choices that last (`inquiry.conf`, lot T-15).** Only what the user chose is written, after
+a `version = 2` line: a key that is absent takes the default of the version that reads it, so a
+default that changes reaches everyone who never chose, and an explicit `false` stays. Files from
+before T-15 have no version line and wrote every key at each change, `false` for the one never
+touched: there, `false` is read as « not chosen » (it was the old default) and `true` as chosen.
+Keys: `ligatures`, `words`, `words_explained` (the card below was read).
 
 Tabs and widths (lot Q-281). The engine moves a TAB to the next stop (every 8 columns; HTS, TBC,
 CHT and CBT set, clear and cross them) and keeps the `\t` in the cell where it started, for the
@@ -632,6 +645,7 @@ ordinary terminal, by lots:
 | T-12 | Fonts: Powerline separators drawn on the cells, the fallback for what JetBrains Mono lacks, ligatures as a choice that lasts | Done |
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Done |
+| T-15 | Assumed, not hidden: ligatures and the commands asked in words on by default (an explicit « off » kept), the hint in the empty prompt, the first card that says what is sent where, « Désactiver » | Done |
 
 ## Not yet
 
