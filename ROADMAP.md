@@ -570,7 +570,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | ID | Item | State |
 | --- | --- | --- |
 | EB-01 | ADR 0073: a session service, one interface and a family per protocol, the microphone policy, the case opening, Fast Pair's feasibility | In review |
-| EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames | Planned |
+| EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames (`docs/earbuds.md`) | In review |
 | EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | Planned |
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
