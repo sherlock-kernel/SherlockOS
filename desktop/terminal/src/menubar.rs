@@ -114,6 +114,13 @@ pub fn tree(state: &State) -> Node {
                 Action::Hosts,
                 &["Control", "Shift", "h"],
             ),
+            // The snippets (lot T-20).
+            entry(
+                15,
+                crate::snippets::text::ACTION.get(),
+                Action::Snippets,
+                &["Control", "Shift", "i"],
+            ),
             separator(12),
             entry(
                 13,

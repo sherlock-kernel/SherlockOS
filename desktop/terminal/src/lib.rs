@@ -40,6 +40,7 @@ pub mod sequences;
 pub mod servers;
 pub mod servers_view;
 pub mod shell;
+pub mod snippets;
 pub mod urls;
 pub mod view;
 
