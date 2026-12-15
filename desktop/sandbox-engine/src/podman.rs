@@ -36,6 +36,8 @@ pub enum Failure {
     Exited(String),
     /// A file of the machine could not be read or written.
     Io(String),
+    /// The file imported is no sandbox's export (lot L-29).
+    NotExport,
 }
 
 /// Podman's program, and what its children are given (a test's fake reads its folder there).

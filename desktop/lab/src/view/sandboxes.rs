@@ -49,6 +49,9 @@ impl App {
         if let Some(form) = &s.form {
             content = content.push(self.form_view(form));
         }
+        if let Some(line) = self.moved_line() {
+            content = content.push(line);
+        }
         match &s.list {
             None => content = content.push(ui::busy_line(t::SBX_READING.get())),
             Some(Err(failure)) => {
@@ -73,6 +76,27 @@ impl App {
         sherlock_ui::scroll::scroll(content)
             .height(Length::Fill)
             .into()
+    }
+
+    /// The import under way, or the last export or import said (lot L-29).
+    pub(super) fn moved_line(&self) -> Option<Element<'_, Message>> {
+        let s = &self.sandboxes;
+        let p = color::palette();
+        if s.importing {
+            return Some(
+                row![
+                    ui::spinner(metrics::ICON_SIZE),
+                    ui::body(t::SBX_IMPORTING.get())
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
+        match s.moved.as_ref()? {
+            Ok(said) => Some(ui::description(said.as_str()).into()),
+            Err(said) => Some(ui::description(said.as_str()).color(p.salmon_text).into()),
+        }
     }
 
     /// The presets, the name, the folder or the file, the advanced panel; « Créer » and
@@ -400,7 +424,11 @@ impl App {
             }
         }
         match page {
-            true => buttons = buttons.push(press(t::SBX_DUPLICATE.get(), act(Act::Duplicate))),
+            true => {
+                buttons = buttons
+                    .push(press(t::SBX_DUPLICATE.get(), act(Act::Duplicate)))
+                    .push(press(t::SBX_EXPORT.get(), Bac::Export(name.to_owned())))
+            }
             false => {
                 buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())))
             }
@@ -566,6 +594,7 @@ pub(super) fn acting(act: Act) -> &'static str {
         Act::Restart => t::SBX_RESTARTING.get(),
         Act::Change => t::SBX_APPLYING.get(),
         Act::Duplicate => t::SBX_DUPLICATING.get(),
+        Act::Export => t::SBX_EXPORTING.get(),
     }
 }
 

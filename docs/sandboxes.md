@@ -29,6 +29,8 @@ sherlockos-sandbox snapshot trial "before the upgrade"
 sherlockos-sandbox snapshots trial
 sherlockos-sandbox restore trial s1765790000
 sherlockos-sandbox clone trial trial-2
+sherlockos-sandbox export trial ~/trial.sandbox.tar
+sherlockos-sandbox import ~/trial.sandbox.tar   # trial, or trial-2 when trial exists
 sherlockos-sandbox freeze trial               # « Figer »: paused, memory kept
 sherlockos-sandbox thaw trial
 sherlockos-sandbox ports trial                # 3000 → http://127.0.0.1:41234
@@ -135,6 +137,20 @@ copies a file or folder of the machine into a folder of the sandbox, `Engine::ta
 into a folder of the machine under a free name: both by `podman cp`, which reads and writes the
 container's root on the host (krun shares it with the VM), so a sandbox's files are reached even
 while it runs, never through the guest's network.
+
+## Export and import (lot L-29)
+
+`Engine::export` commits the sandbox's disk (paused while it is copied when it runs) to
+`localhost/sherlockos-sandbox/<name>:export` with its spec in the label
+`org.sherlockos.sandbox.export`, in hexadecimal (a label goes through `--change`, where JSON's
+quotes would need escaping), `podman save`s it to the file and removes that image. The file holds
+every layer, the base image's too: it makes the sandbox again on a machine that never pulled it.
+
+`Engine::import` `podman load`s the file, reads the spec from the label (else « Ce fichier n'est
+pas un bac à sable exporté. » and the image loaded is removed), names it after the export or the
+first free `<name>-2`…, tags the image `…/<name>:origin` as its base, keeps its folder only when
+it is one of this account's (`places::check`), and makes it as `create` does: started. Its key is
+a new one; its snapshots are not in the file.
 
 ## How long it takes (lot L-21)
 
