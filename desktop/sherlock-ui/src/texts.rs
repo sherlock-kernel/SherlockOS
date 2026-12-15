@@ -203,6 +203,11 @@ pub mod evidence {
         crate::t!("evidence-deleted", count = count)
     }
     pub const DISCONNECT: Tr = Tr("evidence-disconnect");
+    /// A saved server not connected, and forgetting one (lot E-35).
+    pub const NOT_CONNECTED: Tr = Tr("evidence-not-connected");
+    pub const FORGET_SERVER: Tr = Tr("evidence-forget-server");
+    /// A network machine's menu, when it announces SFTP (lot E-35).
+    pub const CONNECT_SFTP: Tr = Tr("evidence-connect-sftp");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");
@@ -580,6 +585,31 @@ pub mod evidence {
         crate::t!("evidence-empty-trash-detail", count = count)
     }
     pub const CANCEL: Tr = Tr("evidence-cancel");
+
+    // The file picker of the portal (lot D-75): its titles when the application gives none,
+    // its buttons, its fields.
+    pub const PICK_OPEN_TITLE: Tr = Tr("evidence-pick-open-title");
+    pub const PICK_OPEN_MANY_TITLE: Tr = Tr("evidence-pick-open-many-title");
+    pub const PICK_FOLDER_TITLE: Tr = Tr("evidence-pick-folder-title");
+    pub const PICK_SAVE_TITLE: Tr = Tr("evidence-pick-save-title");
+    pub const PICK_SAVE_FILES_TITLE: Tr = Tr("evidence-pick-save-files-title");
+    pub const PICK_OPEN: Tr = Tr("evidence-pick-open");
+    pub const PICK_CHOOSE: Tr = Tr("evidence-pick-choose");
+    pub const PICK_SAVE: Tr = Tr("evidence-pick-save");
+    pub const PICK_NAME: Tr = Tr("evidence-pick-name");
+    pub const PICK_NAME_PLACEHOLDER: Tr = Tr("evidence-pick-name-placeholder");
+    pub const PICK_READ_ONLY: Tr = Tr("evidence-pick-read-only");
+    pub const PICK_FILTER: Tr = Tr("evidence-pick-filter");
+    pub const PICK_NO_FOLDER: Tr = Tr("evidence-pick-no-folder");
+    pub const PICK_REPLACE_DETAIL: Tr = Tr("evidence-pick-replace-detail");
+    /// Who asks: « pour Zen ».
+    pub fn pick_for(app: &str) -> String {
+        crate::t!("evidence-pick-for", app = app)
+    }
+    /// The files `SaveFiles` saves: « 3 fichiers à enregistrer ».
+    pub fn pick_files(count: usize) -> String {
+        crate::t!("evidence-pick-files", count = count)
+    }
     pub const CONFIRM_EMPTY: Tr = Tr("evidence-confirm-empty");
 
     // Empty content.

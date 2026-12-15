@@ -7,7 +7,9 @@
 //! Which machines are listed (lot E-32): those that share files the way Evidence opens them,
 //! over SMB. An `_smb._tcp` service says so; a WS-Discovery answer only says « a computer », so
 //! its SMB port (445) must take a connection too. Printers, scanners, televisions and computers
-//! that share nothing are left out.
+//! that share nothing are left out. Those that announce SFTP (`_sftp-ssh._tcp`, or SSH,
+//! `_ssh._tcp`) are listed too (lot E-35): an SMB one is marked, one that is only SFTP opens
+//! « Se connecter à un serveur… » filled with its address.
 //!
 //! What a machine is called, best first: its mDNS service name; the name mDNS gives its
 //! address (`_workstation._tcp`, an address record, a reverse question); the computer name its
@@ -36,6 +38,9 @@ const MAX_RECORDS: usize = 512;
 const MDNS: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(224, 0, 0, 251), 5353);
 const WSD: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(239, 255, 255, 250), 3702);
 const SMB_SERVICE: &str = "_smb._tcp.local";
+/// SFTP (macOS, Avahi's `sftp-ssh.service`), and SSH, whose servers give SFTP too (lot E-35).
+const SFTP_SERVICE: &str = "_sftp-ssh._tcp.local";
+const SSH_SERVICE: &str = "_ssh._tcp.local";
 const DEVICE_INFO: &str = "_device-info._tcp.local";
 const WORKSTATION: &str = "_workstation._tcp.local";
 const SMB_PORT: u16 = 445;
@@ -77,12 +82,25 @@ pub struct Server {
     /// Its IPv4 address, when known: shown on hover beside a name.
     pub address: Option<Ipv4Addr>,
     pub kind: Kind,
+    /// The port of its SFTP (or SSH) service, when it announces one (lot E-35).
+    pub sftp: Option<u16>,
+    /// It announces SFTP and no SMB: a click opens the sheet of « Se connecter à un serveur… ».
+    pub sftp_only: bool,
 }
 
 impl Server {
     /// Its address for gvfs.
     pub fn uri(&self) -> String {
         format!("smb://{}/", self.host)
+    }
+
+    /// Its SFTP address, when it announces SFTP: its host and the port announced.
+    pub fn sftp_address(&self) -> Option<crate::remote::Address> {
+        let port = self.sftp?;
+        let mut address = crate::remote::Address::new(crate::remote::Protocol::Sftp, &self.host);
+        address.port = (port != crate::remote::Protocol::Sftp.default_port()).then_some(port);
+        address.check().ok()?;
+        Some(address)
     }
 
     /// Whether it has a name of its own, not only its address.
@@ -136,7 +154,14 @@ pub fn discover(names: &mut Names) -> Vec<Server> {
     // Answers come back to this socket: « one-shot » mDNS questions (RFC 6762, 5.1), and the
     // WS-Discovery probe.
     let _ = socket.set_multicast_ttl_v4(1);
-    let services = [SMB_SERVICE, DEVICE_INFO, WORKSTATION].map(String::from);
+    let services = [
+        SMB_SERVICE,
+        SFTP_SERVICE,
+        SSH_SERVICE,
+        DEVICE_INFO,
+        WORKSTATION,
+    ]
+    .map(String::from);
     let _ = socket.send_to(&mdns_query(&services), MDNS);
     let _ = socket.send_to(wsd_probe().as_bytes(), WSD);
     let mut records = Records::default();
@@ -171,9 +196,26 @@ pub fn discover(names: &mut Names) -> Vec<Server> {
         &Network,
         Instant::now(),
     ));
+    add_sftp(&mut servers, records.sftp_servers());
     sort(&mut servers);
     servers.truncate(MAX_SERVERS);
     servers
+}
+
+/// Marks the servers that announce SFTP too, and adds those that announce only SFTP: the same
+/// machine is its host name or its address (lot E-35).
+fn add_sftp(servers: &mut Vec<Server>, sftp: Vec<Server>) {
+    for found in sftp {
+        let same = servers.iter().position(|s| {
+            s.host.eq_ignore_ascii_case(&found.host)
+                || (found.address.is_some() && s.address == found.address)
+        });
+        match same {
+            Some(index) => servers[index].sftp = servers[index].sftp.or(found.sftp),
+            None if servers.len() < MAX_SERVERS => servers.push(found),
+            None => {}
+        }
+    }
 }
 
 /// Reads what comes to `socket` for `time` at most, `MAX_PACKETS` packets at most.
@@ -550,6 +592,8 @@ struct Records {
     pointers: Vec<(String, String)>,
     /// SRV: the host of an instance.
     hosts: BTreeMap<String, String>,
+    /// SRV: the port of an instance.
+    ports: BTreeMap<String, u16>,
     /// TXT: the strings of an instance.
     texts: BTreeMap<String, Vec<String>>,
     /// A: the address of a host.
@@ -614,6 +658,10 @@ impl Records {
                 // SRV: the host of an instance, after priority, weight and port.
                 33 if self.hosts.len() < MAX_RECORDS => {
                     if let Some((host, _)) = read_name(packet, data + 6) {
+                        if let [_, _, _, _, high, low, ..] = content {
+                            self.ports
+                                .insert(owner.clone(), u16::from_be_bytes([*high, *low]));
+                        }
                         self.hosts.insert(owner, host);
                     }
                 }
@@ -672,6 +720,30 @@ impl Records {
                 })
             })
             .collect()
+    }
+
+    /// The SFTP servers announced (lot E-35), SFTP's service first, then SSH's: each instance,
+    /// its host and port (SRV), its address (A).
+    fn sftp_servers(&self) -> Vec<Server> {
+        let mut found: Vec<Server> = Vec::new();
+        for service in [SFTP_SERVICE, SSH_SERVICE] {
+            for (instance, name) in self.instances(service) {
+                let key = instance.to_lowercase();
+                let Some(host) = self.hosts.get(&key) else {
+                    continue;
+                };
+                let server = Server {
+                    address: self.address(host),
+                    sftp: Some(self.ports.get(&key).copied().unwrap_or(22)),
+                    sftp_only: true,
+                    ..server(name, host)
+                };
+                if !found.iter().any(|s| s.host == server.host) && found.len() < MAX_SERVERS {
+                    found.push(server);
+                }
+            }
+        }
+        found
     }
 
     /// The names mDNS gives addresses, best first: a `_workstation._tcp` instance

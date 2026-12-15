@@ -26,6 +26,7 @@ mod dnd_x11;
 pub mod dock_previews;
 pub mod edid;
 pub mod focus;
+pub mod foreign;
 pub mod fullscreen;
 pub mod game_front;
 pub mod game_panel;
@@ -368,6 +369,8 @@ pub struct State {
     /// Applications that bring their window forward, and the windows that ask for attention
     /// (lot Q-52).
     activation: activation::Activation,
+    /// Windows handed between programs, for the portal's dialogs (lot D-75).
+    foreign: smithay::wayland::xdg_foreign::XdgForeignState,
     /// What keeps the session awake: a visible video, the bus, logind (lot D-43).
     inhibitors: inhibit::Inhibitors,
     /// logind's inhibitor held during a fullscreen video or game, or a presentation (D-47).
@@ -581,6 +584,7 @@ impl State {
             activation: activation::Activation::new(
                 smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             ),
+            foreign: smithay::wayland::xdg_foreign::XdgForeignState::new::<Self>(&dh),
             inhibitors: inhibit::Inhibitors::new(&dh),
             keep_awake: keep_awake::KeepAwake::new(&dh),
             power: power::Power::new(),
@@ -942,6 +946,7 @@ impl State {
         self.end_closings();
         self.end_popup_closings();
         self.end_clicks();
+        self.end_screenshot_tool();
         self.refresh_curtain();
         self.refresh_screencast();
         self.end_drag_return();

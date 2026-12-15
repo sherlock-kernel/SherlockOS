@@ -13,6 +13,11 @@ use crate::app::{App, Config};
 
 /// Desktop identifier of the application, as in `evidence.desktop`.
 pub const APP_ID: &str = "evidence";
+/// The file picker's (lot D-75): a window of its own, not one of Evidence's in the dock.
+pub const PICKER_APP_ID: &str = "evidence-picker";
+/// The picker's first size: room for the sidebar, a listing and its bar, smaller than
+/// Evidence's window as dialogs are.
+pub const PICKER_WINDOW: (f32, f32) = (980.0, 620.0);
 
 /// Oldest `xdg_wm_base` that `iced_exwlshell` binds: below, it cannot start.
 const XDG_WM_BASE: u32 = 2;
@@ -74,8 +79,42 @@ fn window() -> IcedXdgWindowSettings {
     }
 }
 
+/// The picker's window: Evidence's, above the application's window when it gave one
+/// (`wayland:<handle>`, xdg-foreign), smaller.
+fn picker_window(parent: Option<&str>) -> IcedXdgWindowSettings {
+    let (width, height) = PICKER_WINDOW;
+    let foreign_parent =
+        parent.and_then(iced_exwlshell::reexport::ForeignToplevelHandle::from_portal_parent_window);
+    IcedXdgWindowSettings {
+        size: PixelSize::try_px(width as u32, height as u32),
+        client_side_decorations: true,
+        app_id: Some(PICKER_APP_ID.to_owned()),
+        foreign_parent,
+        ..IcedXdgWindowSettings::default()
+    }
+}
+
 /// Runs Evidence on Wayland until its window closes.
 pub fn run(config: impl Fn() -> Config + 'static) -> Result<(), iced_exwlshell::Error> {
+    run_app(move || App::new(config()), window)
+}
+
+/// Runs the file picker on Wayland (lot D-75) until it answers.
+pub fn run_picker(
+    config: impl Fn() -> Config + 'static,
+    request: file_chooser::Request,
+) -> Result<(), iced_exwlshell::Error> {
+    let parent = request.parent.clone();
+    run_app(
+        move || App::picker(config(), request.clone()),
+        move || picker_window(parent.as_deref()),
+    )
+}
+
+fn run_app(
+    build: impl Fn() -> (App, Task<crate::app::Message>) + 'static,
+    window: impl Fn() -> IcedXdgWindowSettings + 'static,
+) -> Result<(), iced_exwlshell::Error> {
     // One Wayland connection for the whole program (lot Q-63): the runtime's, which the drag
     // and drop and the clipboard of files use too, on a queue of their own. Two connection
     // states over one socket mix up the objects the compositor creates (`wl_data_offer`).
@@ -87,7 +126,7 @@ pub fn run(config: impl Fn() -> Config + 'static) -> Result<(), iced_exwlshell::
         iced_exwlshell::set_text_clipboard(|| Box::new(crate::dnd::SessionText));
     }
     let boot = move || {
-        let (mut app, task) = App::new(config());
+        let (mut app, task) = build();
         let open = app.open_window(window());
         (app, Task::batch([open, task]))
     };

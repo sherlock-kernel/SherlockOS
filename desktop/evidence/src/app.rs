@@ -50,6 +50,8 @@ pub use servers::{
 };
 mod hint;
 mod path;
+pub mod pick;
+pub use pick::{PICK_NAME, PickMessage, Picking};
 mod popup;
 pub use hint::HintTarget;
 mod columns;
@@ -258,6 +260,8 @@ pub enum Command {
     ServerOpen,
     ServerLoginAs,
     ServerEject,
+    /// On a network machine that announces SFTP: the sheet filled with its address (lot E-35).
+    ServerSftp,
     /// Sort by a column, from the « Trier par » submenu: the same column again reverses.
     SortBy(Column),
     /// Undo the last step done to the disk, or redo the last undone (lot E-10).
@@ -609,6 +613,8 @@ pub enum Message {
     PathRecent(usize),
     /// The search, folded to its icon in a narrow window, opens.
     OpenSearch,
+    /// The bar of the file picker (lot D-75).
+    Pick(PickMessage),
 }
 
 /// What was asked of a device.
@@ -800,6 +806,8 @@ pub struct App {
     pub(crate) search_open: bool,
     /// What was typed on the list to reach an item by its name, and when (lot E-30).
     pub(crate) typed: (String, Option<Instant>),
+    /// Evidence as the file picker of the portal (`evidence --choose`, lot D-75).
+    pub(crate) picking: Option<Picking>,
 }
 
 impl App {
@@ -919,6 +927,7 @@ impl App {
             recent: Vec::new(),
             search_open: false,
             typed: (String::new(), None),
+            picking: None,
         };
         app.probe = app.config.measure.clone().map(Probe::new);
         // The preview as it was left (lot E-08): a file of a few bytes, read before the first
@@ -947,7 +956,13 @@ impl App {
             app.tag_names = crate::tags::Names::read(&file);
             app.tag_names_file = Some(file);
             crate::tags::use_store(dirs.data_home.join("evidence").join("tags"));
-            app.remote.saved_file = Some(crate::saved_servers::path(&dirs.config_home));
+            let servers = crate::saved_servers::path(&dirs.config_home);
+            app.remote.saved = crate::saved_servers::read(&servers);
+            app.remote.saved_file = Some(servers);
+            // The SFTP servers saved are the desktop's SSH hosts, shared with Inquiry.
+            let places = crate::ssh_hosts::Places::new(&dirs.config_home, &app.config.home);
+            app.remote.ssh = crate::ssh_hosts::read(&places);
+            app.remote.ssh_places = Some(places);
         }
         let task = app.load(&[]);
         let devices = app.refresh_devices();
@@ -1035,8 +1050,24 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The servers gvfs has mounted, by whatever program (lot E-35).
+        let mounts = if self.config.watch_devices {
+            Subscription::run(crate::remote::mounts_stream)
+                .map(|mounts| Message::Server(ServerMessage::Mounts(mounts)))
+        } else {
+            Subscription::none()
+        };
+        // The SSH hosts, which Inquiry may change meanwhile (lot E-35).
+        let ssh_hosts = match (&self.remote.ssh_places, self.config.watch_devices) {
+            (Some(places), true) => {
+                Subscription::run_with(places.clone(), crate::ssh_hosts::stream)
+                    .map(|hosts| Message::Server(ServerMessage::SshHosts(hosts)))
+            }
+            _ => Subscription::none(),
+        };
         Subscription::batch([
-            closed, events, frames, folder, devices, appearance, menubar, network,
+            closed, events, frames, folder, devices, appearance, menubar, network, mounts,
+            ssh_hosts,
         ])
     }
 
@@ -1073,6 +1104,10 @@ impl App {
 
     /// Window title: the application name only. The folder is shown in the drawn title bar.
     pub fn title(&self) -> String {
+        // The picker's window says what it asks (lot D-75).
+        if let Some(picking) = &self.picking {
+            return picking.title();
+        }
         texts::APP_NAME.get().to_owned()
     }
 
@@ -1385,6 +1420,7 @@ impl App {
                 return self.update(message);
             }
             Message::Go(location) => return self.go(location),
+            Message::Pick(message) => return self.pick(message),
             Message::SetView(mode) => return self.set_view(mode),
             Message::IconSize(value) => self.set_icon_slider(value),
             Message::IconSizeDone => return self.save_views(),
@@ -1452,6 +1488,10 @@ impl App {
                 self.lasso = None;
                 if !self.dnd_press(index, how) {
                     self.selection.click(index, how);
+                }
+                // Saving, a file clicked gives its name (lot D-75).
+                if self.picking.is_some() {
+                    self.pick_clicked();
                 }
                 // The first click selects, which changes the view: the second is recognised
                 // here, not by the row widget, whose state that change may drop.
@@ -1547,6 +1587,7 @@ impl App {
             Message::Resized(size) => self.size = size,
             Message::Opened => {
                 crate::startup::first(&OPENED, "window opened");
+                self.pick_shown();
                 return window::latest().and_then(|id| {
                     window::run(id, |window| crate::dnd::handles(window)).map(Message::DndReady)
                 });
@@ -1647,6 +1688,10 @@ impl App {
             Message::Catalog(catalog) => {
                 crate::startup::first(&CATALOG, "applications read");
                 self.catalog = Some(catalog.clone());
+                // The picker's filters by type can now be applied (lot D-75).
+                if self.picking.is_some() {
+                    self.refilter();
+                }
                 // The types and icons are found again with what was read (lot E-16).
                 self.type_icons.reset();
                 return Task::perform(
@@ -1752,6 +1797,14 @@ impl App {
             }
             Message::PathResolved(path, found) => return self.path_resolved(path, found),
             Message::Escaped => {
+                // In the picker, Escape in its name's field (or in the search, emptied) cancels.
+                let open = self.path_edit.is_some()
+                    || self.login.is_some()
+                    || self.ask_password.is_some()
+                    || self.properties.is_some();
+                if !open && let Some(task) = self.pick_escape() {
+                    return task;
+                }
                 self.close_path_edit();
                 self.login = None;
                 self.remote.sheet = None;
@@ -1788,6 +1841,9 @@ impl App {
             }
             // Closing the window ends the program, whichever runtime holds it: the Wayland
             // daemon would otherwise go on with no window.
+            Message::Window(WindowAction::Close) if self.picking.is_some() => {
+                return self.pick_finish(None);
+            }
             Message::Window(WindowAction::Close) => return iced::exit(),
             Message::Window(action) => {
                 return self.on_window(move |id| match action {
@@ -1799,6 +1855,10 @@ impl App {
             }
             Message::WindowClosed(id) => {
                 if self.main.is_none_or(|main| main == id) {
+                    // The picker closed by the compositor: cancelled.
+                    if self.picking.is_some() {
+                        return self.pick_finish(None);
+                    }
                     return iced::exit();
                 }
                 self.popup_closed(id);
@@ -2113,6 +2173,7 @@ impl App {
             .iter()
             .filter(|e| needle.is_empty() || e.labels.lower.contains(&needle))
             .filter(|e| self.filters.keep(e, now, midnight))
+            .filter(|e| self.pick_shows(e))
             .cloned()
             .collect();
         listing::sort(&mut self.entries, self.sort);
@@ -2351,10 +2412,27 @@ impl App {
             ];
         }
         if let Some(host) = &self.server_menu {
-            let mut items = vec![
-                MenuItem::action(texts::OPEN.get(), None, Command::ServerOpen),
-                MenuItem::action(texts::LOGIN_AS.get(), None, Command::ServerLoginAs),
-            ];
+            let server = self.servers.iter().find(|s| &s.host == host);
+            let mut items = vec![MenuItem::action(
+                texts::OPEN.get(),
+                None,
+                Command::ServerOpen,
+            )];
+            // Over SMB, as someone; over SFTP, by the sheet (lot E-35).
+            if !server.is_some_and(|s| s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::LOGIN_AS.get(),
+                    None,
+                    Command::ServerLoginAs,
+                ));
+            }
+            if server.is_some_and(|s| s.sftp.is_some() && !s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::CONNECT_SFTP.get(),
+                    None,
+                    Command::ServerSftp,
+                ));
+            }
             if self.mounted.contains_key(host) {
                 items.push(Separator);
                 items.push(MenuItem::action(
@@ -2860,6 +2938,15 @@ impl App {
         let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
             return Task::none();
         };
+        // The picker's « Le remplacer ? » holds the keyboard while it is open (lot D-75).
+        if self.picking.as_ref().is_some_and(|p| p.replace.is_some()) {
+            return match key {
+                Key::Named(Named::Escape) => self.pick(PickMessage::Replace(false)),
+                Key::Named(Named::Enter) => self.pick(PickMessage::Replace(true)),
+                Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
+                _ => Task::none(),
+            };
+        }
         if self.confirm_empty {
             return match key {
                 Key::Named(Named::Escape) => {
@@ -2932,6 +3019,12 @@ impl App {
             // The field already gave the keyboard back on the first Escape: this one cancels.
             self.renaming = None;
             return Task::none();
+        }
+        // Escape with nothing to close cancels the picker (lot D-75).
+        if key == Key::Named(Named::Escape)
+            && let Some(task) = self.pick_escape()
+        {
+            return task;
         }
         let ctrl = modifiers.command();
         let shift = modifiers.shift();
@@ -3212,13 +3305,17 @@ impl App {
                 self.filters.size = size;
                 return self.filters_changed();
             }
-            Command::ServerOpen | Command::ServerLoginAs | Command::ServerEject => {
+            Command::ServerOpen
+            | Command::ServerLoginAs
+            | Command::ServerEject
+            | Command::ServerSftp => {
                 let Some(host) = self.server_menu.take() else {
                     return Task::none();
                 };
                 return match command {
                     Command::ServerOpen => self.open_server(&host),
                     Command::ServerEject => self.eject_server(&host),
+                    Command::ServerSftp => self.connect_sftp(&host),
                     _ => {
                         self.ask_login(host);
                         Task::none()
@@ -3339,6 +3436,9 @@ impl App {
     }
 
     fn open(&mut self) -> Task<Message> {
+        if self.picking.is_some() {
+            return self.pick_open();
+        }
         let Some(entry) = self.selection.focus().and_then(|i| self.entries.get(i)) else {
             return Task::none();
         };

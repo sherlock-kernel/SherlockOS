@@ -1147,6 +1147,21 @@ pub fn checkbox<'a, Message: Clone + 'a>(
     )
 }
 
+/// A check box whose click sends `on_press`, already made for the new value: for a list of
+/// them, where a `fn(bool)` cannot say which one (the file picker's choices, lot D-75).
+pub fn checkbox_sending<'a, Message: Clone + 'a>(
+    label: &'a str,
+    checked: bool,
+    on_press: Option<Message>,
+) -> Control<'a, Message> {
+    let enabled = on_press.is_some();
+    choice(
+        crate::controls::check(checked, enabled).into(),
+        label,
+        on_press,
+    )
+}
+
 /// A radio button and its label (UI-01): chosen, its ring fills green and its dot grows.
 pub fn radio<'a, Message: Clone + 'a>(
     label: &'a str,

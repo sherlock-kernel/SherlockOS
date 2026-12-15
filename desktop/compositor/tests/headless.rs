@@ -2953,6 +2953,33 @@ mod tests {
         assert!(in_front(&h.state, &bar, &window, h.state.now()));
     }
 
+    /// Lot D-78: the bar brought over a fullscreen window stays there while the screenshot tool
+    /// is open, the pointer gone down the screen: nothing comes out or goes back under the tool.
+    /// Once the tool has gone, the bar goes back up.
+    #[test]
+    fn the_bar_brought_over_a_fullscreen_window_stays_while_the_screenshot_tool_is_open() {
+        let mut h = Harness::start();
+        let (_bar, _shown, bar, window) = fullscreen_under_bar(&mut h);
+        pointed(&mut h, 400.0, 0.0, 2);
+        h.run_until("the bar revealed", |_, s| {
+            in_front(s, &bar, &window, s.now())
+        });
+        h.state.open_screenshot_tool();
+        assert!(h.state.picking_area());
+        h.state.pointer_motion((400.0, 300.0).into(), 3);
+        // Longer than the bar takes to go back up once the pointer has left it.
+        let until = std::time::Instant::now() + Duration::from_millis(600);
+        h.run_until("a while", |_, _| std::time::Instant::now() > until);
+        assert!(
+            in_front(&h.state, &bar, &window, h.state.now()),
+            "the bar went back up under the tool"
+        );
+        h.state.close_screenshot_tool();
+        h.run_until("the bar behind the window", |_, s| {
+            in_front(s, &window, &bar, s.now())
+        });
+    }
+
     /// Lot D-21e: the bar goes back up once the pointer leaves it, but not while one of its
     /// panels is open: that panel takes the pointer, over the fullscreen window.
     #[test]

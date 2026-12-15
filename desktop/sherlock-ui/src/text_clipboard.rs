@@ -1,10 +1,16 @@
-//! The text clipboard of Control Room's fields on Wayland (lot CR-01), as Evidence serves its
-//! own (lot Q-63): a thread with a data device of its own on the runtime's Wayland connection,
-//! on a queue of its own, instead of smithay-clipboard's second state of the protocol over the
-//! same socket. The primary selection (lot E-17: selecting copies, the middle button pastes)
-//! is served by the same thread, with `zwp_primary_selection_v1`.
+//! The text clipboard of the fields of a program on `iced_exwlshell` (Control Room since lot
+//! CR-01, the bar since lot Q-288), as Evidence serves its own (lot Q-63): a thread with a data
+//! device of its own on the runtime's Wayland connection, on a queue of its own, instead of
+//! smithay-clipboard's second state of the protocol over the same socket. The primary
+//! selection (lot E-17: selecting copies, the middle button pastes) is served by the same
+//! thread, with `zwp_primary_selection_v1`.
+//!
+//! The program opens its connection, gives it to `share` and to the runtime
+//! (`ExWlSettings::with_connection`), and names `session` to `iced_exwlshell::set_text_clipboard`.
+//! The thread sleeps until the compositor writes or a field asks (a pipe wakes it): the bar,
+//! which runs all session long, pays nothing while no one types.
 
-use std::io::{Read as _, Write as _};
+use std::io::{PipeReader, PipeWriter, Read as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::thread;
@@ -46,10 +52,16 @@ enum Command {
 
 /// The runtime's connection, given by `shell::run`.
 static SHARED: OnceLock<Connection> = OnceLock::new();
-/// The thread's commands, once started.
-static LINK: Mutex<Option<mpsc::Sender<Command>>> = Mutex::new(None);
+/// The thread's commands, once started, and the pipe that wakes it.
+static LINK: Mutex<Option<Link>> = Mutex::new(None);
 
-/// Control Room runs on `iced_exwlshell` with this connection: the clipboard uses it too.
+/// The way to the thread.
+struct Link {
+    commands: mpsc::Sender<Command>,
+    wake: PipeWriter,
+}
+
+/// The program runs on `iced_exwlshell` with this connection: the clipboard uses it too.
 /// Its thread starts at once, to know the keyboard's serials before the first copy.
 pub fn share(connection: Connection) {
     let _ = SHARED.set(connection.clone());
@@ -74,7 +86,14 @@ impl Session {
         if link.is_none() {
             *link = SHARED.get().cloned().and_then(start);
         }
-        link.as_ref().is_some_and(|l| l.send(command).is_ok())
+        let Some(link) = link.as_mut() else {
+            return false;
+        };
+        // The byte wakes the thread; a full pipe already will.
+        link.commands.send(command).is_ok() && {
+            let _ = link.wake.write(&[1]);
+            true
+        }
     }
 }
 
@@ -93,13 +112,20 @@ impl iced_exwlshell::TextClipboard for Session {
 }
 
 /// Starts the thread on `connection`.
-fn start(connection: Connection) -> Option<mpsc::Sender<Command>> {
+fn start(connection: Connection) -> Option<Link> {
     let (commands, received) = mpsc::channel();
+    let (woken, wake) = match std::io::pipe() {
+        Ok(pipe) => pipe,
+        Err(error) => {
+            tracing::warn!(%error, "no clipboard");
+            return None;
+        }
+    };
     let spawned = thread::Builder::new()
-        .name("control-room-clipboard".into())
-        .spawn(move || run(&connection, &received));
+        .name("sherlock-clipboard".into())
+        .spawn(move || run(&connection, &received, &woken));
     match spawned {
-        Ok(_) => Some(commands),
+        Ok(_) => Some(Link { commands, wake }),
         Err(error) => {
             tracing::warn!(%error, "no clipboard");
             None
@@ -125,7 +151,7 @@ struct Worker {
     primary: Option<PrimaryOffer>,
 }
 
-fn run(connection: &Connection, commands: &mpsc::Receiver<Command>) {
+fn run(connection: &Connection, commands: &mpsc::Receiver<Command>, woken: &PipeReader) {
     let mut queue = connection.new_event_queue();
     let qh = queue.handle();
     let mut worker = Worker::default();
@@ -174,8 +200,14 @@ fn run(connection: &Connection, commands: &mpsc::Receiver<Command>) {
             return;
         }
         if let Some(guard) = queue.prepare_read() {
-            if readable(guard.connection_fd().as_raw_fd(), Duration::from_millis(20)) {
+            // Asleep until the compositor writes or a field asks. The runtime's thread reads
+            // the same socket: whichever reads, the events of this queue land in it.
+            let (socket, asked) = wait(guard.connection_fd().as_raw_fd(), woken.as_raw_fd());
+            if socket {
                 let _ = guard.read();
+            }
+            if asked {
+                drain(woken);
             }
         } else {
             thread::sleep(Duration::from_millis(1));
@@ -250,7 +282,7 @@ fn receive(reply: mpsc::Sender<Option<String>>, ask: impl FnOnce(std::os::fd::Bo
     ask(writer.as_fd());
     drop(writer);
     let _ = thread::Builder::new()
-        .name("control-room-paste".into())
+        .name("sherlock-paste".into())
         .spawn(move || {
             let text = read_bounded(OwnedFd::from(reader))
                 .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
@@ -272,6 +304,32 @@ fn read_bounded(fd: OwnedFd) -> Option<Vec<u8>> {
             Ok(0) => return Some(data),
             Ok(n) if data.len() + n <= MAX_BYTES => data.extend_from_slice(&piece[..n]),
             _ => return None,
+        }
+    }
+}
+
+/// The longest sleep of the thread, in case a wake-up went astray.
+const NAP: Duration = Duration::from_secs(1);
+
+/// Waits at most `NAP` for the socket or the pipe: which one is readable.
+fn wait(socket: i32, pipe: i32) -> (bool, bool) {
+    let mut polls = [libc_poll(socket), libc_poll(pipe)];
+    let ms = i32::try_from(NAP.as_millis()).unwrap_or(i32::MAX);
+    // SAFETY: two valid `pollfd`, on the stack, for the duration of the call.
+    if unsafe { libc::poll(polls.as_mut_ptr(), 2, ms) } <= 0 {
+        return (false, false);
+    }
+    let ready = |p: &libc::pollfd| p.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
+    (ready(&polls[0]), ready(&polls[1]))
+}
+
+/// Empties the wake-up pipe; the commands themselves are in the channel.
+fn drain(woken: &PipeReader) {
+    let mut bytes = [0; 64];
+    while readable(woken.as_raw_fd(), Duration::ZERO) {
+        match (&*woken).read(&mut bytes) {
+            Ok(n) if n > 0 => {}
+            _ => return,
         }
     }
 }
@@ -521,7 +579,7 @@ impl Dispatch<PrimarySource, Given> for Worker {
 /// Writes `text` into `fd` off this thread: the reader may be slow, or never read.
 fn write_off_thread(fd: OwnedFd, text: String) {
     let _ = thread::Builder::new()
-        .name("control-room-copy".into())
+        .name("sherlock-copy".into())
         .spawn(move || {
             let _ = std::fs::File::from(fd).write_all(text.as_bytes());
         });

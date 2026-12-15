@@ -879,7 +879,21 @@ replacing the previous one (`SoundQueue`).
 **Password.** The Wi-Fi password lives in a `Secret`: its `Debug` shows `***`, it is
 overwritten with zeros when dropped, and the panel wipes it whenever it closes (Escape, its
 button, a click elsewhere, the compositor) and once it is sent to NetworkManager. The text
-field of iced keeps its own copy while the field is on screen. A slider sends one call at a time,
+field of iced keeps its own copy while the field is on screen.
+
+**Paste** (lot Q-288). The password field and the hidden network's name take Ctrl+V and the
+middle button (the primary selection, `sherlock_ui::primary` around the panels). The bar served
+no clipboard until then (`disable_clipboard`, from the time it had no field): a paste brought
+nothing, in the Wi-Fi password above all. Its fields now read the clipboard through
+`sherlock_ui::text_clipboard`, Control Room's thread moved to the toolkit: a data device on the
+bar's own connection to the shell socket (`shell_protocol::connect`, given to the runtime too),
+which sleeps until the compositor writes or a field asks. A password field takes a paste but
+never gives its text: iced refuses Ctrl+C and Ctrl+X in it, and the primary selection never
+copies its dots. Tests: `tests/secure_paste.rs` of sherlock-ui (Ctrl+V and the middle button
+into Sherlock's password field, nothing copied nor cut out of it), and
+`an_anchored_surface_that_takes_the_keyboard_is_offered_the_clipboard` in the compositor's
+`tests/shell.rs` (an anchored surface of the shell socket, keyboard on demand, is offered and
+reads another application's clipboard once clicked). A slider sends one call at a time,
 the latest value winning (`Throttle`): a drag does not queue dozens of calls. The brightness
 never goes below 1 %.
 
@@ -945,7 +959,7 @@ for `network::ACTIVATION_LIMIT` (60 s) at most. The tile and the network's line 
 and a second click waits. Activated, the
 network shows checked. Deactivated without secrets or after a failed login (reasons 9 and
 10), the password was wrong: the line and the tile say « Mot de passe incorrect », the field
-comes back under the line and shakes as on the lock screen (`panels::shake`). Another reason
+comes back under the line and shakes as on the lock screen (`motion::shake`). Another reason
 says « Connexion impossible », the limit « Le réseau ne répond pas ». A connection the bar
 created for that join is deleted when it fails: NetworkManager never keeps a wrong password. A
 saved network whose password is typed again keeps its connection: the new password replaces

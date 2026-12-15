@@ -39,7 +39,8 @@ before.
 One Wayland connection for the whole program, as Evidence's since lot Q-63: Control Room opens
 it and gives it to the runtime (`ExWlSettings::with_connection`), and its text clipboard (the
 search field, the text fields of the pages) is served on it by a thread with a data device of its
-own (`src/clipboard.rs`, through `iced_exwlshell::set_text_clipboard`), instead of
+own (`sherlock_ui::text_clipboard`, moved to the toolkit for the bar in lot Q-288, through
+`iced_exwlshell::set_text_clipboard`), instead of
 smithay-clipboard, which would read the same socket with a second state of the protocol. The
 same thread serves the primary selection (lot E-17, `zwp_primary_selection_v1`): the text
 selected in a field is copied, the middle button pastes another application's selection where it
@@ -62,11 +63,16 @@ Glass blurred behind (lot CR-01c, as Evidence's in lot UI-12a): Control Room tak
 `layer-shell` feature, so that its lists' popups ask the compositor for the blur behind their menu
 (`ext_background_effect_v1`), and the wide window's sidebar is glass of the palette
 (`theme::sidebar_glass`) over the desktop blurred behind the window, as the Finder's: the window's
-body is painted beside it, not under it. Folded over the page in a narrow window, the sidebar
-stays opaque (the page is under it, not the desktop). Control Room has no sheet. With « Réduire la
-transparence », without alpha or on a chip too slow, the glass is opaque or veiled, as everywhere.
+body is painted beside it, not under it, in one piece under the line and the page
+(`sherlock_ui::glass::sidebar_window`, lot Q-289: the line lay on the transparent surface, and
+the desktop showed through it between the sidebar and the page). Folded over the page in a
+narrow window, the sidebar stays opaque (the page is under it, not the desktop). Control Room
+has no sheet. With « Réduire la transparence », without alpha or on a chip too slow, the glass
+is opaque or veiled, as everywhere.
 Test: `the_sidebar_and_the_lists_ask_for_the_blur` (the regions declared, captures of the window
-wide and narrow).
+wide and narrow); `no_desktop_shows_between_the_sidebar_and_the_page` draws the window over
+black then over white at 100, 125, 150 and 200 %, in both themes: right of the glass, no pixel
+changes.
 
 Test: `tests/wayland.rs` runs the real program against the compositor without a screen and
 another application: the search field's text goes to the clipboard (Ctrl+A, Ctrl+C) and comes

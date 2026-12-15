@@ -1570,7 +1570,7 @@ fn capture(app: &App, name: &str) -> (::image::RgbImage, f32) {
 }
 
 /// `capture` in a window of `size`.
-fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::RgbImage, f32) {
+pub(crate) fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::RgbImage, f32) {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
         default_font: typography::UI,
@@ -4393,4 +4393,208 @@ fn a_servers_folder_is_named_after_it_and_deletes_after_a_question() {
     // Nothing went to the local trash.
     assert!(!bench.path("donnees/Trash/files/old.html").exists());
     assert_eq!(bench.names(), ["index.html"]);
+}
+
+/// « Serveurs » (lot E-35): the servers saved with their state, those another program mounted;
+/// a click on one connected opens its folder; forgetting one takes it out of the list.
+#[test]
+fn saved_and_mounted_servers_show_with_their_state() {
+    use crate::app::ServerMessage;
+    use crate::remote::Address;
+    let mut bench = Bench::new("servers");
+    let parse = |text: &str| Address::parse(text).expect("an address").0;
+    let (nas, ftp) = (
+        parse("sftp://ada@nas.local/srv"),
+        parse("ftp://ftp.example.org/"),
+    );
+    bench.app.remote.saved = vec![nas.clone(), ftp.clone()];
+    // An SSH host saved in Inquiry, mounted by its machine's address.
+    bench.app.remote.ssh = vec![crate::ssh_hosts::SshHost {
+        address: parse("sftp://pi/"),
+        target: parse("sftp://pi@pi.local:2222/"),
+        name: "Raspberry".into(),
+    }];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,user=ada");
+    fs::create_dir_all(root.join("srv")).expect("folders");
+    let pi_root = gvfs.join("sftp:host=pi.local,port=2222,user=pi");
+    let other = parse("davs://cloud.example.org/");
+    let other_root = gvfs.join("dav:host=cloud.example.org,ssl=true");
+    bench.send(Message::Server(ServerMessage::Mounts(vec![
+        (nas.server(), root.clone()),
+        (other.clone(), other_root),
+        (parse("sftp://pi@pi.local:2222/"), pi_root),
+    ])));
+    let rows = bench.app.remote.rows();
+    let state: Vec<(String, bool, bool)> = rows
+        .iter()
+        .map(|r| (r.name.clone(), r.saved, r.connected.is_some()))
+        .collect();
+    assert_eq!(
+        state,
+        [
+            ("Raspberry".to_owned(), true, true),
+            ("ada@nas.local".to_owned(), true, true),
+            ("ftp.example.org".to_owned(), true, false),
+            ("cloud.example.org".to_owned(), false, true),
+        ]
+    );
+    // Connected: a click opens the folder asked, without connecting again.
+    bench.send(Message::Server(ServerMessage::Go(nas.clone())));
+    assert_eq!(bench.app.location, Location::Folder(root.join("srv")));
+    assert_eq!(bench.app.server_shown(), Some(root));
+    // A sheet of a saved server offers to forget it.
+    bench.app.remote.sheet = Some(crate::app::ConnectSheet {
+        saved: true,
+        ..crate::app::ConnectSheet::from_address(&ftp)
+    });
+    bench.send(Message::Server(ServerMessage::Forget));
+    assert_eq!(bench.app.remote.saved, [nas]);
+}
+
+/// Lot E-35: a network machine that announces SFTP. Only SFTP: a click opens the sheet filled
+/// with its address and port, its menu has no SMB « Se connecter en tant que… ». SMB and SFTP:
+/// its menu offers « Se connecter en SFTP… », which opens the same sheet.
+#[test]
+fn network_machines_with_sftp_open_the_server_sheet() {
+    use crate::app::{Command, MenuItem};
+    use crate::network::Server;
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("network-sftp");
+    bench.send(Message::Servers(vec![
+        Server {
+            name: "pi".into(),
+            host: "pi.local".into(),
+            sftp: Some(2222),
+            sftp_only: true,
+            ..Server::default()
+        },
+        Server {
+            name: "NAS du salon".into(),
+            host: "nas.local".into(),
+            sftp: Some(22),
+            ..Server::default()
+        },
+    ]));
+    bench.send(Message::OpenServer("pi.local".into()));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert_eq!(sheet.address, "sftp://pi.local:2222/");
+    assert_eq!(
+        (sheet.host.as_str(), sheet.port.as_str()),
+        ("pi.local", "2222")
+    );
+    bench.send(Message::Server(crate::app::ServerMessage::Cancel));
+    let labels = |bench: &mut Bench, host: &str| -> Vec<String> {
+        bench.send(Message::ServerMenu(host.into()));
+        bench
+            .app
+            .menu_items(false)
+            .iter()
+            .filter_map(|i| match i {
+                MenuItem::Action { label, .. } => Some(label.to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+    let pi = labels(&mut bench, "pi.local");
+    assert!(!pi.iter().any(|l| l == t::LOGIN_AS.get()));
+    bench.send(Message::Escaped);
+    let nas = labels(&mut bench, "nas.local");
+    assert!(nas.iter().any(|l| l == t::LOGIN_AS.get()));
+    assert!(nas.iter().any(|l| l == t::CONNECT_SFTP.get()));
+    bench.send(Message::Run(Command::ServerSftp));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert_eq!(sheet.address, "sftp://nas.local/");
+}
+
+/// The window drawn at `scale` over a background of `under`, as the compositor would over the
+/// desktop: RGBA rows from the top.
+fn over(app: &App, scale: f32, under: iced::Color) -> ::image::RgbaImage {
+    use iced::advanced::renderer::{Headless, Style};
+    use iced::mouse;
+    use iced_test::core::theme::Base;
+    use iced_test::core::{clipboard, time, window};
+    use iced_test::runtime::{UserInterface, user_interface};
+    let (width, height) = metrics::REFERENCE_WINDOW;
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    // The simulator loads the fonts of the settings, once for the process.
+    let _ = simulator::Simulator::with_size(settings, (width, height), app.view());
+    let mut renderer = iced_test::futures::futures::executor::block_on(
+        <iced_test::renderer::Renderer as Headless>::new(
+            typography::UI,
+            Pixels(typography::UI_SIZE),
+            std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+        ),
+    )
+    .expect("renderer");
+    let mut ui = UserInterface::build(
+        app.view(),
+        iced::Size::new(width, height),
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[Event::Window(window::Event::RedrawRequested(
+            time::Instant::now(),
+        ))],
+        mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    let theme = theme::window_theme();
+    let base = theme.base();
+    ui.draw(
+        &mut renderer,
+        &theme,
+        &Style {
+            text_color: base.text_color,
+        },
+        mouse::Cursor::Unavailable,
+    );
+    let physical = iced::Size::new(
+        (width * scale).round() as u32,
+        (height * scale).round() as u32,
+    );
+    let rgba = renderer.screenshot(physical, scale, under);
+    ::image::RgbaImage::from_raw(physical.width, physical.height, rgba).expect("capture")
+}
+
+/// Beside Evidence's glass sidebar, the desktop showed through a column of the window (lots
+/// E-22, Q-289): right of the glass, no pixel changes when the window is drawn over black, then
+/// over white, at 100, 125, 150 and 200 %, in both themes.
+#[test]
+fn no_desktop_shows_between_the_sidebar_and_the_listing() {
+    for which in [Theme::Light, Theme::Dark] {
+        let _theme = crate::testing::in_theme(which);
+        let mut bench = Bench::new("seam");
+        // No fade under way: both drawings show the same window.
+        bench.app.settle();
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let black = over(&bench.app, scale, iced::Color::BLACK);
+            let white = over(&bench.app, scale, iced::Color::WHITE);
+            let edge = (metrics::SIDEBAR_WIDTH * scale).ceil() as u32;
+            let through: Vec<_> = black
+                .enumerate_pixels()
+                .filter(|(x, y, b)| {
+                    let w = white.get_pixel(*x, *y);
+                    *x >= edge && (0..3).any(|i| w[i].abs_diff(b[i]) > 2)
+                })
+                .map(|(x, y, _)| (x, y))
+                .collect();
+            assert!(
+                through.is_empty(),
+                "{which:?} at {scale}: the desktop shows through {} pixels, first {:?}",
+                through.len(),
+                &through[..through.len().min(8)]
+            );
+        }
+    }
 }

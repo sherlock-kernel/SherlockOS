@@ -34,12 +34,7 @@ impl PathEdit {
     /// How far the field is pushed sideways at `now`: three swings that die out.
     pub fn shake_offset(&self, now: std::time::Duration) -> f32 {
         let Some(at) = self.shake else { return 0.0 };
-        let p = now.saturating_sub(at).as_secs_f32() / more::PATH_SHAKE.as_secs_f32();
-        if p >= 1.0 {
-            return 0.0;
-        }
-        let swing = (p * more::PATH_SHAKES * std::f32::consts::TAU).sin();
-        more::PATH_SHAKE_AMPLITUDE * swing * (1.0 - p)
+        sherlock_ui::motion::shake(now.saturating_sub(at), more::PATH_SHAKE_AMPLITUDE)
     }
 }
 
@@ -318,6 +313,23 @@ impl App {
             let (typed, _) = pathbar::split(&edit.text);
             edit.text = format!("{typed}{name}/");
             edit.highlight = None;
+        }
+        // A server's address (`sftp://…`, `smb://…`): connected as from the sheet, which comes
+        // when a password or the server's identity is asked (lot E-35).
+        if !edit.text.trim_start().starts_with("file:")
+            && edit.text.contains("://")
+            && let Ok((address, password)) = crate::remote::Address::parse(&edit.text)
+        {
+            self.close_path_edit();
+            let open = self.open_connect(Some(&address));
+            if let Some(sheet) = &mut self.remote.sheet {
+                sheet.password = password.unwrap_or_default();
+                sheet.save = false;
+            }
+            return Task::batch([
+                open,
+                Task::done(Message::Server(super::ServerMessage::Submit)),
+            ]);
         }
         let Some(path) = pathbar::resolve(&edit.text, &base, &self.config.home) else {
             return Task::done(Message::PathResolved(PathBuf::new(), Found::Nothing));

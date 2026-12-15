@@ -4,14 +4,17 @@
 //! sends them. The PNG goes into a pictures folder of the test's own, the notification to a fake
 //! notification server on a private bus (its own `dbus-daemon`), the image into the clipboard of
 //! the seat. Without Mesa's EGL the test has nothing to draw with: it says so, and fails on the
-//! CI, which installs it.
+//! CI, which installs it. The frozen screens of the tool (lot D-78) are checked with a Wayland
+//! client of the test's own, which plays the dock and a window.
 
 // Test module: clippy allows unwrap and expect there, as in unit tests.
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::io::{BufRead, BufReader};
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
+    use std::rc::Rc;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
@@ -57,6 +60,28 @@ mod tests {
         let context = EGLContext::new(&display).ok()?;
         // SAFETY: the context was just created and is used by this thread only.
         unsafe { GlesRenderer::new(context) }.ok()
+    }
+
+    /// Lends `renderer` to `state`, as a backend does: to draw and read back the screenshots,
+    /// and to freeze the screens and windows when the tool opens (lot D-78).
+    fn lend(state: &mut State, mut renderer: GlesRenderer) {
+        let scene = Scene::new(&mut renderer).unwrap();
+        let gpu = Rc::new(RefCell::new((
+            scene,
+            renderer,
+            wallpaper::Textures::default(),
+        )));
+        let shared = gpu.clone();
+        state.set_capturer(Box::new(move |state, target, _| {
+            let mut gpu = shared.borrow_mut();
+            let (scene, renderer, textures) = &mut *gpu;
+            capture::image(scene, renderer, textures, state, target, None)
+        }));
+        state.set_screenshot_freezer(Box::new(move |state, target| {
+            let mut gpu = gpu.borrow_mut();
+            let (scene, renderer, textures) = &mut *gpu;
+            capture::texture(scene, renderer, textures, state, target)
+        }));
     }
 
     /// A private bus: its own `dbus-daemon`, socket in the test folder, killed on drop.
@@ -156,12 +181,7 @@ mod tests {
             let event_loop = EventLoop::try_new().unwrap();
             let mut state = State::new(&event_loop).unwrap();
             state.add_output((800, 600).into(), 1.0);
-            let mut renderer = renderer;
-            let scene = Scene::new(&mut renderer).unwrap();
-            let mut textures = wallpaper::Textures::default();
-            state.set_capturer(Box::new(move |state, target, _| {
-                capture::image(&scene, &mut renderer, &mut textures, state, target, None)
-            }));
+            lend(&mut state, renderer);
             state.enable_screenshots(Settings {
                 pictures: Some(dir.join("pictures")),
                 session_bus: Some(bus.address.clone()),
@@ -412,7 +432,7 @@ mod tests {
     ) -> Option<(image::RgbaImage, image::RgbaImage)> {
         use compositor::capture::Target;
         use sherlock_ui::screenshot_tool::Control;
-        let mut renderer = software_renderer()?;
+        let renderer = software_renderer()?;
         let mut event_loop: EventLoop<'static, State> = EventLoop::try_new().unwrap();
         let mut state = State::new(&event_loop).unwrap();
         let output = state.add_output(size.into(), scale);
@@ -421,11 +441,7 @@ mod tests {
             pictures: Some(dir),
             session_bus: None,
         });
-        let scene = Scene::new(&mut renderer).unwrap();
-        let mut textures = wallpaper::Textures::default();
-        state.set_capturer(Box::new(move |state, target, _| {
-            capture::image(&scene, &mut renderer, &mut textures, state, target, None)
-        }));
+        lend(&mut state, renderer);
         let target = Target::Screen(output);
         let draw = |state: &mut State| {
             let shot = state.draw_target(&target)?;
@@ -435,10 +451,11 @@ mod tests {
         let (w, h) = (f64::from(size.0) / scale, f64::from(size.1) / scale);
         state.pointer_motion((w / 3.0, h / 3.0).into(), 1);
         state.open_screenshot_tool();
-        // The screen kept for the loupe, taken once the key's event is handled.
+        // The screen frozen once the key's event is handled (lot D-78).
         event_loop
             .dispatch(Some(Duration::from_millis(10)), &mut state)
             .unwrap();
+        assert_eq!(state.frozen_screens(), 1);
         state.pointer_button(BTN_LEFT, ButtonState::Pressed, 2);
         state.pointer_motion((w * 2.0 / 3.0, h * 2.0 / 3.0).into(), 3);
         if stage != "drawing" {
@@ -456,8 +473,11 @@ mod tests {
             let center = button.loc + button.size.downscale(2.0).to_point();
             state.pointer_motion(center, 5);
         }
-        // Past the time of the entry.
+        // Past the time of the entry; the loupe read where the pointer went.
         std::thread::sleep(Duration::from_millis(400));
+        event_loop
+            .dispatch(Some(Duration::ZERO), &mut state)
+            .unwrap();
         Some((before, draw(&mut state)?))
     }
 
@@ -496,6 +516,566 @@ mod tests {
                 lum(inside).abs_diff(lum(clear)) <= 6,
                 "{inside:?} against {clear:?}"
             );
+        }
+    }
+
+    /// A Wayland client of the test's own (lot D-78): it plays the dock, an anchored surface of
+    /// the top layer along the bottom, and windows; it counts what its pointer hears.
+    mod client {
+        use std::{
+            fs::{File, OpenOptions},
+            io::Write as _,
+            os::{fd::AsFd, unix::net::UnixStream},
+            sync::atomic::{AtomicUsize, Ordering},
+        };
+
+        use wayland_client::{
+            Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop,
+            protocol::{
+                wl_buffer::WlBuffer,
+                wl_compositor::WlCompositor,
+                wl_pointer::{self, WlPointer},
+                wl_registry,
+                wl_seat::WlSeat,
+                wl_shm::{Format, WlShm},
+                wl_shm_pool::WlShmPool,
+                wl_surface::WlSurface,
+            },
+        };
+        use wayland_protocols::xdg::shell::client::{
+            xdg_surface::{self, XdgSurface},
+            xdg_toplevel::XdgToplevel,
+            xdg_wm_base::{self, XdgWmBase},
+        };
+        use wayland_protocols_wlr::layer_shell::v1::client::{
+            zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1},
+            zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1},
+        };
+
+        use smithay::reexports::wayland_server::Resource as _;
+
+        use super::Harness;
+
+        pub const DOCK_HEIGHT: i32 = 76;
+        // Plain colors of the test's own, to tell the surfaces apart on the images.
+        pub const DOCK_COLOR: [u8; 3] = [0xF4, 0xEB, 0xE3];
+        pub const WINDOW_COLOR: [u8; 3] = [0x40, 0x60, 0x80];
+
+        #[derive(Default)]
+        pub struct Seen {
+            globals: Vec<(u32, String, u32)>,
+            configures: usize,
+            /// The protocol id of the surface the pointer is on.
+            pub entered: Option<u32>,
+            /// Every event of the pointer: enter, leave, motion, button, axis, frame.
+            pub pointer_events: usize,
+        }
+
+        impl Dispatch<wl_registry::WlRegistry, ()> for Seen {
+            fn event(
+                seen: &mut Self,
+                _: &wl_registry::WlRegistry,
+                event: wl_registry::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let wl_registry::Event::Global {
+                    name,
+                    interface,
+                    version,
+                } = event
+                {
+                    seen.globals.push((name, interface, version));
+                }
+            }
+        }
+
+        impl Dispatch<WlPointer, ()> for Seen {
+            fn event(
+                seen: &mut Self,
+                _: &WlPointer,
+                event: wl_pointer::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                seen.pointer_events += 1;
+                match event {
+                    wl_pointer::Event::Enter { surface, .. } => {
+                        seen.entered = Some(surface.id().protocol_id());
+                    }
+                    wl_pointer::Event::Leave { .. } => seen.entered = None,
+                    _ => {}
+                }
+            }
+        }
+
+        impl Dispatch<XdgWmBase, ()> for Seen {
+            fn event(
+                _: &mut Self,
+                wm_base: &XdgWmBase,
+                event: xdg_wm_base::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_wm_base::Event::Ping { serial } = event {
+                    wm_base.pong(serial);
+                }
+            }
+        }
+
+        impl Dispatch<XdgSurface, ()> for Seen {
+            fn event(
+                seen: &mut Self,
+                surface: &XdgSurface,
+                event: xdg_surface::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_surface::Event::Configure { serial } = event {
+                    surface.ack_configure(serial);
+                    seen.configures += 1;
+                }
+            }
+        }
+
+        impl Dispatch<ZwlrLayerSurfaceV1, ()> for Seen {
+            fn event(
+                seen: &mut Self,
+                surface: &ZwlrLayerSurfaceV1,
+                event: zwlr_layer_surface_v1::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let zwlr_layer_surface_v1::Event::Configure { serial, .. } = event {
+                    surface.ack_configure(serial);
+                    seen.configures += 1;
+                }
+            }
+        }
+
+        delegate_noop!(Seen: WlCompositor);
+        delegate_noop!(Seen: ignore WlSurface);
+        delegate_noop!(Seen: ignore WlSeat);
+        delegate_noop!(Seen: ignore WlShm);
+        delegate_noop!(Seen: WlShmPool);
+        delegate_noop!(Seen: ignore WlBuffer);
+        delegate_noop!(Seen: ignore XdgToplevel);
+        delegate_noop!(Seen: ZwlrLayerShellV1);
+
+        pub struct Client {
+            conn: Connection,
+            queue: EventQueue<Seen>,
+            registry: wl_registry::WlRegistry,
+            pub seen: Seen,
+            files: Vec<File>,
+        }
+
+        impl Client {
+            /// Connected to the compositor of `h`, with a pointer.
+            pub fn connect(h: &mut Harness) -> Self {
+                h.state.share_layer_shell();
+                let (server_side, client_side) = UnixStream::pair().unwrap();
+                h.state.insert_client(server_side);
+                let conn = Connection::from_socket(client_side).unwrap();
+                let queue = conn.new_event_queue();
+                let registry = conn.display().get_registry(&queue.handle(), ());
+                let mut c = Self {
+                    conn,
+                    queue,
+                    registry,
+                    seen: Seen::default(),
+                    files: Vec::new(),
+                };
+                c.run_until(h, "the globals", |c, _| !c.seen.globals.is_empty());
+                let _pointer = c.bind::<WlSeat>().get_pointer(&c.queue.handle(), ());
+                c.settle(h);
+                c
+            }
+
+            fn bind<I: Proxy + 'static>(&self) -> I
+            where
+                Seen: Dispatch<I, ()>,
+            {
+                let name = I::interface().name;
+                let (id, _, version) = self.seen.globals.iter().find(|g| g.1 == name).unwrap();
+                self.registry.bind(
+                    *id,
+                    (*version).min(I::interface().version),
+                    &self.queue.handle(),
+                    (),
+                )
+            }
+
+            /// Runs the compositor and the client until `done`.
+            pub fn run_until(
+                &mut self,
+                h: &mut Harness,
+                what: &str,
+                mut done: impl FnMut(&Self, &Harness) -> bool,
+            ) {
+                for _ in 0..2000 {
+                    let _ = self.conn.flush();
+                    h.event_loop
+                        .dispatch(Some(std::time::Duration::from_millis(2)), &mut h.state)
+                        .unwrap();
+                    h.state.refresh();
+                    if let Some(guard) = self.queue.prepare_read() {
+                        let _ = guard.read();
+                    }
+                    let _ = self.queue.dispatch_pending(&mut self.seen);
+                    if done(self, h) {
+                        return;
+                    }
+                }
+                panic!("timed out waiting for: {what}");
+            }
+
+            /// A few turns of both.
+            pub fn settle(&mut self, h: &mut Harness) {
+                let mut turns = 0;
+                self.run_until(h, "nothing", |_, _| {
+                    turns += 1;
+                    turns > 30
+                });
+            }
+
+            pub fn draw(&mut self, surface: &WlSurface, (w, h): (i32, i32), color: [u8; 3]) {
+                static NEXT: AtomicUsize = AtomicUsize::new(0);
+                let n = NEXT.fetch_add(1, Ordering::Relaxed);
+                let path = std::env::temp_dir()
+                    .join(format!("screenshots-client-{}-{n}", std::process::id()));
+                let file = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .open(&path)
+                    .unwrap();
+                std::fs::remove_file(&path).unwrap();
+                // Argb8888 is stored blue, green, red, alpha.
+                let [r, g, b] = color;
+                let pixels: Vec<u8> = (0..w * h).flat_map(|_| [b, g, r, 255]).collect();
+                (&file).write_all(&pixels).unwrap();
+                let qh = self.queue.handle();
+                let pool = self
+                    .bind::<WlShm>()
+                    .create_pool(file.as_fd(), w * h * 4, &qh, ());
+                let buffer = pool.create_buffer(0, w, h, w * 4, Format::Argb8888, &qh, ());
+                surface.attach(Some(&buffer), 0, 0);
+                surface.damage_buffer(0, 0, w, h);
+                surface.commit();
+                self.files.push(file);
+            }
+
+            /// The dock: the top layer, along the bottom of the screen of `width`.
+            pub fn dock(&mut self, h: &mut Harness, width: i32) -> WlSurface {
+                let qh = self.queue.handle();
+                let surface = self.bind::<WlCompositor>().create_surface(&qh, ());
+                let dock = self.bind::<ZwlrLayerShellV1>().get_layer_surface(
+                    &surface,
+                    None,
+                    Layer::Top,
+                    "dock".into(),
+                    &qh,
+                    (),
+                );
+                dock.set_anchor(Anchor::Bottom | Anchor::Left | Anchor::Right);
+                dock.set_size(0, DOCK_HEIGHT as u32);
+                let before = self.seen.configures;
+                surface.commit();
+                self.run_until(h, "the dock configure", |c, _| c.seen.configures > before);
+                self.draw(&surface, (width, DOCK_HEIGHT), DOCK_COLOR);
+                self.settle(h);
+                surface
+            }
+
+            /// A window of `size`, in `WINDOW_COLOR`, once shown.
+            pub fn window(&mut self, h: &mut Harness, size: (i32, i32)) -> XdgToplevel {
+                let qh = self.queue.handle();
+                let surface = self.bind::<WlCompositor>().create_surface(&qh, ());
+                let xdg = self.bind::<XdgWmBase>().get_xdg_surface(&surface, &qh, ());
+                let toplevel = xdg.get_toplevel(&qh, ());
+                let before = self.seen.configures;
+                surface.commit();
+                self.run_until(h, "the window configure", |c, _| c.seen.configures > before);
+                self.draw(&surface, size, WINDOW_COLOR);
+                let id = surface.id().protocol_id();
+                self.run_until(h, "the window shown", |_, h| {
+                    h.state.space.elements().any(|w| {
+                        let shown = w.geometry().size.w > 0;
+                        w.toplevel()
+                            .is_some_and(|t| shown && t.wl_surface().id().protocol_id() == id)
+                    })
+                });
+                self.settle(h);
+                toplevel
+            }
+        }
+    }
+
+    /// The color of `(x, y)` of `image` is `color`, within 3.
+    fn is(image: &image::RgbaImage, (x, y): (u32, u32), color: [u8; 3]) -> bool {
+        let p = image.get_pixel(x, y).0;
+        (0..3).all(|i| p[i].abs_diff(color[i]) <= 3)
+    }
+
+    /// Lot D-78: the tool takes what was on the screen when it opened. The dock goes and a
+    /// window opens after Shift + Print Screen: the area taken still has the dock, and not the
+    /// window. Then the window moves after the tool opened again: « Écran entier » has it where
+    /// it was.
+    #[test]
+    fn the_tool_takes_the_screen_as_it_was_when_it_opened() {
+        use client::{Client, DOCK_COLOR, DOCK_HEIGHT, WINDOW_COLOR};
+        let Some(renderer) = renderer_or_skip() else {
+            return;
+        };
+        let mut h = Harness::start("frozen", renderer);
+        let mut c = Client::connect(&mut h);
+        let dock = c.dock(&mut h, 800);
+        let open = |h: &mut Harness, c: &mut Client| {
+            h.key(SHIFT, KeyState::Pressed);
+            h.key(PRINT, KeyState::Pressed);
+            h.key(PRINT, KeyState::Released);
+            h.key(SHIFT, KeyState::Released);
+            assert!(h.state.picking_area());
+            c.run_until(h, "the screen frozen", |_, h| h.state.frozen_screens() == 1);
+        };
+        open(&mut h, &mut c);
+        // The scene changes under the tool: the dock goes, a window opens.
+        dock.attach(None, 0, 0);
+        dock.commit();
+        let _window = c.window(&mut h, (300, 200));
+        let window = h.state.space.elements().next().cloned().unwrap();
+        let place = h.state.space.element_geometry(&window).unwrap();
+        // The tool, its area and its handles over the frozen screen: no window drawn.
+        let middle = place.loc + place.size.downscale(2).to_point();
+        let output = h.state.space.outputs().next().cloned().unwrap();
+        let shown = h.state.draw_target(&capture::Target::Screen(output));
+        let shown = shown.unwrap();
+        let shown = image::RgbaImage::from_raw(shown.width, shown.height, shown.rgba).unwrap();
+        let (mx, my) = (middle.x as u32, middle.y as u32);
+        assert!(
+            !is(&shown, (mx, my), WINDOW_COLOR),
+            "{:?}",
+            shown.get_pixel(mx, my)
+        );
+        // The area from (10, 10) to (790, 590), taken with Enter.
+        h.state.pointer_motion((10.0, 10.0).into(), 2);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 3);
+        h.state.pointer_motion((790.0, 590.0).into(), 4);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 5);
+        h.key(ENTER, KeyState::Pressed);
+        h.key(ENTER, KeyState::Released);
+        c.run_until(&mut h, "the area written", |_, h| {
+            !h.sent.lock().unwrap().is_empty()
+        });
+        let shots = h.shots();
+        let area = image::open(&shots[0]).unwrap().to_rgba8();
+        assert_eq!(area.dimensions(), (780, 580));
+        // The dock, gone since, is there; the window, opened since, is not.
+        let dock_y = (600 - DOCK_HEIGHT / 2 - 10) as u32;
+        assert!(
+            is(&area, (390, dock_y), DOCK_COLOR),
+            "{:?}",
+            area.get_pixel(390, dock_y)
+        );
+        let (ax, ay) = (mx - 10, my - 10);
+        assert!(
+            !is(&area, (ax, ay), WINDOW_COLOR),
+            "{:?}",
+            area.get_pixel(ax, ay)
+        );
+        // The textures of the frozen screen went with the tool.
+        assert_eq!(h.state.frozen_screens(), 0);
+
+        // The window shown (its opening runs from its first frame, which the test draws), the
+        // tool opens again; then the window moves to the top left.
+        let output = h.state.space.outputs().next().cloned().unwrap();
+        h.state.draw_target(&capture::Target::Screen(output));
+        std::thread::sleep(sherlock_ui::motion::WINDOW_OPEN + Duration::from_millis(100));
+        open(&mut h, &mut c);
+        h.state.space.map_element(window.clone(), (0, 0), false);
+        c.settle(&mut h);
+        let moved = h.state.space.element_geometry(&window).unwrap();
+        assert!(!moved.contains(middle), "{moved:?}");
+        // « Écran entier », by Tab, taken with Enter.
+        for _ in 0..2 {
+            h.key(TAB, KeyState::Pressed);
+            h.key(TAB, KeyState::Released);
+        }
+        h.key(ENTER, KeyState::Pressed);
+        h.key(ENTER, KeyState::Released);
+        c.run_until(&mut h, "the screen written", |_, h| {
+            h.sent.lock().unwrap().len() == 2
+        });
+        let shots = h.shots();
+        assert_eq!(shots.len(), 2, "{shots:?}");
+        let screens: Vec<_> = shots
+            .iter()
+            .map(|s| image::open(s).unwrap().to_rgba8())
+            .filter(|i| i.dimensions() == (800, 600))
+            .collect();
+        assert_eq!(screens.len(), 1);
+        let screen = &screens[0];
+        // The window where it was when the tool opened, not where it went.
+        assert!(
+            is(screen, (mx, my), WINDOW_COLOR),
+            "{:?}",
+            screen.get_pixel(mx, my)
+        );
+        let inside = moved.loc + moved.size.downscale(2).to_point();
+        let (ix, iy) = (inside.x as u32, inside.y as u32);
+        assert!(
+            !is(screen, (ix, iy), WINDOW_COLOR),
+            "{:?}",
+            screen.get_pixel(ix, iy)
+        );
+    }
+
+    /// Lot D-78: while the tool is open, the dock hears nothing of the pointer, not even that
+    /// it left: it hides on `wl_pointer.leave` only (`hide.pointer_out`), so it stays revealed.
+    /// A click that takes the screen goes to no client, nor its release once the tool is
+    /// gone. Once the tool has gone, the pointer is the clients' again.
+    #[test]
+    fn the_dock_stays_as_it_was_while_the_tool_is_open() {
+        use client::Client;
+        use wayland_client::Proxy as _;
+        let Some(renderer) = renderer_or_skip() else {
+            return;
+        };
+        let mut h = Harness::start("dock", renderer);
+        let mut c = Client::connect(&mut h);
+        let dock = c.dock(&mut h, 800);
+        h.state.pointer_motion((400.0, 570.0).into(), 1);
+        c.run_until(&mut h, "the pointer on the dock", |c, _| {
+            c.seen.entered == Some(dock.id().protocol_id())
+        });
+        c.settle(&mut h);
+        let heard = c.seen.pointer_events;
+        // The tool opens; the pointer goes up the screen and draws an area there.
+        h.key(SHIFT, KeyState::Pressed);
+        h.key(PRINT, KeyState::Pressed);
+        h.key(PRINT, KeyState::Released);
+        h.key(SHIFT, KeyState::Released);
+        c.run_until(&mut h, "the screen frozen", |_, h| {
+            h.state.frozen_screens() == 1
+        });
+        h.state.pointer_motion((300.0, 100.0).into(), 2);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 3);
+        h.state.pointer_motion((500.0, 300.0).into(), 4);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 5);
+        c.settle(&mut h);
+        assert!(h.state.screenshot_area().is_some());
+        assert_eq!(c.seen.entered, Some(dock.id().protocol_id()));
+        assert_eq!(c.seen.pointer_events, heard, "the dock heard the pointer");
+        // « Écran entier », taken by a press over the dock: neither it nor its release reaches
+        // the dock.
+        for _ in 0..2 {
+            h.key(TAB, KeyState::Pressed);
+            h.key(TAB, KeyState::Released);
+        }
+        h.state.pointer_motion((400.0, 570.0).into(), 6);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 7);
+        c.run_until(&mut h, "the screen taken", |_, h| !h.state.picking_area());
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 8);
+        c.run_until(&mut h, "the notification", |_, h| {
+            !h.sent.lock().unwrap().is_empty()
+        });
+        c.settle(&mut h);
+        assert_eq!(c.seen.pointer_events, heard, "the dock heard the click");
+        // The tool gone, the pointer leaving the dock is heard.
+        h.state.pointer_motion((400.0, 100.0).into(), 9);
+        c.run_until(&mut h, "the pointer off the dock", |c, _| {
+            c.seen.entered.is_none()
+        });
+    }
+
+    /// Lot D-78: how long the freeze takes on a 4K screen (3840 × 2160) with six windows and
+    /// the dock, and the read back of an area, on the GPU of the machine when there is one
+    /// (else Mesa's software renderer): `cargo test --release -p compositor --test screenshots
+    /// -- --ignored --nocapture bench_freeze`.
+    #[test]
+    #[ignore = "a measure, not a check"]
+    fn bench_freeze_at_4k() {
+        use client::Client;
+        let hardware = EGLDevice::enumerate().ok().and_then(|mut devices| {
+            devices.find(|d| {
+                !d.extensions()
+                    .iter()
+                    .any(|e| e == "EGL_MESA_device_software")
+                    && d.try_get_render_node().ok().flatten().is_some()
+            })
+        });
+        eprintln!(
+            "device: {:?}",
+            hardware.as_ref().map(|d| d.try_get_render_node())
+        );
+        let renderer = match hardware {
+            Some(device) => {
+                // SAFETY: the only EGL display of this test.
+                let display = unsafe { EGLDisplay::new(device) }.unwrap();
+                let context = EGLContext::new(&display).unwrap();
+                // SAFETY: the context was just created and is used by this thread only.
+                unsafe { GlesRenderer::new(context) }.unwrap()
+            }
+            None => software_renderer().unwrap(),
+        };
+        let event_loop = EventLoop::try_new().unwrap();
+        let dir = std::env::temp_dir().join(format!("screenshots-bench-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sent = Sent::default();
+        let bus = bus(&dir, sent.clone());
+        let mut state = State::new(&event_loop).unwrap();
+        state.add_output((3840, 2160).into(), 1.0);
+        lend(&mut state, renderer);
+        state.enable_screenshots(Settings {
+            pictures: Some(dir.join("pictures")),
+            session_bus: Some(bus.address.clone()),
+        });
+        let mut h = Harness {
+            event_loop,
+            state,
+            dir,
+            sent,
+            _bus: bus,
+        };
+        let mut c = Client::connect(&mut h);
+        let _dock = c.dock(&mut h, 3840);
+        let _windows: Vec<_> = (0..6)
+            .map(|i| c.window(&mut h, (1200 + 200 * i, 900 + 100 * i)))
+            .collect();
+        let output = h.state.space.outputs().next().cloned().unwrap();
+        for _ in 0..3 {
+            h.state
+                .draw_target(&capture::Target::Screen(output.clone()));
+        }
+        std::thread::sleep(sherlock_ui::motion::WINDOW_OPEN + Duration::from_millis(100));
+        for round in 0..5 {
+            h.state.pointer_motion((1000.0, 800.0).into(), 1);
+            h.state.open_screenshot_tool();
+            let start = Instant::now();
+            h.event_loop
+                .dispatch(Some(Duration::ZERO), &mut h.state)
+                .unwrap();
+            let freeze = start.elapsed();
+            assert_eq!(h.state.frozen_screens(), 1);
+            h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 2);
+            h.state.pointer_motion((2000.0, 1500.0).into(), 3);
+            h.state.pointer_button(BTN_LEFT, ButtonState::Released, 4);
+            let start = Instant::now();
+            h.key(ENTER, KeyState::Pressed);
+            h.key(ENTER, KeyState::Released);
+            h.event_loop
+                .dispatch(Some(Duration::ZERO), &mut h.state)
+                .unwrap();
+            let area = start.elapsed();
+            eprintln!("round {round}: freeze {freeze:?}, area of 1000 × 700 read back {area:?}");
+            h.run_until("the notification", |h| h.sent.lock().unwrap().len() > round);
         }
     }
 }
