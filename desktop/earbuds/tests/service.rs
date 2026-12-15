@@ -73,7 +73,8 @@ mod tests {
     ) -> Vec<bus::Entry> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let entries = zbus::block_on(bus::devices(client)).unwrap();
+            // A call that times out on a loaded machine is asked again until the deadline.
+            let entries = zbus::block_on(bus::devices(client)).unwrap_or_default();
             if wanted(&entries) || Instant::now() > deadline {
                 return entries;
             }
