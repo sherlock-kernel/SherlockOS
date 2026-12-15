@@ -71,6 +71,30 @@ impl About {
     }
 }
 
+/// The request for text just selected (lot A-49): the Sherlock key over a selection. The text
+/// on one line, cut with « … » to what fits in `MAX_ASK` bytes. `None` when it is only blanks.
+pub fn selection(text: &str) -> Option<String> {
+    let text = line(text)?;
+    let bare = t!("sherlock-ask-selection", text = "");
+    let room = MAX_ASK.saturating_sub(bare.len());
+    let ellipsis = '…';
+    let text = if text.len() <= room {
+        text
+    } else {
+        let mut cut = String::new();
+        for c in text.chars() {
+            if cut.len() + c.len_utf8() + ellipsis.len_utf8() > room {
+                break;
+            }
+            cut.push(c);
+        }
+        let mut cut = cut.trim_end().to_owned();
+        cut.push(ellipsis);
+        cut
+    };
+    line(&t!("sherlock-ask-selection", text = text.as_str()))
+}
+
 /// `paths` between quotes, separated by commas, in `room` bytes at most: the first ones, then
 /// « et N autres » for those left out. At least the first one is always named.
 pub fn name_paths(paths: &[PathBuf], room: usize) -> String {
@@ -169,6 +193,20 @@ mod tests {
         assert_eq!(line(" \n"), None);
         let long = line(&"é".repeat(MAX_ASK)).expect("a line");
         assert!(long.len() <= MAX_ASK);
+    }
+
+    #[test]
+    fn a_selection_is_asked_about_on_one_line_cut_to_fit() {
+        let asked = selection("  Le noyau\na paniqué  ").expect("a request");
+        assert!(asked.contains("Le noyau a paniqué"), "{asked}");
+        assert!(!asked.contains('\n'));
+        assert_eq!(selection(" \n\t"), None);
+        let long = selection(&"mot ".repeat(1000)).expect("a request");
+        assert!(
+            long.len() <= MAX_ASK && long.contains('…'),
+            "{}",
+            long.len()
+        );
     }
 
     #[test]
