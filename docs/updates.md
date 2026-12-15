@@ -435,8 +435,9 @@ anything is published:
 5. **The comparison**: the lines of both states must be the same, but for the patterns of
    `distro/tests/upgrade/expected-differences`: the packages and their versions, the units
    enabled and active, the subvolumes and the default one, `fstab` (UUIDs left out), the kernel's
-   command line, the initramfs's `HOOKS`, `os-release`, the last migration applied, the files of
-   the EFI partition, whether GRUB's modules there are those of the `grub` installed, and its
+   command line, the initramfs's `HOOKS`, `os-release`, the last migration applied, the lines of
+   greetd's PAM service (lot UX-04b: an updated system logs in through those of a new
+   installation, where the user's journey types the password), the files of the EFI partition, whether GRUB's modules there are those of the `grub` installed, and its
    menu. A difference fails the job, and `publish` with it. The differences, the states and the
    serial logs are in the `upgrade` artifact.
 
