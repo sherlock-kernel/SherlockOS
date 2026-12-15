@@ -9,6 +9,7 @@
 //! read again after each change of state, of rate or of track, then counted on locally from the
 //! rate (`Player::position_at`).
 
+pub mod art;
 pub mod dbus;
 
 use std::collections::HashMap;
@@ -21,6 +22,9 @@ use zbus::zvariant::{OwnedValue, Value};
 pub const MAX_PLAYERS: usize = 16;
 /// Longest text kept from a player (a title, an artist), in characters.
 pub const MAX_TEXT: usize = 512;
+/// Longest address of a track's picture kept, in bytes: a picture written in it (`data:`)
+/// within `art::MAX_BYTES`, in base64.
+pub const MAX_ART_URL: usize = art::MAX_BYTES / 3 * 4 + 256;
 /// Most artists kept for a track.
 pub const MAX_ARTISTS: usize = 8;
 
@@ -83,9 +87,7 @@ impl Track {
             artists,
             album: text_of("xesam:album"),
             url: field("xesam:url").and_then(text).filter(|t| !t.is_empty()),
-            art: field("mpris:artUrl")
-                .and_then(text)
-                .filter(|t| !t.is_empty()),
+            art: field("mpris:artUrl").and_then(address),
             length,
         }
     }
@@ -202,6 +204,16 @@ fn text(value: &Value<'_>) -> Option<String> {
         Value::Str(s) => Some(s.as_str().chars().take(MAX_TEXT).collect()),
         Value::ObjectPath(path) => Some(path.as_str().chars().take(MAX_TEXT).collect()),
         Value::Value(inner) => text(inner),
+        _ => None,
+    }
+}
+
+/// The address of a picture, whole: `None` past `MAX_ART_URL`, where a cut one would be no
+/// picture at all.
+fn address(value: &Value<'_>) -> Option<String> {
+    match value {
+        Value::Str(s) if !s.is_empty() && s.len() <= MAX_ART_URL => Some(s.as_str().to_owned()),
+        Value::Value(inner) => address(inner),
         _ => None,
     }
 }
@@ -494,6 +506,13 @@ mod tests {
         assert_eq!(
             site("http://user@Music.Example.org:8080/x").as_deref(),
             Some("music.example.org")
+        );
+        // A picture written in its address is kept whole, never cut as a title is.
+        let data = format!("data:image/png;base64,{}", "A".repeat(4000));
+        let art = metadata(vec![("mpris:artUrl", Value::from(data.clone()))]);
+        assert_eq!(
+            Track::from_metadata(&art).art.as_deref(),
+            Some(data.as_str())
         );
         // A title longer than the bound is cut.
         let long = metadata(vec![("xesam:title", Value::from("a".repeat(5000)))]);
