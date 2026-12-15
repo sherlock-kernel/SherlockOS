@@ -543,6 +543,140 @@ fn the_panels_render_in_both_themes() {
     }
 }
 
+/// A picture for a track: a warm gradient, as an album cover.
+fn cover() -> bar::media::art::Picture {
+    let picture = image::RgbaImage::from_fn(256, 256, |x, y| {
+        let (x, y) = (x as f32 / 255.0, y as f32 / 255.0);
+        image::Rgba([
+            (60.0 + 180.0 * x) as u8,
+            (40.0 + 90.0 * y) as u8,
+            (120.0 - 60.0 * x * y) as u8,
+            255,
+        ])
+    });
+    let mut bytes = Vec::new();
+    let written = picture.write_to(
+        &mut std::io::Cursor::new(&mut bytes),
+        image::ImageFormat::Png,
+    );
+    assert!(written.is_ok(), "{written:?}");
+    let Some(cover) = bar::media::art::decode(&bytes) else {
+        panic!("the cover is not decoded");
+    };
+    cover
+}
+
+/// Two players: a music application playing a track with its picture, 1:42 into it, and a
+/// browser's tab paused on a video.
+fn media(state: &mut Bar, with_art: bool) {
+    use bar::media::{Changes, Event, Status, Track};
+    let now = Instant::now();
+    let music = Changes {
+        identity: Some(String::from("Lecteur de musique")),
+        status: Some(Status::Playing),
+        track: Some(Track {
+            id: Some(String::from("/track/1")),
+            title: String::from("Clair de lune"),
+            artists: vec![String::from("Claude Debussy")],
+            album: String::from("Suite bergamasque"),
+            art: Some(String::from("file:///covers/clair-de-lune.png")),
+            length: Some(Duration::from_secs(303)),
+            ..Track::default()
+        }),
+        rate: Some(1.0),
+        position: Some(Duration::from_secs(102)),
+        can_play: Some(true),
+        can_pause: Some(true),
+        can_next: Some(true),
+        can_previous: Some(true),
+        can_seek: Some(true),
+        can_control: Some(true),
+        can_raise: Some(true),
+        ..Changes::default()
+    };
+    let video = Changes {
+        identity: Some(String::from("Firefox")),
+        status: Some(Status::Paused),
+        track: Some(Track {
+            title: String::from("Construire un système en Rust, épisode 12"),
+            url: Some(String::from("https://www.youtube.com/watch?v=x")),
+            length: Some(Duration::from_secs(1520)),
+            ..Track::default()
+        }),
+        can_play: Some(true),
+        can_control: Some(true),
+        ..Changes::default()
+    };
+    let players = &mut state.media.players;
+    players.apply(
+        Event::Appeared(
+            String::from("org.mpris.MediaPlayer2.firefox.instance_1_2"),
+            video,
+        ),
+        now,
+    );
+    players.apply(
+        Event::Appeared(String::from("org.mpris.MediaPlayer2.musique"), music),
+        now,
+    );
+    state.media.now = now;
+    if with_art {
+        state.media.art.done(
+            String::from("file:///covers/clair-de-lune.png"),
+            Some(cover()),
+        );
+    }
+}
+
+/// « En cours de lecture » in the panel of the clock (D-79), in each theme: `calendar-media`
+/// (a track playing with its picture, a second player paused), `calendar-media-video` (the
+/// browser's tab chosen: the site under its title, the application's initial without a
+/// picture), `calendar-no-player` (no player: no card), then their `-light` versions.
+#[test]
+fn the_media_card_renders_in_both_themes() {
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            state.panel_margins = panel::margins(false);
+            state.month = Some(Month {
+                year: 2026,
+                month: 11,
+            });
+            state.history = board_history();
+            panel::reserve_media(false);
+            let size = panel_size(&state, Panel::Calendar);
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+            assert_written(capture(ui, &format!("calendar-no-player{suffix}")));
+
+            media(&mut state, true);
+            panel::reserve_media(true);
+            let size = panel_size(&state, Panel::Calendar);
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+            for line in [
+                "Clair de lune",
+                "Claude Debussy",
+                "Lecteur de musique",
+                "1:42",
+                "5:03",
+            ] {
+                assert!(ui.find(line).is_ok(), "{line}");
+            }
+            assert_written(capture(ui, &format!("calendar-media{suffix}")));
+
+            state
+                .media
+                .players
+                .pick("org.mpris.MediaPlayer2.firefox.instance_1_2");
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+            assert!(ui.find("youtube.com").is_ok());
+            assert_written(capture(ui, &format!("calendar-media-video{suffix}")));
+            panel::reserve_media(false);
+        });
+    }
+}
+
 /// Lot UX-30: the networks already joined once are apart from the others. The one in use on
 /// top, « Réseaux connus » (the saved ones around, though weaker than a stranger), « Autres
 /// réseaux » by signal, « Autre réseau… » after them, « Réglages Wi-Fi… » at the bottom. A
