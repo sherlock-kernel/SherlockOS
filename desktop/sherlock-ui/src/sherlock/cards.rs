@@ -178,6 +178,30 @@ mod view {
 
     /// The cards of `steps` at `now`; `opened` says whether the card at an index is open,
     /// `toggle` makes the message that opens or closes it.
+    /// A diff's lines, each in the colour of its kind (lot SH-07).
+    fn diff_lines<'a, M: 'a>(shown: &str) -> Element<'a, M> {
+        let p = color::palette();
+        let spans: Vec<iced::widget::text::Span<'a, ()>> = super::kinds(shown)
+            .into_iter()
+            .enumerate()
+            .map(|(i, (line, kind))| {
+                let colour = match kind {
+                    super::Kind::Plain => p.text_code,
+                    super::Kind::Added => p.accent_text,
+                    super::Kind::Gone => p.salmon_text,
+                    super::Kind::Place => p.text_tertiary,
+                };
+                let end = if i == 0 { "" } else { "\n" };
+                iced::widget::span(format!("{end}{line}")).color(colour)
+            })
+            .collect();
+        iced::widget::rich_text(spans)
+            .font(typography::CODE)
+            .size(typography::CODE_SMALL_SIZE)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .into()
+    }
+
     pub fn view<'a, M: Clone + 'a>(
         steps: &'a Steps,
         now: Duration,
@@ -310,25 +334,19 @@ mod view {
                 if let Some(output) = line.output.as_deref().filter(|o| !o.is_empty()) {
                     let (shown, cut) = super::excerpt(output);
                     // A diff's lines in their colours (lot SH-07): added in green, taken off
-                    // in salmon, their places quiet.
-                    let spans: Vec<iced::widget::text::Span<'_, ()>> = super::kinds(&shown)
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, (line, kind))| {
-                            let colour = match kind {
-                                super::Kind::Plain => p.text_code,
-                                super::Kind::Added => p.accent_text,
-                                super::Kind::Gone => p.salmon_text,
-                                super::Kind::Place => p.text_tertiary,
-                            };
-                            let end = if i == 0 { "" } else { "\n" };
-                            iced::widget::span(format!("{end}{line}")).color(colour)
-                        })
-                        .collect();
-                    let words = iced::widget::rich_text(spans)
-                        .font(typography::CODE)
-                        .size(typography::CODE_SMALL_SIZE)
-                        .wrapping(text::Wrapping::WordOrGlyph);
+                    // in salmon, their places quiet; any other output as plain text.
+                    let diff = super::kinds(&shown)
+                        .iter()
+                        .any(|(_, k)| *k != super::Kind::Plain);
+                    let words: Element<'a, M> = match diff {
+                        true => diff_lines(&shown),
+                        false => text(shown)
+                            .font(typography::CODE)
+                            .size(typography::CODE_SMALL_SIZE)
+                            .color(p.text_code)
+                            .wrapping(text::Wrapping::WordOrGlyph)
+                            .into(),
+                    };
                     let mut block = column![words];
                     if cut {
                         block = block.push(
