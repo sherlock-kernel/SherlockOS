@@ -492,6 +492,7 @@ pub mod text {
     pub const PANEL_NO_CONTEXT: Tr = Tr("terminal-panel-no-context");
     pub const PANEL_UNQUOTE: Tr = Tr("terminal-panel-unquote");
     pub const RUN_CONFIRM: Tr = Tr("terminal-run-confirm");
+    pub const RUN_KEYS: Tr = Tr("terminal-run-keys");
     pub const ASK_SELECTION: Tr = Tr("terminal-ask-selection");
     pub const NO_SHELL: Tr = Tr("terminal-no-shell");
     pub const BLOCK_COPY: Tr = Tr("terminal-block-copy");

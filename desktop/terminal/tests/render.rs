@@ -420,6 +420,11 @@ mod tests {
         assert!(found(&app, sherlock_ui::sherlock_app::text::RUN.get()));
         let _ = app.update(Message::RunAsked("cargo build".into()));
         assert!(found(&app, look::text::RUN_CONFIRM.get()));
+        assert!(found(&app, look::text::RUN_KEYS.get()));
+        assert!(
+            app.panel.as_ref().unwrap().typing,
+            "Ctrl + Entrée goes to the strip"
+        );
         capture(&app, "terminal-sherlock-run");
         // « Échap » takes the command back, the field keeps the keyboard.
         let _ = app.update(Message::PanelLeave);
