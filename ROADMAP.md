@@ -240,6 +240,10 @@ on the desktop, is still to be checked on the reference laptop.
 | - | Text input method and accent input beyond dead keys | Open question |
 | J-16 | Key forwarding to XWayland applications: Discord's push to talk over a game, `x11-keys` never/safe/all (ADR 0064, proposed) | Done (#995) |
 | J-16b | Control Room: « Touches en arrière-plan » on the keyboard page sets `x11-keys` (stacked on J-16) | Done (#1004) |
+| D-80a | The lock keys: the LEDs of every keyboard follow Caps Lock, Num Lock and Scroll Lock (smithay lights none), those plugged in later and after a console switch included; a lock that changes shows in the media keys' pill, « Verr. Maj activé », « Verr. Num désactivé », never at the start of the session nor for a new keymap, which keeps the locks (`docs/media-keys.md`) | In review |
+| D-80b | Num Lock at the start of the session and on the login screen: on with a keypad on a computer that is not a laptop, off otherwise, the last state remembered; `numlock` in `keyboard.conf` | Planned |
+| D-80c | Control Room, keyboard page: « Verr. Num au démarrage : Automatique, Activé, Désactivé » | Planned |
+| D-80d | « Verr. Maj activé » under every password field: the login screen, the lock screen, the access sheet, the Wi-Fi password of the bar (a shared `sherlock-ui` hint) | Planned |
 | - | GlobalShortcuts portal (push-to-talk for Wayland applications) | Planned |
 
 ### Evidence
@@ -404,6 +408,7 @@ Code and Docker.
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
 | A-55 | More launcher sources: the windows open, the clipboard's history, emoji | Planned |
 | A-56 | The launcher's motion audited frame by frame and fixed: a row's tile, words, keys and veil fade and rise as one; no row travels across another, a new or moved one arrives in its slot (`motion::Appear::ROW`, `stagger`); the veil is under its row, slides only with the arrows (`spring::BRISK`); the panel fades out whole; Sherlock's panel's words fade in; reduced motion honoured | Done |
+| A-58 | A picture pasted in Sherlock's application (Ctrl+V) attached as a dropped one, copied files too; pictures seen by Sherlock: PNG, JPEG, GIF, WebP up to 3.75 MB given to Claude Code as images (`--input-format=stream-json`) after the request's text, under the attached files' rules and journal | Done |
 | A-50 | Sherlock's application, a new look (1/4): it follows the appearance file (light, dark, automatic, faded; the Accessibility settings live); a round « Envoyer » / « Arrêter » button; icon buttons under an answer (copy, regenerate) and for the journal; « Nouvelle conversation » a quiet row; a request without an edge; a conversation opened rises as a page (`motion::Appear::PAGE`) | Done |
 | A-51 | Sherlock's application (2/4): an ended stream of steps folds into one line (« 3 étapes », a check or a cross) that opens it; live, each step shows, the consent waiting in amber in place (the consent window stays the compositor's, ADR 0058) | Done |
 | A-52 | Sherlock's application (3/4): the list's rows with their actions under the pointer or held by a right click (the star, the pen, the bin; « Échap » closes them), the words a search found in the accent in a row's title and line | Done |
@@ -526,6 +531,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-10 | A command asked in words: with the choice made (« Affichage » menu), `# some words` then Enter at the prompt asks Sherlock for one command, shown on a card above the prompt and typed on the line only on « Insérer », never run by him | Done |
 | T-14 | Inquiry takes the files a Flatpak application drags: the document portal's key read with the list, the paths the portal gives for it typed (`RetrieveFiles`), the list as before without it | Done |
 | T-06b | Inquiry shows the notifications programs ask for (OSC 777 `notify`, OSC 9), which pass through `ssh`: a remote command's end told, by hand or from the remote `~/.bashrc` (snippet in `docs/terminal.md`); only when the window or the pane is elsewhere, one every 3 s a pane at most | Done |
+| T-15 | Inquiry's choices assumed, as the owner asked (« comme les ligatures, active par défaut »): JetBrains Mono's ligatures and the commands asked in words (`#`) on by default, the second when Sherlock's service is there; `inquiry.conf` now keeps only what the user chose (`version = 2`), so an explicit « off » stays and those who never chose get the new defaults; the empty prompt says « # pour demander une commande à Sherlock »; the first request waits on a card that says what is sent where (the words and the folder's name, to Sherlock then Claude Code), with « Demander » and « Désactiver » | Done |
 
 ## Store
 
@@ -644,7 +650,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-12 | Rows that arrive and leave, in every list | Planned |
 | UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | Planned |
 | UX-14 | Closed scales of type, spacing and radii; one sidebar width, one row height | Planned |
-| UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | Planned |
+| UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | In progress (UX-15a) |
+| UX-15a | The non-breaking spaces, a first part of UX-15: every French file of the kit has them before « : ; ? ! % » and inside the quotes (174 lines in 17 files had a plain one), and the test that read two files reads them all (`docs/writing-style.md`, rule 13). Left: the quotes and percents that the code builds itself, the glossary, English sentence case | Done |
 | UX-16 | Windows: inactive title bars, a window switcher, a window that stopped answering | Planned |
 | UX-17 | Colors: the theme fades in every program, hovers from the palette, `panels::Colors::of` | Planned |
 | UX-18 | Notifications: keyboard, progress, inline reply, the application's icon; the share picker remembers | Planned |
@@ -665,10 +672,10 @@ presence never unlocks.
 | --- | --- | --- |
 | DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | Done (#1163) |
 | DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Done (#1172) |
-| DL-03a | The service's parts: the L2CAP link and the signal over HCI, BlueZ's view and reasons, the notification with « Annuler », the service joining them; tested on a private bus with a fake BlueZ, a fake notification daemon and a fake locker | In review (#1180) |
+| DL-03a | The service's parts: the L2CAP link and the signal over HCI, BlueZ's view and reasons, the notification with « Annuler », the service joining them; tested on a private bus with a fake BlueZ, a fake notification daemon and a fake locker | Done (#1180) |
 | DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | Planned |
-| DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Planned |
-| DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Planned |
+| DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Done (#1194) |
+| DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | In review (#1201) |
 
 ## Beyond the first beta
 

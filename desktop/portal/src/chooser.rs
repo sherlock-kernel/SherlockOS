@@ -733,7 +733,11 @@ mod tests {
         for (language, said) in [
             (
                 Language::French,
-                ["Que veux-tu partager avec Discord ?", "Partager", "Écran 2"],
+                [
+                    "Que veux-tu partager avec Discord\u{a0}?",
+                    "Partager",
+                    "Écran 2",
+                ],
             ),
             (
                 Language::English,
