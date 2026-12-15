@@ -80,9 +80,9 @@ pub type Shared = Arc<Rasters>;
 
 /// The icon in `path`, an SVG or PNG file, drawn in a square of `side` pixels, kept in its
 /// proportions and centred: by `sherlock_ui::raster`, with its bounds (file sizes, no file read
-/// from inside an SVG).
+/// from inside an SVG), at its optical size, as in the dock (lot D-77).
 pub fn rasterize(path: &Path, side: u32) -> Option<image::Handle> {
-    let pixels = sherlock_ui::raster::rasterize_file(path, side);
+    let pixels = sherlock_ui::raster::rasterize_app_file(path, side);
     if pixels.is_none() {
         tracing::warn!(path = %path.display(), "the icon could not be drawn");
     }

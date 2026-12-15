@@ -841,6 +841,80 @@ Documents in memory (the program's own icons) are still drawn at once. Programs 
 it, and the tests, draw at once as before. The applications view draws its grid off the thread
 already (`apps/src/icons.rs`), now with `rasterize_file`.
 
+## Optical sizes of application icons (D-77)
+
+The author saw the dock's icons at different sizes, although every box has the same side. Icons
+come from everywhere: our tiles fill their canvas; a hicolor PNG or SVG keeps a margin of its
+own, often with a soft shadow; Flatpak exports and Electron applications ship a round logo or a
+bare glyph. In the same box a full tile looked larger than a padded square, and a square larger
+than a disc of the same side.
+
+macOS draws every icon on one grid: the body of a square icon takes 824 of 1,024 pixels, with a
+standard margin. Since Big Sur, and strictly since Tahoe, an icon that does not follow the grid
+is set on a standard squircle plate, so that every icon has the same optical size. We cannot
+redraw the icons of other programs, so `optical` measures them and gives each the size its shape
+asks for:
+
+1. **Bounds.** The icon is rasterized at `optical::MEASURE_SIDE` (128 pixels) whatever size it
+   is drawn at, so that it keeps one shape and one frame at every size of the magnification. Its
+   bounds are the pixels of alpha 48 of 255 or more (`ALPHA_THRESHOLD`): a faint shadow or glow
+   is left out of them (it is still drawn). The transparent margin around them is cropped.
+2. **Shape.** Its coverage is the share of those bounds that is opaque, alpha-weighted. A square
+   or squircle covers 85 % or more (`SQUARE_COVERAGE`; a rounded square with corners of 22 %
+   covers 96 %), a disc about 78 % (π/4), down to 70 % (`ROUND_COVERAGE`); anything less is a
+   glyph.
+3. **Size.** Its longest side takes `SQUARE_SIZE` (0.90), `ROUND_SIZE` (0.93) or `GLYPH_SIZE`
+   (0.96) of the box, centred. A square looks larger than a disc of the same side, and a disc
+   larger than a glyph of the same bounds: each target is a little larger than the one before.
+   An icon drawn tiny in a large canvas is enlarged 2.5 times at most (`MAX_SCALE`).
+
+The icon is then drawn again **from its document** in that frame, not resampled from the
+measured raster: an SVG stays as sharp as before at every size and scale (HiDPI included), a
+PNG is sampled once from its own pixels. `raster::app_icon(handle, side)` and
+`raster::app_raster` are `icon` and `raster` at the optical size; the raster is kept by
+document, size and look (`Look::App` beside the plain and tinted ones), so the measure is made
+once per icon and size, never at a later frame, and in the background for a file as before.
+`rasterize_app_file` and `rasterize_app` do the same for the programs that draw their own
+pixels. The dock (every icon of a file or a document: applications, Sherlock, the trash, the
+downloads folder, and the icon of an application dragged), the launcher's results and the
+Applications view (grid and list) use them. There is no app switcher with icons, and Mission
+Control draws no application icon: nothing to change there. Not changed: the icons of the
+stack's fan and of Evidence's « Ouvrir avec » (file types, a menu at the size of a text), the
+tray (status icons), and the downloads stack shown as a pile, whose cards are laid over the
+folder's drawing and must stay aligned with it.
+
+The initial on a tile of an application without icon is drawn at the same size as a square
+icon: in the dock its tile takes `SQUARE_SIZE` of the box, and the Applications view's
+`apps::ICON_BODY` (824 of 1,024 before) is now `SQUARE_SIZE` too. The launcher's results keep
+their 30-pixel tiles, as its glyph tiles do.
+
+**No plate.** On the author's machine the icons that fall under « glyph » (Firefox at 0.69,
+Heroic at 0.69) are full-color logos, not thin glyphs: on a plate they would read as tiles of
+another application. Their size alone puts them level with the others, so no plate is drawn.
+The choice can be revisited if bare single-color glyphs show up.
+
+Measured on the author's machine with `ICON_OPTICS=a.svg:b.png cargo test -p sherlock-ui --lib
+optics_of_real_icons -- --ignored --nocapture`, and checked by eye side by side: the longest
+side, as a share of the box, before and after.
+
+| Icon | Source | Shape (coverage) | Before | After |
+| --- | --- | --- | --- | --- |
+| Evidence, Inquiry, Sherlock | our tiles, SVG | square (0.96) | 1.00 | 0.90 |
+| Zen | Flatpak, SVG | square (0.97) | 1.00 | 0.90 |
+| GNOME Text Editor | hicolor, SVG | square (0.89) | 0.88 | 0.90 |
+| fwupd | hicolor, SVG | square (0.91) | 0.81 | 0.90 |
+| Discord | Flatpak, SVG | round (0.78) | 0.94 | 0.93 |
+| mpv | hicolor, SVG | round (0.78) | 0.88 | 0.93 |
+| Steam | hicolor, PNG 256 | round (0.73) | 1.00 | 0.93 |
+| Firefox | hicolor, SVG | glyph (0.69) | 0.97 | 0.96 |
+| Heroic | Flatpak, PNG 128 | glyph (0.69) | 0.91 | 0.96 |
+
+`optical`'s tests measure synthetic icons: a full square, a square padded by a quarter of the
+canvas (both come out at 0.90, centred), a square with a faint shadow (left out), a disc (round,
+0.93), a plus sign (glyph, 0.96), a tiny square (enlarged 2.5 times at most) and an empty icon
+(drawn as it is). `raster`'s draw SVGs at the optical size and check their bounds in pixels and
+that the edges stay one pixel soft.
+
 ## Additions of D-26a (Control Room)
 
 - **`control_room`**: sizes, motions and French texts of Control Room (`docs/control-room.md`).
