@@ -19,6 +19,8 @@ members = [
     "desktop/desktop-config",
     "desktop/dock",
     "desktop/dock-config",
+    "desktop/dynamic-lock",
+    "desktop/earbuds",
     "desktop/docker-engine",
     "desktop/evidence",
     "desktop/file-chooser",
