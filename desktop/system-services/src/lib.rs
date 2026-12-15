@@ -16,6 +16,7 @@ pub mod audio;
 pub mod backlight;
 pub mod battery;
 pub mod bluetooth;
+pub mod bluetooth_agent;
 pub mod bus;
 pub mod conversation;
 pub mod journal;
@@ -27,8 +28,10 @@ pub mod network;
 pub mod network_agent;
 pub mod notify;
 pub mod power;
+pub mod prompter;
 pub mod seats;
 pub mod secret;
+pub mod secret_exchange;
 pub mod time;
 pub mod watch;
 

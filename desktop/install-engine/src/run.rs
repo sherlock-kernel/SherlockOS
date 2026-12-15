@@ -387,7 +387,9 @@ impl Runner<'_> {
                 if state.luks.is_some() {
                     self.configure_luks(state)?;
                 }
-                self.grub_password()
+                self.grub_password()?;
+                self.swap_file();
+                Ok(())
             }
             Step::Account => self.account(),
             Step::Keyring => {
@@ -1413,6 +1415,21 @@ impl Runner<'_> {
             self.chroot(&[MIGRATE, command])?;
         }
         Ok(())
+    }
+
+    /// The swap file in `/swap`, behind zram (lot S-40, ADR 0071), once fstab is written: made
+    /// by the system's own `sherlockos-swapfile`, the program of its migration, which sizes it for
+    /// this machine, leaves it out on a disk with less than 64 GiB free and adds its fstab line;
+    /// turned on at the first start. Never a reason to stop: zram is there, and the journal says
+    /// why the file is not.
+    fn swap_file(&mut self) {
+        if !self.target(steps::SWAPFILE_PROGRAM).is_file() {
+            self.note("no sherlockos-swapfile in the system: no swap file");
+            return;
+        }
+        if let Err(err) = self.chroot(&[steps::SWAPFILE_PROGRAM]) {
+            self.note(&format!("!! no swap file: {err}"));
+        }
     }
 
     /// The Wi-Fi joined on the key, carried into the installed system, so that it starts on that

@@ -233,6 +233,7 @@ characters escaped.
 | `--system-prompt=…` | Sherlock's instructions replace Claude Code's, with the recap rule (see below) |
 | `--max-turns=8` | The turn limit of the agent loop |
 | `--include-partial-messages` | `--ask` only (lot A-28c): the words as they are written, `stream_event` lines |
+| `--model=<alias>` | Only when a model is chosen in Sherlock's settings (lot A-53): `model = opus`, `sonnet` or `haiku` in `<config dir>/sherlock.conf`, read at each request (`chosen_model`); `default` or no file leaves Claude Code's own choice |
 | `CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` | No CLAUDE.md file, no auto memory, no computed session title |
 
 The request is not passed as an argument: several `claude` flags take a list of values and would

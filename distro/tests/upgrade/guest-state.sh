@@ -17,6 +17,8 @@ systemctl list-units --state=active --type=service,socket,timer,path --no-legend
 btrfs subvolume list / | awk '{ print $NF }' | grep -v '^@snapshots/' | state subvolume
 btrfs subvolume get-default / | awk '{ print $NF }' | state default-subvolume
 grep -v '^#' /etc/fstab | grep . | uuids | state fstab
+# The swaps on, in their order, without their sizes (lot S-40): zram, then the swap file.
+swapon --show=NAME,TYPE,PRIO --noheadings | tr -s ' ' | state swap
 state cmdline </etc/kernel/cmdline
 # shellcheck disable=SC1090,SC1091 # mkinitcpio's own files, read as mkinitcpio reads them.
 (. /etc/mkinitcpio.conf; for file in /etc/mkinitcpio.conf.d/*.conf; do [[ -f "$file" ]] && . "$file"; done

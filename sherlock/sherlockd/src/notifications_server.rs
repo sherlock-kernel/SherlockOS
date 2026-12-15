@@ -46,8 +46,9 @@ const MAX_BODY_READ: usize = 300;
 pub const MAX_TITLE: usize = 60;
 pub const MAX_TEXT: usize = 140;
 
-/// One entry of `List` (`(usssa(ss)bxb)`): id, application, title, body as plain text, actions,
-/// still open, when it came (seconds since 1970), critical.
+/// One entry of `List` (`(usssa(ss)bxbs)`): id, application (the one the daemon found, lot
+/// Q-292; empty when unknown), title, body as plain text, actions, still open, when it came
+/// (seconds since 1970), critical, the icon of the application (not read here).
 type Entry = (
     u32,
     String,
@@ -57,6 +58,7 @@ type Entry = (
     bool,
     i64,
     bool,
+    String,
 );
 
 /// Where the server reaches the daemon and reads Do not disturb.
@@ -149,7 +151,7 @@ pub fn as_data(entries: &[Value]) -> String {
 }
 
 fn entry(entry: &Entry, now: i64) -> Value {
-    let (_, app, title, body, _, open, received, critical) = entry;
+    let (_, app, title, body, _, open, received, critical, _) = entry;
     json!({
         "application": plain(app, MAX_APP),
         "titre": masked(&plain(title, MAX_TITLE_READ)),
@@ -319,6 +321,7 @@ mod tests {
                 true,
                 1_000,
                 false,
+                String::new(),
             ),
             1_000 + 600,
         )];
