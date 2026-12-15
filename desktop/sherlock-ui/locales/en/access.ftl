@@ -19,3 +19,9 @@ access-account-shared = Will be shared: { $name }
 access-account-reason = What the application says: “{ $reason }”
 access-share = Share
 access-deny = Refuse
+# “Open with”, asked through the portal's AppChooser (lot UX-07c).
+access-open = Open with
+access-needed-open = Choose the application that opens “{ $name }”.
+access-needed-open-plain = Choose the application to use.
+access-open-action = Open
+access-cancel = Cancel

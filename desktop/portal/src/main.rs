@@ -82,6 +82,11 @@ fn serve() -> zbus::Result<()> {
             OBJECT_PATH,
             portal::account::Account::new(std::env::current_exe()?, Some(access::GTK)),
         )?
+        // « Ouvrir avec », the same sheet with a list (lot UX-07c), with the same fallback.
+        .serve_at(
+            OBJECT_PATH,
+            portal::opener::AppChooser::new(std::env::current_exe()?, Some(access::GTK)),
+        )?
         .serve_at(
             SHARES_PATH,
             Shares {
