@@ -253,6 +253,104 @@ pub mod network {
     }
 }
 
+/// The questions of the session's Bluetooth agent (lot UX-06): a device that asks to pair
+/// with a code, and a service of a paired device that asks to connect. The agent
+/// (`system_services::bluetooth_agent`) names each by an action of ours. No password is
+/// typed: the sheet shows the code, and a click answers.
+pub mod bluetooth {
+    use std::time::Duration;
+
+    use crate::i18n::Tr;
+
+    /// Both sides show the same code.
+    pub const CONFIRM: &str = "org.sherlockos.bluetooth.confirm";
+    /// A code to type on the device.
+    pub const TYPE: &str = "org.sherlockos.bluetooth.type";
+    /// A code the device asks for: nothing to answer.
+    pub const SHOW: &str = "org.sherlockos.bluetooth.show";
+    /// A service of a paired device.
+    pub const SERVICE: &str = "org.sherlockos.bluetooth.service";
+
+    /// The size of the code, and the room between its two halves.
+    pub const CODE_SIZE: f32 = 32.0;
+    pub const CODE_PADDING: f32 = 14.0;
+    /// How long the question shows before its answer can be clicked: it comes without
+    /// having been asked for, and a click meant for what was under it must not accept.
+    pub const ARMING: Duration = crate::consent::ARMING;
+
+    /// « Ne confirme que si… », under the code.
+    pub const CAUTION: Tr = Tr("auth-bluetooth-caution");
+    pub const DETAIL_DEVICE: Tr = Tr("auth-bluetooth-detail-device");
+    pub const DETAIL_ADDRESS: Tr = Tr("auth-bluetooth-detail-address");
+    pub const DETAIL_SERVICE: Tr = Tr("auth-bluetooth-detail-service");
+
+    /// Whether `action` is one of the agent's.
+    pub fn is(action: &str) -> bool {
+        [CONFIRM, TYPE, SHOW, SERVICE].contains(&action)
+    }
+
+    /// The title of the question `action`.
+    pub fn title(action: &str) -> Option<Tr> {
+        match action {
+            CONFIRM | TYPE | SHOW => Some(Tr("auth-bluetooth-pair")),
+            SERVICE => Some(Tr("auth-bluetooth-service")),
+            _ => None,
+        }
+    }
+
+    /// The sentence of a service, from its UUID (the sixteen bits BlueZ gives in full).
+    fn service(uuid: &str, name: &str) -> String {
+        match uuid.get(4..8).unwrap_or_default() {
+            "1108" | "110a" | "110b" | "110c" | "110d" | "110e" | "110f" | "1112" | "111e"
+            | "111f" | "184e" | "1850" => crate::t!("auth-bluetooth-service-audio", name = name),
+            "1124" | "1812" => crate::t!("auth-bluetooth-service-input", name = name),
+            "1105" | "1106" => crate::t!("auth-bluetooth-service-files", name = name),
+            "1103" | "1115" | "1116" | "1117" => {
+                crate::t!("auth-bluetooth-service-network", name = name)
+            }
+            "112e" | "112f" | "1130" | "1132" | "1133" | "1134" => {
+                crate::t!("auth-bluetooth-service-phone", name = name)
+            }
+            _ => crate::t!("auth-bluetooth-service-other", name = name),
+        }
+    }
+
+    /// The sentence under the title: which device, by the name it gives, and what it wants.
+    pub fn needed(action: &str, name: &str, uuid: &str) -> String {
+        match action {
+            CONFIRM => crate::t!("auth-bluetooth-needed-confirm", name = name),
+            TYPE => crate::t!("auth-bluetooth-needed-type", name = name),
+            SHOW => crate::t!("auth-bluetooth-needed-show", name = name),
+            _ => service(uuid, name),
+        }
+    }
+
+    /// The button that accepts, when there is something to accept.
+    pub fn accept(action: &str) -> Option<Tr> {
+        match action {
+            CONFIRM | TYPE => Some(Tr("auth-bluetooth-confirm")),
+            SERVICE => Some(Tr("auth-allow")),
+            _ => None,
+        }
+    }
+
+    /// The other button: « Refuser », or « Fermer » for a code only shown.
+    pub fn refuse(action: &str) -> Tr {
+        match action {
+            SHOW => Tr("auth-bluetooth-close"),
+            _ => Tr("auth-bluetooth-refuse"),
+        }
+    }
+
+    /// A code as it reads best: six digits in two halves, anything else as it is.
+    pub fn spaced(code: &str) -> String {
+        match code.len() == 6 && code.is_ascii() {
+            true => format!("{} {}", &code[..3], &code[3..]),
+            false => code.to_owned(),
+        }
+    }
+}
+
 pub mod text {
     use crate::i18n::Tr;
 
