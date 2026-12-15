@@ -1,5 +1,5 @@
 //! Inquiry's own choices that last (lot T-12): `$XDG_CONFIG_HOME/sherlockos/inquiry.conf`,
-//! lines of `key = value`. Only the ligatures for now. An unknown key or a wrong value is left
+//! lines of `key = value`: the ligatures, and the commands asked in words. An unknown key or a wrong value is left
 //! as it is; a file that cannot be read gives the defaults.
 
 use std::path::{Path, PathBuf};
@@ -9,6 +9,15 @@ use std::path::{Path, PathBuf};
 pub struct Prefs {
     /// The font's ligatures in the runs of ASCII (`->`, `=>`, `!=`).
     pub ligatures: bool,
+    /// `#` at the start of the prompt asks Sherlock for a command (lot T-10): off until chosen.
+    pub words: bool,
+}
+
+impl Prefs {
+    /// Its keys and their values, in the order they are written.
+    fn pairs(self) -> [(&'static str, bool); 2] {
+        [("ligatures", self.ligatures), ("words", self.words)]
+    }
 }
 
 /// `$XDG_CONFIG_HOME/sherlockos/inquiry.conf`, else under `~/.config`.
@@ -27,12 +36,15 @@ pub fn parse(text: &str) -> Prefs {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        if key.trim() == "ligatures" {
-            match value.trim() {
-                "true" => prefs.ligatures = true,
-                "false" => prefs.ligatures = false,
-                _ => {}
-            }
+        let value = match value.trim() {
+            "true" => true,
+            "false" => false,
+            _ => continue,
+        };
+        match key.trim() {
+            "ligatures" => prefs.ligatures = value,
+            "words" => prefs.words = value,
+            _ => {}
         }
     }
     prefs
@@ -46,24 +58,26 @@ pub fn load(path: &Path) -> Prefs {
 
 /// `text` with `prefs` in it: the line of each key replaced, or added; the rest kept.
 pub fn written(text: &str, prefs: Prefs) -> String {
-    let line = format!("ligatures = {}", prefs.ligatures);
+    let pairs = prefs.pairs();
+    let mut done = [false; 2];
     let mut out = Vec::new();
-    let mut done = false;
     for old in text.lines() {
-        if old
+        let at = old
             .split_once('=')
-            .is_some_and(|(k, _)| k.trim() == "ligatures")
-        {
-            if !done {
-                out.push(line.clone());
-                done = true;
+            .and_then(|(k, _)| pairs.iter().position(|(key, _)| *key == k.trim()));
+        match at {
+            Some(at) if !done[at] => {
+                out.push(format!("{} = {}", pairs[at].0, pairs[at].1));
+                done[at] = true;
             }
-        } else {
-            out.push(old.to_owned());
+            Some(_) => {}
+            None => out.push(old.to_owned()),
         }
     }
-    if !done {
-        out.push(line);
+    for (at, (key, value)) in pairs.iter().enumerate() {
+        if !done[at] {
+            out.push(format!("{key} = {value}"));
+        }
     }
     out.join("\n") + "\n"
 }
@@ -88,14 +102,21 @@ mod tests {
         assert_eq!(parse(""), Prefs::default());
         assert!(parse("# mine\nligatures = true\n").ligatures);
         assert!(!parse("ligatures = yes\n").ligatures);
-        let on = Prefs { ligatures: true };
+        assert!(parse("words = true\n").words);
+        let on = Prefs {
+            ligatures: true,
+            words: false,
+        };
         assert_eq!(
             written("# mine\nother = 1\n", on),
-            "# mine\nother = 1\nligatures = true\n"
+            "# mine\nother = 1\nligatures = true\nwords = false\n"
         );
         assert_eq!(
-            written("ligatures = true\nother = 1\n", Prefs::default()),
-            "ligatures = false\nother = 1\n"
+            written(
+                "ligatures = true\nother = 1\nwords = true\n",
+                Prefs::default()
+            ),
+            "ligatures = false\nother = 1\nwords = false\n"
         );
         let dir = std::env::temp_dir().join(format!("inquiry-prefs-{}", std::process::id()));
         let path = dir.join("sherlockos/inquiry.conf");

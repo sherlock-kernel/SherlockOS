@@ -234,6 +234,9 @@ impl App {
         if let Some(sheet) = &self.remote.sheet {
             layers.push(self.connect_sheet(sheet));
         }
+        if let Some(paths) = &self.remote.confirm_delete {
+            layers.push(self.delete_dialog(paths.len()));
+        }
         if let Some(ask) = &self.ask_password {
             layers.push(self.password_sheet(ask));
         }
@@ -539,15 +542,15 @@ impl App {
                 // beside it, even when the guest gets in.
                 let item =
                     mouse_area(item).on_right_press(Message::ServerMenu(server.host.clone()));
-                let mut line = row![
-                    container(item).width(Length::Fill),
-                    ui::icon_button(
+                let mut line = row![container(item).width(Length::Fill)].align_y(Alignment::Center);
+                // Over SFTP only, the click itself asks the name (lot E-35).
+                if !server.sftp_only {
+                    line = line.push(ui::icon_button(
                         Icon::Person,
                         t::LOGIN_AS.get(),
                         Some(Message::LoginAs(server.host.clone())),
-                    )
-                ]
-                .align_y(Alignment::Center);
+                    ));
+                }
                 if folder.is_some() {
                     line = line.push(ui::icon_button(
                         Icon::Eject,
@@ -1505,7 +1508,18 @@ impl App {
             ))
             .font(typography::UI_SEMIBOLD)
             .size(typography::CARD_TITLE_SIZE),
-            ui::description(t::TAKEN_DETAIL),
+            // On a server, which has no trash, a replaced item is deleted (lot E-34).
+            ui::description(
+                if self
+                    .pending_paste
+                    .as_ref()
+                    .is_some_and(|(_, dest, _, _)| crate::remote::is_remote(dest))
+                {
+                    t::TAKEN_DETAIL_SERVER
+                } else {
+                    t::TAKEN_DETAIL
+                }
+            ),
             actions,
         ]
         .spacing(metrics::PREVIEW_GAP);

@@ -10,6 +10,7 @@
 //! that feature. The gallery lives in `examples/gallery`. See
 //! `docs/sherlock-ui.md`.
 
+pub mod access;
 pub mod app_icon;
 pub mod apps;
 pub mod ask;
@@ -92,6 +93,8 @@ pub mod list_button;
 pub mod pointer;
 #[cfg(feature = "iced")]
 pub mod primary;
+#[cfg(feature = "probe")]
+pub mod probe;
 #[cfg(feature = "iced")]
 pub mod raster;
 #[cfg(feature = "iced")]

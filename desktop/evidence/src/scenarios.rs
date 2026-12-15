@@ -909,6 +909,27 @@ fn open_with_lists_installed_applications_and_remembers_a_default() {
     bench.press(Named::Escape);
     assert!(!bench.app.always);
 
+    // « Ouvrir dans un bac à sable » (lot L-19): offered for one file once the sandboxes'
+    // command is installed.
+    let sandbox = |app: &App| {
+        app.submenu_items(crate::app::Sub::OpenWith)
+            .iter()
+            .any(|item| {
+                matches!(
+                    item,
+                    crate::app::MenuItem::Action {
+                        command: crate::app::Command::OpenInSandbox,
+                        ..
+                    }
+                )
+            })
+    };
+    bench.select("notes.txt");
+    assert!(!sandbox(&bench.app), "not installed");
+    bench.app.sandbox_command = bench.tmp.path().join("sherlockos-sandbox");
+    fs::write(&bench.app.sandbox_command, "").expect("write");
+    assert!(sandbox(&bench.app));
+
     // « Autre application… » opens the chooser of every application; Escape closes it.
     bench.select("notes.txt");
     bench.key(Key::Named(Named::F10), Modifiers::SHIFT);
@@ -4568,6 +4589,155 @@ fn the_server_sheet_reads_an_address_and_holds_the_keyboard() {
     assert!(bench.path("projet/a.txt").exists());
     bench.press(Named::Escape);
     assert!(bench.app.remote.sheet.is_none());
+}
+
+/// A server's folder (lot E-34), here a folder named as gvfs names an SFTP mount: its path bar
+/// starts at the server, by its name; deleting asks first, as a server has no trash, then
+/// deletes for good; Escape keeps the items.
+#[test]
+fn a_servers_folder_is_named_after_it_and_deletes_after_a_question() {
+    use crate::app::ServerMessage;
+    let mut bench = Bench::new("server-folder");
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let mount = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(mount.join("srv/www")).expect("folders");
+    fs::write(mount.join("srv/www/index.html"), "<p>").expect("write");
+    fs::write(mount.join("srv/www/old.html"), "<p>").expect("write");
+    bench.send(Message::Go(Location::Folder(mount.join("srv/www"))));
+    let crumbs: Vec<String> = bench.app.breadcrumb().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(crumbs, ["ada@nas.local:2222", "srv", "www"]);
+    assert_eq!(
+        bench.app.name_of(&Location::Folder(mount.clone())),
+        "ada@nas.local:2222"
+    );
+    bench.select("old.html");
+    bench.press(Named::Delete);
+    assert!(bench.app.remote.confirm_delete.is_some());
+    bench.press(Named::Escape);
+    assert!(bench.app.remote.confirm_delete.is_none());
+    assert!(mount.join("srv/www/old.html").exists());
+    bench.select("old.html");
+    bench.press(Named::Delete);
+    bench.send(Message::Server(ServerMessage::DeleteConfirm));
+    assert!(!mount.join("srv/www/old.html").exists());
+    assert!(mount.join("srv/www/index.html").exists());
+    // Nothing went to the local trash.
+    assert!(!bench.path("donnees/Trash/files/old.html").exists());
+    assert_eq!(bench.names(), ["index.html"]);
+}
+
+/// « Serveurs » (lot E-35): the servers saved with their state, those another program mounted;
+/// a click on one connected opens its folder; forgetting one takes it out of the list.
+#[test]
+fn saved_and_mounted_servers_show_with_their_state() {
+    use crate::app::ServerMessage;
+    use crate::remote::Address;
+    let mut bench = Bench::new("servers");
+    let parse = |text: &str| Address::parse(text).expect("an address").0;
+    let (nas, ftp) = (
+        parse("sftp://ada@nas.local/srv"),
+        parse("ftp://ftp.example.org/"),
+    );
+    bench.app.remote.saved = vec![nas.clone(), ftp.clone()];
+    // An SSH host saved in Inquiry, mounted by its machine's address.
+    bench.app.remote.ssh = vec![crate::ssh_hosts::SshHost {
+        address: parse("sftp://pi/"),
+        target: parse("sftp://pi@pi.local:2222/"),
+        name: "Raspberry".into(),
+    }];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,user=ada");
+    fs::create_dir_all(root.join("srv")).expect("folders");
+    let pi_root = gvfs.join("sftp:host=pi.local,port=2222,user=pi");
+    let other = parse("davs://cloud.example.org/");
+    let other_root = gvfs.join("dav:host=cloud.example.org,ssl=true");
+    bench.send(Message::Server(ServerMessage::Mounts(vec![
+        (nas.server(), root.clone()),
+        (other.clone(), other_root),
+        (parse("sftp://pi@pi.local:2222/"), pi_root),
+    ])));
+    let rows = bench.app.remote.rows();
+    let state: Vec<(String, bool, bool)> = rows
+        .iter()
+        .map(|r| (r.name.clone(), r.saved, r.connected.is_some()))
+        .collect();
+    assert_eq!(
+        state,
+        [
+            ("Raspberry".to_owned(), true, true),
+            ("ada@nas.local".to_owned(), true, true),
+            ("ftp.example.org".to_owned(), true, false),
+            ("cloud.example.org".to_owned(), false, true),
+        ]
+    );
+    // Connected: a click opens the folder asked, without connecting again.
+    bench.send(Message::Server(ServerMessage::Go(nas.clone())));
+    assert_eq!(bench.app.location, Location::Folder(root.join("srv")));
+    assert_eq!(bench.app.server_shown(), Some(root));
+    // A sheet of a saved server offers to forget it.
+    bench.app.remote.sheet = Some(crate::app::ConnectSheet {
+        saved: true,
+        ..crate::app::ConnectSheet::from_address(&ftp)
+    });
+    bench.send(Message::Server(ServerMessage::Forget));
+    assert_eq!(bench.app.remote.saved, [nas]);
+}
+
+/// Lot E-35: a network machine that announces SFTP. Only SFTP: a click opens the sheet filled
+/// with its address and port, its menu has no SMB « Se connecter en tant que… ». SMB and SFTP:
+/// its menu offers « Se connecter en SFTP… », which opens the same sheet.
+#[test]
+fn network_machines_with_sftp_open_the_server_sheet() {
+    use crate::app::{Command, MenuItem};
+    use crate::network::Server;
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("network-sftp");
+    bench.send(Message::Servers(vec![
+        Server {
+            name: "pi".into(),
+            host: "pi.local".into(),
+            sftp: Some(2222),
+            sftp_only: true,
+            ..Server::default()
+        },
+        Server {
+            name: "NAS du salon".into(),
+            host: "nas.local".into(),
+            sftp: Some(22),
+            ..Server::default()
+        },
+    ]));
+    bench.send(Message::OpenServer("pi.local".into()));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert_eq!(sheet.address, "sftp://pi.local:2222/");
+    assert_eq!(
+        (sheet.host.as_str(), sheet.port.as_str()),
+        ("pi.local", "2222")
+    );
+    bench.send(Message::Server(crate::app::ServerMessage::Cancel));
+    let labels = |bench: &mut Bench, host: &str| -> Vec<String> {
+        bench.send(Message::ServerMenu(host.into()));
+        bench
+            .app
+            .menu_items(false)
+            .iter()
+            .filter_map(|i| match i {
+                MenuItem::Action { label, .. } => Some(label.to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+    let pi = labels(&mut bench, "pi.local");
+    assert!(!pi.iter().any(|l| l == t::LOGIN_AS.get()));
+    bench.send(Message::Escaped);
+    let nas = labels(&mut bench, "nas.local");
+    assert!(nas.iter().any(|l| l == t::LOGIN_AS.get()));
+    assert!(nas.iter().any(|l| l == t::CONNECT_SFTP.get()));
+    bench.send(Message::Run(Command::ServerSftp));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert_eq!(sheet.address, "sftp://nas.local/");
 }
 
 /// The window drawn at `scale` over a background of `under`, as the compositor would over the

@@ -26,6 +26,7 @@ const REGISTRAR_PATH: &str = "/com/canonical/AppMenu/Registrar";
 pub struct State {
     pub sidebar: bool,
     pub ligatures: bool,
+    pub words: bool,
 }
 
 /// The first state of the menus: the subscription starts once, whatever it holds.
@@ -183,6 +184,10 @@ pub fn tree(state: &State) -> Node {
             checked(
                 entry(37, t::LIGATURES.get(), Action::ToggleLigatures, &[]),
                 state.ligatures,
+            ),
+            checked(
+                entry(38, t::WORDS.get(), Action::ToggleWords, &[]),
+                state.words,
             ),
             entry(
                 31,
@@ -527,6 +532,7 @@ mod tests {
         let root = tree(&State {
             sidebar: true,
             ligatures: false,
+            words: true,
         });
         let labels: Vec<_> = root.children.iter().map(|m| m.label).collect();
         assert_eq!(labels, ["Fichier", "Édition", "Affichage", "Fenêtre"]);
@@ -544,6 +550,7 @@ mod tests {
             tree(&State {
                 sidebar: false,
                 ligatures: true,
+                words: false,
             })
             .find(30)
             .unwrap()
@@ -553,8 +560,11 @@ mod tests {
         let on = tree(&State {
             sidebar: false,
             ligatures: true,
+            words: false,
         });
         assert_eq!(on.find(37).unwrap().check, Some(true));
         assert_eq!(on.find(37).unwrap().action, Some(Action::ToggleLigatures));
+        assert_eq!(on.find(38).unwrap().check, Some(false));
+        assert_eq!(root.find(38).unwrap().check, Some(true));
     }
 }

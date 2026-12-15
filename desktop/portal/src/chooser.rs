@@ -551,7 +551,7 @@ pub fn run(request: Request) -> Result<(), Error> {
 /// Makes the theme of the appearance file the active one, as the launcher does, and applies
 /// its Accessibility settings (lot UX-03): the picker lives for one question, so what the
 /// file says when it opens is what it keeps.
-fn apply_theme() {
+pub(crate) fn apply_theme() {
     let Some(path) = appearance_config::path() else {
         return;
     };

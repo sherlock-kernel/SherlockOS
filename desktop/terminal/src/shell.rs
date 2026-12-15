@@ -45,7 +45,9 @@ pub fn run(launch: Launch) -> Result<(), iced_exwlshell::Error> {
         // The choices that last (lot T-12), before the first frame.
         app.prefs_path = crate::prefs::default_path();
         if let Some(path) = &app.prefs_path {
-            crate::paint::set_ligatures(crate::prefs::load(path).ligatures);
+            let prefs = crate::prefs::load(path);
+            crate::paint::set_ligatures(prefs.ligatures);
+            app.words = prefs.words;
         }
         app.load_history();
         let open = app.open_window(window());

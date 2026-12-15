@@ -17,6 +17,7 @@ pub mod sherlock;
 pub mod source;
 pub mod startup;
 pub mod system;
+pub mod units;
 
 // The fuzzy search and the dictionary of synonyms (lot D-73), in a crate of their own since the
 // store searches with them too (lot ST-04): `launcher::search` and `launcher::synonyms` stay.
@@ -231,6 +232,7 @@ pub fn arrange(apps: Apps, files: files::Files, ask: ask::Ask) -> Vec<Box<dyn so
     use system::{Placement, System};
     vec![
         Box::new(calc::Calculator),
+        Box::new(units::Units),
         Box::new(apps),
         Box::new(System::new(Placement::ByName)),
         Box::new(settings::Settings::new()),
@@ -251,7 +253,9 @@ fn launcher() -> (Launcher, oneshot::Receiver<usize>) {
         .with_presences(desktop_config::sherlock::config_file(|key| {
             std::env::var_os(key)
         }))
-        .with_recents(recents::Recents::path());
+        .with_recents(recents::Recents::path())
+        // Its first opening shows « Récents » too: before the surface takes its height.
+        .idle();
     (launcher, walked)
 }
 

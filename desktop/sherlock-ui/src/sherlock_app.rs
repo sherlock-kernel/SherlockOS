@@ -168,6 +168,33 @@ pub mod text {
         crate::t!("sherlock-app-plan-count", count = count)
     }
     pub const UNFOLD: Tr = Tr("sherlock-app-unfold");
+    /// Sherlock's settings in the application (lot A-53): the model of Claude Code, and the
+    /// way to the rest in Control Room.
+    pub const SETTINGS: Tr = Tr("sherlock-app-settings");
+    pub const SETTINGS_TITLE: Tr = Tr("sherlock-app-settings-title");
+    pub const MODEL: Tr = Tr("sherlock-app-model");
+    pub const MODEL_LINE: Tr = Tr("sherlock-app-model-line");
+    pub const MODELS: [(Tr, Tr); 4] = [
+        (
+            Tr("sherlock-app-model-default"),
+            Tr("sherlock-app-model-default-line"),
+        ),
+        (
+            Tr("sherlock-app-model-opus"),
+            Tr("sherlock-app-model-opus-line"),
+        ),
+        (
+            Tr("sherlock-app-model-sonnet"),
+            Tr("sherlock-app-model-sonnet-line"),
+        ),
+        (
+            Tr("sherlock-app-model-haiku"),
+            Tr("sherlock-app-model-haiku-line"),
+        ),
+    ];
+    pub const MORE_SETTINGS: Tr = Tr("sherlock-app-more-settings");
+    pub const MORE_SETTINGS_LINE: Tr = Tr("sherlock-app-more-settings-line");
+    pub const NO_SETTINGS: Tr = Tr("sherlock-app-no-settings");
     pub const FOLD: Tr = Tr("sherlock-app-fold");
     /// The days of the list (lot A-31c).
     pub const TODAY: Tr = Tr("sherlock-app-today");
@@ -249,6 +276,50 @@ mod styles {
         active: bool,
         on_press: Option<M>,
     ) -> crate::component::Control<'a, M> {
+        conversation_row_found(
+            vec![(title, false)],
+            line.map(|l| vec![(l, false)]),
+            active,
+            on_press,
+        )
+    }
+
+    /// Words in pieces as one line without wrapping, cut at the row's edge: the pieces a
+    /// search found in the accent, semibold (lot A-52).
+    fn found_line<'a, M: 'a>(
+        pieces: Vec<(String, bool)>,
+        size: f32,
+        font: iced::Font,
+        rest: crate::color::Color,
+    ) -> iced::Element<'a, M> {
+        let p = crate::color::palette();
+        let spans: Vec<iced::widget::text::Span<'a, ()>> = pieces
+            .into_iter()
+            .map(|(words, found)| match found {
+                true => iced::widget::span(words)
+                    .color(p.accent_text)
+                    .font(crate::typography::UI_SEMIBOLD),
+                false => iced::widget::span(words).color(rest).font(font),
+            })
+            .collect();
+        iced::widget::container(
+            iced::widget::rich_text(spans)
+                .size(size)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .width(iced::Length::Fill)
+        .clip(true)
+        .into()
+    }
+
+    /// `conversation_row` whose second line is in pieces, each said with whether a search
+    /// found it there: those in the accent, semibold (lot A-52).
+    pub fn conversation_row_found<'a, M: Clone + 'a>(
+        title: Vec<(String, bool)>,
+        line: Option<Vec<(String, bool)>>,
+        active: bool,
+        on_press: Option<M>,
+    ) -> crate::component::Control<'a, M> {
         use iced::Length;
         use iced::widget::column;
         let p = crate::color::palette();
@@ -256,21 +327,36 @@ mod styles {
             true => crate::typography::UI_SEMIBOLD,
             false => crate::typography::UI,
         };
-        let mut lines = column![
-            crate::ellipsis::ellipsis(title)
-                .font(font)
-                .color(p.text_primary)
-                .width(Length::Fill)
-        ]
-        .spacing(1)
-        .width(Length::Fill);
-        if let Some(line) = line {
-            lines = lines.push(
-                crate::ellipsis::ellipsis(line)
-                    .size(super::EXCERPT_SIZE)
-                    .color(p.text_tertiary)
-                    .width(Length::Fill),
-            );
+        let title: iced::Element<'a, M> = match title.iter().any(|(_, found)| *found) {
+            true => found_line(title, crate::typography::UI_SIZE, font, p.text_primary),
+            false => {
+                crate::ellipsis::ellipsis(title.into_iter().map(|(w, _)| w).collect::<String>())
+                    .font(font)
+                    .color(p.text_primary)
+                    .width(Length::Fill)
+                    .into()
+            }
+        };
+        let mut lines = column![title].spacing(1).width(Length::Fill);
+        match line {
+            Some(pieces) if pieces.iter().any(|(_, found)| *found) => {
+                lines = lines.push(found_line(
+                    pieces,
+                    super::EXCERPT_SIZE,
+                    crate::typography::UI,
+                    p.text_tertiary,
+                ));
+            }
+            Some(pieces) => {
+                let line: String = pieces.into_iter().map(|(words, _)| words).collect();
+                lines = lines.push(
+                    crate::ellipsis::ellipsis(line)
+                        .size(super::EXCERPT_SIZE)
+                        .color(p.text_tertiary)
+                        .width(Length::Fill),
+                );
+            }
+            None => {}
         }
         let content = iced::widget::container(lines)
             .height(Length::Fill)

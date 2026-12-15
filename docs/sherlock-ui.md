@@ -286,6 +286,47 @@ fn subscription(&self) -> Subscription<Message> {
 // in update: Message::Focus(direction) => return focus::advance(direction),
 ```
 
+Since lot UX-09:
+
+- `focus::advance_seen(direction)` moves the focus, then scrolls what took it into view
+  (`focus::reveal`, an operation: every scroller around the focused component is scrolled
+  just enough for it to show whole, its ring included, the innermost first; nothing moves
+  when it shows already). Without it, Tab in a page longer than its window puts the focus on
+  a component nobody sees. The installer has had its own since its lot (`installer::keys`).
+- `Focusable::on_arrow(..)` gives the arrow keys to a component among its like, while it
+  has the focus. `focus::grid_step(arrow, index, count, columns)` says where an arrow leads
+  in a grid whose cells follow one another in the focus order (one column: a list): so many
+  steps of the focus, forward or back, and nothing at an edge, so that the focus never
+  leaves the grid for whatever stands beside it. `focus::advance_by(direction, steps)`
+  runs it, and scrolls. Supplies' cards and tiles do.
+- `focus::Stops` is an operation that lists what Tab reaches, in its order: where each stop
+  is laid, whether it shows in the scrollers around it, and which has the focus.
+- `probe::Probe` (feature `probe`, for `[dev-dependencies]` only: it brings `iced_test`) is
+  a window without a screen for the tests of a program at the keyboard:
+  `Probe::new(app.view(), size)`, then `stops`, `tab`, `focus`, `reveal`, `press`, and two
+  sweeps: `by_keyboard` presses Enter on every stop, `by_pointer` clicks every few pixels of
+  the window. A program can be used without a pointer when everything the second sends,
+  the first sends too: `everything_the_pointer_presses_the_keyboard_presses_too` in
+  Supplies and in the Lab. The sweep sees what sends a message on a click; a dropdown, which
+  opens a menu without one, is not seen.
+
+Since lot UX-09c the slider, the dropdown and the list button take the keyboard; until then
+Tab passed them by, and a volume or a choice among a few could be changed with the pointer
+only, in Control Room, the bar's panels, the installer, the Lab and the game library.
+
+| Component | With the focus |
+| --- | --- |
+| `component::slider`, `held_slider` | A stop of Tab with the ring. Right and up raise it, left and down lower it, by `SLIDER_STEP` (5 of 100), never past its ends; `held_slider` tells its owner it is let go after each step, as the pointer does. A slider without an action is no stop |
+| `component::dropdown` | A stop of Tab with the ring. Down and right take the next choice, up and left the one before, in place, as a closed list does on most desktops; nothing at the ends. Enter does nothing: iced's `pick_list` opens with the pointer only and its menu reads no key |
+| `list_button` (Control Room's lists, popups on Wayland) | The same arrows; Enter and Space open the list where the field is, as a click does |
+
+They are built on `Focusable::stop(content, radius)`, a stop without an action of its own
+whose pointer stays the content's, with `on_arrow`, `after_arrow` (a message after each one
+an arrow sent) and `press_through` (Enter and Space press the content in its middle, for a
+content that must know where it is when pressed). Tests: `tests/keys.rs`. Not done: a menu
+of our own for `dropdown`, opened and walked at the keyboard; Home, End and the page keys
+on a slider.
+
 ### Icons
 
 An icon is an SVG path on the 24 grid (`icon::Icon::path`). The shared frame (1.7 stroke,
@@ -693,13 +734,52 @@ Choices the table does not make:
 | `logo_ring` | `#2E7D4F` | Ring of the color logo in the bar, the icon green of the table (author's decision) |
 | `logo_dot` | `#14233B` | Dot of the bar logo and of an open application in the dock: cream reads at 1.1 to 1 on the light glass; the light text color (D-05b) |
 | `dock_separator` | `rgba(20,35,59,0.16)` | The dark `rgba(255,255,255,0.28)` by the rule, as on the DockClair board |
+| `control_edge` | `rgba(20,35,59,0.54)` | The edge of an empty check box or radio button, and of a field under the pointer. The rule's tint, capped at 0.16, reads at 1.4 to 1: this one at 3.4 at least (lot UX-10). In dark, the secondary border's `rgba(255,255,255,0.18)`, as before |
+| `control_edge_rest` | `rgba(20,35,59,0.48)` | The edge of a field at rest and of the track of a toggle that is off, whose veils read at 1.1 and 1.3 to 1 on white: 3.2 at least, a step below the one above so that the pointer shows. In dark, nothing: the boards draw neither (lot UX-10) |
+| `accent_control`, its hover and press | `#2E7D4F`, then 14 % and 26 % towards the text color | The green of a control that is nothing but its green: the track of a toggle that is on, the handle and the filled rail of a slider, a progress bar. The scarf's green reads at 2 to 1 on white, and the light knob at 1.9 on it: the table's green of an icon, as `logo_ring` (lot UX-10). In dark, the scarf's green |
 
 ### Contrasts of the light table
 
 The contrast test runs on both palettes and requires 4.5 to 1 for every text, 3 to 1 for the
-logo ring and dot, the tile icon and the focus ring. Other non-text elements are not checked:
-the track of an off toggle reads at 1.26 to 1 at rest and 1.37 hovered in light, 1.75 in dark,
-its knob carries the state. With
+logo ring and dot, the tile icon and the focus ring.
+
+**The controls (lot UX-10, WCAG 1.4.11).** `every_control_is_seen_at_3_to_1` requires 3 to 1
+between what shows a control or its state and what is next to it, on everything a control
+sits on (every surface but the bare desktop): the edge of an empty check box, of a field at
+rest and under the pointer, the track of a toggle off and on with its knob on it, a slider's
+handle, a progress bar on its rail. It runs on the light palette, and on both palettes with
+« Augmenter le contraste ».
+
+| In the light theme | Before | Now |
+| --- | --- | --- |
+| Toggle off, its track | 1.27 | 3.5 (an edge around the veil) |
+| Toggle on, its track; its knob on it | 2.02; 1.89 | 4.5; 4.7 |
+| Field at rest; under the pointer | 1.14; 1.38 | 3.2; 3.8 |
+| Empty check box or radio button | 1.38 | 3.4 |
+| Slider's handle | 2.02 | 4.5 |
+| Progress bar on its rail | 1.4 | 3.6 |
+
+« Augmenter le contraste » changed none of these; it now puts both edges at 5.9 to 1 at
+least, in both themes.
+
+What the lot leaves, on purpose:
+
+- **The dark theme as its boards draw it.** Four edges stay below 3 to 1 there, listed in the
+  test (`DARK_BOARD`), which fails the day one of them passes without being taken off the
+  list: an empty check box (1.7), a field at rest (its veil alone, 1.2) and under the pointer
+  (2.1), the track of a toggle that is off (1.7; its knob, at 4.2 at least, carries the
+  state). The lot was the light theme's; « Augmenter le contraste » gives the dark theme
+  these edges. Making them the default there is the author's decision.
+- **The border of a secondary button and of a dropdown** (`secondary_border`, 1.4 in light,
+  1.7 in dark): the table's rule, and WCAG asks no boundary of a control that its label
+  shows.
+- **A field that takes nothing** has no edge, as a toggle that takes nothing has none.
+- **The checked box** keeps the scarf's green under its dark tick (the tick reads at more
+  than 7 to 1), as a primary button keeps it under its text.
+- **The greens outside the kit's controls**: the selection of Mission Control, of the window
+  previews and of the projection picker, the quick settings' tiles (lot UX-17).
+
+With
 the values of the table, five text colors of the light theme stayed below 4.5 on some
 backgrounds; the author chose darker values, listed in `docs/appearance.md`. The color logo of
 the bar takes the icon green `#2E7D4F` for its ring in the light theme (`logo_ring`): the fill
@@ -822,7 +902,7 @@ Each one in its states, dark then light (`tests/gallery.rs`, `each_component_ren
 | Component | Dark | Light |
 | --- | --- | --- |
 | Buttons | ![](sherlock-ui/components/buttons.png) | ![](sherlock-ui/components/buttons-light.png) |
-| Toggles | ![](sherlock-ui/components/toggle.png) | ![](sherlock-ui/components/toggle-light.png) |
+| Toggles (light: lot UX-10) | ![](sherlock-ui/components/toggle.png) | ![](sherlock-ui/components/toggle-light.png) |
 | Check boxes | ![](sherlock-ui/components/checkbox.png) | ![](sherlock-ui/components/checkbox-light.png) |
 | Radio buttons | ![](sherlock-ui/components/radio.png) | ![](sherlock-ui/components/radio-light.png) |
 | Sliders | ![](sherlock-ui/components/slider.png) | ![](sherlock-ui/components/slider-light.png) |
@@ -1018,10 +1098,10 @@ that the edges stay one pixel soft.
   is and gives its rounded bounds to iced_exwlshell as the blur region of the surface
   (`ext_background_effect_v1`). The dock and its menu, the top bar, the notification bubbles and
   the launcher's panel are wrapped in it. The tint and the border stay the content's style.
-  `.lifted(opacity)` (lot UI-16) draws past its bounds a dark rim (`Palette::dock_rim`) and a
-  soft shadow (`surface::lift`: iced's blurred quad shadow on the GPU, rings in software, so
-  that nothing shows through the glass): the dock's, so that it keeps an edge on a white
-  window.
+  `.lifted(opacity)` (lot UI-16) draws past its bounds a soft shadow (`surface::lift`: iced's
+  blurred quad shadow on the GPU, rings in software, so that nothing shows through the glass):
+  the dock's, so that it keeps an edge on a white window. No line of its own: the glass's
+  border is its one edge (lot UI-17 took out the dark rim UI-16 drew outside it).
 - **A window's glass sidebar** (lot Q-289, after E-22): `sidebar_window(above, sidebar, page,
   below)` lays Evidence's and Control Room's wide window: the bars across, the sidebar of glass
   of the given width, a line, the page. The window's body is painted in one piece under all of

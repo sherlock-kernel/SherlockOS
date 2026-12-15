@@ -27,7 +27,7 @@ Surface):
 
 | Element | Board | Dock |
 | --- | --- | --- |
-| Bar | 76 high, radius 22, glass `rgba(244,235,227,0.17)`, border `rgba(255,255,255,0.26)`, padding 12 on the sides and below | Same, 8 above the screen edge (Main board); the glass over a darker backing, a dark rim outside the border and a soft shadow, so that it keeps an edge on a white window (UI-16, see Legible on any background) |
+| Bar | 76 high, radius 22, glass `rgba(244,235,227,0.17)`, border `rgba(255,255,255,0.26)`, padding 12 on the sides and below | Same, 8 above the screen edge (Main board); the glass over a darker backing and a soft shadow, so that it keeps an edge on a white window (UI-16), and one soft line around it: the border at 0.12 (UI-17, see Legible on any background) |
 | Icons | 52, radius 27 %, 8 apart, bottoms on the padding | Same; an application icon is drawn as its theme gives it |
 | Magnification | Bell of reach 1.2 icon, factor 1.7, `cubic-bezier(0.2, 0.9, 0.3, 1.25)` over 150 ms | Same formula, a spring with the same peak (see Magnification) |
 | Neighbours | Pushed by the flex layout | The bar widens on both sides, the gap of 8 stays |
@@ -58,7 +58,7 @@ Surface):
 | `previews.rs` | When the previews of an application's windows are asked for, over its icon (D-50) |
 
 Every color, size and text comes from `sherlock-ui`: `metrics::DOCK_*` (already there since
-D-01), the palette (`dock_glass`, `dock_backing`, `dock_border`, `dock_rim`, `dock_separator`,
+D-01), the palette (`dock_glass`, `dock_backing`, `dock_border`, `dock_separator`,
 `logo_dot`, `cream`), and the
 module `sherlock_ui::dock`: padding, edge margin, dot, label, separator, menu width and gap, the
 bounds of the settings, the magnification spring `dock::SPRING`, the label fade, the tile
@@ -106,26 +106,36 @@ What the dock does since, as macOS's Dock keeps an edge over a white window:
   desktop the dock is the board's to the pixel, over white it is a mid grey (133, 138, 146; 3.5
   to 1). In the light theme a night blue veil at 0.16: over white the glass is a light grey
   (241, 242, 243), over the light desktop it keeps its tone.
-- **A rim just outside the border** (`Palette::dock_rim`): a dark hairline, `rgba(3,8,18,0.5)`
-  in the dark theme, the night blue at 0.2 in the light one. The board's border runs just inside
-  it: a double line, dark outside for light backgrounds, lighter inside (in the dark theme) for
-  dark ones. The two lines are each even all around: iced has no border of two colors, and a
-  gradient under a translucent glass would show through it.
+- **One soft line around the glass** (`Palette::dock_border`, lot UI-17). UI-16 had laid a dark
+  rim, `rgba(3,8,18,0.5)`, just outside the board's white border at 0.26: a double line, white
+  inside and dark outside. Over the darker backing the white line read as a bright outline
+  around the dock on an ordinary wallpaper (2.17 to 1 against the glass on the desktop), and the
+  owner saw it at once. The rim is gone, and the border is the dock's one edge, drawn by the
+  same quad as the glass (no seam between two shapes): in the dark theme a white at 0.12, a hint
+  of light as the inner stroke of macOS's Dock (1.43 to 1 on the glass); over a light background
+  the glass on its backing is the edge (3.5 to 1 over white). In the light theme the night blue
+  at 0.26, one pixel where UI-16 laid two (its border at 0.16 and the rim at 0.2): the light
+  glass is the color of a white or yellow window, the line is its edge there (1.92 to 1 over
+  white, 1.45 over yellow), above the 0.16 the light veils keep to (`docs/design/THEME-CLAIR.md`).
 - **A soft shadow** around the glass, `palette.shadow` (`rgba(3,8,18,0.55)`, its light value at
   a third), 2 down and blurred over 16 (`dock::SHADOW_OFFSET`, `SHADOW_BLUR`). It fits in the
   surface: the gap of 8 below the bar, the label's room above it, the slack on its sides. On the
   GPU it is iced's blurred quad shadow, which stops at the shape: nothing of it shows through the
   glass. tiny-skia would draw it under the whole shape, through the glass: in software it is
-  three rings laid outward from the rim (`dock::SHADOW_RINGS`). The rim and the shadow fade as
-  the dock hides (`hide.progress`): the band of `HIDE_STRIP` that a hidden dock leaves on the
+  three rings laid outward from the glass (`dock::SHADOW_RINGS`). The shadow fades as the dock
+  hides (`hide.progress`): the band of `HIDE_STRIP` that a hidden dock leaves on the
   screen is the bottom of the gap, where the shadow falls, and stays clear.
 
-Both are drawn by `glass::glass(…).lifted(opacity)` of sherlock-ui (`surface::lift`), past the
-bounds of the glass; the blur region stays its rounded shape. The dots and the separator keep
+It is drawn by `glass::glass(…).lifted(opacity)` of sherlock-ui (`surface::lift`), past the
+bounds of the glass; the blur region stays its rounded shape. On the GPU it cannot lighten
+anything: iced's quad shader mixes the transparent fill toward the premultiplied dark shadow by
+(1 − the shape's coverage) × the shadow's falloff, blended premultiplied, so its edge against
+the rounded corner only darkens. The dots and the separator keep
 their colors: on the dock over white, the cream dot reads at 2.96 to 1 in the dark theme (1.15
 before) and the night blue one at 14 to 1 in the light one; `dock::tests` holds the edge at
 1.4 to 1 at least and the dot at 2.9 to 1 at least over white, black, mid-grey, a yellow, a sky
-blue and the desktop, in both themes.
+blue and the desktop, in both themes, with the glass and its one line (UI-17);
+`the_docks_border_is_a_soft_line` keeps the line soft on the desktop.
 
 **Not adaptive.** The compositor has the pixels behind the dock and could measure their
 lightness and tell the dock to adjust its tint. It is not done: the measure means reading a
@@ -145,7 +155,8 @@ tiny-skia: the shadow is the rings of the software renderer, the blur is not dra
 The other glass of the shell: the bar's menus and panels, the applications view, the
 notification bubbles and the window previews float over their own shadow (`surface::shadowed`)
 or the compositor's, on a glass at 0.82 to 0.97. The window previews above an icon take the
-dock's glass over its backing too (`window_previews::Colors::panel`). The launcher and the
+dock's glass over its backing too (`window_previews::Colors::panel`), and its one soft line
+(`Colors::border`, UI-17), around the strip and each miniature. The launcher and the
 clipboard panel have no room for a shadow on their surface, sized to the panel: in the light
 theme their border goes from the board's 0.12 to 0.2 (`launcher::Colors::LIGHT`), 1.5 to 1 over
 white. The top bar is unchanged: its dark glass reads over white, its band attached over a
@@ -1407,9 +1418,9 @@ X focus): the keyboard steps were checked in the nested KWin.
 ## Differences from the design board
 
 - **Glass, blur, shadow**: blur is the compositor's job. The board's shadow (`0 18px 44px`)
-  would overflow the surface: since UI-16 a shorter one is drawn (`0 2px 16px`), with a dark
-  rim outside the border and a backing under the glass, which the board does not have (see
-  Legible on any background).
+  would overflow the surface: since UI-16 a shorter one is drawn (`0 2px 16px`), with a backing
+  under the glass, which the board does not have; since UI-17 the border is 0.12 in the dark
+  theme, not the board's 0.26 (see Legible on any background).
 - **Application icons**: the board draws our applications as line glyphs on colored tiles.
   Since D-03 they are the author's icons, found in the hicolor theme of sherlock-ui; their tiles
   have a radius of 22 % where the board has 27 %. Other applications show their theme icon as

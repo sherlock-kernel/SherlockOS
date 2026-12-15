@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=Bac à sable
+GenericName=Machine virtuelle jetable
+Comment=Un Linux jetable dans une machine virtuelle, effacé quand tu fermes son terminal
+Exec=sherlockos-terminal --sandbox linux -e sherlockos-sandbox quick linux
+Terminal=false
+Categories=Development;System;
+Keywords=bac à sable;sandbox;machine virtuelle;vm;microvm;jetable;essai;linux;
+Actions=python;node;rust;browser;
+
+[Desktop Action python]
+Name=Bac à sable Python
+Exec=sherlockos-terminal --sandbox python -e sherlockos-sandbox quick python
+
+[Desktop Action node]
+Name=Bac à sable Node
+Exec=sherlockos-terminal --sandbox node -e sherlockos-sandbox quick node
+
+[Desktop Action rust]
+Name=Bac à sable Rust
+Exec=sherlockos-terminal --sandbox rust -e sherlockos-sandbox quick rust
+
+[Desktop Action browser]
+Name=Navigateur jetable
+Exec=sherlockos-terminal --sandbox browser -e sherlockos-sandbox quick browser

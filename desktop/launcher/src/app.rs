@@ -21,7 +21,7 @@ use sherlock_ui::dock::text as dock_texts;
 use sherlock_ui::icon::Icon;
 use sherlock_ui::launcher::{self as look, Glyph, text as texts};
 use sherlock_ui::logo::Logo;
-use sherlock_ui::motion::{Animation, Ease};
+use sherlock_ui::motion::{self, Animation, Appear, Pose};
 use sherlock_ui::surface::{Elevation, shadowed};
 use sherlock_ui::{color, metrics, typography};
 
@@ -180,15 +180,32 @@ impl Clipboard {
     }
 }
 
-/// An item of the list, a section label or a result, where it is drawn from (lot P-02d).
+/// An item of the list, a section label or a result, at its place (lots P-02d, A-56). An item
+/// never travels across the others: one that is new, or whose place changed, arrives in its own
+/// slot as `motion::Appear::ROW` says, and nothing it draws leaves that slot.
 #[derive(Debug, Clone)]
 struct Place {
     /// The section and the title, unique in the list.
     key: String,
-    /// Its top in the list, moving to its new place.
-    top: Animation,
-    /// When it appeared: it fades in from then.
-    born: Option<Duration>,
+    /// Its top in the list.
+    top: f32,
+    /// When it starts to arrive, maybe a little later than the change (`motion::stagger`);
+    /// none once it is at rest.
+    arrives: Option<Duration>,
+}
+
+/// An item of the list as it is drawn (`Launcher::drawn`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawn {
+    /// The section and the title, unique in the list.
+    pub key: String,
+    /// The result's rank, none for a section's label.
+    pub hit: Option<usize>,
+    /// Its slot: its top in the list and its height. Nothing it draws leaves it.
+    pub top: f32,
+    pub height: f32,
+    /// How it looks in its slot, its tile and its words together.
+    pub pose: Pose,
 }
 
 /// What an item of the list is.
@@ -243,10 +260,12 @@ pub struct Launcher {
     /// The surface is hidden but kept (`park`).
     parked: bool,
     /// The panel's height as drawn, following the rows; the rows, their places; the selection
-    /// veil, by its top in the list (lot P-02d).
+    /// veil, by its top in the list (lot P-02d), and the row it arrived with, whose look it
+    /// takes while that row arrives (lot A-56).
     drawn: Animation,
     places: Vec<Place>,
     highlight: Animation,
+    veil_with: Option<String>,
     /// Logical size of the screen the panel is on, once known (L-1), and the side of the dock's
     /// icons, read in its configuration when the screen is learnt: the panel keeps clear of it.
     screen: Option<(f32, f32)>,
@@ -303,7 +322,7 @@ impl Launcher {
             reload: None,
             fresh: true,
             reload_due: false,
-            presence: Animation::new(look::OPEN_SPRING, 0.0, 1.0, Duration::ZERO),
+            presence: opening(Duration::ZERO),
             origin: Instant::now(),
             now: Duration::ZERO,
             full: false,
@@ -312,7 +331,8 @@ impl Launcher {
             parked: false,
             drawn: still(look::panel_height(0, 0)),
             places: Vec::new(),
-            highlight: still(0.0),
+            highlight: veil_at(0.0),
+            veil_with: None,
             screen: None,
             dock_icon: sherlock_ui::metrics::DOCK_ICON,
             screens: None,
@@ -335,6 +355,16 @@ impl Launcher {
     }
 
     /// Keeps the applications started in `path` (lot A-45): the session's file, or a test's.
+    /// The panel as it opens with nothing typed: « Reprendre la conversation » and « Récents »
+    /// (lot A-54). A resident launcher computes them again at each `show`; one started by a key
+    /// opens with them.
+    pub fn idle(mut self) -> Self {
+        if self.query.trim().is_empty() {
+            self.sections = self.idle_sections();
+        }
+        self
+    }
+
     pub fn with_recents(mut self, path: Option<std::path::PathBuf>) -> Self {
         self.recents_path = path;
         self
@@ -457,9 +487,7 @@ impl Launcher {
         let moving = |a: &Animation| !a.is_done(now, look::LIST_PRECISION);
         moving(&self.drawn)
             || moving(&self.highlight)
-            || self.places.iter().any(|p| {
-                moving(&p.top) || p.born.is_some_and(|b| now.saturating_sub(b) < look::APPEAR)
-            })
+            || self.places.iter().any(|p| p.arrives.is_some())
     }
 
     /// Height of the panel as drawn at the last event.
@@ -488,58 +516,121 @@ impl Launcher {
         items
     }
 
-    /// The results changed: each one still there slides from where it is drawn to its new
-    /// place, a new one fades in, the panel's height and the selection follow.
+    /// The results changed (lot A-56): an item still at its place stays as it is; a new one,
+    /// or one whose place changed, arrives in its slot, one after the other
+    /// (`motion::stagger`); the panel's height follows; the selection veil goes with the
+    /// selected row.
     fn place(&mut self, now: Duration) {
         let items = self.items();
+        let selected = self.selected_item(&items);
         let before = std::mem::take(&mut self.places);
-        let had_hits = before.iter().any(|p| p.key.contains('\u{1f}'));
+        let mut arriving = 0;
         for (key, top, _) in &items {
-            let old = before.iter().find(|p| p.key == *key);
-            let place = match old {
-                Some(old) => {
-                    let mut moved = old.clone();
-                    moved.top.retarget(now, f64::from(*top));
-                    moved
+            let kept = before
+                .iter()
+                .find(|p| p.key == *key && (p.top - top).abs() < 0.5);
+            let place = match kept {
+                Some(kept) => kept.clone(),
+                None => {
+                    let arrives = now + motion::stagger(arriving);
+                    arriving += 1;
+                    Place {
+                        key: key.clone(),
+                        top: *top,
+                        arrives: Some(arrives),
+                    }
                 }
-                None => Place {
-                    key: key.clone(),
-                    top: still(*top),
-                    born: Some(now),
-                },
             };
             self.places.push(place);
         }
-        self.drawn.retarget(now, f64::from(self.height()));
-        let selected = self.selected_top(&items);
-        match selected {
-            Some(top) if had_hits => self.highlight.retarget(now, f64::from(top)),
-            Some(top) => self.highlight = still(top),
-            None => {}
-        }
+        let height = self.height();
+        toward(&mut self.drawn, look::LIST_SPRING, now, height);
+        let Some((key, top)) = selected else {
+            return;
+        };
+        // The veil is its row's: there at once under it, arriving with it when it arrives,
+        // never sliding over rows that are themselves arriving, nor showing on an empty slot.
+        // Only the arrows slide it (`slide_selection`).
+        let arrives = self
+            .places
+            .iter()
+            .any(|p| p.key == key && p.arrives.is_some());
+        self.highlight = veil_at(top);
+        self.veil_with = arrives.then_some(key);
     }
 
-    /// The top of the selected result in the list.
-    fn selected_top(&self, items: &[(String, f32, Kind)]) -> Option<f32> {
+    /// The key and the top of the selected result in the list.
+    fn selected_item(&self, items: &[(String, f32, Kind)]) -> Option<(String, f32)> {
         items
             .iter()
             .find(|(_, _, kind)| *kind == Kind::Hit(self.selected))
-            .map(|(_, top, _)| *top)
+            .map(|(key, top, _)| (key.clone(), *top))
     }
 
     /// The selection moved: its veil slides to its row.
     fn slide_selection(&mut self) {
         let now = self.clock();
-        if let Some(top) = self.selected_top(&self.items()) {
-            self.highlight.retarget(now, f64::from(top));
+        if let Some((_, top)) = self.selected_item(&self.items()) {
+            toward(&mut self.highlight, motion::spring::BRISK, now, top);
         }
+    }
+
+    /// How the item `key` looks at the last event: at rest, or arriving in its slot.
+    fn pose(&self, key: &str) -> Pose {
+        self.places
+            .iter()
+            .find(|p| p.key == key)
+            .and_then(|p| p.arrives)
+            .map_or(Pose::REST, |arrives| {
+                // Not started yet: not there yet.
+                match self.now.checked_sub(arrives) {
+                    Some(elapsed) => Appear::ROW.entering(elapsed),
+                    None => Appear::ROW.entering(Duration::ZERO),
+                }
+            })
+    }
+
+    /// What the list draws at the last event: each item in its slot, and how it looks there
+    /// (lot A-56). For the tests of its motion.
+    pub fn drawn(&self) -> Vec<Drawn> {
+        self.items()
+            .into_iter()
+            .map(|(key, top, kind)| {
+                let (hit, height) = match kind {
+                    Kind::Label(_) => (None, look::label_height()),
+                    Kind::Hit(index) => (Some(index), look::ROW_HEIGHT),
+                };
+                let pose = self.pose(&key);
+                Drawn {
+                    key,
+                    hit,
+                    top,
+                    height,
+                    pose,
+                }
+            })
+            .collect()
+    }
+
+    /// The selection veil as drawn: its top in the list and its look; none without a result.
+    pub fn veil(&self) -> Option<(f32, Pose)> {
+        self.hits().next()?;
+        Some((self.highlight.value(self.now) as f32, self.veil_pose()))
+    }
+
+    /// How the selection veil looks: as the row it arrived with, else at rest.
+    fn veil_pose(&self) -> Pose {
+        self.veil_with
+            .as_deref()
+            .map_or(Pose::REST, |key| self.pose(key))
     }
 
     /// Everything at its place at once: the panel opens on an empty search.
     fn settle_list(&mut self) {
         self.places.clear();
         self.drawn = still(self.height());
-        self.highlight = still(0.0);
+        self.highlight = veil_at(0.0);
+        self.veil_with = None;
     }
 
     /// The time of the clock, never before the last event's.
@@ -773,7 +864,7 @@ impl Launcher {
                 // The opening starts with the surface's first frame.
                 if !self.closing {
                     let now = self.clock();
-                    self.presence = Animation::new(look::OPEN_SPRING, 0.0, 1.0, now);
+                    self.presence = opening(now);
                 }
                 return operation::focus(QUERY);
             }
@@ -993,7 +1084,7 @@ impl Launcher {
         if !self.closing {
             self.closing = true;
             let now = self.clock();
-            self.presence.retarget(now, 0.0);
+            toward(&mut self.presence, look::OPEN_SPRING, now, 0.0);
             if self.sherlock {
                 return self.listening(false);
             }
@@ -1019,14 +1110,14 @@ impl Launcher {
         self.actions = None;
         self.closing = false;
         self.settle_list();
-        self.presence.retarget(now, 1.0);
+        toward(&mut self.presence, look::OPEN_SPRING, now, 1.0);
         let mut tasks = vec![hide_other(service::APPLICATIONS)];
         // Read again once the panel is open, so that the reading never delays the opening.
         self.reload_due = !std::mem::replace(&mut self.fresh, false);
         match self.surface {
             Some(id) if self.parked => {
                 // The opening starts from nothing, now.
-                self.presence = Animation::new(look::OPEN_SPRING, 0.0, 1.0, now);
+                self.presence = opening(now);
                 tasks.push(self.unpark(id));
             }
             // Still fading out: it comes back from where it is.
@@ -1078,10 +1169,10 @@ impl Launcher {
         let now = self.now;
         for place in &mut self.places {
             if place
-                .born
-                .is_some_and(|b| now.saturating_sub(b) >= look::APPEAR)
+                .arrives
+                .is_some_and(|a| now >= a && Appear::ROW.entered(now - a))
             {
-                place.born = None;
+                place.arrives = None;
             }
         }
         let done = self.presence.is_done(self.now, look::OPEN_PRECISION);
@@ -1316,7 +1407,8 @@ impl Launcher {
         self.published = sherlock_state::State::Rest;
         self.actions = None;
         let now = self.clock();
-        self.drawn.retarget(now, f64::from(self.height()));
+        let height = self.height();
+        toward(&mut self.drawn, look::LIST_SPRING, now, height);
         // Whether Sherlock shows there, read off the interface thread each time; his model
         // then, once, only when he does.
         let presences = self.presences.clone();
@@ -1383,7 +1475,8 @@ impl Launcher {
         let rest = self.listening(false);
         let searched = self.search(before);
         let now = self.clock();
-        self.drawn.retarget(now, f64::from(self.height()));
+        let height = self.height();
+        toward(&mut self.drawn, look::LIST_SPRING, now, height);
         self.slide_selection();
         Task::batch([searched, self.resize(), rest, operation::focus(QUERY)])
     }
@@ -1499,7 +1592,10 @@ impl Launcher {
     fn view_moving(&self) -> Element<'_, Message> {
         let shown = self.presence() as f32;
         let scale = look::OPEN_SCALE + (1.0 - look::OPEN_SCALE) * shown;
-        reveal(self.view_panel())
+        // Built faded, so that what takes its color when it is built (the titles, the icons)
+        // fades with what takes it when it is drawn (lot A-56).
+        let panel = color::with_opacity(shown, || self.view_panel());
+        reveal(panel)
             .opacity(shown.clamp(0.0, 1.0))
             .scale(scale, (0.5, 0.0))
             .into()
@@ -1580,28 +1676,33 @@ impl Launcher {
             .style(look::divider);
         let mut list = column![search, divider];
         let items = self.items();
-        for (key, top, kind) in &items {
-            let item = match kind {
+        for (key, _, kind) in &items {
+            let pose = self.pose(key);
+            let item = color::with_opacity(pose.opacity, || match kind {
                 Kind::Label(place) => {
-                    let Some(section) = self.sections.get(*place) else {
-                        continue;
-                    };
+                    let section = self.sections.get(*place)?;
                     let (top, side, bottom) = look::SECTION_PADDING;
-                    container(ui::section_label(section.title))
-                        .padding(iced::Padding {
-                            top,
-                            right: side,
-                            bottom,
-                            left: side,
-                        })
-                        .into()
+                    Some(
+                        container(ui::section_label(section.title))
+                            .padding(iced::Padding {
+                                top,
+                                right: side,
+                                bottom,
+                                left: side,
+                            })
+                            .into(),
+                    )
                 }
-                Kind::Hit(index) => match self.hits().nth(*index) {
-                    Some(hit) => self.view_hit(hit, *index),
-                    None => continue,
-                },
+                Kind::Hit(index) => self
+                    .hits()
+                    .nth(*index)
+                    .map(|hit| self.view_hit(hit, *index)),
+            });
+            let Some(item) = item else {
+                continue;
             };
-            list = list.push(self.moved(key, *top, item));
+            // One motion for the whole row, its tile and its words together, kept in its slot.
+            list = list.push(reveal(item).pose(pose).clip_margin(0.0));
         }
         if items.is_empty() && !self.query.trim().is_empty() {
             let nothing = ui::body(texts::NOTHING.get()).color(p.text_secondary);
@@ -1619,10 +1720,14 @@ impl Launcher {
             let above = look::SEARCH_HEIGHT + metrics::BORDER_WIDTH;
             column![
                 Space::new().height(above + self.highlight.value(self.now) as f32),
-                container(Space::new())
-                    .width(Length::Fill)
-                    .height(look::ROW_HEIGHT)
-                    .style(look::selection),
+                reveal(
+                    container(Space::new())
+                        .width(Length::Fill)
+                        .height(look::ROW_HEIGHT)
+                        .style(look::selection)
+                )
+                .pose(self.veil_pose())
+                .clip_margin(0.0),
             ]
             // The first layer gives the stack its size: the whole panel, not the veil's rows.
             .height(Length::Fill)
@@ -1641,21 +1746,6 @@ impl Launcher {
         sherlock_ui::glass::glass(panel, look::RADIUS).into()
     }
 
-    /// An item of the list where it is drawn: on its way to its place `top`, fading in when new.
-    fn moved<'a>(&self, key: &str, top: f32, item: Element<'a, Message>) -> Element<'a, Message> {
-        let (mut shift, mut opacity) = (0.0, 1.0);
-        if let Some(place) = self.places.iter().find(|p| p.key == key) {
-            shift = place.top.value(self.now) as f32 - top;
-            if let Some(born) = place.born {
-                let t = self.now.saturating_sub(born).as_secs_f32() / look::APPEAR.as_secs_f32();
-                let shown = sherlock_ui::motion::eased(Ease::OutCubic, t);
-                opacity = shown;
-                shift -= look::APPEAR_OFFSET * (1.0 - shown);
-            }
-        }
-        reveal(item).offset(0.0, shift).opacity(opacity).into()
-    }
-
     /// The line under a result: its own, or what its first Enter or copy did.
     fn subtitle<'a>(&self, hit: &'a Hit, index: usize) -> Option<&'a str> {
         if self.armed() == Some(index) {
@@ -1665,6 +1755,20 @@ impl Launcher {
         } else {
             hit.subtitle.as_deref()
         }
+    }
+
+    /// How far the selection veil is on result `index`: 1 on it, 0 a row away or more.
+    fn veil_reached(&self, index: usize) -> f32 {
+        let Some(top) = self
+            .items()
+            .iter()
+            .find(|(_, _, kind)| *kind == Kind::Hit(index))
+            .map(|(_, top, _)| *top)
+        else {
+            return 0.0;
+        };
+        let away = (self.highlight.value(self.now) as f32 - top).abs();
+        (1.0 - away / look::ROW_HEIGHT).clamp(0.0, 1.0)
     }
 
     fn view_hit<'a>(&self, hit: &'a Hit, index: usize) -> Element<'a, Message> {
@@ -1703,11 +1807,13 @@ impl Launcher {
         .align_y(Alignment::Center);
         // Its actions, Ctrl + K away (lot A-46), then Enter.
         let more = !hit.actions.is_empty() || hit.app.is_some();
+        // The keys of the selected row show as the veil reaches it (lot A-56).
+        let reached = self.veil_reached(index);
         if selected && more && self.actions.is_none() {
-            line = line.push(key_cap(texts::ACTIONS_KEY.get(), true));
+            line = line.push(faded(reached, || key_cap(texts::ACTIONS_KEY.get(), true)));
         }
         if selected && hit.action != Action::Disabled {
-            line = line.push(key_cap(texts::ENTER.get(), true));
+            line = line.push(faded(reached, || key_cap(texts::ENTER.get(), true)));
         }
         let row = button(line)
             .on_press(Message::Pick(index))
@@ -1776,10 +1882,11 @@ fn tile<'a>(tile: &Tile, title: &str) -> Element<'a, Message> {
     match tile {
         // In a box of the tile's size, as every other tile: icons centred, titles aligned (UI-03).
         // Smooth edges on the GPU (UI-05), at its optical size, as in the dock (D-77).
-        Tile::App(Some(path)) => container(sherlock_ui::raster::app_icon(
-            &icon_handle(path),
-            look::APP_ICON,
-        ))
+        // Its opacity, the row's: an image takes no color, it is given its opacity (lot A-56).
+        Tile::App(Some(path)) => container(
+            sherlock_ui::raster::app_icon(&icon_handle(path), look::APP_ICON)
+                .opacity(color::opacity()),
+        )
         .center(look::TILE)
         .into(),
         Tile::App(None) => {
@@ -1803,6 +1910,7 @@ fn tile<'a>(tile: &Tile, title: &str) -> Element<'a, Message> {
                 svg(glyph_handle(*glyph))
                     .width(look::TILE_GLYPH)
                     .height(look::TILE_GLYPH)
+                    .opacity(color::icon_opacity(stroke))
                     .style(move |_, _| svg::Style {
                         color: Some(stroke.into()),
                     }),
@@ -1875,6 +1983,40 @@ pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
         _ => return None,
     };
     Some(Message::Key(key))
+}
+
+/// `build` faded to `opacity`, what it colors when built and when drawn alike.
+fn faded<'a>(opacity: f32, build: impl FnOnce() -> Element<'a, Message>) -> Element<'a, Message> {
+    reveal(color::with_opacity(opacity, build))
+        .opacity(opacity)
+        .into()
+}
+
+/// The selection veil at rest on `top`: it follows the keyboard on the spring of what follows
+/// the pointer and the selection (`motion::spring::BRISK`).
+fn veil_at(top: f32) -> Animation {
+    Animation::new(
+        motion::spring::BRISK,
+        f64::from(top),
+        f64::from(top),
+        Duration::ZERO,
+    )
+}
+
+/// The panel opening from nothing at `now`; open at once while nothing may move.
+fn opening(now: Duration) -> Animation {
+    let from = if motion::still() { 1.0 } else { 0.0 };
+    Animation::new(look::OPEN_SPRING, from, 1.0, now)
+}
+
+/// `animation` heading for `to` from where it is; there at once while nothing may move
+/// (« Réduire les animations »).
+fn toward(animation: &mut Animation, spring: motion::Spring, now: Duration, to: f32) {
+    if motion::still() {
+        *animation = Animation::new(spring, f64::from(to), f64::from(to), now);
+    } else {
+        animation.retarget(now, f64::from(to));
+    }
 }
 
 /// An animation at rest on `value`.
