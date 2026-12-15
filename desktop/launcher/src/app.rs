@@ -269,6 +269,9 @@ pub struct Launcher {
     /// The height of the conversation in Sherlock's panel, once its scroll area told it.
     sherlock_content: Option<f32>,
     journal_path: Option<std::path::PathBuf>,
+    /// The events of the request running reach the panel through this task: a new
+    /// conversation drops it, and the request goes on in the service (lot A-40).
+    asking: Option<iced::task::Handle>,
 }
 
 impl Launcher {
@@ -317,6 +320,7 @@ impl Launcher {
             journal_all: false,
             sherlock_content: None,
             journal_path: crate::journal::path(),
+            asking: None,
         }
     }
 
@@ -723,10 +727,14 @@ impl Launcher {
             }
             Message::Key(Key::Escape) if self.sherlock => return self.leave_sherlock(),
             Message::Key(Key::Up | Key::Down | Key::Tab) if self.sherlock => return Task::none(),
+            // A question from the search starts a conversation of its own (lot A-40).
             Message::Key(Key::Tab) if !self.query.trim().is_empty() => {
                 let query = self.query.trim().to_owned();
+                self.new_conversation();
                 return self.open_sherlock(&query);
             }
+            // An empty search: Tab brings the last conversation back, while it is recent.
+            Message::Key(Key::Tab) if self.resumable() => return self.open_sherlock(""),
             Message::Key(Key::Tab) => return Task::none(),
             _ => {}
         }
@@ -760,6 +768,11 @@ impl Launcher {
                 }
                 return operation::focus(QUERY);
             }
+            // Super or Super + Space over Sherlock's panel: a new search, not a closing (lot
+            // A-40); the conversation stays one key away.
+            Message::Service(Request::Toggle) if self.shown() && self.sherlock => {
+                return self.leave_sherlock();
+            }
             Message::Service(Request::Toggle) if self.shown() => return self.close(),
             Message::Service(Request::Toggle) => return self.show(),
             Message::Service(Request::Hide) if self.shown() => return self.close(),
@@ -770,12 +783,25 @@ impl Launcher {
             Message::Service(Request::Sherlock) if self.shown() && self.sherlock => {
                 return self.close();
             }
+            // Sherlock's key over a search being typed: the query goes to him, as Tab does
+            // (lot A-42).
+            Message::Service(Request::Sherlock)
+                if self.shown() && !self.query.trim().is_empty() =>
+            {
+                let query = self.query.trim().to_owned();
+                self.new_conversation();
+                return self.open_sherlock(&query);
+            }
             Message::Service(Request::Sherlock) => {
                 let shown = if self.shown() {
                     Task::none()
                 } else {
                     self.show()
                 };
+                // As it was left, unless it is old: then a new one (lot A-40).
+                if !self.resumable() {
+                    self.new_conversation();
+                }
                 return shown.chain(self.open_sherlock(""));
             }
             Message::Service(Request::Ask(request)) => {
@@ -784,6 +810,8 @@ impl Launcher {
                 } else {
                     self.show()
                 };
+                // An alert's request is a conversation of its own (lot A-40).
+                self.new_conversation();
                 let opened = self.open_sherlock("");
                 self.request = request;
                 return shown.chain(opened);
@@ -848,6 +876,9 @@ impl Launcher {
             look::SECTION_RESULTS,
             self.fit().results,
         );
+        if self.sections.is_empty() && self.query.trim().is_empty() {
+            self.sections = self.resume_section();
+        }
         self.armed = None;
         self.copied = None;
         let now = self.clock();
@@ -889,7 +920,12 @@ impl Launcher {
         // The frames of this opening only.
         self.frames = startup::Frames::default();
         self.query.clear();
-        self.sections.clear();
+        // Sherlock's panel never shows again by itself: an opening is a search (lot A-40).
+        self.sherlock = false;
+        self.journal = None;
+        self.journal_all = false;
+        self.sherlock_content = None;
+        self.sections = self.resume_section();
         self.selected = 0;
         self.armed = None;
         self.copied = None;
@@ -1052,7 +1088,11 @@ impl Launcher {
         };
         match action {
             Action::Start(command) => self.start(&command),
-            Action::Ask(request) => self.open_sherlock(&request),
+            Action::Ask(request) => {
+                self.new_conversation();
+                self.open_sherlock(&request)
+            }
+            Action::Resume => self.open_sherlock(""),
             Action::Copy(value) => self.copy(index, value),
             Action::Session(power) if power.needs_confirmation() => match self.armed {
                 // Confirmed by a new press, not too soon: a double click or a key bounce
@@ -1183,7 +1223,11 @@ impl Launcher {
             .ask(self.conversations.as_ref(), request, now)
         {
             Some(events) => {
-                Task::run(events, Message::Sherlock).chain(Task::done(Message::SherlockEnded))
+                let (task, handle) = Task::run(events, Message::Sherlock)
+                    .chain(Task::done(Message::SherlockEnded))
+                    .abortable();
+                self.asking = Some(handle.abort_on_drop());
+                task
             }
             None => Task::none(),
         }
@@ -1203,13 +1247,66 @@ impl Launcher {
         self.start(&command)
     }
 
-    /// Back to the search, the conversation kept.
+    /// Back to a new search, its field empty and focused, the conversation kept: « Reprendre
+    /// la conversation » under the field, or Tab, brings it back (lot A-40).
     fn leave_sherlock(&mut self) -> Task<Message> {
+        let before = self.height();
         self.sherlock = false;
+        self.journal = None;
+        self.query.clear();
+        self.selected = 0;
+        self.armed = None;
+        self.copied = None;
         let rest = self.listening(false);
+        let searched = self.search(before);
         let now = self.clock();
         self.drawn.retarget(now, f64::from(self.height()));
-        Task::batch([self.resize(), rest, operation::focus(QUERY)])
+        self.slide_selection();
+        Task::batch([searched, self.resize(), rest, operation::focus(QUERY)])
+    }
+
+    /// Whether the panel's conversation can be brought back: it has a request, and it runs or
+    /// ended less than `look::RESUME_FOR` ago. An older one is the application's history.
+    pub fn resumable(&mut self) -> bool {
+        let now = self.clock();
+        self.conversation.exchanges.last().is_some_and(|last| {
+            last.ended
+                .is_none_or(|ended| now.saturating_sub(ended) < look::RESUME_FOR)
+        })
+    }
+
+    /// The section of an empty search: « Reprendre la conversation » while there is one to
+    /// bring back, nothing otherwise.
+    fn resume_section(&mut self) -> Vec<Section> {
+        if !self.resumable() {
+            return Vec::new();
+        }
+        let request = self
+            .conversation
+            .exchanges
+            .last()
+            .map(|e| e.request.lines().next().unwrap_or_default().to_owned())
+            .unwrap_or_default();
+        vec![Section {
+            title: texts::SHERLOCK.get(),
+            hits: vec![Hit {
+                title: texts::RESUME.get().to_owned(),
+                subtitle: Some(texts::resume_line(&request)),
+                tile: Tile::Sherlock,
+                action: Action::Resume,
+                app: None,
+            }],
+        }]
+    }
+
+    /// Forgets the panel's conversation for a new one: its events stop reaching the panel,
+    /// a request still running goes on in the service, and the application keeps it all.
+    fn new_conversation(&mut self) {
+        self.asking = None;
+        self.conversation = crate::sherlock::Conversation::default();
+        self.request.clear();
+        self.journal = None;
+        self.sherlock_content = None;
     }
 
     /// Tells the compositor the new height of the surface, when it is the panel alone.
@@ -1549,8 +1646,8 @@ pub fn hide_other<M: Send + 'static>(name: &'static str) -> Task<M> {
 fn tile<'a>(tile: &Tile, title: &str) -> Element<'a, Message> {
     match tile {
         // In a box of the tile's size, as every other tile: icons centred, titles aligned (UI-03).
-        // Smooth edges on the GPU (UI-05).
-        Tile::App(Some(path)) => container(sherlock_ui::raster::icon(
+        // Smooth edges on the GPU (UI-05), at its optical size, as in the dock (D-77).
+        Tile::App(Some(path)) => container(sherlock_ui::raster::app_icon(
             &icon_handle(path),
             look::APP_ICON,
         ))

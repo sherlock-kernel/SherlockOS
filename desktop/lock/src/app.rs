@@ -1213,12 +1213,7 @@ impl Lock {
         // The shake of a refusal: three swings that die out.
         let dx = match self.phase {
             Phase::Refused(at, _) => {
-                let p = (t.saturating_sub(at)).as_secs_f32() / ui::SHAKE.as_secs_f32();
-                if p < 1.0 {
-                    ui::SHAKE_AMPLITUDE * (p * ui::SHAKES * std::f32::consts::TAU).sin() * (1.0 - p)
-                } else {
-                    0.0
-                }
+                sherlock_ui::motion::shake(t.saturating_sub(at), ui::SHAKE_AMPLITUDE)
             }
             _ => 0.0,
         };

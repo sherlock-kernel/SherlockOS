@@ -147,6 +147,18 @@ pub fn tree(state: &State) -> Node {
             separator(26),
             entry(27, t::ACTION_COPY_OUTPUT.get(), Action::CopyOutput, &[]),
             entry(
+                29,
+                t::ACTION_PREVIOUS_BLOCK.get(),
+                Action::PreviousBlock,
+                &["Control", "Shift", "Up"],
+            ),
+            entry(
+                36,
+                t::ACTION_NEXT_BLOCK.get(),
+                Action::NextBlock,
+                &["Control", "Shift", "Down"],
+            ),
+            entry(
                 28,
                 t::CLEAR.get(),
                 Action::ClearHistory,

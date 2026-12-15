@@ -23,7 +23,7 @@ use crate::blocks::Block;
 use crate::grid::{self, Highlights};
 use crate::help::Help;
 use crate::input::Action;
-use crate::pane::{GridSize, Inside, Pane};
+use crate::pane::{GridSize, Inside, Pane, PaneId};
 use crate::project::{ServiceState, Toolchain};
 
 /// An icon of the board's own paths (`look::FLASK`, `look::PLUS`).
@@ -150,6 +150,12 @@ impl App {
         if self.palette.is_some() {
             layers.push(self.palette_layer());
         }
+        if let Some(editor) = &self.hosts.editor {
+            layers.push(self.host_editor(editor));
+        }
+        if let Some(prompt) = &self.hosts.prompt {
+            layers.push(self.host_key_card(prompt));
+        }
         if let Some(menu) = &self.menu {
             layers.push(self.menu_layer(menu));
         }
@@ -221,6 +227,7 @@ impl App {
         match &pane.inside {
             Some(Inside::Container(name)) => return look::container_tab(name),
             Some(Inside::Sandbox(name)) => return look::sandbox_tab(name),
+            Some(Inside::Remote(remote)) => return remote.name.clone(),
             None => {}
         }
         if pane.session.integrated
@@ -247,15 +254,23 @@ impl App {
             let mut name = Row::new()
                 .spacing(metrics::GAP_ICON)
                 .align_y(Alignment::Center);
-            if active {
+            // A saved host's tab is marked with its color (lot T-05): its dot, and its line.
+            let host_tint = pane.and_then(|pane| match &pane.inside {
+                Some(Inside::Remote(remote)) => remote.color.map(crate::hosts::tint),
+                _ => None,
+            });
+            let dot = active || host_tint.is_some();
+            if dot {
                 name = name.push(
                     container(space())
                         .width(look::TAB_DOT)
                         .height(look::TAB_DOT)
-                        .style(look::dot(p.accent)),
+                        .style(look::dot(host_tint.unwrap_or(p.accent))),
                 );
             }
-            let flask = pane.is_some_and(|pane| pane.inside.is_some());
+            let flask = pane.is_some_and(|pane| {
+                matches!(pane.inside, Some(Inside::Container(_) | Inside::Sandbox(_)))
+            });
             if flask {
                 name = name.push(path_icon(
                     look::FLASK,
@@ -271,7 +286,7 @@ impl App {
             };
             name = name.push(
                 container(ui::ellipsis(label).font(font))
-                    .max_width(look::tab_name_room(active, flask)),
+                    .max_width(look::tab_name_room(dot, flask)),
             );
             // Unlike the board, a cross (#833): a touchpad has no middle button. The middle
             // click and Ctrl + Shift + W still close a tab.
@@ -296,10 +311,10 @@ impl App {
             let line = container(space())
                 .width(Length::Fill)
                 .height(look::TAB_LINE);
-            let line = if active {
-                line.style(look::tab_line)
-            } else {
-                line
+            let line = match host_tint {
+                Some(tint) => line.style(look::dot(tint)),
+                None if active => line.style(look::tab_line),
+                None => line,
             };
             tabs = tabs.push(
                 column![tab_button, line]
@@ -381,7 +396,10 @@ impl App {
         highlights: Option<Highlights>,
     ) -> Element<'a, Message> {
         let font_size = self.font_size;
-        let keys = focused && self.palette.is_none();
+        let keys = focused
+            && self.palette.is_none()
+            && self.hosts.editor.is_none()
+            && self.hosts.prompt.is_none();
         let places = &self.places;
         responsive(move |room| {
             let cell = grid::cell_size(font_size);
@@ -407,15 +425,25 @@ impl App {
     }
 
     /// The blocks of a pane, the running command's, and the prompt at the bottom.
+    ///
+    /// Each block's height is noted at layout, and the list has an id: the keyboard scrolls it
+    /// to the block it chooses (lot T-09).
     fn blocks_view<'a>(
         &'a self,
         pane: &'a Pane,
         keys: bool,
         size: GridSize,
     ) -> Element<'a, Message> {
+        use crate::place::{Placed, Spot};
+        let heights = &self.heights;
         let mut list = Column::new().spacing(look::BLOCK_GAP);
         for block in &pane.session.blocks {
-            list = list.push(self.block_view(pane, block));
+            list = list.push(Placed::height(
+                pane.id,
+                Spot::Block(block.id),
+                heights,
+                self.block_view(pane, block),
+            ));
         }
         if let Some(running) = &pane.session.running {
             let header = self.header(
@@ -430,12 +458,15 @@ impl App {
             let live = grid::grid(pane, keys, self.font_size, None, size)
                 .rows(rows)
                 .from_row(first);
-            list = list.push(
+            list = list.push(Placed::height(
+                pane.id,
+                Spot::Running,
+                heights,
                 container(column![header, live].spacing(look::BLOCK_ROW_GAP))
                     .padding([look::BLOCK_PADDING.0, look::BLOCK_PADDING.1])
                     .width(Length::Fill)
                     .style(look::block(false)),
-            );
+            ));
         }
         let (side, top) = look::BODY_PADDING;
         let list = sherlock_ui::scroll::scroll(list.padding(Padding {
@@ -445,7 +476,9 @@ impl App {
             left: side,
         }))
         .anchor_bottom()
+        .id(blocks_id(pane.id))
         .height(Length::Fill);
+        let list = Placed::height(pane.id, Spot::Area, heights, list);
         let mut column = Column::new().push(list).height(Length::Fill);
         if pane.session.running.is_none() {
             column = column.push(container(self.prompt(pane, keys, size)).padding([0.0, side]));
@@ -507,6 +540,8 @@ impl App {
 
     fn block_view<'a>(&'a self, pane: &'a Pane, block: &'a Block) -> Element<'a, Message> {
         let id = pane.id;
+        let chosen = pane.session.chosen == Some(block.id);
+        let failed = block.failed();
         let mut body = Column::new().spacing(look::BLOCK_ROW_GAP);
         if !block.command.is_empty() {
             let failed = block.code.map(|code| code != 0);
@@ -522,14 +557,18 @@ impl App {
                     Message::Block(id, block.id, BlockAction::Rerun),
                 ),
             ];
-            body = body.push(self.header(
-                block.directory.as_deref(),
-                block.branch.clone(),
-                &block.command,
-                look::status(block.code, block.finished, block.duration),
-                failed,
-                buttons,
-            ));
+            // A click on the header chooses the block (lot T-09).
+            body = body.push(
+                iced::widget::mouse_area(self.header(
+                    block.directory.as_deref(),
+                    block.branch.clone(),
+                    &block.command,
+                    look::status(block.code, block.finished, block.duration),
+                    failed,
+                    buttons,
+                ))
+                .on_press(Message::Block(id, block.id, BlockAction::Choose)),
+            );
         } else {
             body = body.push(small(t::INTRO.get(), color::palette().text_tertiary));
         }
@@ -560,7 +599,13 @@ impl App {
         container(body)
             .padding([look::BLOCK_PADDING.0, look::BLOCK_PADDING.1])
             .width(Length::Fill)
-            .style(look::block(block.failed()))
+            .style(move |theme| {
+                if chosen {
+                    look::chosen_block(failed)(theme)
+                } else {
+                    look::block(failed)(theme)
+                }
+            })
             .into()
     }
 
@@ -922,6 +967,7 @@ impl App {
             PaletteMode::Commands => t::PALETTE_FIELD.get(),
             PaletteMode::History => t::HISTORY_FIELD.get(),
             PaletteMode::Ask => t::ASK_FIELD.get(),
+            PaletteMode::Hosts => crate::hosts::text::FIELD.get(),
         };
         let field = ui::text_field(placeholder, &palette.query, Some(Message::PaletteInput))
             .id(PALETTE_FIELD)
@@ -956,17 +1002,43 @@ impl App {
                         None,
                         true,
                     ),
+                    Entry::Host(host) => (host.name.clone(), Some(host.address()), false),
+                    Entry::NewHost | Entry::ImportHosts => (entry.label(), None, false),
                 };
                 let font = if code {
                     typography::CODE
                 } else {
                     typography::UI
                 };
-                let mut line = row![ui::ellipsis(label).font(font).width(Length::Fill)]
+                let mut line = Row::new()
                     .spacing(metrics::GAP_ICON)
                     .align_y(Alignment::Center);
+                // A saved host: its color, and « Modifier » (lot T-05).
+                if let Entry::Host(host) = entry {
+                    let tint = host.color.map_or(p.text_tertiary, crate::hosts::tint);
+                    line = line.push(
+                        container(space())
+                            .width(look::TAB_DOT)
+                            .height(look::TAB_DOT)
+                            .style(look::dot(tint)),
+                    );
+                }
+                line = line.push(ui::ellipsis(label).font(font).width(Length::Fill));
                 if let Some(detail) = detail {
                     line = line.push(small(detail, p.text_tertiary));
+                }
+                if let Entry::Host(host) = entry {
+                    line = line.push(
+                        button(small(
+                            crate::hosts::text::EDIT.get().to_owned(),
+                            p.text_secondary,
+                        ))
+                        .padding([1.0, metrics::GAP_ICON])
+                        .on_press(Message::Hosts(crate::hosts::HostMsg::Edit(Some(
+                            host.alias.clone(),
+                        ))))
+                        .style(look::outlined),
+                    );
                 }
                 list = list.push(
                     button(container(line).center_y(Length::Fill))
@@ -1178,4 +1250,9 @@ fn rule_vertical<'a>() -> Element<'a, Message> {
 /// The entries and the separators of the menu.
 fn entries_count(menu: &Menu) -> (usize, usize) {
     if menu.link.is_some() { (10, 4) } else { (8, 3) }
+}
+
+/// The id of the list of blocks of pane `pane`, that the keyboard scrolls (lot T-09).
+pub fn blocks_id(pane: PaneId) -> iced::widget::Id {
+    iced::widget::Id::from(format!("blocks-{pane}"))
 }

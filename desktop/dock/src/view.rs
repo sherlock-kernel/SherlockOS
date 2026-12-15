@@ -30,8 +30,10 @@ impl Dock {
             .width(bar.width)
             .height(bar.height)
             .style(dock::bar);
-        // The blur behind the glass, over its rounded shape (lot D-37).
-        let glass = sherlock_ui::glass::glass(glass, metrics::DOCK_RADIUS);
+        // The blur behind the glass, over its rounded shape (lot D-37); its rim and its shadow
+        // around it, so that it keeps an edge on a white window (lot UI-16), fading as it hides.
+        let raised = 1.0 - self.hide.progress();
+        let glass = sherlock_ui::glass::glass(glass, metrics::DOCK_RADIUS).lifted(raised);
         let mut layers = vec![place(glass, bar.x, bar.y)];
         if let Some(separator) = layout.separator {
             let line = container(space())
@@ -462,8 +464,9 @@ fn glyph(glyph: &Glyph, side: f32, opacity: f32) -> Element<'static, Message> {
     match glyph {
         // The hole of an application dragged over the dock: room, nothing drawn (D-41d).
         Glyph::None => space().width(side).height(side).into(),
-        // Smooth edges on the GPU, at rest and magnified, rasterized once per step (UI-05).
-        Glyph::File(handle) => sherlock_ui::raster::icon(handle, side)
+        // Smooth edges on the GPU, at rest and magnified, rasterized once per step (UI-05), at
+        // its optical size: every icon looks as large as the others (lot D-77).
+        Glyph::File(handle) => sherlock_ui::raster::app_icon(handle, side)
             .opacity(opacity)
             .into(),
         // The folder, its cards over it, in the same box (Q-69).
@@ -475,13 +478,18 @@ fn glyph(glyph: &Glyph, side: f32, opacity: f32) -> Element<'static, Message> {
         .height(side)
         .into(),
         Glyph::Letter(letter) => {
+            // A square tile: at a square icon's optical size, centred in the box, as large as
+            // the other tiles (lot D-77).
+            let inner = side * sherlock_ui::optical::SQUARE_SIZE;
             // At least a pixel: an icon that appears from nothing has no side yet, and text of
             // size 0 makes the text engine panic.
             let letter = text(letter.to_string())
-                .size((side * dock::LETTER_RATIO).max(1.0))
+                .size((inner * dock::LETTER_RATIO).max(1.0))
                 .font(typography::TITLE)
                 .color(faded(dock::FALLBACK_LETTER));
-            tile(letter, faded(dock::FALLBACK_TILE), side)
+            container(tile(letter, faded(dock::FALLBACK_TILE), inner))
+                .center(side)
+                .into()
         }
     }
 }
