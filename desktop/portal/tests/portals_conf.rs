@@ -56,8 +56,13 @@ mod tests {
             backends("org.freedesktop.impl.portal.Access"),
             ["sherlockos", "gtk"]
         );
+        // Lot UX-07b: who the user is, the same way.
+        assert_eq!(
+            backends("org.freedesktop.impl.portal.Account"),
+            ["sherlockos", "gtk"]
+        );
         // The portals we do not serve are still GTK's.
-        assert_eq!(backend("org.freedesktop.impl.portal.Account"), "gtk");
+        assert_eq!(backend("org.freedesktop.impl.portal.AppChooser"), "gtk");
     }
 
     #[test]
