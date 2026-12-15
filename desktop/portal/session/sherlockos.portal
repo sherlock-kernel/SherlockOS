@@ -1,6 +1,6 @@
 [portal]
 DBusName=org.freedesktop.impl.portal.desktop.sherlockos
-Interfaces=org.freedesktop.impl.portal.ScreenCast;org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.Access;org.freedesktop.impl.portal.Account;
+Interfaces=org.freedesktop.impl.portal.ScreenCast;org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.Access;org.freedesktop.impl.portal.Account;org.freedesktop.impl.portal.AppChooser;
 # Read by older readers of portal files (flatpak-portal), which require it, whatever the case
 # they compare in; sherlockos-portals.conf decides.
 UseIn=SherlockOS;sherlockos;
