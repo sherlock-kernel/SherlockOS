@@ -2942,6 +2942,11 @@ fn archives_are_extracted_compressed_and_ask_their_password() {
         "asked again"
     );
     hold_dates(&mut bench.app);
+    // The preview pane says where the archive is: the bench's folder, named after the test's
+    // process. Shown as a fixed home for the captures, then put back (lot Q-299).
+    let cursor = bench.app.selection.cursor().expect("coffre.zip selected");
+    let real = bench.app.entries[cursor].path.clone();
+    bench.app.entries[cursor].path = PathBuf::from("/home/enqueteur/projet/coffre.zip");
     for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         let _theme = crate::testing::in_theme(which);
         for size in [(1366.0, 768.0), (720.0, 460.0)] {
@@ -2954,6 +2959,7 @@ fn archives_are_extracted_compressed_and_ask_their_password() {
             );
         }
     }
+    bench.app.entries[cursor].path = real;
     bench.send(Message::PasswordInput("sesame".into()));
     bench.send(Message::PasswordSubmit);
     assert!(bench.app.ask_password.is_none());

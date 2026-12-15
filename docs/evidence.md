@@ -837,7 +837,8 @@ The sheet's captures (`evidence-properties-*`) hold still (lot E-31): the items'
 dates are a fixed day of 2025, and the creation date, the bench's folder (named after the
 test's process) and the owner are set in the test, so that the references take no tolerance.
 Every other reference of Evidence holds still the same way (lot Q-299): before its capture, the
-test gives each listed item that fixed date (`hold_dates`), on the disk and in the listing.
+test gives each listed item that fixed date (`hold_dates`), on the disk and in the listing. The
+archive's password capture shows its place as `/home/enqueteur/projet`, not the bench's folder.
 
 ## File picker of the portal (lot D-75)
 
