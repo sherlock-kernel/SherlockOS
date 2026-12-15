@@ -2437,6 +2437,7 @@ fn a_server_that_wants_a_password_asks_for_it() {
     bench.send(Message::Servers(vec![Server {
         name: "NAS du salon".into(),
         host: host.clone(),
+        ..Server::default()
     }]));
     bench.send(Message::ServerMounted(
         host.clone(),
@@ -3711,6 +3712,7 @@ fn a_server_offers_to_connect_as_someone() {
     bench.send(Message::Servers(vec![Server {
         name: "NAS du salon".into(),
         host: host.clone(),
+        ..Server::default()
     }]));
     // The guest got in: the server's folder is shown.
     fs::create_dir_all(bench.path("nas")).expect("folder");
@@ -3822,6 +3824,7 @@ fn the_sheets_are_a_popup_over_the_window() {
     bench.send(Message::Servers(vec![Server {
         name: "NAS".into(),
         host: host.clone(),
+        ..Server::default()
     }]));
     bench.send(Message::LoginAs(host.clone()));
     let (sheet, size) = bench.app.popups.sheet.expect("the sheets' popup");
