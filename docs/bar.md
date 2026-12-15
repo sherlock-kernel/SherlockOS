@@ -909,7 +909,7 @@ refused.
 
 **Wi-Fi.** A click on the tile switches the Wi-Fi; its line is the network it is on. The
 chevron on its right (« Réseaux Wi-Fi ») opens the list of networks after asking for a scan: one
-line per name (the access point in use, else the strongest), twelve at most, read again when
+line per name (the access point in use, else the strongest), read again when
 the scan's results come (`PropertiesChanged` of the device's Wi-Fi interface, `AccessPointAdded`,
 `AccessPointRemoved`), the arcs of its signal on the left (`icon::wifi_level`), a padlock on a
 protected one, a check on the one in use. An open or saved network is joined at once. A new
@@ -921,6 +921,19 @@ say « Ce réseau se rejoint depuis les Réglages. », with « Ouvrir les Régla
 (lot D-26n). « Autre réseau… », at the end of the list,
 joins a hidden network by its name (32 bytes at most), its protection and its password
 (`802-11-wireless.hidden`, any access point).
+
+**The networks already joined once are apart** (lot UX-30). The list has three parts, in the
+order of `network::arranged`: the network in use, on its own at the top; « Réseaux connus »,
+the networks around that NetworkManager has a connection saved for (a Wi-Fi profile of that
+name), which a click joins without a password; « Autres réseaux », the ones never joined, the
+strongest first, with « Autre réseau… » at their end; then « Réglages Wi-Fi… » at the bottom
+of the panel. « Réseaux connus » is left out when none is around; a saved network that is
+out of reach is not in the list (Control Room lists every saved one). The list keeps twelve
+lines at most, but a saved network around is never the one cut: the weakest of the others
+are. `the_saved_networks_are_apart_from_the_others` reads the order on the page, and writes
+`wifi-sections` in each theme.
+
+![The Wi-Fi list in its parts](../desktop/visual-check/references/wifi-sections.png)
 
 **Enhanced Open and captive portals** (lot Q-282). The security of a network comes from the
 key managements of its access point (`WpaFlags | RsnFlags`, `NM80211ApSecurityFlags` of
