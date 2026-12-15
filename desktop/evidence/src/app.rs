@@ -42,6 +42,11 @@ pub use archives::{AskPassword, PASSWORD_FIELD};
 pub use properties::Properties;
 mod network;
 pub use network::{Field, Login};
+mod servers;
+pub use servers::{
+    ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD,
+    ServerField, ServerMessage,
+};
 mod hint;
 mod path;
 mod popup;
@@ -265,6 +270,8 @@ pub enum Command {
     /// The path bar as a field (Ctrl+L), and the « Aller au dossier » sheet (Maj+Ctrl+G).
     EditPath,
     GoToFolder,
+    /// « Se connecter à un serveur… » (Ctrl+K, lot E-33).
+    ConnectServer,
     /// The tag of this colour given to the selection, or taken from it when every item has
     /// it (lot E-18).
     ToggleTag(usize),
@@ -551,6 +558,8 @@ pub enum Message {
     LoginRemember(bool),
     LoginSubmit,
     LoginCancel,
+    /// Servers reached by address (lot E-33).
+    Server(ServerMessage),
     /// An archive extracted beside itself, or why not (lot E-28): the archive, whether into a
     /// folder, the outcome.
     Extracted(PathBuf, bool, archives::Made),
@@ -738,6 +747,8 @@ pub struct App {
     pub(crate) login: Option<Login>,
     pub(crate) login_fade: Option<Fade>,
     login_user: String,
+    /// Servers reached by address: the sheet, the connections (lot E-33).
+    pub(crate) remote: servers::Servers,
     device_menu: Option<String>,
     /// The server whose menu is open (lot Q-56).
     server_menu: Option<String>,
@@ -874,6 +885,7 @@ impl App {
             login: None,
             login_fade: None,
             login_user: String::new(),
+            remote: servers::Servers::default(),
             device_menu: None,
             server_menu: None,
             available: Vec::new(),
@@ -929,6 +941,7 @@ impl App {
             app.tag_names = crate::tags::Names::read(&file);
             app.tag_names_file = Some(file);
             crate::tags::use_store(dirs.data_home.join("evidence").join("tags"));
+            app.remote.saved_file = Some(crate::saved_servers::path(&dirs.config_home));
         }
         let task = app.load(&[]);
         let devices = app.refresh_devices();
@@ -1157,6 +1170,7 @@ impl App {
             || self.hint_pending()
             || fade(&self.tabs.fade)
             || fade(&self.login_fade)
+            || fade(&self.remote.fade)
             || fade(&self.preview_slide)
             || fade(&self.look_fade)
             || self.progress.is_some()
@@ -1700,6 +1714,7 @@ impl App {
             Message::LoginRemember(on) => self.login_remember(on),
             Message::LoginSubmit => return self.login_submit(),
             Message::LoginCancel => self.login = None,
+            Message::Server(message) => return self.server_message(message),
             Message::Extracted(archive, into_folder, made) => {
                 return self.archive_done(made, Some((archive, into_folder)));
             }
@@ -1722,6 +1737,7 @@ impl App {
             Message::Escaped => {
                 self.close_path_edit();
                 self.login = None;
+                self.remote.sheet = None;
                 self.ask_password = None;
                 self.close_properties();
                 self.folded_menu(false);
@@ -2827,6 +2843,17 @@ impl App {
                 _ => Task::none(),
             };
         }
+        // The sheet « Se connecter à un serveur… » holds the keyboard (lot E-33).
+        if self.remote.sheet.is_some() {
+            return match key {
+                Key::Named(Named::Escape) => {
+                    self.remote.sheet = None;
+                    Task::none()
+                }
+                Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
+                _ => Task::none(),
+            };
+        }
         // « Propriétés » holds the keyboard while it is open (lot E-29).
         if self.properties.is_some() {
             return match key {
@@ -2994,6 +3021,8 @@ impl App {
                 ("r", _) => self.run(Command::Refresh),
                 ("l", _) => self.run(Command::EditPath),
                 ("g", true) => self.run(Command::GoToFolder),
+                // As in the Finder (Cmd+K).
+                ("k", false) => self.run(Command::ConnectServer),
                 _ => Task::none(),
             },
             // Typing a path starts the field, as in Nautilus.
@@ -3095,6 +3124,7 @@ impl App {
             Command::QuickLook => self.quick_look(!self.looking),
             Command::EditPath => return self.start_path_edit(false, None),
             Command::GoToFolder => return self.start_path_edit(true, None),
+            Command::ConnectServer => return self.open_connect(None),
             // A preview the width had folded comes back, pinned, rather than a hidden one
             // being hidden (E-05); it slides in (E-08).
             Command::TogglePreview if self.show_preview && !self.panes().preview => {

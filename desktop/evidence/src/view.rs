@@ -35,6 +35,7 @@ mod gallery;
 mod grid;
 mod path;
 mod search;
+mod servers;
 
 /// An icon of the theme, `size` square, centered.
 fn themed<'a>(icon: &crate::icons::AppIcon, size: f32) -> Element<'a, Message> {
@@ -215,6 +216,9 @@ impl App {
         }
         if let Some(login) = &self.login {
             layers.push(self.login_sheet(login));
+        }
+        if let Some(sheet) = &self.remote.sheet {
+            layers.push(self.connect_sheet(sheet));
         }
         if let Some(ask) = &self.ask_password {
             layers.push(self.password_sheet(ask));
@@ -463,6 +467,8 @@ impl App {
                 nav = nav.push(container(item).id(crate::app::device_id(i)));
             }
         }
+        // The servers connected by address (lot E-33).
+        nav = self.servers_section(nav);
         // The file servers of the network (lot E-07): a click connects, the eject button
         // disconnects.
         if !self.servers.is_empty() {

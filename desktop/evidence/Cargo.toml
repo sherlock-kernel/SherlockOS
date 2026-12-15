@@ -23,7 +23,8 @@ iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["m
 # Rust (`image-webp`, `gif`). Version pulled by iced 0.14.
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 # Local time (localtime_r) for the dates of the listing and the trash. Already pulled by iced
-# and winit: only the declaration is new.
+# and winit: only the declaration is new. Also the pseudo-terminal `gio mount` answers on
+# (lot E-33).
 libc = "=0.2.191"
 # Installed applications, file types and default applications (workspace crate).
 mime-apps = { path = "../mime-apps" }

@@ -273,6 +273,12 @@ pub fn tree(state: &State) -> Node {
             Action::Run(Command::GoToFolder),
             &["Control", "Shift", "g"],
         ),
+        entry(
+            55,
+            texts::CONNECT_SERVER.get(),
+            Action::Run(Command::ConnectServer),
+            &["Control", "k"],
+        ),
         separator(53),
     ];
     for (i, (label, path)) in state.places.iter().enumerate() {

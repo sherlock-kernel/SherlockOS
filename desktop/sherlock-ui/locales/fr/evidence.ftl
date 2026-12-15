@@ -325,3 +325,26 @@ evidence-access-read = Lire
 evidence-access-read-write = Lire et écrire
 evidence-executable = Exécutable comme programme
 evidence-properties-not-mine = Seul son propriétaire peut changer ses autorisations.
+
+# Servers reached by address (lot E-33).
+evidence-connect-server = Se connecter à un serveur…
+evidence-connect-title = Se connecter à un serveur
+evidence-connect-hint = Tape son adresse, comme sftp://nom@serveur/dossier, ou remplis les champs. Evidence se connecte en SFTP, FTP, FTPS, WebDAV et SMB.
+evidence-connect-address = Adresse du serveur
+evidence-connect-host = Serveur
+evidence-connect-port = Port
+evidence-connect-folder = Dossier (facultatif)
+evidence-connect-key-hint = Sans mot de passe, Evidence essaie tes clés SSH.
+evidence-connect-save = Enregistrer le serveur et son mot de passe
+evidence-server-refused = Le nom d'utilisateur ou le mot de passe est refusé.
+evidence-server-address-empty = Indique l'adresse ou le nom du serveur.
+evidence-server-address-scheme = Commence l'adresse par sftp://, ftp://, ftps://, davs://, dav:// ou smb://.
+evidence-server-address-host = Ce nom de serveur n'est pas valide.
+evidence-server-address-port = Le port est un nombre de 1 à 65535.
+evidence-server-address-user = Ce nom d'utilisateur n'est pas valide.
+evidence-server-identity-unknown = Evidence ne connaît pas encore ce serveur
+evidence-server-identity-key = C'est ta première connexion à { $server }. Son empreinte est : { $print }. Si tu peux, compare-la avec celle que donne son administrateur avant de continuer.
+evidence-server-identity-certificate = Le certificat de { $server } ne peut pas être vérifié : { $why }
+evidence-server-identity-accept = Se connecter quand même
+evidence-servers = Serveurs
+evidence-disconnect = Se déconnecter

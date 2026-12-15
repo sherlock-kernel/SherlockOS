@@ -181,7 +181,9 @@ package_sherlockos-evidence() {
   pkgdesc='Evidence, the file manager of SherlockOS'
   # libarchive: bsdtar extracts and makes the archives (zip, 7z, rar, tar.*, lot E-28); pacman
   # already needs it, named here so that Evidence does not lean on that.
-  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa libarchive)
+  # gvfs mounts the servers (ADR 0069, lots E-07 and E-33): SFTP, FTP, FTPS and WebDAV are in
+  # gvfs itself, SMB in gvfs-smb; openssh is the ssh that gvfs's SFTP runs.
+  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa libarchive gvfs gvfs-smb openssh)
   cd "sherlockos-$pkgver"
   _install_programs evidence
   # The one program meant for the user, in the PATH: its desktop entry runs `evidence`.
