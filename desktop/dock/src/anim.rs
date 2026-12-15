@@ -178,7 +178,8 @@ impl Poof {
     /// Each puff at `now`: its center and radius, and the opacity of all. Nothing once over.
     pub fn puffs(&self, now: Duration) -> Option<Puffs> {
         let t = now.saturating_sub(self.start).as_secs_f32() / dock::POOF_DURATION.as_secs_f32();
-        if t >= 1.0 {
+        // Nothing may move: no smoke, the icon gone says it (lot UX-03).
+        if t >= 1.0 || sherlock_ui::motion::still() {
             return None;
         }
         // Out fast, then slower, as smoke that spreads.
@@ -201,7 +202,7 @@ impl Poof {
     }
 
     pub fn is_done(&self, now: Duration) -> bool {
-        now >= self.start + dock::POOF_DURATION
+        now >= self.start + dock::POOF_DURATION || sherlock_ui::motion::still()
     }
 }
 
@@ -234,9 +235,10 @@ impl Bounce {
         }
     }
 
-    /// Height above its place at `now`, for an icon of `side`.
+    /// Height above its place at `now`, for an icon of `side`. None when nothing may move
+    /// (lot UX-03): the icon's dot says that it waits (`App::waits`).
     pub fn lift(&self, now: Duration, side: f32) -> f32 {
-        if self.end.is_some_and(|end| now >= end) {
+        if self.end.is_some_and(|end| now >= end) || sherlock_ui::motion::still() {
             return 0.0;
         }
         hop(now.saturating_sub(self.start), side)

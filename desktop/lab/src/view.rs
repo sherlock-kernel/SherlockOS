@@ -219,7 +219,7 @@ impl App {
     /// Docker's state when it does not run, with what to do.
     pub(crate) fn engine_notice(&self) -> Element<'_, Message> {
         match &self.engine {
-            None | Some(Engine::Running { .. }) => ui::description(t::DOCKER_READING.get()).into(),
+            None | Some(Engine::Running { .. }) => ui::busy_line(t::DOCKER_READING.get()),
             Some(Engine::Absent) => {
                 notice(t::DOCKER_ABSENT.get(), t::DOCKER_ABSENT_LINE.get(), None)
             }

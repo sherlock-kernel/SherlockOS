@@ -28,7 +28,7 @@ use sherlock_ui::{metrics, panels, screen_share, strings, typography};
 mod global;
 mod layouts;
 mod pins;
-mod tray;
+pub(crate) mod tray;
 
 pub use self::tray::{Click, Tray};
 
@@ -37,6 +37,7 @@ use crate::dbusmenu::Item;
 use crate::global_menu::{self, GlobalMenu};
 use crate::history::{self, Entry};
 use crate::live::{self, Link};
+use crate::media::card;
 use crate::menu::{self, Action};
 use crate::panel::{self, History, Panel};
 use crate::quick::{self, Quick};
@@ -169,6 +170,9 @@ pub struct Bar {
     /// What the bar shows beside its icons (`[Bar]` of `bar.conf`, lot D-26s): the date, the
     /// seconds, the battery's percentage; followed live.
     pub settings: BarConfig,
+    /// « En cours de lecture » in the panel of the clock (lot D-79): the players, followed
+    /// whether the panel is open or not.
+    pub media: card::Card,
 }
 
 /// An indicator of the bar. Together they make one button, which opens the control centre.
@@ -307,6 +311,8 @@ pub enum Message {
     ToggleKeyboardMenu,
     /// Where the keyboard layout's button is in the bar.
     KeyboardButton(iced::Rectangle),
+    /// « En cours de lecture » (lot D-79).
+    Media(card::Message),
     /// A button of the mouse on the icon of this key.
     TrayClick(String, Click),
     /// The wheel over the icon of this key.
@@ -331,7 +337,7 @@ impl Bar {
     /// The bar, told of the screens of its surfaces by `shell_events`.
     pub fn new(shell_events: ShellReceiver) -> (Self, Task<Message>) {
         let session = launcher::system::Systemd::from_env();
-        let bar = Self {
+        let mut bar = Self {
             user: user::current(),
             programs: crate::programs::Programs(std::sync::Arc::new(crate::programs::Spawn)),
             game_mode: launcher::system::game_mode_program(|key| std::env::var_os(key)).is_some(),
@@ -339,6 +345,8 @@ impl Bar {
             quick: Quick::new(std::sync::Arc::new(session)),
             ..Self::default()
         };
+        // « Verr. Maj activé » under the Wi-Fi password (lot D-80d).
+        bar.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::session();
         (bar, pins::load())
     }
 
@@ -422,7 +430,11 @@ impl Bar {
             || self.share_unfold.running()
             || self.tray.running()
             || self.head.running()
-            || (self.panel.is_some() && (self.unfold.running() || self.quick.running() || swapping))
+            || (self.panel.is_some()
+                && (self.unfold.running()
+                    || self.quick.running()
+                    || swapping
+                    || self.media.running(animated::clock())))
     }
 
     fn animates(&self) -> bool {
@@ -459,11 +471,19 @@ impl Bar {
             }
             None => Subscription::none(),
         };
+        let ticks = if self.media.ticking() {
+            Subscription::run(card::seconds).map(|()| Message::Media(card::Message::Tick))
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
             appearance,
             frames,
             history,
             app_menu,
+            ticks,
+            Subscription::run(crate::media::dbus::watch)
+                .map(|event| Message::Media(card::Message::Event(event))),
             Subscription::run(|| watch(SystemClock::default(), "clock")).map(Message::Clock),
             Subscription::run(|| watch(SettingsFile::default(), "settings")).map(Message::Settings),
             Subscription::run(|| watch(UPower::default(), "battery")).map(Message::Battery),
@@ -497,6 +517,17 @@ impl Bar {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tray(event) => return self.tray_event(event),
+            // The player's window comes forward: the panel goes, as for a notification.
+            Message::Media(card::Message::Raise) => {
+                let raised = self.media.update(card::Message::Raise, animated::clock());
+                return raised.map(Message::Media).chain(self.close_panel());
+            }
+            Message::Media(message) => {
+                return self
+                    .media
+                    .update(message, animated::clock())
+                    .map(Message::Media);
+            }
             Message::Head(state, shown) => self.head.set(state, shown, animated::clock()),
             Message::OpenSherlock => crate::head::open_panel(self.head.launcher.clone()),
             Message::ToggleTray => return self.toggle_tray(),
@@ -814,6 +845,7 @@ impl Bar {
                 self.menu_unfold.tick(at);
                 self.share_unfold.tick(at);
                 self.quick.tick(at);
+                self.media.settle(at);
                 if let Some((_, motion)) = &mut self.swap {
                     motion.tick(at);
                     if !motion.running() {
@@ -983,6 +1015,8 @@ impl Bar {
         // Room for the keyboard backlight only on a machine that has one (UI-04), and a height
         // within the screen (UI-08).
         panel::reserve_screen(self.screen_height());
+        // Room for « En cours de lecture » when a player is there as the popup opens (D-79).
+        panel::reserve_media(self.media.players.any());
         self.panel_shared = self.animates();
         self.swap = None;
         let shared = self.panel_shared;
@@ -1033,7 +1067,7 @@ impl Bar {
     fn swap_to(&mut self, shown: Panel, which: Panel, id: Id, now: Duration) -> Task<Message> {
         let stopped = match shown {
             Panel::Control => self.quick.close().map(Message::Quick),
-            Panel::Calendar => Task::none(),
+            Panel::Calendar => self.media.set_open(false).map(Message::Media),
         };
         self.swap = Some((shown, Unfold::opening(now)));
         self.panel = Some((which, id));
@@ -1088,7 +1122,8 @@ impl Bar {
             Panel::Calendar => {
                 self.month = panel::today(self.clock.as_ref()).map(Month::of);
                 self.history = History::Loading;
-                load_history()
+                let media = self.media.set_open(true).map(Message::Media);
+                load_history().chain(media)
             }
         }
     }
@@ -1160,6 +1195,7 @@ impl Bar {
     /// Closes the popup of the panel at once, whatever it was doing.
     fn drop_panel(&mut self) -> Task<Message> {
         let stopped = self.quick.close().map(Message::Quick);
+        let _ = self.media.set_open(false);
         self.unfold = Unfold::default();
         match self.panel.take() {
             Some((which, id)) => {
@@ -1435,17 +1471,35 @@ impl Bar {
                     None => iced::widget::space().into(),
                 };
                 let width = panels::CENTER_WIDTH;
-                let both = iced::widget::column![
-                    panel::glass(calendar, width, panels::CALENDAR_HEIGHT),
-                    panel::glass(
-                        panel::center(&self.history, self.options, &self.expanded_groups),
-                        width,
-                        panel::center_height()
-                    ),
-                ]
-                .spacing(panels::PANEL_GAP);
+                // « En cours de lecture » between them while a player is there (D-79), the
+                // centre taking the room it leaves.
+                let card = self.media.there();
+                let (center, all) = panel::calendar_heights(card);
+                let mut glasses =
+                    iced::widget::column![panel::glass(calendar, width, panels::CALENDAR_HEIGHT)]
+                        .spacing(panels::PANEL_GAP);
+                if card {
+                    let pose = self.media.pose(animated::clock());
+                    let glass = color::with_opacity(pose.opacity, || {
+                        let content = self
+                            .media
+                            .view()
+                            .unwrap_or_else(|| iced::widget::space().into());
+                        panel::glass(content, width, panels::MEDIA_HEIGHT)
+                    });
+                    glasses = glasses.push(
+                        animated::reveal(glass)
+                            .opacity(pose.opacity)
+                            .offset(0.0, pose.offset),
+                    );
+                }
+                let both = glasses.push(panel::glass(
+                    panel::center(&self.history, self.options, &self.expanded_groups),
+                    width,
+                    center,
+                ));
                 let (_, height) = which.size();
-                if which.content_size().1 <= height {
+                if all <= height {
                     return both.into();
                 }
                 // Too short for both: the calendar and the centre scroll together (UI-08).
@@ -1555,7 +1609,7 @@ impl Bar {
             let alpha = self
                 .head
                 .dot()
-                .opacity(elapsed, sherlock_ui::motion::reduced());
+                .opacity(elapsed, sherlock_ui::motion::still());
             let ring = palette.top_bar_glass;
             let dot =
                 container(Space::new().width(DOT).height(DOT)).style(move |_| container::Style {
@@ -1927,12 +1981,18 @@ fn on_pointer(event: iced::Event, _: iced::event::Status, _: Id) -> Option<Messa
 }
 
 /// Tab moves the focus; Enter, Space and Escape go to the menu when it is open, to the focused
-/// bar button otherwise.
+/// bar button otherwise. The other keys, pressed or released, read Caps Lock again for the
+/// Wi-Fi password (lot D-80d).
 fn on_key(event: keyboard::Event) -> Option<Message> {
+    let key = matches!(
+        event,
+        keyboard::Event::KeyPressed { .. } | keyboard::Event::KeyReleased { .. }
+    );
     focus::tab(event.clone())
         .map(Message::Focus)
         .or_else(|| page(&event).map(Message::Page))
         .or_else(|| menu::key(event).map(Message::MenuKey))
+        .or_else(|| key.then_some(Message::Quick(quick::Message::Keys)))
 }
 
 /// Page Up and Page Down: the calendar's month before and after.
