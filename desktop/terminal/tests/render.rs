@@ -1186,6 +1186,41 @@ mod tests {
     }
 
     #[test]
+    fn a_command_asked_in_words_is_typed_only_on_insert() {
+        use terminal::help::{Help, PROMPT};
+        let mut app = board_app();
+        // Over the board's `git st`.
+        marked(
+            &mut app,
+            1,
+            "\r\x1b[K# trouve les plus gros fichiers d'ici".as_bytes(),
+        );
+        // Off until chosen: nothing is asked.
+        let _ = app.update(Message::Action(Action::Words));
+        assert_eq!(app.help.get(&(1, PROMPT)), None);
+        let _ = app.update(Message::Action(Action::ToggleWords));
+        assert!(app.words);
+        let _ = app.update(Message::Action(Action::Words));
+        assert_eq!(app.help.get(&(1, PROMPT)), Some(&Help::Asking));
+        let id = sherlock_conversations::Id::new().unwrap();
+        let _ = app.update(Message::Asked(Ok(id)));
+        for event in [
+            json!({"event": "request", "text": "Voici ce que je veux faire"}),
+            json!({"event": "answer", "text": "Les vingt plus gros, du plus lourd au plus léger :\n\n```sh\ndu -ah . | sort -rh | head -20\n```"}),
+            json!({"event": "state", "state": "done"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(
+            matches!(app.help.get(&(1, PROMPT)), Some(Help::Proposed { command, destructive: false }) if command == "du -ah . | sort -rh | head -20")
+        );
+        assert!(found_at(&app, look::text::SHERLOCK_INSERT.get(), BOARD));
+        capture_at(&app, "terminal-words", BOARD);
+        let _ = app.update(Message::Block(1, PROMPT, BlockAction::RunFix));
+        assert_eq!(app.help.get(&(1, PROMPT)), None);
+    }
+
+    #[test]
     fn the_palette_lists_the_recipes_and_the_actions() {
         let mut app = board_app();
         let _ = app.update(Message::Action(Action::Palette));

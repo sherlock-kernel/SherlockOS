@@ -21,6 +21,16 @@ pub enum Help {
     Dismissed,
 }
 
+/// The block id of the prompt: where Sherlock's command asked in words shows (lot T-10).
+pub const PROMPT: u64 = u64::MAX;
+
+/// The words of a line typed as `# some words`: what the user asks Sherlock a command for.
+pub fn words(typed: &str) -> Option<&str> {
+    let words = typed.trim_start().strip_prefix('#')?.trim();
+    // `#!` and `#{` are the shell's own.
+    (!words.is_empty() && !typed.trim_start().starts_with("#!")).then_some(words)
+}
+
 /// Codes that say the user stopped the command (Ctrl + C, a closed pipe): nothing to help with.
 const STOPPED: [i32; 3] = [130, 141, 143];
 
@@ -123,6 +133,19 @@ pub fn destructive(command: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_after_a_hash_are_a_request() {
+        assert_eq!(words("# list the big files"), Some("list the big files"));
+        assert_eq!(
+            words("  #compress this folder "),
+            Some("compress this folder")
+        );
+        assert_eq!(words("#"), None);
+        assert_eq!(words("#   "), None);
+        assert_eq!(words("#!/bin/sh"), None);
+        assert_eq!(words("ls # a comment"), None);
+    }
 
     #[test]
     fn a_first_word_for_known_errors_and_none_for_a_stop() {

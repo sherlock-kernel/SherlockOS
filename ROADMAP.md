@@ -497,6 +497,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-13 | Inquiry speaks kitty's keyboard protocol to the programs that ask for it (Neovim, Helix, Kakoune, fish 4): Esc, Ctrl+I and Shift+Enter told apart, repeats and releases, alternate keys, every key as a code with its text | Done |
 | T-12 | Inquiry's fonts: the Powerline separators (U+E0B0 to U+E0BF) drawn on the cells, the fallback to the session's fonts (`noto-fonts-cjk` optional for CJK), and JetBrains Mono's ligatures as a choice of the View menu and the palette, kept in `inquiry.conf` | Done |
 | T-11 | Inquiry shows pictures: kitty's graphics protocol (`kitten icat`, timg, chafa, yazi, Neovim's image plugins), PNG, RGB and RGBA sent in chunks or from a file, shown at the cursor or over the cells asked for, scrolled and kept in the blocks with the text, answered when the program asks | Done |
+| T-10 | A command asked in words: with the choice made (« Affichage » menu), `# some words` then Enter at the prompt asks Sherlock for one command, shown on a card above the prompt and typed on the line only on « Insérer », never run by him | Done |
 
 ## Store
 
