@@ -195,6 +195,13 @@ offers.
   shell that brackets; its own closing bracket is taken out.
 - **Bounded.** 32 MiB at most, each piece awaited 5 s, read off the protocol's thread; 10,000
   files.
+- **From a Flatpak application** (lot T-14). Its own paths may mean nothing outside its
+  sandbox: when the source also offers the document portal's key
+  (`application/vnd.portal.filetransfer`, or its old name `application/vnd.portal.files`), the
+  key and the list (or the text) are read together, and the files the portal gives for the key
+  (`org.freedesktop.portal.FileTransfer.RetrieveFiles`, the paths it exported for Inquiry) are
+  typed. Without the portal, or when it gives none, the list is typed as before. A source that
+  offers only the key is accepted.
 
 ## Saved hosts (lot T-05)
 
@@ -544,7 +551,7 @@ ordinary terminal, by lots:
 | T-11 | Pictures in the terminal: kitty's graphics protocol (PNG, RGB and RGBA, chunks, files, placement, queries, deletion); sixel later | Done |
 | T-12 | Fonts: Powerline separators drawn on the cells, the fallback for what JetBrains Mono lacks, ligatures as a choice that lasts | Done |
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
-| T-14 | Drops from Flatpak applications through the document portal's key | Planned |
+| T-14 | Drops from Flatpak applications through the document portal's key | Done |
 
 ## Not yet
 
