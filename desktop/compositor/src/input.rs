@@ -63,6 +63,10 @@ pub(crate) fn gesture_modifier_held(nested: bool, modifiers: &ModifiersState) ->
 }
 
 /// The gesture key is the only one held: Alt + Shift + arrow, for example, stays with the client.
+/// The xkb code of evdev's `KEY_F23` (193, plus 8): the key the Copilot key sends with Shift and
+/// Super (lot A-42).
+const COPILOT_KEY: u32 = 201;
+
 fn gesture_modifier_alone(nested: bool, m: &ModifiersState) -> bool {
     let others = [m.ctrl, m.shift, if nested { m.logo } else { m.alt }];
     gesture_modifier_held(nested, m) && !others.contains(&true)
@@ -139,6 +143,9 @@ enum Shortcut {
     PreviewsKey(Keysym),
     /// Space: starts the launcher, or closes it (lot C-01).
     Launcher,
+    /// S, the Copilot key or the assistant key: Sherlock's panel in the launcher, or closes it
+    /// (lot A-42).
+    Sherlock,
     /// G: the game mode, from the desktop (ADR 0062); in the game mode, the Games interface's
     /// Quick Access menu (lot J-29).
     GameMode,
@@ -203,6 +210,7 @@ impl Shortcut {
                 | Self::AppExpose
                 | Self::Projection
                 | Self::Launcher
+                | Self::Sherlock
                 | Self::Settings
                 | Self::ClipboardHistory
                 | Self::Applications
@@ -267,6 +275,14 @@ impl Shortcut {
         (alone && navigation).then_some(Self::OverviewKey(sym))
     }
 
+    /// The keys made for an assistant (lot A-42): the Copilot key of the keyboards sold for
+    /// Windows 11, which sends Shift + Super + F23 (xkb names F23 `XF86TouchpadOff` in most
+    /// layouts, so its key code is read), and the assistant key (`XF86Assistant`).
+    fn for_sherlock(m: &ModifiersState, key: Keycode, sym: Keysym) -> Option<Self> {
+        let copilot = key.raw() == COPILOT_KEY && m.shift && m.logo && !m.ctrl && !m.alt;
+        (copilot || sym == Keysym::F23 || sym == Keysym::XF86_Assistant).then_some(Self::Sherlock)
+    }
+
     /// F4 without any modifier: the applications view (lot D-41).
     fn for_applications(m: &ModifiersState, sym: Keysym) -> Option<Self> {
         let alone = !m.ctrl && !m.alt && !m.shift && !m.logo;
@@ -281,6 +297,7 @@ impl Shortcut {
             Keysym::Down => Some(Self::Restore),
             Keysym::Tab => Some(Self::ToggleOverview),
             Keysym::space => Some(Self::Launcher),
+            Keysym::s => Some(Self::Sherlock),
             Keysym::comma => Some(Self::Settings),
             Keysym::g => Some(Self::GameMode),
             Keysym::v => Some(Self::ClipboardHistory),
@@ -1074,6 +1091,7 @@ impl State {
                 .or(media.map(|media| Shortcut::Media(media, key)))
                 .or(screenshot.map(Shortcut::Screenshot))
                 .or(tool)
+                .or_else(|| Shortcut::for_sherlock(mods, key, sym))
                 .or_else(|| Shortcut::for_applications(mods, sym))
                 .or_else(|| Shortcut::for_mission_control(mods, sym))
                 .filter(|s| desktop || s.acts_in_game_mode());
@@ -1172,6 +1190,10 @@ impl State {
             }
             Shortcut::Launcher => {
                 self.start_launcher();
+                return;
+            }
+            Shortcut::Sherlock => {
+                self.start_sherlock();
                 return;
             }
             Shortcut::GameMode => {
@@ -1749,6 +1771,35 @@ mod tests {
         let nested = Shortcut::for_workspaces(true, &alt, Keycode::new(10), Keysym::ampersand);
         assert!(matches!(nested, Some(Shortcut::Workspace(0))));
         assert!(key(&ModifiersState { alt: true, ..logo }, 10, Keysym::ampersand).is_none());
+    }
+
+    /// Lot A-42: Super + S, the Copilot key (Shift + Super + F23, whatever xkb names F23) and
+    /// the assistant key open Sherlock; they go to the game in the game mode.
+    #[test]
+    fn super_s_and_the_copilot_key_open_sherlock() {
+        assert!(matches!(
+            Shortcut::for_key(Keysym::s),
+            Some(Shortcut::Sherlock)
+        ));
+        let copilot = ModifiersState {
+            shift: true,
+            logo: true,
+            ..ModifiersState::default()
+        };
+        let touchpad_off = Keysym::XF86_TouchpadOff;
+        assert!(matches!(
+            Shortcut::for_sherlock(&copilot, Keycode::new(COPILOT_KEY), touchpad_off),
+            Some(Shortcut::Sherlock)
+        ));
+        let none = ModifiersState::default();
+        assert!(
+            Shortcut::for_sherlock(&none, Keycode::new(COPILOT_KEY), touchpad_off).is_none(),
+            "the key alone is the touchpad's"
+        );
+        assert!(Shortcut::for_sherlock(&none, Keycode::new(1), Keysym::F23).is_some());
+        assert!(Shortcut::for_sherlock(&none, Keycode::new(1), Keysym::XF86_Assistant).is_some());
+        assert!(Shortcut::for_sherlock(&copilot, Keycode::new(39), Keysym::s).is_none());
+        assert!(!Shortcut::Sherlock.acts_in_game_mode());
     }
 
     #[test]

@@ -206,6 +206,10 @@ Snapping:
 - F4 alone opens the applications view, and closes it when pressed again (lot D-41, see
   `docs/apps.md`): `$SHERLOCKOS_BIN/sherlockos-apps`, or `sherlockos-apps` in the `PATH`. F4 with
   a modifier (Alt + F4) still goes to the client.
+- Super + S (Alt + S nested), the Copilot key (Shift + Super + F23, read by its key code: xkb
+  names F23 `XF86TouchpadOff` in most layouts) and the assistant key (`XF86Assistant`) open
+  Sherlock's panel in the launcher, or close it (lot A-42): `launcher --sherlock`, which hands
+  the press to the launcher's service (`docs/launcher.md`). They go to the game in the game mode.
 - Super + G (Alt + G nested) switches to the game mode, from the desktop (lot J-23, see "Session modes
   and switching"); in the game mode, it opens the Quick Access menu (lot J-29).
 - Super + comma (Alt + comma nested) opens Control Room, as Cmd + , opens the settings on macOS
@@ -1895,7 +1899,10 @@ What lot C-01 found, image by image, in D-34's animations, and changed:
 
 **Setting.** `--window-animations on|off` (on by default), and `State::set_window_animations`
 while the session runs, for Control Room. Off, windows appear and go at once. A window already
-closing finishes.
+closing finishes. « Réduire les animations » and « Effets visuels : Aucun » of Control Room's
+Accessibility page do the same, read live (`State::window_animations`): until lot UX-02 they
+only reached the menus, a window still opened and closed with its animation
+(`tests/reduced_motion.rs`).
 
 **Tests.** `motion.rs` (sherlock-ui): the durations, scales and curves. `anim.rs`: the opening
 grows and fades in together without a bounce, still moving at 200 ms, over at 250; the bar
@@ -1916,7 +1923,8 @@ the top of its bar coming down to its place without passing it, opaque at 250 ms
 **Manual test.** Nested (`--nested`) or in the real session: open Konsole, a GTK application
 and `xterm`; each grows and fades in. Close them (Super + Q, or their close button): each
 shrinks and fades out. A fullscreen game, a menu, a tooltip appear at once. With
-`--window-animations off`, nothing is animated.
+`--window-animations off`, or « Réduire les animations » on in Control Room, nothing is
+animated.
 
 ### Blur behind glass (lot D-37, ADR 0027)
 
@@ -2758,7 +2766,7 @@ does the same in the game mode, as the Windows key alone was expected to.
 
 **The desktop's shortcuts in the game mode** (lot J-47, issue #878): they go to the game instead,
 because what they open (desktop windows, layer panels) has no bar nor dock to be found again
-there: Super + Space (the launcher), Super + comma (Control Room), Super + V (the clipboard), F4
+there: Super + Space (the launcher), Super + S and the Copilot key (Sherlock), Super + comma (Control Room), Super + V (the clipboard), F4
 and the four finger pinch (the applications), Mission Control (Super + Tab, Ctrl +
 Up, Ctrl + Down, F3, the three finger swipe), the workspaces (Super + 1 to 9, Super + Ctrl + Left
 or Right), the snaps (Super + arrows), Super + P (the projection) and Super + Shift + S (the
@@ -3906,7 +3914,7 @@ of the windows, the name of its screen and the rectangle of the icon as it draws
 else crosses the protocol, no image goes to the dock. Within ADR 0021: a request of the private
 protocol, offered on the shell socket only.
 
-- **The strip.** A panel of the dock's glass (`dock_glass` and `dock_border`, since lot D-72: it was the menus' navy) with its blur and shadow (radius 20), 12 above the icon
+- **The strip.** A panel of the dock's glass (`dock_glass` over `dock_backing` since UI-16, and `dock_border`, since lot D-72: it was the menus' navy) with its blur and shadow (radius 20), 12 above the icon
   (`GAP`, the dock menu's), centered on it and kept 8 from the screen's edges; on a dock along
   the left or right edge, beside the icon. One card per window in the order given, 216 wide
   (narrower down to 96 when they do not fit the screen, and only as many as fit): the title on
