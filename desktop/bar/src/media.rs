@@ -10,6 +10,7 @@
 //! rate (`Player::position_at`).
 
 pub mod art;
+pub mod card;
 pub mod dbus;
 
 use std::collections::HashMap;
