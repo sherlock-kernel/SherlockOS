@@ -28,6 +28,12 @@
 //! names a file: only a PNG written inside the document (`data:`) is drawn. A program that calls
 //! `draw_in_background` (the dock, the launcher) never rasterizes a file on its interface
 //! thread: a worker thread does, and `drawn` tells the program when to draw again.
+//!
+//! An application icon (`app_icon`, `rasterize_app_file`) is drawn at its optical size (lot
+//! D-77, `crate::optical`): measured once at a fixed side, its transparent margin cropped, then
+//! drawn again from its document in the frame its shape asks for, so that a padded hicolor
+//! PNG, a round logo and a full tile look the same size. The raster is kept by document, size
+//! and look, as the others: the measure is not made again at any later frame.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -113,6 +119,36 @@ fn options(picture: Option<Arc<Vec<u8>>>) -> resvg::usvg::Options<'static> {
 /// The pixels of the icon file at `path`, an SVG or a PNG, rasterized `side` by `side` as
 /// `rasterize` does. `None` when it is refused (see the module) or cannot be read.
 pub fn rasterize_file(path: &Path, side: u32) -> Option<Vec<u8>> {
+    file_pixels(path, side, false)
+}
+
+/// `rasterize_file` for an application icon: at its optical size (`crate::optical`).
+pub fn rasterize_app_file(path: &Path, side: u32) -> Option<Vec<u8>> {
+    file_pixels(path, side, true)
+}
+
+/// The optics of the icon file at `path` (`crate::optical`): its bounds, coverage, shape.
+pub fn optics_of_file(path: &Path) -> Option<crate::optical::Optics> {
+    let (document, options) = file_document(path)?;
+    let tree = parse(&document, &options)?;
+    crate::optical::measure(
+        &render(
+            &tree,
+            crate::optical::MEASURE_SIDE,
+            crate::optical::Frame::SAME,
+        )?,
+        crate::optical::MEASURE_SIDE,
+    )
+}
+
+fn file_pixels(path: &Path, side: u32, app: bool) -> Option<Vec<u8>> {
+    let (document, options) = file_document(path)?;
+    rasterize_with(&document, side, &options, app)
+}
+
+/// The document of the icon file at `path`, read with its bounds: an SVG as it is, a PNG
+/// wrapped in a document that names it « picture », with the options that answer that name.
+fn file_document(path: &Path) -> Option<(Vec<u8>, resvg::usvg::Options<'static>)> {
     let picture = path.extension().is_some_and(|e| e == "png");
     let max = if picture {
         MAX_PICTURE_BYTES
@@ -121,14 +157,14 @@ pub fn rasterize_file(path: &Path, side: u32) -> Option<Vec<u8>> {
     };
     let bytes = read_bounded(path, max)?;
     let Some((width, height)) = png_size(&bytes) else {
-        return rasterize(&bytes, side);
+        return Some((bytes, options(None)));
     };
     let document = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
          width=\"{width}\" height=\"{height}\"><image width=\"{width}\" height=\"{height}\" \
          xlink:href=\"picture\"/></svg>"
     );
-    rasterize_with(document.as_bytes(), side, &options(Some(Arc::new(bytes))))
+    Some((document.into_bytes(), options(Some(Arc::new(bytes)))))
 }
 
 /// The side of the raster of an icon drawn `side` logical pixels wide.
@@ -142,16 +178,50 @@ pub fn raster_side(side: f32) -> u32 {
 /// `MAX_SVG_BYTES`, compressed, or drawing nothing but a picture it would have to read from a
 /// file (such an `<image>` is left out).
 pub fn rasterize(document: &[u8], side: u32) -> Option<Vec<u8>> {
-    rasterize_with(document, side, &options(None))
+    rasterize_with(document, side, &options(None), false)
 }
 
-fn rasterize_with(document: &[u8], side: u32, options: &resvg::usvg::Options) -> Option<Vec<u8>> {
-    use resvg::{tiny_skia, usvg};
+/// `rasterize` for an application icon: at its optical size (`crate::optical`).
+pub fn rasterize_app(document: &[u8], side: u32) -> Option<Vec<u8>> {
+    rasterize_with(document, side, &options(None), true)
+}
+
+/// The tree of `document`; `None` when it is refused or cannot be read.
+fn parse(document: &[u8], options: &resvg::usvg::Options) -> Option<resvg::usvg::Tree> {
     // A compressed document is inflated whole by usvg, whatever its size once inflated.
     if document.len() as u64 > MAX_SVG_BYTES || document.starts_with(&[0x1f, 0x8b]) {
         return None;
     }
-    let tree = usvg::Tree::from_data(document, options).ok()?;
+    resvg::usvg::Tree::from_data(document, options).ok()
+}
+
+/// `document` `side` by `side`; an application icon (`app`) in the frame of its optics,
+/// measured at `optical::MEASURE_SIDE` whatever `side` is, so that it keeps one frame at every
+/// size.
+fn rasterize_with(
+    document: &[u8],
+    side: u32,
+    options: &resvg::usvg::Options,
+    app: bool,
+) -> Option<Vec<u8>> {
+    use crate::optical::{self, Frame};
+    let tree = parse(document, options)?;
+    let frame = if app {
+        render(&tree, optical::MEASURE_SIDE, Frame::SAME)
+            .and_then(|measured| optical::measure(&measured, optical::MEASURE_SIDE))
+            .map_or(Frame::SAME, |optics| optics.frame())
+    } else {
+        Frame::SAME
+    };
+    let mut pixels = render(&tree, side, frame)?;
+    bleed(&mut pixels, side as usize);
+    Some(pixels)
+}
+
+/// The pixels of `tree` `side` by `side`, in straight-alpha RGBA: its aspect kept and centred,
+/// then placed by `frame`. `None` when it cannot be drawn.
+fn render(tree: &resvg::usvg::Tree, side: u32, frame: crate::optical::Frame) -> Option<Vec<u8>> {
+    use resvg::tiny_skia;
     let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
     let size = tree.size();
     let fit = (side as f32 / size.width()).min(side as f32 / size.height());
@@ -159,24 +229,28 @@ fn rasterize_with(document: &[u8], side: u32, options: &resvg::usvg::Options) ->
         (side as f32 - size.width() * fit) / 2.0,
         (side as f32 - size.height() * fit) / 2.0,
     );
-    let transform = tiny_skia::Transform::from_scale(fit, fit).post_translate(dx, dy);
+    let px = side as f32;
+    let transform = tiny_skia::Transform::from_scale(fit, fit)
+        .post_translate(dx, dy)
+        .post_scale(frame.scale, frame.scale)
+        .post_translate(frame.dx * px, frame.dy * px);
     // resvg can panic on a malformed file: that icon is left out, the program goes on.
     let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        resvg::render(&tree, transform, &mut pixmap.as_mut());
+        resvg::render(tree, transform, &mut pixmap.as_mut());
     }));
     if drawn.is_err() {
         return None;
     }
-    let mut pixels: Vec<u8> = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|pixel| {
-            let color = pixel.demultiply();
-            [color.red(), color.green(), color.blue(), color.alpha()]
-        })
-        .collect();
-    bleed(&mut pixels, side as usize);
-    Some(pixels)
+    Some(
+        pixmap
+            .pixels()
+            .iter()
+            .flat_map(|pixel| {
+                let color = pixel.demultiply();
+                [color.red(), color.green(), color.blue(), color.alpha()]
+            })
+            .collect(),
+    )
 }
 
 /// Gives every transparent pixel the color of its visible neighbours, its alpha left at 0. The
@@ -222,19 +296,30 @@ fn bleed(pixels: &mut [u8], side: usize) {
     }
 }
 
+/// How a raster is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Look {
+    /// As the document is.
+    Plain,
+    /// Each pixel in this color, its alpha kept: a symbolic icon.
+    Tinted([u8; 3]),
+    /// An application icon, at its optical size (lot D-77).
+    App,
+}
+
 /// The pixels of `handle` at `px`: a document in memory as it is, a file with the bounds of
-/// `rasterize_file`.
-fn pixels(handle: &svg::Handle, px: u32) -> Option<Vec<u8>> {
+/// `rasterize_file`; in its optical frame for an application icon.
+fn pixels(handle: &svg::Handle, px: u32, app: bool) -> Option<Vec<u8>> {
     match handle.data() {
-        iced::advanced::svg::Data::Bytes(bytes) => rasterize(bytes, px),
-        iced::advanced::svg::Data::Path(path) => rasterize_file(path, px),
+        iced::advanced::svg::Data::Bytes(bytes) => rasterize_with(bytes, px, &options(None), app),
+        iced::advanced::svg::Data::Path(path) => file_pixels(path, px, app),
     }
 }
 
-/// `pixels`, each in the color `tint` when one is given, its alpha kept.
-fn tinted_pixels(handle: &svg::Handle, px: u32, tint: Option<[u8; 3]>) -> Option<Vec<u8>> {
-    let mut drawn = pixels(handle, px);
-    if let (Some(drawn), Some(tint)) = (drawn.as_mut(), tint) {
+/// `pixels` in `look`: a tinted icon has each pixel in its color, its alpha kept.
+fn looked_pixels(handle: &svg::Handle, px: u32, look: Look) -> Option<Vec<u8>> {
+    let mut drawn = pixels(handle, px, look == Look::App);
+    if let (Some(drawn), Look::Tinted(tint)) = (drawn.as_mut(), look) {
         for pixel in drawn.as_chunks_mut::<4>().0 {
             pixel[..3].copy_from_slice(&tint);
         }
@@ -242,8 +327,8 @@ fn tinted_pixels(handle: &svg::Handle, px: u32, tint: Option<[u8; 3]>) -> Option
     drawn
 }
 
-/// A raster: the document's id, the side in pixels, the tint.
-type Key = (u64, u32, Option<[u8; 3]>);
+/// A raster: the document's id (a file's, by its path), the side in pixels, the look.
+type Key = (u64, u32, Look);
 
 type Cache = Mutex<HashMap<Key, image::Handle>>;
 
@@ -289,7 +374,7 @@ pub fn draw_in_background() {
 
 /// The icons asked of the worker, not drawn yet, and how to reach it.
 struct Worker {
-    jobs: mpsc::Sender<(svg::Handle, u32, Option<[u8; 3]>)>,
+    jobs: mpsc::Sender<(svg::Handle, u32, Look)>,
     pending: HashSet<Key>,
 }
 
@@ -305,10 +390,10 @@ fn waiters() -> &'static Mutex<Vec<channel::UnboundedSender<()>>> {
 }
 
 /// Rasterizes the jobs one after the other, keeps each, then tells the waiters.
-fn work(jobs: mpsc::Receiver<(svg::Handle, u32, Option<[u8; 3]>)>) {
-    for (handle, px, tint) in jobs {
-        let key = (handle.id(), px, tint);
-        keep(key, image_of(tinted_pixels(&handle, px, tint), px));
+fn work(jobs: mpsc::Receiver<(svg::Handle, u32, Look)>) {
+    for (handle, px, look) in jobs {
+        let key = (handle.id(), px, look);
+        keep(key, image_of(looked_pixels(&handle, px, look), px));
         if let Some(worker) = worker()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -325,8 +410,8 @@ fn work(jobs: mpsc::Receiver<(svg::Handle, u32, Option<[u8; 3]>)>) {
 
 /// Asks the worker for `handle` at `px`, once; starts it the first time. `false` when the
 /// thread cannot be started (then the icon is drawn at once).
-fn ask(handle: &svg::Handle, px: u32, tint: Option<[u8; 3]>) -> bool {
-    let key = (handle.id(), px, tint);
+fn ask(handle: &svg::Handle, px: u32, look: Look) -> bool {
+    let key = (handle.id(), px, look);
     let mut slot = worker().lock().unwrap_or_else(PoisonError::into_inner);
     if slot.is_none() {
         let (jobs, receiver) = mpsc::channel();
@@ -344,7 +429,7 @@ fn ask(handle: &svg::Handle, px: u32, tint: Option<[u8; 3]>) -> bool {
     let Some(worker) = slot.as_mut() else {
         return false;
     };
-    if worker.pending.insert(key) && worker.jobs.send((handle.clone(), px, tint)).is_err() {
+    if worker.pending.insert(key) && worker.jobs.send((handle.clone(), px, look)).is_err() {
         worker.pending.remove(&key);
         return false;
     }
@@ -369,18 +454,23 @@ pub fn drawn() -> Subscription<()> {
 /// The image of `handle` at the raster side of `side`, rasterized once. In the background for
 /// a file when `draw_in_background` was called: transparent until it is drawn.
 pub fn raster(handle: &svg::Handle, side: f32) -> image::Handle {
-    raster_in(handle, side, None)
+    raster_in(handle, side, Look::Plain)
+}
+
+/// `raster` for an application icon: at its optical size (lot D-77, `crate::optical`).
+pub fn app_raster(handle: &svg::Handle, side: f32) -> image::Handle {
+    raster_in(handle, side, Look::App)
 }
 
 /// The image of a single-color `handle` (a symbolic icon of a theme) in the color `tint`, its
 /// own color left out and its alpha kept: the icon follows the theme, light or dark (lot D-45).
 pub fn tinted(handle: &svg::Handle, side: f32, tint: crate::color::Color) -> image::Handle {
-    raster_in(handle, side, Some([tint.r, tint.g, tint.b]))
+    raster_in(handle, side, Look::Tinted([tint.r, tint.g, tint.b]))
 }
 
-fn raster_in(handle: &svg::Handle, side: f32, tint: Option<[u8; 3]>) -> image::Handle {
+fn raster_in(handle: &svg::Handle, side: f32, look: Look) -> image::Handle {
     let px = raster_side(side);
-    let key = (handle.id(), px, tint);
+    let key = (handle.id(), px, look);
     if let Some(found) = cache()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -389,10 +479,10 @@ fn raster_in(handle: &svg::Handle, side: f32, tint: Option<[u8; 3]>) -> image::H
         return found.clone();
     }
     let file = matches!(handle.data(), iced::advanced::svg::Data::Path(_));
-    if file && BACKGROUND.load(Ordering::Relaxed) && ask(handle, px, tint) {
+    if file && BACKGROUND.load(Ordering::Relaxed) && ask(handle, px, look) {
         return nothing();
     }
-    let drawn = image_of(tinted_pixels(handle, px, tint), px);
+    let drawn = image_of(looked_pixels(handle, px, look), px);
     keep(key, drawn.clone());
     drawn
 }
@@ -400,7 +490,18 @@ fn raster_in(handle: &svg::Handle, side: f32, tint: Option<[u8; 3]>) -> image::H
 /// An application icon, `side` logical pixels wide, smooth at any size and scale: see the
 /// module. Its opacity is set like any image's (`.opacity(..)`).
 pub fn icon(handle: &svg::Handle, side: f32) -> Image<image::Handle> {
-    iced::widget::image(raster(handle, side))
+    image_widget(raster(handle, side), side)
+}
+
+/// An application's icon, `side` logical pixels wide, as `icon` draws it but at its optical
+/// size (lot D-77): its margin cropped, its shape scaled to look as large as the others. The
+/// dock, the launcher and the applications view draw theirs with it.
+pub fn app_icon(handle: &svg::Handle, side: f32) -> Image<image::Handle> {
+    image_widget(app_raster(handle, side), side)
+}
+
+fn image_widget(drawn: image::Handle, side: f32) -> Image<image::Handle> {
+    iced::widget::image(drawn)
         .width(side)
         .height(side)
         .filter_method(FilterMethod::Linear)
@@ -590,6 +691,77 @@ mod tests {
         assert_eq!(first.id(), raster(&handle, 53.0).id(), "the same step");
         assert_ne!(first.id(), raster(&handle, 90.0).id());
         assert!(rasterize(b"not an svg", 32).is_none());
+    }
+
+    /// The alpha bounds of `pixels`, `side` wide: left, top, right, bottom, in pixels.
+    fn bounds(pixels: &[u8], side: usize) -> (usize, usize, usize, usize) {
+        let o = crate::optical::measure(pixels, side as u32).expect("measured");
+        let px = |v: f32| (v * side as f32).round() as usize;
+        (px(o.left), px(o.top), px(o.right), px(o.bottom))
+    }
+
+    #[test]
+    fn an_application_icon_is_drawn_at_its_optical_size() {
+        use crate::optical::{ROUND_SIZE, SQUARE_SIZE};
+        // A padded square (a hicolor icon), a full one (our tiles), a disc with a margin.
+        let padded = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\
+            <rect x=\"12\" y=\"8\" width=\"40\" height=\"40\" fill=\"#c00\"/></svg>";
+        let full = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\
+            <rect width=\"64\" height=\"64\" fill=\"#c00\"/></svg>";
+        let disc = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\
+            <circle cx=\"32\" cy=\"32\" r=\"24\" fill=\"#c00\"/></svg>";
+        let side = 192usize;
+        let drawn = |svg: &str| rasterize_app(svg.as_bytes(), side as u32).expect("drawn");
+        let want = |share: f32| (share * side as f32).round() as usize;
+        let margin = (side - want(SQUARE_SIZE)) / 2;
+        let square = (margin, margin, side - margin, side - margin);
+        assert_eq!(bounds(&drawn(padded), side), square, "cropped and centred");
+        assert_eq!(bounds(&drawn(full), side), square);
+        let (l, _, r, _) = bounds(&drawn(disc), side);
+        assert!((r - l).abs_diff(want(ROUND_SIZE)) <= 1, "{}", r - l);
+        // Drawn again from the document: as sharp as a plain icon of that size, no blur.
+        let edge = drawn(full)
+            .chunks(4)
+            .filter(|p| p[3] > 8 && p[3] < 247)
+            .count();
+        assert!(edge <= 4 * want(SQUARE_SIZE) + 8, "{edge} soft pixels");
+        // The plain icon is left as it is.
+        let plain = rasterize(padded.as_bytes(), side as u32).expect("drawn");
+        assert_eq!(bounds(&plain, side), (36, 24, 156, 144));
+    }
+
+    /// The optics of real icon files, to tune `crate::optical` (lot D-77): the files named in
+    /// `ICON_OPTICS`, separated by `:`, each with its shape, coverage and longest side before
+    /// and after its frame. Run by hand: `ICON_OPTICS=a.svg:b.png cargo test -p sherlock-ui
+    /// --lib optics_of_real_icons -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "measures the files of this machine named in ICON_OPTICS"]
+    fn optics_of_real_icons() {
+        use std::io::Write;
+        let files = std::env::var_os("ICON_OPTICS").unwrap_or_default();
+        let mut out = std::io::stderr();
+        for path in std::env::split_paths(&files) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let line = match optics_of_file(&path) {
+                Some(o) => format!(
+                    "{name:<44} {:>6} {:>8.2} {:>7.2} {:>7.2}",
+                    format!("{:?}", o.shape()),
+                    o.coverage,
+                    o.width().max(o.height()),
+                    o.framed_size(),
+                ),
+                None => format!("{name:<44} not drawn"),
+            };
+            let _ = writeln!(out, "{line}");
+        }
+    }
+
+    #[test]
+    fn an_application_raster_is_kept_apart_from_the_plain_one() {
+        let handle = svg::Handle::from_memory(TILE.as_bytes());
+        let app = app_raster(&handle, 40.0);
+        assert_ne!(app.id(), raster(&handle, 40.0).id());
+        assert_eq!(app.id(), app_raster(&handle, 40.0).id(), "made once");
     }
 
     #[test]

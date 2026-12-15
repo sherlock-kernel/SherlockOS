@@ -1549,8 +1549,8 @@ pub fn hide_other<M: Send + 'static>(name: &'static str) -> Task<M> {
 fn tile<'a>(tile: &Tile, title: &str) -> Element<'a, Message> {
     match tile {
         // In a box of the tile's size, as every other tile: icons centred, titles aligned (UI-03).
-        // Smooth edges on the GPU (UI-05).
-        Tile::App(Some(path)) => container(sherlock_ui::raster::icon(
+        // Smooth edges on the GPU (UI-05), at its optical size, as in the dock (D-77).
+        Tile::App(Some(path)) => container(sherlock_ui::raster::app_icon(
             &icon_handle(path),
             look::APP_ICON,
         ))
