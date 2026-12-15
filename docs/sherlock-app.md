@@ -47,6 +47,40 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## A new look (lot A-50)
+
+The owner found the window plain. The first of four lots (A-50 to A-53, `ROADMAP.md`):
+
+- **The theme of the session.** The window reads the appearance file before its first frame
+  (`appearance_config::theme_now`), then follows it (`shell::appearance`, on
+  `appearance_config::follow_themes`): light, dark or automatic, a change faded in
+  (`color::ThemeFade`), as every application. « Réduire les animations », « Réduire la
+  transparence » and « Augmenter le contraste » are applied as the file changes them. It was
+  always dark.
+- **The field's button** is round, in the accent: an arrow « Envoyer », a square « Arrêter »
+  while a request runs; their words are their tooltips (`sherlock_app::send_button`).
+- **Under an answer**, icons: two sheets « Copier la réponse », the round arrow « Réessayer »
+  (`view::answer_actions_of`). The journal is an icon beside the star and the bin.
+- **« Nouvelle conversation »** is a quiet row with its pen at the top of the list: the green
+  is the send's. A request's bubble has no edge.
+- **A conversation opened** rises into place as a page of an application
+  (`motion::Appear::PAGE`), at once under « Réduire les animations ».
+- Tests: `the_window_follows_the_appearance_file` (the first theme at once, the next faded);
+  the tests that found « Réessayer », « Arrêter » or « Envoyer » read them from
+  `App::last_answer_actions` and `App::composer_action`.
+
+**The steps fold** (lot A-51). Once a request ended, its stream of steps (more than one, none
+running nor waiting) folds into one line: a green check when each was done, a salmon cross
+when one was refused or failed, a grey one when the request stopped first; « 3 étapes »; a
+chevron. A click opens it (`Message::Fold`, kept in `Thread::unfolded`), another folds it.
+While Sherlock works each step shows, and a call waiting for the consent stays the amber line
+in place: the consent itself is the compositor's window, which the application never answers.
+Inquiry's panel shows the steps unfolded. Test `the_steps_fold_once_the_request_ended`,
+capture `sherlock-app-steps-folded`.
+
+**Coming** (A-52, A-53): the list's rows with their actions on hover; a settings panel with
+Claude Code's model.
+
 ## The conversation view (lot A-34)
 
 The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field first. Now:

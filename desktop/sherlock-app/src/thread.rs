@@ -55,6 +55,9 @@ pub struct Thread {
     /// When each part came live, by its place in `parts`, and the words being written.
     pub born: HashMap<usize, Duration>,
     pub writing_born: Option<Duration>,
+    /// The ended streams of steps opened again by a click, by their place in `parts` (lot
+    /// A-51): an ended stream folds into one line.
+    pub unfolded: std::collections::BTreeSet<usize>,
 }
 
 impl Thread {

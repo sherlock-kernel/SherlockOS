@@ -35,11 +35,30 @@ mod tests {
         Client::new(&service::socket(&dir.join("run")))
     }
 
+    /// The theme is the process's: the captures and the test that changes it hold this.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Lot A-50: the window follows the appearance file, light or dark: the first theme at
+    /// once, the next one faded in over the frames.
+    #[test]
+    fn the_window_follows_the_appearance_file() {
+        use sherlock_ui::color::{MIX_STEPS, Theme, mix_step, set_active};
+        let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Theme(Theme::Light));
+        assert_eq!(mix_step(), MIX_STEPS, "the first theme at once");
+        let _ = app.update(Message::Theme(Theme::Dark));
+        assert_eq!(mix_step(), MIX_STEPS, "the next one fades");
+        let later = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let _ = app.update(Message::Frame(later));
+        assert_eq!(mix_step(), 0, "faded to dark");
+        set_active(Theme::Dark);
+    }
+
     /// Writes the window's captures to `target/tmp/<name>-<theme>-<size>-tiny-skia.png`:
     /// dark at the window's first size, light at a narrow one (lot A-34); still, what comes in
     /// at rest (« Réduire les animations »). The theme is the process's: one capture at a time.
     fn capture(app: &mut App, name: &str) {
-        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         sherlock_ui::motion::set_reduced(true);
         for (theme_name, theme, size) in [
@@ -183,7 +202,10 @@ mod tests {
         }
         assert!(found(&app, "Ouvrir Claude Code"));
         assert!(found(&app, "Réglages réseau"));
-        assert!(found(&app, "Réessayer"), "under the last");
+        assert!(
+            app.last_answer_actions().contains(&"Réessayer"),
+            "under the last"
+        );
         let _ = app.update(Message::Asked(Err("io".into()), String::new()));
         assert!(app.notice.is_some());
         capture(&mut app, "sherlock-app-failed");
@@ -262,6 +284,51 @@ mod tests {
         capture(&mut app, "sherlock-app-empty");
     }
 
+    /// Lot A-51: an ended stream of steps folds into one line (« 2 étapes »), which opens it;
+    /// live, each step shows.
+    #[test]
+    fn the_steps_fold_once_the_request_ended() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        for event in [
+            json!({"event": "request", "text": "Prépare tout pour lancer Steam"}),
+            json!({"event": "plan", "steps": [
+                {"title": "Vérifier les paquets", "description": "La liste des paquets.", "tool": "lister_paquets"},
+                {"title": "Installer Steam", "description": "steam et la pile 32 bits.", "tool": "installer_paquets"}]}),
+            json!({"event": "step", "id": "a", "tool": "lister_paquets", "summary": "{}", "state": "waiting", "plan": 0}),
+            json!({"event": "state", "id": "a", "state": "granted", "level": "lecture"}),
+            json!({"event": "state", "id": "a", "state": "done"}),
+            json!({"event": "step", "id": "b", "tool": "installer_paquets", "summary": "{}", "state": "waiting", "plan": 1}),
+            json!({"event": "state", "id": "b", "state": "granted", "level": "action"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "Vérifier les paquets"), "live, each step shows");
+        assert!(!found(&app, "2 étapes"));
+        for event in [
+            json!({"event": "state", "id": "b", "state": "done"}),
+            json!({"event": "answer", "text": "Steam est prêt."}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "2 étapes"), "ended, folded");
+        assert!(!found(&app, "Installer Steam"));
+        capture(&mut app, "sherlock-app-steps-folded");
+        let place = app
+            .thread
+            .parts
+            .iter()
+            .position(|p| matches!(p, sherlock_app::thread::Part::Steps(_)))
+            .unwrap();
+        let _ = app.update(Message::Fold(place));
+        assert!(
+            found(&app, "2 étapes") && found(&app, "Installer Steam"),
+            "opened"
+        );
+        let _ = app.update(Message::Fold(place));
+        assert!(!found(&app, "Installer Steam"), "folded again");
+    }
+
     #[test]
     fn a_request_runs_its_words_come_and_stop_shows() {
         let (mut app, _) = App::new(None, None);
@@ -291,8 +358,8 @@ mod tests {
         assert_eq!(app.title(), "Prépare tout pour Steam — Sherlock");
         // The plan's steps as lines of the stream (lot A-31): the first done, the second
         // waiting for the consent window.
+        assert_eq!(app.composer_action(), "Arrêter");
         for shown in [
-            "Arrêter",
             "Attend ton accord",
             "La fenêtre du système te demande ton accord. Sherlock ne peut ni la voir ni y répondre.",
             "Vérifier les paquets",
@@ -307,7 +374,7 @@ mod tests {
         let _ = app.update(Message::Event(json!({"event": "stopped"})));
         assert!(
             found(&app, "Tu as arrêté Sherlock avant la fin de sa réponse.")
-                && found(&app, "Envoyer")
+                && app.composer_action() == "Envoyer"
         );
     }
 
@@ -333,11 +400,20 @@ mod tests {
         }
         assert!(found(&app, "Copier"), "the code block's button");
         assert!(found(&app, "sh"), "the code block's language");
+        let first = app
+            .thread
+            .parts
+            .iter()
+            .position(|p| matches!(p, sherlock_app::thread::Part::Request(_)))
+            .unwrap();
+        let under = sherlock_app::view::answer_actions_of(&app.thread, first, false);
         assert!(
-            found(&app, "Copier la réponse"),
+            under
+                .iter()
+                .any(|(_, label, _)| *label == "Copier la réponse"),
             "under the first answer (lot A-34)"
         );
-        assert!(!found(&app, "Réessayer"), "not while he answers");
+        assert!(app.last_answer_actions().is_empty(), "not while he answers");
         assert_eq!(app.thread.rendered.len(), 1);
         let items = app.thread.rendered.values().next().unwrap().items().len();
         assert_eq!(items, 6, "title, paragraph, list, table, code, paragraph");
@@ -350,7 +426,7 @@ mod tests {
         let _ = app.update(Message::Event(
             json!({"event": "answer", "text": "Relancée."}),
         ));
-        assert!(found(&app, "Réessayer"));
+        assert!(app.last_answer_actions().contains(&"Réessayer"));
         capture(&mut app, "sherlock-app-answered");
         assert!(!sherlock_app::outside::openable("file:///etc/passwd"));
     }
@@ -548,7 +624,6 @@ mod tests {
             json!({"event": "request", "text": "Relance le site"}),
         ));
         let _ = app.update(Message::Event(json!({"event": "live", "running": false})));
-        assert!(found(&app, "Journal"));
         let _ = app.update(Message::Journal);
         let _ = app.update(Message::JournalRead(sherlock_app::journal::read(&path)));
         assert_eq!(app.journal_shown().len(), 2, "only this conversation's");

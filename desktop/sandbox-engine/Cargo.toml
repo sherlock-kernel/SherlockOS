@@ -1,0 +1,27 @@
+[package]
+name = "sandbox-engine"
+description = "SherlockOS's sandboxes: microVMs from OCI images through rootless Podman and krun, for the Lab, the desktop and Sherlock (ADR 0069)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-sandbox"
+path = "src/main.rs"
+
+[dependencies]
+# The guest's frames and the host's side of them (workspace crate).
+sandbox-guest = { path = "../sandbox-guest" }
+# A sandbox's spec, kept in a label of its container, and Podman's answers: the versions the
+# workspace pins.
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+# The terminal of `shell` (raw mode, its size), and the key's random bytes.
+libc = "=0.2.191"
+# The command's texts in the session's language (ADR 0047), without iced.
+sherlock-ui = { path = "../sherlock-ui", default-features = false }
+
+[lints]
+workspace = true
