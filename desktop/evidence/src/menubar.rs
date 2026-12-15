@@ -53,6 +53,12 @@ pub struct State {
     pub can_forward: bool,
     /// The places of « Aller »: label and folder.
     pub places: Vec<(&'static str, PathBuf)>,
+    /// The tabs open, at least one (lot E-37); the bar shown with one tab; the tabs reopened
+    /// at launch; a folder selected, to open in a tab.
+    pub tabs: usize,
+    pub tab_bar: bool,
+    pub restore_tabs: bool,
+    pub folder_selected: bool,
 }
 
 /// One entry of the tree.
@@ -118,6 +124,7 @@ pub fn tree(state: &State) -> Node {
     let run = Action::Run;
     let some = state.selection;
     let folder = !state.in_trash;
+    let several = state.tabs > 1;
     let file = menu(
         1,
         texts::MENU_FILE.get(),
@@ -131,9 +138,24 @@ pub fn tree(state: &State) -> Node {
                 ),
                 folder,
             ),
+            entry(
+                21,
+                texts::NEW_TAB.get(),
+                run(Command::NewTab),
+                &["Control", "t"],
+            ),
             usable(
                 entry(11, texts::OPEN.get(), run(Command::Open), &["Return"]),
                 some,
+            ),
+            usable(
+                entry(
+                    24,
+                    texts::OPEN_IN_NEW_TAB.get(),
+                    run(Command::OpenInNewTab),
+                    &[],
+                ),
+                state.folder_selected,
             ),
             usable(
                 entry(
@@ -184,6 +206,13 @@ pub fn tree(state: &State) -> Node {
             usable(
                 entry(20, texts::EMPTY_TRASH.get(), run(Command::EmptyTrash), &[]),
                 !folder,
+            ),
+            separator(23),
+            entry(
+                22,
+                texts::CLOSE_TAB.get(),
+                run(Command::CloseTab),
+                &["Control", "w"],
             ),
         ],
     );
@@ -253,6 +282,17 @@ pub fn tree(state: &State) -> Node {
                 ),
                 state.show_preview,
             ),
+            separator(44),
+            // Its words say what it does, as in the Finder (lot E-37).
+            entry(
+                45,
+                match state.tab_bar {
+                    true => texts::HIDE_TAB_BAR.get(),
+                    false => texts::SHOW_TAB_BAR.get(),
+                },
+                run(Command::ToggleTabBar),
+                &[],
+            ),
             separator(42),
             entry(43, texts::REFRESH.get(), run(Command::Refresh), &["F5"]),
         ],
@@ -298,11 +338,50 @@ pub fn tree(state: &State) -> Node {
                 &[],
             ),
             separator(82),
+            usable(
+                entry(
+                    90,
+                    texts::PREVIOUS_TAB.get(),
+                    run(Command::PreviousTab),
+                    &["Control", "Shift", "Tab"],
+                ),
+                several,
+            ),
+            usable(
+                entry(
+                    91,
+                    texts::NEXT_TAB.get(),
+                    run(Command::NextTab),
+                    &["Control", "Tab"],
+                ),
+                several,
+            ),
+            usable(
+                entry(
+                    92,
+                    texts::MOVE_TAB_TO_WINDOW.get(),
+                    run(Command::TabToWindow),
+                    &[],
+                ),
+                several,
+            ),
+            separator(93),
+            checked(
+                entry(
+                    94,
+                    texts::RESTORE_TABS.get(),
+                    run(Command::ToggleRestoreTabs),
+                    &[],
+                ),
+                state.restore_tabs,
+            ),
+            separator(95),
+            // Ctrl+W closes the tab, the window with its last one (lot E-37).
             entry(
                 83,
                 texts::CLOSE_WINDOW.get(),
                 Action::Window(WindowAction::Close),
-                &["Control", "w"],
+                &["Control", "Shift", "w"],
             ),
         ],
     );
@@ -619,7 +698,8 @@ mod tests {
             properties["label"],
             Value::from("Présentation").try_to_owned().unwrap()
         );
-        assert_eq!(children.len(), 4);
+        // Hidden files, the preview, the tab bar (lot E-37), refresh, and two separators.
+        assert_eq!(children.len(), 6);
         let (_, hidden, _): Layout = children[0].try_clone().unwrap().try_into().unwrap();
         assert_eq!(
             hidden["toggle-state"],
@@ -628,5 +708,39 @@ mod tests {
         let shortcut: Vec<Vec<String>> =
             hidden["shortcut"].try_clone().unwrap().try_into().unwrap();
         assert_eq!(shortcut, [["Control", "h"]]);
+    }
+
+    /// Lot E-37: the tabs in « Fichier », « Présentation » and « Fenêtre », with their
+    /// shortcuts; Ctrl+W closes the tab, Ctrl+Maj+W the window.
+    #[test]
+    fn the_tabs_have_their_entries() {
+        let mut state = State {
+            tabs: 1,
+            restore_tabs: true,
+            ..State::default()
+        };
+        let root = tree(&state);
+        let keys = |root: &Node, id: i32| root.find(id).map(|n| n.keys.to_vec()).unwrap();
+        assert_eq!(keys(&root, 21), ["Control", "t"]);
+        assert_eq!(keys(&root, 22), ["Control", "w"]);
+        assert_eq!(keys(&root, 83), ["Control", "Shift", "w"]);
+        assert_eq!(keys(&root, 91), ["Control", "Tab"]);
+        assert_eq!(keys(&root, 90), ["Control", "Shift", "Tab"]);
+        // One tab: nothing to go to, nothing to move; no folder selected to open in a tab.
+        assert!(!root.find(90).unwrap().enabled && !root.find(92).unwrap().enabled);
+        assert!(!root.find(24).unwrap().enabled);
+        assert_eq!(root.find(94).unwrap().check, Some(true));
+        assert_eq!(root.find(45).unwrap().label, "Afficher la barre d'onglets");
+        state.tabs = 3;
+        state.tab_bar = true;
+        state.folder_selected = true;
+        let root = tree(&state);
+        assert!(root.find(91).unwrap().enabled && root.find(92).unwrap().enabled);
+        assert!(root.find(24).unwrap().enabled);
+        assert_eq!(root.find(45).unwrap().label, "Masquer la barre d'onglets");
+        assert_eq!(
+            root.find(92).unwrap().action,
+            Some(Action::Run(Command::TabToWindow))
+        );
     }
 }

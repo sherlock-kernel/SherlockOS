@@ -65,11 +65,11 @@ pub struct Colors {
 }
 
 impl Colors {
-    pub const fn of(palette: &Palette) -> Self {
+    pub fn of(palette: &Palette) -> Self {
         Self {
             // The dock's glass, translucent over the blur behind it, not the menus' navy (lot
-            // D-72).
-            panel: palette.dock_glass,
+            // D-72), over its backing (lot UI-16).
+            panel: palette.dock_tint(),
             border: palette.dock_border,
             hover: palette.hover,
             selected: palette.accent,
@@ -99,7 +99,7 @@ mod tests {
         for theme in [Theme::Dark, Theme::Light] {
             let palette = theme.palette();
             let colors = Colors::of(palette);
-            assert_eq!(colors.panel, palette.dock_glass, "{theme:?}");
+            assert_eq!(colors.panel, palette.dock_tint(), "{theme:?}");
             assert_eq!(colors.border, palette.dock_border, "{theme:?}");
         }
     }

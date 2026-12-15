@@ -1,0 +1,16 @@
+[package]
+name = "sherlock-mcp"
+description = "The user's MCP servers (lot A-43, ADR 0070): their file, in Claude Desktop's shape, read by sherlockd and changed by Control Room"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Without tokio, so that Control Room reads and writes the file by the same functions as
+# sherlockd.
+[dependencies]
+serde_json = "=1.0.154"
+
+[lints]
+workspace = true
