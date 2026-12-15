@@ -5,6 +5,7 @@
 //! `docs/portal.md`.
 
 pub mod access;
+pub mod account;
 pub mod asker;
 pub mod capture;
 pub mod chooser;
