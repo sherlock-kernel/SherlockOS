@@ -50,7 +50,9 @@ pub enum Request {
     /// Opens Sherlock's panel with this request written in its field, not sent (lot A-22): the
     /// action « Sherlock peut s'en occuper » of an alert. One line, `MAX_ASK` bytes at most.
     Ask(String),
-    /// Opens Sherlock's panel, its field empty: a click on his head in the bar (lot A-24c).
+    /// Opens Sherlock's panel, its field empty: a click on his head in the bar (lot A-24c),
+    /// Super + S or the Copilot key (`launcher --sherlock`, lot A-42). Over a search being
+    /// typed, hands the query to him.
     Sherlock,
 }
 
