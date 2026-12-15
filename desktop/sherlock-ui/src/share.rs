@@ -1,0 +1,72 @@
+//! Files with Apple devices (ADR 0072, `docs/apple-devices.md`): the texts of the sharing agent,
+//! `sherlockos-share`, and of what shows it (the bar, Evidence, Control Room). Its sheets take
+//! the password sheet's measures (`auth`) until lot UX-07 makes the sheet a component.
+
+/// Texts (`locales/<lang>/share.ftl`, ADR 0047).
+pub mod text {
+    use crate::i18n::Tr;
+
+    /// The application the notifications come from.
+    pub const APP: Tr = Tr("share-app");
+    /// Files received: the summary, the button that shows them.
+    pub fn received(count: usize) -> String {
+        crate::t!("share-received", count = count)
+    }
+    pub const SHOW: Tr = Tr("share-show");
+    /// Links received: the summary, and that they were not opened.
+    pub fn links(count: usize) -> String {
+        crate::t!("share-links", count = count)
+    }
+    pub const LINKS_NOT_OPENED: Tr = Tr("share-links-not-opened");
+    /// More items than the notification lists.
+    pub fn more(count: usize) -> String {
+        crate::t!("share-more", count = count)
+    }
+    pub const FAILED: Tr = Tr("share-failed");
+    pub const FAILED_BODY: Tr = Tr("share-failed-body");
+    pub const NOT_STARTED: Tr = Tr("share-not-started");
+    pub const NOT_STARTED_BODY: Tr = Tr("share-not-started-body");
+    pub const INTERRUPTED: Tr = Tr("share-interrupted");
+    pub const INTERRUPTED_BODY: Tr = Tr("share-interrupted-body");
+    pub const WIFI_BACK: Tr = Tr("share-wifi-back");
+    pub const WIFI_BACK_BODY: Tr = Tr("share-wifi-back-body");
+    pub const WIFI_NOT_BACK: Tr = Tr("share-wifi-not-back");
+    pub const WIFI_NOT_BACK_BODY: Tr = Tr("share-wifi-not-back-body");
+
+    /// The sheet before a window that cuts the Wi-Fi, open for `minutes`.
+    pub const CONFIRM_TITLE: Tr = Tr("share-confirm-title");
+    pub fn confirm_body(minutes: u64) -> String {
+        crate::t!("share-confirm-body", minutes = minutes)
+    }
+    pub const CANCEL: Tr = Tr("share-cancel");
+    pub const ACTIVATE: Tr = Tr("share-activate");
+
+    /// A request: who sends how many items; `sender` empty when the device gave no name.
+    pub fn request_title(sender: &str, count: usize) -> String {
+        let sender = if sender.is_empty() {
+            SOMEONE.get()
+        } else {
+            sender
+        };
+        crate::t!("share-request-title", sender = sender, count = count)
+    }
+    pub const SOMEONE: Tr = Tr("share-request-someone");
+    pub const WHERE: Tr = Tr("share-request-where");
+    pub const NO_PREVIEW: Tr = Tr("share-no-preview");
+    pub const REFUSE: Tr = Tr("share-refuse");
+    pub const ACCEPT: Tr = Tr("share-accept");
+
+    /// Stopping while a file is under way.
+    pub const STOP_TITLE: Tr = Tr("share-stop-title");
+    pub const STOP_BODY: Tr = Tr("share-stop-body");
+    pub const CONTINUE: Tr = Tr("share-continue");
+    pub const STOP: Tr = Tr("share-stop");
+}
+
+/// The longest name of a request's item shown on one line, in characters.
+pub const ITEM_LINE: usize = 48;
+/// The items a request's sheet lists, at most; the others are counted.
+pub const ITEMS_SHOWN: usize = 4;
+/// The side of the preview on the sheet.
+pub const PREVIEW: f32 = 128.0;
+pub const PREVIEW_RADIUS: f32 = 10.0;

@@ -1,0 +1,55 @@
+[package]
+name = "share-agent"
+description = "The sharing agent of the session: files with Apple devices through Owly (ADR 0072)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-share"
+path = "src/main.rs"
+
+[dependencies]
+# The same as the password sheet (docs/auth-agent.md), and pictures given as pixels: the preview
+# of a request, decoded here (`preview`).
+iced = { version = "=0.14.0", default-features = false, features = [
+    "advanced",
+    "image-without-codecs",
+    "tiny-skia",
+    "svg",
+    "web-colors",
+    "crisp",
+    "thread-pool",
+    "wayland",
+] }
+iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
+# Its theme following, its settings (workspace crate).
+launcher = { path = "../launcher" }
+shell-protocol = { path = "../shell-protocol", features = ["client"] }
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# The notifications and NetworkManager's state (workspace crate).
+system-services = { path = "../system-services" }
+# Owly's card, events, processes and the receiving window (workspace crate).
+owly-session = { path = "../owly-session" }
+# org.sherlockos.Share1 on the session bus, logind and NetworkManager on the system bus: the
+# version and features the bar and the password sheet pin.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The channels between the bus, the thread of the `owly` processes and the interface: the
+# version iced already pulls.
+futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
+# The preview of a request: JPEG and PNG, the version the workspace pins, and JPEG 2000 (pure Rust,
+# MIT or Apache-2.0, ADR 0072), decoded in a process of its own with bounds (`preview`).
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+hayro-jpeg2000 = { version = "=0.6.0", default-features = false, features = ["std", "image"] }
+# The bounds of that process (setrlimit), the name of the computer (gethostname).
+libc = "=0.2.191"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+[lints]
+workspace = true
