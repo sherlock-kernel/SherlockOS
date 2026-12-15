@@ -438,7 +438,7 @@ still running keeps running in the service, and its consents in the compositor's
 | Ctrl + K | The selected result's actions, or back from them (lot A-46) |
 | Escape | Closes the launcher; over Sherlock's panel, comes back to a new search |
 | Super, Super + Space | Opens the launcher on a new search; closes it over a search; over Sherlock's panel, comes back to a new search (lot A-40) |
-| Super + S, the Copilot key, the assistant key | Opens Sherlock's panel, closes it when it shows; over a search being typed, hands the query to him in a new conversation (lot A-42) |
+| Super + S, the Copilot key, the assistant key | Opens Sherlock's panel, closes it when it shows; over a search being typed, hands the query to him in a new conversation (lot A-42); over text just selected in the window that has the keyboard, writes « Explique-moi ce texte : « … » » in his field, to read, change and send (lot A-49) |
 
 Every opening fades the panel in from a scale of 0.96, around the middle of its top edge
 (`launcher::OPEN_SCALE`, `OPEN_SPRING`), and every closing, whatever its cause (Escape, a start,
@@ -557,6 +557,13 @@ them (`sherlockos-session`). The service:
   Super + S, the Copilot key and the assistant key. Over a search being typed, `sherlock` hands
   the query to him in a new conversation, as Tab does. Without a service, it opens the launcher
   as the shortcut does.
+- Over text just selected (lot A-49), the compositor sends `ask` instead: the primary selection
+  of the window that has the keyboard, made in the last two minutes
+  (`compositor::selection_ask::FRESH`), on one line and cut to fit
+  (`sherlock_ui::ask::selection`), in « Explique-moi ce texte : « … » ». Nothing is sent to
+  Sherlock by itself. A selection a password manager marks secret is never read, and the text
+  never goes on a command line. Without such a selection, or without the service, the key
+  does what it did before.
 - on `toggle` while Sherlock's panel shows, comes back to a new search instead of hiding (lot
   A-40, see Sherlock).
 
@@ -864,7 +871,6 @@ what they cost the user, each a lot of its own:
   the cursor is at the end of the field.
 - **More sources**: currencies (units came with A-48; windows, the clipboard's history and
   emoji with A-55).
-- **Sherlock from a selection** (A-49): the Sherlock key with text selected offers it to him.
 
 ## Open questions
 

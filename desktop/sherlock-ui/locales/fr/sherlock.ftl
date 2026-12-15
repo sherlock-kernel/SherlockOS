@@ -28,6 +28,8 @@ sherlock-ask-convert = { $count ->
 }
 sherlock-ask-duplicates = Trouve les doublons dans : { $paths }. Montre-moi la liste avant de supprimer quoi que ce soit.
 sherlock-ask-help = Aide-moi avec : { $topic }
+# The Sherlock key over text just selected (lot A-49): `$text` is the selection, on one line.
+sherlock-ask-selection = Explique-moi ce texte : « { $text } »
 
 # The two actions of an error notification, and what « Expliquer » writes (lot A-32).
 sherlock-alert-explain = Expliquer
