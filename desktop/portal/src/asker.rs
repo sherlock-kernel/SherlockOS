@@ -531,8 +531,12 @@ mod tests {
                 .style(theme::desktop);
             let mut ui = Simulator::with_size(settings(), (960.0, 600.0), backdrop);
             let snapshot = ui.snapshot(&theme::theme()).expect("snapshot");
+            // Where `visual-check` reads the captures: the target's `tmp` folder.
             let dir = std::env::var_os("CARGO_TARGET_DIR")
-                .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
+                .map_or_else(
+                    || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+                    std::path::PathBuf::from,
+                )
                 .join("tmp");
             std::fs::create_dir_all(&dir).expect("captures folder");
             let written = dir.join(format!("{name}-tiny-skia.png"));

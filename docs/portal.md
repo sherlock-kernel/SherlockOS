@@ -249,8 +249,8 @@ still served by nobody. They are the next parts of lot UX-07.
   sheet's own word allows; a sheet that fails or cannot start is an error, never an allowance.
 - `asker.rs`: what we know is asked in our words and the rest in the portal's; allowing waits
   for the sheet to have been seen, refusing never does, Enter is no answer; the captures
-  `access-sheet-*`, written beside the picker's and not compared (the pictures above are two
-  of them).
+  `access-sheet-*`, written in the target's `tmp` folder; the two of the account's question
+  are compared, the others are not (the pictures of lot UX-07a above are two of them).
 - `tests/access.rs`: `sherlock-portal`'s `Access` on a private bus, with a script in the place
   of the sheet: the question reaches it whole and its word allows; `Close` stops it; a sheet
   that cannot show, and a question with choices, go to another backend whose answer is the
