@@ -97,6 +97,11 @@ cr-alert-updates = Mises à jour en attente
 cr-alert-updates-help = Alerte quand des mises à jour disponibles ne sont pas installées.
 cr-alert-words = sherlock alertes surveillance prévenir disque plein service panne batterie usée mises à jour sécurité
 
+cr-allowed = Toujours autorisées
+cr-allowed-about = Les actions que Sherlock fait sans te demander, choisies avec « Toujours autoriser » dans la fenêtre d'accord. Retires-en une pour qu'il te la demande à nouveau. Les actions irréversibles sont toujours demandées.
+cr-allowed-empty = Aucune : Sherlock demande ton accord pour chaque action.
+cr-allowed-revoke = Retirer
+cr-allowed-problem = Impossible de lire ou d'enregistrer cette liste. Réessaie dans un instant.
 cr-memory = Mémoire
 cr-memory-about = Préférences et habitudes retenues par Sherlock. Il n'ajoute rien sans ton accord.
 cr-memory-empty = Sherlock n'a rien retenu.
