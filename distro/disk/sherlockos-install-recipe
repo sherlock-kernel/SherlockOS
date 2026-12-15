@@ -10,8 +10,8 @@
 #   sherlockos-install-recipe [--files DIR] [--release-server URL [--release-serial SERIAL]]
 #                             configure ROOT ARCH_DATE [MIGRATION]
 #       after pacstrap: the system's files, pacman reading [sherlockos] first and Arch's archive
-#       at ARCH_DATE (YYYY/MM/DD) with [multilib], snapper and grub-btrfs, the kernel's command line, root locked,
-#       the locales, the migrations marked applied, the units enabled. With MIGRATION (NNNN, the
+#       at ARCH_DATE (YYYY/MM/DD) with [multilib], each repository's sync database checked there,
+#       snapper and grub-btrfs, the kernel's command line, root locked, the locales, the migrations marked applied, the units enabled. With MIGRATION (NNNN, the
 #       last one this recipe knows), only those up to it: the packages installed may be newer
 #       than the recipe, and bring migrations it does not make (ADR 0055)
 #
@@ -71,7 +71,7 @@ prepare() {
 
 configure() {
     [[ $# -eq 1 || $# -eq 2 ]] || usage
-    local date="$1" through="${2:-}" mirrors folder submenu
+    local date="$1" through="${2:-}" mirrors folder submenu missing repository
     [[ -z "$through" || "$through" =~ ^[0-9]{4}$ ]] || fail "a migration is numbered NNNN, not $through"
     [[ "$date" =~ ^20[0-9]{2}/[01][0-9]/[0-3][0-9]$ ]] || fail "the date of Arch's archive is YYYY/MM/DD, not $date"
     [[ -f "$root/etc/pacman.conf" && -x "$root/usr/bin/bash" ]] ||
@@ -104,6 +104,15 @@ configure() {
     sed -i '/^#\[multilib\]$/{s/^#//;n;s/^#Include/Include/}' "$root/etc/pacman.conf"
     grep -qx 'Include = /etc/pacman.d/sherlockos-mirrors/arch' <(sed -n '/^\[multilib\]$/{n;p}' "$root/etc/pacman.conf") ||
         fail "the system's pacman.conf has no [multilib] to turn on"
+    # Every repository pacman.conf turns on has its sync database, which pacstrap downloaded from
+    # the configuration it was given: pacman refuses every transaction of a system missing one
+    # ("could not find database"), the store's included (lot I-11).
+    missing=""
+    while read -r repository; do
+        [[ "$repository" == options || -s "$root/var/lib/pacman/sync/$repository.db" ]] ||
+            missing+=" $repository"
+    done < <(sed -n 's/^\[\([^]]*\)\]$/\1/p' "$root/etc/pacman.conf")
+    [[ -z "$missing" ]] || fail "pacstrap left no sync database of:$missing (its pacman.conf must name every repository of the system's)"
     mirrors="$root/etc/pacman.d/sherlockos-mirrors"
     folder="${release_serial:-0}"
     install -d "$mirrors.d/$folder"

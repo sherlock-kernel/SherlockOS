@@ -51,6 +51,11 @@ chmod 755 "$root/usr/bin/bash" "$root/usr/lib/sherlockos/sherlockos-migrate"
 printf 'root:!*:20000::::::\nbench-system:!*:20000::::::\n' >"$root/etc/shadow"
 printf '[options]\nHoldPkg = pacman glibc\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n' \
     >"$root/etc/pacman.conf"
+# The sync databases pacstrap downloads from the configuration it is given (lot I-11).
+install -d "$root/var/lib/pacman/sync"
+for repository in sherlockos core extra multilib; do
+    printf 'db\n' >"$root/var/lib/pacman/sync/$repository.db"
+done
 printf 'SUBVOLUME="/home"\nTIMELINE_CREATE="yes"\n' >"$root/usr/share/snapper/config-templates/default"
 printf '#GRUB_BTRFS_SUBMENUNAME="Arch Linux snapshots"\n#GRUB_BTRFS_GRUB_DIRNAME="/boot/grub"\n#GRUB_BTRFS_GBTRFS_DIRNAME="/boot/grub"\n#GRUB_BTRFS_SNAPSHOT_KERNEL_PARAMETERS="rd.live.overlay.overlayfs=1"\n' \
     >"$root/etc/default/grub-btrfs/config"
@@ -66,6 +71,22 @@ check "  the same file as the disk's" cmp "$disk/rootfs/etc/mkinitcpio.conf.d/sh
     "$root/etc/mkinitcpio.conf.d/sherlockos.conf"
 check "configure refuses a date that is not YYYY/MM/DD" bash -c '! "$@"' _ "${recipe[@]}" configure "$root" 2026-11-27
 check "configure refuses a folder without a system" bash -c '! "$@"' _ "${recipe[@]}" configure "$work/files" 2026/11/27
+# A system without [multilib]'s sync database: pacman would refuse every transaction (lot I-11).
+fresh() {
+    rm -rf "$work/fresh"
+    cp -a "$root" "$work/fresh"
+    printf '[options]\nHoldPkg = pacman glibc\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n' \
+        >"$work/fresh/etc/pacman.conf"
+    rm -rf "$work/fresh/etc/pacman.d" "$work/fresh/var/lib/sherlockos-update"
+}
+fresh
+rm "$work/fresh/var/lib/pacman/sync/multilib.db"
+refused() {
+    ! "$@" 2>"$work/missing.err"
+}
+check "configure refuses a system without the sync database of [multilib]" refused \
+    "${recipe[@]}" configure "$work/fresh" 2026/11/27
+check "  and names it" grep -q 'no sync database of: multilib' "$work/missing.err"
 check "configure passes" "${recipe[@]}" configure "$root" 2026/11/27
 
 check "/etc/shadow stays pacstrap's" grep -q '^bench-system:' "$root/etc/shadow"
@@ -106,13 +127,6 @@ check "  marks those up to it only" grep -qxF '/usr/lib/sherlockos/sherlockos-mi
 
 # Installed from an index (the installer's engine): [sherlockos] names its release from the first
 # start, in the folder of its serial, which sherlockos-update reads as the one taken.
-fresh() {
-    rm -rf "$work/fresh"
-    cp -a "$root" "$work/fresh"
-    printf '[options]\nHoldPkg = pacman glibc\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n' \
-        >"$work/fresh/etc/pacman.conf"
-    rm -rf "$work/fresh/etc/pacman.d" "$work/fresh/var/lib/sherlockos-update"
-}
 server=https://github.com/sherlock-kernel/packages/releases/download/repo-2026.11.30-2
 fresh
 check "configure with the release server and the serial of the index" "${recipe[@]}" \
