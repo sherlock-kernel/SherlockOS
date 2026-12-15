@@ -227,8 +227,8 @@ the page. Three tabs:
 - « Instantanés »: the timeline below, read as the tab opens.
 - « Réglages »: the folder and the advanced panel of the form, filled from the sandbox. The
   fields are the form's own messages, taken by the page while it is open. « Appliquer » and
-  « Annuler les changements » once something changed; « Appliquer » checks the spec as the
-  form does, then `Engine::change` makes the sandbox again from its disk, started again if it
+  « Annuler les changements », above the fields (lot L-28: in sight however long the
+  variables are), once something changed; « Appliquer » checks the spec as the form does, then `Engine::change` makes the sandbox again from its disk, started again if it
   ran (« Application des réglages… »); a refusal is said under the settings, kept as typed.
   Under them (lot L-28), « Variables d'environnement »: one `NAME=value` field each, with its
   « Retirer la variable » and « Ajouter une variable » (64 at most; an empty one is dropped; a

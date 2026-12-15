@@ -161,11 +161,9 @@ impl Spec {
         if self.env.len() > MAX_VARIABLES || self.env.iter().any(|pair| !valid_variable(pair)) {
             return Err(Invalid::Variables);
         }
-        if self
-            .command
-            .as_deref()
-            .is_some_and(|c| c.trim().is_empty() || c.len() > MAX_COMMAND || c.contains(['\0', '\n', '\r']))
-        {
+        if self.command.as_deref().is_some_and(|c| {
+            c.trim().is_empty() || c.len() > MAX_COMMAND || c.contains(['\0', '\n', '\r'])
+        }) {
             return Err(Invalid::Command);
         }
         if let Network::Allow { domains } = &self.network

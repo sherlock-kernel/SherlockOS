@@ -356,12 +356,13 @@ impl App {
             Some(failed) => ui::description(failed.as_str()).color(p.salmon_text),
             None => ui::description(t::SBX_SETTINGS_LINE.get()),
         };
+        // « Appliquer » first: in sight however long the variables are (lot L-28).
         column![
+            buttons,
+            said,
             folder_line(settings, free),
             advanced(settings, free),
             environment(settings, free),
-            buttons,
-            said
         ]
         .spacing(metrics::GAP_ICON)
         .into()
