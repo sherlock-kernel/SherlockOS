@@ -466,7 +466,11 @@ mod tests {
             PathBuf::from("/home/lea/Mes captures/l'écran.png"),
         ]);
         let at = (right.x + right.width / 2.0, right.y + right.height / 2.0);
-        let _ = app.update(Message::Dropped(Drop { at, dropped }));
+        let _ = app.update(Message::Dropped(Drop {
+            at,
+            dropped,
+            asked: false,
+        }));
         assert_eq!(app.tabs[0].panes.get(app.tabs[0].focus), Some(&2));
         app.panes[&2].write(b"\r".to_vec());
         let deadline = Instant::now() + Duration::from_secs(10);

@@ -29,6 +29,7 @@ pub mod project;
 pub mod reader;
 pub mod recipes;
 pub mod remote;
+pub mod row_links;
 pub mod sequences;
 pub mod shell;
 pub mod urls;
