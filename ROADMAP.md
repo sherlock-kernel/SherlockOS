@@ -489,7 +489,8 @@ Arch's `linux` and `linux-lts`, copied unchanged with our NVIDIA and Broadcom mo
 
 | ID | Item | State |
 | --- | --- | --- |
-| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | In review |
+| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | Done (#1243) |
+| K-05 | The next kernel tried before Arch ships it: every Monday, NVIDIA's and Broadcom's modules of the set built against Linus's latest release candidate, configured as Arch's `linux`; one issue when they no longer build; never a required check | In review |
 
 ## J7 and J8: NVIDIA, Steam and game mode
 
