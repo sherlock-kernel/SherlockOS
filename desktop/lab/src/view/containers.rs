@@ -261,7 +261,7 @@ pub(super) fn state_line<'a>(tint: Color, said: String) -> Element<'a, Message> 
 }
 
 /// Docker's own words for a failure, when it gave some: for « Détails ».
-fn failure_raw(failure: &Failure) -> Option<&str> {
+pub(super) fn failure_raw(failure: &Failure) -> Option<&str> {
     match failure {
         Failure::Refused(message) => Some(message),
         Failure::Gone | Failure::Silent => None,

@@ -75,7 +75,8 @@ means in our words (lot UX-08, `sherlock_ui::said::docker`: a port taken, a name
 image that cannot be found, no room left, a container that still runs, an account without
 access, the network; « Docker a refusé cette action. » for anything else), with its message
 (its first line, in English, bounded) folded under « Détails » (`component::failure`, which
-the keyboard reaches), « Docker n'a pas répondu à temps. » (the
+the keyboard reaches; the same under a Compose project and under the shelf of images,
+volumes and networks), « Docker n'a pas répondu à temps. » (the
 socket silent, 40 s at most for an action; a stop or a restart gives the container 10 s before
 Docker kills it).
 
