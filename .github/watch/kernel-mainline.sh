@@ -91,8 +91,10 @@ install -d "$work/dkms"
 for module in "nvidia/$nvidia" "broadcom-wl/$wl"; do
     printf '::group::dkms build %s for %s\n' "$module" "$release"
     result=built
-    dkms build --dkmstree "$work/dkms" -m "$module" -k "$release" \
-        --kernelsourcedir "$work/linux" || result=failed
+    # NVIDIA's Kbuild refuses a tree without Module.symvers unless told: its compile tests still
+    # run, its tests of an exported symbol then find none and take their fallback.
+    IGNORE_MISSING_MODULE_SYMVERS=1 dkms build --dkmstree "$work/dkms" -m "$module" \
+        -k "$release" --kernelsourcedir "$work/linux" || result=failed
     # dkms keeps the module's own build log beside its tree.
     find "$work/dkms/${module%%/*}" -name make.log -exec cat {} + 2>/dev/null || true
     printf '::endgroup::\n'

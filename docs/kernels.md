@@ -141,7 +141,9 @@ still build for it. It is never a required check and publishes nothing.
 What it catches: a change of the kernel's interfaces that NVIDIA's or Broadcom's sources (Arch's
 patches included) do not follow yet, the usual breakage of a new kernel. What it does not: the
 kernel itself is not built, so without its `Module.symvers` modpost only warns about a symbol the
-module uses and the kernel no longer exports, and nothing is loaded or booted; that is the set's
+module uses and the kernel no longer exports, NVIDIA's tests of an exported symbol (its
+`conftest.sh`) find none and take their fallback (`IGNORE_MISSING_MODULE_SYMVERS=1`, without
+which its Kbuild refuses the tree), and nothing is loaded or booted; that is the set's
 own pull request's job (« Moving the set », below).
 
 A scheduled or manual run that fails opens one issue, « Noyau mainline : nos modules ne se
