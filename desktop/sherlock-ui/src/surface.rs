@@ -125,11 +125,10 @@ fn is_gpu(renderer: &Renderer) -> bool {
 }
 
 /// The lift of glass at `bounds`, rounded by `radius`, off what is behind it at `opacity` (lot
-/// UI-16): a
-/// hairline of the theme's `dock_rim` just outside the shape, and a soft shadow around it, all
-/// of it past the bounds, so that the translucent glass shows nothing of it. On the GPU the
-/// shadow is blurred and stops at the shape (the quad's own coverage hides it); in software,
-/// whose shadow would fill the shape too, rings laid outward from the rim (`dock::SHADOW_RINGS`).
+/// UI-16): a soft shadow around it, past the bounds, so that the translucent glass shows nothing
+/// of it. No line: the glass's own border is its one edge (lot UI-17). On the GPU the shadow is
+/// blurred and stops at the shape (the quad's own coverage hides it); in software, whose shadow
+/// would fill the shape too, rings laid outward from the shape (`dock::SHADOW_RINGS`).
 pub fn lift(renderer: &mut Renderer, theme: &Theme, bounds: Rectangle, radius: f32, opacity: f32) {
     let palette = crate::theme::palette(theme);
     let faded = |c: Color| Color {
@@ -173,7 +172,7 @@ pub fn lift(renderer: &mut Renderer, theme: &Theme, bounds: Rectangle, radius: f
             Background::Color(iced::Color::TRANSPARENT),
         );
     } else {
-        let mut from = metrics::BORDER_WIDTH;
+        let mut from = 0.0;
         for (width, alpha) in crate::dock::SHADOW_RINGS {
             let color = Color {
                 a: alpha * palette.shadow_base.a,
@@ -183,12 +182,6 @@ pub fn lift(renderer: &mut Renderer, theme: &Theme, bounds: Rectangle, radius: f
             from += width;
         }
     }
-    ring(
-        renderer,
-        0.0,
-        metrics::BORDER_WIDTH,
-        faded(palette.dock_rim),
-    );
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Shadowed<'_, Message> {
