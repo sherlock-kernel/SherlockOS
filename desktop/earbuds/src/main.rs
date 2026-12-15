@@ -15,13 +15,7 @@ use tracing_subscriber::EnvFilter;
 
 fn main() -> ExitCode {
     // Before any thread: the signals blocked here are blocked in every thread spawned after.
-    let signals = match block_signals() {
-        Ok(signals) => Some(signals),
-        Err(error) => {
-            eprintln!("sherlockos-earbuds: signals not blocked: {error}");
-            None
-        }
-    };
+    let signals = block_signals();
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -33,8 +27,11 @@ fn main() -> ExitCode {
     let policy = microphone::kept_file(|key| std::env::var_os(key))
         .map_or_else(Policy::default, Policy::kept_in);
     let policy = Arc::new(Mutex::new(policy));
-    if let Some(signals) = signals {
-        on_signals(signals, audio.clone(), policy.clone());
+    match signals {
+        Ok(signals) => on_signals(signals, audio.clone(), policy.clone()),
+        Err(error) => {
+            tracing::warn!(%error, "signals not blocked: the switch is given back by the next service")
+        }
     }
     let settings = desktop_config::earbuds::config_file(|key| std::env::var_os(key));
     microphone::spawn(audio, settings, policy);
