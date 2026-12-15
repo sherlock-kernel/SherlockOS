@@ -72,6 +72,7 @@ pub mod screencast;
 mod screensaver;
 pub mod screenshot_thumbnail;
 pub mod screenshot_tool;
+pub mod selection_ask;
 mod shell;
 pub mod sherlock_api;
 pub mod stats;
@@ -317,6 +318,8 @@ pub struct State {
     socket_name: Option<OsString>,
     /// The program of Super + Space, if not the usual launcher (`launcher.rs`).
     launcher_program: Option<PathBuf>,
+    /// Sherlock's application, started by the screenshot thumbnail's button (the tests).
+    sherlock_app_program: Option<PathBuf>,
     /// The program of Super + comma, if not Control Room (`launcher.rs`).
     settings_program: Option<PathBuf>,
     /// The program of F4 and of the four finger pinch, if not the usual one (`launcher.rs`).
@@ -373,6 +376,8 @@ pub struct State {
     light: light::Probe,
     /// Super + G's question while windows are open on the desktop (lot J-48).
     game_mode_ask: launcher::GameModeAsk,
+    /// The last selection, for Sherlock's key (lot A-49).
+    selection_ask: selection_ask::SelectionAsk,
     /// The windows socket of Sherlock's windows server (lot A-12).
     sherlock_api: sherlock_api::SherlockApi,
     /// Applications that bring their window forward, and the windows that ask for attention
@@ -564,6 +569,7 @@ impl State {
             x_nvidia_renders: false,
             socket_name: None,
             launcher_program: None,
+            sherlock_app_program: None,
             settings_program: None,
             applications_program: None,
             clipboard_program: None,
@@ -592,6 +598,7 @@ impl State {
             projection: projection::Chooser::default(),
             light: light::Probe::default(),
             game_mode_ask: launcher::GameModeAsk::default(),
+            selection_ask: selection_ask::SelectionAsk::default(),
             sherlock_api: sherlock_api::SherlockApi::default(),
             activation: activation::Activation::new(
                 smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),

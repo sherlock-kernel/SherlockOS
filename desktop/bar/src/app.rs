@@ -341,7 +341,7 @@ impl Bar {
     /// The bar, told of the screens of its surfaces by `shell_events`.
     pub fn new(shell_events: ShellReceiver) -> (Self, Task<Message>) {
         let session = launcher::system::Systemd::from_env();
-        let bar = Self {
+        let mut bar = Self {
             user: user::current(),
             programs: crate::programs::Programs(std::sync::Arc::new(crate::programs::Spawn)),
             game_mode: launcher::system::game_mode_program(|key| std::env::var_os(key)).is_some(),
@@ -349,6 +349,8 @@ impl Bar {
             quick: Quick::new(std::sync::Arc::new(session)),
             ..Self::default()
         };
+        // « Verr. Maj activé » under the Wi-Fi password (lot D-80d).
+        bar.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::session();
         (bar, pins::load())
     }
 
@@ -2008,12 +2010,18 @@ fn on_pointer(event: iced::Event, _: iced::event::Status, _: Id) -> Option<Messa
 }
 
 /// Tab moves the focus; Enter, Space and Escape go to the menu when it is open, to the focused
-/// bar button otherwise.
+/// bar button otherwise. The other keys, pressed or released, read Caps Lock again for the
+/// Wi-Fi password (lot D-80d).
 fn on_key(event: keyboard::Event) -> Option<Message> {
+    let key = matches!(
+        event,
+        keyboard::Event::KeyPressed { .. } | keyboard::Event::KeyReleased { .. }
+    );
     focus::tab(event.clone())
         .map(Message::Focus)
         .or_else(|| page(&event).map(Message::Page))
         .or_else(|| menu::key(event).map(Message::MenuKey))
+        .or_else(|| key.then_some(Message::Quick(quick::Message::Keys)))
 }
 
 /// Page Up and Page Down: the calendar's month before and after.
