@@ -168,8 +168,9 @@ enum Shortcut {
     Screenshot(capture::Kind),
     /// Super + Shift + S (Alt + Shift + S nested): the screenshot tool (lot D-35e).
     ScreenshotTool,
-    /// A key while the screenshot tool is open: every key stays with it.
-    ToolKey(Keysym),
+    /// A key while the screenshot tool is open, and whether Control is held: every key stays
+    /// with it.
+    ToolKey(Keysym, bool),
     /// Escape during a drag and drop (lot D-29c).
     CancelDrag,
     /// L: locks the session (lot D-25a).
@@ -971,7 +972,7 @@ impl State {
             if key_state == KeyState::Released {
                 // Space let go while the area moved: it is drawn again (lot D-35e).
                 if state.screenshot_tool_open() && sym == Keysym::space {
-                    state.tool_key(sym, false);
+                    state.tool_key(sym, mods.ctrl, false);
                 }
                 let len = state.intercepted_keys.len();
                 state.intercepted_keys.retain(|k| *k != key);
@@ -1016,7 +1017,7 @@ impl State {
             }
             if state.screenshot_tool_open() {
                 state.intercepted_keys.push(key);
-                return FilterResult::Intercept(Some(Shortcut::ToolKey(sym)));
+                return FilterResult::Intercept(Some(Shortcut::ToolKey(sym, mods.ctrl)));
             }
             if (state.dragging() || state.dragging_from_x11()) && sym == Keysym::Escape {
                 state.intercepted_keys.push(key);
@@ -1201,8 +1202,8 @@ impl State {
                 self.open_screenshot_tool();
                 return;
             }
-            Shortcut::ToolKey(sym) => {
-                self.tool_key(sym, true);
+            Shortcut::ToolKey(sym, ctrl) => {
+                self.tool_key(sym, ctrl, true);
                 return;
             }
             Shortcut::CancelDrag => {

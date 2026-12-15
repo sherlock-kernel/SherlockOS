@@ -382,6 +382,7 @@ impl App {
     ) -> Element<'a, Message> {
         let font_size = self.font_size;
         let keys = focused && self.palette.is_none();
+        let places = &self.places;
         responsive(move |room| {
             let cell = grid::cell_size(font_size);
             let size = GridSize::fitting(
@@ -392,12 +393,15 @@ impl App {
             let alternate = pane
                 .mode()
                 .contains(alacritty_terminal::term::TermMode::ALT_SCREEN);
-            if !pane.session.integrated || alternate {
-                return grid::grid(pane, keys, font_size, highlights.clone(), size)
+            // Where the pane is drawn, for a drop (lot T-03).
+            let content: Element<'a, Message> = if !pane.session.integrated || alternate {
+                grid::grid(pane, keys, font_size, highlights.clone(), size)
                     .padding(look::GRID_INSET, look::PADDING)
-                    .into();
-            }
-            self.blocks_view(pane, keys, size)
+                    .into()
+            } else {
+                self.blocks_view(pane, keys, size)
+            };
+            crate::place::Placed::new(pane.id, places, content).into()
         })
         .into()
     }

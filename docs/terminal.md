@@ -142,6 +142,7 @@ only as a build-time dependency of a macro crate).
 | Scrollback | 10,000 lines; the wheel (3 lines a notch, smooth on a touchpad), Shift+PageUp/PageDown, Shift+Home/End; Ctrl+Shift+K clears it |
 | Selection | Drag; double click a word, triple click a line, Ctrl+drag a block; dragging past an edge scrolls. The selection goes to the primary selection |
 | Copy and paste | Ctrl+Shift+C, Ctrl+Shift+V; Shift+Insert and the middle button paste the primary selection. A paste is bracketed when the program asks for it, and cannot close its own brackets |
+| Drag and drop | Files dropped (from Evidence, a file manager, the screenshot's thumbnail) type their paths, quoted for the shell and separated by spaces; text dropped types the text. In the pane under the pointer, which takes the keyboard; bracketed as a paste (lot T-03, below) |
 | Search | Ctrl+Shift+F: literal text, case ignored unless the query has a capital; Enter goes to the previous match (up the scrollback), the arrows of the bar both ways; every match on screen is painted, the chosen one in amber |
 | Links | `http(s)://`, `mailto:`, `file://`, `ftp://` are underlined under the pointer; Ctrl+click opens the web and mail ones with `xdg-open`, the right-click menu opens or copies them |
 | Right-click menu | Open and copy a link, copy, paste, select all, split, search, explain the last error, close the pane |
@@ -163,6 +164,37 @@ only as a build-time dependency of a macro crate).
 A shell that exits with 0 closes its pane (its tab, the window with the last); one that fails
 leaves its pane open with « The program stopped (code n). », so that the error of a `-e` command
 stays readable.
+
+## Drag and drop (lot T-03)
+
+Before T-03 nothing could be dropped on Inquiry: the compositor offered the drag, but neither
+winit nor `iced_exwlshell` (the Wayland runtime under iced) answers a `wl_data_device` drag,
+so the window never accepted the offer nor chose an action, and the compositor glided the file
+back. Inquiry now speaks `wl_data_device` itself (`src/dnd.rs`), as Evidence and Control Room
+do: on the runtime's own connection, with an event queue of its own in a thread. The same thread
+serves the text clipboard and the primary selection (`iced_exwlshell::set_text_clipboard`), so
+that smithay-clipboard's second state of the protocol over the same socket does not mix up the
+offers.
+
+- **What it takes**, in this order (`src/dropped.rs`): `text/uri-list` (Evidence, file managers,
+  the thumbnail of a saved screenshot), then text (`text/plain;charset=utf-8`, `UTF8_STRING`,
+  `text/plain`, `STRING`), then `image/png` alone (a screenshot that was not saved: the picture
+  is saved in `~/.cache/inquiry/drops/capture-….png` and typed as that file). Anything else is
+  refused while dragged, so the compositor shows it will not land.
+- **What it types.** Each local `file://` address decoded into its path (another host, `..`, a
+  NUL refused), quoted for the shell: as it is when it holds only plain characters, else between
+  single quotes (`'Mes documents'`, a quote as `'\''`); a name with a line end or bytes that are
+  not UTF-8 as `$'…'` with its bytes escaped (bash and zsh), so that it can never run the line
+  halfway. The paths are separated by spaces, with a space after the last. A list of addresses
+  that are not local files (`https://…`) is typed as text. Text is typed as it is.
+- **Where.** In the pane of the active tab under the pointer (each pane notes where it was
+  drawn, `src/place.rs`: during a drag iced sees no pointer), else the one with the keyboard; it
+  takes the keyboard.
+- **As a paste.** Through `Pane::paste`: between the brackets of a paste when the program asked
+  for them (mode 2004: bash, zsh, fish, vim), so a dropped text with a line end does not run in a
+  shell that brackets; its own closing bracket is taken out.
+- **Bounded.** 32 MiB at most, each piece awaited 5 s, read off the protocol's thread; 10,000
+  files.
 
 ## Keyboard
 
@@ -356,7 +388,7 @@ just before its last byte (CAN), then done by Inquiry.
 
 ## Tests
 
-`cargo test -p terminal`: the keys and shortcuts, the paste, the mouse reports, the colors, the
+`cargo test -p terminal`: the keys and shortcuts, the paste, the drops (the types chosen, `text/uri-list` decoded, the paths quoted, two real panes where a drop types its paths in the one under the pointer), the mouse reports, the colors, the
 links, the command line, the last command and its masking, the marks (split across reads,
 other sequences left alone), the blocks a session makes, the folding, Sherlock's first words and
 the command of his answer, the recipes (justfile, Makefile, package.json and its package
@@ -388,6 +420,9 @@ Five captures are visual references (`desktop/visual-check/references/terminal-*
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).
+- A drop from a Flatpak application that only offers the document portal's key
+  (`application/vnd.portal.filetransfer`) is refused: Evidence reads it, Inquiry not yet.
+  fish does not read `$'…'`: a dropped name with a line end is only safe in bash and zsh.
 - The engine's gaps esctest2 lists (`tests/conformance/expected-failures.txt`): left and right
   margins, rectangular operations, protected cells, DECRQSS, reverse wraparound, line feed mode,
   blink. Modes 47 and 1047 clear the other screen on the way in, as 1049 does. A color asked for

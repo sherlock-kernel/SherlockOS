@@ -1,6 +1,6 @@
 # Screenshots
 
-Lots D-35c and D-35e. The compositor takes screenshots itself, whatever window has the keyboard.
+Lots D-35c, D-35e and D-76. The compositor takes screenshots itself, whatever window has the keyboard.
 
 | Keys | What is taken |
 | --- | --- |
@@ -20,8 +20,15 @@ fades in; it goes the other way on Escape, the right button or « Annuler ».
 | --- | --- |
 | What | « Zone », « Fenêtre », « Écran entier » (Tab goes to the next one) |
 | « Minuteur » | « Non », « 3 s », « 10 s » |
-| « Options » | A menu above it: « Copier seulement » or « Enregistrer et copier »; « Enregistrer dans » « Captures d'écran », « Bureau » or « Documents » (disabled when the image is only copied); « Montrer le curseur » |
-| | « Annuler », « Capturer » (disabled until there is something to take) |
+| « Options » | A menu above it: « Enregistrer dans » « Captures d'écran », « Bureau » or « Documents »; « Montrer le curseur » |
+| | « Annuler », « Capturer » (disabled until there is something to take; hovered, a tooltip above it says « Entrée pour enregistrer, Ctrl + C pour copier ») |
+
+**Save or copy (lot D-76).** Enter or « Capturer » (and a click in « Fenêtre » or « Écran
+entier ») saves the PNG in the chosen folder and puts it in the clipboard. Ctrl + C puts it in
+the clipboard only: no file is written, and the notification says « Capture d'écran copiée ».
+Ctrl + C takes what Enter would: the area drawn in « Zone », the screen under the pointer in
+« Écran entier », the window under the pointer in « Fenêtre ». With a timer, Ctrl + C starts the
+countdown, and the image is copied at its end, without a file.
 
 - **« Zone ».** The cursor is a cross. The screen is dimmed around the area (the scrim color at 60 %).
   Press and drag draws it, with its size in pixels of the screen beside the pointer; once let go
@@ -36,8 +43,8 @@ fades in; it goes the other way on Escape, the right button or « Annuler ».
 - **« Écran entier ».** The screen is outlined; a click or Enter takes the screen under the pointer.
 - **Timer.** With « 3 s » or « 10 s », the tool goes and a countdown shows in the middle of the
   screen; the image is taken at its end, without the countdown.
-- The image always goes to the clipboard. « Copier seulement » writes no file and notifies
-  « Capture d'écran copiée ». « Montrer le curseur » draws the arrow of the house theme where
+- The image always goes to the clipboard; Ctrl + C writes no file and notifies « Capture
+  d'écran copiée ». « Montrer le curseur » draws the arrow of the house theme where
   the pointer is (screen and area only). The choices stay while the session lasts.
 
 ## The thumbnail (lot D-35e)
@@ -46,12 +53,13 @@ After every screenshot, its thumbnail (180 logical pixels on its longest side, r
 border) slides in at the bottom right corner of the screen of the image, and fades out after
 5 s, unless it is held.
 
-- A click opens the file with `xdg-open`, and the thumbnail goes.
+- A click opens the file with `xdg-open`, and the thumbnail goes. After Ctrl + C there is no
+  file: the click opens nothing, and the thumbnail goes.
 - A drag to the right moves it, resisting as a rubber band to the left; let go past 35 % of its
   width, it slides out of the screen; short of it, it springs back.
 - A drag in any other direction carries the image into the application under the pointer: a
   drag and drop the compositor starts (`start_dnd` of smithay), offering `image/png` and, when
-  the file was written, its `text/uri-list`. X11 applications do not take it (no XDND, lot
+  the file was written (not after Ctrl + C), its `text/uri-list`. X11 applications do not take it (no XDND, lot
   D-29c).
 - Hover and press of a button come in the time of a hover; the chosen button of a group has
   the soft accent; a disabled one has the disabled color and takes no click.
@@ -111,17 +119,22 @@ measures of `sherlock_ui::screenshot_tool` are choices of the lot, to review wit
   writes an 800 × 600 PNG of the desktop into a folder of the test's own, notifies a fake
   notification server on a private bus and puts the same bytes in the clipboard; Shift + Print
   Screen gives up with Escape, then takes a 200 × 150 area drawn with the pointer, on Enter.
+  Ctrl + C in the tool (lot D-76) puts a 200 × 150 area, then the whole screen, in the clipboard
+  with « Capture d'écran copiée » and writes no file; its thumbnail's click opens nothing; Enter
+  then writes one.
 - `cargo test -p sherlock-ui --no-default-features --lib screenshot_tool`: the toolbar laid out
-  from 640 × 480 to 3840 × 2160, its buttons, the menu and its disabled folders, the handles,
+  from 640 × 480 to 3840 × 2160, its buttons, the menu and its folders, the tooltip of the keys
+  above « Capturer » kept on screen, the handles,
   the turn over of an area, the rubber band, the thumbnail's place, the shadow of a window.
 - `cargo test -p compositor --lib picture`: the thumbnail rounded, the loupe's large pixels,
   the cursor drawn at its point.
 - The integration test also checks the thumbnail after Print Screen, sprung back after a short
-  drag and thrown away after a long one, and draws the loupe while an area is drawn.
+  drag and thrown away after a long one, and draws the loupe while an area is drawn, and the
+  tooltip of the keys over « Capturer » at 1920 × 1080 and 640 × 480.
 
 ## Manual test
 
 In the real session: each of the three keys, the file in `~/Images/Captures d'écran`, the
 notification, a paste into an application that takes images (`wl-paste -t image/png > a.png`).
 Super + Shift + S: each mode, the handles, Space while drawing, a drag past the edge, the timer,
-« Copier seulement » and the other folders.
+the other folders, and Ctrl + C in each mode (the clipboard filled, no new file), with a timer too.

@@ -4423,6 +4423,7 @@ dependencies = [
  "iced_exwlshell",
  "iced_test",
  "image",
+ "libc",
  "polling",
  "serde_json",
  "sherlock-app",
@@ -4430,6 +4431,8 @@ dependencies = [
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
  "zbus",
 ]
 
