@@ -20,7 +20,7 @@
 # changed there stays.
 #
 # /etc/pam.d/greetd is greetd's file, not ours: a system installed before gets the lines from
-# the migration 0016-login-keyring, a new one from the install recipe, both through `apply`.
+# the migration 0017-login-keyring, a new one from the install recipe, both through `apply`.
 # Left as it is, and said: a file that already names the module (set by hand), a file without
 # an auth or a session line (not a layout this program knows), a system without the module or
 # without greetd's service. Run again, `apply` changes nothing. The file is written beside
