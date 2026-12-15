@@ -115,9 +115,48 @@ device goes. `src/bus.rs`: an entry there and back, and one whose fields do not 
 the entry read; a mode offered reaching its device's driver; a mode not offered, an unknown device,
 a device gone, refused with nothing sent.
 
+## The session service (`sherlockos-earbuds`, lot EB-03c)
+
+Started and kept by `sherlockos-session` in the desktop mode, like the bar; installed in
+`/usr/lib/sherlockos` by the package `sherlockos-shell`. It runs as the user, with no privilege,
+and logs to the session's log. A second one finds the name `org.sherlockos.Earbuds` taken and
+stops.
+
+**Its loop** (`earbuds::service::serve`): BlueZ's objects read at the start, then again at each
+change BlueZ announces (`system_services::bluetooth::changes`), 300 ms after the first of a burst
+(`candidates_of`); BlueZ absent means no candidates. For each `Open` of the supervisor, a thread
+opens the channel (`link::l2cap`) and drives it; each state it reports becomes the device's entry,
+with `Changed`; when it ends, the entry goes, with `Changed`, and the supervisor says when to try
+again. A thread of a channel closed before is never taken for the one opened after it to the same
+device. The candidates and the way to open a channel are given to `serve`, so that the tests give
+their own.
+
+**Tests.** `tests/service.rs`: the service on its own `dbus-daemon`, candidates given by the test,
+fake AirPods behind each channel: the entry published with its signal; a mode taken, one refused;
+the earbuds leaving: the entry gone, the channel closed. A channel that fails tried again 2 s
+later, nothing published for it. `compositor/tests/session.rs`: the session starts it.
+
+**Not tried for real.** The service in a real session against the real BlueZ, the reconnection
+after the earbuds go into their case and out, and two pairs at once.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
 what must be seen.
 
-- EB-02, EB-03a, EB-03b: nothing to try by hand, no program of their own yet.
+- EB-02, EB-03a, EB-03b: nothing to try by hand, no program of their own.
+- EB-03c, the service:
+  1. Install the update, log out and in. `pgrep -a sherlockos-earbud` shows one process.
+  2. Put the AirPods in the ears; wait for the connection sound.
+  3. `busctl --user call org.sherlockos.Earbuds /org/sherlockos/Earbuds org.sherlockos.Earbuds Devices`:
+     one entry, `apple`, the left and right batteries as an iPhone shows them, the case absent,
+     the current mode, `in-ear` twice.
+  4. `busctl --user monitor org.sherlockos.Earbuds` in a terminal; take one earbud out: a
+     `Changed` within a second, the entry says `out` for one of them.
+  5. `busctl --user call org.sherlockos.Earbuds /org/sherlockos/Earbuds org.sherlockos.Earbuds SetMode ss <path> noise-cancellation`
+     (`<path>` from step 3): the noise cancellation comes on, and the entry says so within
+     about a second.
+  6. Change the mode from the stem: the entry follows.
+  7. Put both earbuds in the case and close it: the entry goes. Take them out again: it comes
+     back without restarting anything.
+  8. `~/.local/state/sherlockos/session.log`: no line about the earbuds repeated in a loop.

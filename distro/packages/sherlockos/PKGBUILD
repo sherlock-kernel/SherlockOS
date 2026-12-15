@@ -78,6 +78,7 @@ _programs=(
   autostart
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
+  earbuds
 )
 
 prepare() {
@@ -158,7 +159,7 @@ package_sherlockos-shell() {
   _install_programs bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
     sherlockos-auth \
     notifications sherlockos-lock sherlockos-autostart sherlock-app sherlock-conversations \
-    sherlockos-games
+    sherlockos-games sherlockos-earbuds
   install -Dm755 desktop/compositor/session/sherlockos-session \
     "$pkgdir/usr/lib/sherlockos/sherlockos-session"
   install -Dm755 desktop/compositor/session/sherlockos-mode \
