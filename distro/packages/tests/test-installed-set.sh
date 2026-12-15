@@ -22,8 +22,9 @@ depends_of() {
 }
 
 # wireless-regdb: the Wi-Fi of the country; nano: a text editor in a console (lot G-05);
-# archlinux-appstream-data: the store's catalog of Arch's applications (ADR 0065, lot ST-01).
-REQUIRED=(wireless-regdb nano archlinux-appstream-data)
+# archlinux-appstream-data: the store's catalog of Arch's applications (ADR 0065, lot ST-01);
+# zram-generator: memory swap compressed in memory (lot S-40, ADR 0071).
+REQUIRED=(wireless-regdb nano archlinux-appstream-data zram-generator)
 status=0
 for package in "${REQUIRED[@]}"; do
     found=no
