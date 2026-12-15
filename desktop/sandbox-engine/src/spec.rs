@@ -229,6 +229,22 @@ pub fn valid_image(image: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-/:@".contains(&b))
 }
 
+/// An image named as Docker names it, completed for Podman, which is told no registry to guess
+/// (lot L-31): `postgres:16` is `docker.io/library/postgres:16`, `bitnami/redis` is
+/// `docker.io/bitnami/redis`; a name whose first part is a host (a dot, a port, `localhost`)
+/// is kept.
+pub fn full_image(image: &str) -> String {
+    let image = image.trim();
+    let Some((first, _)) = image.split_once('/') else {
+        return format!("docker.io/library/{image}");
+    };
+    if first.contains(['.', ':']) || first == "localhost" {
+        image.to_owned()
+    } else {
+        format!("docker.io/{image}")
+    }
+}
+
 /// A ready-made sandbox: what « Nouveau bac à sable » offers in one click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Preset {
@@ -451,6 +467,20 @@ impl Preset {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_image_named_as_docker_does_is_completed_for_podman() {
+        use super::full_image;
+        assert_eq!(full_image(" postgres:16 "), "docker.io/library/postgres:16");
+        assert_eq!(full_image("bitnami/redis"), "docker.io/bitnami/redis");
+        assert_eq!(full_image("ghcr.io/owner/tool:1"), "ghcr.io/owner/tool:1");
+        assert_eq!(full_image("localhost:5000/tool"), "localhost:5000/tool");
+        assert_eq!(
+            full_image("localhost/sherlockos-model/api:1"),
+            "localhost/sherlockos-model/api:1"
+        );
+        assert!(super::valid_image(&full_image("nginx@sha256:0a1b")));
+    }
+
     use super::*;
 
     #[test]

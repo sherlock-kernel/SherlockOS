@@ -195,6 +195,14 @@ sizes are not read while an image comes down.
   « Arrêt… », « Suppression… »); the engine's refusal under it.
   A sandbox stopped for its disk says so.
 
+**An image of one's own (lot L-31).** « Options avancées » of « Nouveau bac à sable » ends
+with « Image »: the preset's image in grey, or any image of a registry written as Docker writes
+it (`postgres:16`, `bitnami/redis`, `ghcr.io/owner/tool:1`), completed for Podman
+(`docker.io/library/postgres:16`). The rest of the form stays the preset's; the image is
+downloaded if missing, and its own program (the database, the server) starts beside the
+terminal unless a start command replaces it. « Enregistrer comme modèle » then keeps such a
+sandbox as a preset of one's own.
+
 **Models of one's own (lot L-30).** « Enregistrer comme modèle » on a sandbox's page asks a name
 (the sandbox's by default), then keeps the sandbox as it is: its disk and its settings
 (« Enregistrement du modèle… », then where to find it). The models follow the presets as tiles of their own, « Mon

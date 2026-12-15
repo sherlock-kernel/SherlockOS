@@ -148,6 +148,9 @@ impl App {
         ));
         if form.advanced {
             lines = lines.push(advanced(form, free));
+            if form.model.is_none() {
+                lines = lines.push(image_line(form, free));
+            }
         }
         lines = lines.push(buttons);
         let said: Element<'_, Message> = match (&form.failed, form.creating) {
@@ -880,6 +883,22 @@ pub(super) fn advanced(form: &Form, free: bool) -> Element<'_, Message> {
     container(column![sizes, network, ports, kept].spacing(metrics::GAP_ICON))
         .padding([metrics::GAP_ICON, 0.0])
         .into()
+}
+
+/// The new sandbox's image (lot L-31): the preset's, or one of one's own from a registry.
+fn image_line(form: &Form, free: bool) -> Element<'_, Message> {
+    let line = field(
+        t::SBX_FACT_IMAGE.get(),
+        ui::text_field(
+            form.preset.image,
+            &form.image,
+            free.then_some((|i| bac(Bac::Image(i))) as fn(String) -> Message),
+        )
+        .font(typography::CODE)
+        .width(Length::Fill),
+    );
+    let hint = ui::description(t::SBX_IMAGE_LINE.get()).size(typography::SMALL_SIZE);
+    column![line, hint].spacing(2).into()
 }
 
 /// A field of the advanced panel: its label, then its control.

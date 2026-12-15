@@ -170,6 +170,7 @@ lab-sbx-variable = NOM=valeur
 lab-sbx-variable-add = Ajouter une variable
 lab-sbx-variable-remove = Retirer la variable
 lab-sbx-command = Commande de démarrage
+lab-sbx-image-line = Une image d'un registre (Docker Hub, ghcr.io, quay.io…) à la place de celle du modèle, par exemple postgres:16 : elle est téléchargée, puis son programme démarre. Vide, celle du modèle.
 lab-sbx-command-hint = Par exemple npm run dev
 lab-sbx-command-line = Lancée à chaque démarrage, à côté du terminal, à la place de celle de l'image ; ce qu'elle écrit est dans « Journal ».
 lab-sbx-settings-same = Rien n'a changé.
