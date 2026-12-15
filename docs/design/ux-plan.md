@@ -84,7 +84,7 @@ Linux desktops. What is missing is not taste, it is **coverage and one grammar**
 | Supplies (the store) | `desktop/store` | Ours | None of its own; no keyboard handling at all |
 | Lab | `desktop/lab` | Ours | None of its own; no keyboard handling at all |
 | Games, game mode | `desktop/games-app` | Ours, its own tween engine | Screens, panels, shelves, skeletons; sheets and the toast pop |
-| Sherlock's application | `desktop/sherlock-app` | Ours, always dark | Parts fade in; reads no appearance file |
+| Sherlock's application | `desktop/sherlock-app` | Ours, follows the appearance file since lot A-50 | Parts fade in; a conversation opened rises as a page (`Appear::PAGE`); the Accessibility settings read live |
 | Installer | `desktop/installer` | Ours, dark on purpose | Pages slide |
 | Boot menu, splash, disk password | `distro/packages/sherlockos/boot-theme`, `plymouth` | Ours (lots S-19, S-20, S-31d) | The splash's bar |
 | GTK and Qt applications | `desktop/toolkit-theme` | Our colors on their widgets; their fonts, icons and metrics | Theirs |
