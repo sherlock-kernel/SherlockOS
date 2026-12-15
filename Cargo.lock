@@ -1160,6 +1160,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "earbuds"
+version = "2027.0.0"
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3232,6 +3236,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "owly-session"
+version = "2027.0.0"
+dependencies = [
+ "base64",
+ "libc",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "owned_ttf_parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3951,6 +3966,7 @@ name = "sherlock-app"
 version = "2027.0.0"
 dependencies = [
  "appearance-config",
+ "desktop-config",
  "iced",
  "iced_exwlshell",
  "iced_test",

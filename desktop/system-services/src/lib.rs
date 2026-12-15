@@ -16,6 +16,7 @@ pub mod audio;
 pub mod backlight;
 pub mod battery;
 pub mod bluetooth;
+pub mod bluetooth_agent;
 pub mod bus;
 pub mod conversation;
 pub mod journal;
