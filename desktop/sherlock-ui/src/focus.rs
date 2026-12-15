@@ -296,6 +296,12 @@ pub struct Focusable<'a, Message> {
     id: Option<widget::Id>,
     tab_stop: bool,
     on_arrow: Option<Box<dyn Fn(Arrow) -> Option<Message> + 'a>>,
+    /// Sent after what an arrow sent.
+    after_arrow: Option<Message>,
+    /// A stop without an action of its own (`Focusable::stop`).
+    always: bool,
+    /// Enter and Space press the content where it stands.
+    press_through: bool,
 }
 
 impl<'a, Message> Focusable<'a, Message> {
@@ -314,7 +320,32 @@ impl<'a, Message> Focusable<'a, Message> {
             id: None,
             tab_stop: true,
             on_arrow: None,
+            after_arrow: None,
+            always: false,
+            press_through: false,
         }
+    }
+
+    /// A stop of Tab without an action of its own (lot UX-09): a slider or a dropdown, which
+    /// the arrows change (`on_arrow`). The pointer is the content's, as without the wrapper.
+    pub fn stop(content: impl Into<Element<'a, Message>>, radius: f32) -> Self {
+        let mut stop = Self::new(content, None, radius);
+        stop.always = true;
+        stop
+    }
+
+    /// Enter and Space press the content as the pointer would, in its middle: for a content
+    /// that needs to know where it is when pressed (`list_button`).
+    pub fn press_through(mut self) -> Self {
+        self.press_through = true;
+        self
+    }
+
+    /// A message sent after each one an arrow sent: the release of a slider that tells its
+    /// owner when it is let go.
+    pub fn after_arrow(mut self, message: Option<Message>) -> Self {
+        self.after_arrow = message;
+        self
     }
 
     /// What an arrow key sends while this component has the focus (lot UX-09); nothing sent,
@@ -340,7 +371,7 @@ impl<'a, Message> Focusable<'a, Message> {
 
     /// Whether the focus can reach it.
     fn reachable(&self) -> bool {
-        self.on_activate.is_some() && self.tab_stop
+        (self.on_activate.is_some() || self.always) && self.tab_stop
     }
 
     /// Draws the ring even without focus: used by the gallery.
@@ -450,6 +481,24 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Focusable<'_, Message>
                     shell.capture_event();
                     return;
                 }
+                if self.press_through {
+                    if !repeat {
+                        let middle = mouse::Cursor::Available(layout.bounds().center());
+                        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+                        self.content.as_widget_mut().update(
+                            &mut tree.children[0],
+                            &press,
+                            layout,
+                            middle,
+                            renderer,
+                            clipboard,
+                            shell,
+                            viewport,
+                        );
+                    }
+                    shell.capture_event();
+                    return;
+                }
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(named),
@@ -468,6 +517,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Focusable<'_, Message>
                     .and_then(|(arrow, to)| to(arrow));
                 if let Some(message) = sent {
                     shell.publish(message);
+                    if let Some(after) = &self.after_arrow {
+                        shell.publish(after.clone());
+                    }
                     shell.capture_event();
                     return;
                 }
@@ -503,6 +555,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Focusable<'_, Message>
             viewport,
             renderer,
         );
+        if self.always {
+            return inner;
+        }
         crate::pointer::control(
             inner,
             cursor.is_over(layout.bounds()),

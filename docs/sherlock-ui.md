@@ -282,7 +282,24 @@ Since lot UX-09:
   the window. A program can be used without a pointer when everything the second sends,
   the first sends too: `everything_the_pointer_presses_the_keyboard_presses_too` in
   Supplies and in the Lab. The sweep sees what sends a message on a click; a dropdown, which
-  opens a menu without one, is not seen (the rest of UX-09).
+  opens a menu without one, is not seen.
+
+Since lot UX-09c the slider, the dropdown and the list button take the keyboard; until then
+Tab passed them by, and a volume or a choice among a few could be changed with the pointer
+only, in Control Room, the bar's panels, the installer, the Lab and the game library.
+
+| Component | With the focus |
+| --- | --- |
+| `component::slider`, `held_slider` | A stop of Tab with the ring. Right and up raise it, left and down lower it, by `SLIDER_STEP` (5 of 100), never past its ends; `held_slider` tells its owner it is let go after each step, as the pointer does. A slider without an action is no stop |
+| `component::dropdown` | A stop of Tab with the ring. Down and right take the next choice, up and left the one before, in place, as a closed list does on most desktops; nothing at the ends. Enter does nothing: iced's `pick_list` opens with the pointer only and its menu reads no key |
+| `list_button` (Control Room's lists, popups on Wayland) | The same arrows; Enter and Space open the list where the field is, as a click does |
+
+They are built on `Focusable::stop(content, radius)`, a stop without an action of its own
+whose pointer stays the content's, with `on_arrow`, `after_arrow` (a message after each one
+an arrow sent) and `press_through` (Enter and Space press the content in its middle, for a
+content that must know where it is when pressed). Tests: `tests/keys.rs`. Not done: a menu
+of our own for `dropdown`, opened and walked at the keyboard; Home, End and the page keys
+on a slider.
 
 ### Icons
 
