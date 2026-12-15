@@ -39,7 +39,7 @@ The versions are cut by hand from `main` (`docs/releases.md`); every one is kept
 | `v2027.0.0-beta.1` | The first public preview: what `main` held then | Published on 30 November 2026 |
 | `v2027.0.0-beta.2` | Everything planned up to J6, with NVIDIA's modules (J-10), Secure Boot and the disk unlocked by the TPM, the network install key, Sherlock's application (A-28) and the base with its modules (S-30, ADR 0060) | Published on 2 December 2026 |
 | `v2027.0.0-beta.3` | J7 to J9: Steam and Proton, game mode, Inquiry, Sherlock everywhere | Published on 5 December 2026 |
-| `v2027.0.0-beta.4` | The game mode rebuilt, the other launchers on GE-Proton, the Lab, desktops with an NVIDIA card; its notes (Q-274) | Notes ready, to cut |
+| `v2027.0.0-beta.4` | The game mode rebuilt, the other launchers on GE-Proton, the Lab, desktops with an NVIDIA card; its notes (Q-274) | Published on 14 December 2026 |
 
 From beta 1 on, an installed system is never asked to install again: what changes outside the
 packages goes through a migration of `sherlockos-update`, and the CI updates a system of the last
@@ -341,6 +341,7 @@ on the desktop, is still to be checked on the reference laptop.
 | I-02a to I-10 | The dock, the bar, the launcher, the compositor, the lock, Control Room, the notifications and Sherlock in French and English; the language and the keyboard chosen on the login screen; « Langue et région » in Control Room | Done |
 | I-11 | The installer's `pacstrap` downloads `[multilib]`'s sync database with those of `[core]` and `[extra]`, the recipe checks every repository has one, and the store's test fails without it | Done (#1084) |
 | Q-275 | Beta 3's known limitations checked again: the notifications of the updates and of the drivers, the snapshots' names, the color themes' names and five desktop entries in English too; the fans page's own icon | Done (#1010) |
+| Q-291 | The README in English and in French brought to `main` after beta 4: beta 4's row and the next beta's, what is in it today (Evidence's servers and file picker, Inquiry, screenshots, the clipboard, Supplies, the Lab and its microVMs, the games on Proton, the password sheet, the motion, Sherlock's key, look and MCP servers), Sherlock's sandboxes said as they are (bubblewrap, the Lab's on ADR 0069), the Development module, hybrid machines, captures of the new applications | Done |
 | W-01 | The project's site, built and published with GitHub Pages | Not merged (#548, #549 closed) |
 
 ---
