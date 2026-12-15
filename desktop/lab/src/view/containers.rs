@@ -150,7 +150,7 @@ impl App {
     }
 
     /// « Terminal » while it runs, « Démarrer » or « Arrêter », « Redémarrer » while it runs,
-    /// « Journal », « Détails », « Supprimer » asking first; « En cours… » while Docker acts
+    /// « Journal », « Inspecter », « Supprimer » asking first; « En cours… » while Docker acts
     /// on it, and nothing else pressable meanwhile.
     fn actions<'a>(&'a self, c: &'a Container) -> Element<'a, Message> {
         let logs = ui::secondary_button(t::LOGS.get(), Some(Message::Logs(c.id.clone())));
@@ -193,7 +193,7 @@ impl App {
         buttons
             .push(logs)
             .push(ui::secondary_button(
-                t::SBX_DETAILS.get(),
+                t::CT_INSPECT.get(),
                 Some(Message::Details(c.id.clone())),
             ))
             .push(ui::danger_button(

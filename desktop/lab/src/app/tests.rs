@@ -479,10 +479,15 @@ fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked
     let _ = app.update(Message::ContainerShell(front.clone()));
     assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
 
-    // « Détails »: read once, shown under its row, its variables' values never.
+    // « Inspecter »: read once, shown under its row, its variables' values never.
     let _ = app.update(Message::Details(front.clone()));
     assert!(shows(&app, "Lecture des détails…"));
-    assert!(log.lock().unwrap().iter().any(|l| l.contains(&format!("/containers/{front}/json"))));
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains(&format!("/containers/{front}/json")))
+    );
     let inspect = docker_engine::inspect::of_json(
         serde_json::json!({
             "Created": "2026-12-09T06:59:58.5Z",
@@ -509,9 +514,13 @@ fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked
         assert!(shows(&app, line), "{line} missing");
     }
     assert!(!shows(&app, "abc"));
-    for theme in [Theme::Dark, Theme::Light] {
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(theme);
-        capture(&app, &format!("container-details-{theme}-small"), (760.0, 620.0));
+        capture(
+            &app,
+            &format!("container-details-{said}-small"),
+            (760.0, 620.0),
+        );
     }
     color::set_active(Theme::Dark);
     assert!(
@@ -525,7 +534,10 @@ fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked
     let _ = app.update(Message::Act(db.clone(), Action::Remove));
     assert_eq!(app.busy, None, "not without its confirmation");
     let _ = app.update(Message::AskRemoveContainer(db.clone()));
-    assert!(shows(&app, "Supprimer le conteneur shop-db-1\u{a0}? Ses volumes sont gardés."));
+    assert!(shows(
+        &app,
+        "Supprimer le conteneur shop-db-1\u{a0}? Ses volumes sont gardés."
+    ));
     assert!(matches!(app.back(), Some(Message::CancelRemoveContainer)));
     let _ = app.update(Message::Act(db.clone(), Action::Remove));
     assert_eq!(app.busy.as_deref(), Some(db.as_str()));

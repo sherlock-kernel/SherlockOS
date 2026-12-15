@@ -218,6 +218,7 @@ pub mod text {
     pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
     pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
     /// A container's terminal, details and removal (lot L-27).
+    pub const CT_INSPECT: Tr = Tr("lab-ct-inspect");
     pub const CT_DETAILS_READING: Tr = Tr("lab-ct-details-reading");
     pub const CT_IMAGE: Tr = Tr("lab-ct-image");
     pub const CT_COMMAND: Tr = Tr("lab-ct-command");

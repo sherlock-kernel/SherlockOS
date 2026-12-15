@@ -214,6 +214,7 @@ lab-sbx-duplicating = Duplicating…
 
 # A container's terminal, details and removal (lot L-27).
 lab-ct-remove-ask = Delete the container { $name }? Its volumes are kept.
+lab-ct-inspect = Inspect
 lab-ct-details-reading = Reading the details…
 lab-ct-image = Image
 lab-ct-command = Command
