@@ -4,6 +4,8 @@
 
 pub mod app;
 pub mod conversations;
+pub mod dnd;
+pub mod dropped;
 pub mod instance;
 pub mod journal;
 pub mod markdown;
