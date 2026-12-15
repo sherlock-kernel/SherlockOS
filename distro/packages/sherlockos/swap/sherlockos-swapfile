@@ -1,0 +1,116 @@
+#!/bin/sh
+# The swap file of SherlockOS (lot S-40, ADR 0071, docs/disk.md): the backstop on the disk behind
+# zram, as Windows has its page file. It lives in the subvolume @swap, mounted on /swap, so that
+# snapper's snapshots of @ never hold it and it never stops one; fstab turns it on at priority 10,
+# after zram's 100: the kernel swaps to memory first, to the disk when zram is full.
+#
+#   sherlockos-swapfile [--now]
+#
+# Makes /swap/swapfile and adds its line to /etc/fstab, unless
+#   - a swap on a disk is there already: a line of type swap in fstab, or a swap that is on and is
+#     not zram. The user's partition or file is left as it is, and no second one is added;
+#   - /swap is not the subvolume @swap of btrfs: not SherlockOS's layout;
+#   - the disk has less than 64 GiB free.
+# Its size: the memory, rounded up to a whole GiB, 4 GiB at least and 8 GiB at most.
+#
+# --now: turned on at once, on a running system (the migration 0016-swap); without it, at the
+# next start (the installer, in the chroot of the new system).
+#
+# Says what it did on its standard output. Exit status 0 when the file is made or there is a
+# reason not to make it; 1 when making or turning it on failed, and then neither the file nor its
+# line is left; 2 for a wrong use.
+#
+# SHERLOCKOS_ROOT, for the tests only: the folder that stands for /.
+set -eu
+
+root="${SHERLOCKOS_ROOT:-}"
+fstab="$root/etc/fstab"
+file=/swap/swapfile
+gib=1073741824
+needed_gib=64
+
+now=0
+case "${1:-}" in
+--now) now=1 ;;
+"") ;;
+*)
+	echo "usage: sherlockos-swapfile [--now]" >&2
+	exit 2
+	;;
+esac
+
+# The swaps fstab lists, one a line.
+listed=$(awk '$1 !~ /^#/ && $3 == "swap" { print $1 }' "$fstab")
+if [ "$listed" = "$file" ]; then
+	echo "$file is in $fstab already"
+	if [ "$now" = 1 ] && ! swapon --show=NAME --noheadings | grep -qx "$file"; then
+		swapon --priority 10 "$file"
+		echo "$file turned on"
+	fi
+	exit 0
+fi
+if [ -n "$listed" ]; then
+	echo "a swap is in $fstab already ($(echo "$listed" | tr '\n' ' ' | sed 's/ $//')): no swap file added"
+	exit 0
+fi
+# A swap turned on by hand or by another tool than fstab, zram aside.
+active=$(swapon --show=NAME --noheadings | grep -v '^/dev/zram' || true)
+if [ -n "$active" ]; then
+	echo "a swap is on already ($(echo "$active" | tr '\n' ' ' | sed 's/ $//')): no swap file added"
+	exit 0
+fi
+if [ -e "$root$file" ]; then
+	echo "$file is there but not in $fstab: left as it is"
+	exit 0
+fi
+
+options=$(findmnt -n -o FSTYPE,OPTIONS --mountpoint /swap || true)
+case "${options%% *}:,${options#* }," in
+btrfs:*,subvol=/@swap,*) ;;
+*)
+	echo "/swap is not the subvolume @swap of btrfs: no swap file"
+	exit 0
+	;;
+esac
+
+memory=$(awk '$1 == "MemTotal:" { print $2 }' "$root/proc/meminfo")
+size=$(((${memory:-0} + 1048575) / 1048576))
+[ "$size" -ge 4 ] || size=4
+[ "$size" -le 8 ] || size=8
+
+free=$(df -B1 --output=avail "$root/swap" | tail -n 1 | tr -d ' ')
+case "$free" in
+'' | *[!0-9]*)
+	echo "the free room of /swap cannot be read: no swap file"
+	exit 0
+	;;
+esac
+if [ "$free" -lt $((needed_gib * gib)) ]; then
+	echo "$((free / gib)) GiB free on the disk, $needed_gib needed: no swap file"
+	exit 0
+fi
+
+# Made whole, then listed: a file that cannot be made leaves nothing behind.
+if ! btrfs filesystem mkswapfile --size "${size}g" --uuid clear "$root$file"; then
+	rm -f "$root$file"
+	echo "error: btrfs could not make $file"
+	exit 1
+fi
+{
+	cat "$fstab"
+	echo "# The swap file, after zram (sherlockos-swapfile, docs/disk.md)."
+	echo "$file none swap defaults,pri=10 0 0"
+} >"$fstab.new"
+mv -f "$fstab.new" "$fstab"
+echo "$file made: $size GiB, at priority 10, after zram"
+
+if [ "$now" = 1 ]; then
+	if ! swapon --priority 10 "$file"; then
+		grep -v -e "^$file " -e '^# The swap file, after zram' "$fstab" >"$fstab.new" || true
+		mv -f "$fstab.new" "$fstab"
+		rm -f "$root$file"
+		echo "error: $file could not be turned on: removed"
+		exit 1
+	fi
+	echo "$file turned on"
+fi

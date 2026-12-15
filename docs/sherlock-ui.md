@@ -329,6 +329,14 @@ them. `component::warning(line)` is a warning: the triangle and the line, both i
 `salmon_text` (darker on the light theme, for its contrast), for the installer's and the
 settings' warnings.
 
+`component::failure(sentence, raw, open, toggle)` is a failure said in our words (lot UX-08):
+the sentence in `salmon_text`, then « Détails » (`common-details`, « Masquer les détails »
+once unfolded), a quiet toggle the keyboard reaches, which unfolds the line of the program
+that failed in an inset block of the code font. Without a line there is no toggle. The rule
+it carries: a program's own line (« exit status: 126 », the last line of `gio` or of
+`docker`) is never the sentence shown, and is never thrown away either. The caller keeps
+`open`. First used by the installer (`docs/installer.md`).
+
 **The sixth lot** (lot E-20d): six more pictures of the author, reduced and tinted the same way:
 `Icon::Update` (a circular arrow closing downwards: « Mises à jour » in Control Room's sidebar
 and at the head of its page), `Icon::Shield` (the security fixes), `Icon::Chip` (the drivers, the
