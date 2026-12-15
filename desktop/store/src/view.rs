@@ -7,6 +7,7 @@ use iced::widget::{
     Column, Row, Space, button, column, container, image, mouse_area, row, space, svg, text,
 };
 use iced::{Alignment, Element, Length, Padding};
+use sherlock_ui::animated::reveal;
 use sherlock_ui::app_icon::AppIcon;
 use sherlock_ui::categories::Category;
 use sherlock_ui::component as ui;
@@ -188,8 +189,10 @@ impl App {
     /// The page: its title and line, then what it holds; or the sheet open over it.
     fn page(&self) -> Element<'_, Message> {
         let (vertical, horizontal) = look::PAGE_PADDING;
+        // What takes the place of a page arrives as a page (lot UX-02): the sheet too.
+        let pose = self.page_pose();
         if let Some((entry, sheet)) = self.sheet_app() {
-            return container(self.sheet(entry, sheet))
+            return container(reveal(self.sheet(entry, sheet)).pose(pose))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .padding([vertical, horizontal])
@@ -238,7 +241,7 @@ impl App {
         if !line.is_empty() {
             texts = texts.push(ui::description(line));
         }
-        container(column![texts, content].spacing(look::PAGE_GAP))
+        container(reveal(column![texts, content].spacing(look::PAGE_GAP)).pose(pose))
             .width(Length::Fill)
             .height(Length::Fill)
             .padding([vertical, horizontal])

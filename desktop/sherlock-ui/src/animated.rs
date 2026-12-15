@@ -499,6 +499,15 @@ impl<Message> Reveal<'_, Message> {
         self
     }
 
+    /// Drawn as `pose` says (lot UX-02): the opacity, the rise and the scale, around its
+    /// center, that `motion::Appear` computes for a sheet, a page, a toast or a row at one
+    /// instant of its arrival or of its leaving. At `Pose::REST` it is its content.
+    pub fn pose(self, pose: crate::motion::Pose) -> Self {
+        self.opacity(pose.opacity)
+            .offset(0.0, pose.offset)
+            .scale(pose.scale, (0.5, 0.5))
+    }
+
     /// While it moves, nothing is drawn further than `margin` from its bounds: a page that
     /// slides stays inside the glass of its panel, its padding being `margin`.
     pub fn clip_margin(mut self, margin: f32) -> Self {
@@ -1151,6 +1160,27 @@ mod tests {
     use super::*;
 
     const MS: Duration = Duration::from_millis(1);
+
+    #[test]
+    fn a_pose_is_drawn_as_it_says_and_at_rest_changes_nothing() {
+        use crate::motion::Pose;
+        let content = || iced::widget::Space::new();
+        let rest: Reveal<'_, ()> = reveal(content()).pose(Pose::REST);
+        assert_eq!(
+            (rest.opacity, rest.offset, rest.scale),
+            (1.0, Vector::ZERO, 1.0)
+        );
+        let pose = Pose {
+            opacity: 0.25,
+            offset: 9.0,
+            scale: 0.97,
+        };
+        let moving: Reveal<'_, ()> = reveal(content()).pose(pose);
+        assert_eq!(moving.opacity, 0.25);
+        // Below its place, never sideways; scaled around its center.
+        assert_eq!(moving.offset, Vector::new(0.0, 9.0));
+        assert_eq!((moving.scale, moving.origin), (0.97, (0.5, 0.5)));
+    }
 
     #[test]
     fn the_veil_fades_in_and_out_within_a_hover() {

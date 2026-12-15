@@ -83,9 +83,8 @@ pub const CRUMB_MAX_WIDTH: f32 = 180.0;
 /// The breadcrumb and the text field cross-fade in this time, each way.
 pub const PATH_SWITCH: std::time::Duration = std::time::Duration::from_millis(160);
 /// A path that leads nowhere: the field shakes three times, as macOS says no.
-pub const PATH_SHAKE: std::time::Duration = std::time::Duration::from_millis(450);
-pub const PATH_SHAKES: f32 = 3.0;
-pub const PATH_SHAKE_AMPLITUDE: f32 = 8.0;
+pub const PATH_SHAKE: std::time::Duration = crate::motion::SHAKE;
+pub const PATH_SHAKE_AMPLITUDE: f32 = crate::motion::SHAKE_FIELD;
 /// The completion list: rows shown at most before it scrolls, and how far it slides in.
 pub const COMPLETION_ROWS: f32 = 8.0;
 pub const COMPLETION_SLIDE: f32 = 6.0;

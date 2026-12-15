@@ -959,7 +959,7 @@ for `network::ACTIVATION_LIMIT` (60 s) at most. The tile and the network's line 
 and a second click waits. Activated, the
 network shows checked. Deactivated without secrets or after a failed login (reasons 9 and
 10), the password was wrong: the line and the tile say « Mot de passe incorrect », the field
-comes back under the line and shakes as on the lock screen (`panels::shake`). Another reason
+comes back under the line and shakes as on the lock screen (`motion::shake`). Another reason
 says « Connexion impossible », the limit « Le réseau ne répond pas ». A connection the bar
 created for that join is deleted when it fails: NetworkManager never keeps a wrong password. A
 saved network whose password is typed again keeps its connection: the new password replaces
