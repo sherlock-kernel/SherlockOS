@@ -186,8 +186,11 @@ log, and the check is green in a few seconds on GitHub's machines.
   (`sherlock/sherlockd/tests/sandboxes_server.rs`, lot A-29), the user namespaces that Ubuntu
   24.04's AppArmor restricts being allowed by `sysctl` first. `libarchive-tools` gives `bsdtar`,
   with which Evidence extracts and makes archives (`desktop/evidence/src/archive.rs`, lot E-28):
-  its tests fail without it. Any system library added here is also added to the prerequisites of the
-  local machine.
+  its tests fail without it. `gvfs`, `gvfs-backends`, `gvfs-fuse` and `fuse3` mount, and `rclone`
+  and `python3-pyftpdlib` serve on the loopback, the throwaway SFTP, FTP and WebDAV servers of
+  Evidence's server tests (`desktop/evidence/tests/servers.rs`, lot E-36); `EVIDENCE_SERVER_TESTS=required`
+  makes them fail rather than skip when one is missing. Any system library added here is also
+  added to the prerequisites of the local machine.
 - **Mascot.** `just mascot` downloads the 3D model of Sherlock (`sherlock.glb`, 1.4 MiB) from
   the public repository `dodolereporter/sherlock`, at the revision and SHA-256 pinned in the
   `justfile`: it is not in this repository (ADR 0024). `just verify` then runs with
@@ -474,7 +477,9 @@ Debian), the compositor libraries (`libxkbcommon-dev`, `libwayland-dev`, `libude
 (`xwayland` package on Debian), Mesa's EGL (`libegl-mesa0`, without which the genie test only
 says it has nothing to draw with), `dbus-daemon` (package of the same name), `bwrap` (`bubblewrap`; without it the sandboxes
 server's tests say so and pass), `bsdtar` (`libarchive-tools` on Debian, `libarchive` on Arch;
-Evidence's archive tests need it) and, for the
+Evidence's archive tests need it), gvfs with its FUSE folder, `rclone` and Python's `pyftpdlib`
+(`gvfs gvfs-backends gvfs-fuse rclone python3-pyftpdlib` on Debian, `gvfs gvfs-dnssd rclone
+python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
 they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it
