@@ -165,6 +165,20 @@ modes and « Transparence ». `sherlock-ui`: every text in both languages.
 **Not tried for real.** The panel against the real service and real earbuds: how fast a mode
 chosen shows as confirmed, and the levels as the earbuds report them.
 
+## Control Room's Bluetooth page (lot EB-04b)
+
+Under a connected paired device the service talks to, between its name and its buttons: the same
+batteries as in the control centre, then « Mode d'écoute » over the segmented control with the
+modes' full names. The page reads `Devices()` when it opens and follows `Changed` (and the service
+starting or stopping) while it is open, beside BlueZ's changes; a mode is asked as in the
+control centre, and a refusal shows in red under the control.
+
+**Tests.** `control-room` scenario `captures_of_the_bluetooth_page`:
+`control-room-bluetooth-earbuds-wide-dark`, and a click on « Réduction de bruit » asks that mode
+of the right device.
+
+**Not tried for real.** As for the control centre.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
@@ -196,3 +210,9 @@ what must be seen.
      within about a second, the panel open.
   4. Stop the service (`pkill sherlockos-earbud`): the batteries and the modes go, the line
      stays; it comes back by itself once the session restarts the service.
+- EB-04b, Control Room:
+  1. With the AirPods in the ears, open Control Room › Bluetooth: under the AirPods, their
+     batteries as in the control centre, then the four modes with their full names.
+  2. Click « Réduction de bruit »: the noise cancellation comes on; change the mode from the
+     stem: the page follows within about a second.
+  3. Disconnect the AirPods from the page: the batteries and the modes go with the connection.

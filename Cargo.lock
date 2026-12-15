@@ -762,6 +762,7 @@ dependencies = [
  "desktop-config",
  "dock-config",
  "docker-engine",
+ "earbuds",
  "iced",
  "iced_exwlshell",
  "iced_runtime",

@@ -44,6 +44,9 @@ mime-apps = { path = "../mime-apps" }
 # Outputs, microphones and their volumes through `pactl`, as the bar and the media keys
 # (workspace crate).
 system-services = { path = "../system-services" }
+# The earbuds' batteries and listening mode, from their session service (ADR 0073, workspace
+# crate).
+earbuds = { path = "../earbuds" }
 # BlueZ on the system bus for the Bluetooth page (lot D-26o): the version and features the bar
 # pins (its own small executor, no tokio).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }

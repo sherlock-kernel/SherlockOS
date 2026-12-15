@@ -577,7 +577,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-03c | The service's loop, the program, the session and the package | In review |
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | In progress (EB-04a, EB-04b) |
 | EB-04a | The control centre: the batteries and the listening mode under the earbuds' line, the drawing shared with Control Room | In review |
-| EB-04b | Control Room's Bluetooth page: the same, with the modes' full names | Planned |
+| EB-04b | Control Room's Bluetooth page: the same, with the modes' full names | In review |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
 | EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Planned |
