@@ -386,7 +386,7 @@ Code and Docker.
 | A-44 | Control Room's « Serveurs MCP »: the user's servers on Sherlock's page, switched, checked (tools and time, or why not), each tool on its switch, the server's log, added by a command line, removed, Claude Desktop's imported | Done |
 | A-45 | The launcher learns: an application started ranks first among matches as good (frecency, `launcher-recents`), the last ones under « Récents » on an empty query, Control Room's pages under « Réglages » | Done |
 | A-46 | Actions on a launcher result, Ctrl + K or a right click: the dock for an application; Evidence, copy the path, open with, ask Sherlock for a file | Done |
-| A-47 | Sherlock's application takes drops and pasted images; Up edits the last request | Planned |
+| A-47 | Sherlock's application takes drops: files attached, a picture without a file saved then attached, text written in the field (`wl_data_device`, as Inquiry); Up in the empty field brings the last request back | Done |
 | A-48 | More launcher sources: windows, clipboard history, emoji, units | Planned |
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
@@ -554,7 +554,7 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | ID | Item | State |
 | --- | --- | --- |
 | UX-00 | The audit and the plan: surfaces, windows without our style, motion (what exists, what is missing, reduced motion), consistency, the comparison, the direction (motion principles and tokens, materials, sound, micro-interactions), the lots | Done |
-| UX-01 | SherlockOS's polkit agent for the desktop session, in place of KDE's: the application that asks, the action in a plain sentence, the fingerprint reader, a shake on a wrong password; migration for installed systems | Planned |
+| UX-01 | SherlockOS's polkit agent for the desktop session, in place of KDE's: the application that asks, the action in a plain sentence, the fingerprint reader, a shake on a wrong password; migration for installed systems | Done |
 | UX-02 | The motion system: role tokens, `shake`, `Appear` and `stagger` helpers; one shake instead of four; windows open and close at once under « Réduire les animations »; Supplies' pages | Done |
 | UX-03 | Reduced motion everywhere: springs and fades settle at once, the compositor's slides, the programs that never read the setting | Planned |
 | UX-04 | The keyring opens with the session; what is still asked (another keyring, a GPG passphrase) in our sheet | Planned |
@@ -563,6 +563,7 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
 | UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
 | UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | Planned |
+| UX-09a | Supplies' keyboard, a first part of UX-09: Escape goes back one thing at a time (the plan asked, the sheet, the search), Ctrl + F goes to the search field, Tab and Shift + Tab move the focus | Done |
 | UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste » | Planned |
 | UX-11 | Sheets and pages in Evidence, Inquiry, the game mode and the Lab, on the motion helpers | Planned |
 | UX-12 | Rows that arrive and leave, in every list | Planned |

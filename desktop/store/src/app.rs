@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use app_catalog::{Bounds, Locations};
-use iced::{Event, Subscription, Task, event, window};
+use iced::{Event, Subscription, Task, event, keyboard, window};
 use icon_theme::Lookup;
 use sherlock_ui::categories::Category;
 use sherlock_ui::color::{Theme, ThemeFade};
@@ -78,6 +78,13 @@ pub enum Message {
     OpenSheet(String),
     /// « Retour »: the page under the sheet again.
     CloseSheet,
+    /// Escape (lot UX-09): what is open closes, one thing at a time: the plan asked, then
+    /// the sheet, then the search.
+    Back,
+    /// Ctrl + F: the search field takes the keyboard.
+    FocusSearch,
+    /// Tab and Shift + Tab: the focus moves.
+    Focus(sherlock_ui::focus::Direction),
     /// The source the sheet shows and installs from: its place in the offers.
     Choose(usize),
     /// The sandbox of a Flatpak read, for the application of this id.
@@ -181,6 +188,25 @@ pub struct App {
     arrived: Option<Instant>,
     /// The instant of the last frame, which the page's arrival is drawn at.
     now: Instant,
+}
+
+/// What a key asks of the window (lot UX-09): Escape goes back, Ctrl + F goes to the search
+/// field, Tab and Shift + Tab move the focus. Any other key is the focused field's.
+pub fn key(event: keyboard::Event) -> Option<Message> {
+    use keyboard::Key;
+    use keyboard::key::Named;
+    match &event {
+        keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Escape),
+            ..
+        } => Some(Message::Back),
+        keyboard::Event::KeyPressed {
+            key: Key::Character(letter),
+            modifiers,
+            ..
+        } if modifiers.command() && letter.as_str() == "f" => Some(Message::FocusSearch),
+        _ => sherlock_ui::focus::tab(event).map(Message::Focus),
+    }
 }
 
 impl App {
@@ -334,6 +360,25 @@ impl App {
                     self.turn_page();
                 }
             }
+            Message::Back => {
+                if let Some(sheet) = &mut self.sheet {
+                    if matches!(sheet.action, crate::sheet::Action::Asked) {
+                        // « Annuler »'s: the plan asked folds back, the sheet stays.
+                        sheet.action = crate::sheet::Action::Idle;
+                    } else {
+                        self.sheet = None;
+                        self.turn_page();
+                    }
+                } else if self.searching() {
+                    self.query.clear();
+                    self.turn_page();
+                    return self.list();
+                }
+            }
+            Message::FocusSearch => {
+                return iced::widget::operation::focus(crate::view::SEARCH);
+            }
+            Message::Focus(direction) => return sherlock_ui::focus::advance(direction),
             Message::Choose(offer) => return self.choose(offer),
             Message::SandboxRead(id, sandbox) => {
                 if let Some(sheet) = self.sheet.as_mut().filter(|s| s.id == id) {
@@ -662,6 +707,7 @@ impl App {
             Event::Window(window::Event::CloseRequested) => {
                 Some(Message::Window(WindowAction::Close))
             }
+            Event::Keyboard(event) => key(event),
             _ => None,
         });
         let follow = match self.following() {

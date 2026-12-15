@@ -86,6 +86,8 @@ pub enum Message {
     Pin,
     Dismiss,
     Fix(crate::outside::Fix),
+    /// Something dropped on the window (lot A-47): files attached, text written in the field.
+    Dropped(crate::dnd::Drop),
 }
 
 /// What a key of the window does (lot A-36).
@@ -318,6 +320,17 @@ impl App {
                 self.field = iced::widget::text_editor::Content::with_text(&text);
                 self.composer = text;
             }
+            // Up in the empty field: the last request back in it, to change and send again
+            // (lot A-47, as ChatGPT's).
+            Message::Edit(iced::widget::text_editor::Action::Move(
+                iced::widget::text_editor::Motion::Up,
+            )) if self.composer.trim().is_empty() && self.thread.last_request().is_some() => {
+                let last = self.thread.last_request().unwrap_or_default().to_owned();
+                let _ = self.update(Message::Compose(last));
+                self.field.perform(iced::widget::text_editor::Action::Move(
+                    iced::widget::text_editor::Motion::DocumentEnd,
+                ));
+            }
             Message::Edit(action) => {
                 self.field.perform(action);
                 self.composer = self.field.text();
@@ -437,14 +450,8 @@ impl App {
             }
             Message::Dismiss => self.notice = None,
             Message::Fix(fix) => fix.open(),
-            Message::Instance(Asked::Attach(path)) => {
-                let path = path.display().to_string();
-                if !self.attached.contains(&path)
-                    && self.attached.len() < sherlock_conversations::service::MAX_ATTACHMENTS
-                {
-                    self.attached.push(path);
-                }
-            }
+            Message::Instance(Asked::Attach(path)) => self.attach(&path),
+            Message::Dropped(drop) => return self.dropped(drop.dropped),
             Message::Project(edit) => return self.edit(edit),
             Message::Journal => {
                 if self.journal.take().is_none() {
@@ -546,6 +553,40 @@ impl App {
     }
 
     /// Sends the last request again, with the files of the conversation (« Réessayer »).
+    /// `path` attached to the next request, once, `MAX_ATTACHMENTS` at most (lot A-28f).
+    fn attach(&mut self, path: &std::path::Path) {
+        let path = path.display().to_string();
+        if !self.attached.contains(&path)
+            && self.attached.len() < sherlock_conversations::service::MAX_ATTACHMENTS
+        {
+            self.attached.push(path);
+        }
+    }
+
+    /// A drop (lot A-47): its files attached to the next request, as « Continuer dans
+    /// Sherlock » from Evidence does; its text written in the field where it ends; the field
+    /// focused, to send.
+    fn dropped(&mut self, dropped: crate::dropped::Dropped) -> Task<Message> {
+        use iced::widget::text_editor::{Action, Edit, Motion};
+        match dropped {
+            crate::dropped::Dropped::Paths(paths) => {
+                for path in &paths {
+                    self.attach(path);
+                }
+            }
+            crate::dropped::Dropped::Text(text) => {
+                self.field.perform(Action::Move(Motion::DocumentEnd));
+                if !self.composer.is_empty() && !self.composer.ends_with(char::is_whitespace) {
+                    self.field.perform(Action::Edit(Edit::Insert(' ')));
+                }
+                self.field
+                    .perform(Action::Edit(Edit::Paste(std::sync::Arc::new(text))));
+                self.composer = self.field.text();
+            }
+        }
+        iced::widget::operation::focus(crate::view::FIELD)
+    }
+
     fn retry(&mut self) -> Task<Message> {
         if self.sending || self.thread.running {
             return Task::none();
@@ -600,6 +641,7 @@ impl App {
             frames,
             keys,
             Subscription::run(instance::asked).map(Message::Instance),
+            Subscription::run(crate::dnd::drops).map(Message::Dropped),
             window::resize_events().map(|(_, size)| Message::Resized(size)),
             window::close_events().map(Message::WindowClosed),
         ])
