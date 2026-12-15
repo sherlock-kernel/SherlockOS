@@ -607,6 +607,18 @@ pub fn thread_with(
                 Some(rendered) => crate::markdown::view(rendered.items()),
                 None => words(said).into(),
             },
+            // Once ended, the steps fold into one line that opens them (lot A-51); live,
+            // each shows. Inquiry's panel (without `actions`) shows them all.
+            Part::Steps(steps) if actions && folds(steps, now) => {
+                let open = thread.unfolded.contains(&place);
+                let line = folded_steps(steps, open, place);
+                match open {
+                    true => column![line, stream::view(steps, now)]
+                        .spacing(metrics::GAP_TIGHT)
+                        .into(),
+                    false => line,
+                }
+            }
             Part::Steps(steps) => stream::view(steps, now),
             Part::Failed(failure) => failure_card(*failure, actions),
         };
@@ -723,6 +735,61 @@ impl App {
             false => t::SEND.get(),
         }
     }
+}
+
+/// Whether a stream of steps folds into one line (lot A-51): it ended (none runs nor waits
+/// for the consent) and holds more than one step.
+pub fn folds(steps: &stream::Steps, now: std::time::Duration) -> bool {
+    use stream::State;
+    steps.lines.len() > 1
+        && steps
+            .lines
+            .iter()
+            .all(|line| !matches!(line.shown(now), State::Running | State::Waiting))
+}
+
+/// An ended stream folded into one line (lot A-51): a green check when every step was done, a
+/// salmon cross when one was refused or failed, a grey one when the request stopped first;
+/// how many steps; the chevron that opens them.
+fn folded_steps(steps: &stream::Steps, open: bool, place: usize) -> Element<'static, Message> {
+    use stream::State;
+    let p = color::palette();
+    let states = || steps.lines.iter().map(|line| line.state);
+    let (glyph, tint) = if states().all(|s| s == State::Done) {
+        (sherlock_ui::icon::Icon::Check, p.accent_text)
+    } else if states().any(|s| matches!(s, State::Failed | State::Refused)) {
+        (sherlock_ui::icon::Icon::Close, p.salmon_text)
+    } else {
+        (sherlock_ui::icon::Icon::Close, p.text_tertiary)
+    };
+    let chevron = match open {
+        true => sherlock_ui::icon::Icon::ChevronDown,
+        false => sherlock_ui::icon::Icon::Chevron,
+    };
+    let line = row![
+        ui::icon(glyph, stream::MARK, tint),
+        text(t::steps_count(steps.lines.len()))
+            .size(stream::TEXT_SIZE)
+            .color(p.text_secondary),
+        ui::icon(chevron, stream::MARK, p.text_tertiary),
+    ]
+    .spacing(metrics::GAP_ICON)
+    .align_y(Alignment::Center);
+    let label = match open {
+        true => t::FOLD.get(),
+        false => t::UNFOLD.get(),
+    };
+    iced::widget::tooltip(
+        button(line)
+            .padding([2.0, stream::LINE_PADDING])
+            .on_press(Message::Fold(place))
+            .style(theme::icon_button),
+        container(text(label).size(typography::SMALL_SIZE))
+            .padding(metrics::GAP_TIGHT)
+            .style(theme::tooltip),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
 }
 
 /// A quiet button under an answer (lot A-50): its icon, its words as its tooltip.
