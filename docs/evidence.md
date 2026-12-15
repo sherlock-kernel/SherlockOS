@@ -329,7 +329,9 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   in the consent window (`docs/sherlock-everywhere.md`).
 - Context menu as on the design board. « Ouvrir avec » lists the installed applications that open the
   file's type (from their `.desktop` files, with their icon, the default first and checked),
-  then « Terminal, dans ce dossier », « Autre application… » (a chooser of every application, with
+  then « Terminal, dans ce dossier », « Ouvrir dans un bac à sable » for one file when the sandboxes'
+  command is installed (lot L-19, `docs/sandboxes.md`: the file in a throwaway microVM with its
+  network cut, in Inquiry), « Autre application… » (a chooser of every application, with
   a search), and the switch "Toujours ouvrir ce type ainsi". With the switch on, the chosen
   application becomes the default in `~/.config/mimeapps.list` (and in `kde-mimeapps.list`
   when that file already names a default for the type); opening a file then uses the default
@@ -600,6 +602,16 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   server opens Inquiry with `ssh -t [-p port] [-l user] -- host` and a shell in the same folder on the server
   (`remote::ssh_command`, the folder quoted for the remote shell); on the other servers, a
   local shell in gvfs's folder.
+- Servers' tests (lot E-36, `tests/servers.rs`): throwaway servers on the loopback, with a name
+  and a password: `rclone serve sftp`, `rclone serve webdav` and `pyftpdlib`, a private D-Bus
+  session on which gvfs starts, its FUSE folder in a temporary folder; nothing leaves the
+  machine. Each protocol is refused without a password and with a wrong one, then connected;
+  on SFTP a copy up with its progress, a name taken and replaced (deleted on the server), a
+  copy down, a rename, a new folder, a move into it, deleting for good, the folder named back
+  as its server, the terminal's ssh command, connecting again (« already mounted »),
+  disconnecting; on FTP a write, the permissions (`chmod` reaching the server) and a folder
+  copied down; on WebDAV the folder asked. Without gvfs, rclone, pyftpdlib or `/dev/fuse` the
+  test says which and passes, unless `EVIDENCE_SERVER_TESTS=required`, which the CI sets.
 - Network names and the list (lot E-32). Before it, every WS-Discovery answer was listed by
   its address, printers and computers that share nothing included: a large network filled the
   section with bare addresses. Now:

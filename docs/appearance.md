@@ -23,7 +23,7 @@ AutoDarkFrom=19:00
 | `AutoDarkFrom` | Local time `HH:MM`, from which `auto` is dark | `19:00` |
 | `ReduceMotion` | `true`, `false`: what only decorates a change jumps to its end (lot D-26p) | `false` |
 | `ReduceTransparency` | `true`, `false`: every glass opaque | `false` |
-| `IncreaseContrast` | `true`, `false`: opaque glass, firmer borders, darker secondary texts | `false` |
+| `IncreaseContrast` | `true`, `false`: opaque glass, firmer borders, darker secondary texts, an edge around every control (lot UX-10) | `false` |
 | `Effects` | `full`, `reduced` (the light mode), `none` | `full` |
 
 The last four are Control Room's Accessibility page. `follow` applies them to the process

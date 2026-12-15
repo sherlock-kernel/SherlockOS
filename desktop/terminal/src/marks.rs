@@ -1,7 +1,9 @@
 //! The marks a shell with our integration writes around each prompt and command (OSC 133, as
 //! FinalTerm named them, and OSC 7 for the folder), found in the bytes the shell writes before
 //! the engine reads them. The engine ignores these sequences; the reading thread parses up to the
-//! end of each mark, then notes it where the cursor stands (`reader`). A sequence may be split
+//! end of each mark, then notes it where the cursor stands (`reader`). Also the notifications
+//! a program asks for (OSC 777 and OSC 9, lot T-06b), which pass through `ssh`: how a remote
+//! command's end is told. A sequence may be split
 //! across two reads: the scanner keeps its state between them.
 
 use std::path::PathBuf;
@@ -22,6 +24,9 @@ pub enum Mark {
     Finished(Option<i32>),
     /// `7;file://host/path`: the shell's folder.
     Directory(PathBuf),
+    /// `777;notify;<title>;<body>` (urxvt, foot, WezTerm, Ghostty) or `9;<body>` (iTerm2): a
+    /// notification a program asks for.
+    Notify { title: String, body: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -95,7 +100,7 @@ impl Scanner {
         }
         self.body.push(byte);
         // Only our two kinds are kept: the others (titles, colors, links) are left at once.
-        let ours = [b"133;".as_slice(), b"7;"]
+        let ours = [b"133;".as_slice(), b"7;", b"777;notify;", b"9;"]
             .iter()
             .any(|kind| kind.starts_with(&self.body) || self.body.starts_with(kind));
         if !ours || self.body.len() > MAX_MARK {
@@ -119,6 +124,17 @@ pub fn parse(body: &str) -> Option<Mark> {
     if let Some(url) = body.strip_prefix("7;") {
         return directory(url).map(Mark::Directory);
     }
+    if let Some(rest) = body.strip_prefix("777;notify;") {
+        let (title, body) = rest.split_once(';').unwrap_or((rest, ""));
+        return notify(title, body);
+    }
+    if let Some(text) = body.strip_prefix("9;") {
+        // `9;4;…` is ConEmu's progress, `9;1;…` and the like its other commands: not a text.
+        let command = text.split(';').next().is_some_and(|c| {
+            !c.is_empty() && c.len() <= 2 && c.bytes().all(|b| b.is_ascii_digit())
+        });
+        return if command { None } else { notify("", text) };
+    }
     let rest = body.strip_prefix("133;")?;
     let mut fields = rest.split(';');
     let kind = fields.next()?;
@@ -133,6 +149,27 @@ pub fn parse(body: &str) -> Option<Mark> {
         "D" => Mark::Finished(fields.next().and_then(|code| code.trim().parse().ok())),
         _ => return None,
     })
+}
+
+/// Longest title and body of a notification, in characters.
+const NOTIFY_CHARS: usize = 200;
+
+/// A notification's words, without control characters, bounded; none when both are empty.
+fn notify(title: &str, body: &str) -> Option<Mark> {
+    let clean = |text: &str| -> String {
+        let text: String = text
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let text = text.trim();
+        if text.chars().count() > NOTIFY_CHARS {
+            text.chars().take(NOTIFY_CHARS - 1).collect::<String>() + "…"
+        } else {
+            text.to_owned()
+        }
+    };
+    let (title, body) = (clean(title), clean(body));
+    (!title.is_empty() || !body.is_empty()).then_some(Mark::Notify { title, body })
 }
 
 /// The path of a `file://host/path` URL. Another host's folder is not ours to open: none.
@@ -171,6 +208,36 @@ pub fn decoded(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_notifications_a_program_asks_for() {
+        let mut scanner = Scanner::default();
+        let found = scanner.scan(
+            b"\x1b]777;notify;Build;done in 3 min\x07\x1b]9;tests passed\x1b\\\x1b]9;4;1;50\x07",
+        );
+        let marks: Vec<Mark> = found.into_iter().map(|(_, m)| m).collect();
+        assert_eq!(
+            marks,
+            [
+                Mark::Notify {
+                    title: "Build".into(),
+                    body: "done in 3 min".into()
+                },
+                Mark::Notify {
+                    title: String::new(),
+                    body: "tests passed".into()
+                },
+            ]
+        );
+        assert_eq!(parse("777;notify;;"), None);
+        assert_eq!(
+            parse("777;notify;a\x01b"),
+            Some(Mark::Notify {
+                title: "a b".into(),
+                body: String::new()
+            })
+        );
+    }
 
     #[test]
     fn the_four_marks_and_the_folder() {

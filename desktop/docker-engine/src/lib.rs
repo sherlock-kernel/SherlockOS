@@ -5,7 +5,8 @@
 //! Control Room's « Conteneurs » page (lot D-26s) and the Lab (lot L-10) read Docker through it.
 //!
 //! A container's logs and when it started are read by `logs` (lot L-11); the Lab's sandboxes
-//! are made, frozen, cut from the network and thrown away by `sandbox` (lot L-12).
+//! are made, frozen, cut from the network and thrown away by `sandbox` (lot L-12). Its images,
+//! volumes and networks, and a container's processor and memory, by `resources` (lot L-20).
 //!
 //! Docker missing is a state of its own (ADR 0060): no `dockerd`, the Development module is not
 //! there; its socket refusing, the service is stopped; the socket closed to this user, the
@@ -21,6 +22,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub mod logs;
+pub mod resources;
 pub mod sandbox;
 
 pub use logs::{logs, started};
@@ -35,7 +37,7 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const ACTION_TIMEOUT: Duration = Duration::from_secs(40);
 const STOP_SECONDS: u32 = 10;
 /// The longest wait for the room taken: Docker measures every volume.
-const DISK_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const DISK_TIMEOUT: Duration = Duration::from_secs(60);
 /// Bytes of a response body, of a header line, headers of a response, at most.
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_LINE: usize = 8 * 1024;
@@ -101,6 +103,9 @@ pub struct Container {
     pub image: String,
     /// Its Compose project, when Compose made it.
     pub project: Option<String>,
+    /// Where Compose ran for it, and its files: what `docker compose up` and `down` are given
+    /// again (lot L-20).
+    pub compose: Option<Compose>,
     pub state: State,
     /// The ports it publishes or exposes, each once.
     pub ports: Vec<Port>,
@@ -111,6 +116,13 @@ pub struct Container {
     pub sandbox: bool,
     /// On a network other than `none`: it can reach out.
     pub networked: bool,
+}
+
+/// A Compose project's folder and files, from its containers' labels.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Compose {
+    pub dir: PathBuf,
+    pub files: Vec<PathBuf>,
 }
 
 /// A port of a container: published on the host's `public`, or only exposed.
@@ -280,11 +292,23 @@ pub fn containers(body: &[u8]) -> Vec<Container> {
                 .and_then(|l| l.get("com.docker.compose.project"))
                 .and_then(Value::as_str)
                 .map(|p| clip(p, MAX_NAME));
+            let label = |key: &str| labels.and_then(|l| l.get(key)).and_then(Value::as_str);
+            let compose = label("com.docker.compose.project.working_dir").map(|dir| Compose {
+                dir: PathBuf::from(dir),
+                files: label("com.docker.compose.project.config_files")
+                    .unwrap_or_default()
+                    .split(',')
+                    .filter(|f| !f.is_empty())
+                    .take(8)
+                    .map(PathBuf::from)
+                    .collect(),
+            });
             Some(Container {
                 id: id.to_owned(),
                 name: clip(&name, MAX_NAME),
                 image: clip(&image, MAX_NAME),
                 project,
+                compose,
                 state: State::parse(c.get("State").and_then(Value::as_str).unwrap_or("")),
                 ports: ports(c.get("Ports")),
                 started: None,
@@ -531,7 +555,9 @@ mod tests {
         let id = |c: char| c.to_string().repeat(64);
         let body = format!(
             r#"[{{"Id":"{}","Names":["/shop-db-1"],"Image":"postgres:16","State":"exited",
-                "Labels":{{"com.docker.compose.project":"shop"}}}},
+                "Labels":{{"com.docker.compose.project":"shop",
+                    "com.docker.compose.project.working_dir":"/home/ana/shop",
+                    "com.docker.compose.project.config_files":"/home/ana/shop/compose.yaml,/home/ana/shop/compose.dev.yaml"}}}},
                {{"Id":"{}","Names":["/front-next"],"Image":"sha256:0123456789abcdef0123","State":"running","Labels":{{}},
                 "Ports":[{{"IP":"0.0.0.0","PrivatePort":3000,"PublicPort":3000,"Type":"tcp"}},
                          {{"IP":"::","PrivatePort":3000,"PublicPort":3000,"Type":"tcp"}},
@@ -546,6 +572,17 @@ mod tests {
         assert_eq!(found[0].image, "0123456789ab");
         assert_eq!(found[0].state, State::Running);
         assert_eq!(found[1].project.as_deref(), Some("shop"));
+        assert_eq!(
+            found[1].compose,
+            Some(Compose {
+                dir: PathBuf::from("/home/ana/shop"),
+                files: vec![
+                    PathBuf::from("/home/ana/shop/compose.yaml"),
+                    PathBuf::from("/home/ana/shop/compose.dev.yaml")
+                ],
+            })
+        );
+        assert_eq!(found[0].compose, None);
         assert_eq!(
             found[0].ports,
             [

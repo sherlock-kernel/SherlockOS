@@ -14,6 +14,19 @@ of `sandbox-engine` (ADR 0069), with presets, live usage and snapshots.
 An `xdg_toplevel` window made by `iced_exwlshell`, as Sherlock's application (ADR 0029), 1180
 by 720 at first. It follows the theme of the appearance file live, with its fade (ADR 0019).
 
+The keyboard (lot UX-09b; until then the Lab took the pointer only, no key was read): Tab and
+Shift + Tab move the focus through every control of the window, and what takes it is scrolled
+into view (`app::key`, `focus::advance_seen`). Escape closes what is open in the section
+shown, one thing at a time, as the button that closes it would (`App::back`): the logs of a
+container; a sandbox's removal asked, then the form of a new one, then a timeline; the form
+of a project, then the project made; the form of a version, then an install that ended. An
+install that runs is never cancelled by Escape: « Annuler » stays a choice made on purpose.
+Tests (`app/keyboard_tests.rs`, on `sherlock_ui::probe`):
+`everything_the_pointer_presses_the_keyboard_presses_too` in the four sections and their
+open states, `tab_walks_every_stop_once_and_shift_tab_walks_back`,
+`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns of the sandbox's form open
+with the pointer only until the kit's dropdown takes the keyboard (the rest of UX-09).
+
 | Part | What it shows |
 | --- | --- |
 | Title bar | The Lab's icon, « Labo », « Tout pour développer, déjà en place », the three window buttons; a drag moves it, a double click maximizes it |
@@ -69,6 +82,37 @@ frames each write (8 bytes: its stream, its length), which the client takes off;
 bytes are as they are. « Suivre », on for a running container, reads them again with each tick
 and keeps the end in sight: it is a read every 3 s, not Docker's stream (`follow=1`), which
 the client's one bounded request per connection cannot hold. « Retour » goes back to the list.
+
+### Images, volumes, networks and Compose (lot L-20)
+
+Over the list, four shelves: « Conteneurs », « Images », « Volumes », « Réseaux » (a segmented
+control). The three last read `GET /system/df` and `GET /networks` when they open and on
+« Actualiser », and say the room taken first: « Images 2 Go · volumes 51 Mo · cache de build
+300 Mo » (the images' layers once each, as Docker counts them).
+
+| Shelf | A row | What can be done |
+| --- | --- | --- |
+| Images | Its tags (« Sans nom (3c00…) » for a dangling one), its size, how many containers use it, its age | « Supprimer » for an image no container uses; « Supprimer les images inutilisées » (`/images/prune` with `dangling=false`, as `docker image prune -a`); « Vider le cache de build » (`/build/prune`); « Télécharger une image »: a reference in lowercase (`python:3.13-slim`, `ghcr.io/org/app:v1`) pulled through `/images/create`, then asked for, which says whether it came |
+| Volumes | Its name, size (« taille inconnue » when Docker could not measure it), how many containers mount it, its Compose project | « Supprimer » for one no container mounts; « Supprimer les volumes inutilisés » (named ones too, `all=true`) |
+| Networks | Its name, driver, how many containers are on it; Docker's own (`bridge`, `host`, `none`) said so | « Supprimer » for one no container is on and not Docker's own; « Supprimer les réseaux inutilisés » |
+
+Each removal and prune asks first, in place of its button (« Supprimer node:22 ? », « Supprimer
+tous les volumes qu'aucun conteneur ne monte ? Leurs données seront perdues. »), one at a
+time; what it freed or Docker's refusal is said under the buttons. What is in use is refused
+before any request, and only an id or a name Docker could have given goes into a path.
+
+**Compose projects.** A card over the containers lists every project seen since the Lab opened,
+from its containers' labels (`com.docker.compose.project`, its `working_dir` and
+`config_files`): « 1 sur 2 en marche · ~/shop » with « Arrêter » (`docker compose -p shop
+--project-directory ~/shop -f compose.yaml down`), or « Arrêté » with « Démarrer » (`up -d`): a
+project stopped with `down` has no container left, and stays on the card to be started again.
+Compose's last line is said when it fails. The project's name must be one Compose gives
+(lowercase letters, digits, `_` and `-`).
+
+**Usage.** While the containers are shown, each tick reads the running ones' counters side by
+side (`/containers/{id}/stats?stream=false&one-shot=true`): their row says « Processeur 12 % ·
+340 Mio sur 2 Gio » once read twice, the memory without the page cache that can be dropped, as
+`docker stats`.
 
 ## The sandboxes (lots L-12, L-18)
 
@@ -275,6 +319,12 @@ the machine's:
 | `an_action_goes_to_docker_once_and_its_refusal_is_said` | An action that does not fit the state is not sent, one at a time, « En cours… »; Docker's answers read (204, 304, 404, its message, a silent socket), an id that is not Docker's never sent; each refusal said |
 | `the_logs_are_read_followed_and_closed` | Docker's frames taken off and the colors left out; followed, read again with each tick, one read at a time; another container's lines left; « Suivre » and « Retour » |
 | `an_uptime_is_said_in_its_largest_unit` | Seconds, minutes, hours, days |
+| `images_are_a_shelf_removed_pruned_and_pulled` | The room, the images from `/system/df` (tagged first, the latest first, a dangling one), a used image not asked; ask, cancel, confirm, one removal at a time, « Supprimé. », a prune's room freed and a refusal; a reference refused before a pull, a pull under way and done |
+| `what_a_container_uses_and_docker_s_own_network_stay` | Volumes mounted or not, with their project; networks: Docker's own and one in use never asked, an unused one asked |
+| `what_docker_is_asked_to_remove_prune_and_pull` | The requests of a removal, a prune (its room freed), a refusal (409); a pull's progress read, its error line said, the image asked for afterwards |
+| `a_compose_project_is_stopped_and_started_again` | The project from its labels, « En cours… »; `docker compose … down` run in its folder with its files (a fake `docker`); gone from the list, the project stays with « Démarrer »; Compose's refusal said; a name Compose could not give never run |
+| `a_running_container_shows_its_processor_and_memory` | The memory from one read, the processor from two (250 of 2000 on 4 processors is 50 %) |
+| `the_shelves_speak_english_too` | The shelves' texts in English |
 | `the_sandboxes_show_their_state_isolation_network_and_usage` | Four sandboxes made by `parse_list` from Podman's listing: the badges, state, network, the processor from two reads (0.36 s in 3 s is 12 %) and the memory, the shared folder, the published port and not the guest's, an agent's installs; each button's message |
 | `what_the_engine_lacks_is_said_with_what_to_do` | Read, then Podman missing (nothing offered), then no KVM (« Isolation réduite… », still offered); the empty list's presets open the form on theirs |
 | `a_new_sandbox_takes_its_preset_then_what_is_changed` | The form on « Linux vierge »; a preset's network, domains, writable folder and free name; the advanced panel; a wrong port said and not sent; the spec made; a taken name; the form held while it is made; the engine's refusal said; closed once made |

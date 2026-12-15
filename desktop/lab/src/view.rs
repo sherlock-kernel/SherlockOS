@@ -13,6 +13,7 @@ use sherlock_ui::{color, metrics, theme, typography};
 use crate::app::{App, Message, Section, WindowAction};
 
 mod containers;
+mod docker;
 mod sandboxes;
 mod templates;
 mod tools;
@@ -210,7 +211,7 @@ impl App {
     /// « Conteneurs »: Docker's state when it cannot list them, with what to do.
     fn containers_section(&self) -> Element<'_, Message> {
         match self.listed() {
-            Some(containers) => self.container_list(containers),
+            Some(containers) => self.docker_shelves(containers),
             None => self.engine_notice(),
         }
     }

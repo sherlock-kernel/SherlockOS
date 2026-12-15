@@ -81,6 +81,46 @@ password is never checked nor kept by the sheet: it goes to polkit's helper
 (`/run/polkit/agent-helper.socket`, else `polkit-agent-helper-1`), and the memory that held it
 is wiped (`secret::Secret`).
 
+## A connection's password (lot UX-05)
+
+The same program is NetworkManager's secret agent for the session
+(`system_services::network_agent`, registered as `org.sherlockos.auth`). Until this lot the
+session had none: a VPN, a wired 802.1X network or a mobile connection whose secret is not
+saved had nobody to ask, and the connection failed without a word.
+
+![A VPN's password, refused once](../desktop/visual-check/references/auth-sheet-network-dark.png)
+
+The question is one of the sheet, in its own words: the title « Mot de passe du VPN », a
+sentence that names the connection, the button « Se connecter », and « Le mot de passe a
+été refusé. Réessaie. » when NetworkManager asks again because the one given was refused. A
+secret that is not the usual password is named as its plugin names it (the connection's name,
+then « demande : otp »), or by what the plugin says itself (`x-vpn-message`). Several
+secrets are asked one after the other, four at most. « Détails » shows the connection's name
+and the secret's key, nothing else. The padlock stands alone: no application is named.
+
+Nothing is kept by the agent: what is typed goes to NetworkManager, which saves it with the
+connection when the connection says so, and asks again at the next connection otherwise.
+
+What the agent never does:
+
+| Never | Why |
+| --- | --- |
+| Answer a caller that is not NetworkManager (the unique name that owns `org.freedesktop.NetworkManager` now) | Any program of the system bus could otherwise make the sheet ask a password |
+| Ask when NetworkManager does not allow it (`ALLOW_INTERACTION` unset) | It only looks for a secret kept, and there is none |
+| Ask when nobody asked to connect (`USER_REQUESTED` unset) | A sheet that takes the keyboard never comes by itself; what NetworkManager tries alone fails as before |
+| Ask a Wi-Fi network's secret, personal or enterprise | The bar, Control Room and Games ask it where the network is chosen and ask it again there when it is refused (`docs/bar.md`); the agent answers that it has none, which is what NetworkManager got before the lot, and those panels go on unchanged |
+| Ask a setting it has no question for (WireGuard's keys, more than four secrets at once) | Answered as without an agent |
+
+When the agent cannot register (no NetworkManager, or its refusal), nothing of it stays on the
+bus and the program goes on with polkit's questions alone: the session is as before the lot.
+It registers again when NetworkManager starts again.
+
+What is left: no VPN plugin is installed by default and no panel lists the VPNs, so the
+question comes today from `nmcli connection up` or from another program that asks
+NetworkManager to connect; a plugin that needs its own dialog (OpenConnect's web login) is not
+served; and a saved Wi-Fi network whose password changed still fails when NetworkManager tries
+alone, until it is chosen in the bar (lot UX-05b).
+
 ## In the session
 
 `sherlockos-session` starts `sherlockos-auth`, next to it, before any other agent installed
@@ -102,6 +142,14 @@ before, only when pacman lists it as a dependency nothing requires any more and
   sentences and the details, the application found through a stand-in for `/proc`, and the
   captures `auth-sheet-*` (dark, light, English, a wrong password with the details, the
   fingerprint reader, a surface without alpha).
+- `system-services/tests/network_agent.rs`: NetworkManager's agent against a stand-in for
+  NetworkManager on a private bus: it registers under its name; a request becomes a question
+  and its answer goes back under its setting, a VPN's in its own dictionary; « another one »
+  is said; nothing is asked without leave, without a user's request, for a Wi-Fi network nor
+  for another program of the bus; « Annuler » and a request taken back give no secret;
+  without NetworkManager or refused by it, nothing is left on the bus; NetworkManager started
+  again is registered with again. In `auth-agent/tests/sheet.rs`: the question's words, its
+  button and its details, and the capture `auth-sheet-network-dark`.
 - `system-services/tests/agent.rs`: the agent against a stand-in for polkit on a private bus
   and a stand-in for the helper: what PAM says reaches the interface, the password is sent when
   asked, a finger alone is enough, a cancelled conversation stops its helper.

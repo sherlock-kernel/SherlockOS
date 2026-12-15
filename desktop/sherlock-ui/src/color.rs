@@ -230,9 +230,11 @@ pub const CHIP_HOVER: Color = Color::rgba(255, 255, 255, 0.12);
 /// board).
 /// Dark value only: use `palette()`.
 pub const TOP_BAR_BUTTON_OPEN: Color = Color::rgba(255, 255, 255, 0.14);
-/// Border of the dock.
+/// Border of the dock, its one edge. The Main board's 0.26 read as a bright white outline
+/// once the glass lay over its darker backing (lot UI-16): softer since lot UI-17, as the
+/// light inner stroke of macOS's Dock.
 /// Dark value only: use `palette()`.
-pub const DOCK_BORDER: Color = Color::rgba(255, 255, 255, 0.26);
+pub const DOCK_BORDER: Color = Color::rgba(255, 255, 255, 0.12);
 /// Border of a secondary button.
 /// Dark value only: use `palette()`.
 pub const SECONDARY_BORDER: Color = Color::rgba(255, 255, 255, 0.18);
@@ -567,11 +569,21 @@ pub struct Palette {
     pub chip: Color,
     pub chip_hover: Color,
     pub top_bar_button_open: Color,
+    /// The dock's border, the one line around its glass and the window previews' (lot UI-17,
+    /// where it replaced UI-16's double line, this border inside and a dark rim outside): a soft
+    /// white in the dark theme, where the glass over its backing is the edge over a light
+    /// background; in the light one the night blue at 0.26, above the cap of 0.16 of the light
+    /// veils, its only edge over a white window or a yellow one (`dock::tests`).
     pub dock_border: Color,
-    /// Dark hairline just outside the dock's glass (lot UI-16), its edge on a light background;
-    /// the dock's own border, lighter in the dark theme, runs just inside it.
-    pub dock_rim: Color,
     pub secondary_border: Color,
+    /// The edge that is all there is to see of a control: an empty check box or radio
+    /// button, a field under the pointer (lot UX-10). In the light theme, and with « Augmenter
+    /// le contraste » in both, 3 to 1 at least on what a control sits on (WCAG 1.4.11).
+    pub control_edge: Color,
+    /// The edge of a control at rest that its fill alone does not show on a light
+    /// background: a field, the track of a toggle that is off (lot UX-10). Nothing in the
+    /// dark theme, whose boards draw neither.
+    pub control_edge_rest: Color,
     pub divider: Color,
     pub field: Color,
     pub hover: Color,
@@ -605,6 +617,13 @@ pub struct Palette {
     pub accent_text: Color,
     pub accent_hover: Color,
     pub accent_pressed: Color,
+    /// The green of a control that is nothing but its green (lot UX-10): the track of a
+    /// toggle that is on, the handle and the filled rail of a slider, a progress bar. The
+    /// scarf's green in the dark theme; in the light one the green of an icon, since the
+    /// scarf's reads at 2 to 1 on white.
+    pub accent_control: Color,
+    pub accent_control_hover: Color,
+    pub accent_control_pressed: Color,
     pub blue_dark: Color,
     pub blue: Color,
     pub blue_bright: Color,
@@ -635,6 +654,18 @@ pub struct Palette {
 }
 
 /// Tint and light border of the light theme: the night blue of the text on cream.
+/// Opacity of the light `control_edge`: 3.5 to 1 on white, 3.4 on the darkest thing a
+/// control sits on (`theme::tests::every_control_is_seen_at_3_to_1`).
+const CONTROL_EDGE: f32 = 0.54;
+/// Opacity of the light `control_edge_rest`, a step below so that a field under the pointer
+/// shows it: 3.2 to 1 over the field's veil, where it is drawn.
+const CONTROL_EDGE_REST: f32 = 0.48;
+/// Opacity of both edges with « Augmenter le contraste », in white on dark and in navy on
+/// light: 5.9 to 1 at least, more than a text needs.
+const CONTROL_EDGE_FIRM: f32 = 0.72;
+/// The light `accent_control`: the table's green of an icon, as the ring of the bar's logo.
+const ACCENT_CONTROL_LIGHT: Color = Color::rgb(0x2E, 0x7D, 0x4F);
+
 const fn navy(a: f32) -> Color {
     Color::rgba(20, 35, 59, a)
 }
@@ -674,8 +705,9 @@ impl Palette {
         chip_hover: CHIP_HOVER,
         top_bar_button_open: TOP_BAR_BUTTON_OPEN,
         dock_border: DOCK_BORDER,
-        dock_rim: Color::rgba(3, 8, 18, 0.5),
         secondary_border: SECONDARY_BORDER,
+        control_edge: SECONDARY_BORDER,
+        control_edge_rest: Color::rgba(255, 255, 255, 0.0),
         divider: DIVIDER,
         field: FIELD,
         hover: HOVER,
@@ -705,6 +737,9 @@ impl Palette {
         accent_text: ACCENT,
         accent_hover: ACCENT_HOVER,
         accent_pressed: ACCENT_PRESSED,
+        accent_control: ACCENT,
+        accent_control_hover: ACCENT_HOVER,
+        accent_control_pressed: ACCENT_PRESSED,
         blue_dark: BLUE_DARK,
         blue: BLUE,
         blue_bright: BLUE_BRIGHT,
@@ -761,9 +796,12 @@ impl Palette {
         chip: navy(0.07),
         chip_hover: navy(0.12),
         top_bar_button_open: navy(0.14),
-        dock_border: navy(0.16),
-        dock_rim: navy(0.2),
+        dock_border: navy(0.26),
         secondary_border: navy(0.16),
+        // Not the table's rule (a tint capped at 0.16, which reads at 1.4 to 1): what
+        // these edges are for is to be seen. See `docs/sherlock-ui.md`.
+        control_edge: navy(CONTROL_EDGE),
+        control_edge_rest: navy(CONTROL_EDGE_REST),
         divider: navy(0.07),
         field: navy(0.07),
         hover: navy(0.07),
@@ -797,6 +835,9 @@ impl Palette {
         accent_text: Color::rgb(0x2C, 0x76, 0x4D),
         accent_hover: ACCENT_HOVER,
         accent_pressed: ACCENT_PRESSED,
+        accent_control: ACCENT_CONTROL_LIGHT,
+        accent_control_hover: ACCENT_CONTROL_LIGHT.mix(Color::rgb(0x14, 0x23, 0x3B), 0.14),
+        accent_control_pressed: ACCENT_CONTROL_LIGHT.mix(Color::rgb(0x14, 0x23, 0x3B), 0.26),
         blue_dark: BLUE_DARK,
         blue: BLUE,
         blue_bright: BLUE_BRIGHT,
@@ -862,14 +903,21 @@ impl Palette {
             ..c
         };
         let opaque = self.opaque();
+        let edge = Color {
+            a: CONTROL_EDGE_FIRM,
+            ..self.control_edge
+        };
         Self {
             border: firm(self.border),
             menu_border: firm(self.menu_border),
             card_border: firm(self.card_border),
             top_bar_border: firm(self.top_bar_border),
             dock_border: firm(self.dock_border),
-            dock_rim: firm(self.dock_rim),
             secondary_border: firm(self.secondary_border),
+            // Lot UX-10: the edges of the controls at a text's contrast, in both themes, the
+            // dark one included, which shows none at rest otherwise.
+            control_edge: edge,
+            control_edge_rest: edge,
             divider: firm(self.divider),
             text_secondary: self.text_primary,
             text_tertiary: self.text_secondary,
@@ -931,8 +979,9 @@ impl Palette {
             chip_hover,
             top_bar_button_open,
             dock_border,
-            dock_rim,
             secondary_border,
+            control_edge,
+            control_edge_rest,
             divider,
             field,
             hover,
@@ -962,6 +1011,9 @@ impl Palette {
             accent_text,
             accent_hover,
             accent_pressed,
+            accent_control,
+            accent_control_hover,
+            accent_control_pressed,
             blue_dark,
             blue,
             blue_bright,
@@ -1257,7 +1309,6 @@ mod tests {
             (d.chip, l.chip),
             (d.chip_hover, l.chip_hover),
             (d.top_bar_button_open, l.top_bar_button_open),
-            (d.dock_border, l.dock_border),
             (d.secondary_border, l.secondary_border),
             (d.divider, l.divider),
             (d.field, l.field),
@@ -1277,6 +1328,14 @@ mod tests {
         // The off toggle at rest, a step below its hover (`Palette::LIGHT`).
         assert_eq!(rgb(l.toggle_off), rgb(light[0]));
         assert!(l.toggle_off.a < l.toggle_off_hover.a && l.toggle_off.a < 0.16);
+        // The dock's border (lot UI-17): the dark one softened to 0.12; the light one, its only
+        // edge over a white or yellow window, at 0.26 above the cap (`Palette::dock_border`).
+        let (dock_dark, dock_light) = (d.dock_border, l.dock_border);
+        assert_eq!(
+            (rgb(dock_dark), rgb(dock_light)),
+            (rgb(dark[0]), rgb(light[0]))
+        );
+        assert_eq!((dock_dark.a, dock_light.a), (0.12, 0.26));
         let (dark, light) = row("Ombres");
         for (d, l) in [
             (d.shadow, l.shadow),
