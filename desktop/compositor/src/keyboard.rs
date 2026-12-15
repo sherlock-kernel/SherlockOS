@@ -227,6 +227,8 @@ impl State {
                 Err(err) => tracing::warn!(?wanted, "keyboard layout refused ({err}), kept"),
             }
         }
+        // « Verr. Num au démarrage » changed: the login screen hears it (lot D-80b).
+        self.num_lock_moved();
         let rate = i32::try_from(config.repeat_rate).unwrap_or(crate::KEY_REPEAT_RATE);
         let delay = i32::try_from(config.repeat_delay).unwrap_or(crate::KEY_REPEAT_DELAY);
         keyboard.change_repeat_info(rate, delay);

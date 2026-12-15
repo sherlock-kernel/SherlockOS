@@ -680,6 +680,11 @@ package_sherlockos-greeter() {
     "$pkgdir/usr/lib/sherlockos/sherlockos-login-screens"
   install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-screens.policy \
     "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-screens.policy"
+  # Num Lock kept for the login screen (lot D-80b), the same way.
+  install -Dm755 distro/packages/sherlockos/greeter/sherlockos-login-numlock \
+    "$pkgdir/usr/lib/sherlockos/sherlockos-login-numlock"
+  install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-numlock.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-numlock.policy"
 }
 
 package_sherlockos-mascot() {

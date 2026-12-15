@@ -84,6 +84,10 @@ pub const ACTIONS: [(&str, Tr); 30] = [
         "org.sherlockos.login-screens",
         Tr("auth-action-login-screens"),
     ),
+    (
+        "org.sherlockos.login-numlock",
+        Tr("auth-action-login-numlock"),
+    ),
     ("org.sherlockos.secure-boot", Tr("auth-action-secure-boot")),
     // pkexec without an action of its own.
     ("org.freedesktop.policykit.exec", Tr("auth-action-run")),
