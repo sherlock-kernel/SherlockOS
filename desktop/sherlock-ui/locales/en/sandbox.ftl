@@ -21,6 +21,8 @@ sandbox-invalid-memory = A sandbox has 256 MiB to 64 GiB of memory.
 sandbox-invalid-disk = A sandbox has 1 to 1,024 GiB of disk.
 sandbox-invalid-ports = Ports go from 1 to 65,535, 16 at most, without duplicates or port 7070.
 sandbox-invalid-domains = The allow-list holds 1 to 64 valid domain names.
+sandbox-invalid-variables = Each variable is NAME=value, on one line: a name of letters, digits and _, without the proxy's or the sandbox key's variables, 64 at most.
+sandbox-invalid-command = The start command fits on one line, of 4096 characters at most.
 sandbox-folder-missing = This folder does not exist.
 sandbox-folder-home = Your home folder is never shared whole. Choose a project's folder.
 sandbox-folder-secrets = This folder holds secrets ({ $place }). Choose a project's folder.

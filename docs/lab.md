@@ -225,6 +225,10 @@ the page. Three tabs:
   « Annuler les changements » once something changed; « Appliquer » checks the spec as the
   form does, then `Engine::change` makes the sandbox again from its disk, started again if it
   ran (« Application des réglages… »); a refusal is said under the settings, kept as typed.
+  Under them (lot L-28), « Variables d'environnement »: one `NAME=value` field each, with its
+  « Retirer la variable » and « Ajouter une variable » (64 at most; an empty one is dropped; a
+  wrong one, or one of the engine's own, is said before anything is asked), then « Commande de
+  démarrage », a shell line run at each start in place of the image's command.
 
 **« Terminal »** opens `sherlockos-terminal --sandbox <name> -e sherlockos-sandbox shell <name>`:
 Inquiry's tab tinted as a sandbox's, the shell in the VM through its guest. An agent's install
