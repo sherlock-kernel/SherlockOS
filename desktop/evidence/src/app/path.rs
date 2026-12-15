@@ -314,6 +314,23 @@ impl App {
             edit.text = format!("{typed}{name}/");
             edit.highlight = None;
         }
+        // A server's address (`sftp://…`, `smb://…`): connected as from the sheet, which comes
+        // when a password or the server's identity is asked (lot E-35).
+        if !edit.text.trim_start().starts_with("file:")
+            && edit.text.contains("://")
+            && let Ok((address, password)) = crate::remote::Address::parse(&edit.text)
+        {
+            self.close_path_edit();
+            let open = self.open_connect(Some(&address));
+            if let Some(sheet) = &mut self.remote.sheet {
+                sheet.password = password.unwrap_or_default();
+                sheet.save = false;
+            }
+            return Task::batch([
+                open,
+                Task::done(Message::Server(super::ServerMessage::Submit)),
+            ]);
+        }
         let Some(path) = pathbar::resolve(&edit.text, &base, &self.config.home) else {
             return Task::done(Message::PathResolved(PathBuf::new(), Found::Nothing));
         };

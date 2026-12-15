@@ -559,6 +559,29 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   when it is not the protocol's own, user, domain), so that they share it; the next connection
   reads it first. gvfs, gvfs-dnssd (WebDAV), gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP)
   are dependencies of the package.
+- Saved servers (lot E-35): « Serveurs » in the sidebar lists the servers saved, each with its
+  state (« Déconnecté » beside one that is not connected, an eject button beside one that is),
+  then the servers connected that are not saved, whatever program mounted them (Nautilus, a
+  file chooser, an earlier Evidence): gvfs's FUSE folder is looked at every 3 s on a thread of
+  its own (`remote::mounts_stream`), as gvfs says nothing when another program mounts or
+  unmounts. The SFTP servers saved are the desktop's SSH hosts, the very list Inquiry shows
+  (`desktop/remote-hosts`, `src/ssh_hosts.rs`): listed first, by the name given in Inquiry;
+  Evidence connects to `sftp://<alias>/`, which OpenSSH resolves (machine, port, user, key,
+  jump host), with the password kept under the alias; a host mounted by its machine's address
+  shows on its row. An SFTP server saved from the sheet becomes such a host (alias
+  `ada-nas.local`, its password under it), and appears in Inquiry. The list is read again when
+  its file changes (every 3 s, on its own thread). The other servers saved are in
+  `$XDG_CONFIG_HOME/evidence/servers`. A click on a server opens its folder, connecting it
+  first: with the password kept, else the sheet comes, filled, the password field focused.
+  The sheet of a saved server that is not an SSH host offers « Oublier ce serveur » (out of
+  the list, its password out of the keyring); SSH hosts are edited and removed in Inquiry. A
+  server's address typed in the path field (Ctrl+L, Maj+Ctrl+G), `sftp://ada@nas/srv`,
+  connects it as the sheet does.
+- Network machines with SFTP (lot E-35): « Réseau » also asks mDNS for `_sftp-ssh._tcp` and
+  `_ssh._tcp`. A machine listed for SMB that announces SFTP too gets « Se connecter en
+  SFTP… » in its menu; a machine that announces only SFTP is listed as well, and a click on it
+  opens the sheet filled with its address and the port announced (no « Se connecter en tant
+  que… »: the sheet asks the name).
 - A server's folder (lot E-34) is browsed as a local one, through the folder gvfs shows it in:
   listing, opening (the application opens the file by that path and saves it back the same
   way: no copy of our own), copies and moves both ways with their progress and drag and drop,
@@ -583,8 +606,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   - Who is listed: the machines that share files the way Evidence opens them, over SMB. An
     `_smb._tcp` mDNS service says so; a WS-Discovery answer must be of type `pub:Computer`
     (printers, scanners, televisions are not) and its port 445 must take a TCP connection
-    (0.7 s limit, all at once). A machine announced both ways is listed once. SFTP, WebDAV and
-    NFS servers are not listed: Evidence connects over SMB only.
+    (0.7 s limit, all at once). A machine announced both ways is listed once. WebDAV and NFS
+    servers are not listed; SFTP ones are since lot E-35 (above).
   - Its name, best first: the mDNS service name; the name mDNS gives its address (a
     `_workstation._tcp` instance, an address record, a reverse question to 224.0.0.251, 0.8 s);
     the computer name of its WS-Discovery metadata (a WS-Transfer `Get` to the `XAddrs` address,
