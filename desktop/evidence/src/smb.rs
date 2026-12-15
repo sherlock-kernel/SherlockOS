@@ -58,6 +58,10 @@ impl std::fmt::Debug for Credentials {
 fn gio(args: &[&str], input: &str) -> Result<(bool, String), Error> {
     let mut child = Command::new("gio")
         .args(args)
+        // gvfs's own words, whatever the session speaks, as `remote.rs` (lot UX-08): what
+        // `wants_credentials` and `sherlock_ui::said::network` read are English words.
+        .env("LC_ALL", "C.UTF-8")
+        .env_remove("LANGUAGE")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

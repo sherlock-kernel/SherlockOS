@@ -371,3 +371,33 @@ fn glyph(kind: Kind) -> Glyph {
         Kind::Other => Glyph::Bluetooth,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::system::bluetooth::Device;
+
+    /// Lot DL-05: a phone paired and connected shows its glyph and, when BlueZ gives one
+    /// (`Battery1`), its battery on its line, as a headset does. Nothing is made up when it
+    /// gives none.
+    #[test]
+    fn a_phone_shows_its_battery_when_bluez_gives_one() {
+        sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+        let phone = |battery| Device {
+            path: String::from("/org/bluez/hci0/dev_A4_C3_F0_12_34_56"),
+            name: String::from("Pixel de Camille"),
+            kind: Kind::Phone,
+            paired: true,
+            connected: true,
+            battery,
+            apple: false,
+        };
+        assert!(matches!(glyph(Kind::Phone), Glyph::Phone));
+        let quick = crate::quick::tests::with_devices();
+        let (line, busy) = quick.device_state(&phone(Some(64)));
+        assert_eq!(line, "Connecté · 64\u{202F}%");
+        assert!(!busy);
+        let (line, _) = quick.device_state(&phone(None));
+        assert_eq!(line, "Connecté");
+    }
+}

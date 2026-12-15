@@ -861,6 +861,29 @@ impl Dock {
         Some((self.index_of(&press.target)?, press.out))
     }
 
+    /// Whether icon `index` waits at `now`: its application starts, or one of its windows
+    /// asks for attention. The bounce says it; when nothing may move, its dot does, in the
+    /// accent color, there at once (lot UX-03).
+    pub fn waits(&self, index: usize, now: Duration) -> bool {
+        let Some(item) = self.items.get(index) else {
+            return false;
+        };
+        let target = item.target();
+        let launching = self.launches.iter().any(|l| l.target == target);
+        let called = self.calls.iter().any(|c| c.0 == target);
+        (launching || called) && !self.landed(&target, now)
+    }
+
+    /// Every bounce of `target` is over at `now`.
+    fn landed(&self, target: &Target, now: Duration) -> bool {
+        let launches = self.launches.iter().filter(|l| &l.target == target);
+        let calls = self.calls.iter().filter(|c| &c.0 == target);
+        launches
+            .map(|l| &l.bounce)
+            .chain(calls.map(|c| &c.1))
+            .all(|bounce| bounce.is_done(now))
+    }
+
     /// The height icon `index` bounces at, at `now`.
     pub fn lift(&self, index: usize, now: Duration) -> f32 {
         let (Some(item), Some(track)) = (self.items.get(index), self.tracks.get(index)) else {
