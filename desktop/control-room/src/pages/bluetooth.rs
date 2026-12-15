@@ -2,10 +2,12 @@
 //! forget), the devices around found by the scan that runs while the page is open (pair), and
 //! the agent's question while a device pairs.
 
+use desktop_config::dynamic_lock::Address;
 use iced::widget::{Column, column, container, row, space, text};
 use iced::{Alignment, Element, Length};
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::texts as t;
+use sherlock_ui::dynamic_lock as dl;
 use sherlock_ui::panels::{self, Glyph, text as words};
 use sherlock_ui::{color, ellipsis::ellipsis, metrics, typography};
 use system_services::bluetooth::{Asked, Bluetooth, Device, Kind};
@@ -102,7 +104,14 @@ impl App {
         let line = if busy {
             String::new()
         } else {
-            words::device_line(device.connected, device.battery)
+            let line = words::device_line(device.connected, device.battery);
+            // The phone the dynamic lock watches says so (lot DL-05): its link is kept.
+            let watched = self.settings.dynamic_lock.phone_watched();
+            match watched.is_some() && watched == Address::of_path(&device.path) {
+                true if line.is_empty() => dl::WATCHED.get().to_owned(),
+                true => format!("{line} · {}", dl::WATCHED.get()),
+                false => line,
+            }
         };
         let path = device.path.clone();
         let action = if device.connected {

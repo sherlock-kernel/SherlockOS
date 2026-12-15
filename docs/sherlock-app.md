@@ -339,6 +339,9 @@ store kept shows at once. The window asks for frames only while something comes 
 (`window::frames`); « Réduire les animations » shows everything at once. The composer is raised
 above the conversation by a menu's shadow.
 
+When nothing may move (« Réduire les animations », « Effets visuels : Aucun »; lot UX-03),
+a part that comes asks for no frame (`thread::moving`), a step that waits keeps its own.
+
 ## From the launcher (lots A-28h, A-31)
 
 The launcher's panel « Demande à Sherlock » is a client of the same service (`docs/launcher.md`,
@@ -372,8 +375,14 @@ it. It shows as a chip above the field, by its name, with a button « Retirer »
   Inquiry does since lot T-03 (`dnd.rs` and `dropped.rs` are its modules, their names changed),
   and serves the text clipboard on it too, so that two states of the protocol never mix the
   compositor's offers.
-- Not yet: a picture pasted in the field (Ctrl + V reads text only), and pictures read as
-  pictures (sherlockd gives their metadata only).
+- Pasted in the field (lot A-58): Ctrl + V takes what a drop takes, a picture first
+  (`dropped::pasted`). A copied picture (a screenshot, an image copied from a browser) is saved
+  in the same folder and attached; copied files (Evidence's « Copier ») are attached; addresses
+  that are not files, and text, are written as before. The paste is read on the same thread
+  as the text clipboard (`dnd.rs`).
+- Pictures are seen by Sherlock (lot A-58): sherlockd gives a PNG, JPEG, GIF or WebP attached,
+  3.75 MB at most, to the model as a picture after the request (`docs/sherlockd.md`, « Attached
+  files »).
 
 ## Projects (lot A-28g)
 
@@ -532,8 +541,6 @@ cargo run -p sherlock-app
 
 From the audit of lot A-41 (`docs/design/launcher-sherlock-audit.md`):
 
-- **Pasted images**: a picture in the clipboard pasted in the field attached as a dropped one
-  is (after A-47, which takes drops).
 - **His tools in sight** (A-43, A-44): the servers he has and the user's own MCP servers,
   managed in Control Room's « Serveurs MCP » page, which the application links to.
 
@@ -552,7 +559,7 @@ references (`desktop/visual-check/references`). With A-34: the field written whi
 on two lines, kept when an earlier request is accepted; « Réessayer » handing the last request;
 « Copier la réponse » under each answer, « Réessayer » under the last once ended. With A-36:
 the keys, « Échap » closing one thing at a time then stopping, the list folded on a narrow
-window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-47 (`tests/app.rs`): files dropped attached once each, text dropped written at the end of the field, Up bringing the last request back only in an empty field; `dropped`'s tests (the types of an offer, a `text/uri-list` decoded, addresses that are not local files taken as text, a picture saved under a new name). With A-38: a suggestion
+window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-47 (`tests/app.rs`): files dropped attached once each, text dropped written at the end of the field, Up bringing the last request back only in an empty field; `dropped`'s tests (the types of an offer and of a paste, a picture first (A-58), a `text/uri-list` decoded, addresses that are not local files taken as text, a picture saved under a new name). With A-38: a suggestion
 put in the field and not sent; the failures' buttons and their commands; the notice closed,
 and gone by itself once the service answers; capture `sherlock-app-failed`. With A-28d2: `outside` (only the web and mail open); the Markdown
 of an answer and of words being written, parsed once, the code block's « Copier »; capture

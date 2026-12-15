@@ -114,8 +114,12 @@ impl Departure {
     /// How black the screen is at `now`, from 0 to 1.
     pub fn black(&self, now: Duration) -> f32 {
         let since = now.saturating_sub(self.at);
-        let fading = since.saturating_sub(DEPART_WAVE).as_secs_f32() / DEPART_FADE.as_secs_f32();
-        sherlock_ui::motion::Ease::InQuad.apply(fading.clamp(0.0, 1.0))
+        if since < DEPART_WAVE {
+            // Sherlock waves first, whatever the settings: the black comes after him.
+            return 0.0;
+        }
+        let fading = (since - DEPART_WAVE).as_secs_f32() / DEPART_FADE.as_secs_f32();
+        sherlock_ui::motion::eased(sherlock_ui::motion::Ease::InQuad, fading)
     }
 
     /// `true` once, when the screen is black: the command runs then.
@@ -182,6 +186,26 @@ mod tests {
         assert!(!armed.click(Machine::Sleep, later));
         assert!(!armed.click(Machine::Reboot, later + CONFIRM_DELAY));
         assert_eq!(armed.get(), Some(Machine::Reboot));
+    }
+
+    /// Lot UX-03: when nothing may move the black does not fade in, but Sherlock still waves
+    /// first, and the command runs when it did.
+    #[test]
+    fn when_nothing_may_move_the_black_comes_at_once_after_the_wave() {
+        sherlock_ui::motion::set_thread_still(Some(true));
+        let at = Duration::from_secs(10);
+        let mut departure = Departure::new(Machine::PowerOff, at);
+        assert_eq!(departure.black(at), 0.0);
+        assert_eq!(departure.black(at + DEPART_WAVE / 2), 0.0);
+        assert_eq!(departure.black(at + DEPART_WAVE), 1.0);
+        assert_eq!(departure.black(at + DEPART_WAVE + DEPART_FADE / 3), 1.0);
+        assert!(!departure.due(at + DEPART_WAVE));
+        assert!(departure.due(at + DEPART_WAVE + DEPART_FADE));
+        assert_eq!(crate::view::picture_opacity(Duration::ZERO), 1.0);
+        sherlock_ui::motion::set_thread_still(Some(false));
+        assert!(departure.black(at + DEPART_WAVE + DEPART_FADE / 3) < 1.0);
+        assert!(crate::view::picture_opacity(Duration::from_millis(20)) < 1.0);
+        sherlock_ui::motion::set_thread_still(None);
     }
 
     #[test]

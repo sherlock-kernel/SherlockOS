@@ -17,6 +17,7 @@ mod tests {
     use iced_test::runtime::user_interface::Cache;
     use install_engine::disks::{Disk, Kind, Partition};
     use installer::app::{Installer, Message};
+    use installer::failure::{Failure, Said};
     use installer::model::Page;
     use sherlock_ui::{i18n, theme};
 
@@ -70,8 +71,9 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(50));
         assert_eq!(installer.page(), Page::Installing);
         assert!(installer.progress().failed.is_none());
-        let _ = installer.update(Message::Hashed(Err("openssl".into())));
-        assert_eq!(installer.progress().failed.as_deref(), Some("openssl"));
+        let failure = Failure::new(Said::Password, "openssl");
+        let _ = installer.update(Message::Hashed(Err(failure.clone())));
+        assert_eq!(installer.progress().failed, Some(failure));
     }
 
     #[test]

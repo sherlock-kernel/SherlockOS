@@ -115,6 +115,8 @@ pub enum BlockAction {
     /// Runs Sherlock's command: the user's own click.
     RunFix,
     Dismiss,
+    /// « Désactiver » on the card that explains the commands asked in words (lot T-15).
+    TurnOff,
 }
 
 /// What the overlay at the top asks for.
@@ -247,8 +249,11 @@ pub struct App {
     pub heights: crate::place::Heights,
     /// Where the choices that last are kept (lot T-12); none in the tests.
     pub prefs_path: Option<std::path::PathBuf>,
-    /// `#` at the prompt asks Sherlock for a command: the user's choice, off at first (lot T-10).
+    /// `#` at the prompt asks Sherlock for a command (lot T-10): on by default when Sherlock's
+    /// service is there, unless the user turned it off (lot T-15).
     pub words: bool,
+    /// The choices the user made, kept in `inquiry.conf` (lot T-15): only those are written.
+    pub prefs: crate::prefs::Prefs,
     /// When each pane last showed a program's notification (lot T-06b).
     notified: HashMap<PaneId, std::time::Instant>,
     /// The saved SSH hosts (lot T-05), read when first wanted.
@@ -297,6 +302,7 @@ impl App {
             heights: crate::place::Heights::default(),
             prefs_path: None,
             words: false,
+            prefs: crate::prefs::Prefs::default(),
             notified: HashMap::new(),
             hosts: crate::hosts::Hosts::default(),
         }
@@ -320,25 +326,57 @@ impl App {
 
     /// Keeps the choices that last (lot T-12), and shows them in the menus.
     fn save_prefs(&self) {
-        let prefs = crate::prefs::Prefs {
-            ligatures: crate::paint::ligatures(),
-            words: self.words,
-        };
         if let Some(path) = &self.prefs_path
-            && let Err(error) = crate::prefs::save(path, prefs)
+            && let Err(error) = crate::prefs::save(path, self.prefs)
         {
             tracing::warn!(%error, "the choices are not kept");
         }
         self.sync_menubar();
     }
 
+    /// Whether Sherlock's service can be asked: Inquiry runs in a session that has one.
+    pub fn has_sherlock(&self) -> bool {
+        self.client.is_some()
+    }
+
+    /// The choices of `inquiry.conf` applied (lot T-15): the ligatures, and the commands asked
+    /// in words, on unless turned off, when Sherlock is there.
+    pub fn apply_prefs(&mut self, prefs: crate::prefs::Prefs) {
+        self.prefs = prefs;
+        crate::paint::set_ligatures(prefs.ligatures());
+        self.words = prefs.words() && self.has_sherlock();
+    }
+
+    /// The commands asked in words, turned on or off by the user: kept as a choice.
+    fn set_words(&mut self, on: bool) {
+        self.words = on;
+        self.prefs.words = Some(on);
+        if !on {
+            self.help
+                .retain(|(_, block), _| *block != crate::help::PROMPT);
+        }
+        self.save_prefs();
+    }
+
     /// Enter on `# some words` at the prompt (lot T-10): the line is emptied and Sherlock asked
     /// for one command, which shows above the prompt and is typed only on « Insérer ». Nothing
-    /// is sent before that Enter, and only when the user chose it.
+    /// is sent before that Enter. The first time, a card says what goes where and waits for
+    /// « Demander » (lot T-15).
     fn ask_words(&mut self) -> Task<Message> {
         let Some(pane) = self.focused().filter(|_| self.words) else {
             return Task::none();
         };
+        if !self.prefs.words_explained() {
+            if pane
+                .typed()
+                .is_some_and(|(typed, _)| crate::help::words(&typed).is_some())
+            {
+                let id = pane.id;
+                self.help
+                    .insert((id, crate::help::PROMPT), crate::help::Help::Explained);
+            }
+            return Task::none();
+        }
         let Some(words) = pane
             .typed()
             .and_then(|(typed, _)| crate::help::words(&typed).map(str::to_owned))
@@ -966,13 +1004,12 @@ impl App {
                 return self.open_palette(PaletteMode::Hosts);
             }
             Action::ToggleLigatures => {
-                crate::paint::set_ligatures(!crate::paint::ligatures());
+                let on = !crate::paint::ligatures();
+                crate::paint::set_ligatures(on);
+                self.prefs.ligatures = Some(on);
                 self.save_prefs();
             }
-            Action::ToggleWords => {
-                self.words = !self.words;
-                self.save_prefs();
-            }
+            Action::ToggleWords => self.set_words(!self.words),
             Action::Words => return self.ask_words(),
             Action::ToggleSidebar => {
                 self.sidebar = !self.sidebar;
@@ -1257,6 +1294,24 @@ impl App {
             return Task::none();
         }
         if block == crate::help::PROMPT {
+            // The first card (lot T-15): « Demander » asks, and the card is not shown again;
+            // « Désactiver » turns the requests off, the line left for the shell.
+            if matches!(
+                self.help.get(&(id, block)),
+                Some(crate::help::Help::Explained)
+            ) {
+                self.help.remove(&(id, block));
+                match action {
+                    BlockAction::RunFix => {
+                        self.prefs.words_explained = Some(true);
+                        self.save_prefs();
+                        return self.ask_words();
+                    }
+                    BlockAction::TurnOff => self.set_words(false),
+                    _ => {}
+                }
+                return Task::none();
+            }
             // His command asked in words: typed on the line, never run (lot T-10).
             if let (BlockAction::RunFix, Some(crate::help::Help::Proposed { command, .. })) =
                 (action, self.help.get(&(id, block)))
@@ -1313,6 +1368,7 @@ impl App {
             BlockAction::Dismiss => {
                 self.help.insert((id, block), crate::help::Help::Dismissed);
             }
+            BlockAction::TurnOff => {}
         }
         Task::none()
     }

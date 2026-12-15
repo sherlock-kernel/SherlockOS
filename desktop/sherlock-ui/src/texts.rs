@@ -142,8 +142,25 @@ pub mod evidence {
     pub const NETWORK_NO_FOLDER: Tr = Tr("evidence-network-no-folder");
     /// Under the first servers of a large network: shows the others (lot E-32).
     pub const NETWORK_ALL: Tr = Tr("evidence-network-all");
+    /// What is said of a server that was not reached, from what `gio` wrote (lot UX-08): a
+    /// sentence of ours for what the line means, a plain one when it means none of the
+    /// things we know. The line itself is never shown: it goes to the journal.
     pub fn network_failed(why: &str) -> String {
-        crate::t!("evidence-network-failed", why = why)
+        // Evidence makes this sentence once per failure: the line is kept here.
+        crate::said::keep(why);
+        use crate::said::Network;
+        Tr(match crate::said::network(why) {
+            Some(Network::Unreachable) => "evidence-network-unreachable",
+            Some(Network::Refused) => "evidence-network-refused",
+            Some(Network::UnknownHost) => "evidence-network-unknown-host",
+            Some(Network::TimedOut) => "evidence-network-timeout",
+            Some(Network::Denied) => "evidence-network-denied",
+            Some(Network::NoShare) => "evidence-network-no-share",
+            Some(Network::Unsupported) => "evidence-network-unsupported",
+            None => "evidence-network-failed",
+        })
+        .get()
+        .to_owned()
     }
     pub fn connecting(server: &str) -> String {
         crate::t!("evidence-connecting", server = server)
@@ -220,8 +237,22 @@ pub mod evidence {
     }
     pub const ARCHIVE_NAME: Tr = Tr("evidence-archive-name");
     pub const ARCHIVE_TOOL_MISSING: Tr = Tr("evidence-archive-tool-missing");
+    /// What is said of an archive that was not read, from what `bsdtar` wrote (lot UX-08),
+    /// as `network_failed`.
     pub fn archive_unreadable(reason: &str) -> String {
-        crate::t!("evidence-archive-unreadable", reason = reason)
+        // Evidence makes this sentence once per failure: the line is kept here.
+        crate::said::keep(reason);
+        use crate::said::Archive;
+        Tr(match crate::said::archive(reason) {
+            Some(Archive::Format) => "evidence-archive-format",
+            Some(Archive::Damaged) => "evidence-archive-damaged",
+            Some(Archive::Unsupported) => "evidence-archive-unsupported",
+            Some(Archive::Full) => "evidence-disk-full",
+            Some(Archive::Denied) => "evidence-not-allowed",
+            None => "evidence-archive-unreadable",
+        })
+        .get()
+        .to_owned()
     }
     pub fn archive_password_title(name: &str) -> String {
         crate::t!("evidence-archive-password-title", name = name)
@@ -654,8 +685,24 @@ pub mod evidence {
     pub const NOT_IN_TRASH: Tr = Tr("evidence-not-in-trash");
     pub const CANNOT_OPEN: Tr = Tr("evidence-cannot-open");
     pub const UNREADABLE: Tr = Tr("evidence-unreadable");
+    /// What is said of an operation the system refused, from the text of its error (lot
+    /// UX-08), as `network_failed`.
     pub fn system_error(detail: &str) -> String {
-        crate::t!("evidence-system-error", detail = detail)
+        // Evidence makes this sentence once per failure: the line is kept here.
+        crate::said::keep(detail);
+        use crate::said::System;
+        Tr(match crate::said::system(detail) {
+            Some(System::Disk) => "evidence-system-disk",
+            Some(System::Busy) => "evidence-system-busy",
+            Some(System::NameTooLong) => "evidence-system-name-long",
+            Some(System::NotEmpty) => "evidence-system-not-empty",
+            Some(System::Gone) => "evidence-system-gone",
+            Some(System::Unsupported) => "evidence-system-unsupported",
+            Some(System::TooBig) => "evidence-system-too-big",
+            None => "evidence-system-error",
+        })
+        .get()
+        .to_owned()
     }
 }
 
