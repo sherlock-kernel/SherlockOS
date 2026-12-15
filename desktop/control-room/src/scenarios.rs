@@ -2056,7 +2056,8 @@ fn the_dock_page_writes_sherlock_and_the_stack_where_the_dock_reads_them() {
 }
 
 /// A machine laid out as `/etc`, `/proc` and `/sys` are, for « À propos »: SherlockOS 2027.0.0
-/// « Lisbon », a laptop with an AMD processor, its graphics and a second AMD card, 16 GiB.
+/// « Lisbon », a laptop with an AMD processor, its graphics and a second AMD card, 16 GiB, 8 GiB
+/// of zram and a swap file of 8 GiB.
 fn fake_machine(root: &Path) -> crate::about::Roots {
     let write = |relative: &str, text: &str| {
         let path = root.join(relative);
@@ -2082,6 +2083,13 @@ fn fake_machine(root: &Path) -> crate::about::Roots {
         "proc/meminfo",
         "MemTotal:       16039500 kB\nMemFree: 1 kB\n",
     );
+    // zram, then the swap file of /swap (lot S-40), as a new installation has them.
+    write(
+        "proc/swaps",
+        "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n\
+         /dev/zram0                              partition\t8388604\t\t0\t\t100\n\
+         /swap/swapfile                          file\t\t8388604\t\t0\t\t10\n",
+    );
     write("proc/osrelease", "6.12.8-arch1-1\n");
     write("drm/card0/device/vendor", "0x1002\n");
     write("drm/card0/device/device", "0x15bf\n");
@@ -2099,6 +2107,7 @@ fn fake_machine(root: &Path) -> crate::about::Roots {
         dmi: root.join("dmi"),
         cpuinfo: root.join("proc/cpuinfo"),
         meminfo: root.join("proc/meminfo"),
+        swaps: root.join("proc/swaps"),
         drm: root.join("drm"),
         pci_ids: root.join("pci.ids"),
         kernel: root.join("proc/osrelease"),
@@ -2128,6 +2137,12 @@ fn the_about_page_shows_the_system_and_the_machine() {
     let processor = read.processor.clone().expect("processor");
     assert_eq!(processor.1, 16);
     assert_eq!(read.memory_gib, Some(16));
+    assert_eq!(
+        read.swap
+            .as_ref()
+            .map(|s| s.iter().map(|s| s.tenths).collect::<Vec<_>>()),
+        Some(vec![80, 80])
+    );
     assert_eq!(
         read.graphics,
         [
@@ -2949,6 +2964,7 @@ fn the_dynamic_lock_takes_a_paired_phone() {
         assert_eq!(app.settings.dynamic_lock.phone, Some(address));
         let _ = app.update(Message::Set(Change::Sensitivity(Sensitivity::High)));
         let _ = app.update(Message::DynamicLock(Msg::Service(Some("near".into()))));
+        app.finish_writes();
         app.settle();
         let text = fs::read_to_string(&app.paths.dynamic_lock).expect("written");
         assert!(text.contains("enabled = true"), "{text}");
@@ -2968,6 +2984,7 @@ fn the_dynamic_lock_takes_a_paired_phone() {
         drop(ui);
         // Switched off, the phone stays chosen for next time.
         let _ = app.update(Message::Set(Change::DynamicLock(false, None)));
+        app.finish_writes();
         let text = fs::read_to_string(&app.paths.dynamic_lock).expect("written");
         assert!(text.contains("enabled = false"), "{text}");
         assert!(text.contains("phone = A4:C3:F0:12:34:56"), "{text}");

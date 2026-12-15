@@ -58,7 +58,7 @@ pane, and nothing of it is copied into this repository or the system.
 
 ## Rust crates
 
-The programs are built from about 480 crates of crates.io, pinned in `Cargo.lock`. All of them
+The programs are built from about 490 crates of crates.io, pinned in `Cargo.lock`. All of them
 are under permissive licenses compatible with GPL-3.0-or-later:
 
 | License (as declared) | Crates |
@@ -84,6 +84,7 @@ The main ones:
 | `calloop`, `drm`, `gbm`, `input`, `libseat`, `xkbcommon`, `wayland-protocols` | Real session: event loop, KMS, input, seats, keymaps | MIT |
 | `tokio`, `tracing`, `serde`, `serde_json` | Runtime, logs, data | MIT, or MIT OR Apache-2.0 |
 | `quick-xml`, `flate2` | The store's AppStream catalogs: XML read as a stream, gzip | MIT; MIT OR Apache-2.0 |
+| `crypto-bigint`, `hkdf`, `aes`, `cbc` | The secret exchange of the keyring's prompter (RustCrypto) | MIT OR Apache-2.0 |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
 reason the project is under GPL-3.0-or-later. To list every crate with its license:
@@ -107,10 +108,23 @@ Linked dynamically or started as separate programs, never copied into this repos
 | Xwayland | X11 applications | MIT |
 | greetd (lots D-24, in review) | Login screen daemon, spoken to over its socket | GPL-3.0 |
 | gnome-keyring, polkit agents, xdg-desktop-portal | Session services, when installed | Their own free licenses |
+| Owly (`owly`, `owlyd`), by T4T5 | AWDL and AirDrop in user space: the radio service and the command the sharing agent drives (ADR 0072). Packaged from upstream's sources with three patches (`distro/packages/owly`), started as separate programs | MIT |
+| hostapd | The hidden access point of Owly's exclusive mode on cards with no ad-hoc mode | BSD-3-Clause |
 | Claude Code | The model behind Sherlock: started by `sherlockd` with the user's own installation and subscription | Proprietary, Anthropic's terms. Never shipped nor modified by SherlockOS |
 
 The packages of the future system image (`distro/`) are built from upstream sources and keep
 their licenses.
+
+## Protocol documentation
+
+Documents read to write SherlockOS's own code; nothing of them is copied into the repository
+(no code, no capture):
+
+| Work | Used for | License |
+| --- | --- | --- |
+| LibrePods, by Kavish Devar and contributors (<https://github.com/kavishdevar/librepods>): `docs/AAP Definitions.md`, `docs/control_commands.md`, `docs/opcodes.md`, the parser of the case's advertisement in `linux/ble/` | AirPods' protocol (AAP) and their « Proximity Pairing » advertisement, in `desktop/earbuds` (ADR 0073) | GPL-3.0 |
+| AAP-Protocol-Definition, by tyalie (<https://github.com/tyalie/AAP-Protocol-Defintion>) | The same protocol, read for comparison | No license given: read only |
+| Google Fast Pair specification (<https://developers.google.com/nearby/fast-pair/specifications/introduction>) | What a computer can do with Fast Pair earbuds (ADR 0073, lot EB-08) | Google Developers' terms (text under CC BY 4.0) |
 
 ## Prototypes
 

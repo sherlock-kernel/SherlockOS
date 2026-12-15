@@ -74,8 +74,19 @@ pub fn questions() -> BoxStream<'static, Message> {
                         stream::empty().boxed()
                     }
                 };
+                // The same for BlueZ's default agent (lot UX-06): a device that asks to pair,
+                // a service to allow. BlueZ that starts later is registered with then.
+                let bluetooth = match system_services::bluetooth_agent::serve(&bus).await {
+                    Ok(bluetooth) => bluetooth.boxed(),
+                    Err(problem) => {
+                        tracing::info!(%problem, "no Bluetooth agent: its questions are not asked");
+                        stream::empty().boxed()
+                    }
+                };
+                let network = stream::select(network, bluetooth);
+                let keyring = keyring().await;
                 // The connection lives as long as the questions do.
-                stream::select(events, network)
+                stream::select(stream::select(events, network), keyring)
                     .map(move |event| {
                         let _ = &bus;
                         Message::Polkit(event)
@@ -90,6 +101,32 @@ pub fn questions() -> BoxStream<'static, Message> {
     })
     .flatten()
     .boxed()
+}
+
+/// What the keyring and GnuPG ask through gcr's prompter, on the session bus (lot UX-04):
+/// asked by the same sheet. Without a session bus, or when the prompter cannot be served,
+/// nothing changes: the bus starts gcr's own prompter as before.
+async fn keyring() -> BoxStream<'static, agent::Event> {
+    let session = match zbus::Connection::session().await {
+        Ok(session) => session,
+        Err(error) => {
+            tracing::info!(%error, "no session bus: the keyring's questions are gcr's");
+            return stream::empty().boxed();
+        }
+    };
+    match system_services::prompter::serve(&session).await {
+        // The connection lives as long as the questions do.
+        Ok(events) => events
+            .map(move |event| {
+                let _ = &session;
+                event
+            })
+            .boxed(),
+        Err(problem) => {
+            tracing::info!(%problem, "no keyring prompter: its questions are gcr's");
+            stream::empty().boxed()
+        }
+    }
 }
 
 /// polkit's helper, when `run_with` gave one: the system's otherwise.
