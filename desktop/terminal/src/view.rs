@@ -23,7 +23,7 @@ use crate::blocks::Block;
 use crate::grid::{self, Highlights};
 use crate::help::Help;
 use crate::input::Action;
-use crate::pane::{GridSize, Inside, Pane};
+use crate::pane::{GridSize, Inside, Pane, PaneId};
 use crate::project::{ServiceState, Toolchain};
 
 /// An icon of the board's own paths (`look::FLASK`, `look::PLUS`).
@@ -425,15 +425,25 @@ impl App {
     }
 
     /// The blocks of a pane, the running command's, and the prompt at the bottom.
+    ///
+    /// Each block's height is noted at layout, and the list has an id: the keyboard scrolls it
+    /// to the block it chooses (lot T-09).
     fn blocks_view<'a>(
         &'a self,
         pane: &'a Pane,
         keys: bool,
         size: GridSize,
     ) -> Element<'a, Message> {
+        use crate::place::{Placed, Spot};
+        let heights = &self.heights;
         let mut list = Column::new().spacing(look::BLOCK_GAP);
         for block in &pane.session.blocks {
-            list = list.push(self.block_view(pane, block));
+            list = list.push(Placed::height(
+                pane.id,
+                Spot::Block(block.id),
+                heights,
+                self.block_view(pane, block),
+            ));
         }
         if let Some(running) = &pane.session.running {
             let header = self.header(
@@ -448,12 +458,15 @@ impl App {
             let live = grid::grid(pane, keys, self.font_size, None, size)
                 .rows(rows)
                 .from_row(first);
-            list = list.push(
+            list = list.push(Placed::height(
+                pane.id,
+                Spot::Running,
+                heights,
                 container(column![header, live].spacing(look::BLOCK_ROW_GAP))
                     .padding([look::BLOCK_PADDING.0, look::BLOCK_PADDING.1])
                     .width(Length::Fill)
                     .style(look::block(false)),
-            );
+            ));
         }
         let (side, top) = look::BODY_PADDING;
         let list = sherlock_ui::scroll::scroll(list.padding(Padding {
@@ -463,7 +476,9 @@ impl App {
             left: side,
         }))
         .anchor_bottom()
+        .id(blocks_id(pane.id))
         .height(Length::Fill);
+        let list = Placed::height(pane.id, Spot::Area, heights, list);
         let mut column = Column::new().push(list).height(Length::Fill);
         if pane.session.running.is_none() {
             column = column.push(container(self.prompt(pane, keys, size)).padding([0.0, side]));
@@ -525,6 +540,8 @@ impl App {
 
     fn block_view<'a>(&'a self, pane: &'a Pane, block: &'a Block) -> Element<'a, Message> {
         let id = pane.id;
+        let chosen = pane.session.chosen == Some(block.id);
+        let failed = block.failed();
         let mut body = Column::new().spacing(look::BLOCK_ROW_GAP);
         if !block.command.is_empty() {
             let failed = block.code.map(|code| code != 0);
@@ -540,14 +557,18 @@ impl App {
                     Message::Block(id, block.id, BlockAction::Rerun),
                 ),
             ];
-            body = body.push(self.header(
-                block.directory.as_deref(),
-                block.branch.clone(),
-                &block.command,
-                look::status(block.code, block.finished, block.duration),
-                failed,
-                buttons,
-            ));
+            // A click on the header chooses the block (lot T-09).
+            body = body.push(
+                iced::widget::mouse_area(self.header(
+                    block.directory.as_deref(),
+                    block.branch.clone(),
+                    &block.command,
+                    look::status(block.code, block.finished, block.duration),
+                    failed,
+                    buttons,
+                ))
+                .on_press(Message::Block(id, block.id, BlockAction::Choose)),
+            );
         } else {
             body = body.push(small(t::INTRO.get(), color::palette().text_tertiary));
         }
@@ -578,7 +599,13 @@ impl App {
         container(body)
             .padding([look::BLOCK_PADDING.0, look::BLOCK_PADDING.1])
             .width(Length::Fill)
-            .style(look::block(block.failed()))
+            .style(move |theme| {
+                if chosen {
+                    look::chosen_block(failed)(theme)
+                } else {
+                    look::block(failed)(theme)
+                }
+            })
             .into()
     }
 
@@ -1223,4 +1250,9 @@ fn rule_vertical<'a>() -> Element<'a, Message> {
 /// The entries and the separators of the menu.
 fn entries_count(menu: &Menu) -> (usize, usize) {
     if menu.link.is_some() { (10, 4) } else { (8, 3) }
+}
+
+/// The id of the list of blocks of pane `pane`, that the keyboard scrolls (lot T-09).
+pub fn blocks_id(pane: PaneId) -> iced::widget::Id {
+    iced::widget::Id::from(format!("blocks-{pane}"))
 }

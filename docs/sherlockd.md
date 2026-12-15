@@ -1151,6 +1151,46 @@ open command asked; refused, it stays sealed; the delay, leftover processes, the
 memory bounded; thrown away whole). They need `bwrap` (`SHERLOCK_TEST_BWRAP` or `PATH`): without
 it they say so and pass, except on the CI.
 
+## The user's MCP servers (lot A-43, ADR 0070)
+
+Besides his own servers, Sherlock takes the user's: `$XDG_CONFIG_HOME/sherlock/mcp.json`, in
+the shape of Claude Desktop's `claude_desktop_config.json`, read at each request by
+`add_user_servers` (`src/main.rs`) through the crate `sherlock-mcp`, shared with Control Room.
+
+```json
+{ "mcpServers": {
+    "github": { "command": "npx", "args": ["-y", "@example/github-mcp"],
+                "env": { "GITHUB_TOKEN": "…" }, "disabledTools": ["delete_repository"] },
+    "notes": { "command": "/usr/bin/notes-mcp", "disabled": true } } }
+```
+
+| Rule | How |
+| --- | --- |
+| Third-party, always | `ServerConfig::of_user`: `Trust::ThirdParty`, so every tool is destructive and every call goes through the broker and its window, held, journaled (ADR 0015, 0031) |
+| Named after its server | The model sees `<server>__<tool>`; `McpClient` takes the prefix off before `tools/call`. A name past 49 characters, or with other characters than letters, digits, `-` and `_`, leaves its tool out (`sherlock_mcp::tool_name`) |
+| A tool switched off | `disabledTools`: left out of the list, refused if called anyway (`UnknownTool`) |
+| A server switched off | `disabled: true`: kept in the file, not started |
+| Its keys | The environment emptied as for ours (`ENV_ALLOWED`), then the entry's `env` |
+| Its output | Its error output in `$XDG_STATE_HOME/sherlock/mcp/<name>.log`, 0600, started again past 256 KiB |
+| A server that fails | Left with a warning; Sherlock answers with the others |
+| Bounds | 32 servers, a file of 256 KiB, 60 s a request (`USER_TIMEOUT`); a name of 32 characters, never one of his own servers' (`sherlock_mcp::OURS`), never `__` |
+| Remote servers | An entry with `url` is kept and shown, not started: the client speaks stdio only |
+
+The file is written by its owner alone: `sherlock_mcp::Config::write` makes it 0600 in a 0700
+folder, whole, renamed over the old one, and keeps whatever it holds besides the servers.
+
+**The check** (`sherlockd --mcp-check <name>`): starts the server `name` of the file, switched on
+or not, asks its tools, those switched off included, by its own names, and prints one JSON line,
+`{"ok": true, "server", "tools": [{"name", "description"}]}` or `{"ok": false, "server",
+"error"}`: what Control Room's « Serveurs MCP » page shows (lot A-44).
+
+Tests: `sherlock-mcp`'s own (Claude Desktop's shape read, the switches written and the rest
+kept, a name refused, the import taken once, the file 0600 in a 0700 folder, the names of the
+tools, a log's tail); `tests/user_servers.rs` (the test server as the user's: its tools
+destructive and named after it, a call asked under that name and made under the server's, a tool
+switched off neither offered nor callable, its log written; the check's tools, of a server
+switched off too, and its failures).
+
 ## What will come next
 
 - A-11b: the consent window drawn by the compositor, its private socket, its reserved input and
