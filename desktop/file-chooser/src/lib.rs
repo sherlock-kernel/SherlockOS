@@ -478,6 +478,16 @@ impl Answer {
     }
 }
 
+/// The line the picker writes once its window is shown, before any answer. A picker that
+/// fails after it was shown was seen (and most likely closed) by the user: the caller takes
+/// it as cancelled rather than opening another dialog.
+pub const SHOWN: &str = "shown\n";
+
+/// Whether the picker's output says its window was shown.
+pub fn was_shown(text: &str) -> bool {
+    text.lines().any(|line| line == SHOWN.trim_end())
+}
+
 /// Escapes a field: `\`, tab, line ends, other control bytes and bytes that are not UTF-8.
 pub fn escape(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len());
@@ -837,5 +847,19 @@ mod tests {
             assert_eq!(unescape(&escape(bytes)), bytes);
         }
         assert_eq!(unescape("\\q\\x4"), b"\\q\\x4");
+    }
+
+    #[test]
+    fn the_shown_line_is_no_answer_but_says_the_window_was_seen() {
+        assert!(was_shown(SHOWN));
+        assert!(Answer::decode(SHOWN).is_none());
+        let answer = Answer {
+            uris: vec!["file:///tmp/a".into()],
+            ..Answer::default()
+        };
+        let text = format!("{SHOWN}{}", answer.encode());
+        assert!(was_shown(&text));
+        assert_eq!(Answer::decode(&text).unwrap().uris, answer.uris);
+        assert!(!was_shown("uri\tfile:///tmp/shown\n"));
     }
 }

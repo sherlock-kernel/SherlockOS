@@ -39,6 +39,8 @@ pub struct Picking {
     pub answered: Option<Option<Answer>>,
     /// The answer goes to the standard output (the program); the tests read `answered`.
     pub print: bool,
+    /// `file_chooser::SHOWN` written.
+    pub shown: bool,
 }
 
 impl Picking {
@@ -65,6 +67,7 @@ impl Picking {
             accept: String::new(),
             answered: None,
             print: true,
+            shown: false,
         };
         picking.accept = picking.accept_label();
         picking
@@ -434,19 +437,43 @@ impl App {
             chosen = answer.as_ref().map_or(0, |a| a.uris.len()),
             "picker answered"
         );
-        if picking.print
-            && let Some(answer) = &answer
-        {
+        if picking.print {
             let mut out = std::io::stdout().lock();
-            let written = out
-                .write_all(answer.encode().as_bytes())
-                .and_then(|()| out.flush());
+            let written = match &answer {
+                Some(answer) => out
+                    .write_all(answer.encode().as_bytes())
+                    .and_then(|()| out.flush()),
+                None => Ok(()),
+            };
             if let Err(error) = written {
                 tracing::error!(%error, "the picker could not answer");
+                std::process::exit(1);
             }
+            // The answer is given: the process ends here, so that nothing left of the window
+            // (its drag and drop thread, which panics once the Wayland connection is gone) can
+            // turn a cancel into a failure the portal would hand to GTK.
+            std::process::exit(0);
         }
         picking.answered = Some(answer);
         iced::exit()
+    }
+
+    /// The window is shown: the caller is told, so that a failure from now on is not taken
+    /// for a picker that could not start (`file_chooser::SHOWN`).
+    pub(crate) fn pick_shown(&mut self) {
+        let Some(picking) = self.picking.as_mut() else {
+            return;
+        };
+        if !picking.print || std::mem::replace(&mut picking.shown, true) {
+            return;
+        }
+        let mut out = std::io::stdout().lock();
+        let written = out
+            .write_all(file_chooser::SHOWN.as_bytes())
+            .and_then(|()| out.flush());
+        if let Err(error) = written {
+            tracing::warn!(%error, "the picker could not say it is shown");
+        }
     }
 
     /// Escape with nothing else to close: the picker is cancelled.

@@ -1058,6 +1058,10 @@ impl App {
 
     /// Window title: the application name only. The folder is shown in the drawn title bar.
     pub fn title(&self) -> String {
+        // The picker's window says what it asks (lot D-75).
+        if let Some(picking) = &self.picking {
+            return picking.title();
+        }
         texts::APP_NAME.get().to_owned()
     }
 
@@ -1529,6 +1533,7 @@ impl App {
             Message::Resized(size) => self.size = size,
             Message::Opened => {
                 crate::startup::first(&OPENED, "window opened");
+                self.pick_shown();
                 return window::latest().and_then(|id| {
                     window::run(id, |window| crate::dnd::handles(window)).map(Message::DndReady)
                 });
