@@ -53,6 +53,13 @@ enum Step {
     Notifications { retried: bool },
 }
 
+/// Asks for the notifications, then for the keys that recognise the case opening (lot EB-07a):
+/// each connection asks again, so that keys changed by a reset are followed.
+fn ask_notifications(link: &Link) -> std::io::Result<()> {
+    link.send(&aap::NOTIFICATIONS)?;
+    link.send(&aap::KEYS_REQUEST)
+}
+
 /// Talks to the earbuds on `link` until the end. `product` is the device's (`aap::product`),
 /// `commands` the modes asked, `stop` set by the service to end it. Each update goes to `send`.
 pub fn drive(
@@ -103,7 +110,7 @@ pub fn drive(
                     since = Instant::now();
                 }
                 Ok(Change::CapabilitiesTaken) if step == Step::Capabilities => {
-                    if let Err(e) = link.send(&aap::NOTIFICATIONS) {
+                    if let Err(e) = ask_notifications(link) {
                         return failed(e);
                     }
                     step = Step::Notifications { retried: false };
@@ -129,7 +136,7 @@ pub fn drive(
         match step {
             Step::Handshake if late > HANDSHAKE_TIMEOUT => return Ended::Silent,
             Step::Capabilities if late > CAPABILITIES_TIMEOUT => {
-                if let Err(e) = link.send(&aap::NOTIFICATIONS) {
+                if let Err(e) = ask_notifications(link) {
                     return failed(e);
                 }
                 step = Step::Notifications { retried: false };
@@ -185,6 +192,12 @@ mod tests {
                                 got.push(frame);
                                 return got;
                             }
+                        } else if frame == aap::KEYS_REQUEST {
+                            let mut keys = hex("04 00 04 00 31 00 02 01 00 10 00");
+                            keys.extend([0xAA; 16]);
+                            keys.extend(hex("04 00 10 00"));
+                            keys.extend([0xBB; 16]);
+                            link.send(&keys).unwrap();
                         } else if frame.starts_with(&hex("04 00 04 00 09 00 0d")) {
                             link.send(&frame).unwrap();
                         }
@@ -237,8 +250,14 @@ mod tests {
         assert_eq!(sent[0], aap::HANDSHAKE.to_vec());
         assert_eq!(sent[1], aap::CAPABILITIES.to_vec());
         assert_eq!(sent[2], aap::NOTIFICATIONS.to_vec());
-        assert_eq!(sent[3], aap::mode_frame(Mode::NoiseCancellation).to_vec());
+        assert_eq!(sent[3], aap::KEYS_REQUEST.to_vec());
+        assert_eq!(sent[4], aap::mode_frame(Mode::NoiseCancellation).to_vec());
         assert_eq!(updates[0], Update::Speaking);
+        assert!(
+            updates
+                .iter()
+                .any(|u| matches!(u, Update::Keys(keys) if keys.irk == [0xAA; 16]))
+        );
         let worn = Wear {
             primary: Placement::InEar,
             secondary: Placement::InEar,
