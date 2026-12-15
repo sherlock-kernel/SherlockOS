@@ -448,8 +448,9 @@ erreur » becomes a place of its own to talk with Sherlock.
   lines, or a console's transcript, has none: it can be inserted and read first. « Exécuter »
   runs nothing. It shows a strip above the field: « Lancer cette commande dans l'onglet ? »,
   the command, the warning when it may erase data or change the system (as for « Corriger »),
-  and « Annuler » and « Lancer ». Only « Lancer », the user's click, runs it in the tab, as
-  « Relancer » does. « Échap » takes the command back. Sherlock still runs nothing himself: the
+  and « Annuler » and « Lancer ». Only « Lancer », the user's click or « Ctrl + Entrée », runs it in
+  the tab, as « Relancer » does. « Échap » takes the command back. While the strip shows, the
+  panel has the keyboard, so these keys never reach the shell. Sherlock still runs nothing himself: the
   panel's line says so.
 - Sherlock's application has no shell: its `Message::Run` does nothing, and only Inquiry's
   panel draws « Exécuter » (`sherlock_app::view::thread`).

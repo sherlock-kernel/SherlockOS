@@ -1357,11 +1357,15 @@ impl App {
             );
         }
         let buttons = row![
+            text(t::RUN_KEYS.get())
+                .size(typography::SMALL_SIZE)
+                .color(p.text_tertiary),
             space::horizontal(),
             ui::secondary_button(t::SHERLOCK_CANCEL.get(), Some(Message::RunCancelled)),
             ui::primary_button(t::SHERLOCK_RUN.get(), Some(Message::RunConfirmed)),
         ]
-        .spacing(metrics::GAP_TIGHT);
+        .spacing(metrics::GAP_TIGHT)
+        .align_y(Alignment::Center);
         container(column![said, buttons].spacing(metrics::FIELD_PADDING / 2.0))
             .padding(metrics::FIELD_PADDING)
             .width(Length::Fill)

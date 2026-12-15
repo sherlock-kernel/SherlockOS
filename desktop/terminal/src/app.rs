@@ -903,8 +903,10 @@ impl App {
                 }
             }
             Message::RunAsked(command) => {
+                // The panel takes the keyboard: « Ctrl + Entrée » is « Lancer », « Échap » is « Annuler ».
                 if let Some(panel) = &mut self.panel {
                     panel.confirm = Some(command);
+                    panel.typing = true;
                 }
             }
             Message::RunCancelled => {
@@ -1988,6 +1990,12 @@ impl App {
                     key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
                     ..
                 }) => Some(Message::PanelLeave),
+                // « Lancer » from the keyboard (does nothing without a command waiting).
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
+                    modifiers,
+                    ..
+                }) if modifiers.control() => Some(Message::RunConfirmed),
                 _ => None,
             })
         } else {
