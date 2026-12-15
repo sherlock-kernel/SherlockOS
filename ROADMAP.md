@@ -426,7 +426,7 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | ID | Item | State |
 | --- | --- | --- |
 | SH-01 | Sherlock v2 designed: the application, Inquiry and Evidence compared with Claude Desktop, Codex, Cursor and Zed, the gaps ranked, the target drawn (`docs/design/sherlock-v2.md`) | Done |
-| SH-02 | The application in three zones: the list the whole height, folded by Ctrl + B; the header as the title bar; the column and the composer at 720; the context panel (project, plan as a checklist, files, journal), beside or over the conversation | Planned |
+| SH-02 | The application in three zones: the list the whole height, folded by Ctrl + B; the header as the title bar; the column and the composer at 720; the context panel (project, plan as a checklist, files, journal), beside or over the conversation | Done |
 | SH-03 | The composer: its row (« + » through the portal's file chooser, the model, send and stop), two lines at rest, the keys; the welcome around it with suggestions from the machine | Planned |
 | SH-04 | Messages: no header per answer, code cards with colours, « Copier » and « Insérer », the writing caret, tables | Planned |
 | SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Planned |
@@ -489,7 +489,8 @@ Arch's `linux` and `linux-lts`, copied unchanged with our NVIDIA and Broadcom mo
 
 | ID | Item | State |
 | --- | --- | --- |
-| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | In review |
+| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | Done (#1243) |
+| K-05 | The next kernel tried before Arch ships it: every Monday, NVIDIA's and Broadcom's modules of the set built against Linus's latest release candidate, configured as Arch's `linux`; one issue when they no longer build; never a required check | In review |
 
 ## J7 and J8: NVIDIA, Steam and game mode
 
@@ -538,6 +539,7 @@ Arch's `linux` and `linux-lts`, copied unchanged with our NVIDIA and Broadcom mo
 | L-18 | The Lab's « Bacs à sable » on the engine: « Nouveau bac à sable » in one click with presets (« Linux vierge », « Python », « Node », « Rust », « Agent IA », « Navigateur jetable », « Tester un fichier suspect »), the advanced panel (resources, network, folder, ports), CPU and memory live, the snapshots' timeline, the shell in Inquiry; the agents' installs, « Ouvrir dans le navigateur » | Done (#1100) |
 | L-19 | Sandboxes across the desktop: « Ouvrir dans un bac à sable » in Evidence's « Ouvrir avec » (`sherlockos-sandbox open`: the file in a throwaway microVM, its network cut), « Bac à sable » in the launcher with its presets as actions (`sherlockos-sandbox quick`); Sherlock's tools on the engine left for later | Done (#1102) |
 | L-20 | The Lab's containers: images (pull, prune, disk used), volumes, networks, Compose projects with up and down, each container's CPU and memory | Done (#1105) |
+| L-21 | The sandboxes' time, measured (`docs/sandboxes.md`, « How long it takes »): a pull's progress read from Podman's bars, the presets' images prepared ahead once per version (`sherlockos-sandbox prepare`), a stop that powers the VM off at once (it waited 3 s for a `SIGTERM` the VM ignores), one `podman start`, the guest tried every 25 ms, a VM gone at its start said; the budgets checked by `CI sandbox` | Done |
 | Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
 | T-03 | Inquiry takes drops: files from Evidence, a file manager or the screenshot's thumbnail type their paths quoted for the shell, text its text, in the pane under the pointer, bracketed as a paste; its own `wl_data_device` on the runtime's connection, which serves the text clipboard too | Done |
 | Q-282 | Wi-Fi: Enhanced Open (OWE) and its transition mode are open networks, no longer « Entreprise ou WEP » (school hotspots), joined plain open when OWE fails; a captive portal opens its login page in the browser with a notification, and NetworkManager is asked to check again while it holds | Done (#1044) |
@@ -645,7 +647,7 @@ screenshots.
 | AD-02 | The `owly` package (pinned, upstream pull request 149, the preview in JSON, the MT7921 tested) with `hostapd`, in `sherlockos-hardware`; nothing enabled, the radio for the active local session only; merged once green with the owner's go, his test on the reference laptop after the update (`docs/apple-devices-test-plan.md`) | Done (#1149); his test to come |
 | AD-03 | `owly-session`: the card, the events, the processes and their time limits, tested against a fake `owly` | Done: AD-03a the card, the events and the cleaning (#1153), AD-03b the processes (#1155), AD-03c the receiving window (#1158) |
 | AD-04 | `sherlockos-share`, the sharing agent: receiving, the confirmation and request sheets, the notifications | Done (#1171) |
-| AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | In review (#1192) |
+| AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | Done (#1192) |
 | AD-06 | Sending: the device picker and the progress, from Evidence and the launcher (the screenshots have no menu for it) | In review (#1200) |
 | AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | In review (#1209) |
 | AD-08 | The documentation and the manual test plan for the reference laptop | In review, with AD-07: `docs/apple-devices.md`, `docs/apple-devices-test-plan.md` (the desktop steps) |
