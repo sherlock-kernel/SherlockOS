@@ -1231,6 +1231,22 @@ consent is asked before, by `sherlockd`'s broker; this side only checks who asks
   an unknown field, a malformed or overlong line closes the connection; a process that is not
   `sherlockd` gets nothing.
 
+## Dialogs over their parent (lot D-75)
+
+A window that names a parent opens over it: centered on the parent's frame, kept inside the
+work area, on the parent's workspace. The parent is the program's own window
+(`xdg_toplevel.set_parent`, a GTK or Qt dialog), or another program's through xdg-foreign: the
+compositor offers `zxdg_exporter_v2` and `zxdg_importer_v2` (smithay's `XdgForeignState`,
+`src/foreign.rs`). Zen or Firefox export their window and hand the handle to the portal
+(`wayland:<handle>`); Evidence's file picker imports it and sets it as its parent
+(`docs/portal.md`, « Open and save dialogs »). A window without a parent, or whose parent is
+not on the screen, is still centered on the screen. The parent is not held back: it still takes
+the pointer and the keyboard while its dialog is open.
+
+Tests: `foreign.rs` (`over_parent`: centered, kept on the screen); `tests/foreign.rs` (two
+clients: the second imports the first's handle, its window opens centered over the first's, on
+its workspace).
+
 ## Activation (lot Q-52)
 
 An application brings its window forward: a click on its icon in the bar's notification area,
@@ -3004,8 +3020,9 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
 - **Portals.** `xdg-desktop-portal` is started by the bus when an application asks for it (a
   file chooser from Flatpak or Firefox, for instance). It reads `sherlockos-portals.conf` (the name of `XDG_CURRENT_DESKTOP`, `SherlockOS`, in lower case)
   (`desktop/compositor/session/`), which `just install-session` puts in
-  `/usr/local/share/sherlockos/xdg-desktop-portal/`: GTK's backend for everything (it works
-  without GNOME or Plasma running), gnome-keyring for the secrets. So that the portal finds this
+  `/usr/local/share/sherlockos/xdg-desktop-portal/`: GTK's backend for most of them (it works
+  without GNOME or Plasma running), gnome-keyring for the secrets, `sherlock-portal` for screen
+  sharing and the open and save dialogs (Evidence's picker, lot D-75, `docs/portal.md`). So that the portal finds this
   file and the display, the script gives the activation environment of the bus
   `WAYLAND_DISPLAY`, `DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP`, `XDG_SESSION_TYPE`
   and `XDG_DATA_DIRS`, with `--systemd` on the user's shared bus (the portals are systemd user

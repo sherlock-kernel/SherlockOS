@@ -120,7 +120,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-35a, D-35c | Media keys with an on-screen display, simple screenshot | Done |
 | D-35b | XWayland on by default, polkit agent, keyring, file portal | Done |
 | D-55 | Open and save dialogs through the FileChooser portal in every toolkit (GTK 3, Qt), drawn by GTK's backend in the session's theme and language, the portal's color scheme that of the session (`docs/portal.md`) | Done |
-| D-75 | Open and save dialogs in Evidence: `evidence --choose`, the picker of the portal's FileChooser (filters, choices, read-only, a folder, a save, several files), over the application's window (`docs/portal.md`, `docs/evidence.md`) | In review |
+| D-75 | Open and save dialogs in Evidence: `evidence --choose`, the picker of the portal's FileChooser (filters, choices, read-only, a folder, a save, several files), over the application's window (`docs/portal.md`, `docs/evidence.md`) | Done |
 | D-35d | Elastic on-screen display, keyboard backlight | Done |
 | D-25a, D-25b, D-25c | Secure lock: strict `ext-session-lock-v1`, PAM off the UI thread, Sherlock in 3D, rescue mode, lock on inactivity, before sleep and on the lid (ADR 0023) | Done |
 | D-25d | Sherlock's bubble follows the theme | Done |
