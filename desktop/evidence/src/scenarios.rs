@@ -1614,6 +1614,76 @@ fn sherlock_s_panel_asks_about_the_selection_and_shows_his_answer() {
     assert!(bench.app.sherlock_panel.is_none());
 }
 
+/// Lot SH-11: a sentence in the search, sent by Enter, becomes the search's own tokens, the
+/// words left the name searched; « Chercher tel quel » takes it back. A name alone stays as
+/// typed. Captures, dark and light, at 1366 × 768 and 720 × 460:
+/// `target/tmp/evidence-sentence-{dark,light}-{1366,720}`.
+#[test]
+fn a_sentence_in_the_search_becomes_its_tokens() {
+    use crate::filter::{KindFilter, Scope};
+    let mut bench = Bench::new("sentence");
+    fs::create_dir_all(bench.path("projet/src/2024")).expect("folder");
+    for name in ["vacances-plage.jpg", "vacances.txt", "bureau.png"] {
+        fs::write(bench.path(&format!("projet/{name}")), "x").expect("write");
+    }
+    fs::write(bench.path("projet/src/2024/vacances-ski.jpg"), "x").expect("write");
+    let fixed = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_741_000_000);
+    for item in [
+        "projet/a.txt",
+        "projet/src",
+        "projet/vacances-plage.jpg",
+        "projet/vacances.txt",
+        "projet/bureau.png",
+        "projet/src/2024",
+        "projet/src/2024/vacances-ski.jpg",
+    ] {
+        fs::File::open(bench.path(item))
+            .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(fixed)))
+            .expect("dates");
+    }
+    bench.press(Named::F5);
+    // A name alone: searched as typed.
+    bench.ctrl("f");
+    bench.send(Message::Search("vacances".into()));
+    bench.send(Message::SearchSubmit);
+    assert!(bench.app.understood.is_none());
+    assert_eq!(bench.app.search, "vacances");
+    // A sentence: its tokens, the name left.
+    bench.send(Message::Search("les photos de vacances partout".into()));
+    bench.send(Message::SearchSubmit);
+    assert_eq!(bench.app.search, "vacances");
+    assert_eq!(
+        bench.app.filters.kinds,
+        std::collections::BTreeSet::from([KindFilter::Image])
+    );
+    assert_eq!(bench.app.filters.scope, Scope::Subfolders);
+    let mut names = bench
+        .names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, ["vacances-plage.jpg", "vacances-ski.jpg"]);
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-sentence-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    // Back as typed: the sentence, the tokens as they were.
+    bench.send(Message::SearchAsTyped);
+    assert_eq!(bench.app.search, "les photos de vacances partout");
+    assert!(!bench.app.filters.any());
+    assert_eq!(bench.app.filters.scope, Scope::Folder);
+    assert!(bench.app.understood.is_none());
+}
+
 #[test]
 fn the_background_menu_sorts_and_shows_the_views() {
     use crate::app::{MenuItem, Sub};

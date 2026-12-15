@@ -346,12 +346,25 @@ pub fn search_field<'a, Message: Clone + 'a>(
     id: impl Into<iced::widget::Id>,
     width: f32,
 ) -> Element<'a, Message> {
+    search_field_submit(placeholder, value, on_input, None, id, width)
+}
+
+/// `search_field`, with `on_submit` sent by Enter.
+pub fn search_field_submit<'a, Message: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+    on_input: Option<fn(String) -> Message>,
+    on_submit: Option<Message>,
+    id: impl Into<iced::widget::Id>,
+    width: f32,
+) -> Element<'a, Message> {
     let inset = metrics::FIELD_PADDING + metrics::ICON_SIZE_SMALL + metrics::SEARCH_ICON_GAP;
     let line = typography::UI_SIZE * typography::LINE_HEIGHT;
     let vertical = (metrics::FIELD_HEIGHT - line) / 2.0;
     let field = text_field(placeholder, value, on_input)
         .id(id)
         .width(width)
+        .on_submit_maybe(on_submit)
         .padding(Padding {
             top: vertical,
             bottom: vertical,

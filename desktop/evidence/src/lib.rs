@@ -32,6 +32,7 @@ pub mod properties;
 pub mod remote;
 pub mod saved_servers;
 pub mod selection;
+pub mod sentence;
 pub mod session;
 pub mod shell;
 pub mod sherlock;

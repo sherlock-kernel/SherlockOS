@@ -355,10 +355,11 @@ impl App {
                 ui::toolbar_button(Icon::Search, t::SEARCH.get(), Some(Message::OpenSearch));
             self.hinted(button, HintTarget::Search)
         } else {
-            ui::search_field(
+            ui::search_field_submit(
                 &t::search_placeholder(&self.location_name()),
                 &self.search,
                 Some(Message::Search),
+                Some(Message::SearchSubmit),
                 SEARCH,
                 metrics::SEARCH_WIDTH,
             )

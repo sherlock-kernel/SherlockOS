@@ -435,7 +435,7 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
 | SH-09 | Sherlock in Inquiry: a panel per tab, what it sees with consent, « Insérer » and « Exécuter », « Demander à Sherlock » on a selection; « Corriger » and `#` in it | Planned |
 | SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Done |
-| SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Planned |
+| SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Done |
 
 ## J5 and J6: our own base
 

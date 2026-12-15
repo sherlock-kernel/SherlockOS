@@ -498,6 +498,9 @@ pub mod evidence {
     pub const ASK_RENAME: Tr = Tr("evidence-ask-rename");
     pub const ASK_CONVERT: Tr = Tr("evidence-ask-convert");
     pub const ASK_DUPLICATES: Tr = Tr("evidence-ask-duplicates");
+    /// The search in sentences (lot SH-11): the line beside the tokens a sentence became.
+    pub const SENTENCE_READ: Tr = Tr("evidence-sentence-read");
+    pub const SENTENCE_AS_TYPED: Tr = Tr("evidence-sentence-as-typed");
     /// Sherlock's panel beside the files (lot SH-10).
     pub const SHERLOCK_TITLE: Tr = Tr("evidence-sherlock-title");
     pub const SHERLOCK_CLOSE: Tr = Tr("evidence-sherlock-close");
