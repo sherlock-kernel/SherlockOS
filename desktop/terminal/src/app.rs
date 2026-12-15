@@ -242,6 +242,8 @@ pub struct App {
     pub places: crate::place::Places,
     /// The heights of the blocks at the last layout, for the keyboard's moves (lot T-09).
     pub heights: crate::place::Heights,
+    /// Where the choices that last are kept (lot T-12); none in the tests.
+    pub prefs_path: Option<std::path::PathBuf>,
     /// The saved SSH hosts (lot T-05), read when first wanted.
     pub hosts: crate::hosts::Hosts,
 }
@@ -286,6 +288,7 @@ impl App {
             menubar: None,
             places: crate::place::Places::default(),
             heights: crate::place::Heights::default(),
+            prefs_path: None,
             hosts: crate::hosts::Hosts::default(),
         }
     }
@@ -301,6 +304,7 @@ impl App {
     pub fn menubar_state(&self) -> crate::menubar::State {
         crate::menubar::State {
             sidebar: self.sidebar,
+            ligatures: crate::paint::ligatures(),
         }
     }
 
@@ -871,6 +875,18 @@ impl App {
                 self.hosts.ensure_loaded();
                 return self.open_palette(PaletteMode::Hosts);
             }
+            Action::ToggleLigatures => {
+                let prefs = crate::prefs::Prefs {
+                    ligatures: !crate::paint::ligatures(),
+                };
+                crate::paint::set_ligatures(prefs.ligatures);
+                if let Some(path) = &self.prefs_path
+                    && let Err(error) = crate::prefs::save(path, prefs)
+                {
+                    tracing::warn!(%error, "the choice of the ligatures is not kept");
+                }
+                self.sync_menubar();
+            }
             Action::ToggleSidebar => {
                 self.sidebar = !self.sidebar;
                 self.sync_menubar();
@@ -1389,6 +1405,7 @@ impl App {
                         t::ACTION_SIDEBAR.get(),
                         Some(look::keys::SIDEBAR.get()),
                     ),
+                    (Action::ToggleLigatures, t::LIGATURES.get(), None),
                     (
                         Action::ClearHistory,
                         t::CLEAR.get(),

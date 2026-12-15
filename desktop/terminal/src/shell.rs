@@ -42,6 +42,11 @@ pub fn run(launch: Launch) -> Result<(), iced_exwlshell::Error> {
     let boot = move || {
         let client = sherlock_app::conversations::client();
         let mut app = App::new(launch.clone(), client);
+        // The choices that last (lot T-12), before the first frame.
+        app.prefs_path = crate::prefs::default_path();
+        if let Some(path) = &app.prefs_path {
+            crate::paint::set_ligatures(crate::prefs::load(path).ligatures);
+        }
         app.load_history();
         let open = app.open_window(window());
         (app, open)

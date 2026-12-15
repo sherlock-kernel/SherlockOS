@@ -200,6 +200,9 @@ package_sherlockos-terminal() {
   # openssh: the saved hosts connect with ssh, check keys with ssh-keyscan and ssh-keygen,
   # install a key with ssh-copy-id (lot T-05).
   depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa xdg-terminal-exec openssh)
+  # What JetBrains Mono lacks falls back to the session's fonts (lot T-12): noto-fonts and its
+  # emoji are the desktop's; Chinese, Japanese and Korean need the CJK ones.
+  optdepends=('noto-fonts-cjk: Chinese, Japanese and Korean text in the terminal')
   backup=(etc/xdg/xdg-terminals.list)
   cd "sherlockos-$pkgver"
   _install_programs sherlockos-terminal
