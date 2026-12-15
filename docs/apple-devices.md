@@ -170,6 +170,27 @@ a click shows the first in Evidence; only files really in the downloads folder a
 opened. Links received, shown as text, never opened. A transfer failed, receiving interrupted
 or that could not start, the Wi-Fi back or not.
 
+## The bar
+
+`desktop/bar/src/apple.rs` (lot AD-05) follows the agent: its properties read with `GetAll`
+only when the agent runs (`NameHasOwner` first), then `PropertiesChanged` and
+`NameOwnerChanged`. The bar never starts the agent by following it. Opening the quick settings
+calls `Refresh()`, which starts the agent through the bus, only on a machine with a Wi-Fi
+interface (`/sys/class/net/*/wireless`): a machine without one never runs the agent nor
+`owlyd`; a machine with a card Owly cannot use runs them once for one report, and `owlyd`
+holds nothing (it has no idle exit).
+
+- **The tile.** « Appareils Apple », in the half slot beside « Ne pas déranger », only while
+  `Available`: « Désactivé », « Confirmation… », « Activation… », « Visible · m:ss »,
+  « Réception… », « Reconnexion du Wi-Fi… ». A click calls `Receive()` or `Stop()`.
+- **The indicator.** While devices may send (`starting`, `open`, `receiving`, `finishing`): a
+  dot and « Appareils Apple · m:ss » (« Réception… » while a file comes), before the pinned
+  item, unfolding as the screen-share indicator; a click calls `Stop()`.
+- **The Wi-Fi.** While `WifiCut`, the Wi-Fi tile's line is « Coupé pendant la réception » and
+  its menu says « Wi-Fi coupé pendant la réception ».
+
+The time is rounded up to the second, from `Until`.
+
 ## Tests
 
 `cargo test -p owly-session`: the reports of each mode and of each missing reason, the

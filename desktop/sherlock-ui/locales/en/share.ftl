@@ -51,3 +51,18 @@ share-stop-title = Stop receiving?
 share-stop-body = The file under way will be lost.
 share-continue = Continue
 share-stop = Stop
+
+# The bar (lot AD-05): the tile of the control centre, its line, the indicator, the Wi-Fi.
+share-tile = Apple devices
+share-tile-off = Off
+share-tile-asking = Confirming…
+share-tile-starting = Turning on…
+# $time is what is left of the window, as 0:42.
+share-tile-open = Visible · { $time }
+share-tile-receiving = Receiving…
+share-tile-restoring = Reconnecting Wi-Fi…
+share-indicator = Apple devices · { $time }
+share-indicator-starting = Apple devices
+share-indicator-stop = Stop receiving
+share-wifi-cut = Wi-Fi off while receiving
+share-wifi-cut-short = Off while receiving
