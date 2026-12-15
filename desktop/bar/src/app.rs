@@ -72,6 +72,8 @@ pub struct Bar {
     pub user: String,
     /// Surface of the bar, which the menu attaches to.
     surface: Option<Id>,
+    /// What the log was told about that surface (lot Q-300).
+    lifecycle: crate::lifecycle::Lifecycle,
     /// Name of the screen each surface is on, as iced_exwlshell reports it.
     outputs: HashMap<Id, Option<String>>,
     /// Where iced_exwlshell reports the screens of the surfaces.
@@ -245,6 +247,8 @@ pub enum Message {
     Closed(Id),
     /// The width of a surface, when it is configured.
     Resized(Id, f32),
+    /// The size of a surface, when it is configured: for the log (lot Q-300).
+    Configured(Id, iced::Size),
     /// Opens a panel, or closes it when it is open.
     TogglePanel(Panel),
     ClosePanel,
@@ -504,6 +508,7 @@ impl Bar {
             iced::event::listen_with(on_pointer),
             iced::event::listen_with(pins::on_pointer),
             iced::event::listen_with(on_resize),
+            iced::event::listen_with(on_configure),
         ])
     }
 
@@ -565,7 +570,18 @@ impl Bar {
             {
                 return self.pick_entry(level, index).chain(self.close_tray());
             }
-            Message::Surface(id) => self.surface = Some(id),
+            Message::Surface(id) => {
+                self.surface = Some(id);
+                let output = self.outputs.get(&id).and_then(Option::as_deref);
+                self.lifecycle.created(output).log();
+            }
+            Message::Configured(id, size) => {
+                if self.surface == Some(id)
+                    && let Some(note) = self.lifecycle.configured(size.width, size.height)
+                {
+                    note.log();
+                }
+            }
             Message::Clock(time) => {
                 let minute = |t: &LocalTime| (t.day, t.hour, t.minute);
                 let new_minute = self.clock.as_ref().map(minute) != Some(minute(&time));
@@ -620,6 +636,11 @@ impl Bar {
                 return self.reshape(Instant::now()).chain(self.follow_app_menu());
             }
             Message::Output(id, name, size) => {
+                if self.surface == Some(id)
+                    && let Some(note) = self.lifecycle.output(name.as_deref())
+                {
+                    note.log();
+                }
                 self.outputs.insert(id, name);
                 match size {
                     Some((width, height)) => {
@@ -860,6 +881,11 @@ impl Bar {
                 // The compositor closes the menu and the panels on a click elsewhere
                 // (popup_done).
                 self.outputs.remove(&id);
+                // The bar's own surface: the program stops with it, and the session starts it
+                // again (lot Q-300).
+                if self.surface == Some(id) {
+                    self.lifecycle.closed().log();
+                }
                 self.leaving.retain(|(other, _)| *other != id);
                 self.app_menu_closed(id);
                 self.tray_closed(id);
@@ -1960,6 +1986,14 @@ fn load_history() -> Task<Message> {
 fn on_resize(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
     match event {
         iced::Event::Window(window::Event::Resized(size)) => Some(Message::Resized(id, size.width)),
+        _ => None,
+    }
+}
+
+/// The size of a surface configured, for the log (lot Q-300).
+fn on_configure(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
+    match event {
+        iced::Event::Window(window::Event::Resized(size)) => Some(Message::Configured(id, size)),
         _ => None,
     }
 }

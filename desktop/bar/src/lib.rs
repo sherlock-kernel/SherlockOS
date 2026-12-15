@@ -10,6 +10,7 @@ pub mod global_menu;
 pub mod gmenu;
 pub mod head;
 pub mod history;
+pub mod lifecycle;
 pub mod live;
 pub mod locate;
 pub mod media;

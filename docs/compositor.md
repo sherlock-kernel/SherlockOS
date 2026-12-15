@@ -351,6 +351,35 @@ size and margins, and computes the work area.
   lot D-11b: it is called for each anchored surface, behind it, with its rectangle in the
   frame. It draws nothing yet: a translucent surface shows a sharp desktop behind it.
 
+- **Never a configure of 0** (lot Q-300). A configure whose width or height is 0 means
+  « choose your size », which a bar asking for the screen's width cannot: exwlshellev then never
+  draws and waits for another configure forever. `layer_commit` holds a configure without a size
+  in both directions (`anchored surface: no size for it yet, its configure waits`); the next
+  arrangement gives it one.
+- **A fullscreen window covers the top layer only once it shows something** (lot Q-300):
+  `fullscreen_on` skips a fullscreen window without a buffer (a game before its first frame, a
+  window left with nothing to show), which used to hide the bar behind nothing. Minimized, on
+  another workspace or out of fullscreen, it covers nothing either.
+- **The bar's watchdog** (lot Q-300, `src/bar_watchdog.rs`). The bar is the client of the shell
+  socket whose process is named `bar`, or the one that created a `bar` surface. Every 2 s the
+  compositor looks whether one of its `bar` surfaces has a buffer on a screen of the space; after
+  15 s without (`PATIENCE`) while a screen is lit, the screens not dark and not on the login
+  screen, it sends SIGTERM to that process, which only ever signals a process named `bar`, and
+  the session's `keep` starts it again. Its surface closed, never configured or forgotten, its
+  renderer stuck: all come back this way. Log: `bar watchdog: the bar is watched`, `… the bar
+  shows nothing on a lit screen, waiting`, then `bar watchdog: the bar has shown nothing on a lit
+  screen: stopped, the session starts it again pid=… seconds=… surfaces=…` (`surfaces=0`: it had
+  no surface left; 1: one that never drew).
+
+Tests: `tests/bar_surface.rs` (lot Q-300): the bar started before any screen waits for one and
+shows on the first; the only screen unplugged and plugged in again, the bar is parked then back
+on the top layer with its buffer, configured at the width of a screen of another size; a bar
+parked before its first commit is configured at that commit; no configure of 0 in any of these;
+a fullscreen window without a buffer leaves the bar in front, a drawn one covers it, leaving
+fullscreen or a game minimizing itself brings it back in front; the watchdog stops a bar
+configured but never drawn and a bar whose surface is gone, and leaves alone a bar shown or one
+without a screen. Unit tests of `bar_watchdog::verdict`.
+
 ### Security notes
 
 Not settled by lot D-12, which runs nested only. What its review established, to carry into
@@ -859,6 +888,17 @@ Lot G-04 gives it to everything else that has to pick a screen:
   (`an anchored surface follows the main screen` in the log). A surface that named its screen
   stays on it. The launcher, the panels, the volume's pill, snapping and new windows stay on the
   pointer's screen.
+- **No screen lit** (lot Q-300): when the last screen goes (unplugged, its card probed again,
+  switched off) or before the first one, these three are **parked** (`State::parked_layers`),
+  not closed: closing only stopped their program, which the session started again into the same
+  void after 1, 2, 4 and 8 s, then gave up (`session: … stopped 5 times within 60 s`). The
+  first screen lit takes them (`State::unpark_layers`, from `follow_main_screen`): mapped on its
+  top layer, configured at its width, with `wl_surface.enter`. A surface parked before its first
+  commit gets its first configure at that commit, never before. Log: `anchored surface parked:
+  no screen left` (or `no screen lit yet`), then `anchored surface back on a screen`. The other
+  anchored surfaces are closed as before; those waiting for their next commit on the screen
+  that went are closed too, where they used to be forgotten, their program keeping a surface no
+  screen would ever show.
 - **When the pointer is on no screen**, `pointer_output` gives the main screen, not the first in
   the space; a screen unplugged under the pointer sends it to the centre of the new main screen.
 - **The game mode** places new windows on the main screen whatever the pointer
