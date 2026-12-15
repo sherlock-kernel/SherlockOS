@@ -482,6 +482,15 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | S-34, S-36 | The installer explains Intel's RAID mode (RST, VMD) when it hides the NVMe disk: AHCI in the BIOS, and how to keep Windows starting; the installation tested on NVMe, SATA and USB disks and with virtio-gpu | Done (#743) |
 | D-25k | Hardening: `kernel.yama.ptrace_scope=1`, in `/usr/lib/sysctl.d` with `sherlockos-compositor` | Done |
 
+## Kernel
+
+Arch's `linux` and `linux-lts`, copied unchanged with our NVIDIA and Broadcom modules (ADR 0042,
+`docs/kernels.md`): keeping them current, and using what each new kernel brings.
+
+| ID | Item | State |
+| --- | --- | --- |
+| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | In review |
+
 ## J7 and J8: NVIDIA, Steam and game mode
 
 | ID | Item | State |
