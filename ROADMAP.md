@@ -617,6 +617,20 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-21 to UX-24 | Polish: the sound set, micro-interactions, materials and hairlines, icons | Planned |
 | UX-25 to UX-29 | What would make it ours: motion with an origin, the case in the bar, the lens, the action panel, undo instead of confirm | Planned |
 
+## Dynamic lock
+
+The session locks by itself when the user walks away with his phone, as Windows' dynamic lock
+(ADR 0074): one switch and the choice of the phone in Control Room › Verrouillage. The phone's
+presence never unlocks.
+
+| ID | Item | State |
+| --- | --- | --- |
+| DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | In review |
+| DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Planned |
+| DL-03 | `sherlockos-dynamic-lock`: the L2CAP link and the signal, BlueZ's reasons, the lock mark, sleep, the notification, the state on the session bus; tested on a private bus with a fake BlueZ and a fake logind | Planned |
+| DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Planned |
+| DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Planned |
+
 ## Beyond the first beta
 
 - **Local AI.** Sherlock running on the machine, on the NPU or the GPU: offline and private.
