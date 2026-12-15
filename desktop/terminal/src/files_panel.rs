@@ -109,8 +109,9 @@ pub fn error_line(error: &Error) -> String {
     }
 }
 
-/// The user's downloads folder: `XDG_DOWNLOAD_DIR` of `user-dirs.dirs`, else the French or
-/// English name of that folder in the home folder when there, else the home folder.
+/// The user's downloads folder: `XDG_DOWNLOAD_DIR` of `user-dirs.dirs` (xdg-user-dirs writes
+/// it in the session's language), else `Downloads` in the home folder when there, else the
+/// home folder.
 pub fn downloads(home: &Path, config: &Path) -> PathBuf {
     let named = std::fs::read_to_string(config.join("user-dirs.dirs"))
         .ok()
@@ -126,12 +127,7 @@ pub fn downloads(home: &Path, config: &Path) -> PathBuf {
             })
         });
     named
-        .or_else(|| {
-            ["Téléchargements", "Downloads"]
-                .iter()
-                .map(|name| home.join(name))
-                .find(|path| path.is_dir())
-        })
+        .or_else(|| Some(home.join("Downloads")).filter(|path| path.is_dir()))
         .unwrap_or_else(|| home.to_path_buf())
 }
 
@@ -579,10 +575,10 @@ mod tests {
         assert_eq!(downloads(&home, &config), home.join("Downloads"));
         std::fs::write(
             config.join("user-dirs.dirs"),
-            "XDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n",
+            "XDG_DOWNLOAD_DIR=\"$HOME/Fichiers recus\"\n",
         )
         .unwrap();
-        assert_eq!(downloads(&home, &config), home.join("Téléchargements"));
+        assert_eq!(downloads(&home, &config), home.join("Fichiers recus"));
         // The home folder itself is no downloads folder.
         std::fs::write(
             config.join("user-dirs.dirs"),
