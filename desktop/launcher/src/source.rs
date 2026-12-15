@@ -67,6 +67,12 @@ pub enum Action {
     /// Keeps the application in the dock, or takes it out: its id, and whether to keep it
     /// (lot A-46).
     Pin(String, bool),
+    /// Brings an open window forward, on its workspace, as a click on the dock: its id on the
+    /// shell protocol (lot A-55).
+    Window(u64),
+    /// Puts an item of the clipboard's history back on the clipboard, as Super + V does: its
+    /// id on the history's protocol (lot A-55).
+    PutBack(u32),
     /// Shown, does nothing.
     Disabled,
 }
@@ -78,6 +84,8 @@ pub enum Tile {
     App(Option<PathBuf>),
     Glyph(Glyph),
     Sherlock,
+    /// An emoji, drawn as text (lot A-55).
+    Emoji(String),
 }
 
 /// One result.

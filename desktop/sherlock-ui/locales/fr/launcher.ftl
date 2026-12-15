@@ -13,6 +13,11 @@ launcher-files = Fichiers
 launcher-sherlock = Sherlock
 launcher-settings = Réglages
 launcher-recent = Récents
+launcher-windows = Fenêtres
+launcher-clipboard = Presse-papiers
+launcher-emoji = Émojis
+launcher-clip-line = Dans l'historique du presse-papiers
+launcher-clip-from = Copié depuis { $app }
 launcher-actions = Actions
 launcher-actions-key = Ctrl K
 launcher-open = Ouvrir
@@ -75,11 +80,11 @@ launcher-sherlock-journal-empty = Le journal est vide.
 launcher-sherlock-continue = Continuer dans Sherlock
 # The lines of the journal: $tool is what Sherlock did, the consent window's sentence for the
 # call (lot A-35), or the tool's name when it has none.
-launcher-sherlock-journal-read = Lecture : { $tool }
+launcher-sherlock-journal-read = Lecture : { $tool }
 launcher-sherlock-journal-consented = { $tool }, avec ton accord
-launcher-sherlock-journal-refused = { $tool } : refusé
-launcher-sherlock-journal-timed-out = { $tool } : refusé, sans réponse
-launcher-sherlock-journal-nobody = { $tool } : refusé, personne pour donner l'accord
+launcher-sherlock-journal-refused = { $tool } : refusé
+launcher-sherlock-journal-timed-out = { $tool } : refusé, sans réponse
+launcher-sherlock-journal-nobody = { $tool } : refusé, personne pour donner l'accord
 launcher-sherlock-journal-explain = { $tool } : pas fait, mode Expliquer
 # A line of the journal whose call then failed.
 launcher-sherlock-journal-error = { $line } (erreur)

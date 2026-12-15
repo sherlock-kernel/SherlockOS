@@ -16,15 +16,18 @@ consent-summary = { $steps ->
 }
 consent-allow = Autoriser
 consent-deny = Refuser
+# Lot A-59: an action-level tool not asked again; taken back in Control Room › Sherlock.
+consent-always = Toujours autoriser
+consent-hint-always = Cette action modifie ton système. « Toujours autoriser » ne la redemandera plus : tu peux revenir sur ce choix dans Control Room › Sherlock.
 consent-hold = Maintenir
 consent-approved = Accord donné
 consent-details = Détails
 consent-read-only = Lecture seule
 consent-irreversible = Irréversible
 consent-hint-action = Cette action modifie ton système.
-consent-hint-destructive = Maintiens « Autoriser » une seconde et demie pour confirmer.
-consent-hint-plan = « Autoriser » accepte tout le plan.
-consent-hint-plan-hold = Maintiens « Maintenir » sur chaque étape irréversible, puis « Autoriser ».
+consent-hint-destructive = Maintiens « Autoriser » une seconde et demie pour confirmer.
+consent-hint-plan = « Autoriser » accepte tout le plan.
+consent-hint-plan-hold = Maintiens « Maintenir » sur chaque étape irréversible, puis « Autoriser ».
 
 ## One sentence per tool of Sherlock's servers: each value between braces is shown in its
 ## own pill, never as words.
@@ -46,7 +49,7 @@ consent-etat-graphique = Voir l'état de la carte graphique
 consent-journal-proton = Lire le journal Proton de { $jeu }
 consent-lancer-jeu = Lancer { $nom }
 consent-diagnostiquer-jeu = Chercher pourquoi { $jeu } ne marche pas
-consent-corriger-jeu = Corriger { $nom } : { $correctif }
+consent-corriger-jeu = Corriger { $nom } : { $correctif }
 consent-refaire-prefixe-jeu = Mettre de côté le préfixe de { $nom } et en refaire un
 consent-lister-unites = Voir les services de l'ordinateur
 consent-etat-unite = Voir l'état du service { $unite }
@@ -72,11 +75,11 @@ consent-supprimer-conteneur = Supprimer le conteneur { $conteneur }
 consent-supprimer-image = Supprimer l'image { $image }
 consent-supprimer-volume = Supprimer le volume { $volume } et ses données
 consent-lire-notifications = Lire tes dernières notifications
-consent-envoyer-notification = T'envoyer la notification { $titre } : { $texte }
+consent-envoyer-notification = T'envoyer la notification { $titre } : { $texte }
 consent-lister-paquets-installes = Voir les paquets installés
-consent-chercher-paquets = Chercher des paquets : { $texte }
+consent-chercher-paquets = Chercher des paquets : { $texte }
 consent-details-paquet = Voir le détail du paquet { $paquet }
-consent-chercher-applications = Chercher des applications : { $texte }
+consent-chercher-applications = Chercher des applications : { $texte }
 consent-details-application = Voir la fiche de l'application { $application }
 consent-mises-a-jour-disponibles = Voir les mises à jour disponibles
 consent-planifier-installation = Préparer l'installation de { $paquets }
@@ -120,7 +123,7 @@ consent-retenir = { $portee ->
         [projet] Retenir pour ce projet
         [general] Retenir pour toutes les conversations
        *[other] Retenir
-    } : { $phrase }
+    } : { $phrase }
 consent-lire-presse-papiers = Lire les derniers éléments que tu as copiés
 consent-chercher-presse-papiers = Chercher { $texte } dans ce que tu as copié
 consent-lister-bacs = Lister les bacs à sable de Sherlock
@@ -135,6 +138,6 @@ consent-executer-dans-bac-ouvert = Exécuter { $commande } dans le bac à sable 
 consent-lire-fichier-bac = Lire { $chemin } dans le bac à sable { $bac }
 consent-ecrire-fichier-bac = Écrire { $chemin } dans le bac à sable { $bac }
 consent-jeter-bac = Supprimer le bac à sable { $bac }
-consent-etat-systeme = Voir l'état de la machine : mémoire, batteries, espace libre
+consent-etat-systeme = Voir l'état de la machine : mémoire, batteries, espace libre
 consent-lister-processus = Voir les programmes qui tournent
-consent-arreter-processus = Arrêter le programme { $nom } (n° { $pid }) : ce qu'il n'a pas enregistré peut être perdu
+consent-arreter-processus = Arrêter le programme { $nom } (n° { $pid }) : ce qu'il n'a pas enregistré peut être perdu

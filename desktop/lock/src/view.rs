@@ -48,7 +48,7 @@ pub fn bubble<'a, Message: 'a>(
             .look_at(avatar.gaze)
             // The pointer, then glances; the field first while it is typed (lot M-01).
             .follow_pointer(true)
-            .head_follows(!sherlock_ui::motion::reduced())
+            .head_follows(!sherlock_ui::motion::still())
             .background(fill)
             .paused(avatar.paused)
             .width(side)
@@ -139,7 +139,10 @@ pub fn backdrop<'a, Message: 'a>(
 /// How opaque the pictures are `elapsed` after they were read: they fade in over
 /// `PICTURE_FADE`.
 pub fn picture_opacity(elapsed: Duration) -> f32 {
-    motion::Ease::OutCubic.apply(elapsed.as_secs_f32() / ui::PICTURE_FADE.as_secs_f32())
+    motion::eased(
+        motion::Ease::OutCubic,
+        elapsed.as_secs_f32() / ui::PICTURE_FADE.as_secs_f32(),
+    )
 }
 
 /// An element that rises into place as `presence` goes from 0 to 1, in a box of constant
