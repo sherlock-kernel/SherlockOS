@@ -131,6 +131,8 @@ impl App {
                 Section::Hosts => {
                     path_icon(look::SERVER, metrics::ICON_SIZE, metrics::ICON_STROKE, tint)
                 }
+                Section::Keys => ui::icon(Icon::Lock, metrics::ICON_SIZE, tint).into(),
+                Section::Known => ui::icon(Icon::Shield, metrics::ICON_SIZE, tint).into(),
                 Section::History => ui::icon(Icon::History, metrics::ICON_SIZE, tint).into(),
             };
             let count = match section {
@@ -141,6 +143,8 @@ impl App {
                     .iter()
                     .filter(|h| h.protocol.has_shell())
                     .count(),
+                Section::Keys => self.hosts.store.identities.len() + self.home.keys.keys.len(),
+                Section::Known => self.home.keys.known.len(),
                 Section::History => self.hosts.store.history.len(),
             };
             nav = nav.push(ui::nav_item_with(
@@ -163,6 +167,8 @@ impl App {
             .style(look::servers_sidebar);
         let page = match self.home.section {
             Section::Hosts => self.hosts_page(),
+            Section::Keys => self.keys_page(),
+            Section::Known => self.known_page(),
             Section::History => self.history_page(),
         };
         row![sidebar, crate::view::rule_vertical(), page]
@@ -241,7 +247,7 @@ impl App {
     }
 
     /// A page of the home: its header, then its content, scrolled.
-    fn page<'a>(
+    pub(crate) fn page<'a>(
         &'a self,
         header: impl Into<Element<'a, Message>>,
         content: Element<'a, Message>,

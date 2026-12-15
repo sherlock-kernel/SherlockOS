@@ -233,6 +233,29 @@ leaves the window on it.
 
 ![« Serveurs »](terminal/terminal-servers-dark.png)
 
+### Keys, identities and known hosts (lot T-18)
+
+Two more pages of « Serveurs », as Termius's keychain:
+
+- **« Clés et identités ».** An identity joins a name, a user and a key that several hosts
+  share; a host chooses it in its form (« Identité »), and takes its user and key where its own
+  fields are empty, in Inquiry and for OpenSSH alike. Its form offers the keys of `~/.ssh`, or
+  « Générer une clé ed25519 » (`~/.ssh/id_ed25519_<identity>`, made with the passphrase typed,
+  on a pseudo-terminal). The passphrase goes to the keyring under the identity (`@<id>`), never
+  in a file: ssh asks it of Inquiry for every host that uses the identity. Below, the keys of
+  `~/.ssh` with their kind, their `SHA256:` fingerprint and comment: « Copier la clé publique »,
+  « Installer sur un serveur… », which shows the hosts to choose from under the key; the one
+  chosen gets a tab running `ssh-copy-id`, where its password is asked once.
+- **« Hôtes connus ».** The lines of `~/.ssh/known_hosts`: the machines they name (« Nom
+  chiffré » when hashed), the key's kind and fingerprint, `cert-authority` or `revoked` marked.
+  « Oublier » asks first (« Oublier la clé de … ? »), then takes that line out, only if it is
+  still the same, the file as it was kept in `known_hosts.old`: the next connection asks again.
+  A file that cannot be read says so.
+
+`~/.ssh` is read again, off the window's thread, each time one of these pages shows.
+
+![Keys and identities](terminal/terminal-servers-keys.png)
+
 ## Saved hosts (lot T-05)
 
 ![The saved hosts' quick connect](terminal/terminal-hosts.png)
@@ -663,6 +686,7 @@ ordinary terminal, by lots:
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Done |
 | T-17 | « Serveurs », the home of remote machines: hosts by group with their system, state and last connection, history, found from the title bar, the new tab's menu, the palette and the bar's menu | Done |
+| T-18 | « Serveurs »'s keys, identities and known hosts: identities shared by hosts, their passphrase in the keyring; the keys of `~/.ssh` with their fingerprints, copied, installed on a host, a new ed25519 one; `known_hosts` listed and a line forgotten | Done |
 
 ## Not yet
 

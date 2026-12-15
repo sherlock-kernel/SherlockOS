@@ -11,11 +11,14 @@
 //! - [`vault`]: what the store keeps beside the hosts since its version 2 (lot T-16):
 //!   identities, port forwarding rules, snippets, history, bookmarks, protocols, systems.
 //! - [`probe`]: whether a host answers, and the system its SSH banner names.
+//! - [`inventory`]: the keys of `~/.ssh` and the lines of `known_hosts`, with their
+//!   fingerprints; a line removed (lot T-18).
 //! - [`keygen`]: an ed25519 key made with `ssh-keygen`, its passphrase typed on a
 //!   pseudo-terminal (never on a command line).
 //!
 //! No iced, no window: every program of the desktop may use it.
 
+pub mod inventory;
 pub mod keygen;
 pub mod keyring;
 pub mod known_hosts;

@@ -18,6 +18,10 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 # The pseudo-terminal ssh-keygen asks its passphrase on, and poll (the version the desktop pins).
 libc = "=0.2.191"
 tracing = "=0.1.44"
+# The fingerprints of keys and known hosts, as OpenSSH computes them (lot T-18), without a
+# program per line; the versions the desktop pins.
+sha2 = "=0.10.9"
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 
 [lints]
 workspace = true
