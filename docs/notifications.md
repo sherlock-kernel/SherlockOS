@@ -22,6 +22,7 @@ D-Bus).
 | `lib.rs` | The surface (`surface`), iced settings, startup (`run`) |
 | `server.rs` | The D-Bus interface, taking the name (`start`) |
 | `bring.rs` | A click takes the user to the application: its window through the shell protocol, or the application started (lot Q-286) |
+| `origin.rs` | Which application a notification comes from: its name and icon, its desktop entry (lot Q-292) |
 | `core.rs` | The state, without D-Bus nor screen: open notifications, which show, timers, Do not disturb, history |
 | `model.rs` | A notification read from the arguments of `Notify`, every field bounded: urgency, timeout, icon, actions |
 | `picture.rs` | Icon files read by the daemon: regular files only, size and format checked |
@@ -79,9 +80,10 @@ state. And a click on a bubble without a default action only closed it.
 Now a click on the bubble (`Core::click_activated`, on a thread of its own, `app.rs`) first
 brings the application forward, as GNOME does (`bring.rs`):
 
-- **Which application.** The `desktop-entry` hint (`org.mozilla.firefox`, `.desktop` taken off;
-  only letters, digits, `.`, `-`, `_`, 255 bytes at most, anything else dropped), else the
-  application name when it is one word (`Firefox`). Its desktop file, found among the
+- **Which application.** The desktop entry found for the notification (lot Q-292, below: its
+  hint, its name, or the process that sent it), else the `desktop-entry` hint
+  (`org.mozilla.firefox`, `.desktop` taken off; only letters, digits, `.`, `-`, `_`, 255 bytes
+  at most, anything else dropped), else the application name when it is one word (`Firefox`). Its desktop file, found among the
   `applications` folders of the session, adds its `StartupWMClass` and the program of its
   `Exec` (not `env`, `flatpak` nor `sh`).
 - **Its window.** The daemon connects to the shell socket (it is a shell program), lists the
@@ -111,8 +113,8 @@ to the Flatpak's application id, hears `ActivationToken` and `ActionInvoked` on 
 connection, and activates the application through `org.freedesktop.Application.ActivateAction`
 or `Activate` when it is D-Bus activatable, else through the portal's own `ActionInvoked`. The
 daemon brings the Flatpak's window forward by that id. Discord's Flatpak itself talks to
-`org.freedesktop.Notifications` directly (Electron), with `Discord` as its name, which matches
-its `com.discordapp.Discord` windows.
+`org.freedesktop.Notifications` directly (Electron), often with an empty name: the daemon
+finds `com.discordapp.Discord` by its process (lot Q-292), which matches its windows.
 
 **What the applications expect.** Firefox, Thunderbird, Electron (Discord) and Steam send a
 `default` action with their notifications and focus their window when it is invoked; libnotify
@@ -171,6 +173,66 @@ asked for, and come out upright until one is added (see Differences).
 `another notification daemon owns the name on the session bus: stopping` and exits with status
 0, before any surface: a supervisor that restarts it on failure does not loop. Nothing is taken
 from the other daemon.
+
+## Which application a notification comes from (lot Q-292)
+
+The owner's report: Discord's notifications said « Application » instead of « Discord ». The
+bubble, its pile and the centre showed the application name of `Notify` alone, and « Application »
+when it was empty; Electron and Chromium often send an empty one, `Electron` or `chromium`, and
+xdg-desktop-portal-gtk, which notifies for every Flatpak that uses the portal, sends none, only
+the `desktop-entry` hint. Only a click (lot Q-286) read the hint.
+
+Now `origin::Resolver` finds the application of each notification, in this order:
+
+1. **The `desktop-entry` hint**, unless it is Electron's: the desktop file it names, by its id
+   (`org.telegram.desktop` stays whole, `firefox.desktop` names `firefox`), its
+   `StartupWMClass`, the last part of a reverse-DNS id (`discord` names
+   `com.discordapp.Discord`, as the dock matches windows: `mime_apps::identity`), or its `Name`.
+   This is the portal's case: the hint is the Flatpak's id.
+2. **The application name**, unless it is generic (`Electron`, `electron…`, `chromium`,
+   `notify-send`, `libnotify`, `node`, `python`, `java`, `gdbus`, `dbus-send`, `Application`,
+   empty), the same way.
+3. **The process that sent it**, asked once per sender with `GetConnectionUnixProcessID` (the
+   server awaits it, never blocking its executor): its Flatpak (`[Application] name` of
+   `/.flatpak-info` in its root, else its cgroup `app-flatpak-<id>-<n>.scope`; a Flatpak's
+   connection goes through its D-Bus proxy, which runs in its sandbox), then the dock's rules
+   (the scope SherlockOS started it in, its AppImage, its program), then the scope another
+   launcher started it in (`app-<launcher>-<id>-<n>.scope`, `app-<launcher>-<id>@<n>.service`,
+   when the process is the one started there, not a shell of a terminal). A relay that notifies
+   for others (`xdg-desktop-portal-*`, `notify-send`, `gdbus`, `dbus-send`, `busctl`, `qdbus`,
+   `dunstify`, `kdialog`) is never the application. A Flatpak without a desktop file is named
+   after the last part of its id.
+4. **The application name as it came**, written sensibly: the last part of a reverse-DNS name,
+   a capital to a name all in lower case (`spotify` gives « Spotify »).
+5. **« Application »** (`notifications-unknown-app`), only then.
+
+The desktop files are those of the session's data folders, the Flatpak exports
+(`~/.local/share/flatpak/exports/share`, `/var/lib/flatpak/exports/share`) added when the session
+lacks them; their `Name` and `Icon` in the user's language (`LC_ALL`, `LC_MESSAGES`, `LANG`).
+They are read on the first notification, again when one of their `applications` folders changed
+(looked at every 2 s at most). The answers are kept by sender, hint and name (128 at most), the
+process of a sender once (64 senders at most); then all are forgotten and asked again. A unique
+bus name is never given twice, so an answer never goes to another program.
+
+What it found is used everywhere the application shows:
+
+- **The bubble**: its name in the header; its icon when the notification has no picture of its
+  own (`image-data`, `image-path`, `app_icon` read, or a theme name found), else the initial.
+- **Its pile**: the bubbles pile up under the name found, so the portal's notifications and the
+  application's own (`Electron`, no hint) make one pile « Discord ».
+- **The notification centre**: `List` gives the name found (empty when none: the bar writes
+  « Application ») and the `Icon` of its desktop file, which the bar looks up in the session's
+  themes (`tray::icon::Finder::application`) off its interface thread; the card shows that icon,
+  else the initial, and groups by the name.
+- **A click** (lot Q-286): the desktop entry found is the one brought forward or started.
+- **Sherlock** (`lire_notifications`): the name found, so `application: "discord"` finds them.
+
+Control Room has no per-application notification settings yet: nothing lists the applications
+there.
+
+Checked for Firefox, Chromium, Google Chrome, Slack, Signal, Telegram, Spotify, Steam, Visual
+Studio Code, Thunderbird and Discord, native and as Flatpaks, with the names and hints they send
+(`origin.rs`, `the_usual_applications_are_found_native_or_flatpak`).
 
 ## Bubbles
 
@@ -303,7 +365,7 @@ same well-known name, `org.freedesktop.Notifications`, at `/org/sherlockos/Notif
 
 | Member | Behavior |
 | --- | --- |
-| `List() → a(usssa(ss)bxb)` | The history, newest first: id, application, title, body as plain text (markup spans joined), actions as key and label, whether it is still open, the time it came (seconds since 1970), whether it is critical |
+| `List() → a(usssa(ss)bxbs)` | The history, newest first: id, application (the one found, lot Q-292; empty when unknown), title, body as plain text (markup spans joined), actions as key and label, whether it is still open, the time it came (seconds since 1970), whether it is critical, the icon of the application (the `Icon` of its desktop file, a theme name or a path; empty without one) |
 | `Clear()` | Empties the history (« Tout effacer »). Open notifications stay on screen |
 | `Remove(au ids)` | Takes these notifications out of the history (« × » in the centre, D-23d); those still on screen close, dismissed (reason 2). 100 ids read at most |
 | `InvokeAction(u id, s key)` | Runs the action of a notification still open, as its button would: `ActionInvoked`, then it closes (reason 2) unless it is resident. An id no longer open, or a key it does not have, gets `org.freedesktop.DBus.Error.Failed` |
@@ -422,6 +484,16 @@ with the bar and the dock.
   another application's) gets `activate` before the application hears `ActivationToken`.
   `bring.rs`: the names of Firefox, Thunderbird, Steam and Discord's Flatpak matched to their
   windows, which window is picked. `model.rs`: the hint kept or dropped.
+- **Which application** (lot Q-292). `tests/dbus.rs`, on a private `dbus-daemon`, with fixture
+  desktop files, a hicolor icon and a folder laid out as `/proc` (never the session's): an empty
+  name and an `Electron` one with the hint (the desktop file's name, in French, and its icon,
+  in the bubble and in `List`); a Flatpak sender without name nor hint, known by a fixture
+  `/.flatpak-info`, and one known by its cgroup alone; an unknown sender (empty, `Electron`,
+  `notify-send`) still « Application », `spotify` written « Spotify »; the portal's
+  notifications and the application's own in one pile « Discord ». `origin.rs`: generic names,
+  names written sensibly, systemd units, the usual applications native and as Flatpaks, the
+  answers bounded. The bar: the centre groups by the name found and says « Application » for
+  an empty one.
 
 `dbus-daemon` is needed by the D-Bus tests: Arch's package `dbus`.
 
@@ -441,7 +513,8 @@ both themes (`notifications-i18n-*`).
 - **Blur and shadow**: the glass is a translucent tint; blur is the compositor's job; the panel
   shadow would need room around the surface, so bubbles have none.
 - **Application icons**: the board draws a tile per source (« Sherlock », « Conteneurs »,
-  « Mises à jour »). Theme icon names are not looked up yet (see Icons).
+  « Mises à jour »). The bubble and the centre show the icon of the application's desktop file
+  when one was found (lot Q-292), its initial otherwise.
 - **Italic**: no italic face is embedded; italic spans show upright.
 - **Screen reader labels**: iced 0.14 exposes nothing (`docs/bar.md`).
 
