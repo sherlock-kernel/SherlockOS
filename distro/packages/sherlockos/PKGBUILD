@@ -194,7 +194,9 @@ package_sherlockos-terminal() {
   pkgdesc='Inquiry, the terminal of SherlockOS'
   # xdg-terminal-exec: GLib and the desktop's programs open Terminal=true applications through
   # it; its list in /etc/xdg names Inquiry (lot T-01). JetBrains Mono is bundled in the program.
-  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa xdg-terminal-exec)
+  # openssh: the saved hosts connect with ssh, check keys with ssh-keyscan and ssh-keygen,
+  # install a key with ssh-copy-id (lot T-05).
+  depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa xdg-terminal-exec openssh)
   backup=(etc/xdg/xdg-terminals.list)
   cd "sherlockos-$pkgver"
   _install_programs sherlockos-terminal
