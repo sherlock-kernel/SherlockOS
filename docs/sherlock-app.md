@@ -67,6 +67,19 @@ picks, « Échap » closes it. A folder picked is written with its « / » and i
 a file picked is written after « @ » and attached to the request, under the attached files'
 rules (`docs/sherlockd.md`). A path that climbs (« .. ») or starts at the root offers nothing.
 
+## Before the first request (lot SH-08c)
+
+`docs/design/sherlock-v2.md`, settings and setup. At the start, and on « Vérifier à nouveau »,
+the window runs `claude auth status` as `sherlockd` does before a request: its exit code alone
+(0 logged in, 1 not), its output, which names the account, never read, no key in its environment,
+10 s at most (`src/setup.rs`); the program missing is Claude Code not installed. Missing or not
+logged in, the welcome is three steps in place of the suggestions: « Claude Code installé »,
+« Connecté à ton compte », « Sherlock prêt », a check on each step done and its button on the first
+left: « Installer Claude Code » opens the installation page, « Me connecter » a terminal running
+`claude`, where the user logs in with `/login`. Sherlock never logs in in their place. Anything
+else said by the check leaves the welcome as usual; a failure of a request still says what to do
+(lot A-38).
+
 ## « Agir » or « Expliquer » (lot SH-06a)
 
 `docs/design/sherlock-v2.md`, gap 6. Two chips in the composer's row, beside the model: « Agir »

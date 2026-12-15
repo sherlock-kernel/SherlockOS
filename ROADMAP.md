@@ -431,7 +431,7 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-07b | A diff side by side, opened from its card in the context panel | Planned |
 | SH-08a | The settings in sections: « Modèle », « Serveurs MCP » (the user's servers with their state, from `mcp.json`, managed in Control Room), « Autorisations » (what reads, what waits for the consent window), « À propos » | Done |
 | SH-08b | Projects as a grid of cards (name, folder, conversations, last change) | Planned |
-| SH-08c | The welcome as three steps when Claude Code is missing or not logged in (installed, logged in, ready), each checked from `claude auth status`'s exit code, with its button; the user logs in, never Sherlock | Planned |
+| SH-08c | The welcome as three steps when Claude Code is missing or not logged in (installed, logged in, ready), each checked from `claude auth status`'s exit code, with its button; the user logs in, never Sherlock | Done |
 | SH-09 | Sherlock in Inquiry: a panel per tab, what it sees with consent, « Insérer » and « Exécuter », « Demander à Sherlock » on a selection; « Corriger » and `#` in it | Planned |
 | SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Planned |
 | SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Planned |

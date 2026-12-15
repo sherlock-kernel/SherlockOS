@@ -241,6 +241,26 @@ pub mod text {
     ];
     pub const MORE_SETTINGS: Tr = Tr("sherlock-app-more-settings");
     pub const MORE_SETTINGS_LINE: Tr = Tr("sherlock-app-more-settings-line");
+    pub const SETUP_TITLE: Tr = Tr("sherlock-app-setup-title");
+    pub const SETUP_LINE: Tr = Tr("sherlock-app-setup-line");
+    /// The three steps before the first request (lot SH-08c), each a title and a line.
+    pub const SETUP_STEPS: [(Tr, Tr); 3] = [
+        (
+            Tr("sherlock-app-setup-installed"),
+            Tr("sherlock-app-setup-installed-line"),
+        ),
+        (
+            Tr("sherlock-app-setup-logged-in"),
+            Tr("sherlock-app-setup-logged-in-line"),
+        ),
+        (
+            Tr("sherlock-app-setup-ready"),
+            Tr("sherlock-app-setup-ready-line"),
+        ),
+    ];
+    pub const SETUP_INSTALL: Tr = Tr("sherlock-app-setup-install");
+    pub const SETUP_LOGIN: Tr = Tr("sherlock-app-setup-login");
+    pub const SETUP_CHECK: Tr = Tr("sherlock-app-setup-check");
     pub const SERVERS: Tr = Tr("sherlock-app-servers");
     pub const SERVERS_LINE: Tr = Tr("sherlock-app-servers-line");
     pub const NO_SERVERS: Tr = Tr("sherlock-app-no-servers");
