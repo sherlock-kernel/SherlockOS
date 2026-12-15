@@ -718,6 +718,55 @@ mod tests {
         assert_eq!(s.greeter.note(), Some(sherlock_ui::greeter::FAILED.get()));
     }
 
+    /// Lot D-80d: « Verr. Maj activé » under the password while Caps Lock is on, read in the
+    /// compositor's file at each key and its release; not on the users; a refusal first.
+    #[test]
+    fn caps_lock_shows_under_the_password_in_both_themes() {
+        use sherlock_ui::caps_lock::{self, CapsLock};
+        let shows = |greeter: &Greeter, primary| {
+            let mut ui =
+                Simulator::with_size(lock::settings(), (1920.0, 1080.0), greeter.view(primary));
+            ui.find(caps_lock::ON.get()).is_ok()
+        };
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("greeter-caps");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(caps_lock::FILE);
+        let size = (1920.0, 1080.0);
+        for (which, name) in [(color::Theme::Dark, "dark"), (color::Theme::Light, "light")] {
+            color::set_active(which);
+            std::fs::write(&file, "num\n").unwrap();
+            let mut s = screen_with(size, true);
+            s.greeter = s.greeter.with_caps_lock(CapsLock::at(Some(file.clone())));
+            assert_eq!(s.greeter.stage(), Stage::Password);
+            let _ = s.greeter.update(Message::Key(None));
+            assert!(!shows(&s.greeter, s.primary), "off");
+            std::fs::write(&file, "caps\nnum\n").unwrap();
+            let _ = s.greeter.update(Message::Key(None));
+            assert!(shows(&s.greeter, s.primary), "on at the press");
+            snapshot(
+                &s.greeter,
+                s.primary,
+                size,
+                &format!("caps-lock-{name}-1920x1080"),
+            );
+            std::fs::write(&file, "").unwrap();
+            let _ = s.greeter.update(Message::KeyReleased);
+            assert!(!shows(&s.greeter, s.primary), "off at the release");
+            std::fs::write(&file, "caps\n").unwrap();
+            let _ = s.greeter.update(Message::KeyReleased);
+            let _ = s.greeter.update(Message::Typed(Secret::new("faux".into())));
+            let _ = s.greeter.update(Message::Submit);
+            let answer = Ok(Report {
+                outcome: Outcome::Refused,
+                notes: Vec::new(),
+            });
+            let _ = s.greeter.update(Message::LoggedIn(answer));
+            assert!(!shows(&s.greeter, s.primary), "the refusal first");
+        }
+        color::set_active(color::Theme::Dark);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn another_user_needs_a_name() {
         let mut s = screen((1920.0, 1080.0));
