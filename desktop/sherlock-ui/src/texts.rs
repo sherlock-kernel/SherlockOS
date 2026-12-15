@@ -469,6 +469,7 @@ pub mod evidence {
     pub const ASK_DUPLICATES: Tr = Tr("evidence-ask-duplicates");
     pub const DEFAULT_APP: Tr = Tr("evidence-default-app");
     pub const TERMINAL_HERE: Tr = Tr("evidence-terminal-here");
+    pub const OPEN_IN_SANDBOX: Tr = Tr("evidence-open-in-sandbox");
     pub const OTHER_APP: Tr = Tr("evidence-other-app");
     /// In the « Ouvrir avec » submenu: the switch that makes the chosen application the default.
     pub const ALWAYS_SHORT: Tr = Tr("evidence-always-short");
