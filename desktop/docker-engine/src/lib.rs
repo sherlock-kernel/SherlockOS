@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+pub mod inspect;
 pub mod logs;
 pub mod resources;
 pub mod sandbox;
@@ -174,6 +175,8 @@ pub enum Action {
     Start,
     Stop,
     Restart,
+    /// Deleted, stopped first when it runs; its volumes kept (lot L-27).
+    Remove,
 }
 
 /// Asks Docker to `action` the container `id` (64 hexadecimal digits, else nothing is asked):
@@ -186,8 +189,13 @@ pub fn act(socket: &Path, id: &str, action: Action) -> Result<(), Failure> {
         Action::Start => format!("/containers/{id}/start"),
         Action::Stop => format!("/containers/{id}/stop?t={STOP_SECONDS}"),
         Action::Restart => format!("/containers/{id}/restart?t={STOP_SECONDS}"),
+        Action::Remove => format!("/containers/{id}?force=true"),
     };
-    let answer = request(socket, "POST", &path, ACTION_TIMEOUT);
+    let method = match action {
+        Action::Remove => "DELETE",
+        _ => "POST",
+    };
+    let answer = request(socket, method, &path, ACTION_TIMEOUT);
     let failure = match answer {
         Ok((204 | 304, _)) => return Ok(()),
         Ok((404, _)) => Failure::Gone,

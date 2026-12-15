@@ -70,6 +70,13 @@ pub enum Message {
     LogsRead(String, Result<Vec<String>, Failure>),
     Follow(bool),
     CloseLogs,
+    /// A container's « Terminal » (`docker exec` in Inquiry), « Détails » opened or closed and
+    /// read, « Supprimer » asked then confirmed through `Act` (lot L-27).
+    ContainerShell(String),
+    Details(String),
+    DetailsRead(String, Result<docker_engine::inspect::Inspect, Failure>),
+    AskRemoveContainer(String),
+    CancelRemoveContainer,
     /// « Images », « Volumes », « Réseaux » beside the containers, their usage and the
     /// Compose projects (`app/docker.rs`).
     Docker(Dock),
@@ -149,6 +156,14 @@ pub struct App {
     pub failed: Option<(String, Failure)>,
     /// The logs open in place of the list.
     pub logs: Option<Logs>,
+    /// The container whose details are open under its row, and them once read (lot L-27);
+    /// the one whose removal waits for its confirmation; the one whose terminal did not open.
+    pub details: Option<(
+        String,
+        Option<Result<docker_engine::inspect::Inspect, Failure>>,
+    )>,
+    pub remove_ask: Option<String>,
+    pub container_shell_failed: Option<String>,
     /// Docker's images, volumes and networks, the containers' usage, the Compose projects.
     pub docker: Docker,
     /// The sandboxes' section, on `sandbox-engine`.
@@ -183,6 +198,9 @@ impl App {
             busy: None,
             failed: None,
             logs: None,
+            details: None,
+            remove_ask: None,
+            container_shell_failed: None,
             docker: Docker::new(),
             sandboxes: Sandboxes::new(sandbox_engine::Engine::system()),
             terminal: "sherlockos-terminal".into(),
@@ -258,7 +276,12 @@ impl App {
             | Message::Logs(_)
             | Message::LogsRead(..)
             | Message::Follow(_)
-            | Message::CloseLogs => return self.update_containers(message),
+            | Message::CloseLogs
+            | Message::ContainerShell(_)
+            | Message::Details(_)
+            | Message::DetailsRead(..)
+            | Message::AskRemoveContainer(_)
+            | Message::CancelRemoveContainer => return self.update_containers(message),
             Message::Sandbox(message) => return self.update_sandboxes(message),
             Message::Template(_)
             | Message::Customize(_)
@@ -332,7 +355,15 @@ impl App {
     /// key pressed by habit does not throw away ten minutes of download.
     pub fn back(&self) -> Option<Message> {
         match self.section {
-            Section::Containers => self.logs.as_ref().map(|_| Message::CloseLogs),
+            Section::Containers => {
+                if self.remove_ask.is_some() {
+                    return Some(Message::CancelRemoveContainer);
+                }
+                if let Some((id, _)) = &self.details {
+                    return Some(Message::Details(id.clone()));
+                }
+                self.logs.as_ref().map(|_| Message::CloseLogs)
+            }
             Section::Sandboxes => {
                 let s = &self.sandboxes;
                 if s.confirm.is_some() {
