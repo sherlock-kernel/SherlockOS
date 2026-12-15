@@ -34,6 +34,8 @@ pub mod recipes;
 pub mod remote;
 pub mod row_links;
 pub mod sequences;
+pub mod servers;
+pub mod servers_view;
 pub mod shell;
 pub mod urls;
 pub mod view;
