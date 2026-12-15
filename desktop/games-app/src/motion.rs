@@ -3,12 +3,15 @@
 //! (parallax), a shelf sliding to keep the focus in view, the placeholders breathing while the
 //! library loads. All eased tweens of `sherlock_ui::games` durations, read at `now`, so that a
 //! capture taken later than they last is still.
+//!
+//! When nothing may move (`sherlock_ui::motion::still`: « Réduire les animations », « Effets
+//! visuels : Aucun »), each is at its end at once and no frame is asked for (lot UX-03).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use sherlock_ui::games as look;
-use sherlock_ui::motion::{Animation, Ease, SCALE_PRECISION};
+use sherlock_ui::motion::{self, Animation, Ease, SCALE_PRECISION};
 
 /// A value going from `from` to `to` from `start`, over `length`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,13 +51,13 @@ impl Tween {
     }
 
     pub fn moving(&self, now: Instant) -> bool {
-        now < self.start + self.length
+        now < self.start + self.length && !motion::still()
     }
 }
 
-/// How far `length` has run at `now`, from 0 to 1.
+/// How far `length` has run at `now`, from 0 to 1: all of it when nothing may move.
 pub fn progress(start: Instant, length: Duration, now: Instant) -> f32 {
-    if length.is_zero() {
+    if length.is_zero() || motion::still() {
         return 1.0;
     }
     (now.saturating_duration_since(start).as_secs_f32() / length.as_secs_f32()).clamp(0.0, 1.0)
@@ -216,8 +219,12 @@ impl Motion {
         self.slides.get(&row).map_or(0.0, |t| t.value(self.now))
     }
 
-    /// The placeholders' opacity while the library loads, between two bounds.
+    /// The placeholders' opacity while the library loads, between two bounds; the lower one
+    /// when nothing may move.
     pub fn breath(&self) -> f32 {
+        if motion::still() {
+            return look::SKELETON_ALPHA.0;
+        }
         let period = look::SKELETON_PERIOD.as_secs_f32();
         let t = self
             .now
@@ -230,6 +237,9 @@ impl Motion {
 
     /// Whether something still moves: frames are asked for only then.
     pub fn moving(&self, loading: bool) -> bool {
+        if motion::still() {
+            return false;
+        }
         loading
             || self.focus_growing()
             || self.now < self.screen_at + look::SCREEN_ENTER
@@ -260,6 +270,39 @@ mod tests {
         );
         assert_eq!(tween.value(t0 + Duration::from_millis(100)), middle);
         assert_eq!(tween.value(t0 + Duration::from_secs(1)), 0.0);
+    }
+
+    /// Lot UX-03: when nothing may move, every movement is at its end at each instant and no
+    /// frame is asked for, loading or not.
+    #[test]
+    fn when_nothing_may_move_everything_is_at_its_end() {
+        motion::set_thread_still(Some(true));
+        let t0 = Instant::now();
+        let mut moves = Motion::new(t0);
+        moves.focus_moved();
+        moves.screen_changed();
+        moves.show_backdrop(Some("steam:1".into()));
+        moves.parallax_to(3);
+        moves.slide_to(2, 0, 100.0);
+        moves.slide_to(2, 4, 100.0);
+        moves.panel_opened();
+        for after in [0, 1, 16, 60, 200] {
+            moves.now = t0 + Duration::from_millis(after);
+            assert!(!moves.moving(false) && !moves.moving(true), "{after} ms");
+            assert!((moves.focus_scale() - look::FOCUS_SCALE).abs() < 1e-6);
+            assert_eq!(moves.entered(), 1.0);
+            assert_eq!(moves.panel_in(), 1.0);
+            assert_eq!(moves.backdrop_shown(), 1.0);
+            assert_eq!(moves.parallax(), -3.0 * look::PARALLAX_STEP);
+            assert_eq!(moves.slide(2), 400.0);
+            assert!(!moves.sliding(2));
+            assert_eq!(moves.breath(), look::SKELETON_ALPHA.0);
+        }
+        // The setting off again: the same state moves.
+        motion::set_thread_still(Some(false));
+        moves.now = t0 + Duration::from_millis(16);
+        assert!(moves.moving(false) && moves.entered() < 1.0);
+        motion::set_thread_still(None);
     }
 
     #[test]

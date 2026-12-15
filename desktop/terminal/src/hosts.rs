@@ -124,6 +124,8 @@ pub struct Editor {
     pub error: Option<String>,
     /// ssh-keygen is running.
     pub generating: bool,
+    /// The host edited as it was: what the form does not show is kept (lot T-16).
+    pub base: Option<Host>,
 }
 
 impl Editor {
@@ -148,6 +150,7 @@ impl Editor {
             favourite: host.favourite,
             error: None,
             generating: false,
+            base: Some(host.clone()),
         }
     }
 
@@ -168,6 +171,7 @@ impl Editor {
         };
         let hostname = self.hostname.trim().to_owned();
         let name = trimmed(&self.name).unwrap_or_else(|| hostname.clone());
+        let base = self.base.clone().unwrap_or_else(|| Host::new(&hostname));
         let host = Host {
             alias,
             name,
@@ -186,8 +190,9 @@ impl Editor {
                 .collect(),
             color: self.color,
             favourite: self.favourite,
-            last_used: None,
+            last_used: base.last_used,
             origin: self.origin,
+            ..base
         };
         host.check().map_err(|why| invalid(&why))?;
         Ok(host)
@@ -204,6 +209,14 @@ fn invalid(why: &remote_hosts::store::Invalid) -> String {
         Invalid::User => text::USER,
         Invalid::Jump => text::JUMP,
         Invalid::IdentityFile => text::KEY,
+        // Not in this form: kept from the host as it was read, which was checked then.
+        Invalid::Group
+        | Invalid::Identity
+        | Invalid::Forward
+        | Invalid::Env
+        | Invalid::Startup
+        | Invalid::Bookmark
+        | Invalid::FontSize => text::NAME,
     };
     sherlock_ui::t!("terminal-host-invalid", field = field.get())
 }

@@ -44,11 +44,12 @@ pub fn run(launch: Launch) -> Result<(), iced_exwlshell::Error> {
         let mut app = App::new(launch.clone(), client);
         // The choices that last (lot T-12), before the first frame.
         app.prefs_path = crate::prefs::default_path();
-        if let Some(path) = &app.prefs_path {
-            let prefs = crate::prefs::load(path);
-            crate::paint::set_ligatures(prefs.ligatures);
-            app.words = prefs.words;
-        }
+        let prefs = app
+            .prefs_path
+            .as_deref()
+            .map(crate::prefs::load)
+            .unwrap_or_default();
+        app.apply_prefs(prefs);
         app.load_history();
         let open = app.open_window(window());
         (app, open)

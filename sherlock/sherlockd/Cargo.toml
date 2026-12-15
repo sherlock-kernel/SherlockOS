@@ -66,6 +66,9 @@ sherlock-memory = { path = "../sherlock-memory" }
 # Super + V panel reads it (workspace crate), on the version of wayland-client the shell pins.
 shell-protocol = { path = "../../desktop/shell-protocol", features = ["client"] }
 wayland-client = "=0.31.15"
+# The pictures attached to a request, given to Claude Code in base64 (lot A-58): the version
+# the workspace already builds.
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 # Prints logs on standard error, level set by RUST_LOG.
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",
