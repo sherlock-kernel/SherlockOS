@@ -67,7 +67,7 @@ the read every 3 s. Each row holds:
 | Name | The container's name in the code font, its image and its Compose project under it |
 | State | A dot and the state: « En marche depuis 3 h » (green: when it started, asked of Docker with `GET /containers/{id}/json` for the running ones only, said in its largest whole unit), « En pause », « Redémarrage » (amber), « Arrêté », « Créé » (grey) |
 | Ports | As `docker ps` writes them: `3000→3000/tcp` when published on the host, `9229/tcp` when only exposed; a port Docker lists for IPv4 and IPv6 once |
-| Actions | « Terminal », « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal », « Détails » and « Supprimer » always (lot L-27). While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
+| Actions | « Terminal », « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal », « Inspecter » and « Supprimer » always (lot L-27). While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
 
 Under 820 px of list, the actions go under the name and the state. Docker's refusal of an action
 is said under its row: « Ce conteneur n'existe plus. » (404), what Docker's own message
@@ -83,11 +83,11 @@ Docker kills it).
 **A container's terminal, details and removal (lot L-27).** « Terminal » opens Inquiry on
 `docker exec -it <id>` with its bash, else its sh (`-e`, in a process group of its own, as a
 sandbox's terminal); « Le terminal n'a pas pu s'ouvrir. » under its row when Inquiry did not
-start. « Détails » reads `GET /containers/{id}/json` (`docker-engine/src/inspect.rs`) and shows
+start. « Inspecter » reads `GET /containers/{id}/json` (`docker-engine/src/inspect.rs`) and shows
 under its row its image, entrypoint and command, when it was made, its exit code once stopped,
 its restart policy said in words, its mounts (a volume's name or the folder, where it is seen,
 writable or not), its networks and its variables' **names only**: their values, often a
-password, are never read into the Lab. « Détails » again, or Escape, closes them. « Supprimer »
+password, are never read into the Lab. « Inspecter » again, or Escape, closes them. « Supprimer »
 asks first on its row (« Supprimer le conteneur shop-db-1 ? Ses volumes sont gardés. »,
 « Annuler » or Escape), then `DELETE /containers/{id}?force=true`, stopped first when it runs,
 its volumes kept (`v` is not given).
@@ -231,9 +231,13 @@ the page. Three tabs:
 - « Instantanés »: the timeline below, read as the tab opens.
 - « Réglages »: the folder and the advanced panel of the form, filled from the sandbox. The
   fields are the form's own messages, taken by the page while it is open. « Appliquer » and
-  « Annuler les changements » once something changed; « Appliquer » checks the spec as the
-  form does, then `Engine::change` makes the sandbox again from its disk, started again if it
+  « Annuler les changements », above the fields (lot L-28: in sight however long the
+  variables are), once something changed; « Appliquer » checks the spec as the form does, then `Engine::change` makes the sandbox again from its disk, started again if it
   ran (« Application des réglages… »); a refusal is said under the settings, kept as typed.
+  Under them (lot L-28), « Variables d'environnement »: one `NAME=value` field each, with its
+  « Retirer la variable » and « Ajouter une variable » (64 at most; an empty one is dropped; a
+  wrong one, or one of the engine's own, is said before anything is asked), then « Commande de
+  démarrage », a shell line run at each start in place of the image's command.
 
 **« Terminal »** opens `sherlockos-terminal --sandbox <name> -e sherlockos-sandbox shell <name>`:
 Inquiry's tab tinted as a sandbox's, the shell in the VM through its guest. An agent's install

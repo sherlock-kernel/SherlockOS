@@ -21,6 +21,8 @@ sandbox-invalid-memory = Un bac à sable a de 256 Mio à 64 Gio de mémoire.
 sandbox-invalid-disk = Un bac à sable a de 1 à 1 024 Gio de disque.
 sandbox-invalid-ports = Les ports vont de 1 à 65 535, 16 au plus, sans doublon ni le port 7070.
 sandbox-invalid-domains = La liste autorisée contient de 1 à 64 noms de domaine valides.
+sandbox-invalid-variables = Chaque variable s'écrit NOM=valeur, sur une ligne : un nom de lettres, chiffres et _, sans les variables du proxy ni de la clé du bac à sable, 64 au plus.
+sandbox-invalid-command = La commande de démarrage tient sur une ligne, de 4096 caractères au plus.
 sandbox-folder-missing = Ce dossier n'existe pas.
 sandbox-folder-home = Ton dossier personnel n'est jamais partagé en entier. Choisis le dossier d'un projet.
 sandbox-folder-secrets = Ce dossier contient des secrets ({ $place }). Choisis le dossier d'un projet.

@@ -356,15 +356,68 @@ impl App {
             Some(failed) => ui::description(failed.as_str()).color(p.salmon_text),
             None => ui::description(t::SBX_SETTINGS_LINE.get()),
         };
+        // « Appliquer » first: in sight however long the variables are (lot L-28).
         column![
+            buttons,
+            said,
             folder_line(settings, free),
             advanced(settings, free),
-            buttons,
-            said
+            environment(settings, free),
         ]
         .spacing(metrics::GAP_ICON)
         .into()
     }
+}
+
+/// A sandbox's variables, one field each with its « Retirer », « Ajouter une variable »; its
+/// start command (lot L-28).
+fn environment(form: &crate::app::Form, free: bool) -> Element<'_, Message> {
+    let small = |said: &'static str| ui::description(said).size(typography::SMALL_SIZE);
+    let mut variables = column![
+        ui::body(t::SBX_VARIABLES.get()).font(typography::UI_MEDIUM),
+        small(t::SBX_VARIABLES_LINE.get()),
+    ]
+    .spacing(metrics::GAP_TIGHT);
+    for (at, variable) in form.variables.iter().enumerate() {
+        let mut input = ui::text_field(t::SBX_VARIABLE.get(), variable, None)
+            .font(typography::CODE)
+            .width(Length::Fill);
+        if free {
+            input = input.on_input(move |v| bac(Bac::Variable(at, v)));
+        }
+        variables = variables.push(
+            row![
+                input,
+                ui::icon_button(
+                    sherlock_ui::icon::Icon::Trash,
+                    t::SBX_VARIABLE_REMOVE.get(),
+                    free.then(|| bac(Bac::RemoveVariable(at)))
+                ),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center),
+        );
+    }
+    let room = form.variables.len() < sandbox_engine::spec::MAX_VARIABLES;
+    variables = variables.push(ui::secondary_button(
+        t::SBX_VARIABLE_ADD.get(),
+        (free && room).then(|| bac(Bac::AddVariable)),
+    ));
+    let command = column![
+        ui::body(t::SBX_COMMAND.get()).font(typography::UI_MEDIUM),
+        ui::text_field(
+            t::SBX_COMMAND_HINT.get(),
+            &form.command,
+            free.then_some((|c| bac(Bac::Command(c))) as fn(String) -> Message),
+        )
+        .font(typography::CODE),
+        small(t::SBX_COMMAND_LINE.get()),
+    ]
+    .spacing(metrics::GAP_TIGHT);
+    column![variables, command]
+        .spacing(metrics::GAP_ROW)
+        .max_width(look::FACT_MAX_WIDTH * 1.4)
+        .into()
 }
 
 /// « Journaux »: what it is, then its last lines in the code font, each its time; the errors

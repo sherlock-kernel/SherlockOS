@@ -479,10 +479,15 @@ fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked
     let _ = app.update(Message::ContainerShell(front.clone()));
     assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
 
-    // « Détails »: read once, shown under its row, its variables' values never.
+    // « Inspecter »: read once, shown under its row, its variables' values never.
     let _ = app.update(Message::Details(front.clone()));
     assert!(shows(&app, "Lecture des détails…"));
-    assert!(log.lock().unwrap().iter().any(|l| l.contains(&format!("/containers/{front}/json"))));
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains(&format!("/containers/{front}/json")))
+    );
     let inspect = docker_engine::inspect::of_json(
         serde_json::json!({
             "Created": "2026-12-09T06:59:58.5Z",
@@ -509,9 +514,13 @@ fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked
         assert!(shows(&app, line), "{line} missing");
     }
     assert!(!shows(&app, "abc"));
-    for theme in [Theme::Dark, Theme::Light] {
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(theme);
-        capture(&app, &format!("container-details-{theme}-small"), (760.0, 620.0));
+        capture(
+            &app,
+            &format!("container-details-{said}-small"),
+            (760.0, 620.0),
+        );
     }
     color::set_active(Theme::Dark);
     assert!(
@@ -525,7 +534,10 @@ fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked
     let _ = app.update(Message::Act(db.clone(), Action::Remove));
     assert_eq!(app.busy, None, "not without its confirmation");
     let _ = app.update(Message::AskRemoveContainer(db.clone()));
-    assert!(shows(&app, "Supprimer le conteneur shop-db-1\u{a0}? Ses volumes sont gardés."));
+    assert!(shows(
+        &app,
+        "Supprimer le conteneur shop-db-1\u{a0}? Ses volumes sont gardés."
+    ));
     assert!(matches!(app.back(), Some(Message::CancelRemoveContainer)));
     let _ = app.update(Message::Act(db.clone(), Action::Remove));
     assert_eq!(app.busy.as_deref(), Some(db.as_str()));
@@ -1625,6 +1637,81 @@ fn a_sandbox_s_settings_are_applied_by_making_it_again() {
     app.sandboxes.busy = Some(("agent-site".into(), Act::Change));
     let _ = app.update(bac(Bac::Done("agent-site".into(), Ok(()))));
     assert_eq!(app.sandboxes.page.as_ref().unwrap().settings, None);
+}
+
+#[test]
+fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Settings)));
+    for line in [
+        "Variables d'environnement",
+        "Ajouter une variable",
+        "Commande de démarrage",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let mut ui = simulator(&app);
+    ui.click("Ajouter une variable").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    let _ = app.update(bac(Bac::AddVariable));
+    let _ = app.update(bac(Bac::Variable(
+        0,
+        "DATABASE_URL=postgres://db/app".into(),
+    )));
+    let _ = app.update(bac(Bac::Variable(1, "HTTP_PROXY=http://ailleurs".into())));
+    let _ = app.update(bac(Bac::Command("  npm run dev ".into())));
+    let form = |app: &App| {
+        app.sandboxes
+            .page
+            .as_ref()
+            .unwrap()
+            .settings
+            .clone()
+            .unwrap()
+    };
+    let sandbox = app
+        .sandboxes
+        .listed()
+        .unwrap()
+        .iter()
+        .find(|s| s.spec.name == "agent-site")
+        .unwrap()
+        .clone();
+    // The engine's own proxy variable is refused before Podman hears of it.
+    assert_eq!(
+        form(&app).apply(sandbox.spec.clone()),
+        Err(sandbox_engine::text::invalid(
+            sandbox_engine::spec::Invalid::Variables
+        ))
+    );
+    let _ = app.update(bac(Bac::RemoveVariable(1)));
+    let _ = app.update(bac(Bac::AddVariable));
+    let made = form(&app).apply(sandbox.spec.clone()).unwrap();
+    assert_eq!(
+        made.env,
+        ["DATABASE_URL=postgres://db/app"],
+        "an empty one is dropped"
+    );
+    assert_eq!(made.command.as_deref(), Some("npm run dev"));
+    // Read back from a sandbox made with them.
+    let mut sandbox = sandbox;
+    sandbox.spec.env = made.env.clone();
+    sandbox.spec.command = made.command.clone();
+    let back = sandboxes::Form::of(&sandbox);
+    assert_eq!(back.variables, ["DATABASE_URL=postgres://db/app"]);
+    assert_eq!(back.command, "npm run dev");
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("sandbox-variables-{said}-small"),
+            (900.0, 700.0),
+        );
+    }
+    color::set_active(Theme::Dark);
 }
 
 #[test]
