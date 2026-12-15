@@ -24,6 +24,8 @@ polling = "=3.11.0"
 # `thread-pool` for the calls to the conversations' service off the interface thread.
 iced = { version = "=0.14.0", default-features = false, features = [
     "advanced",
+    # The pictures of kitty's graphics protocol, drawn from their pixels (lot T-11).
+    "image-without-codecs",
     "markdown",
     "thread-pool",
 ] }
@@ -56,11 +58,13 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
     "fmt",
 ] }
 
+# The PNG pictures of kitty's graphics protocol (lot T-11), and the captures read back in the
+# tests (as the bar's).
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+
 [dev-dependencies]
 # Headless rendering for the captures, as Sherlock's application.
 iced_test = "=0.14.0"
-# Reads the captures back, to check what the tab bar draws (as the bar's tests).
-image = { version = "=0.25.10", default-features = false, features = ["png"] }
 
 [lints]
 workspace = true

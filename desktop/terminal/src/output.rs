@@ -24,6 +24,8 @@ pub struct Output<'a> {
     owner: (u64, u64),
     /// The block's folder, for the paths its output names.
     folder: Option<&'a std::path::Path>,
+    /// The pane's pictures, that the rows may show (lot T-11).
+    images: Option<&'a crate::graphics::Shared>,
 }
 
 pub fn output<'a>(
@@ -37,6 +39,15 @@ pub fn output<'a>(
         font_size,
         owner,
         folder,
+        images: None,
+    }
+}
+
+impl<'a> Output<'a> {
+    /// The pane's pictures, drawn where the rows mark them.
+    pub fn images(mut self, images: &'a crate::graphics::Shared) -> Self {
+        self.images = Some(images);
+        self
     }
 }
 
@@ -284,6 +295,14 @@ impl Widget<Message, Theme, Renderer> for Output<'_> {
         }
         for (line, row) in &lines {
             painter.texts(*line, row);
+        }
+        if let Some(images) = self.images {
+            let store = images
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !store.placements.is_empty() {
+                painter.pictures(0, self.rows.iter(), &store);
+            }
         }
         if let Some(found) = state.hovered.as_ref().filter(|_| state.ctrl) {
             use alacritty_terminal::index::{Column, Line, Point};

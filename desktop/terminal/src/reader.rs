@@ -81,6 +81,7 @@ pub fn spawn(
         parser: ansi::Processor::new(),
         scanner: Scanner::default(),
         sequences: sequences::Scanner::new(read_back),
+        graphics: crate::graphics::Scanner::default(),
         tracker: Tracker::default(),
         pending: VecDeque::new(),
         written: 0,
@@ -95,6 +96,7 @@ pub fn spawn(
 enum Found {
     Mark(Mark),
     Sequence(Sequence),
+    Graphics(crate::graphics::Command),
 }
 
 struct Thread {
@@ -106,6 +108,8 @@ struct Thread {
     parser: ansi::Processor,
     scanner: Scanner,
     sequences: sequences::Scanner,
+    /// Kitty's graphics commands (lot T-11).
+    graphics: crate::graphics::Scanner,
     tracker: Tracker,
     /// What waits to be written, and how much of the first is.
     pending: VecDeque<Cow<'static, [u8]>>,
@@ -228,8 +232,14 @@ impl Thread {
                 .into_iter()
                 .map(|(end, mark)| (end, Found::Mark(mark)))
                 .collect();
+            let graphics = self.graphics.scan(bytes);
+            found.extend(
+                graphics
+                    .into_iter()
+                    .map(|(end, command)| (end, Found::Graphics(command))),
+            );
             let sequences = self.sequences.scan(bytes);
-            if !sequences.is_empty() {
+            if !sequences.is_empty() || found.iter().any(|(_, f)| matches!(f, Found::Graphics(_))) {
                 found.extend(
                     sequences
                         .into_iter()
@@ -251,6 +261,21 @@ impl Thread {
                 from = end;
                 match found {
                     Found::Mark(mark) => self.tracker.mark(mark, &mut term, &self.listener),
+                    Found::Graphics(command) => {
+                        let size = *self.listener.size.lock();
+                        let cell = (f32::from(size.cell_width), f32::from(size.cell_height));
+                        let answer = self
+                            .listener
+                            .images
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .apply(command, &mut term, cell);
+                        if let Some(answer) = answer {
+                            self.listener.send_event(Event::PtyWrite(
+                                String::from_utf8_lossy(&answer).into_owned(),
+                            ));
+                        }
+                    }
                     Found::Sequence(sequence) => {
                         // Through the listener, after the answers asked for before it.
                         if let Some(answer) = sequence.apply(&mut term) {

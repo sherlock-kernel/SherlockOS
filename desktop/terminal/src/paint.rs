@@ -444,6 +444,42 @@ impl Painter<'_, '_> {
         false
     }
 
+    /// The pictures of kitty's protocol (lot T-11) that `rows` mark, `rows` drawn from line
+    /// `first` of the geometry: each from its first row seen, at its own size or over the cells
+    /// asked for, clipped to the pane.
+    pub fn pictures<'r>(
+        &mut self,
+        first: usize,
+        rows: impl Iterator<Item = &'r Row<Cell>>,
+        store: &crate::graphics::Store,
+    ) {
+        use iced::advanced::image::Renderer as _;
+        for shown in crate::graphics::shown(rows) {
+            let Some(placement) = store.placements.get(&shown.placement) else {
+                continue;
+            };
+            let Some(image) = store.image(placement.image) else {
+                continue;
+            };
+            let (cell_width, cell_height) = self.geometry.cell;
+            let x = self.geometry.origin.x + shown.column as f32 * cell_width;
+            let y = self.geometry.origin.y + (first as i32 + shown.line) as f32 * cell_height;
+            let size = if placement.sized {
+                Size::new(
+                    placement.columns as f32 * cell_width,
+                    placement.rows as f32 * cell_height,
+                )
+            } else {
+                Size::new(image.width as f32, image.height as f32)
+            };
+            self.renderer.draw_image(
+                iced::advanced::image::Image::new(image.handle.clone()),
+                Rectangle::new(iced::Point::new(x, y), size),
+                self.clip,
+            );
+        }
+    }
+
     /// A Powerline separator in `rect`, one row of pixels at a time; an edge joins its rows so
     /// that a steep one has no gap.
     fn powerline(&mut self, rect: Rectangle, shape: Powerline, tint: Color) {

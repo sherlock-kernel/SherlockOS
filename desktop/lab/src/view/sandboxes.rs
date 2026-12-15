@@ -1,167 +1,719 @@
-//! « Bacs à sable » (lot L-12): the form of a new sandbox, then the list, one row per sandbox
-//! with its state, its network and its actions; « Jeter » asks first.
+//! « Bacs à sable » (lot L-18): what the engine offers (a microVM, a container said as such, or
+//! why not), the form of a new sandbox (the presets, the name, the folder or the file, the
+//! advanced panel), then one card per sandbox: its state, isolation, network, CPU and memory
+//! live, its ports with « Ouvrir dans le navigateur », its actions; its snapshots as a timeline.
 
-use docker_engine::sandbox::{self, BASES, Change};
-use docker_engine::{Action, Container, State};
-use iced::widget::{Column, column, row};
+use iced::widget::{Column, Row, Space, column, container, row};
 use iced::{Alignment, Element, Length};
+use sandbox_engine::spec::{PRESETS, Preset};
+use sandbox_engine::{Isolation, Readiness, Sandbox, Snapshot, State};
 use sherlock_ui::component as ui;
+use sherlock_ui::i18n::Tr;
 use sherlock_ui::lab::{self as look, text as t};
-use sherlock_ui::{color, metrics, typography};
+use sherlock_ui::{color, metrics, theme, typography};
 
-use super::containers::{failure_text, list, state_line};
-use crate::app::{App, Message};
+use super::containers::state_line;
+use crate::app::sandboxes::{CPUS, DISKS, MEMORIES};
+use crate::app::{Act, App, Bac, Form, Gib, Message, Mib, NetworkChoice};
+
+fn bac(message: Bac) -> Message {
+    Message::Sandbox(message)
+}
 
 impl App {
-    /// The form when open, then the sandboxes; Docker's state when it does not run.
+    /// The engine's state, the form, then the sandboxes, scrolled together.
     pub(super) fn sandboxes_section(&self) -> Element<'_, Message> {
-        let Some(sandboxes) = self.listed(true) else {
-            return self.engine_notice();
-        };
+        let s = &self.sandboxes;
+        let p = color::palette();
         let mut content = Column::new().spacing(look::PAGE_GAP);
-        if let Some(form) = self.form_view() {
-            content = content.push(form);
+        match s.readiness {
+            None => return ui::description(t::SBX_READING.get()).into(),
+            Some(Readiness::Ready(Isolation::MicroVm)) => {}
+            Some(Readiness::Ready(Isolation::Container(fallback))) => {
+                content = content.push(
+                    ui::card(ui::warning(sandbox_engine::text::fallback(fallback)))
+                        .width(Length::Fill),
+                );
+            }
+            Some(other) => {
+                return super::notice(
+                    t::SBX_UNAVAILABLE.get(),
+                    sandbox_engine::text::readiness(other, &self.user),
+                    None,
+                );
+            }
         }
-        content = match sandboxes.is_empty() {
-            true => content.push(ui::description(t::NO_SANDBOX.get())),
-            false => content.push(list(sandboxes, look::NARROW_SANDBOXES, move |c, narrow| {
-                self.sandbox_row(c, narrow)
-            })),
-        };
-        content.into()
+        if let Some(form) = &s.form {
+            content = content.push(self.form_view(form));
+        }
+        match &s.list {
+            None => content = content.push(ui::description(t::SBX_READING.get())),
+            Some(Err(failure)) => {
+                content = content.push(
+                    ui::description(sandbox_engine::text::failure(failure, &self.user))
+                        .color(p.salmon_text),
+                );
+            }
+            Some(Ok(list)) if list.is_empty() => {
+                if s.form.is_none() {
+                    content = content
+                        .push(ui::description(t::NO_SANDBOX.get()))
+                        .push(presets(None, true));
+                }
+            }
+            Some(Ok(list)) => {
+                for sandbox in list {
+                    content = content.push(self.sandbox_card(sandbox));
+                }
+            }
+        }
+        sherlock_ui::scroll::scroll(content)
+            .height(Length::Fill)
+            .into()
     }
 
-    /// The name, the image, « Créer » and « Annuler »; under them, what is wrong with the name
-    /// or why Docker did not make it, else what a sandbox is.
-    fn form_view(&self) -> Option<Element<'_, Message>> {
-        let form = self.form.as_ref()?;
+    /// The presets, the name, the folder or the file, the advanced panel; « Créer » and
+    /// « Annuler »; under them, what is wrong, else what « Créer » will do.
+    fn form_view<'a>(&'a self, form: &'a Form) -> Element<'a, Message> {
         let p = color::palette();
         let free = !form.creating;
-        let taken = form.taken(self);
-        let ready = free && sandbox::valid_name(&form.name) && !taken;
-        let field = ui::text_field(
-            t::SANDBOX_NAME.get(),
+        let name = ui::text_field(
+            t::SBX_NAME.get(),
             &form.name,
-            free.then_some(Message::SandboxName as fn(String) -> Message),
+            free.then_some((|n| bac(Bac::Name(n))) as fn(String) -> Message),
         )
-        .on_submit_maybe(ready.then_some(Message::CreateSandbox))
+        .on_submit_maybe(free.then_some(bac(Bac::Create)))
         .width(look::NAME_FIELD_WIDTH);
-        let base = ui::dropdown(
-            BASES.to_vec(),
-            Some(form.base),
-            Message::SandboxBase,
-            look::BASE_MENU_WIDTH,
-        );
         let create = match form.creating {
             true => t::CREATING.get(),
-            false => t::CREATE.get(),
+            false => t::SBX_CREATE.get(),
         };
-        let line = row![
-            field,
-            base,
-            ui::primary_button(create, ready.then_some(Message::CreateSandbox)),
-            ui::secondary_button(t::CANCEL.get(), free.then_some(Message::CancelSandbox)),
+        let buttons = row![
+            name,
+            ui::primary_button(create, free.then_some(bac(Bac::Create))),
+            ui::secondary_button(t::CANCEL.get(), free.then_some(bac(Bac::Cancel))),
         ]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center)
-        // A narrow window takes the buttons to the next line.
         .wrap()
         .vertical_spacing(metrics::GAP_ICON);
-        let said = match (&form.failed, taken) {
-            (Some(failure), _) => ui::description(failure_text(failure)).color(p.salmon_text),
-            (None, true) => ui::description(t::SANDBOX_NAME_TAKEN.get()).color(p.salmon_text),
-            (None, false) if !form.name.is_empty() && !sandbox::valid_name(&form.name) => {
-                ui::description(t::SANDBOX_NAME_RULE.get()).color(p.salmon_text)
-            }
-            _ => ui::description(t::SANDBOX_SEALED.get()),
+        let mut lines = column![
+            ui::section_label(t::SBX_PRESETS.get()),
+            presets(Some(form.preset.id), free),
+        ]
+        .spacing(metrics::GAP_ICON);
+        if form.preset.takes_file {
+            lines = lines.push(file_line(form, free));
+        }
+        lines = lines.push(folder_line(form, free));
+        lines = lines.push(ui::checkbox(
+            t::SBX_ADVANCED.get(),
+            form.advanced,
+            Some((|on| bac(Bac::Advanced(on))) as fn(bool) -> Message),
+        ));
+        if form.advanced {
+            lines = lines.push(advanced(form, free));
+        }
+        lines = lines.push(buttons);
+        let said = match (&form.failed, form.creating) {
+            (Some(failed), _) => ui::description(failed.as_str()).color(p.salmon_text),
+            (None, true) => ui::description(t::SBX_CREATING_LINE.get()),
+            (None, false) => ui::description(t::SBX_FORM_LINE.get()),
         };
-        Some(
-            ui::card(column![line, said].spacing(metrics::GAP_ICON))
-                .width(Length::Fill)
-                .into(),
-        )
+        ui::card(lines.push(said)).width(Length::Fill).into()
     }
 
-    /// A sandbox: its name and image; its state and network; its actions.
-    fn sandbox_row<'a>(&'a self, c: &'a Container, narrow: bool) -> Element<'a, Message> {
+    /// A sandbox: its name, preset, isolation and kind; its state, network and usage; its
+    /// ports, folder and actions; what failed; its timeline when open.
+    fn sandbox_card<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
+        let s = &self.sandboxes;
         let p = color::palette();
-        let names = column![
-            ui::ellipsis(c.name.as_str()).font(typography::CODE),
-            ui::ellipsis(c.image.as_str())
+        let name = sandbox.name();
+        let mut badges = row![
+            ui::ellipsis(name).font(typography::CODE),
+            ui::badge(
+                match sandbox.isolation {
+                    Isolation::MicroVm => t::SBX_MICROVM.get(),
+                    Isolation::Container(_) => t::SBX_CONTAINER.get(),
+                },
+                match sandbox.isolation {
+                    Isolation::MicroVm => theme::Tone::Success,
+                    Isolation::Container(_) => theme::Tone::Warning,
+                },
+                false,
+            ),
+            ui::badge(
+                match sandbox.spec.throwaway {
+                    true => t::SBX_THROWAWAY.get(),
+                    false => t::SBX_KEPT.get(),
+                },
+                theme::Tone::Neutral,
+                false,
+            ),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        if let Some((preset, _)) = sandbox.spec.preset.as_deref().and_then(preset_texts) {
+            badges = badges.push(
+                ui::ellipsis(preset)
+                    .size(typography::SMALL_SIZE)
+                    .color(p.text_secondary),
+            );
+        }
+        let image = ui::ellipsis(sandbox.spec.image.as_str())
+            .size(typography::SMALL_SIZE)
+            .color(p.text_tertiary);
+        let tint = match sandbox.state {
+            State::Running => p.accent.into(),
+            State::Frozen => p.amber.into(),
+            _ => p.text_tertiary.into(),
+        };
+        let mut facts = column![
+            state_line(tint, sandbox_engine::text::state(sandbox.state)),
+            ui::ellipsis(network_line(&sandbox.spec.network))
                 .size(typography::SMALL_SIZE)
                 .color(p.text_secondary),
         ]
         .spacing(2)
-        .width(Length::Fill);
-        let (tint, said) = match c.state {
-            State::Paused => (p.amber.into(), t::SANDBOX_FROZEN.get().to_owned()),
-            _ => self.state(c),
-        };
-        let network = match c.networked {
-            true => ui::ellipsis(t::NETWORK_OPEN.get()).color(p.amber_text),
-            false => ui::ellipsis(t::NETWORK_CUT.get()).color(p.text_secondary),
-        };
-        let state = column![state_line(tint, said), network.size(typography::SMALL_SIZE)]
-            .spacing(2)
-            .width(look::STATE_WIDTH);
-        let line = self.row_with_failure(c, names, state, self.sandbox_actions(c), narrow);
-        match self.shell_failed.as_deref() == Some(c.id.as_str()) {
-            true => column![
-                line,
-                ui::description(t::SHELL_FAILED.get()).color(p.salmon_text)
-            ]
-            .into(),
-            false => line,
+        .width(look::FACTS_WIDTH);
+        if let Some(live) = s.live.get(name).filter(|_| sandbox.state == State::Running) {
+            facts = facts.push(
+                ui::ellipsis(t::sbx_usage(
+                    live.cpu,
+                    live.last.memory,
+                    u64::from(sandbox.spec.memory_mib) << 20,
+                ))
+                .size(typography::SMALL_SIZE)
+                .color(p.text_secondary),
+            );
+        }
+        let head = row![
+            column![badges.wrap().vertical_spacing(metrics::GAP_TIGHT), image]
+                .spacing(2)
+                .width(Length::Fill),
+            facts
+        ]
+        .spacing(metrics::GAP_ROW)
+        .align_y(Alignment::Center);
+        let mut card = column![head].spacing(metrics::GAP_ICON);
+        if let Some(folder) = &sandbox.spec.folder {
+            card = card.push(
+                ui::description(t::sbx_folder(
+                    &self.shown_path(&folder.host),
+                    folder.writable,
+                ))
+                .size(typography::SMALL_SIZE),
+            );
+        }
+        if sandbox.state == State::Running {
+            for &(inside, host) in sandbox
+                .ports
+                .iter()
+                .filter(|(inside, _)| *inside != sandbox_engine::engine::GUEST_PORT)
+            {
+                card = card.push(
+                    row![
+                        ui::ellipsis(format!("{inside} → 127.0.0.1:{host}"))
+                            .font(typography::CODE)
+                            .size(typography::CODE_SMALL_SIZE),
+                        ui::secondary_button(t::SBX_BROWSE.get(), Some(bac(Bac::Browse(host)))),
+                    ]
+                    .spacing(metrics::GAP_ICON)
+                    .align_y(Alignment::Center),
+                );
+            }
+        }
+        card = card.push(self.sandbox_actions(sandbox));
+        let failed = s
+            .failed
+            .as_ref()
+            .filter(|(n, _)| n == name)
+            .map(|(_, said)| said.clone())
+            .or_else(|| {
+                s.full
+                    .iter()
+                    .any(|n| n == name)
+                    .then(|| t::SBX_DISK_FULL.get().to_owned())
+            })
+            .or_else(|| {
+                (s.shell_failed.as_deref() == Some(name)).then(|| t::SHELL_FAILED.get().to_owned())
+            });
+        if let Some(failed) = failed {
+            card = card.push(ui::description(failed).color(p.salmon_text));
+        }
+        if s.timeline.as_deref() == Some(name) {
+            card = card.push(ui::divider()).push(self.timeline(sandbox));
+        }
+        ui::card(card).width(Length::Fill).into()
+    }
+
+    /// A path under the home folder written from `~`.
+    fn shown_path(&self, path: &std::path::Path) -> String {
+        match path.strip_prefix(&self.sandboxes.engine.home) {
+            Ok(inside) => format!("~/{}", inside.display()),
+            Err(_) => path.display().to_string(),
         }
     }
 
-    /// « Terminal », « Figer », the network, « Jeter » while it runs; « Reprendre » frozen;
-    /// « Lancer » stopped. « Jeter » asks first; « En cours… » while Docker acts on it.
-    fn sandbox_actions<'a>(&'a self, c: &'a Container) -> Element<'a, Message> {
-        let id = &c.id;
-        let buttons = row![].spacing(metrics::GAP_ICON).align_y(Alignment::Center);
-        if self.confirm.as_ref() == Some(id) {
+    /// « Terminal », « Figer », « Arrêter » while it runs; « Reprendre » frozen; « Démarrer »
+    /// stopped; « Instantanés » and « Supprimer » always, the last asking first. An agent's
+    /// installs while it runs.
+    fn sandbox_actions<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
+        let s = &self.sandboxes;
+        let name = sandbox.name();
+        let buttons = Row::new()
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+        if s.busy.as_ref().is_some_and(|(n, _)| n == name) {
+            return ui::description(t::WORKING.get()).into();
+        }
+        if s.confirm.as_deref() == Some(name) {
             return buttons
-                .push(ui::description(t::throw_away_ask(&c.name)))
+                .push(ui::description(t::sbx_remove_ask(name)))
                 .push(ui::danger_button(
-                    t::THROW_AWAY.get(),
-                    Some(Message::Change(id.clone(), Change::ThrowAway)),
+                    t::SBX_REMOVE.get(),
+                    Some(bac(Bac::Do(name.to_owned(), Act::Remove))),
                 ))
                 .push(ui::secondary_button(
                     t::CANCEL.get(),
-                    Some(Message::CancelThrowAway),
+                    Some(bac(Bac::CancelRemove)),
                 ))
+                .wrap()
+                .vertical_spacing(metrics::GAP_ICON)
                 .into();
         }
-        if self.busy.as_ref() == Some(id) {
-            return ui::description(t::WORKING.get()).into();
-        }
-        let free = self.busy.is_none();
+        let free = s.busy.is_none();
         let press =
-            |label: &'a str, message: Message| ui::secondary_button(label, free.then_some(message));
-        let change = |change| Message::Change(id.clone(), change);
-        let network = match c.networked {
-            true => press(t::CUT_NETWORK.get(), change(Change::CutNetwork)),
-            false => press(t::OPEN_NETWORK.get(), change(Change::OpenNetwork)),
-        };
-        let buttons = match c.state {
+            |label: &'a str, message: Bac| ui::secondary_button(label, free.then(|| bac(message)));
+        let act = |act| Bac::Do(name.to_owned(), act);
+        let mut buttons = match sandbox.state {
             State::Running => buttons
-                .push(press(t::TERMINAL.get(), Message::Shell(id.clone())))
-                .push(press(t::FREEZE.get(), change(Change::Freeze)))
-                .push(network),
-            State::Paused => buttons
-                .push(press(t::THAW.get(), change(Change::Thaw)))
-                .push(network),
-            _ => buttons.push(press(
-                t::LAUNCH.get(),
-                Message::Act(id.clone(), Action::Start),
+                .push(ui::primary_button(
+                    t::TERMINAL.get(),
+                    free.then(|| bac(Bac::Shell(name.to_owned()))),
+                ))
+                .push(press(t::FREEZE.get(), act(Act::Freeze)))
+                .push(press(t::SBX_STOP.get(), act(Act::Stop))),
+            State::Frozen => buttons
+                .push(press(t::THAW.get(), act(Act::Thaw)))
+                .push(press(t::SBX_STOP.get(), act(Act::Stop))),
+            _ => buttons.push(ui::primary_button(
+                t::SBX_START.get(),
+                free.then(|| bac(act(Act::Start))),
             )),
         };
+        if sandbox.state == State::Running
+            && let Some(preset) = sandbox
+                .spec
+                .preset
+                .as_deref()
+                .and_then(sandbox_engine::spec::preset)
+        {
+            for (id, _) in preset.installs {
+                if let Some(label) = install_label(id) {
+                    buttons = buttons.push(press(label, Bac::Install(name.to_owned(), id)));
+                }
+            }
+        }
         buttons
-            .push(ui::danger_button(
-                t::THROW_AWAY.get(),
-                free.then(|| Message::AskThrowAway(id.clone())),
+            .push(press(
+                t::SBX_SNAPSHOTS.get(),
+                Bac::Timeline(name.to_owned()),
             ))
+            .push(ui::danger_button(
+                t::SBX_REMOVE.get(),
+                free.then(|| bac(Bac::AskRemove(name.to_owned()))),
+            ))
+            .wrap()
+            .vertical_spacing(metrics::GAP_ICON)
             .into()
+    }
+
+    /// The note and « Prendre un instantané », then the snapshots, latest first, on a line:
+    /// each its age, note and size, « Restaurer » and « Cloner ».
+    fn timeline<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
+        let s = &self.sandboxes;
+        let p = color::palette();
+        let name = sandbox.name();
+        let free = s.busy.is_none();
+        let take = row![
+            ui::text_field(
+                t::SBX_NOTE.get(),
+                &s.note,
+                free.then_some((|n| bac(Bac::Note(n))) as fn(String) -> Message),
+            )
+            .on_submit_maybe(free.then(|| bac(Bac::Snapshot(name.to_owned()))))
+            .width(look::NAME_FIELD_WIDTH),
+            ui::secondary_button(
+                t::SBX_TAKE.get(),
+                free.then(|| bac(Bac::Snapshot(name.to_owned()))),
+            ),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        let mut lines =
+            column![ui::section_label(t::SBX_SNAPSHOTS.get()), take].spacing(metrics::GAP_ICON);
+        let snapshots = match &s.snapshots {
+            None => {
+                return lines
+                    .push(ui::description(t::SBX_SNAPSHOTS_READING.get()))
+                    .into();
+            }
+            Some(Err(failure)) => {
+                return lines
+                    .push(
+                        ui::description(sandbox_engine::text::failure(failure, &self.user))
+                            .color(p.salmon_text),
+                    )
+                    .into();
+            }
+            Some(Ok(snapshots)) => snapshots,
+        };
+        if snapshots.is_empty() {
+            return lines.push(ui::description(t::SBX_NO_SNAPSHOT.get())).into();
+        }
+        let count = snapshots.len();
+        for (n, snapshot) in snapshots.iter().enumerate() {
+            lines = lines.push(self.moment(name, snapshot, n + 1 == count, free));
+        }
+        lines.into()
+    }
+
+    /// A snapshot on the timeline: its dot and the line down to the next.
+    fn moment<'a>(
+        &'a self,
+        name: &'a str,
+        snapshot: &'a Snapshot,
+        last: bool,
+        free: bool,
+    ) -> Element<'a, Message> {
+        let p = color::palette();
+        let dot = container(Space::new())
+            .width(look::DOT)
+            .height(look::DOT)
+            .style(look::dot(p.accent.into()));
+        let mut rail = column![dot]
+            .align_x(Alignment::Center)
+            .width(look::RAIL_WIDTH);
+        if !last {
+            rail = rail.push(
+                container(Space::new())
+                    .width(metrics::BORDER_WIDTH)
+                    .height(Length::Fill)
+                    .style(look::divider),
+            );
+        }
+        let note = match snapshot.note.is_empty() {
+            true => t::SBX_NO_NOTE.get().to_owned(),
+            false => snapshot.note.clone(),
+        };
+        let texts = column![
+            ui::ellipsis(note).font(typography::UI_MEDIUM),
+            ui::ellipsis(t::sbx_taken(
+                self.now_or_clock() - snapshot.created,
+                snapshot.size
+            ))
+            .size(typography::SMALL_SIZE)
+            .color(p.text_secondary),
+        ]
+        .spacing(2)
+        .width(Length::Fill);
+        let buttons = row![
+            ui::secondary_button(
+                t::SBX_RESTORE.get(),
+                free.then(|| bac(Bac::Restore(name.to_owned(), snapshot.tag.clone()))),
+            ),
+            ui::secondary_button(
+                t::SBX_CLONE.get(),
+                free.then(|| bac(Bac::Clone(name.to_owned(), snapshot.tag.clone()))),
+            ),
+        ]
+        .spacing(metrics::GAP_ICON);
+        row![
+            rail,
+            row![texts, buttons]
+                .spacing(metrics::GAP_ROW)
+                .align_y(Alignment::Center)
+                .padding(iced::Padding {
+                    bottom: metrics::GAP_ICON,
+                    ..iced::Padding::ZERO
+                })
+        ]
+        .spacing(metrics::GAP_ICON)
+        .height(Length::Shrink)
+        .into()
+    }
+
+    /// The time of the last read of Docker, else the clock's: the snapshots' ages.
+    fn now_or_clock(&self) -> i64 {
+        match self.now {
+            0 => appearance_config::epoch_now(),
+            now => now,
+        }
+    }
+}
+
+/// The presets as tiles: each its name and line, the chosen one marked. `chosen` is the form's;
+/// without a form, a tile opens it.
+fn presets<'a>(chosen: Option<&'static str>, free: bool) -> Element<'a, Message> {
+    let p = color::palette();
+    let mut tiles = Row::new().spacing(metrics::GAP_ICON);
+    for preset in PRESETS.iter() {
+        let Some((name, line)) = preset_texts(preset.id) else {
+            continue;
+        };
+        let selected = chosen == Some(preset.id);
+        let content = container(
+            column![
+                ui::body(name).font(typography::UI_SEMIBOLD),
+                ui::description(line).size(typography::SMALL_SIZE),
+                ui::ellipsis(network_word(preset))
+                    .size(typography::SMALL_SIZE)
+                    .color(p.text_tertiary),
+            ]
+            .spacing(2),
+        )
+        .padding(metrics::GAP_ICON)
+        .width(look::PRESET_WIDTH)
+        .height(look::PRESET_HEIGHT)
+        .style(theme::list_row(selected));
+        let message = match chosen {
+            Some(_) => Bac::Preset(preset.id),
+            None => Bac::NewFrom(preset.id),
+        };
+        tiles = tiles.push(ui::picture_choice(
+            content,
+            metrics::LIST_ROW_RADIUS,
+            free.then(|| bac(message)),
+        ));
+    }
+    tiles.wrap().vertical_spacing(metrics::GAP_ICON).into()
+}
+
+/// « Réseau coupé », « Réseau ouvert », « Liste autorisée »: a preset's network.
+fn network_word(preset: &Preset) -> &'static str {
+    match crate::app::sandboxes::preset_network(preset) {
+        NetworkChoice::Cut => t::NETWORK_CUT.get(),
+        NetworkChoice::Open => t::NETWORK_OPEN.get(),
+        NetworkChoice::Allow => t::SBX_NETWORK_LISTED.get(),
+    }
+}
+
+/// « Dossier partagé »: the folder chosen and whether it is writable, « Choisir un
+/// dossier… », « Retirer ».
+fn folder_line(form: &Form, free: bool) -> Element<'_, Message> {
+    let p = color::palette();
+    let mut line = Row::new()
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center)
+        .push(ui::body(t::SBX_FOLDER.get()).width(look::FIELD_LABEL_WIDTH));
+    match &form.folder {
+        Some(folder) => {
+            line = line
+                .push(
+                    ui::ellipsis(folder.display().to_string())
+                        .font(typography::CODE)
+                        .size(typography::CODE_SMALL_SIZE),
+                )
+                .push(ui::checkbox(
+                    t::SBX_WRITABLE.get(),
+                    form.writable,
+                    free.then_some((|on| bac(Bac::Writable(on))) as fn(bool) -> Message),
+                ))
+                .push(ui::secondary_button(
+                    t::SBX_REMOVE_FOLDER.get(),
+                    free.then(|| bac(Bac::NoFolder)),
+                ));
+        }
+        None => {
+            line = line
+                .push(ui::description(t::SBX_NO_FOLDER.get()).color(p.text_secondary))
+                .push(ui::secondary_button(
+                    t::SBX_CHOOSE_FOLDER.get(),
+                    free.then(|| bac(Bac::ChooseFolder)),
+                ));
+        }
+    }
+    let hint = ui::description(t::sbx_folder_inside(sandbox_engine::spec::FOLDER_INSIDE))
+        .size(typography::SMALL_SIZE);
+    column![line.wrap().vertical_spacing(metrics::GAP_ICON), hint]
+        .spacing(2)
+        .into()
+}
+
+/// « Fichier à examiner »: the file chosen, « Choisir le fichier… ».
+fn file_line(form: &Form, free: bool) -> Element<'_, Message> {
+    let p = color::palette();
+    let chosen: Element<'_, Message> = match &form.file {
+        Some(file) => ui::ellipsis(file.display().to_string())
+            .font(typography::CODE)
+            .size(typography::CODE_SMALL_SIZE)
+            .into(),
+        None => ui::description(t::SBX_NO_FILE.get())
+            .color(p.text_secondary)
+            .into(),
+    };
+    let line = row![
+        ui::body(t::SBX_FILE.get()).width(look::FIELD_LABEL_WIDTH),
+        chosen,
+        ui::secondary_button(t::SBX_CHOOSE_FILE.get(), free.then(|| bac(Bac::ChooseFile))),
+    ]
+    .spacing(metrics::GAP_ICON)
+    .align_y(Alignment::Center)
+    .wrap()
+    .vertical_spacing(metrics::GAP_ICON);
+    let hint = ui::description(t::sbx_file_inside(sandbox_engine::spec::SUSPECT_INSIDE))
+        .size(typography::SMALL_SIZE);
+    column![line, hint].spacing(2).into()
+}
+
+/// The advanced panel: processors, memory, disk, network and its domains, ports, kept or not.
+fn advanced(form: &Form, free: bool) -> Element<'_, Message> {
+    let sizes = row![
+        field(
+            t::SBX_CPUS.get(),
+            ui::dropdown(
+                CPUS.to_vec(),
+                Some(form.cpus),
+                |cpus| bac(Bac::Cpus(cpus)),
+                look::SIZE_MENU_WIDTH,
+            ),
+        ),
+        field(
+            t::SBX_MEMORY.get(),
+            ui::dropdown(
+                MEMORIES.iter().copied().map(Mib).collect(),
+                Some(Mib(form.memory)),
+                |m| bac(Bac::Memory(m)),
+                look::SIZE_MENU_WIDTH,
+            ),
+        ),
+        field(
+            t::SBX_DISK.get(),
+            ui::dropdown(
+                DISKS.iter().copied().map(Gib).collect(),
+                Some(Gib(form.disk)),
+                |d| bac(Bac::Disk(d)),
+                look::SIZE_MENU_WIDTH,
+            ),
+        ),
+    ]
+    .spacing(metrics::GAP_ROW)
+    .wrap()
+    .vertical_spacing(metrics::GAP_ICON);
+    let mut network = row![field(
+        t::SBX_NETWORK.get(),
+        ui::dropdown(
+            NetworkChoice::ALL.to_vec(),
+            Some(form.network),
+            |n| bac(Bac::Network(n)),
+            look::NETWORK_MENU_WIDTH,
+        ),
+    )]
+    .spacing(metrics::GAP_ICON)
+    .align_y(Alignment::Center);
+    if form.network == NetworkChoice::Allow {
+        network = network.push(
+            ui::text_field(
+                t::SBX_DOMAINS.get(),
+                &form.domains,
+                free.then_some((|d| bac(Bac::Domains(d))) as fn(String) -> Message),
+            )
+            .width(Length::Fill),
+        );
+    }
+    let ports = field(
+        t::SBX_PORTS_LABEL.get(),
+        ui::text_field(
+            t::SBX_PORTS.get(),
+            &form.ports,
+            free.then_some((|d| bac(Bac::Ports(d))) as fn(String) -> Message),
+        )
+        .width(look::NAME_FIELD_WIDTH),
+    );
+    let kept = ui::checkbox(
+        t::SBX_PERSISTENT.get(),
+        form.persistent,
+        free.then_some((|on| bac(Bac::Persistent(on))) as fn(bool) -> Message),
+    );
+    container(column![sizes, network, ports, kept].spacing(metrics::GAP_ICON))
+        .padding([metrics::GAP_ICON, 0.0])
+        .into()
+}
+
+/// A field of the advanced panel: its label, then its control.
+fn field<'a>(label: &'static str, control: impl Into<Element<'a, Message>>) -> Row<'a, Message> {
+    row![
+        ui::body(label).width(look::FIELD_LABEL_WIDTH),
+        control.into()
+    ]
+    .spacing(metrics::GAP_ICON)
+    .align_y(Alignment::Center)
+}
+
+/// A sandbox's network on its card: « Réseau coupé », « Réseau ouvert », « Réseau limité à 10
+/// domaines ».
+fn network_line(network: &sandbox_engine::spec::Network) -> String {
+    use sandbox_engine::spec::Network;
+    match network {
+        Network::Cut => t::NETWORK_CUT.get().to_owned(),
+        Network::Open => t::NETWORK_OPEN.get().to_owned(),
+        Network::Allow { domains } => t::sbx_network_domains(domains.len()),
+    }
+}
+
+/// The presets of `sandbox-engine` (`sandbox.ftl`): each its name and line.
+const PRESET_TEXTS: [(&str, Tr, Tr); 7] = [
+    (
+        "linux",
+        Tr("sandbox-preset-linux"),
+        Tr("sandbox-preset-linux-line"),
+    ),
+    (
+        "python",
+        Tr("sandbox-preset-python"),
+        Tr("sandbox-preset-python-line"),
+    ),
+    (
+        "node",
+        Tr("sandbox-preset-node"),
+        Tr("sandbox-preset-node-line"),
+    ),
+    (
+        "rust",
+        Tr("sandbox-preset-rust"),
+        Tr("sandbox-preset-rust-line"),
+    ),
+    (
+        "agent",
+        Tr("sandbox-preset-agent"),
+        Tr("sandbox-preset-agent-line"),
+    ),
+    (
+        "browser",
+        Tr("sandbox-preset-browser"),
+        Tr("sandbox-preset-browser-line"),
+    ),
+    (
+        "suspect",
+        Tr("sandbox-preset-suspect"),
+        Tr("sandbox-preset-suspect-line"),
+    ),
+];
+
+/// A preset's name and line.
+pub fn preset_texts(id: &str) -> Option<(&'static str, &'static str)> {
+    PRESET_TEXTS
+        .iter()
+        .find(|(i, ..)| *i == id)
+        .map(|(_, name, line)| (name.get(), line.get()))
+}
+
+/// The button of an AI agent's install.
+pub fn install_label(id: &str) -> Option<&'static str> {
+    match id {
+        "claude-code" => Some(Tr("lab-sbx-install-claude").get()),
+        "codex" => Some(Tr("lab-sbx-install-codex").get()),
+        _ => None,
     }
 }

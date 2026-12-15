@@ -162,6 +162,13 @@ pub mod text {
     pub const PROJECT_INVALID: Tr = Tr("sherlock-app-project-invalid");
     pub const NO_PROJECT: Tr = Tr("sherlock-app-no-project");
     pub const FROM_LAUNCHER: Tr = Tr("sherlock-app-from-launcher");
+    /// An ended stream of steps, folded into one line (lot A-51): how many it holds, and the
+    /// tooltip of the line.
+    pub fn steps_count(count: usize) -> String {
+        crate::t!("sherlock-app-plan-count", count = count)
+    }
+    pub const UNFOLD: Tr = Tr("sherlock-app-unfold");
+    pub const FOLD: Tr = Tr("sherlock-app-fold");
     /// The days of the list (lot A-31c).
     pub const TODAY: Tr = Tr("sherlock-app-today");
     pub const YESTERDAY: Tr = Tr("sherlock-app-yesterday");
