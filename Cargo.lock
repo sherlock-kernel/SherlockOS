@@ -1151,6 +1151,9 @@ name = "dynamic-lock"
 version = "2027.0.0"
 dependencies = [
  "desktop-config",
+ "libc",
+ "sherlock-ui",
+ "system-services",
  "thiserror 2.0.21",
  "tracing",
  "zbus",
