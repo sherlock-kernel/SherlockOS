@@ -589,6 +589,20 @@ pub fn init(
         let cursors = cursor.then_some(cursors);
         crate::capture::image(scene, renderer, textures, state, target, cursors)
     }));
+    // The screens and windows the screenshot tool freezes when it opens (lot D-78), drawn the
+    // same way into textures kept on the GPU.
+    let weak = Rc::downgrade(&backend);
+    state.set_screenshot_freezer(Box::new(move |state, target| {
+        let backend = weak.upgrade()?;
+        let mut backend = backend.try_borrow_mut().ok()?;
+        let Backend {
+            scene,
+            renderer,
+            textures,
+            ..
+        } = &mut *backend;
+        crate::capture::texture(scene, renderer, textures, state, target)
+    }));
     // The screens' saved settings, and the hardware's part of a configuration (ADR 0025). The
     // login screen runs as greetd's user, who cannot read the homes: it reads the copy the last
     // session handed it, and writes nothing (lot G-04).

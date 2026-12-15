@@ -43,44 +43,41 @@ impl App {
 
     fn window(&self, size: Size) -> Element<'_, Message> {
         let compact = size.width < cr::COMPACT_WIDTH;
-        let body: Element<'_, Message> = if compact {
-            let mut layers = vec![self.page_area(size.width)];
-            let now = self.now();
-            let opacity = self.sidebar.opacity(now);
-            if opacity > 0.0 {
-                let scrim = container(space().width(Length::Fill).height(Length::Fill))
-                    .style(move |theme| theme::veil(faded(theme::palette(theme).scrim, opacity)));
-                layers.push(opaque(mouse_area(scrim).on_press(Message::ToggleSidebar)));
-                let hidden = 1.0 - self.sidebar.progress(now);
-                let panel = color::with_opacity(opacity, || self.sidebar());
-                let panel = reveal(row![panel, vline()])
-                    .opacity(opacity)
-                    .offset(-hidden * cr::SIDEBAR_WIDTH, 0.0);
-                layers.push(opaque(panel));
-            }
-            stack(layers).into()
-        } else {
-            // A sidebar of glass beside the page, the desktop blurred behind it, as the
-            // Finder's (lot CR-01c): the window's body is painted beside it, not under it.
-            let page = size.width - cr::SIDEBAR_WIDTH - metrics::BORDER_WIDTH;
-            let sidebar = self.sidebar_with(theme::sidebar_glass);
-            let page = container(self.page_area(page))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(theme::window);
-            row![sherlock_ui::glass::glass(sidebar, 0.0), vline(), page].into()
-        };
-        // The window's body is painted here, but under the wide sidebar: on Wayland its surface
-        // starts transparent.
         let top = container(column![self.title_bar(compact), ui::divider()])
             .width(Length::Fill)
             .style(theme::window);
-        let body = container(body).height(Length::Fill);
-        let body = if compact {
-            body.width(Length::Fill).style(theme::window)
-        } else {
-            body
-        };
+        if !compact {
+            // A sidebar of glass beside the page, the desktop blurred behind it, as the
+            // Finder's (lot CR-01c): the window's body is painted beside it, not under it, in
+            // one piece under the line and the page (lot Q-289).
+            let page = size.width - cr::SIDEBAR_WIDTH - metrics::BORDER_WIDTH;
+            let sidebar = self.sidebar_with(theme::sidebar_glass);
+            return sherlock_ui::glass::sidebar_window(
+                top,
+                Some((cr::SIDEBAR_WIDTH, sidebar)),
+                self.page_area(page),
+                None,
+            );
+        }
+        let mut layers = vec![self.page_area(size.width)];
+        let now = self.now();
+        let opacity = self.sidebar.opacity(now);
+        if opacity > 0.0 {
+            let scrim = container(space().width(Length::Fill).height(Length::Fill))
+                .style(move |theme| theme::veil(faded(theme::palette(theme).scrim, opacity)));
+            layers.push(opaque(mouse_area(scrim).on_press(Message::ToggleSidebar)));
+            let hidden = 1.0 - self.sidebar.progress(now);
+            let panel = color::with_opacity(opacity, || self.sidebar());
+            let panel = reveal(row![panel, vline()])
+                .opacity(opacity)
+                .offset(-hidden * cr::SIDEBAR_WIDTH, 0.0);
+            layers.push(opaque(panel));
+        }
+        // Folded, the sidebar lies over the page: the window's body is painted under all.
+        let body = container(stack(layers))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::window);
         column![top, body]
             .width(Length::Fill)
             .height(Length::Fill)

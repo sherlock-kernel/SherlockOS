@@ -317,6 +317,16 @@ cargo run -p sherlock-conversations -- --serve &   # the session starts it
 cargo run -p sherlock-app
 ```
 
+## Coming
+
+From the audit of lot A-41 (`docs/design/launcher-sherlock-audit.md`):
+
+- **Drops and pasted images** (A-47): files and images dropped on the window or pasted in the
+  field are attached, a screenshot's thumbnail included (`wl_data_device`, as Inquiry since
+  T-03); Up in an empty field edits the last request.
+- **His tools in sight** (A-43, A-44): the servers he has and the user's own MCP servers,
+  managed in Control Room's « Serveurs MCP » page, which the application links to.
+
 ## Tests
 
 `cargo test -p sherlock-app`: `thread` (the words while written then the text, the steps

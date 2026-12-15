@@ -210,12 +210,26 @@ mod tests {
             said,
             Some(sherlock_ui::sherlock_app::text::NO_SERVICE.get())
         );
+        // Escape comes back to a new search (lot A-40): empty, the conversation offered.
         let _ = launcher.update(Message::Key(app::Key::Escape));
         assert!(
             !launcher.sherlock && !launcher.closing,
             "back to the search"
         );
-        // An empty query shows nothing at all.
+        assert_eq!(launcher.query, "");
+        assert_eq!(titles(&launcher), [texts::RESUME.get()]);
+        assert_eq!(
+            launcher.hits().next().map(|h| &h.action),
+            Some(&Action::Resume)
+        );
+        assert_eq!(launcher.height(), look::panel_height(1, 1));
+    }
+
+    /// An empty query shows nothing at all while there is no conversation to bring back.
+    #[test]
+    fn an_empty_query_shows_nothing() {
+        let home = home();
+        let (mut launcher, _) = launcher_on(&home.0, Clipboard::Toolkit);
         for empty in ["", "   "] {
             let _ = launcher.update(Message::Query(empty.into()));
             assert_eq!(launcher.hits().count(), 0);

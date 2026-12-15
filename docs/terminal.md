@@ -247,6 +247,23 @@ of the drops). The blocks give the command and its time: a shell without our int
 to another machine, another shell) sends none. Nothing but the command line goes to the
 notification service of the session.
 
+## Files of the grid (lot T-07)
+
+Ctrl+click on a `file://` link (as on a web link) opens it on this machine: a folder in the
+session's file manager (Evidence), a document in its application, through `xdg-open` in a scope
+of its own. What would run (an executable, a `.desktop`, a `.sh`, an AppImage) is never started:
+its folder opens instead. Another host's address, a file that is not there, or a link in a pane
+of ssh, of a container or of a sandbox open nothing (their files are not this machine's).
+
+## Links a program marks (lot T-08)
+
+A program can make its text a link without showing the address (OSC 8): `ls --hyperlink`,
+GCC's diagnostics, `systemctl`, `git` with `color.ui`. Inquiry reads them as any link: with
+Ctrl held, the pointer over the text underlines all of it (across a wrapped line too), and a
+click opens the address the program gave, under the same rules (the web and mail with the
+browser, this machine's files as in T-07). Such a link wins over an address written out under
+it. The address itself is never shown on screen; the right-click menu copies it.
+
 ## Keyboard
 
 The window's shortcuts never reach the shell; every other key is sent as xterm encodes it: the
@@ -473,8 +490,9 @@ ordinary terminal, by lots:
 | T-03 | Drops: files as quoted paths, text as text, in the pane under the pointer | Done |
 | T-04, T-05 | Saved SSH hosts as Termius: quick connect, colored tabs, keys in one click, secrets in the keyring, host keys said plainly; the store shared with Evidence | Done |
 | T-06 | A long command's end told when the window is elsewhere; a click shows its tab | Done |
-| T-07 | Files: Alt+drop of a folder types `cd` to it; a click on the prompt card's folder opens it in Evidence; Ctrl+click opens `file://` links and the paths an output names (`src/main.rs:12:5`) | Planned |
-| T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Planned |
+| T-07 | Ctrl+click on a `file://` link opens this machine's file or folder | Done |
+| T-07b | Files: Alt+drop of a folder types `cd` to it; a click on the prompt card's folder opens it in Evidence; Ctrl+click on the paths an output names (`src/main.rs:12:5`) | Planned |
+| T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Done |
 | T-09 | Between commands: Ctrl+Shift+Up/Down jump from block to block (from prompt to prompt in the classic grid, OSC 133 `A`); « Copier la sortie » without the command; a block's output selected with one click | Planned |
 | T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
 | T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |

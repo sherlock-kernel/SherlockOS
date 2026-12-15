@@ -123,6 +123,10 @@ name = "fade"
 required-features = ["iced"]
 
 [[test]]
+name = "sidebar_seam"
+required-features = ["iced", "layer-shell"]
+
+[[test]]
 name = "scroll"
 required-features = ["iced"]
 

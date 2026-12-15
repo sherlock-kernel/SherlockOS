@@ -4451,6 +4451,7 @@ dependencies = [
  "iced_test",
  "image",
  "libc",
+ "mime-apps",
  "polling",
  "remote-hosts",
  "serde_json",
