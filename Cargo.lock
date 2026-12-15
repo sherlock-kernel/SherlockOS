@@ -3219,6 +3219,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "owly-session"
+version = "2027.0.0"
+dependencies = [
+ "base64",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "owned_ttf_parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
