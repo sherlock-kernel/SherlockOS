@@ -13,6 +13,7 @@ pub mod aur;
 pub mod bluetooth;
 pub mod containers;
 pub mod displays;
+pub mod dynamic_lock;
 pub mod energy;
 pub mod fans;
 pub mod follow;

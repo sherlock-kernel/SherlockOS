@@ -19,6 +19,8 @@ pub enum Help {
     NoFix,
     /// The user put the proposal away.
     Dismissed,
+    /// The first `#` request waits on a card that says what is sent where (lot T-15).
+    Explained,
 }
 
 /// The block id of the prompt: where Sherlock's command asked in words shows (lot T-10).

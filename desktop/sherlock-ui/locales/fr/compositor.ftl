@@ -22,6 +22,12 @@ compositor-plugged-change = Changer
 ## On-screen display
 compositor-microphone-on = Micro activé
 compositor-microphone-off = Micro coupé
+compositor-caps-lock-on = Verr. Maj activé
+compositor-caps-lock-off = Verr. Maj désactivé
+compositor-num-lock-on = Verr. Num activé
+compositor-num-lock-off = Verr. Num désactivé
+compositor-scroll-lock-on = Arrêt défil activé
+compositor-scroll-lock-off = Arrêt défil désactivé
 
 ## Screenshots
 compositor-screenshot-pictures-folder = Images

@@ -1402,6 +1402,9 @@ impl Backend {
         if self.libinput.resume().is_err() {
             tracing::warn!("libinput did not resume");
         }
+        // The keyboards it kept take the lock keys' LEDs again; those it gives back take them as
+        // they come (lot D-80a).
+        state.relight_keyboards();
         if let Err(err) = self.device.activate(false) {
             tracing::warn!("DRM: {err}");
         }
