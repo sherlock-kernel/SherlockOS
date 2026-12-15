@@ -1215,8 +1215,11 @@ dependencies = [
 name = "earbuds"
 version = "2027.0.0"
 dependencies = [
+ "futures",
  "libc",
+ "serde",
  "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -4127,6 +4130,7 @@ dependencies = [
  "anyhow",
  "app-catalog",
  "appearance-config",
+ "base64",
  "desktop-config",
  "games",
  "libc",

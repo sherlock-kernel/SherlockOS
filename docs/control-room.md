@@ -148,6 +148,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Langue et région » | Language of the interface, region of the formats (an example under it), the keyboards in their order (added, moved, removed, `MAX_KEYBOARDS` at most), the time zone, found by a city or a country | `$XDG_CONFIG_HOME/locale.conf`, `$XDG_CONFIG_HOME/sherlockos/keyboard.conf`; the zone through `timedated` | « The session (at the next login) », « the compositor », « the system » |
 | « Son » | Output and microphone to use, the volume of each | PipeWire, through `pactl` | « Every application » |
 | « Verrouillage » | Delay before the lock: 1 to 60 minutes, or never; « Prévenir avant de verrouiller »: 5, 10, 15 or 30 s of darkened screens with a countdown, or « Non » (D-25o) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`idle-minutes`, `warn-seconds`) | « Compositor (D-25a », « D-25o) » |
+| « Verrouillage » | « Verrouiller quand mon téléphone s'éloigne », the phone among the paired phones, « Sensibilité »: « Basse », « Moyenne » or « Haute » (lot DL-04, ADR 0074) | `$XDG_CONFIG_HOME/sherlockos/dynamic-lock.conf` (`enabled`, `phone`, `sensitivity`) | « `sherlockos-dynamic-lock` within a second » |
 | « Énergie » | When the screens go off without input: 1 to 60 minutes, or never (D-32); the brightness, the energy profile and the battery are not files (below) | `$XDG_CONFIG_HOME/sherlockos/power.conf` (`screen-off-minutes`) | « Compositor (D-38) » |
 | « Presse-papiers » | Clipboard history on or off, kept on disk or in memory (lot D-42) | `$XDG_CONFIG_HOME/sherlockos/clipboard.conf` (`history`, `keep-on-disk`) | « Compositor (D-42) » |
 | « Sherlock », « Présences » | Where Sherlock shows itself (lot A-24c): in its panel, the companion on the screen, its head in the bar, each on or off; « Tenues de saison », his outfit by the date (lot M-02) | `$XDG_CONFIG_HOME/sherlockos/sherlock.conf` (`panel`, `companion`, `bar`, `seasons`) | « the launcher as its panel opens », « the companion », « the bar within 250 ms », « the outfit when the model is read next » |
@@ -251,6 +252,16 @@ everything at once; « Garder après la déconnexion » is disabled while the hi
 
 **Lock.** `lock.conf` is the file of D-25a, read by the compositor live; Control Room writes it
 with `desktop_config::lock`.
+
+**Dynamic lock.** `dynamic-lock.conf` is written with `desktop_config::dynamic_lock` (lot DL-04,
+`src/dynamic_lock.rs`, `docs/dynamic-lock.md`). While « Verrouillage » is open, the page reads
+the paired phones from BlueZ (no scan) at each of its signals, and the service's `State` on the
+session bus every 2 s. Without a paired phone, the card says to pair one and leads to
+« Bluetooth ». When the switch is turned on with no phone chosen, it takes the first paired phone.
+Turned off, it keeps the phone for next time. Under the menus: the service's state with the
+phone's name, the phone's battery when BlueZ gives one (`Battery1`), or « Le service du
+verrouillage dynamique ne répond pas » when nobody answers on the bus. The file is not one of
+`sherlockd`'s settings: Sherlock does not turn the dynamic lock on or off.
 
 **Default applications.** Each kind covers several types: the browser `x-scheme-handler/https`,
 `http` and `text/html`; images PNG, JPEG, GIF and WebP; and so on (`apps::Kind::types`). The
@@ -967,8 +978,10 @@ appearance file (`ReduceMotion`, `ReduceTransparency`, `IncreaseContrast`, `Effe
 a slow machine, the compositor sets « Réduits » by itself at the first session, unless one was
 chosen: lot D-26q, "Light mode" in `docs/compositor.md`):
 
-- reduce motion: `sherlock_ui::motion::set_reduced` (what only decorates jumps to its end), and
-  in the compositor no opening or closing animation and no minimize effect;
+- reduce motion: `sherlock_ui::motion::set_reduced`, read through `motion::still()`: every
+  spring and fade of the kit is at its target at once (lot UX-03, "Motion" in
+  `docs/sherlock-ui.md`), and in the compositor nothing slides, scales nor bounces
+  (`docs/compositor.md`);
 - reduce transparency: every glass of the palette opaque, laid over the desktop color (the
   compositor has no blur to replace: the veil is the glass itself);
 - increase contrast: the opaque glass, borders and dividers two and a half times as present,

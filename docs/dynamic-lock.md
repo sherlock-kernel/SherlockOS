@@ -71,6 +71,33 @@ golden range) or `high` (−10 dB). A wrong line is left out and logged, the res
 Never counted: the session locked, the computer's Bluetooth off or missing, the phone
 disconnected from this computer by the user, the time around a sleep.
 
+## Control Room (lot DL-04)
+
+The « Verrouillage » page has a card « Verrouillage dynamique » (`pages/lock.rs`,
+`src/dynamic_lock.rs`). It shows:
+
+- the switch;
+- then, once the switch is on, the phone and « Sensibilité »;
+- one line for the service's state, said with the phone's name (« Pixel de Camille est à
+  proximité. »);
+- the phone's battery, when BlueZ gives one.
+
+Only paired devices that BlueZ classes as phones are offered. When no phone is paired, the card
+says « Aucun téléphone appairé. Appaire d'abord ton téléphone dans Bluetooth. » and shows
+« Ouvrir Bluetooth ».
+
+## The phone in the desktop (lot DL-05)
+
+- The bar's device list (« Appareils » in the control centre) shows a paired phone with its
+  glyph, « Connecté » and its battery when BlueZ gives one (`Battery1`), as for a headset. It
+  uses the same `system_services::bluetooth` reading; the earbuds' model (ADR 0073) is for
+  earbuds and is not used for a phone.
+- Control Room's Bluetooth page adds « Verrouillage dynamique » after the line of the phone that
+  the dynamic lock watches: its link is kept on purpose.
+- The battery is BlueZ's only. Whether a phone gives it to a computer is not established
+  (ADR 0074): it depends on the phone, on its system and on BlueZ. Nothing is made up when
+  BlueZ has none: the line says « Connecté » alone. The lock screen shows none.
+
 ## Tests
 
 - `tests/presence.rs`, with the clock moved by hand:
@@ -99,6 +126,14 @@ disconnected from this computer by the user, the time around a sleep.
   - another phone chosen;
   - the session locked.
 - `radio`'s unit tests: the HCI command and its answers, built and read by hand.
+- Control Room's `the_dynamic_lock_takes_a_paired_phone` (lot DL-04):
+  - only paired phones are offered;
+  - the note and « Ouvrir Bluetooth » show when no phone is paired;
+  - the file is written;
+  - the state, the battery, and the silent service show;
+  - the captures `lock-dynamic-*`.
+- The bar's `a_phone_shows_its_battery_when_bluez_gives_one` and Control Room's
+  `the_bluetooth_page_names_the_phone_the_dynamic_lock_watches` (lot DL-05).
 
 ## Manual test (rule 9)
 
