@@ -517,6 +517,10 @@ pub mod text {
     pub const FIX_REQUEST: Tr = Tr("terminal-fix-request");
     pub const WORDS_REQUEST: Tr = Tr("terminal-words-request");
     pub const WORDS: Tr = Tr("terminal-words");
+    pub const WORDS_HINT: Tr = Tr("terminal-words-hint");
+    pub const WORDS_FIRST: Tr = Tr("terminal-words-first");
+    pub const WORDS_ASK: Tr = Tr("terminal-words-ask");
+    pub const WORDS_OFF: Tr = Tr("terminal-words-off");
     pub const SHERLOCK_INSERT: Tr = Tr("terminal-sherlock-insert");
     pub const SHERLOCK_PROPOSAL_WORDS: Tr = Tr("terminal-sherlock-proposal-words");
     pub const SHERLOCK_NO_COMMAND: Tr = Tr("terminal-sherlock-no-command");

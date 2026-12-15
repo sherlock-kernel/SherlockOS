@@ -83,9 +83,41 @@ confirmed, garbage ignored; earbuds that leave; silent earbuds given up after 3 
 **Not tried for real.** This code did not open an L2CAP channel: the owner's probe opened the same
 channel with the same frames on the reference laptop.
 
+## Which devices, and what is published (lot EB-03b)
+
+**Which devices** (`earbuds::bluez::candidates`, from BlueZ's `GetManagedObjects`): connected,
+paired, Apple's by its own word (`Modalias` `bluetooth:v004C…` or Apple's `ManufacturerData`, lot
+Q-284) **and** listing AAP's service (`74ec2172-0bad-4d01-8f77-997b2be0722a`). Another maker
+listing the same UUID is not trusted with it.
+
+**Tried again, never in a loop** (`bluez::Supervisor`): a channel that fails or ends while its
+device is still a candidate is opened again after 2, 4, 8 then 16 s; after the fourth failure,
+not before the device leaves the candidates and comes back. A channel that answered the handshake
+starts the count again. A device no longer a candidate has its channel closed.
+
+**On the session bus**, `org.sherlockos.Earbuds` at `/org/sherlockos/Earbuds` (`earbuds::bus`):
+
+| Member | Signature | What |
+| --- | --- | --- |
+| `Devices()` | `a(ssa(syb)ass(ss))` | One `Entry` per pair: its BlueZ path, its family (`apple`), the batteries known (`left`, `right`, `case`, `single`; level; charging), the modes offered, the current mode, where the primary and secondary earbuds are (`in-ear`, `out`, `in-case`) |
+| `SetMode(s device, s mode)` | | A mode among those the entry offers (`off`, `noise-cancellation`, `transparency`, `adaptive`), sent to that device's driver; refused otherwise. The entry changes once the earbuds confirm |
+| `Changed()` | signal | At every change of an entry |
+
+A reader (`bus::devices`, `bus::changes`) reads an entry with the same bounds as the frames
+(`Entry::state`: a level above 100, an unknown part, mode or placement is left out), gets no
+earbuds when the service does not run, and hears it start and stop (`NameOwnerChanged`).
+
+**Tests.** `src/bluez.rs`: the candidates among four devices (connected AirPods; not connected;
+another maker with AAP's UUID; an Apple keyboard); the retries at 2, 4, 8, 16 s, then none until
+the device comes back, the count started again by a handshake, a running channel closed when its
+device goes. `src/bus.rs`: an entry there and back, and one whose fields do not fit.
+`tests/bus.rs`: the interface on its own `dbus-daemon`: no service, no earbuds; its arrival heard;
+the entry read; a mode offered reaching its device's driver; a mode not offered, an unknown device,
+a device gone, refused with nothing sent.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
 what must be seen.
 
-- EB-02, EB-03a: nothing to try by hand, no program of their own yet.
+- EB-02, EB-03a, EB-03b: nothing to try by hand, no program of their own yet.
