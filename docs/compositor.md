@@ -45,6 +45,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/xwayland.rs` | XWayland: startup and shutdown, X11 window manager (`X11Wm`), surface association, clipboard as seen from X11 |
 | `src/clipboard_history/` | Clipboard history of Super + V: what is read of each copy, off the loop, and the history (lot D-42) |
 | `src/x11_keys.rs` | Keys and side buttons given to XWayland for Discord's push to talk while another window has the keyboard (lot J-16) |
+| `src/selection_ask.rs` | Sherlock's key over text just selected: the primary selection of the focused window, read and written in his panel (lot A-49) |
 | `src/x11_paste.rs` | Non-text X11 selections pasted in Wayland, read by the compositor as an X11 client (lot D-29) |
 | `src/dmabuf.rs` | GPU buffers (`zwp_linux_dmabuf_v1`): global with its default feedback, import through the renderer, refusal of a buffer it cannot draw, size check before smithay's (lot D-06) |
 | `src/focus.rs` | Keyboard target: Wayland surface or X11 window |

@@ -88,6 +88,23 @@ Lot D-80a. Caps Lock, Num Lock and Scroll Lock (`desktop/compositor/src/lock_key
 - Scroll Lock shows only where the keymap lights its LED: xkeyboard-config's keymaps mostly give
   its key no lock.
 
+### « Verr. Maj activé » under the password fields
+
+Lot D-80d (`sherlock_ui::caps_lock`). The login screen, the lock screen, the access sheet
+(polkit, the keyring, the networks) and the Wi-Fi password of the bar say « Verr. Maj activé »
+(« Caps Lock is on »), with the glyph of the pill, under their password while Caps Lock is on, as
+macOS does. A refusal or another problem to say takes its place.
+
+- iced cannot tell: its modifiers are Shift, Ctrl, Alt and the logo key, and `iced_exwlshell`
+  drops the others. The compositor writes the locks that are on into
+  `$XDG_RUNTIME_DIR/sherlockos-lock-keys` (a line `caps`, a line `num`; empty when none is) at
+  its start and each time they change, renamed into place, before the key reaches the window.
+- Each program reads it (64 bytes at most) when its field shows and at each key it hears,
+  pressed or released: Caps Lock goes off at its release. Without the file (another compositor,
+  the tests), Caps Lock reads as off and nothing shows.
+- The login screen's compositor runs as greetd's user, with its own runtime folder: its file is
+  the greeter's.
+
 ## The on-screen display
 
 A pill of menu glass with round ends, centered on the screen under the pointer, above the dock,
@@ -153,6 +170,13 @@ No board draws it: its measures come from the panel and dock tokens, to review w
   `State::keyboard_key`: one pill for a press and its release, with the state; the LEDs given to
   the keyboards; no pill at the start, for a letter, nor for a new keymap, which keeps both
   locks. `--lib lock_keys`: which lock changed, Caps Lock first.
+- `cargo test -p compositor --test lock_keys -- the_password_fields`: the file written at once,
+  then at the press of Caps Lock, before the window reads it. `sherlock-ui` `caps_lock`: the
+  file's lines, off without it. « Verr. Maj activé » shows on, goes at the release, and gives way
+  to a refusal: `cargo test -p lock --test render -- caps_lock` (`target/tmp/lock/caps-lock*`),
+  `-p greeter --test render -- caps_lock` (`target/tmp/greeter/caps-lock-*`), `-p auth-agent
+  --test sheet -- caps_lock` (`auth-sheet-caps-lock-{dark,light}`, checked by the visual check),
+  `-p bar --test render` (`wifi-caps-lock*`).
 - `cargo test -p compositor --test osd`: the boards, in `target/tmp`: `osd-stretch.png`,
   `osd-gauge.png`, `osd-enter-leave.png`, and `osd-screen-*.png` for 1366 × 768, 1920 × 1080,
   2560 × 1600 at 1.5 and 3840 × 2160 at 2.
@@ -161,7 +185,9 @@ No board draws it: its measures come from the panel and dock tokens, to review w
 
 In the real session (`docs/compositor.md`, "Real session"): Caps Lock and Num Lock, the pill
 and the LED of each keyboard, a second keyboard plugged in lit at once; the layout changed in
-Control Room with Caps Lock on, the LED stays and no pill shows; each key of the table, held for the
+Control Room with Caps Lock on, the LED stays and no pill shows; Caps Lock on, « Verr. Maj
+activé » under the password of the lock screen (Super + L), of an access sheet (`pkexec true`), of a
+Wi-Fi network in the bar, then of the login screen after a logout, gone with Caps Lock; each key of the table, held for the
 volume and the brightnesses; held again at 100 % and at 0 %, the pill stretches then comes back;
 the pill on the screen under the pointer, on each screen; the bar's quick settings, left
 open, follow each key live, but for a slider held under the pointer (`docs/bar.md`, "Live").
