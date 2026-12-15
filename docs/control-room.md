@@ -39,7 +39,8 @@ before.
 One Wayland connection for the whole program, as Evidence's since lot Q-63: Control Room opens
 it and gives it to the runtime (`ExWlSettings::with_connection`), and its text clipboard (the
 search field, the text fields of the pages) is served on it by a thread with a data device of its
-own (`src/clipboard.rs`, through `iced_exwlshell::set_text_clipboard`), instead of
+own (`sherlock_ui::text_clipboard`, moved to the toolkit for the bar in lot Q-288, through
+`iced_exwlshell::set_text_clipboard`), instead of
 smithay-clipboard, which would read the same socket with a second state of the protocol. The
 same thread serves the primary selection (lot E-17, `zwp_primary_selection_v1`): the text
 selected in a field is copied, the middle button pastes another application's selection where it

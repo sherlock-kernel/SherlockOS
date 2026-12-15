@@ -746,7 +746,6 @@ dependencies = [
  "iced_runtime",
  "iced_test",
  "image",
- "libc",
  "mime-apps",
  "rustix 1.1.6",
  "serde_json",
@@ -1234,6 +1233,7 @@ dependencies = [
  "appearance-config",
  "compositor",
  "desktop-config",
+ "file-chooser",
  "futures",
  "iced",
  "iced_exwlshell",
@@ -1290,6 +1290,10 @@ checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
 ]
+
+[[package]]
+name = "file-chooser"
+version = "2027.0.0"
 
 [[package]]
 name = "find-msvc-tools"
@@ -3938,12 +3942,14 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_test",
+ "libc",
  "resvg",
  "serde_json",
  "shell-protocol",
  "tracing",
  "unic-langid",
  "wayland-client",
+ "wayland-protocols",
  "wgpu",
 ]
 

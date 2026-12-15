@@ -891,8 +891,13 @@ empty and changed, is written as `clipboard::Kind::Primary`; a press of the midd
 field reads `Kind::Primary` and, when it holds text, gives the field a click there then the text
 as an input method's commit, each in a shell of its own (a widget skips an event already
 captured), so that it lands where the button was pressed. A password's dots are never copied.
-The clipboard is the runtime's: Evidence and Control Room serve it on Wayland. Tests:
-`tests/primary.rs` (a selection copied, a paste over the field and none under it).
+The clipboard is the runtime's: Evidence serves it on Wayland, Control Room and the bar through
+`text_clipboard` (feature `layer-shell`, lot Q-288): a thread with a data device of its own on
+the program's connection, given to the runtime (`ExWlSettings::with_connection`) and named to
+`iced_exwlshell::set_text_clipboard`; it sleeps in `poll` on the socket and a pipe the fields
+write to when they ask. Tests: `tests/primary.rs` (a selection copied, a paste over the field
+and none under it), `tests/secure_paste.rs` (a password field takes Ctrl+V and the middle button,
+gives nothing to Ctrl+C, Ctrl+X nor the primary selection).
 
 ## Scroll areas (UI-11)
 

@@ -11,7 +11,6 @@ pub mod apps;
 pub mod arrangement;
 pub mod aur;
 pub mod bluetooth;
-pub mod clipboard;
 pub mod containers;
 pub mod displays;
 pub mod energy;
