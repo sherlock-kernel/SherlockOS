@@ -104,6 +104,12 @@ The packages that `sherlockos-hardware-packages` installs on a machine as its ha
 NVIDIA driver) are not in the closure, nor the version of `supergfxctl` that we build from its
 upstream.
 
+The kernels are watched apart, every day: since lot K-04 the workflow `Kernel watch`
+(`.github/workflows/kernel-watch.yml`, `.github/watch/kernel-watch.py`, with `arch-watch.py`'s
+version comparison) opens a pull request that moves `distro/kernels/set` when Arch's `linux`,
+`linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps the new files; it is
+merged by hand once green (`docs/kernels.md`, « Moving the set »).
+
 ## What a pull request runs
 
 Since lot Q-94, the heavy jobs run only for the pull requests that need them. Each of the two

@@ -243,7 +243,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-80a | The lock keys: the LEDs of every keyboard follow Caps Lock, Num Lock and Scroll Lock (smithay lights none), those plugged in later and after a console switch included; a lock that changes shows in the media keys' pill, « Verr. Maj activé », « Verr. Num désactivé », never at the start of the session nor for a new keymap, which keeps the locks (`docs/media-keys.md`) | In review |
 | D-80b | Num Lock at the start of the session and on the login screen: on with a keypad on a computer that is not a laptop, off otherwise, the last state remembered; `numlock` in `keyboard.conf` | Planned |
 | D-80c | Control Room, keyboard page: « Verr. Num au démarrage : Automatique, Activé, Désactivé » | Planned |
-| D-80d | « Verr. Maj activé » under every password field: the login screen, the lock screen, the access sheet, the Wi-Fi password of the bar (a shared `sherlock-ui` hint) | Planned |
+| D-80d | « Verr. Maj activé » under every password field: the login screen, the lock screen, the access sheet, the Wi-Fi password of the bar (a shared `sherlock-ui` hint), read in `$XDG_RUNTIME_DIR/sherlockos-lock-keys` that the compositor writes (`docs/media-keys.md`) | In review |
 | - | GlobalShortcuts portal (push-to-talk for Wayland applications) | Planned |
 
 ### Evidence
@@ -405,7 +405,7 @@ Code and Docker.
 | A-46 | Actions on a launcher result, Ctrl + K or a right click: the dock for an application; Evidence, copy the path, open with, ask Sherlock for a file | Done |
 | A-47 | Sherlock's application takes drops: files attached, a picture without a file saved then attached, text written in the field (`wl_data_device`, as Inquiry); Up in the empty field brings the last request back | Done |
 | A-48 | Conversions in the launcher: « 5 km en mi », « 72 f to c », « 3,5 go en mo » (lengths, masses, volumes, data, times, speeds, temperatures), first and copied on Enter as the calculator's | Done |
-| A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
+| A-49 | Sherlock from a selection and from a screenshot's thumbnail: Sherlock's key over text just selected writes « Explique-moi ce texte : « … » » in his panel; a button with his logo on the thumbnail opens his application with the screenshot attached | Done |
 | A-55 | More launcher sources: « Fenêtres » (the open windows by title or application, Enter brings one forward), « Presse-papiers » (the clipboard's history, Enter puts an item back), « Émojis » (1,906 emoji by their French CLDR names and keywords, Enter copies) | Done |
 | A-56 | The launcher's motion audited frame by frame and fixed: a row's tile, words, keys and veil fade and rise as one; no row travels across another, a new or moved one arrives in its slot (`motion::Appear::ROW`, `stagger`); the veil is under its row, slides only with the arrows (`spring::BRISK`); the panel fades out whole; Sherlock's panel's words fade in; reduced motion honoured | Done |
 | A-58 | A picture pasted in Sherlock's application (Ctrl+V) attached as a dropped one, copied files too; pictures seen by Sherlock: PNG, JPEG, GIF, WebP up to 3.75 MB given to Claude Code as images (`--input-format=stream-json`) after the request's text, under the attached files' rules and journal | Done |
@@ -481,6 +481,15 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | S-33 | The NVIDIA modules' version follows both kernels | Done (#709) |
 | S-34, S-36 | The installer explains Intel's RAID mode (RST, VMD) when it hides the NVMe disk: AHCI in the BIOS, and how to keep Windows starting; the installation tested on NVMe, SATA and USB disks and with virtio-gpu | Done (#743) |
 | D-25k | Hardening: `kernel.yama.ptrace_scope=1`, in `/usr/lib/sysctl.d` with `sherlockos-compositor` | Done |
+
+## Kernel
+
+Arch's `linux` and `linux-lts`, copied unchanged with our NVIDIA and Broadcom modules (ADR 0042,
+`docs/kernels.md`): keeping them current, and using what each new kernel brings.
+
+| ID | Item | State |
+| --- | --- | --- |
+| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | In review |
 
 ## J7 and J8: NVIDIA, Steam and game mode
 
@@ -660,8 +669,10 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-05 | A NetworkManager secret agent in our sheet: the password of a VPN, of a wired 802.1X network or of a mobile connection is asked by `sherlockos-auth`, only for NetworkManager, only when the user asked to connect; Wi-Fi secrets stay with the panels that join networks; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |
 | UX-05b | A saved Wi-Fi network whose password changed says so when NetworkManager fails alone (a notification that opens the bar's field), and the VPNs are listed where the networks are | Planned |
 | UX-06 | The Bluetooth agent lives with the session: `sherlockos-auth` is BlueZ's default agent, and a pairing started by the device (its code to check, to type or shown) and a service of a paired device are asked in the sheet; only a click accepts, after a delay; a pairing without a code stays refused; the bar's own pairings are unchanged; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |
-| UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | In progress (UX-07a) |
+| UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | In progress (UX-07a, UX-07b, UX-07c) |
 | UX-07a | The access sheet, a first part of UX-07: what an application is allowed (the microphone, the camera, the speakers, the position) is asked by `sherlock-portal --ask` in our words, no longer by a GTK dialog; only a click allows, after a delay; GTK's backend takes the question when the sheet cannot show (`docs/portal.md`) | Done |
+| UX-07b | Who the user is, a second part of UX-07: an application that asks for the user's name and picture (`org.freedesktop.impl.portal.Account`) is asked by the access sheet, which says who would be told and the application's own reason; told only after « Partager »; read from AccountsService; GTK's backend takes the call when the sheet cannot show (`docs/portal.md`) | Done |
+| UX-07c | « Ouvrir avec », a third part of UX-07: the application that opens a file or a link (`org.freedesktop.impl.portal.AppChooser`) is chosen in the access sheet, from a list with each application's icon and name, the last choice first under the eye; a click or the arrows choose, « Ouvrir » or Enter opens; only an application of the list can be the answer; GTK's backend takes the call when the sheet cannot show (`docs/portal.md`) | Done |
 | UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Done (UX-08a, UX-08b) |
 | UX-08a | Errors in our words, a first part of UX-08: the kit's `component::failure` (the sentence, the tool's line under « Détails »); the installer says a closed password question, a refused authorization, and a step's failure by its cause (the engine's `failed` event carries it), and offers « Réessayer » when nothing started | Done |
 | UX-08b | Errors in our words, the rest of UX-08: `sherlock_ui::said` names what a line of `gio`, of `bsdtar`, of the system or of Docker means; Evidence says a server that is not reached, an archive that is not read and a refusal of the system in its words (the line goes to the journal), the Lab a refusal of Docker (its line under « Détails ») | Done |
@@ -700,7 +711,7 @@ presence never unlocks.
 | DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | Done (#1163) |
 | DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Done (#1172) |
 | DL-03a | The service's parts: the L2CAP link and the signal over HCI, BlueZ's view and reasons, the notification with « Annuler », the service joining them; tested on a private bus with a fake BlueZ, a fake notification daemon and a fake locker | Done (#1180) |
-| DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | In review (#1190) |
+| DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | Done (#1190) |
 | DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Done (#1194) |
 | DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Done (#1201) |
 
