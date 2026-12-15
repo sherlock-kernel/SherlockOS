@@ -389,6 +389,7 @@ Code and Docker.
 | A-47 | Sherlock's application takes drops: files attached, a picture without a file saved then attached, text written in the field (`wl_data_device`, as Inquiry); Up in the empty field brings the last request back | Done |
 | A-48 | More launcher sources: windows, clipboard history, emoji, units | Planned |
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
+| A-54 | The launcher started by a key opens with « Récents » too: it computed them only when a resident launcher was shown again | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base
