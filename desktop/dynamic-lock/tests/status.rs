@@ -14,13 +14,9 @@ mod tests {
 
     fn read(bus: &Bus) -> String {
         let client = bus.connect_blocking();
-        let proxy = zbus::blocking::Proxy::new(
-            &client,
-            status::NAME,
-            status::PATH,
-            status::INTERFACE,
-        )
-        .unwrap();
+        let proxy =
+            zbus::blocking::Proxy::new(&client, status::NAME, status::PATH, status::INTERFACE)
+                .unwrap();
         proxy.get_property::<String>("State").unwrap()
     }
 
