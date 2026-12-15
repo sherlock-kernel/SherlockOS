@@ -232,6 +232,68 @@ mod tests {
         Secret::new(text.to_owned())
     }
 
+    /// A program stops listening once its `StopPrompting` is answered (gcr lets go of its
+    /// connection): it is told `PromptDone` before, as gcr's own prompter tells it. Told
+    /// after, the real client's next prompt never began, one time in some thousands.
+    #[test]
+    fn a_prompt_is_told_it_is_done_before_its_stop_is_answered() {
+        let bus = Bus::start("order");
+        let (_session, _events) = bus.prompter();
+        let (said, _hears) = channel();
+        zbus::block_on(async {
+            let program = zbus::connection::Builder::address(bus.address.as_str())
+                .unwrap()
+                .serve_at(CALLBACK, Callback(said))
+                .unwrap()
+                .build()
+                .await
+                .unwrap();
+            let mut heard = zbus::MessageStream::from(&program);
+            let mut hear = async || {
+                let wait = async_io::Timer::after(Duration::from_secs(10));
+                futures::select! {
+                    message = heard.next() => message.expect("the bus ended").unwrap(),
+                    _ = futures::FutureExt::fuse(wait) => panic!("nothing heard"),
+                }
+            };
+            let call = |method: &str| {
+                zbus::Message::method_call(prompter::PATH, method)
+                    .unwrap()
+                    .destination(prompter::NAME)
+                    .unwrap()
+                    .interface(prompter::INTERFACE)
+                    .unwrap()
+                    .build(&(ObjectPath::try_from(CALLBACK).unwrap(),))
+                    .unwrap()
+            };
+            program.send(&call("BeginPrompting")).await.unwrap();
+            // Its turn: the prompter is waiting for this program's `PerformPrompt`.
+            loop {
+                let message = hear().await;
+                if message
+                    .header()
+                    .member()
+                    .is_some_and(|m| m == "PromptReady")
+                {
+                    break;
+                }
+            }
+            let stop = call("StopPrompting");
+            program.send(&stop).await.unwrap();
+            let mut order = Vec::new();
+            while order.len() < 2 {
+                let message = hear().await;
+                let header = message.header();
+                if header.member().is_some_and(|m| m == "PromptDone") {
+                    order.push("done");
+                } else if header.reply_serial() == Some(stop.primary_header().serial_num()) {
+                    order.push("answered");
+                }
+            }
+            assert_eq!(order, ["done", "answered"]);
+        });
+    }
+
     #[test]
     fn a_password_goes_back_sealed_with_the_box_as_ticked() {
         let bus = Bus::start("password");

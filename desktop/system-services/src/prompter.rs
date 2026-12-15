@@ -274,6 +274,26 @@ impl Prompter {
         called.is_ok()
     }
 
+    /// Tells the callback of `caller` that its prompt is over, without waiting for an answer:
+    /// the message is on its way when this returns. A program stops listening once its
+    /// `StopPrompting` is answered, so it must have been told before, as gcr's own prompter
+    /// does: told after, the message reached GLib while it let go of its connection, and one
+    /// time in some thousands the program's next prompt never began.
+    async fn done(bus: &Connection, caller: &Caller) {
+        let message = zbus::Message::method_call(caller.1.as_str(), "PromptDone")
+            .and_then(|message| message.destination(caller.0.as_str()))
+            .and_then(|message| message.interface(CALLBACK))
+            .and_then(|message| message.with_flags(zbus::message::Flags::NoReplyExpected))
+            .and_then(|message| message.build(&()));
+        let sent = match message {
+            Ok(message) => bus.send(&message).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = sent {
+            tracing::info!(%error, "a prompt's callback could not be told it is done");
+        }
+    }
+
     /// Gives the turn to the next prompt waiting, when nothing is prompting: its exchange is
     /// opened and its callback told.
     async fn advance(&self, bus: &Connection) {
@@ -292,7 +312,7 @@ impl Prompter {
                 Ok(exchange) => exchange,
                 Err(problem) => {
                     tracing::warn!(%problem, "no secret exchange: the prompt is not served");
-                    let _ = Self::call(bus, &caller, "PromptDone", &()).await;
+                    Self::done(bus, &caller).await;
                     continue;
                 }
             };
@@ -536,13 +556,12 @@ impl Prompter {
     ) -> std::result::Result<(), Refusal> {
         let caller = (sender(&header)?, callback);
         if self.end(&caller) {
+            // Told before this call is answered, then the next prompt has its turn.
+            Self::done(bus, &caller).await;
             let (prompter, bus) = (self.clone(), bus.clone());
             let executor = bus.executor().clone();
-            let done = async move {
-                let _ = Self::call(&bus, &caller, "PromptDone", &()).await;
-                prompter.advance(&bus).await;
-            };
-            executor.spawn(done, "keyring-done").detach();
+            let next = async move { prompter.advance(&bus).await };
+            executor.spawn(next, "keyring-next").detach();
         }
         Ok(())
     }

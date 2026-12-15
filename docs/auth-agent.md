@@ -209,7 +209,11 @@ the zero byte it starts with one time in 256; padded, as other protocols do, gcr
 that time. It was found by sending thousands of passphrases through the real clients.
 
 One prompt shows at a time, the others wait for their turn (16 at most); a program that leaves
-the bus frees its turn and takes its question off the sheet.
+the bus frees its turn and takes its question off the sheet. A prompt that stops is told
+`PromptDone` before its `StopPrompting` is answered, without waiting for a reply, as gcr's own
+prompter tells it: a program lets go of its connection once answered, and told after, the
+message reached GLib in the middle of that. One time in some thousands the program's next
+prompt then never began (found with a `Gcr.SystemPrompt` opened 4000 times in a row).
 
 **Nothing changes when the sheet is not there.** The name is asked for without taking it from
 a prompter already running, and `gcr-prompter` stays installed with its service file: before
@@ -246,7 +250,8 @@ before, only when pacman lists it as a dependency nothing requires any more and
   a prompter already there keeps the name until it leaves. And gcr's own side, where it is
   installed: the real `pinentry-gnome3` (gcr 3) and a `Gcr.SystemPrompt` of gcr 4 opened from
   Python each give back what was typed. `PROMPTER_PINENTRY_TIMES=3000` repeats them that many
-  times, which is how the zero byte was found.
+  times, which is how the zero byte was found, and the order of `PromptDone` (told before
+  the stop is answered: a test reads the order of the two messages on the bus).
 - `auth-agent/tests/sheet.rs`: the surface, a password typed and sent, a wrong one (said,
   shaken, asked again), Escape, a question taken back, « Autorisé. » then the sheet leaving,
   reduced motion, the fingerprint reader and its failure, a second question waiting, the
