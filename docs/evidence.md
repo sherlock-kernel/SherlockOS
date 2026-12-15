@@ -519,6 +519,16 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   when it is not the protocol's own, user, domain), so that they share it; the next connection
   reads it first. gvfs, gvfs-dnssd (WebDAV), gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP)
   are dependencies of the package.
+- Saved servers (lot E-35): « Serveurs » in the sidebar lists the servers saved, each with its
+  state (« Déconnecté » beside one that is not connected, an eject button beside one that is),
+  then the servers connected that are not saved, whatever program mounted them (Nautilus, a
+  file chooser, an earlier Evidence): gvfs's FUSE folder is looked at every 3 s on a thread of
+  its own (`remote::mounts_stream`), as gvfs says nothing when another program mounts or
+  unmounts. A click on a server opens its folder, connecting it first: with the keyring's
+  password, else the sheet comes, filled, the password field focused. The sheet of a saved
+  server offers « Oublier ce serveur » (out of the list, its password out of the keyring). A
+  server's address typed in the path field (Ctrl+L, Maj+Ctrl+G), `sftp://ada@nas/srv`,
+  connects it as the sheet does.
 - A server's folder (lot E-34) is browsed as a local one, through the folder gvfs shows it in:
   listing, opening (the application opens the file by that path and saves it back the same
   way: no copy of our own), copies and moves both ways with their progress and drag and drop,
