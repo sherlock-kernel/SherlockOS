@@ -623,6 +623,7 @@ fn ask(input: &sherlockd::shell::Input) -> anyhow::Result<()> {
         let mut config = ClaudeCodeConfig::new(&exe()?, &system);
         // The words as they are written, for the application and the launcher (lot A-28c).
         config.partial = true;
+        config.model = chosen_model();
         if let Some(path) =
             CompositorWindow::of_session().and_then(|w| w.path().to_str().map(String::from))
         {
@@ -728,10 +729,20 @@ fn serve_proxy(
     })
 }
 
+/// The model chosen in Sherlock's settings, `<config dir>/sherlock.conf` (lot A-53), read at
+/// each request so that a change counts from the next one: its alias, or none for Claude
+/// Code's own choice, without a file or when it cannot be read.
+fn chosen_model() -> Option<String> {
+    let path = desktop_config::sherlock::config_file(|key| std::env::var_os(key))?;
+    let config = desktop_config::sherlock::Config::read(&path).ok()?;
+    config.model.alias().map(String::from)
+}
+
 /// Hands the request to Claude Code, plugged into the proxy, and prints the conversation.
 fn claude_code(request: &str) -> anyhow::Result<()> {
     runtime()?.block_on(async {
         let mut config = ClaudeCodeConfig::new(&exe()?, &system());
+        config.model = chosen_model();
         // The proxy asks the session's consent window: Claude Code does not pass it the
         // Wayland variables, so its socket goes in the proxy's arguments (A-11c).
         if let Some(path) =

@@ -135,6 +135,21 @@ on the same terms as kitty (only when `pacman -Qdtq` lists it), and only when `s
 installed: a session is never left without an agent. The session already open keeps KDE's agent
 until it ends; the next one starts ours. It never fails.
 
+Memory swap (lot S-40, ADR 0071, `docs/disk.md`): `sherlockos-base` brings zram (`zram-generator`
+and SherlockOS's settings in `/usr/lib/systemd/zram-generator.conf`) and the kernel's settings for
+it, which every system gets with the update. The migration `0016-swap` starts zram at once and
+reads the kernel's settings again, then, on SherlockOS's layout (btrfs, `@log` on `/var/log`),
+makes the subvolume `@swap` on `/swap` from the line of `@log`, as `0009-containers` does, and runs
+`sherlockos-swapfile --now`, which makes the swap file and turns it on when the disk has 64 GiB
+free. A swap of the user's is left: their own `/etc/systemd/zram-generator.conf` (or a file of
+its `.d` folder) wins over ours, and the migration starts nothing; a zram of another tool keeps
+ours off with a `/etc/systemd/zram-generator.conf` that names no device; a swap partition or file
+means no swap file of ours (zram is added in front of it, as Fedora does). It runs again without
+change, and a swap file that cannot be made never fails it: zram is the point. Its test,
+`distro/update/tests/test-migration-swap.sh`, stands in for `findmnt`, `mount`, `btrfs`,
+`swapon` and `systemctl`. The upgrade test compares the swaps on (`swap` lines of
+`guest-state.sh`), without their sizes.
+
 Tracing between the user's processes (lot Q-293, ADR 0023 amended): `kernel.yama.ptrace_scope`
 at 1 broke the games under Wine and Proton, and is back at 0. `sherlockos-compositor`'s
 `/usr/lib/sysctl.d/60-sherlockos-ptrace.conf` says 0 now, which pacman's hook of systemd applies

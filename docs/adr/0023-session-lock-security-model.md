@@ -229,10 +229,11 @@ the password close their memory themselves, at two levels:
 
 The programs: the compositor (every key, `compositor::keep_memory_private`, which also holds
 Sherlock's consent broker, `consent.rs`), the lock screen (`sherlockos-lock`, rescue mode
-included), the password sheet (`sherlockos-auth`: polkit's passwords and NetworkManager's
-secrets, lot UX-05), the login screen (`sherlockos-greeter`, which runs as greetd's user and was
-already out of the user's reach). SherlockOS has no keyring prompter of its own: gnome-keyring
-(optional) brings its own.
+included), the password sheet (`sherlockos-auth`: polkit's passwords, NetworkManager's
+secrets, lot UX-05, and the keyring's and GnuPG's passwords as gcr's prompter, lot UX-04), the
+login screen (`sherlockos-greeter`, which runs as greetd's user and was already out of the
+user's reach). `gcr-prompter`, GNOME's dialog that the bus starts where the sheet does not run
+(the game mode), is not ours.
 
 Not made non-dumpable, on purpose:
 

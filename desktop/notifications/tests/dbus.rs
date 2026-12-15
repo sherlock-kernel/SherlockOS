@@ -16,6 +16,8 @@ mod tests {
     use notifications::bring::Target;
     use notifications::core::{Core, Event, Sink};
     use notifications::history;
+    use notifications::layout;
+    use notifications::origin::Resolver;
     use notifications::server::{self, INTERFACE, NAME, PATH};
     use notifications_config::{Follower, NotificationsConfig};
     use sherlock_ui::notifications as ui;
@@ -70,8 +72,14 @@ mod tests {
                 .unwrap()
         }
 
-        /// The daemon on this bus, its events, and the path of its settings file.
+        /// The daemon on this bus, its events, and the path of its settings file. Its
+        /// applications are found among the fixtures of `fixtures` (none by default), never the
+        /// session's.
         fn serve(&self) -> (Arc<Core>, Receiver<Event>, PathBuf) {
+            self.serve_with(Fixtures::default().resolver(&self.dir))
+        }
+
+        fn serve_with(&self, origins: Resolver) -> (Arc<Core>, Receiver<Event>, PathBuf) {
             let (sender, events) = mpsc::channel();
             let sender = Mutex::new(sender);
             let sink: Sink = Box::new(move |event| {
@@ -79,6 +87,7 @@ mod tests {
             });
             let settings = self.dir.join("notifications.conf");
             let core = Core::new(sink, Some(Follower::new(settings.clone())));
+            core.set_origins(origins);
             let builder = connection::Builder::address(self.address.as_str()).unwrap();
             let served = server::start(builder, &core).unwrap();
             // The connection lives as long as the core: leaked for the test.
@@ -491,10 +500,11 @@ mod tests {
         // Newest first, the body as plain text, the actions of the open one.
         let list = history(&client);
         assert_eq!(list.len(), 2);
-        let (id, app, summary, body, actions, open, received, critical) = &list[0];
+        let (id, app, summary, body, actions, open, received, ..) = &list[0];
+        let (critical, icon) = (&list[0].7, &list[0].8);
         assert_eq!(
-            (*id, app.as_str(), summary.as_str()),
-            (second, "test", "front-next")
+            (*id, app.as_str(), summary.as_str(), icon.as_str()),
+            (second, "Test", "front-next", "")
         );
         assert_eq!(body, "Corps");
         assert_eq!(
@@ -749,5 +759,260 @@ mod tests {
         assert_eq!(target.token.as_deref(), Some("late-token"));
         // An id the history does not have.
         assert!(open(999, "").is_err());
+    }
+
+    /// Desktop files, icons and processes of a test, in the bus's folder (lot Q-292).
+    #[derive(Default)]
+    struct Fixtures {
+        /// Discord's and Firefox's desktop files, Discord's icon.
+        apps: bool,
+        /// `/.flatpak-info` in the root of the test's process: a Flatpak sender.
+        flatpak_info: Option<&'static str>,
+        /// The cgroup of the test's process.
+        cgroup: Option<&'static str>,
+    }
+
+    impl Fixtures {
+        fn resolver(&self, dir: &std::path::Path) -> Resolver {
+            let data = dir.join("data");
+            let proc = dir.join("proc");
+            let _ = std::fs::remove_dir_all(&data);
+            let _ = std::fs::remove_dir_all(&proc);
+            let applications = data.join("applications");
+            std::fs::create_dir_all(&applications).unwrap();
+            if self.apps {
+                std::fs::write(
+                    applications.join("com.discordapp.Discord.desktop"),
+                    "[Desktop Entry]\nType=Application\nName=Discord\n\
+                     Exec=/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=discord \
+                     com.discordapp.Discord\nIcon=com.discordapp.Discord\n\
+                     StartupWMClass=discord\n",
+                )
+                .unwrap();
+                std::fs::write(
+                    applications.join("org.mozilla.firefox.desktop"),
+                    "[Desktop Entry]\nType=Application\nName=Firefox Web Browser\n\
+                     Name[fr]=Navigateur web Firefox\nExec=/usr/lib/firefox/firefox %u\n\
+                     Icon=org.mozilla.firefox\n",
+                )
+                .unwrap();
+                let icons = data.join("icons/hicolor");
+                std::fs::create_dir_all(icons.join("scalable/apps")).unwrap();
+                std::fs::write(
+                    icons.join("index.theme"),
+                    "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\n\
+                     Size=48\nType=Scalable\nMinSize=16\nMaxSize=512\n",
+                )
+                .unwrap();
+                std::fs::write(
+                    icons.join("scalable/apps/com.discordapp.Discord.svg"),
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+                )
+                .unwrap();
+            }
+            let own = proc.join(std::process::id().to_string());
+            std::fs::create_dir_all(own.join("root")).unwrap();
+            if let Some(info) = self.flatpak_info {
+                std::fs::write(own.join("root/.flatpak-info"), info).unwrap();
+            }
+            if let Some(cgroup) = self.cgroup {
+                std::fs::write(own.join("cgroup"), cgroup).unwrap();
+            }
+            Resolver::new(vec![data], vec![String::from("fr")], proc, Vec::new())
+        }
+    }
+
+    /// `Notify` with the application name `app` and the hints `hints`.
+    fn notify_as(
+        client: &Connection,
+        app: &str,
+        summary: &str,
+        hints: HashMap<&str, Value<'_>>,
+    ) -> u32 {
+        let body = &(
+            app,
+            0_u32,
+            "",
+            summary,
+            "",
+            Vec::<&str>::new(),
+            hints,
+            0_i32,
+        );
+        let reply = client
+            .call_method(Some(NAME), PATH, Some(INTERFACE), "Notify", body)
+            .unwrap();
+        reply.body().deserialize().unwrap()
+    }
+
+    fn hint(entry: &str) -> HashMap<&'static str, Value<'static>> {
+        HashMap::from([("desktop-entry", Value::from(entry.to_owned()))])
+    }
+
+    /// The name and icon a notification shows, and the entry a click brings forward.
+    fn shown_as(core: &Core, id: u32) -> (String, bool, Option<String>) {
+        let note = core.open(id).expect("open");
+        use notifications::model::Icon;
+        let icon = matches!(
+            note.origin.icon,
+            Icon::Svg(_) | Icon::Png(_) | Icon::Pixels { .. }
+        );
+        (
+            note.app().to_owned(),
+            icon,
+            note.app_entry().map(str::to_owned),
+        )
+    }
+
+    /// An empty application name, or `Electron`, with the `desktop-entry` hint: the desktop
+    /// file's name, in the user's language, and its icon (lot Q-292).
+    #[test]
+    fn the_desktop_entry_hint_names_the_application_of_an_empty_or_generic_name() {
+        let bus = Bus::start("origin-hint");
+        let fixtures = Fixtures {
+            apps: true,
+            ..Fixtures::default()
+        };
+        let (core, _events, _) = bus.serve_with(fixtures.resolver(&bus.dir));
+        let client = bus.connect();
+        let discord = String::from("com.discordapp.Discord");
+        let id = notify_as(&client, "", "Salut", hint("com.discordapp.Discord"));
+        assert_eq!(
+            shown_as(&core, id),
+            (String::from("Discord"), true, Some(discord.clone()))
+        );
+        // Electron's name and the short hint Chromium derives from the program.
+        let id = notify_as(&client, "Electron", "Re", hint("discord"));
+        assert_eq!(
+            shown_as(&core, id),
+            (String::from("Discord"), true, Some(discord.clone()))
+        );
+        // A generic hint says nothing; a known name does, in the user's language.
+        let id = notify_as(
+            &client,
+            "Firefox Web Browser",
+            "Téléchargement",
+            hint("electron"),
+        );
+        let shown = shown_as(&core, id);
+        assert_eq!(shown.0, "Navigateur web Firefox");
+        assert_eq!(shown.2.as_deref(), Some("org.mozilla.firefox"));
+        // The centre lists them under the same names, with the icon of the desktop file.
+        let list = history(&client);
+        assert_eq!(
+            (list[2].1.as_str(), list[2].8.as_str()),
+            ("Discord", "com.discordapp.Discord")
+        );
+        assert_eq!(list[1].1, "Discord");
+        assert_eq!(list[0].1, "Navigateur web Firefox");
+    }
+
+    /// A Flatpak sending with an empty name and no hint (Discord from Flathub): its process
+    /// says which application it is, by `/.flatpak-info` in its root or by its cgroup.
+    #[test]
+    fn a_flatpak_sender_without_a_name_is_its_application() {
+        let bus = Bus::start("origin-flatpak");
+        let fixtures = Fixtures {
+            apps: true,
+            flatpak_info: Some(
+                "[Application]\nname=com.discordapp.Discord\nruntime=runtime/org.freedesktop.Platform/x86_64/24.08\n",
+            ),
+            ..Fixtures::default()
+        };
+        let (core, _events, _) = bus.serve_with(fixtures.resolver(&bus.dir));
+        let client = bus.connect();
+        let id = notify_as(&client, "", "Salut", HashMap::new());
+        assert_eq!(
+            shown_as(&core, id),
+            (
+                String::from("Discord"),
+                true,
+                Some(String::from("com.discordapp.Discord"))
+            )
+        );
+        // `Electron` as its name changes nothing.
+        let id = notify_as(&client, "electron", "Re", HashMap::new());
+        assert_eq!(shown_as(&core, id).0, "Discord");
+    }
+
+    #[test]
+    fn a_flatpak_known_by_its_cgroup_alone_is_named_after_its_id() {
+        let bus = Bus::start("origin-cgroup");
+        let fixtures = Fixtures {
+            cgroup: Some(
+                "0::/user.slice/user-1000.slice/user@1000.service/app.slice/\
+                 app-flatpak-com.discordapp.Discord-12345.scope\n",
+            ),
+            ..Fixtures::default()
+        };
+        let (core, _events, _) = bus.serve_with(fixtures.resolver(&bus.dir));
+        let client = bus.connect();
+        let id = notify_as(&client, "", "Salut", HashMap::new());
+        // No desktop file in the fixtures: the last part of its id, its icon looked up by it.
+        assert_eq!(
+            shown_as(&core, id),
+            (
+                String::from("Discord"),
+                false,
+                Some(String::from("com.discordapp.Discord"))
+            )
+        );
+        let list = history(&client);
+        assert_eq!(list[0].8, "com.discordapp.Discord");
+    }
+
+    /// Nothing tells who sent it: « Application », and an empty name for the centre.
+    #[test]
+    fn an_unknown_sender_is_still_an_application() {
+        let bus = Bus::start("origin-unknown");
+        let fixtures = Fixtures {
+            apps: true,
+            ..Fixtures::default()
+        };
+        let (core, _events, _) = bus.serve_with(fixtures.resolver(&bus.dir));
+        let client = bus.connect();
+        for app in ["", "Electron", "notify-send"] {
+            let id = notify_as(&client, app, "?", HashMap::new());
+            let (name, icon, entry) = shown_as(&core, id);
+            assert_eq!(name, sherlock_ui::notifications::text::UNKNOWN_APP.get());
+            assert!(!icon && entry.is_none());
+        }
+        assert!(history(&client).iter().all(|entry| entry.1.is_empty()));
+        // An unknown name of its own is kept, written sensibly.
+        let id = notify_as(&client, "spotify", "Titre", HashMap::new());
+        assert_eq!(shown_as(&core, id).0, "Spotify");
+    }
+
+    /// Notifications of one application, however each named it, pile up under its name, in the
+    /// bubbles and in the centre.
+    #[test]
+    fn notifications_of_one_application_group_under_its_name() {
+        let bus = Bus::start("origin-group");
+        let fixtures = Fixtures {
+            apps: true,
+            flatpak_info: Some("[Application]\nname=com.discordapp.Discord\n"),
+            ..Fixtures::default()
+        };
+        let (core, _events, _) = bus.serve_with(fixtures.resolver(&bus.dir));
+        // The portal's backend (a hint, no name) and the application itself (no hint).
+        let portal = bus.connect();
+        let app = bus.connect();
+        let ids = [
+            notify_as(&portal, "", "Un", hint("com.discordapp.Discord")),
+            notify_as(&app, "", "Deux", HashMap::new()),
+            notify_as(&app, "Electron", "Trois", hint("discord")),
+        ];
+        let apps: Vec<String> = ids
+            .iter()
+            .rev()
+            .map(|&id| core.open(id).unwrap().app().to_owned())
+            .collect();
+        assert_eq!(apps, ["Discord", "Discord", "Discord"]);
+        // One pile: the two older ones behind the newest.
+        let piles = layout::piles(&apps, |_| false);
+        assert_eq!(piles[0].others, 2);
+        assert!(piles[1].behind && piles[2].behind);
+        let list = history(&bus.connect());
+        assert!(list.iter().all(|entry| entry.1 == "Discord"));
     }
 }
