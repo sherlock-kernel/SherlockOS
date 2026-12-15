@@ -938,6 +938,10 @@ that the edges stay one pixel soft.
   is and gives its rounded bounds to iced_exwlshell as the blur region of the surface
   (`ext_background_effect_v1`). The dock and its menu, the top bar, the notification bubbles and
   the launcher's panel are wrapped in it. The tint and the border stay the content's style.
+  `.lifted(opacity)` (lot UI-16) draws past its bounds a dark rim (`Palette::dock_rim`) and a
+  soft shadow (`surface::lift`: iced's blurred quad shadow on the GPU, rings in software, so
+  that nothing shows through the glass): the dock's, so that it keeps an edge on a white
+  window.
 - **Automatic** (lot D-37b): with `layer-shell`, `surface::shadowed` with the `Menu` or
   `Panel` elevation asks for the blur over its rounded bounds by itself: every menu, submenu,
   floating menu and panel of the shell. `Flat` does not: it only learns the renderer.

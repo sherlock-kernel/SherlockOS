@@ -184,10 +184,13 @@ impl Colors {
         tile_glyph: color::CREAM,
     };
 
-    /// The light board: white glass, night blue veils at the same opacity.
+    /// The light board: white glass, night blue veils at the same opacity. The border is
+    /// firmer (lot UI-16): the launcher and the clipboard panel have no room for a shadow on
+    /// their surface, and at the board's 0.12 their white glass lost its edge over a white
+    /// window (1.25 to 1); at 0.2 it reads at 1.5 to 1.
     pub const LIGHT: Self = Self {
         panel: Color::rgba(255, 255, 255, 0.96),
-        border: Color::rgba(20, 35, 59, 0.12),
+        border: Color::rgba(20, 35, 59, 0.2),
         divider: Color::rgba(20, 35, 59, 0.08),
         key: Color::rgba(20, 35, 59, 0.10),
         key_row: Color::rgba(20, 35, 59, 0.12),
