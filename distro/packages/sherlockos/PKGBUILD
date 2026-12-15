@@ -490,6 +490,8 @@ package_sherlockos-base() {
     # The catalog of Arch's applications the store reads (ADR 0065, lot ST-01): AppStream data
     # of core, extra and multilib and their icons, at the system's date, updated with it.
     archlinux-appstream-data
+    # Memory swap compressed in memory, before the swap file of /swap (lot S-40, ADR 0071).
+    zram-generator
   )
   # The modules' descriptions, which sherlockos-update's `module` command, the installer and Control
   # Room read (docs/modules.md).
@@ -499,6 +501,15 @@ package_sherlockos-base() {
   # without one (ADR 0065, docs/store.md).
   install -D -m 644 distro/packages/sherlockos/flatpak/49-sherlockos-flatpak.rules \
     "$pkgdir/usr/share/polkit-1/rules.d/49-sherlockos-flatpak.rules"
+  # Memory swap (lot S-40, ADR 0071, docs/disk.md): zram's settings in /usr/lib, so that the
+  # user's /etc/systemd/zram-generator.conf wins; the kernel's settings for zram; the program
+  # that makes the swap file of /swap, for the installer and the migration 0016-swap.
+  install -D -m 644 distro/packages/sherlockos/swap/zram-generator.conf \
+    "$pkgdir/usr/lib/systemd/zram-generator.conf"
+  install -D -m 644 distro/sysctl.d/60-sherlockos-zram.conf \
+    "$pkgdir/usr/lib/sysctl.d/60-sherlockos-zram.conf"
+  install -D -m 755 distro/packages/sherlockos/swap/sherlockos-swapfile \
+    "$pkgdir/usr/lib/sherlockos/sherlockos-swapfile"
 }
 
 package_sherlockos-module-office() {

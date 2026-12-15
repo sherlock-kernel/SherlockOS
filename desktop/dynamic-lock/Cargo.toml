@@ -1,0 +1,20 @@
+[package]
+name = "dynamic-lock"
+description = "The session locks when the user's phone leaves (ADR 0074): the presence state machine and the locker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The setting `dynamic-lock.conf` (workspace crate).
+desktop-config = { path = "../desktop-config" }
+# logind's LockSession on the system bus: the version and features system-services pins
+# (blocking API, its own small executor, no tokio).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+thiserror = "=2.0.21"
+tracing = "=0.1.44"
+
+[lints]
+workspace = true

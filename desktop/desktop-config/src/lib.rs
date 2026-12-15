@@ -12,6 +12,7 @@ pub mod alerts;
 pub mod clipboard;
 pub mod conf;
 pub mod displays;
+pub mod dynamic_lock;
 pub mod games;
 pub mod graphics;
 pub mod keyboard;

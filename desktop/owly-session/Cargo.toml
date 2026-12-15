@@ -1,0 +1,23 @@
+[package]
+name = "owly-session"
+description = "The session's side of Owly: the card, the JSON events, the processes and their time limits (ADR 0072)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The JSON Lines of `owly` and the report of `owly doctor --json`: the versions the workspace
+# pins.
+serde_json = "=1.0.154"
+# The request's preview, in standard Base64 in the `request` event (ADR 0072, the package's
+# patch 0002): the version the workspace already builds, its decoder only.
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+# prctl(PR_SET_PDEATHSIG) and kill(2): every `owly` dies with the agent (the bar's pin).
+libc = "=0.2.191"
+thiserror = "=2.0.21"
+tracing = "=0.1.44"
+
+[lints]
+workspace = true
