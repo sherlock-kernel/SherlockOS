@@ -140,10 +140,12 @@ still build for it. It is never a required check and publishes nothing.
 
 What it catches: a change of the kernel's interfaces that NVIDIA's or Broadcom's sources (Arch's
 patches included) do not follow yet, the usual breakage of a new kernel. What it does not: the
-kernel itself is not built, so without its `Module.symvers` modpost only warns about a symbol the
-module uses and the kernel no longer exports, NVIDIA's tests of an exported symbol (its
-`conftest.sh`) find none and take their fallback (`IGNORE_MISSING_MODULE_SYMVERS=1`, without
-which its Kbuild refuses the tree), and nothing is loaded or booted; that is the set's
+kernel itself is not built, so it has no `Module.symvers`. The script writes one from the
+sources (every `EXPORT_SYMBOL*` of the tree, without CRCs): NVIDIA's `conftest.sh` chooses by it
+which functions to call (`timer_delete_sync` rather than the removed `del_timer_sync`), and
+without it the module failed on functions the release candidate still has. That list also holds
+symbols of code the configuration leaves out, so modpost only warns (`KBUILD_MODPOST_WARN=1`)
+about a symbol the module uses and the kernel no longer exports. Nothing is loaded or booted; that is the set's
 own pull request's job (« Moving the set », below).
 
 A scheduled or manual run that fails opens one issue, « Noyau mainline : nos modules ne se

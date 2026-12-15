@@ -75,6 +75,22 @@ install -m 644 -o builder -g builder "$work/config" "$work/linux/.config"
 runuser -u builder -- make -C "$work/linux" -s olddefconfig
 runuser -u builder -- make -C "$work/linux" -s -j"$(nproc)" modules_prepare
 release="$(runuser -u builder -- make -C "$work/linux" -s kernelrelease)"
+# A Module.symvers read from the sources, as the kernel's build would not be: every
+# EXPORT_SYMBOL* of the tree, whatever the configuration, without CRCs. NVIDIA's conftest.sh
+# decides by it which functions it may call (timer_delete_sync rather than the del_timer_sync
+# the kernel removed): without it, every such test said "absent", and the module failed on
+# functions the release candidate still has. A symbol exported by code the configuration leaves
+# out is listed too: modpost only warns about what it cannot find (KBUILD_MODPOST_WARN).
+awk '
+    match($0, /^EXPORT_SYMBOL[A-Z_]*\([[:space:]]*/) {
+        type = ($0 ~ /^EXPORT_SYMBOL_GPL|_NS_GPL\(/) ? "EXPORT_SYMBOL_GPL" : "EXPORT_SYMBOL"
+        symbol = substr($0, RLENGTH + 1)
+        if (!(symbol in seen)) { seen[symbol] = 1; printf "0x00000000\t%s\tvmlinux\t%s\t\n", symbol, type }
+    }' < <(grep -rhoE --include='*.c' --include='*.h' --include='*.S' \
+    'EXPORT_SYMBOL(_GPL)?(_NS(_GPL)?|_FOR_MODULES)?\([[:space:]]*[A-Za-z_][A-Za-z0-9_]*' \
+    "$work/linux") >"$work/linux/Module.symvers"
+chown builder:builder "$work/linux/Module.symvers"
+printf 'kernel-mainline: %s exported symbols read from the sources\n' "$(wc -l <"$work/linux/Module.symvers")"
 printf 'kernel-mainline: configured as Arch'\''s linux %s: %s\n' "${set[linux]}" "$release"
 
 # NVIDIA's and Broadcom's sources in /usr/src, for dkms. No kernel is installed in the container,
@@ -91,9 +107,7 @@ install -d "$work/dkms"
 for module in "nvidia/$nvidia" "broadcom-wl/$wl"; do
     printf '::group::dkms build %s for %s\n' "$module" "$release"
     result=built
-    # NVIDIA's Kbuild refuses a tree without Module.symvers unless told: its compile tests still
-    # run, its tests of an exported symbol then find none and take their fallback.
-    IGNORE_MISSING_MODULE_SYMVERS=1 dkms build --dkmstree "$work/dkms" -m "$module" \
+    KBUILD_MODPOST_WARN=1 dkms build --dkmstree "$work/dkms" -m "$module" \
         -k "$release" --kernelsourcedir "$work/linux" || result=failed
     # dkms keeps the module's own build log beside its tree.
     find "$work/dkms/${module%%/*}" -name make.log -exec cat {} + 2>/dev/null || true
