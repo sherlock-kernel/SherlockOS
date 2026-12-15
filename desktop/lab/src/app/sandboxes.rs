@@ -79,6 +79,34 @@ pub enum Bac {
     Snapshot(String),
     Restore(String, String),
     Clone(String, String),
+    /// A sandbox's page (lot L-23): opened from its card, closed; its tab; its settings
+    /// applied (the sandbox made again with them) or put back as they are. The fields of the
+    /// settings are the form's messages, taken by the page while it is open.
+    Open(String),
+    Close,
+    Tab(Tab),
+    Apply,
+    Revert,
+}
+
+/// The tabs of a sandbox's page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Overview,
+    Snapshots,
+    Settings,
+}
+
+impl Tab {
+    pub const ALL: [Self; 3] = [Self::Overview, Self::Snapshots, Self::Settings];
+}
+
+/// A sandbox's page: its name, its tab, its settings while they are changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    pub name: String,
+    pub tab: Tab,
+    pub settings: Option<Form>,
 }
 
 /// What the engine answered on a read.
@@ -104,6 +132,9 @@ pub enum Act {
     Snapshot,
     Restore,
     Clone,
+    /// Stopped and started again; made again with its new settings (its page, lot L-23).
+    Restart,
+    Change,
 }
 
 /// A memory size of the advanced panel, shown as « 2 Gio ».
@@ -206,9 +237,53 @@ impl Form {
         }
     }
 
+    /// The settings of a sandbox made, as its page changes them: its spec's sizes, network,
+    /// ports and folder.
+    pub fn of(sandbox: &Sandbox) -> Self {
+        let made = &sandbox.spec;
+        let preset = made
+            .preset
+            .as_deref()
+            .and_then(spec::preset)
+            .unwrap_or(&PRESETS[0]);
+        let (network, domains) = match &made.network {
+            Network::Cut => (NetworkChoice::Cut, String::new()),
+            Network::Open => (NetworkChoice::Open, String::new()),
+            Network::Allow { domains } => (NetworkChoice::Allow, domains.join(", ")),
+        };
+        Self {
+            name: made.name.clone(),
+            advanced: true,
+            cpus: made.cpus,
+            memory: made.memory_mib,
+            disk: made.disk_gib,
+            network,
+            domains,
+            ports: made
+                .ports
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+            persistent: !made.throwaway,
+            folder: made.folder.as_ref().map(|f| f.host.clone()),
+            writable: made.folder.as_ref().is_some_and(|f| f.writable),
+            ..Self::new(preset, &[])
+        }
+    }
+
     /// The spec it makes, or what is wrong with it, said.
     pub fn spec(&self) -> Result<spec::Spec, String> {
-        let mut made = self.preset.spec(self.name.trim());
+        let made = self.apply(self.preset.spec(self.name.trim()))?;
+        if self.preset.takes_file && self.file.is_none() {
+            return Err(sherlock_ui::lab::text::SBX_FILE_NEEDED.get().to_owned());
+        }
+        made.check().map_err(sandbox_engine::text::invalid)?;
+        Ok(made)
+    }
+
+    /// `made` with what the form says: its sizes, network, ports, folder and kind.
+    pub fn apply(&self, mut made: spec::Spec) -> Result<spec::Spec, String> {
         made.cpus = self.cpus;
         made.memory_mib = self.memory;
         made.disk_gib = self.disk;
@@ -241,10 +316,6 @@ impl Form {
             host,
             writable: self.writable,
         });
-        if self.preset.takes_file && self.file.is_none() {
-            return Err(sherlock_ui::lab::text::SBX_FILE_NEEDED.get().to_owned());
-        }
-        made.check().map_err(sandbox_engine::text::invalid)?;
         Ok(made)
     }
 }
@@ -283,6 +354,10 @@ pub struct Sandboxes {
     pub failed: Option<(String, String)>,
     /// The sandbox whose « Supprimer » waits for its confirmation.
     pub confirm: Option<String>,
+    /// The sandbox whose page is open (lot L-23), and the one whose terminal opens once it
+    /// started (« Terminal » on a stopped sandbox starts it first).
+    pub page: Option<Page>,
+    pub shell_after: Option<String>,
     /// The sandbox whose timeline is open, its snapshots once read, the note of the next.
     pub timeline: Option<String>,
     pub snapshots: Option<Result<Vec<Snapshot>, Failure>>,
@@ -317,6 +392,8 @@ impl Sandboxes {
             busy: None,
             failed: None,
             confirm: None,
+            page: None,
+            shell_after: None,
             timeline: None,
             snapshots: None,
             note: String::new(),
@@ -454,6 +531,30 @@ impl Sandboxes {
         if gone(&self.confirm) {
             self.confirm = None;
         }
+        if gone(&self.page.as_ref().map(|p| p.name.clone())) {
+            self.page = None;
+        }
+        // The settings shown again as they are, once applied.
+        let fresh = match &self.page {
+            Some(Page {
+                name,
+                tab: Tab::Settings,
+                settings: None,
+            }) => self.get(name).map(Form::of),
+            _ => None,
+        };
+        if let (Some(page), Some(fresh)) = (self.page.as_mut(), fresh) {
+            page.settings = Some(fresh);
+        }
+    }
+
+    /// The fields being changed: the open page's settings, else the form's.
+    fn fields(&mut self) -> Option<&mut Form> {
+        match self.page.as_mut() {
+            Some(page) => page.settings.as_mut(),
+            None => self.form.as_mut(),
+        }
+        .filter(|f| !f.creating)
     }
 }
 
@@ -509,7 +610,7 @@ impl App {
             Bac::Persistent(persistent) => edit(s, |f| f.persistent = persistent),
             Bac::Writable(writable) => edit(s, |f| f.writable = writable),
             Bac::NoFolder => edit(s, |f| f.folder = None),
-            Bac::ChooseFolder if editing(s).is_some() => {
+            Bac::ChooseFolder if s.fields().is_some() => {
                 let start = self.home();
                 return Task::perform(
                     crate::chooser::folder(
@@ -521,7 +622,7 @@ impl App {
             }
             Bac::FolderChosen(chosen) => {
                 let home = self.home();
-                if let Some(form) = editing(&mut self.sandboxes) {
+                if let Some(form) = self.sandboxes.fields() {
                     match chosen {
                         Ok(Some(folder)) => match sandbox_engine::places::check(&folder, &home) {
                             Ok(_) => {
@@ -610,17 +711,53 @@ impl App {
             Bac::CancelRemove => s.confirm = None,
             Bac::Do(name, act) => return self.act(name, act),
             Bac::Done(name, done) => {
-                s.busy = None;
+                let act = s.busy.take().map(|(_, act)| act);
                 s.confirm = None;
-                if let Err(failure) = done {
-                    s.failed = Some((name, sandbox_engine::text::failure(&failure, &self.user)));
+                let shell = s.shell_after.take().filter(|n| *n == name && done.is_ok());
+                match done {
+                    Err(failure) => {
+                        let said = sandbox_engine::text::failure(&failure, &self.user);
+                        match s.page.as_mut().and_then(|p| p.settings.as_mut()) {
+                            Some(settings) if act == Some(Act::Change) => {
+                                settings.failed = Some(said)
+                            }
+                            _ => s.failed = Some((name, said)),
+                        }
+                    }
+                    // Applied: the settings read again from the sandbox made again.
+                    Ok(()) if act == Some(Act::Change) => {
+                        if let Some(page) = s.page.as_mut() {
+                            page.settings = None;
+                        }
+                    }
+                    Ok(()) => {}
                 }
+                if let Some(name) = shell {
+                    self.open_shell(&name, None);
+                }
+                let s = &mut self.sandboxes;
                 if s.timeline.is_some() {
                     return Task::batch([self.read_snapshots(), self.sandboxes.read()]);
                 }
                 return self.sandboxes.read();
             }
-            Bac::Shell(name) => self.shell(&name, None),
+            Bac::Shell(name) => {
+                // A stopped or frozen sandbox is started first, its terminal opened once it
+                // runs: « Terminal » works at the first click.
+                let first = match s.get(&name).map(|f| f.state) {
+                    Some(State::Running) => {
+                        self.shell(&name, None);
+                        return Task::none();
+                    }
+                    Some(State::Frozen) => Act::Thaw,
+                    Some(State::Stopped | State::Created) => Act::Start,
+                    _ => return Task::none(),
+                };
+                if s.busy.is_none() {
+                    s.shell_after = Some(name.clone());
+                }
+                return self.act(name, first);
+            }
             Bac::Install(name, id) => {
                 let command = self
                     .sandboxes
@@ -641,13 +778,68 @@ impl App {
                 if s.timeline.as_deref() == Some(name.as_str()) {
                     s.timeline = None;
                     s.snapshots = None;
+                    if let Some(page) = s.page.as_mut() {
+                        page.tab = Tab::Overview;
+                    }
                     return Task::none();
                 }
+                // The snapshots are a tab of the sandbox's page.
+                s.page = Some(Page {
+                    name: name.clone(),
+                    tab: Tab::Snapshots,
+                    settings: None,
+                });
                 s.timeline = Some(name);
                 s.snapshots = None;
                 s.note.clear();
                 return self.read_snapshots();
             }
+            Bac::Open(name) if s.get(&name).is_some() => {
+                s.page = Some(Page {
+                    name,
+                    tab: Tab::Overview,
+                    settings: None,
+                });
+                s.timeline = None;
+                s.snapshots = None;
+            }
+            Bac::Close => {
+                s.page = None;
+                s.timeline = None;
+                s.snapshots = None;
+            }
+            Bac::Tab(tab) => {
+                let Some(page) = s.page.as_mut() else {
+                    return Task::none();
+                };
+                page.tab = tab;
+                let name = page.name.clone();
+                s.timeline = None;
+                s.snapshots = None;
+                match tab {
+                    Tab::Overview => {}
+                    Tab::Snapshots => {
+                        s.timeline = Some(name);
+                        s.note.clear();
+                        return self.read_snapshots();
+                    }
+                    Tab::Settings => {
+                        let fresh = s.get(&name).map(Form::of);
+                        if let Some(page) = s.page.as_mut()
+                            && page.settings.is_none()
+                        {
+                            page.settings = fresh;
+                        }
+                    }
+                }
+            }
+            Bac::Revert => {
+                let fresh = s.page.as_ref().and_then(|p| s.get(&p.name)).map(Form::of);
+                if let (Some(page), Some(fresh)) = (s.page.as_mut(), fresh) {
+                    page.settings = Some(fresh);
+                }
+            }
+            Bac::Apply => return self.apply_settings(),
             Bac::Snapshots(name, read) => {
                 if s.timeline.as_deref() == Some(name.as_str()) {
                     s.snapshots = Some(read);
@@ -792,7 +984,8 @@ impl App {
             Act::Freeze => found.state == State::Running,
             Act::Thaw => found.state == State::Frozen,
             Act::Remove => s.confirm.as_deref() == Some(name.as_str()),
-            Act::Snapshot | Act::Restore | Act::Clone => false,
+            Act::Restart => matches!(found.state, State::Running | State::Frozen),
+            Act::Snapshot | Act::Restore | Act::Clone | Act::Change => false,
         };
         if !fits {
             return Task::none();
@@ -804,7 +997,47 @@ impl App {
             Act::Freeze => engine.freeze(name),
             Act::Thaw => engine.thaw(name),
             Act::Remove => engine.remove(name),
-            Act::Snapshot | Act::Restore | Act::Clone => Ok(()),
+            Act::Restart => engine.stop(name).and_then(|()| engine.start(name)),
+            Act::Snapshot | Act::Restore | Act::Clone | Act::Change => Ok(()),
+        })
+    }
+
+    /// « Appliquer »: the page's settings checked, then the sandbox made again with them
+    /// (`Engine::change`: its disk kept, started again if it ran).
+    fn apply_settings(&mut self) -> Task<Message> {
+        let s = &mut self.sandboxes;
+        let Some(page) = s.page.as_ref() else {
+            return Task::none();
+        };
+        let Some(sandbox) = s.get(&page.name) else {
+            return Task::none();
+        };
+        let Some(settings) = page.settings.as_ref() else {
+            return Task::none();
+        };
+        let made = settings.apply(sandbox.spec.clone()).and_then(|made| {
+            made.check().map_err(sandbox_engine::text::invalid)?;
+            Ok(made)
+        });
+        let same = made.as_ref().is_ok_and(|m| *m == sandbox.spec);
+        let name = page.name.clone();
+        let Some(settings) = s.page.as_mut().and_then(|p| p.settings.as_mut()) else {
+            return Task::none();
+        };
+        let made = match made {
+            Ok(_) if same => {
+                settings.failed = Some(sherlock_ui::lab::text::SBX_SETTINGS_SAME.get().to_owned());
+                return Task::none();
+            }
+            Ok(made) => made,
+            Err(said) => {
+                settings.failed = Some(said);
+                return Task::none();
+            }
+        };
+        settings.failed = None;
+        self.engine_task(name, Act::Change, move |engine, name| {
+            engine.change(name, made)
         })
     }
 
@@ -850,14 +1083,18 @@ impl App {
     /// tinted as a sandbox's (`docs/terminal.md`), in a process group of its own, reaped on a
     /// thread; with `command`, that command in the shell (an agent's install, then the agent).
     fn shell(&mut self, name: &str, command: Option<&str>) {
-        let Some(found) = self
+        if self
             .sandboxes
             .get(name)
-            .filter(|s| s.state == State::Running)
-        else {
-            return;
-        };
-        let name = found.name().to_owned();
+            .is_some_and(|s| s.state == State::Running)
+        {
+            self.open_shell(name, command);
+        }
+    }
+
+    /// The terminal opened on `name`, known running (or just started).
+    fn open_shell(&mut self, name: &str, command: Option<&str>) {
+        let name = name.to_owned();
         let mut terminal = Command::new(&self.terminal);
         terminal.args([
             "--sandbox",
@@ -911,8 +1148,9 @@ fn editing(s: &mut Sandboxes) -> Option<&mut Form> {
     s.form.as_mut().filter(|f| !f.creating)
 }
 
+/// A field changed: the open page's settings, else the form's.
 fn edit(s: &mut Sandboxes, change: impl FnOnce(&mut Form)) {
-    if let Some(form) = s.form.as_mut().filter(|f| !f.creating) {
+    if let Some(form) = s.fields() {
         change(form);
         form.failed = None;
     }

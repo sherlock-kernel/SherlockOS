@@ -14,6 +14,7 @@ use crate::app::{App, Message, Section, WindowAction};
 
 mod containers;
 mod docker;
+mod sandbox_page;
 mod sandboxes;
 mod templates;
 mod tools;
@@ -172,6 +173,9 @@ impl App {
                     heading(self.section.label(), self.section.line(), refresh),
                     self.containers_section(),
                 )
+            }
+            (Section::Sandboxes, _) if let Some((page, sandbox)) = self.open_page() => {
+                (self.page_heading(sandbox), self.sandbox_page(page, sandbox))
             }
             (Section::Sandboxes, _) => {
                 let s = &self.sandboxes;
