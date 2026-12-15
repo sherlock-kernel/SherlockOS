@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+pub mod token;
+
 /// The file, under `$XDG_CONFIG_HOME`.
 pub const FILE: &str = "sherlock/mcp.json";
 
@@ -78,8 +80,10 @@ pub enum Transport {
         /// Variables given to it, on top of the few sherlockd keeps (`mcp::ENV_ALLOWED`).
         env: Vec<(String, String)>,
     },
-    /// A server at an address (`url`): kept and shown, not started (sherlockd's client speaks
-    /// stdio only).
+    /// A server at an address (`url`, lot A-57): `https://`, or `http://` on this computer
+    /// only (`check_address`). sherlockd speaks to it over Streamable HTTP, or over the older
+    /// HTTP with SSE when it refuses that; its access token, if it needs one, is in the keyring
+    /// (`token`), never in this file.
     Url(String),
 }
 
@@ -109,9 +113,9 @@ impl Server {
         }
     }
 
-    /// Whether sherlockd starts it: switched on, and started by a command.
+    /// Whether sherlockd starts it, or connects to it: switched on.
     pub fn runs(&self) -> bool {
-        !self.disabled && matches!(self.transport, Transport::Command { .. })
+        !self.disabled
     }
 
     /// Whether its tool `tool` is offered to Sherlock.
@@ -132,6 +136,9 @@ pub enum Problem {
     Invalid,
     /// Past `MAX_SERVERS`.
     TooMany,
+    /// An address that is neither `https://` nor `http://` on this computer, or not one
+    /// (`check_address`).
+    Address,
 }
 
 impl fmt::Display for Problem {
@@ -141,6 +148,7 @@ impl fmt::Display for Problem {
             Self::Reserved => "name of one of Sherlock's own servers",
             Self::Invalid => "neither a command nor an address",
             Self::TooMany => "too many servers",
+            Self::Address => "an address neither https nor on this computer",
         })
     }
 }
@@ -296,6 +304,7 @@ impl Config {
                 }
             }
             Transport::Url(url) => {
+                check_address(url)?;
                 entry.remove("command");
                 entry.remove("args");
                 entry.insert("url".into(), Value::String(url.clone()));
@@ -487,7 +496,11 @@ fn server(name: &str, value: &Value) -> Result<Server, Problem> {
                 env,
             }
         }
-        (None, Some(url)) => Transport::Url(url.as_str().ok_or(Problem::Invalid)?.to_owned()),
+        (None, Some(url)) => {
+            let url = url.as_str().ok_or(Problem::Invalid)?;
+            check_address(url)?;
+            Transport::Url(url.to_owned())
+        }
         (None, None) => return Err(Problem::Invalid),
     };
     Ok(Server {
@@ -511,6 +524,70 @@ pub fn check_name(name: &str) -> Result<(), Problem> {
         return Err(Problem::Reserved);
     }
     Ok(())
+}
+
+/// The longest address of a server.
+pub const MAX_ADDRESS: usize = 2048;
+
+/// Whether `url` can be a server's address (lot A-57): `https://` and a host, or `http://` to
+/// this computer alone (`localhost`, `127.x.x.x`, `[::1]`): a server elsewhere is never spoken
+/// to in clear, its token and its answers being readable on the way. No user and password in
+/// it (`user:pass@`), no space nor control character, `MAX_ADDRESS` bytes at most.
+pub fn check_address(url: &str) -> Result<(), Problem> {
+    if url.len() > MAX_ADDRESS || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(Problem::Address);
+    }
+    let lower = url.to_ascii_lowercase();
+    let (secure, rest) = match (
+        lower.strip_prefix("https://"),
+        lower.strip_prefix("http://"),
+    ) {
+        (Some(rest), _) => (true, rest),
+        (None, Some(rest)) => (false, rest),
+        (None, None) => return Err(Problem::Address),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return Err(Problem::Address);
+    }
+    let host = match authority.strip_prefix('[') {
+        // An IPv6 address, its port after the bracket.
+        Some(v6) => match v6.split_once(']') {
+            Some((host, port)) if port.is_empty() || valid_port(port) => host,
+            _ => return Err(Problem::Address),
+        },
+        None => match authority.split_once(':') {
+            Some((host, port)) if valid_port(&format!(":{port}")) => host,
+            Some(_) => return Err(Problem::Address),
+            None => authority,
+        },
+    };
+    if host.is_empty() {
+        return Err(Problem::Address);
+    }
+    if secure || on_this_computer(host) {
+        Ok(())
+    } else {
+        Err(Problem::Address)
+    }
+}
+
+/// `:` and a port, 1 to 65535.
+fn valid_port(port: &str) -> bool {
+    port.strip_prefix(':')
+        .and_then(|p| p.parse::<u16>().ok())
+        .is_some_and(|p| p > 0)
+}
+
+/// Whether `host` is this computer: `localhost`, `127.0.0.0/8` or `::1`.
+fn on_this_computer(host: &str) -> bool {
+    if host == "localhost" {
+        return true;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => false,
+    }
 }
 
 /// An environment variable's name: a letter or `_`, then letters, digits and `_`.
@@ -607,6 +684,45 @@ mod tests {
     }"#;
 
     #[test]
+    fn an_address_is_https_or_on_this_computer() {
+        for good in [
+            "https://example.com/mcp",
+            "https://mcp.example.com:8443/v1?x=1",
+            "HTTPS://Example.com",
+            "http://localhost:3000/mcp",
+            "http://127.0.0.1:8080/sse",
+            "http://[::1]:9000/mcp",
+            "https://[2001:db8::1]/mcp",
+        ] {
+            assert_eq!(check_address(good), Ok(()), "{good}");
+        }
+        for bad in [
+            "http://example.com/mcp",
+            "http://192.168.1.10/mcp",
+            "http://localhost.example.com/mcp",
+            "https://user:secret@example.com/mcp",
+            "https:///mcp",
+            "ftp://example.com",
+            "example.com/mcp",
+            "https://example.com/ mcp",
+            "https://example.com:0/mcp",
+            "https://example.com:99999/mcp",
+            "http://[::1/mcp",
+        ] {
+            assert_eq!(check_address(bad), Err(Problem::Address), "{bad}");
+        }
+        let long = format!("https://example.com/{}", "a".repeat(MAX_ADDRESS));
+        assert_eq!(check_address(&long), Err(Problem::Address));
+        let config = Config::parse(r#"{"mcpServers": {"x": {"url": "http://example.com"}}}"#);
+        let entries = config.unwrap().entries();
+        assert_eq!(entries[0].server, Err(Problem::Address));
+        let mut file = Config::default();
+        let mut server = Server::command("y", "x", &[]);
+        server.transport = Transport::Url("http://example.com".into());
+        assert_eq!(file.put(&server), Err(Problem::Address));
+    }
+
+    #[test]
     fn reads_claude_desktop_s_shape() {
         let config = Config::parse(CLAUDE).unwrap();
         let entries = config.entries();
@@ -632,15 +748,12 @@ mod tests {
             by("remote").unwrap().transport,
             Transport::Url("https://example.com/mcp".into())
         );
-        assert!(
-            !by("remote").unwrap().runs(),
-            "an address is kept, not started"
-        );
+        assert!(by("remote").unwrap().runs(), "an address is connected to");
         assert_eq!(by("files"), Err(Problem::Reserved));
         assert_eq!(by("bad name"), Err(Problem::Name));
         assert_eq!(by("broken"), Err(Problem::Invalid));
         let running: Vec<_> = config.running().into_iter().map(|s| s.name).collect();
-        assert_eq!(running, ["filesystem", "github"]);
+        assert_eq!(running, ["filesystem", "github", "remote"]);
     }
 
     #[test]

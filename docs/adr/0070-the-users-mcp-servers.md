@@ -25,8 +25,8 @@ print without end; its file holds keys (`env`).
 `command`, `args` and `env` as Claude Desktop writes them, so that a server's documented entry
 is pasted as it is, and Claude Desktop's file is imported by copying its entries. Two keys of
 our own, as Cursor names them: `disabled` (the server kept, not started) and `disabledTools`
-(tools never offered to the model). An entry with `url` (a remote server) is kept and shown, not
-started: `sherlockd`'s client speaks stdio only (`docs/sherlockd.md`). The crate
+(tools never offered to the model). An entry with `url` (a remote server) was kept and shown, not
+started; ADR 0075 (lot A-57) speaks to it over HTTP, its token in the keyring. The crate
 `sherlock-mcp` reads and writes it, for `sherlockd` and for Control Room (lot A-44); a write
 keeps what the file holds besides, and makes it 0600 in a 0700 folder, written whole then
 renamed.
@@ -63,4 +63,5 @@ shows to list its tools and switch them.
   without the user's « oui » on the exact call.
 - Each request starts every server switched on: a slow server slows every answer. The page
   shows how long a check took.
-- Remote servers (`url`, streamable HTTP) and per-tool « Toujours autoriser » are for later.
+- Remote servers (`url`, Streamable HTTP): ADR 0075. Per-tool « Toujours autoriser » is for
+  later.

@@ -41,6 +41,9 @@ pub struct Mcp {
     pub notice: Option<String>,
     /// `sherlockd`, which checks a server.
     pub sherlockd: PathBuf,
+    /// Whether the tokens of the servers at an address go to the session's keyring (lot
+    /// A-57): never in the tests, which must not touch the owner's.
+    pub keyring: bool,
 }
 
 /// The check of a server.
@@ -56,9 +59,24 @@ pub enum Check {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Form {
     pub name: String,
+    /// A command line, or the address of a server (lot A-57).
     pub command: String,
     pub env: String,
+    /// A server at an address: its access token, kept in the keyring, never in the file.
+    pub token: String,
     pub problem: Option<&'static str>,
+}
+
+impl Form {
+    /// Whether it names a server at an address rather than a command.
+    pub fn address(&self) -> bool {
+        let command = self.command.trim_start();
+        ["https://", "http://"].iter().any(|scheme| {
+            command
+                .get(..scheme.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+        })
+    }
 }
 
 /// A change of the card.
@@ -76,11 +94,14 @@ pub enum Change {
     Name(String),
     Command(String),
     Env(String),
+    Token(String),
     Save,
     Cancel,
     Import,
     OpenFile,
     Written(Result<(Config, Option<String>), String>),
+    /// Whether the keyring kept the token of a server (lot A-57).
+    TokenKept(bool),
 }
 
 /// A change of the file, made on the file as it is when written.
@@ -129,6 +150,7 @@ pub fn problem(problem: Problem) -> &'static str {
         Problem::Reserved => t::MCP_RESERVED.get(),
         Problem::Invalid => t::MCP_INVALID.get(),
         Problem::TooMany => t::MCP_TOO_MANY.get(),
+        Problem::Address => t::MCP_BAD_ADDRESS.get(),
     }
 }
 
@@ -214,7 +236,10 @@ fn seconds(took: Duration) -> String {
 impl Mcp {
     /// The user's file, and Claude Desktop's.
     pub fn of_session() -> Self {
-        Self::at(Config::path(), Config::claude_desktop())
+        Self {
+            keyring: true,
+            ..Self::at(Config::path(), Config::claude_desktop())
+        }
     }
 
     pub fn at(path: Option<PathBuf>, claude_desktop: Option<PathBuf>) -> Self {
@@ -348,7 +373,17 @@ impl Mcp {
                 if self.open.as_deref() == Some(name.as_str()) {
                     self.open = None;
                 }
-                return self.write(Edit::Remove(name));
+                let at_address = self
+                    .config()
+                    .and_then(|file| file.get(&name))
+                    .is_some_and(|server| matches!(server.transport, Transport::Url(_)));
+                let written = self.write(Edit::Remove(name.clone()));
+                if !(at_address && self.keyring) {
+                    return written;
+                }
+                // Its token goes with it.
+                let forget = Task::future(async move { sherlock_mcp::token::forget(&name) });
+                return written.chain(forget.discard());
             }
             Change::Add => {
                 self.form = Some(Form::default());
@@ -369,6 +404,16 @@ impl Mcp {
                     form.env = text;
                 }
             }
+            Change::Token(text) => {
+                if let Some(form) = &mut self.form {
+                    form.token = text;
+                }
+            }
+            Change::TokenKept(kept) => {
+                if !kept {
+                    self.notice = Some(t::MCP_TOKEN_NOT_KEPT.get().to_owned());
+                }
+            }
             Change::Cancel => self.form = None,
             Change::Save => {
                 let Some(form) = &mut self.form else {
@@ -378,6 +423,9 @@ impl Mcp {
                 if let Err(refused) = sherlock_mcp::check_name(&name) {
                     form.problem = Some(problem(refused));
                     return Task::none();
+                }
+                if form.address() {
+                    return self.save_address(name);
                 }
                 let Some(mut words) = words(&form.command) else {
                     form.problem = Some(t::MCP_BAD_COMMAND.get());
@@ -436,15 +484,51 @@ impl Mcp {
         Task::none()
     }
 
-    /// The line under a server's name: why it is left out, its address, else its command and
-    /// its last check.
+    /// Saves the form's server at an address (lot A-57): its token, if one is given, to the
+    /// keyring before the check, which reads it there.
+    fn save_address(&mut self, name: String) -> Task<Message> {
+        let Some(form) = &mut self.form else {
+            return Task::none();
+        };
+        let url = form.command.trim().to_owned();
+        if let Err(refused) = sherlock_mcp::check_address(&url) {
+            form.problem = Some(problem(refused));
+            return Task::none();
+        }
+        let token = form.token.trim().to_owned();
+        if !token.is_empty() && !sherlock_mcp::token::valid(&token) {
+            form.problem = Some(t::MCP_BAD_TOKEN.get());
+            return Task::none();
+        }
+        let server = Server {
+            name: name.clone(),
+            transport: Transport::Url(url),
+            disabled: false,
+            disabled_tools: Vec::new(),
+        };
+        self.form = None;
+        let written = self.write(Edit::Put(server));
+        let check = Task::done(mcp(Change::Check(name.clone())));
+        if token.is_empty() || !self.keyring {
+            return written.chain(check);
+        }
+        let label = t::mcp_token_label(&name);
+        let keep = Task::perform(
+            async move { sherlock_mcp::token::keep(&name, &label, &token) },
+            |kept| mcp(Change::TokenKept(kept)),
+        );
+        written.chain(keep).chain(check)
+    }
+
+    /// The line under a server's name: why it is left out, else its command or its address,
+    /// and its last check.
     pub fn line(&self, name: &str, server: &Result<Server, Problem>) -> String {
         let command = match server {
             Err(refused) => return problem(*refused).to_owned(),
             Ok(Server {
                 transport: Transport::Url(url),
                 ..
-            }) => return t::mcp_url(url),
+            }) => url.clone(),
             Ok(Server {
                 transport: Transport::Command { command, args, .. },
                 ..
@@ -644,6 +728,44 @@ mod tests {
         assert!(card.removing.is_none(), "anything else cancels it");
     }
 
+    /// A server at an address (lot A-57): in clear only to this computer, its token one that
+    /// fits a header; the keyring is never asked here (`Mcp::at`).
+    #[test]
+    fn an_address_takes_a_token_and_must_be_safe_to_send_it_to() {
+        let mut card = Mcp::at(None, None);
+        assert!(!card.keyring, "the tests never touch the owner's keyring");
+        assert!(Mcp::of_session().keyring);
+        let _ = card.update(Change::Add);
+        let _ = card.update(Change::Name("notion".into()));
+        let _ = card.update(Change::Command("  HTTPS://mcp.notion.com/mcp".into()));
+        assert!(card.form.as_ref().unwrap().address());
+        let _ = card.update(Change::Command("http://mcp.notion.com/mcp".into()));
+        let _ = card.update(Change::Save);
+        assert_eq!(
+            card.form.as_ref().unwrap().problem,
+            Some(t::MCP_BAD_ADDRESS.get())
+        );
+        let _ = card.update(Change::Command("https://mcp.notion.com/mcp".into()));
+        let _ = card.update(Change::Token("deux mots".into()));
+        let _ = card.update(Change::Save);
+        assert_eq!(
+            card.form.as_ref().unwrap().problem,
+            Some(t::MCP_BAD_TOKEN.get())
+        );
+        let _ = card.update(Change::Token(" ntn_0123456789 ".into()));
+        let _ = card.update(Change::Save);
+        assert!(card.form.is_none(), "saved");
+        let _ = card.update(Change::TokenKept(false));
+        assert_eq!(card.notice.as_deref(), Some(t::MCP_TOKEN_NOT_KEPT.get()));
+        let mut form = Form {
+            command: "npx -y server".into(),
+            ..Form::default()
+        };
+        assert!(!form.address());
+        form.command = "http".into();
+        assert!(!form.address());
+    }
+
     #[test]
     fn a_check_opens_the_tools_and_its_line_says_how_long() {
         let mut card = Mcp::at(None, None);
@@ -670,10 +792,7 @@ mod tests {
             disabled: false,
             disabled_tools: Vec::new(),
         });
-        assert_eq!(
-            card.line("remote", &url),
-            t::mcp_url("https://example.com/mcp")
-        );
+        assert_eq!(card.line("remote", &url), "https://example.com/mcp");
         assert_eq!(
             card.line("x", &Err(Problem::Name)),
             t::MCP_INVALID_NAME.get()

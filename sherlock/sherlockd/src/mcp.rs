@@ -1,7 +1,8 @@
-//! Minimal MCP client: JSON-RPC 2.0 over a server's standard input and output.
+//! Minimal MCP client: JSON-RPC 2.0 over a server's standard input and output, or over HTTP
+//! for a server of the user at an address (`remote`, lot A-57).
 //!
 //! The bare minimum of the protocol: `initialize`, `notifications/initialized`, `tools/list`
-//! and `tools/call`, one JSON message per line. The server is a child process. Everything it
+//! and `tools/call`, one JSON message per line. The server is a child process, or an address. Everything it
 //! sends is external data: nothing may make the client panic or grow without bound, and any
 //! doubt about a level resolves to the most restrictive one.
 
@@ -184,6 +185,20 @@ pub struct ServerConfig {
     pub hidden: Vec<String>,
     /// Where its error output goes; the session's log otherwise.
     pub log: Option<std::path::PathBuf>,
+    /// A server at an address instead of a program (lot A-57): spoken to over HTTP.
+    pub address: Option<String>,
+    /// Its access token, from the keyring: sent to that address alone.
+    pub token: Option<Token>,
+}
+
+/// An access token: never written by `Debug`, so never in a log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Token(pub String);
+
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Token(…)")
+    }
 }
 
 impl ServerConfig {
@@ -199,25 +214,36 @@ impl ServerConfig {
             prefix: None,
             hidden: Vec::new(),
             log: None,
+            address: None,
+            token: None,
         }
     }
 
     /// A server of the user's file (lot A-43, ADR 0070): third-party, its tools named after
     /// it, those switched off left out, its error output in its log.
+    /// A server at an address (lot A-57) gets no token here: the caller reads it from the
+    /// keyring (`sherlock_mcp::token`).
     pub fn of_user(server: &sherlock_mcp::Server) -> Option<Self> {
-        let sherlock_mcp::Transport::Command { command, args, env } = &server.transport else {
-            return None;
+        let (program, args, env, address) = match &server.transport {
+            sherlock_mcp::Transport::Command { command, args, env } => {
+                (command.clone(), args.clone(), env.clone(), None)
+            }
+            sherlock_mcp::Transport::Url(url) => {
+                (String::new(), Vec::new(), Vec::new(), Some(url.clone()))
+            }
         };
         Some(Self {
             name: server.name.clone(),
-            program: command.clone(),
-            args: args.clone(),
+            program,
+            args,
             timeout: USER_TIMEOUT,
             trust: Trust::ThirdParty,
-            env: env.clone(),
+            env,
             prefix: Some(format!("{}{}", server.name, sherlock_mcp::SEPARATOR)),
             hidden: server.disabled_tools.clone(),
             log: sherlock_mcp::log_path(&server.name),
+            address,
+            token: None,
         })
     }
 
@@ -309,6 +335,12 @@ pub enum McpError {
         crate::broker::MAX_REFUSALS
     )]
     StoppedAsking { tool: String, level: Level },
+    /// A server at an address cannot be spoken to, or answered what HTTP refuses (A-57).
+    #[error("le serveur {server} : {source}")]
+    Remote {
+        server: String,
+        source: crate::remote::RemoteError,
+    },
     /// The user refused the call, closed the window, or did not answer in time (A-11).
     #[error("appel refusé : l'utilisateur n'a pas donné son accord pour l'outil {tool} ({level})")]
     Refused { tool: String, level: Level },
@@ -319,7 +351,7 @@ impl McpError {
     fn loses_server(&self) -> bool {
         matches!(
             self,
-            Self::Closed(_) | Self::Timeout { .. } | Self::Protocol { .. }
+            Self::Closed(_) | Self::Timeout { .. } | Self::Protocol { .. } | Self::Remote { .. }
         )
     }
 }
@@ -348,10 +380,19 @@ struct RawTool {
     annotations: Option<Value>,
 }
 
-struct Connection {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one per server, never copied: a box would only add a pointer to follow"
+)]
+enum Connection {
+    /// A program, on its standard input and output.
+    Process {
+        child: Child,
+        stdin: ChildStdin,
+        stdout: BufReader<ChildStdout>,
+    },
+    /// A server at an address (lot A-57).
+    Remote(Box<crate::remote::Remote>),
 }
 
 /// Connection to an MCP server started as a child process.
@@ -367,8 +408,12 @@ pub struct McpClient {
 }
 
 impl McpClient {
-    /// Starts the server and performs the initialization.
+    /// Starts the server, or connects to it when it is at an address, and performs the
+    /// initialization.
     pub async fn spawn(config: &ServerConfig) -> Result<Self, McpError> {
+        if let Some(address) = &config.address {
+            return Self::connect(config, address).await;
+        }
         let spawn_err = |source| McpError::Spawn {
             server: config.name.clone(),
             source,
@@ -395,11 +440,36 @@ impl McpClient {
         let stdout = child.stdout.take().ok_or_else(missing).map_err(spawn_err)?;
         let mut client = Self {
             name: config.name.clone(),
-            connection: Some(Connection {
+            connection: Some(Connection::Process {
                 child,
                 stdin,
                 stdout: BufReader::new(stdout),
             }),
+            next_id: 1,
+            timeout: config.timeout,
+            trust: config.trust,
+            prefix: config.prefix.clone(),
+            hidden: config.hidden.clone(),
+        };
+        if let Err(error) = client.initialize().await {
+            client.shutdown().await;
+            return Err(error);
+        }
+        Ok(client)
+    }
+
+    /// Connects to the server at `address` (lot A-57) and performs the initialization.
+    async fn connect(config: &ServerConfig, address: &str) -> Result<Self, McpError> {
+        let token = config.token.as_ref().map(|t| t.0.clone());
+        let remote =
+            crate::remote::Remote::new(address, token, PROTOCOL_VERSION, MAX_MESSAGE_BYTES)
+                .map_err(|source| McpError::Remote {
+                    server: config.name.clone(),
+                    source,
+                })?;
+        let mut client = Self {
+            name: config.name.clone(),
+            connection: Some(Connection::Remote(Box::new(remote))),
             next_id: 1,
             timeout: config.timeout,
             trust: config.trust,
@@ -420,7 +490,10 @@ impl McpClient {
 
     /// Process identifier of the server, `None` once the server is stopped and reaped.
     pub fn pid(&self) -> Option<u32> {
-        self.connection.as_ref().and_then(|c| c.child.id())
+        match self.connection.as_ref() {
+            Some(Connection::Process { child, .. }) => child.id(),
+            Some(Connection::Remote(_)) | None => None,
+        }
     }
 
     async fn initialize(&mut self) -> Result<(), McpError> {
@@ -601,9 +674,21 @@ impl McpClient {
     async fn read_message(&mut self) -> Result<Vec<u8>, McpError> {
         let connection = self.connection.as_mut();
         let connection = connection.ok_or_else(|| McpError::Lost(self.name.clone()))?;
+        let stdout = match connection {
+            Connection::Process { stdout, .. } => stdout,
+            Connection::Remote(remote) => {
+                return remote.read().await.map_err(|source| match source {
+                    crate::remote::RemoteError::Closed => McpError::Closed(self.name.clone()),
+                    source => McpError::Remote {
+                        server: self.name.clone(),
+                        source,
+                    },
+                });
+            }
+        };
         let mut line = Vec::new();
         let limit = MAX_MESSAGE_BYTES as u64;
-        let mut reader = (&mut connection.stdout).take(limit);
+        let mut reader = stdout.take(limit);
         let read = reader.read_until(b'\n', &mut line).await;
         match read {
             Ok(_) if line.ends_with(b"\n") => Ok(line),
@@ -618,11 +703,23 @@ impl McpClient {
     async fn send(&mut self, message: &Value) -> Result<(), McpError> {
         let connection = self.connection.as_mut();
         let connection = connection.ok_or_else(|| McpError::Lost(self.name.clone()))?;
+        let stdin = match connection {
+            Connection::Process { stdin, .. } => stdin,
+            Connection::Remote(remote) => {
+                return remote
+                    .send(message)
+                    .await
+                    .map_err(|source| McpError::Remote {
+                        server: self.name.clone(),
+                        source,
+                    });
+            }
+        };
         let mut line = message.to_string();
         line.push('\n');
         let written = async {
-            connection.stdin.write_all(line.as_bytes()).await?;
-            connection.stdin.flush().await
+            stdin.write_all(line.as_bytes()).await?;
+            stdin.flush().await
         };
         written
             .await
@@ -632,13 +729,17 @@ impl McpClient {
     /// Stops the server: input closed for a graceful stop, `SIGKILL` after [`SHUTDOWN_GRACE`],
     /// then waits for the process so as not to leave a zombie.
     pub async fn shutdown(&mut self) {
-        let Some(Connection {
-            mut child,
-            stdin,
-            stdout,
-        }) = self.connection.take()
-        else {
-            return;
+        let (mut child, stdin, stdout) = match self.connection.take() {
+            Some(Connection::Process {
+                child,
+                stdin,
+                stdout,
+            }) => (child, stdin, stdout),
+            Some(Connection::Remote(mut remote)) => {
+                remote.close().await;
+                return;
+            }
+            None => return,
         };
         drop(stdin);
         drop(stdout);
