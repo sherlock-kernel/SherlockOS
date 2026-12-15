@@ -75,7 +75,7 @@ impl fmt::Display for Failure {
             ),
             Failure::Pixels(d) => write!(
                 f,
-                "{} of {} pixels differ ({:.3} %), by up to {}",
+                "{} of {} pixels differ ({:.3}%), by up to {}",
                 d.pixels,
                 d.total,
                 100.0 * d.pixels as f64 / d.total.max(1) as f64,

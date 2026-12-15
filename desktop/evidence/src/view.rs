@@ -1128,7 +1128,9 @@ impl App {
                 let fraction = progress.fraction();
                 row![
                     small(
-                        format!("{} %", (fraction * 100.0).round()),
+                        // In the language's own form: « 55 % » keeps its sign on its line,
+                        // « 55% » in English (lot UX-15b).
+                        sherlock_ui::strings::percent((fraction * 100.0).round() as u8),
                         color::palette().text_tertiary
                     ),
                     iced::widget::progress_bar(0.0..=1.0, fraction)
