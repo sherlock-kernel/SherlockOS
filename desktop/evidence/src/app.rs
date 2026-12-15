@@ -3006,10 +3006,6 @@ impl App {
                 Key::Named(Named::Escape) => {
                     self.remote.sheet = None;
                     self.remote.confirm_delete = None;
-        if self.remote.sheet.is_some() {
-            return match key {
-                Key::Named(Named::Escape) => {
-                    self.remote.sheet = None;
                     Task::none()
                 }
                 Key::Named(Named::Tab) => focus::advance(direction(modifiers)),

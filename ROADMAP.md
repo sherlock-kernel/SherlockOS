@@ -267,9 +267,6 @@ on the desktop, is still to be checked on the reference laptop.
 | E-34 | Remote folders browsed as local ones: the server's name in the path bar, deleting for good after a question, no thumbnails, counts, git nor watching over the network, « Ouvrir un terminal ici » with ssh on the server | In review |
 | E-35 | Saved servers in « Serveurs » with their state, SSH hosts shared with Inquiry (`remote-hosts`), « Se connecter » on the network's machines | Planned |
 | E-36 | Tests against throwaway local servers (SFTP, FTP, WebDAV) with gvfs in the CI | Planned |
-| E-34 | Remote folders browsed as local ones: deleting for good after a question, rereading after each operation, no thumbnails, counts or git over the network, « Ouvrir un terminal ici » with ssh | Planned |
-| E-35 | Saved servers in « Serveurs » with their state, SSH hosts shared with Inquiry (`remote-hosts`), « Se connecter » on the network's machines | Planned |
-| E-36 | Tests against throwaway local servers (SFTP, FTP, WebDAV) with gvfs in the CI | Planned |
 | E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
