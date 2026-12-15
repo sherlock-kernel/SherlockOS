@@ -30,3 +30,6 @@ dynamic-lock-state-disconnected = You disconnected { $phone } from this computer
 dynamic-lock-state-stopped = The dynamic lock's service does not answer. Log out, then log in again.
 dynamic-lock-battery = Phone battery: { $percent } %
 dynamic-lock-words = dynamic lock phone mobile bluetooth away nearby absence
+
+# Bluetooth page (lot DL-05).
+dynamic-lock-watched = Dynamic lock

@@ -113,8 +113,17 @@ mod tests {
             (status, std::fs::read_to_string(log).unwrap_or_default())
         }
 
+        /// What a fake wrote in `out/<name>`. The fake `systemctl`'s
+        /// `--user show-environment`, which every session asks (lot Q-294), is left out.
         fn out(&self, name: &str) -> String {
-            std::fs::read_to_string(self.dir.join("out").join(name)).unwrap_or_default()
+            let text = std::fs::read_to_string(self.dir.join("out").join(name)).unwrap_or_default();
+            if name != "systemctl" {
+                return text;
+            }
+            text.lines()
+                .filter(|line| *line != "--user show-environment")
+                .map(|line| format!("{line}\n"))
+                .collect()
         }
     }
 
@@ -262,6 +271,70 @@ mod tests {
         );
     }
 
+    /// The shell's renderer choice, found in the session's environment or in the user's
+    /// systemd manager, is removed from both; a value the user set alone stays (lot Q-294).
+    #[test]
+    fn the_shells_renderer_choice_never_reaches_the_session() {
+        let s = Session::new("renderer");
+        let o = s.dir.join("out");
+        s.fake(
+            "systemctl",
+            &format!(
+                "#!/bin/sh\necho \"$@\" >> '{}/systemctl'\n\
+                 [ \"$2\" = show-environment ] && \
+                 printf 'HOME=/h\\nSHERLOCKOS_SHELL_GPU=VK_DRIVER_FILES\\nVK_DRIVER_FILES=/r.json\\n'\n\
+                 exit 0\n",
+                o.display()
+            ),
+        );
+        let log = s.run(&[
+            ("SHERLOCKOS_SHELL_GPU", String::from("VK_DRIVER_FILES")),
+            ("VK_DRIVER_FILES", String::from("/r.json")),
+            ("vk_wsi_force_bgra8_unorm_first", String::from("true")),
+            ("WGPU_POWER_PREF", String::from("low")),
+            ("DRI_PRIME", String::from("1")),
+        ]);
+        let env = s.out("env");
+        for name in [
+            "SHERLOCKOS_SHELL_GPU",
+            "VK_DRIVER_FILES",
+            "vk_wsi_force_bgra8_unorm_first",
+            "WGPU_POWER_PREF",
+        ] {
+            assert!(
+                !env.lines().any(|l| l.starts_with(&format!("{name}="))),
+                "{name} given to the compositor:\n{env}"
+            );
+        }
+        assert!(env.lines().any(|l| l == "DRI_PRIME=1"), "{env}");
+        assert!(
+            s.out("systemctl").lines().any(|l| l
+                == "--user unset-environment SHERLOCKOS_SHELL_GPU VK_DRIVER_FILES \
+                    vk_wsi_force_bgra8_unorm_first WGPU_BACKEND WGPU_POWER_PREF"),
+            "{log}"
+        );
+
+        // A user's own VK_DRIVER_FILES, without the mark: left as it is, everywhere.
+        let s = Session::new("renderer-user");
+        let o = s.dir.join("out");
+        s.fake(
+            "systemctl",
+            &format!(
+                "#!/bin/sh\necho \"$@\" >> '{}/systemctl'\n\
+                 [ \"$2\" = show-environment ] && printf 'VK_DRIVER_FILES=/mine.json\\n'\n\
+                 exit 0\n",
+                o.display()
+            ),
+        );
+        s.run(&[("VK_DRIVER_FILES", String::from("/mine.json"))]);
+        assert!(
+            s.out("env")
+                .lines()
+                .any(|l| l == "VK_DRIVER_FILES=/mine.json")
+        );
+        assert!(!s.out("systemctl").contains("unset-environment"));
+    }
+
     /// A Qt platform theme the user chose stays (lot D-55).
     #[test]
     fn a_qt_platform_theme_set_before_the_session_stays() {
@@ -332,6 +405,41 @@ mod tests {
         let log = none.run(&[]);
         assert!(!log.contains("X11 tray icons"), "{log}");
         assert!(none.dir.join("out/bar").exists(), "{log}");
+    }
+
+    /// Lot DL-03: the dynamic lock's service starts with the desktop session, when it is
+    /// installed, and knows the lock mark; the game mode does not run it (ADR 0074).
+    #[test]
+    fn the_dynamic_lock_starts_with_the_desktop_only() {
+        let script = |o: &std::path::Path| {
+            format!(
+                "#!/bin/sh\necho \"$SHERLOCKOS_LOCK_MARK\" > '{}/dynamic-lock'\nsleep 3\n",
+                o.display()
+            )
+        };
+        let s = Session::new("dynamic-lock");
+        write(
+            &s.dir.join("bin/sherlockos-dynamic-lock"),
+            &script(&s.dir.join("out")),
+        );
+        let log = s.run(&[]);
+        assert!(
+            s.out("dynamic-lock").trim().ends_with("sherlockos-locked"),
+            "{log}"
+        );
+
+        let game = Session::new("dynamic-lock-game");
+        write(
+            &game.dir.join("bin/sherlockos-dynamic-lock"),
+            &script(&game.dir.join("out")),
+        );
+        write(
+            &game.dir.join("bin/sherlockos-games"),
+            "#!/bin/sh\nsleep 3\n",
+        );
+        let (status, log) = game.run_status_with(&["--game"], &[]);
+        assert!(status.success(), "{log}");
+        assert!(!game.dir.join("out/dynamic-lock").exists(), "{log}");
     }
 
     /// Lot A-28h: the conversations' service of Sherlock starts with the session, when it is

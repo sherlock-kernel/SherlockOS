@@ -94,7 +94,7 @@ fn timed(exchange: &Exchange) {
 /// How far a part that came at `born` has appeared at `now`, from 0 to 1.
 pub fn shown(born: Duration, now: Duration) -> f32 {
     let t = now.saturating_sub(born).as_secs_f32() / tokens::APPEAR.as_secs_f32();
-    sherlock_ui::motion::Ease::OutCubic.apply(t.clamp(0.0, 1.0))
+    sherlock_ui::motion::eased(sherlock_ui::motion::Ease::OutCubic, t)
 }
 
 /// The conversation: the exchanges, the last one running or not.
@@ -680,6 +680,20 @@ fn repeated_texts(texts: &[String], answer: &str) -> usize {
 mod tests {
     use super::*;
     use sherlock_3d::Mood;
+
+    /// Lot UX-03: a part of the conversation is whole from its first instant when nothing
+    /// may move.
+    #[test]
+    fn when_nothing_may_move_a_part_is_shown_at_once() {
+        let born = Duration::from_secs(3);
+        sherlock_ui::motion::set_thread_still(Some(false));
+        assert!(shown(born, born + Duration::from_millis(20)) < 1.0);
+        sherlock_ui::motion::set_thread_still(Some(true));
+        for after in [0, 1, 20, 200] {
+            assert_eq!(shown(born, born + Duration::from_millis(after)), 1.0);
+        }
+        sherlock_ui::motion::set_thread_still(None);
+    }
 
     fn running(request: &str) -> Conversation {
         let mut conversation = Conversation::default();
