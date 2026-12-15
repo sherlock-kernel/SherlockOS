@@ -69,3 +69,38 @@ auth-network-connect = Se connecter
 auth-network-wrong = Le mot de passe a été refusé. Réessaie.
 auth-network-detail-connection = Connexion
 auth-network-detail-secret = Secret demandé
+# The questions of the Bluetooth agent (lot UX-06): a device that asks to pair, a service.
+auth-bluetooth-pair = Appairage Bluetooth
+auth-bluetooth-service = Connexion Bluetooth
+auth-bluetooth-needed-confirm = « { $name } » demande à s'appairer. Vérifie qu'il affiche le même code.
+auth-bluetooth-needed-type = « { $name } » demande à s'appairer. Saisis ce code sur l'appareil, puis confirme.
+auth-bluetooth-needed-show = Pour appairer « { $name } », saisis ce code sur l'appareil, puis appuie sur Entrée.
+auth-bluetooth-service-audio = « { $name } » demande à se connecter pour le son.
+auth-bluetooth-service-input = « { $name } » demande à se connecter comme clavier ou souris.
+auth-bluetooth-service-files = « { $name } » demande à échanger des fichiers.
+auth-bluetooth-service-network = « { $name } » demande à partager une connexion réseau.
+auth-bluetooth-service-phone = « { $name } » demande l'accès aux contacts et aux messages.
+auth-bluetooth-service-other = « { $name } » demande à utiliser un service Bluetooth.
+auth-bluetooth-caution = N'accepte que si cette demande vient de toi.
+auth-bluetooth-confirm = Confirmer
+auth-bluetooth-refuse = Refuser
+auth-bluetooth-close = Fermer
+auth-bluetooth-detail-device = Appareil
+auth-bluetooth-detail-address = Adresse
+auth-bluetooth-detail-service = Service
+
+## The keyring's prompter (lot UX-04): what the keyring and GnuPG ask. The title and the
+## sentence are the caller's; these fill what it leaves empty.
+auth-keyring-title = Mot de passe demandé
+auth-keyring-title-new = Nouveau mot de passe
+auth-keyring-title-confirm = Confirmation demandée
+auth-keyring-needed = Un programme de la session attend ta réponse.
+auth-keyring-needed-by = « { $program } » attend ta réponse.
+auth-keyring-field-new = Nouveau mot de passe
+auth-keyring-field-again = Encore une fois
+auth-keyring-different = Les deux mots de passe ne sont pas les mêmes.
+auth-keyring-wrong = Le mot de passe a été refusé. Réessaie.
+auth-keyring-unlock = Déverrouiller
+auth-keyring-continue = Continuer
+auth-keyring-detail-caller = Demandé par
+auth-keyring-detail-title = Sujet

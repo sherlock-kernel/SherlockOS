@@ -1,0 +1,37 @@
+# A session of AirPods Pro, written frame by frame from LibrePods' documentation and the notes of
+# the owner's probe on the reference laptop (15 December 2026): the frames' shapes are the
+# documented ones, the values made up. One frame per line: `>` sent by the computer, `<` sent by
+# the earbuds, in hexadecimal. `!` marks a frame the parser must refuse.
+> 00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00
+< 01 00 04 00 00 00 01 00
+> 04 00 04 00 4d 00 ff 00 00 00 00 00 00 00
+< 04 00 04 00 2b 00 00 00
+> 04 00 04 00 0f 00 ff ff ff ff
+# Worn: left primary (first in the report), the case out of reach.
+< 04 00 04 00 04 00 03 04 01 52 02 01 02 01 4e 02 01 08 01 00 04 01
+< 04 00 04 00 06 00 00 00
+< 04 00 04 00 09 00 0d 03 00 00 00
+# A control command not used here (conversation awareness).
+< 04 00 04 00 09 00 28 01 00 00 00
+# The device information frame, strings not used.
+< 04 00 04 00 1d 00 02 d5 00 04 00 41 69 72 50 6f 64 73 00
+# Noise cancellation asked, then confirmed.
+> 04 00 04 00 09 00 0d 02 00 00 00
+< 04 00 04 00 09 00 0d 02 00 00 00
+# The secondary earbud taken out, then put back.
+< 04 00 04 00 06 00 00 01
+< 04 00 04 00 06 00 00 00
+# Transparency from the stem.
+< 04 00 04 00 09 00 0d 03 00 00 00
+# The primary taken out: the other one becomes primary (swap), the battery order follows.
+< 04 00 04 00 06 00 00 01
+< 04 00 04 00 04 00 02 02 01 4d 02 01 04 01 52 02 01
+# Garbage the parser refuses, state unchanged.
+! 04 00 04 00 04 00 03 04 01 52 02 01
+! 04 00 04 00 06 00 07 00
+! 04 00 04 00 09 00 0d 09 00 00 00
+! 04 00 04 00 04 00 01 04 01 c8 02 01
+! ff ff ff ff ff ff
+# Both put in the case: the case comes back in reach, charging.
+< 04 00 04 00 06 00 02 02
+< 04 00 04 00 04 00 03 02 01 4d 01 01 04 01 52 01 01 08 01 3c 01 01
