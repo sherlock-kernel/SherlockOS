@@ -1,0 +1,53 @@
+# The texts of the sharing agent, files with Apple devices (ADR 0072, lot AD-04). AirDrop is
+# Apple's trademark: it is named only to say what the feature is compatible with.
+
+share-app = Appareils Apple
+share-received = { $count ->
+    [one] Fichier reçu
+   *[other] { $count } fichiers reçus
+}
+share-show = Afficher dans Evidence
+share-links = { $count ->
+    [one] Lien reçu
+   *[other] { $count } liens reçus
+}
+share-links-not-opened = Les liens ne sont pas ouverts automatiquement.
+# Under the names listed in a notification.
+share-more = { $count ->
+    [one] et { $count } autre
+   *[other] et { $count } autres
+}
+share-failed = Réception interrompue
+share-failed-body = Le fichier n'a pas été reçu en entier. Demande à l'appareil de l'envoyer de nouveau.
+share-not-started = Impossible de recevoir des fichiers
+share-not-started-body = La carte Wi-Fi n'a pas répondu. Réessaie dans un instant.
+share-interrupted = Réception arrêtée
+share-interrupted-body = La réception s'est arrêtée avant la fin. Le fichier en cours n'a pas été reçu.
+share-wifi-back = Wi-Fi rétabli
+share-wifi-back-body = La réception est terminée et le Wi-Fi est de nouveau connecté.
+share-wifi-not-back = Le Wi-Fi ne s'est pas reconnecté
+share-wifi-not-back-body = La réception est terminée. Choisis ton réseau dans la barre pour te reconnecter.
+
+# The sheet before a window that cuts the Wi-Fi.
+share-confirm-title = Recevoir d'un appareil Apple ?
+share-confirm-body = { $minutes ->
+    [one] Ta carte Wi-Fi ne peut pas faire les deux à la fois : le Wi-Fi sera coupé le temps de recevoir, une minute pour qu'un appareil t'envoie quelque chose, puis il se reconnectera tout seul.
+   *[other] Ta carte Wi-Fi ne peut pas faire les deux à la fois : le Wi-Fi sera coupé le temps de recevoir, { $minutes } minutes pour qu'un appareil t'envoie quelque chose, puis il se reconnectera tout seul.
+}
+share-cancel = Annuler
+share-activate = Activer
+# A request. $sender is the name the device gives.
+share-request-title = { $count ->
+    [one] { $sender } veut t'envoyer un élément
+   *[other] { $sender } veut t'envoyer { $count } éléments
+}
+share-request-someone = Un appareil Apple
+share-request-where = Les fichiers acceptés vont dans Téléchargements.
+share-no-preview = Aperçu indisponible
+share-refuse = Refuser
+share-accept = Accepter
+# Stopping while a file is under way.
+share-stop-title = Arrêter la réception ?
+share-stop-body = Le fichier en cours sera perdu.
+share-continue = Continuer
+share-stop = Arrêter
