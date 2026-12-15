@@ -80,6 +80,7 @@ impl Source for Settings {
                 tile: Tile::Glyph(Glyph::Settings),
                 action: Action::Start(Self::command(id)),
                 app: None,
+                actions: Vec::new(),
             })
             .collect()
     }

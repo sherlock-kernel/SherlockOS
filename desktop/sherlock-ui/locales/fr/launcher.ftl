@@ -12,6 +12,12 @@ launcher-files = Fichiers
 launcher-sherlock = Sherlock
 launcher-settings = Réglages
 launcher-recent = Récents
+launcher-actions = Actions
+launcher-actions-key = Ctrl K
+launcher-open = Ouvrir
+launcher-reveal = Afficher dans Evidence
+launcher-copy-path = Copier le chemin
+launcher-open-with = Ouvrir avec { $app }
 launcher-copy = Entrée pour copier le résultat
 launcher-copied = Copié
 # The words that find a system command: folded, without accents, separated by spaces. The

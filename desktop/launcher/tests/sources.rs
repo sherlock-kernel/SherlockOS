@@ -275,6 +275,65 @@ mod tests {
         assert_eq!(titles(&next)[0], "Bluetooth");
     }
 
+    /// Lot A-46: Ctrl + K on a file: « Ouvrir », « Afficher dans Evidence », « Copier le
+    /// chemin », the other applications of its type, « Demander à Sherlock »; Escape comes
+    /// back to the results. Evidence is started on the file; the path is copied, the launcher
+    /// staying open; Sherlock's panel opens with the request written, not sent.
+    #[test]
+    fn a_file_s_actions_reveal_copy_and_ask() {
+        let home = home();
+        let (mut launcher, record) = launcher_on(&home.0, Clipboard::Toolkit);
+        let path = home.0.join("Été/Résumé final.txt");
+        let _ = launcher.update(Message::Query("resume final".into()));
+        assert_eq!(titles(&launcher)[0], "Résumé final.txt");
+        let results = titles(&launcher);
+        let _ = launcher.update(Message::Key(app::Key::Actions));
+        assert_eq!(sections(&launcher), [texts::ACTIONS.get()]);
+        assert_eq!(
+            titles(&launcher),
+            [
+                "Résumé final.txt",
+                texts::REVEAL.get(),
+                texts::COPY_PATH.get(),
+                texts::ASK.get()
+            ]
+        );
+        let _ = launcher.update(Message::Key(app::Key::Escape));
+        assert!(!launcher.closing && launcher.actions.is_none());
+        assert_eq!(titles(&launcher), results);
+
+        // « Afficher dans Evidence »: Evidence on the file, which it shows selected.
+        let _ = launcher.update(Message::Key(app::Key::Actions));
+        let _ = launcher.update(Message::Key(app::Key::Down));
+        enter(&mut launcher);
+        let started = record.started.lock().unwrap().clone();
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].program, "evidence");
+        assert_eq!(started[0].args, [path.clone().into_os_string()]);
+
+        let (mut launcher, _) = launcher_on(&home.0, Clipboard::Toolkit);
+        let _ = launcher.update(Message::Query("resume final".into()));
+        let _ = launcher.update(Message::Key(app::Key::Actions));
+        assert_eq!(
+            launcher.hits().nth(2).map(|h| &h.action),
+            Some(&Action::Copy(path.to_string_lossy().into_owned()))
+        );
+        let _ = launcher.update(Message::Key(app::Key::Up));
+        let _ = launcher.update(Message::Key(app::Key::Up));
+        // The last: « Demander à Sherlock », written in his field, not sent.
+        for _ in 0..3 {
+            let _ = launcher.update(Message::Key(app::Key::Down));
+        }
+        enter(&mut launcher);
+        assert!(launcher.sherlock && !launcher.closing);
+        assert!(
+            launcher.request.contains("Résumé final.txt"),
+            "{}",
+            launcher.request
+        );
+        assert!(launcher.conversation.exchanges.is_empty(), "not sent");
+    }
+
     /// An empty query shows nothing at all while there is no conversation to bring back.
     #[test]
     fn an_empty_query_shows_nothing() {
