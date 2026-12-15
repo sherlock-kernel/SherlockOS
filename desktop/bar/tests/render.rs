@@ -610,10 +610,12 @@ fn the_saved_networks_are_apart_from_the_others() {
                 network("Maison", 80, Security::Psk, true, true),
                 network("Gare SNCF", 92, Security::Open, false, false),
             ])));
-            let mut ui =
-                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
-            assert!(ui.find("RÉSEAUX CONNUS").is_err());
-            assert!(ui.find("AUTRES RÉSEAUX").is_ok() && ui.find("Gare SNCF").is_ok());
+            {
+                let mut ui =
+                    Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+                assert!(ui.find("RÉSEAUX CONNUS").is_err());
+                assert!(ui.find("AUTRES RÉSEAUX").is_ok() && ui.find("Gare SNCF").is_ok());
+            }
             // Nobody around: the others' label, « Aucun réseau trouvé. », and the hidden one.
             let _ = state.quick.update(wifi(Vec::new()));
             let mut ui =
