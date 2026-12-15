@@ -345,8 +345,9 @@ fn spawn(request: &Request, waits: &Waits) -> io::Result<Running> {
     }
 }
 
-/// A terminal of that size: its master side, and the side the command gets.
-fn open_pty(cols: u16, rows: u16) -> io::Result<(OwnedFd, OwnedFd)> {
+/// A terminal of that size: its master side, and the side the command gets (the engine gives
+/// one to `podman pull`, lot L-21).
+pub fn open_pty(cols: u16, rows: u16) -> io::Result<(OwnedFd, OwnedFd)> {
     let mut master = -1;
     let mut slave = -1;
     let size = libc::winsize {

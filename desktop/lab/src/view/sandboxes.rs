@@ -27,7 +27,7 @@ impl App {
         let p = color::palette();
         let mut content = Column::new().spacing(look::PAGE_GAP);
         match s.readiness {
-            None => return ui::description(t::SBX_READING.get()).into(),
+            None => return ui::busy_line(t::SBX_READING.get()),
             Some(Readiness::Ready(Isolation::MicroVm)) => {}
             Some(Readiness::Ready(Isolation::Container(fallback))) => {
                 content = content.push(
@@ -47,7 +47,7 @@ impl App {
             content = content.push(self.form_view(form));
         }
         match &s.list {
-            None => content = content.push(ui::description(t::SBX_READING.get())),
+            None => content = content.push(ui::busy_line(t::SBX_READING.get())),
             Some(Err(failure)) => {
                 content = content.push(
                     ui::description(sandbox_engine::text::failure(failure, &self.user))
@@ -356,7 +356,7 @@ impl App {
         let snapshots = match &s.snapshots {
             None => {
                 return lines
-                    .push(ui::description(t::SBX_SNAPSHOTS_READING.get()))
+                    .push(ui::busy_line(t::SBX_SNAPSHOTS_READING.get()))
                     .into();
             }
             Some(Err(failure)) => {

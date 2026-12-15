@@ -74,8 +74,8 @@ _target="${SHERLOCKOS_CARGO_TARGET_DIR:-target}"
 
 # The binaries of the workspace that the packages ship.
 _programs=(
-  compositor bar dock launcher apps clipboard-panel companion auth-agent notifications lock
-  autostart
+  compositor bar dock launcher apps clipboard-panel companion auth-agent share-agent
+  notifications lock autostart dynamic-lock
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
 )
@@ -156,9 +156,13 @@ package_sherlockos-shell() {
   backup=(etc/pam.d/sherlockos-lock)
   cd "sherlockos-$pkgver"
   _install_programs bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
-    sherlockos-auth \
+    sherlockos-auth sherlockos-share sherlockos-dynamic-lock \
     notifications sherlockos-lock sherlockos-autostart sherlock-app sherlock-conversations \
     sherlockos-games
+  # The sharing agent (ADR 0072), started by the session bus when the bar first asks it; it
+  # offers nothing unless Owly (sherlockos-hardware) says the card can.
+  install -Dm644 desktop/share-agent/session/org.sherlockos.Share1.service \
+    "$pkgdir/usr/share/dbus-1/services/org.sherlockos.Share1.service"
   install -Dm755 desktop/compositor/session/sherlockos-session \
     "$pkgdir/usr/lib/sherlockos/sherlockos-session"
   install -Dm755 desktop/compositor/session/sherlockos-mode \
@@ -242,6 +246,10 @@ package_sherlockos-control-room() {
   ln -s ../lib/sherlockos/control-room "$pkgdir/usr/bin/control-room"
   install -Dm644 desktop/control-room/control-room.desktop \
     "$pkgdir/usr/share/applications/control-room.desktop"
+  # A saved Wi-Fi network's password is shown after polkit let it (lot UX-30): the action
+  # Control Room checks for itself, with no program run as root.
+  install -Dm644 desktop/control-room/org.sherlockos.wifi.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.wifi.policy"
 }
 
 package_sherlockos-portal() {
