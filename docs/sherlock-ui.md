@@ -260,6 +260,47 @@ fn subscription(&self) -> Subscription<Message> {
 // in update: Message::Focus(direction) => return focus::advance(direction),
 ```
 
+Since lot UX-09:
+
+- `focus::advance_seen(direction)` moves the focus, then scrolls what took it into view
+  (`focus::reveal`, an operation: every scroller around the focused component is scrolled
+  just enough for it to show whole, its ring included, the innermost first; nothing moves
+  when it shows already). Without it, Tab in a page longer than its window puts the focus on
+  a component nobody sees. The installer has had its own since its lot (`installer::keys`).
+- `Focusable::on_arrow(..)` gives the arrow keys to a component among its like, while it
+  has the focus. `focus::grid_step(arrow, index, count, columns)` says where an arrow leads
+  in a grid whose cells follow one another in the focus order (one column: a list): so many
+  steps of the focus, forward or back, and nothing at an edge, so that the focus never
+  leaves the grid for whatever stands beside it. `focus::advance_by(direction, steps)`
+  runs it, and scrolls. Supplies' cards and tiles do.
+- `focus::Stops` is an operation that lists what Tab reaches, in its order: where each stop
+  is laid, whether it shows in the scrollers around it, and which has the focus.
+- `probe::Probe` (feature `probe`, for `[dev-dependencies]` only: it brings `iced_test`) is
+  a window without a screen for the tests of a program at the keyboard:
+  `Probe::new(app.view(), size)`, then `stops`, `tab`, `focus`, `reveal`, `press`, and two
+  sweeps: `by_keyboard` presses Enter on every stop, `by_pointer` clicks every few pixels of
+  the window. A program can be used without a pointer when everything the second sends,
+  the first sends too: `everything_the_pointer_presses_the_keyboard_presses_too` in
+  Supplies and in the Lab. The sweep sees what sends a message on a click; a dropdown, which
+  opens a menu without one, is not seen.
+
+Since lot UX-09c the slider, the dropdown and the list button take the keyboard; until then
+Tab passed them by, and a volume or a choice among a few could be changed with the pointer
+only, in Control Room, the bar's panels, the installer, the Lab and the game library.
+
+| Component | With the focus |
+| --- | --- |
+| `component::slider`, `held_slider` | A stop of Tab with the ring. Right and up raise it, left and down lower it, by `SLIDER_STEP` (5 of 100), never past its ends; `held_slider` tells its owner it is let go after each step, as the pointer does. A slider without an action is no stop |
+| `component::dropdown` | A stop of Tab with the ring. Down and right take the next choice, up and left the one before, in place, as a closed list does on most desktops; nothing at the ends. Enter does nothing: iced's `pick_list` opens with the pointer only and its menu reads no key |
+| `list_button` (Control Room's lists, popups on Wayland) | The same arrows; Enter and Space open the list where the field is, as a click does |
+
+They are built on `Focusable::stop(content, radius)`, a stop without an action of its own
+whose pointer stays the content's, with `on_arrow`, `after_arrow` (a message after each one
+an arrow sent) and `press_through` (Enter and Space press the content in its middle, for a
+content that must know where it is when pressed). Tests: `tests/keys.rs`. Not done: a menu
+of our own for `dropdown`, opened and walked at the keyboard; Home, End and the page keys
+on a slider.
+
 ### Icons
 
 An icon is an SVG path on the 24 grid (`icon::Icon::path`). The shared frame (1.7 stroke,
@@ -1031,10 +1072,10 @@ that the edges stay one pixel soft.
   is and gives its rounded bounds to iced_exwlshell as the blur region of the surface
   (`ext_background_effect_v1`). The dock and its menu, the top bar, the notification bubbles and
   the launcher's panel are wrapped in it. The tint and the border stay the content's style.
-  `.lifted(opacity)` (lot UI-16) draws past its bounds a dark rim (`Palette::dock_rim`) and a
-  soft shadow (`surface::lift`: iced's blurred quad shadow on the GPU, rings in software, so
-  that nothing shows through the glass): the dock's, so that it keeps an edge on a white
-  window.
+  `.lifted(opacity)` (lot UI-16) draws past its bounds a soft shadow (`surface::lift`: iced's
+  blurred quad shadow on the GPU, rings in software, so that nothing shows through the glass):
+  the dock's, so that it keeps an edge on a white window. No line of its own: the glass's
+  border is its one edge (lot UI-17 took out the dark rim UI-16 drew outside it).
 - **A window's glass sidebar** (lot Q-289, after E-22): `sidebar_window(above, sidebar, page,
   below)` lays Evidence's and Control Room's wide window: the bars across, the sidebar of glass
   of the given width, a line, the page. The window's body is painted in one piece under all of

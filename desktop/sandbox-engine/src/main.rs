@@ -68,11 +68,16 @@ fn command(engine: &Engine, args: &[String]) -> Result<ExitCode, Said> {
             }
         }
         "create" => create(engine, rest)?,
-        "run" => return run(engine, name()?, after_dashes(rest)?, false),
+        "run" => return run(engine, name()?, after_dashes(rest)?, false, None),
         "shell" => {
             let argv = after_dashes(rest).unwrap_or_default();
-            return run(engine, name()?, argv, true);
+            return run(engine, name()?, argv, true, None);
         }
+        "open" => {
+            let file = PathBuf::from(rest.first().ok_or(Said::Usage)?);
+            return quick(engine, "suspect", Some(&file));
+        }
+        "quick" => return quick(engine, name()?, None),
         "start" => {
             engine.start(name()?)?;
             out(&t!("sandbox-started", name = name()?));
@@ -215,20 +220,89 @@ fn create(engine: &Engine, rest: &[String]) -> Result<(), Said> {
         }
     }
     spec.owner = Owner::Cli;
-    let made = engine.create(&spec, &mut |step| {
-        out(&match step {
-            Step::Pulling => t!("sandbox-step-pulling"),
-            Step::Network => t!("sandbox-step-network"),
-            Step::Creating => t!("sandbox-step-creating"),
-            Step::Starting => t!("sandbox-step-starting"),
-        });
-    })?;
+    let made = engine.create(&spec, &mut |step| out(&step_said(step)))?;
     if let Some(file) = file {
         let inside = engine.copy_in(&made.spec.name, &file)?;
         out(&t!("sandbox-copied", path = inside));
     }
     made_said(&made);
     Ok(())
+}
+
+/// `quick <preset>`, the « Bac à sable » entry of the launcher and its actions, and `open
+/// <file>`, « Ouvrir dans un bac à sable » of Evidence (lot L-19): a throwaway sandbox of the
+/// preset under a free name, the file copied to `/suspect` and the shell there, the browser's
+/// page opened; once the shell ends, the sandbox is thrown away with all it held.
+fn quick(engine: &Engine, id: &str, file: Option<&std::path::Path>) -> Result<ExitCode, Said> {
+    let preset = spec::preset(id).ok_or(Said::Usage)?;
+    let taken: Vec<String> = engine
+        .list(false)?
+        .iter()
+        .map(|s| s.name().to_owned())
+        .collect();
+    let mut name = preset.id.to_owned();
+    let mut n = 2;
+    while taken.contains(&name) {
+        name = format!("{}-{n}", preset.id);
+        n += 1;
+    }
+    let mut spec = preset.spec(&name);
+    spec.owner = Owner::Cli;
+    spec.throwaway = true;
+    // The terminal closed, the shell sees its input end and the sandbox is still thrown away
+    // below: the hangup does not end this process first.
+    // SAFETY: SIG_IGN for SIGHUP, set before any thread of this command starts.
+    unsafe {
+        libc::signal(libc::SIGHUP, libc::SIG_IGN);
+    }
+    let made = engine.create(&spec, &mut |step| out(&step_said(step)))?;
+    made_said(&made);
+    let mut cwd = None;
+    let mut ready = Ok(());
+    if let Some(file) = file {
+        ready = engine.copy_in(&name, file).map(|inside| {
+            out(&t!("sandbox-copied", path = inside));
+            out(&t!("sandbox-open-hint"));
+            cwd = Some(spec::SUSPECT_INSIDE);
+        });
+    }
+    if preset.run_image_command {
+        for (_, host) in made.ports.iter().filter(|(p, _)| *p != engine::GUEST_PORT) {
+            browse(*host);
+        }
+    }
+    let code = match ready {
+        Ok(()) => {
+            if file.is_none() {
+                out(&t!("sandbox-quick-hint"));
+            }
+            run(engine, &name, Vec::new(), true, cwd)
+        }
+        Err(failure) => Err(failure.into()),
+    };
+    let _ = engine.stop(&name);
+    out(&t!("sandbox-thrown", name = name.as_str()));
+    code
+}
+
+/// A sandbox's page in the browser, on the host's loopback.
+fn browse(port: u16) {
+    let _ = std::process::Command::new("xdg-open")
+        .arg(format!("http://127.0.0.1:{port}/"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|mut child| thread::spawn(move || child.wait()));
+}
+
+fn step_said(step: Step) -> String {
+    match step {
+        Step::Pulling => t!("sandbox-step-pulling"),
+        Step::Network => t!("sandbox-step-network"),
+        Step::Creating => t!("sandbox-step-creating"),
+        Step::Starting => t!("sandbox-step-starting"),
+    }
 }
 
 fn made_said(made: &sandbox_engine::Sandbox) {
@@ -285,10 +359,17 @@ fn size(bytes: u64) -> String {
 
 /// Runs a command in the sandbox, in a terminal when `tty` and this one is a terminal, and
 /// gives back its code.
-fn run(engine: &Engine, name: &str, argv: Vec<String>, tty: bool) -> Result<ExitCode, Said> {
+fn run(
+    engine: &Engine,
+    name: &str,
+    argv: Vec<String>,
+    tty: bool,
+    cwd: Option<&str>,
+) -> Result<ExitCode, Said> {
     let terminal = tty && io::stdin().is_terminal() && io::stdout().is_terminal();
     let request = Request {
         argv,
+        cwd: cwd.map(str::to_owned),
         tty: terminal.then(window_size),
         ..Request::default()
     };
@@ -300,7 +381,13 @@ fn run(engine: &Engine, name: &str, argv: Vec<String>, tty: bool) -> Result<Exit
         let mut buffer = [0u8; 8192];
         loop {
             match stdin.read(&mut buffer) {
-                Ok(0) | Err(_) => {
+                Ok(0) => {
+                    let _ = input.end();
+                    break;
+                }
+                // The terminal is gone: its shell is hung up, as a closed window does.
+                Err(_) => {
+                    let _ = input.signal(libc::SIGHUP);
                     let _ = input.end();
                     break;
                 }

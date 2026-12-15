@@ -3917,7 +3917,7 @@ of the windows, the name of its screen and the rectangle of the icon as it draws
 else crosses the protocol, no image goes to the dock. Within ADR 0021: a request of the private
 protocol, offered on the shell socket only.
 
-- **The strip.** A panel of the dock's glass (`dock_glass` over `dock_backing` since UI-16, and `dock_border`, since lot D-72: it was the menus' navy) with its blur and shadow (radius 20), 12 above the icon
+- **The strip.** A panel of the dock's glass (`dock_glass` over `dock_backing` since UI-16, and `dock_border`, the dock's one soft line since UI-17, since lot D-72: it was the menus' navy) with its blur and shadow (radius 20), 12 above the icon
   (`GAP`, the dock menu's), centered on it and kept 8 from the screen's edges; on a dock along
   the left or right edge, beside the icon. One card per window in the order given, 216 wide
   (narrower down to 96 when they do not fit the screen, and only as many as fit): the title on

@@ -129,6 +129,7 @@ evidence-ask-convert = Convert…
 evidence-ask-duplicates = Find duplicates
 evidence-default-app = Default application
 evidence-terminal-here = Terminal, in this folder
+evidence-open-in-sandbox = Open in a sandbox
 evidence-other-app = Other application…
 evidence-always-short = Always open this kind this way
 evidence-always = Always open this kind of file with this application

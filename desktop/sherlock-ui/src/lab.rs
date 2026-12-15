@@ -25,6 +25,8 @@ pub const NOTICE_MAX_WIDTH: f32 = 560.0;
 pub const ROW_HEIGHT: f32 = 56.0;
 pub const ROW_GAP: f32 = 2.0;
 pub const STATE_WIDTH: f32 = 220.0;
+/// The shelves over what Docker keeps (lot L-20).
+pub const SHELVES_WIDTH: f32 = 480.0;
 /// Narrower than this, the list puts a container's actions under its name and state.
 pub const NARROW_LIST: f32 = 820.0;
 /// Narrower than this, a template's buttons go under its texts.
@@ -216,15 +218,125 @@ pub mod text {
 
     /// « Il y a 3 min · 48 Mo »: a snapshot's age, in its largest whole unit, and its size.
     pub fn sbx_taken(seconds: i64, size: u64) -> String {
+        crate::t!(
+            "lab-sbx-taken",
+            age = age(seconds),
+            size = crate::texts::size(size)
+        )
+    }
+    /// What Docker keeps besides the containers (lot L-20): the shelves, a row per image,
+    /// volume or network, the prunes, a pull, the Compose projects.
+    pub const DK_CONTAINERS: Tr = Tr("lab-dk-containers");
+    pub const DK_IMAGES: Tr = Tr("lab-dk-images");
+    pub const DK_VOLUMES: Tr = Tr("lab-dk-volumes");
+    pub const DK_NETWORKS: Tr = Tr("lab-dk-networks");
+    pub const DK_READING: Tr = Tr("lab-dk-reading");
+    pub const DK_NO_IMAGE: Tr = Tr("lab-dk-no-image");
+    pub const DK_NO_VOLUME: Tr = Tr("lab-dk-no-volume");
+    pub const DK_NO_NETWORK: Tr = Tr("lab-dk-no-network");
+    pub const DK_PROJECTS: Tr = Tr("lab-dk-projects");
+    pub const DK_PULL_LABEL: Tr = Tr("lab-dk-pull-label");
+    pub const DK_PULL_PLACEHOLDER: Tr = Tr("lab-dk-pull-placeholder");
+    pub const DK_PULL: Tr = Tr("lab-dk-pull");
+    pub const DK_PULL_INVALID: Tr = Tr("lab-dk-pull-invalid");
+    pub const DK_REMOVE: Tr = Tr("lab-dk-remove");
+    pub const DK_REMOVED: Tr = Tr("lab-dk-removed");
+    pub const DK_PRUNE_IMAGES: Tr = Tr("lab-dk-prune-images");
+    pub const DK_PRUNE_CACHE: Tr = Tr("lab-dk-prune-cache");
+    pub const DK_PRUNE_VOLUMES: Tr = Tr("lab-dk-prune-volumes");
+    pub const DK_PRUNE_NETWORKS: Tr = Tr("lab-dk-prune-networks");
+    pub const DK_PRUNE_IMAGES_ASK: Tr = Tr("lab-dk-prune-images-ask");
+    pub const DK_PRUNE_CACHE_ASK: Tr = Tr("lab-dk-prune-cache-ask");
+    pub const DK_PRUNE_VOLUMES_ASK: Tr = Tr("lab-dk-prune-volumes-ask");
+    pub const DK_PRUNE_NETWORKS_ASK: Tr = Tr("lab-dk-prune-networks-ask");
+
+    /// « Images 4,2 Go · volumes 130 Mo · cache de build 12 Ko ».
+    pub fn dk_room(images: u64, volumes: u64, cache: u64) -> String {
+        use crate::texts::size;
+        crate::t!(
+            "lab-dk-room",
+            images = size(images),
+            volumes = size(volumes),
+            cache = size(cache)
+        )
+    }
+
+    pub fn dk_untagged(digits: &str) -> String {
+        crate::t!("lab-dk-untagged", id = digits)
+    }
+
+    /// « 150 Mo · utilisée par 2 conteneurs · il y a 3 j ».
+    pub fn dk_image_line(size: u64, containers: u32, seconds: i64) -> String {
+        crate::t!(
+            "lab-dk-image-line",
+            size = crate::texts::size(size),
+            count = containers,
+            age = age(seconds)
+        )
+    }
+
+    /// « 42 Mo · monté par un conteneur · projet site ».
+    pub fn dk_volume_line(size: Option<u64>, containers: u32, project: Option<&str>) -> String {
+        let size = size.map_or_else(|| crate::t!("lab-dk-size-unknown"), crate::texts::size);
+        let line = crate::t!("lab-dk-volume-line", size = size, count = containers);
+        match project {
+            Some(project) => crate::t!("lab-dk-with-project", line = line, project = project),
+            None => line,
+        }
+    }
+
+    /// « bridge · 2 conteneurs », « host · réseau de Docker ».
+    pub fn dk_network_line(driver: &str, containers: u32, builtin: bool) -> String {
+        match builtin {
+            true => crate::t!("lab-dk-network-builtin", driver = driver),
+            false => crate::t!("lab-dk-network-line", driver = driver, count = containers),
+        }
+    }
+
+    pub fn dk_project_running(running: usize, total: usize, dir: &str) -> String {
+        crate::t!(
+            "lab-dk-project-running",
+            running = running,
+            total = total,
+            dir = dir
+        )
+    }
+
+    pub fn dk_project_stopped(dir: &str) -> String {
+        crate::t!("lab-dk-project-stopped", dir = dir)
+    }
+
+    pub fn dk_pulling(image: &str) -> String {
+        crate::t!("lab-dk-pulling", image = image)
+    }
+
+    pub fn dk_pulled(image: &str) -> String {
+        crate::t!("lab-dk-pulled", image = image)
+    }
+
+    pub fn dk_removing(what: &str) -> String {
+        crate::t!("lab-dk-removing", what = what)
+    }
+
+    pub fn dk_remove_ask(name: &str) -> String {
+        crate::t!("lab-dk-remove-ask", name = name)
+    }
+
+    pub fn dk_freed(bytes: u64) -> String {
+        crate::t!("lab-dk-freed", size = crate::texts::size(bytes))
+    }
+
+    /// An age in its largest whole unit: « il y a 3 min ».
+    fn age(seconds: i64) -> String {
         let seconds = seconds.max(0);
-        let age = match seconds {
+        match seconds {
             ..60 => crate::t!("lab-seconds", count = seconds),
             60..3600 => crate::t!("lab-minutes", count = seconds / 60),
             3600..86_400 => crate::t!("lab-hours", count = seconds / 3600),
             _ => crate::t!("lab-days", count = seconds / 86_400),
-        };
-        crate::t!("lab-sbx-taken", age = age, size = crate::texts::size(size))
+        }
     }
+
     /// The project templates (lot L-14): the catalog, the form of a project, the project made.
     pub const TEMPLATES: Tr = Tr("lab-templates");
     pub const TEMPLATES_LINE: Tr = Tr("lab-templates-line");
