@@ -526,6 +526,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-10 | A command asked in words: with the choice made (« Affichage » menu), `# some words` then Enter at the prompt asks Sherlock for one command, shown on a card above the prompt and typed on the line only on « Insérer », never run by him | Done |
 | T-14 | Inquiry takes the files a Flatpak application drags: the document portal's key read with the list, the paths the portal gives for it typed (`RetrieveFiles`), the list as before without it | Done |
 | T-06b | Inquiry shows the notifications programs ask for (OSC 777 `notify`, OSC 9), which pass through `ssh`: a remote command's end told, by hand or from the remote `~/.bashrc` (snippet in `docs/terminal.md`); only when the window or the pane is elsewhere, one every 3 s a pane at most | Done |
+| T-16 | The remote workspace, planned and its store ready (`docs/design/remote-workspace.md`: Termius, Royal TSX, Tabby, Warp, Transmit 5 and Cyberduck against what we have, and the lots T-15 to T-22, E-38 to E-41); `remote-hosts` version 2 and its migration: a host's protocol (Evidence's FTP, WebDAV, SMB too, never written for OpenSSH), group, system, identity, port forwarding rules, startup command, variables, agent forwarding, text size, folder and bookmarks; identities apart from hosts, snippets and the connections' history beside them; `probe`, whether a host answers and the system its SSH banner names; Inquiry's form keeps what it does not show | Done |
 
 ## Store
 
