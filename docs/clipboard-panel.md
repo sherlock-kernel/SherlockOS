@@ -78,9 +78,21 @@ follows the keys and stays on its item when the history changes, the previews, t
 the thumbnail limits (`app.rs`, `history.rs`). The protocol itself is tested from the
 compositor's side, in `desktop/compositor/tests/clipboard.rs`.
 
-## Layer-shell on the shell socket (lot D-46)
+## Layer-shell on the shell socket (lots D-46, Q-287)
 
-Once lot D-46 (#164) offers layer-shell on the shell socket only, the panel takes the shell
-connection the way the other programs of the shell do: `with_connection:
-Some(shell_protocol::connect.into())` in its `ExWlSettings`. Until then it opens its surface on
-the session's socket, and reads the history on the shell socket.
+The compositor offers layer-shell on the shell socket only (lot D-46). The panel opens its
+surface there, as the launcher and the other programs of the shell do: `with_connection:
+Some(shell_protocol::connect.into())` in its `ExWlSettings` (`clipboard_panel::wl_settings`).
+D-46 left the panel on the session's socket, where iced_exwlshell found no layer-shell and
+panicked (« We need layershell here »): Super + V opened nothing until lot Q-287.
+
+Before iced starts, `clipboard_panel::check_globals` connects the same way and checks that
+`wl_compositor` and `zwlr_layer_shell_v1` are offered (`shell_protocol::missing_globals`).
+Without them, the panel logs an error naming what is missing and exits with a failure, never a
+panic.
+
+`desktop/compositor/tests/shell_program_globals.rs` follows the chain from the compositor's
+side: a session's sockets in a private `XDG_RUNTIME_DIR`, Super + V pressed, and the program it
+starts, in the environment the compositor gives it, connecting with `shell_protocol::connect`.
+It must find the globals the panel needs and the clipboard history there, while the session's
+socket still offers no layer-shell.

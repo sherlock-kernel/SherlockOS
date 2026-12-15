@@ -40,8 +40,49 @@ pub fn surface() -> LayerShellSettings {
     }
 }
 
+/// The globals the panel cannot open without: its surface is a layer-shell one. The history is
+/// not among them: without it, the panel says so.
+pub const NEEDED: [&str; 2] = ["wl_compositor", shell_protocol::LAYER_SHELL];
+
+/// Why the panel did not open.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("no Wayland connection: {0}")]
+    Connect(#[from] wayland_client::ConnectError),
+    #[error("the compositor's globals: {0}")]
+    Globals(#[from] wayland_client::globals::GlobalError),
+    #[error("the compositor does not offer {0:?} on the panel's connection (the shell socket)")]
+    Missing(Vec<&'static str>),
+    #[error("{0}")]
+    Shell(#[from] iced_exwlshell::Error),
+}
+
+/// The panel's Wayland settings: its surface, on the shell socket, the only one where the
+/// compositor offers layer-shell (lot D-46). On the session's socket, iced_exwlshell found no
+/// layer-shell and panicked: Super + V opened nothing (lot Q-287).
+pub fn wl_settings() -> ExWlSettings {
+    ExWlSettings {
+        with_connection: Some(shell_protocol::connect.into()),
+        layer_settings: surface(),
+        ..ExWlSettings::default()
+    }
+}
+
+/// Checks, on the connection `wl_settings` opens, that the compositor offers what the panel
+/// needs: an error to log rather than iced_exwlshell's panic.
+pub fn check_globals() -> Result<(), Error> {
+    let connection = shell_protocol::connect()?;
+    let missing = shell_protocol::missing_globals(&connection, &NEEDED)?;
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Missing(missing))
+    }
+}
+
 /// Runs the panel until an item is put back or Escape closes it.
-pub fn run() -> Result<(), iced_exwlshell::Error> {
+pub fn run() -> Result<(), Error> {
+    check_globals()?;
     launcher::apply_theme();
     iced_exwlshell::daemon(boot, namespace, Panel::update, Panel::view)
         .theme(|_: &Panel, _| Some(theme::theme()))
@@ -54,11 +95,9 @@ pub fn run() -> Result<(), iced_exwlshell::Error> {
             (info.shell == ShellType::LayerShell).then_some(Message::Surface(info.window))
         })
         .settings(launcher::settings())
-        .wl_settings(ExWlSettings {
-            layer_settings: surface(),
-            ..ExWlSettings::default()
-        })
-        .run()
+        .wl_settings(wl_settings())
+        .run()?;
+    Ok(())
 }
 
 fn boot() -> (Panel, iced::Task<Message>) {
@@ -67,4 +106,15 @@ fn boot() -> (Panel, iced::Task<Message>) {
 
 fn namespace() -> String {
     String::from(NAMESPACE)
+}
+
+#[cfg(test)]
+mod tests {
+    /// Lot Q-287: the panel opened its surface on the session's socket, where the compositor
+    /// offers no layer-shell, and panicked; it now takes the shell socket, as the launcher.
+    #[test]
+    fn the_panel_opens_its_surface_on_the_shell_socket() {
+        assert!(super::wl_settings().with_connection.is_some());
+        assert!(super::NEEDED.contains(&shell_protocol::LAYER_SHELL));
+    }
 }
