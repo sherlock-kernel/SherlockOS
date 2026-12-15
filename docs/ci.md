@@ -133,8 +133,9 @@ minutes instead of one and a half to three hours, and six jobs instead of fourte
 | `ci-sandbox.yml`: `sandbox-vm` (by its own `paths`, not `changes.sh`) | `desktop/sandbox-engine/`, `desktop/sandbox-guest/`, `ci-sandbox.yml`, `.github/scripts/sandbox-vm.sh` |
 
 `sandbox-vm` boots real microVMs with Podman and `krun` in an Arch container given the runner's
-`/dev/kvm` (`docs/sandboxes.md`); the rest of the sandboxes' tests run in `verify` against a
-fake Podman. It is not a required check.
+`/dev/kvm` (`docs/sandboxes.md`), then times them against budgets (lot L-21,
+`tests/boot_time.rs`: a warm start, a creation from a local image, a stop); the rest of the
+sandboxes' tests run in `verify` against a fake Podman. It is not a required check.
 
 The first list is `full_paths` of `changes.sh`. What it leaves out is compiled and tested by
 `checks` and `verify` on every pull request: the rest of `desktop/` and `sherlock/`, `Cargo.toml`
