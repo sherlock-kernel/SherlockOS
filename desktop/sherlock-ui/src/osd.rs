@@ -1,5 +1,6 @@
 //! The on-screen display of the media keys (lot D-35): a pill of glass in the bottom middle of
-//! the screen, above the dock, with an icon and a gauge. The compositor draws it. No board draws
+//! the screen, above the dock, with an icon and a gauge; the lock keys' says whether the lock is
+//! on (lot D-80a). The compositor draws it. No board draws
 //! it: the measures below are choices of the lot, taken from the panel and dock tokens, to
 //! review with the design. See `docs/media-keys.md`.
 
@@ -83,6 +84,14 @@ const _: () = {
 pub const MICROPHONE_ON: crate::i18n::Tr = crate::i18n::Tr("compositor-microphone-on");
 pub const MICROPHONE_OFF: crate::i18n::Tr = crate::i18n::Tr("compositor-microphone-off");
 
+/// What the pill of a lock key says (lot D-80a), on and off.
+pub const CAPS_LOCK_ON: crate::i18n::Tr = crate::i18n::Tr("compositor-caps-lock-on");
+pub const CAPS_LOCK_OFF: crate::i18n::Tr = crate::i18n::Tr("compositor-caps-lock-off");
+pub const NUM_LOCK_ON: crate::i18n::Tr = crate::i18n::Tr("compositor-num-lock-on");
+pub const NUM_LOCK_OFF: crate::i18n::Tr = crate::i18n::Tr("compositor-num-lock-off");
+pub const SCROLL_LOCK_ON: crate::i18n::Tr = crate::i18n::Tr("compositor-scroll-lock-on");
+pub const SCROLL_LOCK_OFF: crate::i18n::Tr = crate::i18n::Tr("compositor-scroll-lock-off");
+
 /// What the pill shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -91,6 +100,10 @@ pub enum Kind {
     Brightness,
     /// The keyboard backlight.
     Keyboard,
+    /// The lock keys (lot D-80a): on, or off (`muted`, as the microphone).
+    CapsLock,
+    NumLock,
+    ScrollLock,
 }
 
 impl Kind {
@@ -103,12 +116,30 @@ impl Kind {
             (Self::Microphone, true) => Icon::MicrophoneMuted,
             (Self::Brightness, _) => Icon::Brightness,
             (Self::Keyboard, _) => Icon::KeyboardBrightness,
+            (Self::CapsLock, _) => Icon::CapsLock,
+            (Self::NumLock, _) => Icon::NumLock,
+            (Self::ScrollLock, _) => Icon::ScrollLock,
         }
     }
 
-    /// The microphone has no gauge: only whether it listens.
+    /// The microphone and the lock keys have no gauge: only whether they are on.
     pub const fn has_gauge(self) -> bool {
-        !matches!(self, Self::Microphone)
+        self.words(false).is_none()
+    }
+
+    /// What a pill without a gauge says, on or `off`.
+    pub const fn words(self, off: bool) -> Option<crate::i18n::Tr> {
+        Some(match (self, off) {
+            (Self::Microphone, false) => MICROPHONE_ON,
+            (Self::Microphone, true) => MICROPHONE_OFF,
+            (Self::CapsLock, false) => CAPS_LOCK_ON,
+            (Self::CapsLock, true) => CAPS_LOCK_OFF,
+            (Self::NumLock, false) => NUM_LOCK_ON,
+            (Self::NumLock, true) => NUM_LOCK_OFF,
+            (Self::ScrollLock, false) => SCROLL_LOCK_ON,
+            (Self::ScrollLock, true) => SCROLL_LOCK_OFF,
+            (Self::Volume | Self::Brightness | Self::Keyboard, _) => return None,
+        })
     }
 }
 
@@ -150,6 +181,12 @@ mod tests {
         assert!(!Kind::Microphone.has_gauge());
         assert!(Kind::Brightness.has_gauge());
         assert_eq!(Kind::Keyboard.icon(false), Icon::KeyboardBrightness);
+        // The lock keys say whether they are on, with their glyph (lot D-80a).
+        assert!(!Kind::CapsLock.has_gauge() && !Kind::NumLock.has_gauge());
+        assert_eq!(Kind::CapsLock.words(false), Some(CAPS_LOCK_ON));
+        assert_eq!(Kind::NumLock.words(true), Some(NUM_LOCK_OFF));
+        assert_eq!(Kind::ScrollLock.icon(true), Icon::ScrollLock);
+        assert_eq!(Kind::Volume.words(false), None);
     }
 
     #[test]
