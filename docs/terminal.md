@@ -196,6 +196,44 @@ offers.
 - **Bounded.** 32 MiB at most, each piece awaited 5 s, read off the protocol's thread; 10,000
   files.
 
+## Saved hosts (lot T-05)
+
+![The saved hosts, Ctrl+Shift+H](terminal/terminal-hosts.png)
+
+A connection manager in the manner of Termius, on OpenSSH. The hosts are those of
+`desktop/remote-hosts` (`docs/remote-hosts.md`), which Evidence's SFTP reads too.
+
+- **Quick connect.** Ctrl+Shift+H (or « Se connecter à un hôte » in the palette) lists the
+  hosts: favourites first, then the most recent, then by name; each with its color and its
+  address, filtered by name, address or tag as typed. Enter opens a new tab running
+  `ssh <alias>`, named after the host, its dot and line in the host's color. « Modifier » on a
+  row opens its form; « Nouvel hôte… » and « Importer depuis ~/.ssh » end the list.
+- **The form.** Name, address, user, port, login (agent and keys, a key, a password), the key's
+  file, a host to go through (`ProxyJump`), tags, the tabs' color, « En tête de liste ». A value
+  OpenSSH would read as more than one word is refused, said under the form. Saving writes the
+  file and `~/.ssh/sherlockos-hosts`, included once from `~/.ssh/config` (hand-written entries
+  are never changed). A host imported from `~/.ssh/config` keeps its address and login there:
+  only its name, tags, color and place are Inquiry's.
+- **Secrets.** The password or the key's passphrase typed in the form goes to the session's
+  keyring (`org.sherlockos.RemoteHost`), never in a file. When the keyring holds it, ssh asks
+  Inquiry for it (`SSH_ASKPASS` is Inquiry itself, run with `INQUIRY_ASKPASS_HOST`,
+  `SSH_ASKPASS_REQUIRE=force`): the helper answers a password or a passphrase question only,
+  never a host key's nor a second factor's. Without it, ssh asks in the tab, as usual.
+- **Keys in one click.** « Générer une clé » makes `~/.ssh/id_ed25519_<alias>` with the
+  passphrase typed in the form (on a pseudo-terminal, never on a command line); « Copier la
+  clé publique »; « Installer sur le serveur » saves the host and opens a tab running
+  `ssh-copy-id -i <key>.pub <alias>`, where the server's password is asked once.
+- **Host keys said plainly.** Before connecting, the server's keys are read (`ssh-keyscan`) and
+  compared with `known_hosts` (hashed names too). Known: the tab opens with
+  `StrictHostKeyChecking=yes`. New: a card « Première connexion à … » shows the SHA256
+  fingerprints, « Faire confiance et se connecter » writes them. Changed: a salmon warning
+  « Attention : la clé de … a changé », what it may mean, the new fingerprints, and « Remplacer
+  la clé et se connecter » (the old key goes with `ssh-keygen -R`, kept in `known_hosts.old`).
+  Escape or « Annuler » sends nothing. Behind a jump host, or unreachable from here, ssh checks
+  the key itself, in the tab.
+
+![A changed key, before anything is sent](terminal/terminal-host-changed.png)
+
 ## Keyboard
 
 The window's shortcuts never reach the shell; every other key is sent as xterm encodes it: the
@@ -225,6 +263,7 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+K / Ctrl+R (at the prompt) | Command palette / history |
 | Ctrl+Shift+S | Ask Sherlock |
 | Ctrl+Shift+B | Project sidebar |
+| Ctrl+Shift+H | Saved SSH hosts |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
 | Alt+1 … Alt+9 | Tab 1 … 9 |
@@ -388,7 +427,7 @@ just before its last byte (CAN), then done by Inquiry.
 
 ## Tests
 
-`cargo test -p terminal`: the keys and shortcuts, the paste, the drops (the types chosen, `text/uri-list` decoded, the paths quoted, two real panes where a drop types its paths in the one under the pointer), the mouse reports, the colors, the
+`cargo test -p terminal`: the keys and shortcuts, the paste, the saved hosts (their palette's order, the form written for Inquiry and OpenSSH, a wrong value said, the import, a changed key's card, a host's tab named and colored, ssh's command and its helper), the drops (the types chosen, `text/uri-list` decoded, the paths quoted, two real panes where a drop types its paths in the one under the pointer), the mouse reports, the colors, the
 links, the command line, the last command and its masking, the marks (split across reads,
 other sequences left alone), the blocks a session makes, the folding, Sherlock's first words and
 the command of his answer, the recipes (justfile, Makefile, package.json and its package

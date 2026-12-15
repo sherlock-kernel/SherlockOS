@@ -150,6 +150,12 @@ impl App {
         if self.palette.is_some() {
             layers.push(self.palette_layer());
         }
+        if let Some(editor) = &self.hosts.editor {
+            layers.push(self.host_editor(editor));
+        }
+        if let Some(prompt) = &self.hosts.prompt {
+            layers.push(self.host_key_card(prompt));
+        }
         if let Some(menu) = &self.menu {
             layers.push(self.menu_layer(menu));
         }
@@ -221,6 +227,7 @@ impl App {
         match &pane.inside {
             Some(Inside::Container(name)) => return look::container_tab(name),
             Some(Inside::Sandbox(name)) => return look::sandbox_tab(name),
+            Some(Inside::Remote(remote)) => return remote.name.clone(),
             None => {}
         }
         if pane.session.integrated
@@ -247,15 +254,23 @@ impl App {
             let mut name = Row::new()
                 .spacing(metrics::GAP_ICON)
                 .align_y(Alignment::Center);
-            if active {
+            // A saved host's tab is marked with its color (lot T-05): its dot, and its line.
+            let host_tint = pane.and_then(|pane| match &pane.inside {
+                Some(Inside::Remote(remote)) => remote.color.map(crate::hosts::tint),
+                _ => None,
+            });
+            let dot = active || host_tint.is_some();
+            if dot {
                 name = name.push(
                     container(space())
                         .width(look::TAB_DOT)
                         .height(look::TAB_DOT)
-                        .style(look::dot(p.accent)),
+                        .style(look::dot(host_tint.unwrap_or(p.accent))),
                 );
             }
-            let flask = pane.is_some_and(|pane| pane.inside.is_some());
+            let flask = pane.is_some_and(|pane| {
+                matches!(pane.inside, Some(Inside::Container(_) | Inside::Sandbox(_)))
+            });
             if flask {
                 name = name.push(path_icon(
                     look::FLASK,
@@ -271,7 +286,7 @@ impl App {
             };
             name = name.push(
                 container(ui::ellipsis(label).font(font))
-                    .max_width(look::tab_name_room(active, flask)),
+                    .max_width(look::tab_name_room(dot, flask)),
             );
             // Unlike the board, a cross (#833): a touchpad has no middle button. The middle
             // click and Ctrl + Shift + W still close a tab.
@@ -296,10 +311,10 @@ impl App {
             let line = container(space())
                 .width(Length::Fill)
                 .height(look::TAB_LINE);
-            let line = if active {
-                line.style(look::tab_line)
-            } else {
-                line
+            let line = match host_tint {
+                Some(tint) => line.style(look::dot(tint)),
+                None if active => line.style(look::tab_line),
+                None => line,
             };
             tabs = tabs.push(
                 column![tab_button, line]
@@ -381,7 +396,10 @@ impl App {
         highlights: Option<Highlights>,
     ) -> Element<'a, Message> {
         let font_size = self.font_size;
-        let keys = focused && self.palette.is_none();
+        let keys = focused
+            && self.palette.is_none()
+            && self.hosts.editor.is_none()
+            && self.hosts.prompt.is_none();
         let places = &self.places;
         responsive(move |room| {
             let cell = grid::cell_size(font_size);
@@ -922,6 +940,7 @@ impl App {
             PaletteMode::Commands => t::PALETTE_FIELD.get(),
             PaletteMode::History => t::HISTORY_FIELD.get(),
             PaletteMode::Ask => t::ASK_FIELD.get(),
+            PaletteMode::Hosts => crate::hosts::text::FIELD.get(),
         };
         let field = ui::text_field(placeholder, &palette.query, Some(Message::PaletteInput))
             .id(PALETTE_FIELD)
@@ -956,17 +975,43 @@ impl App {
                         None,
                         true,
                     ),
+                    Entry::Host(host) => (host.name.clone(), Some(host.address()), false),
+                    Entry::NewHost | Entry::ImportHosts => (entry.label(), None, false),
                 };
                 let font = if code {
                     typography::CODE
                 } else {
                     typography::UI
                 };
-                let mut line = row![ui::ellipsis(label).font(font).width(Length::Fill)]
+                let mut line = Row::new()
                     .spacing(metrics::GAP_ICON)
                     .align_y(Alignment::Center);
+                // A saved host: its color, and « Modifier » (lot T-05).
+                if let Entry::Host(host) = entry {
+                    let tint = host.color.map_or(p.text_tertiary, crate::hosts::tint);
+                    line = line.push(
+                        container(space())
+                            .width(look::TAB_DOT)
+                            .height(look::TAB_DOT)
+                            .style(look::dot(tint)),
+                    );
+                }
+                line = line.push(ui::ellipsis(label).font(font).width(Length::Fill));
                 if let Some(detail) = detail {
                     line = line.push(small(detail, p.text_tertiary));
+                }
+                if let Entry::Host(host) = entry {
+                    line = line.push(
+                        button(small(
+                            crate::hosts::text::EDIT.get().to_owned(),
+                            p.text_secondary,
+                        ))
+                        .padding([1.0, metrics::GAP_ICON])
+                        .on_press(Message::Hosts(crate::hosts::HostMsg::Edit(Some(
+                            host.alias.clone(),
+                        ))))
+                        .style(look::outlined),
+                    );
                 }
                 list = list.push(
                     button(container(line).center_y(Length::Fill))
