@@ -8,6 +8,7 @@
 mod tests {
     use std::{
         fs::{File, OpenOptions},
+        io::{Read as _, Write as _},
         os::{fd::AsFd, unix::net::UnixStream},
         path::PathBuf,
         sync::atomic::{AtomicUsize, Ordering},
@@ -36,6 +37,10 @@ mod tests {
             wl_buffer::WlBuffer,
             wl_callback::{self, WlCallback},
             wl_compositor::WlCompositor,
+            wl_data_device::{self, WlDataDevice},
+            wl_data_device_manager::WlDataDeviceManager,
+            wl_data_offer::{self, WlDataOffer},
+            wl_data_source::{self, WlDataSource},
             wl_output::WlOutput,
             wl_pointer::{self, WlPointer},
             wl_registry,
@@ -73,6 +78,7 @@ mod tests {
     const MANAGER: &str = "sherlock_shell_manager_v1";
     const WORKSPACES: &str = "ext_workspace_manager_v1";
     const LAYER_SHELL: &str = "zwlr_layer_shell_v1";
+    const TEXT: &str = "text/plain;charset=utf-8";
     const BTN_LEFT: u32 = 0x110;
     // xkb codes (evdev + 8): left Super, Shift and Ctrl, the arrows, and 1 to 3 of the top row.
     const KEY_SUPER: u32 = 133;
@@ -147,6 +153,11 @@ mod tests {
         keyboard: Option<(String, String, u32)>,
         /// The capabilities of each `gtk_shell1` bound, in turn.
         gtk_capabilities: Vec<u32>,
+        /// The clipboard offered to it, and the types of each offer (lot Q-288).
+        selection: Option<WlDataOffer>,
+        offers: Vec<(WlDataOffer, Vec<String>)>,
+        /// Its clipboard was read: what it held went into the pipe.
+        sent: bool,
     }
 
     fn values(bytes: &[u8]) -> Vec<u32> {
@@ -477,6 +488,62 @@ mod tests {
         }
     }
     delegate_noop!(Client: XdgActivationV1);
+    delegate_noop!(Client: WlDataDeviceManager);
+
+    impl Dispatch<WlDataDevice, ()> for Client {
+        fn event(
+            client: &mut Self,
+            _: &WlDataDevice,
+            event: wl_data_device::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            match event {
+                wl_data_device::Event::DataOffer { id } => client.offers.push((id, Vec::new())),
+                wl_data_device::Event::Selection { id } => client.selection = id,
+                _ => {}
+            }
+        }
+
+        event_created_child!(Client, WlDataDevice, [
+            wl_data_device::EVT_DATA_OFFER_OPCODE => (WlDataOffer, ()),
+        ]);
+    }
+
+    impl Dispatch<WlDataOffer, ()> for Client {
+        fn event(
+            client: &mut Self,
+            offer: &WlDataOffer,
+            event: wl_data_offer::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let wl_data_offer::Event::Offer { mime_type } = event
+                && let Some((_, types)) = client.offers.iter_mut().find(|(o, _)| o == offer)
+            {
+                types.push(mime_type);
+            }
+        }
+    }
+
+    /// A copy: the text a source holds.
+    impl Dispatch<WlDataSource, String> for Client {
+        fn event(
+            client: &mut Self,
+            _: &WlDataSource,
+            event: wl_data_source::Event,
+            text: &String,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let wl_data_source::Event::Send { fd, .. } = event {
+                let _ = File::from(fd).write_all(text.as_bytes());
+                client.sent = true;
+            }
+        }
+    }
 
     impl Dispatch<WlPointer, ()> for Client {
         fn event(
@@ -1035,6 +1102,74 @@ mod tests {
             h.shell.client.has(behind, Flag::Activated)
                 && h.shell.client.has(front, Flag::Minimized)
         });
+    }
+
+    /// Lot Q-288: an anchored surface of the shell client (the bar's Wi-Fi menu, keyboard on
+    /// demand) that takes the keyboard is offered the clipboard another application set, and
+    /// reads it: what a paste into its password field needs.
+    #[test]
+    fn an_anchored_surface_that_takes_the_keyboard_is_offered_the_clipboard() {
+        let mut h = Harness::start();
+        // The shell client's data device, made before it has the keyboard, as the bar's.
+        let shell_manager: WlDataDeviceManager = h.shell.bind();
+        let shell_seat: WlSeat = h.shell.bind();
+        let _shell_device = shell_manager.get_data_device(&shell_seat, &h.shell.queue.handle(), ());
+
+        // An application, which has the keyboard, copies a password.
+        h.open_window("Gestionnaire de mots de passe");
+        let qh = h.app.queue.handle();
+        let manager: WlDataDeviceManager = h.app.bind();
+        let seat: WlSeat = h.app.bind();
+        let device = manager.get_data_device(&seat, &qh, ());
+        let source = manager.create_data_source(&qh, String::from("correct horse"));
+        source.offer(String::from(TEXT));
+        device.set_selection(Some(&source), 0);
+        h.run_until("the selection set", |h| h.app.client.selection.is_some());
+        assert!(
+            h.shell.client.selection.is_none(),
+            "the shell client is offered the clipboard without the keyboard"
+        );
+
+        // The Wi-Fi menu: an anchored surface, keyboard on demand, clicked.
+        let qh = h.shell.queue.handle();
+        let compositor: WlCompositor = h.shell.bind();
+        let layer_shell: ZwlrLayerShellV1 = h.shell.bind();
+        let surface = compositor.create_surface(&qh, ());
+        let menu = layer_shell.get_layer_surface(&surface, None, Layer::Top, "bar".into(), &qh, ());
+        menu.set_anchor(Anchor::Top);
+        menu.set_size(200, 120);
+        menu.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+        surface.commit();
+        h.run_until("the menu configure", |h| h.shell.client.layer_configured);
+        h.shell.draw(&surface, 200, 120);
+        for _ in 0..5 {
+            h.turn();
+        }
+        h.state.pointer_motion((400.0, 40.0).into(), 1);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 2);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 3);
+        h.run_until("the clipboard offered to the menu", |h| {
+            h.shell.client.selection.is_some()
+        });
+        let offer = h.shell.client.selection.clone().unwrap();
+        let types = &h
+            .shell
+            .client
+            .offers
+            .iter()
+            .find(|o| o.0 == offer)
+            .unwrap()
+            .1;
+        assert!(types.iter().any(|t| t == TEXT), "{types:?}");
+
+        // The menu reads it: the application writes into the pipe.
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        offer.receive(String::from(TEXT), writer.as_fd());
+        drop(writer);
+        h.run_until("the clipboard sent", |h| h.app.client.sent);
+        let mut pasted = String::new();
+        reader.read_to_string(&mut pasted).unwrap();
+        assert_eq!(pasted, "correct horse");
     }
 
     /// Lot Q-58: the menu of an application's window, a popup with a grab, closes on a click
