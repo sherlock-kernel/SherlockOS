@@ -10,6 +10,7 @@ use sherlock_ui::color::{Theme, ThemeFade};
 use sherlock_ui::lab::text as t;
 
 mod containers;
+pub(crate) mod docker;
 #[cfg(test)]
 mod keyboard_tests;
 pub(crate) mod sandboxes;
@@ -19,6 +20,7 @@ mod tests;
 mod tools;
 
 pub use containers::{LOGS, Logs};
+pub use docker::{Dock, Docker, Said, Shelf};
 pub use sandboxes::{Act, Bac, Form, Gib, Mib, NetworkChoice, Sandboxes};
 pub use templates::{Opener, ProjectForm, Projects};
 pub use tools::{Run, Tools};
@@ -66,6 +68,9 @@ pub enum Message {
     LogsRead(String, Result<Vec<String>, Failure>),
     Follow(bool),
     CloseLogs,
+    /// « Images », « Volumes », « Réseaux » beside the containers, their usage and the
+    /// Compose projects (`app/docker.rs`).
+    Docker(Dock),
     /// « Bacs à sable »: the engine read, the form of a new one, a sandbox's actions and
     /// timeline (`app/sandboxes.rs`).
     Sandbox(Bac),
@@ -142,6 +147,8 @@ pub struct App {
     pub failed: Option<(String, Failure)>,
     /// The logs open in place of the list.
     pub logs: Option<Logs>,
+    /// Docker's images, volumes and networks, the containers' usage, the Compose projects.
+    pub docker: Docker,
     /// The sandboxes' section, on `sandbox-engine`.
     pub sandboxes: Sandboxes,
     /// The terminal that opens a sandbox's shell, and a project made.
@@ -174,6 +181,7 @@ impl App {
             busy: None,
             failed: None,
             logs: None,
+            docker: Docker::new(),
             sandboxes: Sandboxes::new(sandbox_engine::Engine::system()),
             terminal: "sherlockos-terminal".into(),
             projects: Projects::new(),
@@ -221,6 +229,7 @@ impl App {
                 self.reading = false;
                 self.now = appearance_config::epoch_now();
                 self.engine = Some(*engine);
+                return self.read_stats();
             }
             Message::Tick => {
                 let logs = self.follow_logs();
@@ -235,8 +244,13 @@ impl App {
                 return Task::batch([self.read(), logs, sandboxes]);
             }
             Message::Refresh if !self.reading => {
-                return Task::batch([self.read(), self.sandboxes.read()]);
+                let resources = match self.docker.shelf {
+                    Shelf::Containers => Task::none(),
+                    _ => self.read_resources(),
+                };
+                return Task::batch([self.read(), self.sandboxes.read(), resources]);
             }
+            Message::Docker(message) => return self.update_docker(message),
             Message::Act(..)
             | Message::Acted(..)
             | Message::Logs(_)
