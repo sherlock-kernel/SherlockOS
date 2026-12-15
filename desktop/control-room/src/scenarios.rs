@@ -2517,6 +2517,7 @@ mod fans;
 mod graphics;
 mod keylight;
 mod modules;
+mod network;
 mod recommendations;
 mod users;
 

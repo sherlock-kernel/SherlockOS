@@ -961,6 +961,7 @@ impl App {
             || self.theme.running()
             || self.save_at.is_some()
             || self.displays.confirm.is_some()
+            || self.network.arriving(now)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1470,6 +1471,10 @@ impl App {
     fn go(&mut self, page: Page) -> Task<Message> {
         let now = self.now();
         if page != self.page {
+            // A Wi-Fi password shown does not outlive its page (lot UX-30).
+            if self.page == Page::Network {
+                self.network.hide();
+            }
             // The page left fades out under the one coming in.
             self.leaving = Some((self.page, now));
             self.page = page;
@@ -1628,6 +1633,7 @@ impl App {
         self.hits_since = Duration::ZERO;
         self.sidebar = Slide::at_rest(self.sidebar.shown());
         self.spotlight = None;
+        self.network.opened_at = None;
     }
 }
 

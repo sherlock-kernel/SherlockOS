@@ -242,6 +242,10 @@ package_sherlockos-control-room() {
   ln -s ../lib/sherlockos/control-room "$pkgdir/usr/bin/control-room"
   install -Dm644 desktop/control-room/control-room.desktop \
     "$pkgdir/usr/share/applications/control-room.desktop"
+  # A saved Wi-Fi network's password is shown after polkit let it (lot UX-30): the action
+  # Control Room checks for itself, with no program run as root.
+  install -Dm644 desktop/control-room/org.sherlockos.wifi.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.wifi.policy"
 }
 
 package_sherlockos-portal() {
