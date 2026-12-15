@@ -97,7 +97,7 @@ rough edges, and keep backups.
 | Version | Date | What it is |
 | --- | --- | --- |
 | `v2027.0.0-beta.1` | 30 November 2026 | The first public preview: the desktop, Evidence, Control Room, Sherlock, the installer (erase a disk or install beside Windows, encryption optional), automatic updates |
-| `v2027.0.0-beta.2` | 1 December 2026 | One install key that installs from the network, the Sherlock app, a fuller Control Room, NVIDIA cards, switching user, Secure Boot and the TPM chip, modules; see its notes |
+| `v2027.0.0-beta.2` | 2 December 2026 | One install key that installs from the network, the Sherlock app, a fuller Control Room, NVIDIA cards, switching user, Secure Boot and the TPM chip, modules; see its notes |
 | `v2027.0.0-beta.3` | 5 December 2026 | The game mode, Inquiry the terminal, Sherlock everywhere on the desktop, drivers by component, keyboard lighting and battery charge limit, every text rewritten; see its notes |
 | `v2027.0.0-beta.4` | 14 December 2026 | The game mode rebuilt; every game on Proton, outside Steam too (Epic, GOG and Amazon through Heroic, the EA app, Ubisoft Connect, Battle.net, Rockstar, Star Citizen, Minecraft, games added by hand); the Lab; desktops with an NVIDIA card; a first look at the store; Inquiry the only terminal; see its notes |
 | Next beta | Not cut yet | Already in `main`: Evidence's remote servers and file picker, Inquiry's SSH hosts, the store that installs and removes, sandboxes in microVMs, the password sheet, a key for Sherlock and your own MCP servers |
