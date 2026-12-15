@@ -186,6 +186,9 @@ impl Osd {
                 });
             }
         }
+        // The stretch goes and comes back: when nothing may move there is none, the gauge
+        // at its end says it (lot UX-03).
+        let against = against.filter(|_| !sherlock_ui::motion::still());
         if let (Some(shown), Some(edge)) = (&mut self.shown, against) {
             shown.push(edge, now);
         }

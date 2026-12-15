@@ -866,7 +866,7 @@ pub(crate) fn push_items(
     };
     // The entry: from a little smaller and transparent, on a spring; at once with reduced motion.
     let since = now.saturating_sub(state.consent.shown_at.unwrap_or(now));
-    let (progress, entering) = if sherlock_ui::motion::reduced() {
+    let (progress, entering) = if sherlock_ui::motion::still() {
         (1.0, false)
     } else {
         let (offset, speed) = ui::ENTRY_SPRING.solve(1.0, 0.0, since.as_secs_f64());
