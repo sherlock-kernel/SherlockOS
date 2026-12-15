@@ -191,6 +191,37 @@ pub(crate) fn read_for_history(display: u32, mime_type: &str, fd: OwnedFd) {
     }
 }
 
+/// The text an X11 application selected (PRIMARY) written into `fd`, for Sherlock's key (lot
+/// A-49), unless its owner marks it secret.
+pub(crate) fn read_primary(display: u32, mime_type: &str, fd: OwnedFd) {
+    let Some(place) = Place::take() else {
+        tracing::debug!("X11 selection not read for Sherlock: too many at once");
+        return;
+    };
+    let target = match mime_type {
+        "text/plain;charset=utf-8" => "UTF8_STRING",
+        _ => "TEXT",
+    }
+    .to_owned();
+    let spawned = thread::Builder::new()
+        .name("x11-primary".into())
+        .spawn(move || {
+            let _place = place;
+            let read = targets(display, "PRIMARY").and_then(|names| {
+                if crate::handlers::is_secret(&names) {
+                    return Ok(());
+                }
+                transfer(display, "PRIMARY", &target, fd)
+            });
+            if let Err(err) = read {
+                tracing::debug!("X11 selection not read for Sherlock: {err}");
+            }
+        });
+    if let Err(err) = spawned {
+        tracing::warn!("X11 selection not read for Sherlock: {err}");
+    }
+}
+
 /// The names of every target the owner of `selection` offers.
 fn targets(display: u32, selection: &str) -> Result<Vec<String>, Error> {
     let (conn, window) = open(display)?;
