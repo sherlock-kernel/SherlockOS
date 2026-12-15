@@ -109,6 +109,7 @@ impl Apps {
             tile: Tile::App(self.icon(app)),
             app: Some(short_id(&app.id).to_owned()),
             action: Action::Start(self.start(app)?),
+            actions: Vec::new(),
         })
     }
 

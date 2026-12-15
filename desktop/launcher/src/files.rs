@@ -196,6 +196,74 @@ fn open(catalog: &Catalog, entry: &Entry) -> Option<Command> {
     })
 }
 
+/// The other applications offered to open a file with, at most.
+pub const OPEN_WITH: usize = 3;
+
+/// Evidence, which shows a file in its folder, selected.
+pub const EVIDENCE: &str = "evidence";
+
+/// What else a file offers (lot A-46): « Afficher dans Evidence », « Copier le chemin », each
+/// other application that opens its type, « Demander à Sherlock ».
+fn actions(catalog: &Catalog, entry: &Entry) -> Vec<Hit> {
+    let row = |title: String, tile: Tile, action: Action| Hit {
+        title,
+        subtitle: None,
+        tile,
+        action,
+        app: None,
+        actions: Vec::new(),
+    };
+    let mut actions = vec![row(
+        text::REVEAL.get().to_owned(),
+        Tile::Glyph(Glyph::Folder),
+        Action::Start(Command {
+            program: EVIDENCE.into(),
+            args: vec![entry.path.clone().into_os_string()],
+            dir: None,
+            app: Some(format!("{EVIDENCE}.desktop")),
+        }),
+    )];
+    let path = entry.path.to_string_lossy().into_owned();
+    actions.push(row(
+        text::COPY_PATH.get().to_owned(),
+        Tile::Glyph(Glyph::Copy),
+        Action::Copy(path),
+    ));
+    let mime = catalog.mime.type_of(&entry.path, entry.is_dir);
+    let default = catalog.default_for(&mime).map(|app| app.id.clone());
+    let others = catalog
+        .handlers(&mime)
+        .into_iter()
+        .filter(|app| Some(&app.id) != default.as_ref())
+        .take(OPEN_WITH);
+    for app in others {
+        let Some((program, args)) = catalog.command(app, std::slice::from_ref(&entry.path)) else {
+            continue;
+        };
+        let command = Command {
+            program,
+            args,
+            dir: app.working_dir.clone(),
+            app: Some(app.id.clone()),
+        };
+        actions.push(row(
+            text::open_with(&app.name),
+            Tile::App(None),
+            Action::Start(command),
+        ));
+    }
+    if let Some(request) =
+        sherlock_ui::ask::About::Explain.request(std::slice::from_ref(&entry.path))
+    {
+        actions.push(row(
+            text::ASK.get().to_owned(),
+            Tile::Sherlock,
+            Action::Draft(request),
+        ));
+    }
+    actions
+}
+
 impl Source for Files {
     fn section(&self) -> &'static str {
         text::FILES.get()
@@ -233,6 +301,7 @@ impl Source for Files {
             .take(limit)
             .map(|(_, entry)| {
                 let action = open(&index.catalog, entry).map_or(Action::Disabled, Action::Start);
+                let actions = actions(&index.catalog, entry);
                 let glyph = if entry.is_dir {
                     Glyph::Folder
                 } else {
@@ -248,6 +317,7 @@ impl Source for Files {
                     tile: Tile::Glyph(glyph),
                     app: None,
                     action,
+                    actions,
                 }
             })
             .collect()

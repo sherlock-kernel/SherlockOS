@@ -61,6 +61,12 @@ pub enum Action {
     Ask(String),
     /// « Reprendre la conversation »: back to Sherlock's panel as it was left (lot A-40).
     Resume,
+    /// Sherlock's panel, a new conversation, this request written in its field and not sent
+    /// (lot A-46, as Evidence's « Demander à Sherlock »).
+    Draft(String),
+    /// Keeps the application in the dock, or takes it out: its id, and whether to keep it
+    /// (lot A-46).
+    Pin(String, bool),
     /// Shown, does nothing.
     Disabled,
 }
@@ -84,6 +90,10 @@ pub struct Hit {
     pub action: Action,
     /// The desktop file id of an application, which its menu pins to the dock.
     pub app: Option<String>,
+    /// What else can be done with it, Ctrl + K or a right click away (lot A-46): each is a
+    /// row of its own; the launcher adds « Ouvrir » before them, and the dock for an
+    /// application.
+    pub actions: Vec<Hit>,
 }
 
 /// A query: as typed, and folded into terms (`crate::search::terms`).

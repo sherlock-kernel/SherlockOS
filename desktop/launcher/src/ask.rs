@@ -26,6 +26,7 @@ impl Source for Ask {
             tile: Tile::Sherlock,
             app: None,
             action: Action::Ask(query.raw.trim().to_owned()),
+            actions: Vec::new(),
         }]
     }
 

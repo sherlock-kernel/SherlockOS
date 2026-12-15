@@ -405,6 +405,7 @@ still running keeps running in the service, and its consents in the compositor's
 | Down, Up | Next, previous result; they stop at both ends; they cancel a confirmation |
 | Enter | Runs the selected result (starts, opens, copies, runs the session command), then the launcher closes; « Redémarrer » and « Éteindre » want a second Enter |
 | Tab | Hands the query to Sherlock in a new conversation; on an empty field, brings his last conversation back (lot A-40) |
+| Ctrl + K | The selected result's actions, or back from them (lot A-46) |
 | Escape | Closes the launcher; over Sherlock's panel, comes back to a new search |
 | Super, Super + Space | Opens the launcher on a new search; closes it over a search; over Sherlock's panel, comes back to a new search (lot A-40) |
 
@@ -440,14 +441,24 @@ starts it too.
 the field through the headless simulator, then sends Enter. Another test checks that every
 application of the fixtures is the first result for two letters of its name.
 
-### Keeping an application in the dock
+### A result's actions (lot A-46)
 
-A right click on an application opens its menu inside its row, on the right, so that it never
-leaves the panel: « Garder dans le Dock », or « Retirer du Dock » when it is pinned (D-41).
-Pinning goes through `dock::pins`, as in the applications view (`docs/apps.md`). Any other key
-or click closes the menu; Escape closes it alone.
+Ctrl + K, or a right click, shows the selected result's actions in place of the results, under
+« Actions », as Raycast's action panel and Alfred's → do: the result itself first (Enter does what
+it did), then what else it offers. The arrows choose, Enter runs, Escape or Ctrl + K come back
+to the results as they were, selection included; typing searches again. The selected row shows
+« Ctrl K » beside « Entrée » when it has actions.
 
-![The menu of an application](../desktop/launcher/screenshots/launcher-menu.png)
+| Result | Actions |
+| --- | --- |
+| An application | « Garder dans le Dock », or « Retirer du Dock » when it is pinned (D-41), through `dock::pins` as in the applications view (`docs/apps.md`); then the results come back |
+| A file or a folder | « Afficher dans Evidence » (`evidence <path>`, which opens its folder with it selected), « Copier le chemin », « Ouvrir avec » each other application of its type (3 at most, the default left out), « Demander à Sherlock »: his panel, a new conversation, « Explique-moi ce que c'est » and the path written in his field and not sent, as Evidence's (`sherlock_ui::ask`) |
+
+The other results (calculator, system, settings, Sherlock) have none: Ctrl + K leaves them. The
+actions are rows as any other (`Hit::actions`, filled by their source; the dock's added by the
+launcher), so the keys, the slides and the panel's height are the results'.
+
+![The actions of an application](../desktop/launcher/screenshots/launcher-menu.png)
 
 ### Starting a program
 
@@ -721,7 +732,9 @@ RUST_LOG=launcher=debug cargo run -p launcher
   files, Sherlock last; the calculator first), an empty query showing nothing; an application
   started kept in a temporary recents' file, then shown alone under « Récents » on an empty query
   and ranked first among matches as good, never before an exact name; « bluetooth » finding the
-  page under « Réglages »; 5 results a section and
+  page under « Réglages »;
+  a file's actions (Ctrl + K): Evidence started on it, its path offered for copying, Sherlock's
+  panel opened with the request written and not sent, Escape back to the results as they were; 5 results a section and
   9 in all with Sherlock's row kept, a disabled Sherlock doing nothing; « Se déconnecter »,
   « Éteindre » and « Redémarrer » waiting for a second Enter at least 400 ms later, an arrow
   cancelling it, « Verrouiller » at once, a held Enter (`repeat`) and a double click never
@@ -786,8 +799,8 @@ what they cost the user, each a lot of its own:
 
 - **A key for Sherlock** (A-42): Super + S, the Copilot key (Shift + Super + F23) and the
   assistant key open Sherlock's panel at once; with a query typed, they hand it over.
-- **Actions on a result** (A-46), Ctrl + K or →: open, reveal in Evidence, copy the path, open
-  with, ask Sherlock about it, run in a sandbox (with lot L-19's entry).
+- **More actions** (after A-46): run in a sandbox (with lot L-19's entry), → as Alfred's when
+  the cursor is at the end of the field.
 - **More sources** (A-48): open windows, the clipboard history, emoji, units and currencies.
 - **Sherlock from a selection** (A-49): the Sherlock key with text selected offers it to him.
 
