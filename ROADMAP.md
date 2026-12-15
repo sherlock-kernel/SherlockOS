@@ -327,7 +327,7 @@ on the desktop, is still to be checked on the reference laptop.
 | Q-110 | The user's journey on the installed disk: login with the keyboard, lock, every application of the menu | Done (#699) |
 | I-01a, I-01b | Translations: ADR 0047 and their infrastructure, Evidence in French and English | Done (#554, #556) |
 | I-02a to I-10 | The dock, the bar, the launcher, the compositor, the lock, Control Room, the notifications and Sherlock in French and English; the language and the keyboard chosen on the login screen; « Langue et région » in Control Room | Done |
-| I-11 | The installer's `pacstrap` downloads `[multilib]`'s sync database with those of `[core]` and `[extra]`, the recipe checks every repository has one, and the store's test fails without it | In progress |
+| I-11 | The installer's `pacstrap` downloads `[multilib]`'s sync database with those of `[core]` and `[extra]`, the recipe checks every repository has one, and the store's test fails without it | Done (#1084) |
 | Q-275 | Beta 3's known limitations checked again: the notifications of the updates and of the drivers, the snapshots' names, the color themes' names and five desktop entries in English too; the fans page's own icon | Done (#1010) |
 | W-01 | The project's site, built and published with GitHub Pages | Not merged (#548, #549 closed) |
 
