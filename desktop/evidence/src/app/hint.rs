@@ -58,7 +58,7 @@ impl Hover {
             return 1.0;
         }
         match now.checked_sub(self.since + DELAY) {
-            Some(shown) => (shown.as_secs_f32() / FADE.as_secs_f32()).min(1.0),
+            Some(shown) => sherlock_ui::motion::share(shown, FADE),
             None => 0.0,
         }
     }

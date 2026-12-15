@@ -553,6 +553,14 @@ A start waits for the `xdg-activation-v1` token of the click, given to the appli
 instance, already open, brings its window forward with it. Without a token it starts all the
 same. The icon bounces from the click.
 
+**When nothing may move** (« Réduire les animations », « Effets visuels : Aucun »; lot UX-03),
+the icon does not bounce: its dot shows from the click on, in the accent color, until the
+window comes or the wait is given up (`App::waits`, drawn in `view.rs`), and the same for a
+window that asks for attention. An application unpinned leaves without its puff of smoke.
+Every other animation of the dock (an icon arriving, making room, the dock hiding, a menu) is
+a spring or a fade of the kit, at its target at once. Test:
+`when_nothing_may_move_a_starting_icon_shows_its_dot_and_does_not_bounce`.
+
 **A start that fails** (issue #948). An application that cannot start (no command, its program
 missing) or stops with a status other than 0 before its first window stops its icon's bounce
 at once, and a desktop notification says it: « Notes n’a pas démarré », then why (its program

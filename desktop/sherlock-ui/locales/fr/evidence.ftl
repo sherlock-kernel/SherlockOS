@@ -15,7 +15,7 @@ evidence-projects = Projets
 evidence-trash = Corbeille
 evidence-devices = Appareils
 evidence-network = Réseau
-evidence-network-no-gio = Impossible de se connecter à un serveur : gvfs (la commande gio) n'est pas installé.
+evidence-network-no-gio = Impossible de se connecter à un serveur : gvfs (la commande gio) n'est pas installé.
 evidence-network-credentials = Ce serveur demande un nom d'utilisateur et un mot de passe.
 evidence-network-timeout = Le serveur ne répond pas. Vérifie ta connexion, puis réessaie.
 evidence-network-no-folder = Le serveur est monté, mais il ne contient aucun dossier à ouvrir.
@@ -184,7 +184,7 @@ evidence-keep-both = Garder les deux
 evidence-skip = Ignorer
 evidence-path-copied = Chemin copié.
 evidence-trash-emptied = La Corbeille est vide.
-evidence-empty-trash-question = Vider la Corbeille ?
+evidence-empty-trash-question = Vider la Corbeille ?
 evidence-cancel = Annuler
 evidence-confirm-empty = Vider
 evidence-empty-folder = Ce dossier est vide.
@@ -193,7 +193,7 @@ evidence-no-match = Aucun résultat.
 evidence-no-preview = Aucun aperçu disponible pour ce fichier.
 evidence-nothing-selected = Sélectionne un fichier pour afficher son aperçu.
 evidence-location = Emplacement
-evidence-invalid-name = Ce nom n'est pas valide. Il ne peut pas être vide ni contenir « / ».
+evidence-invalid-name = Ce nom n'est pas valide. Il ne peut pas être vide ni contenir « / ».
 evidence-into-itself = Impossible de placer un dossier dans lui-même.
 evidence-not-allowed = Tu n'as pas l'autorisation de faire cela ici.
 evidence-not-found = Ce fichier n'existe plus.
@@ -261,14 +261,21 @@ evidence-tags-refused = { $count ->
     [one] Impossible d'étiqueter un élément.
    *[other] Impossible d'étiqueter { $count } éléments.
 }
-evidence-network-failed = Impossible de se connecter : { $why }
+evidence-network-failed = La connexion au serveur a échoué.
+# What gio's line means, in our words (lot UX-08): the line itself goes to the journal.
+evidence-network-unreachable = Ce serveur est injoignable. Vérifie qu'il est allumé et sur le même réseau.
+evidence-network-refused = Ce serveur refuse la connexion : ce type de partage n'y est peut-être pas activé.
+evidence-network-unknown-host = Aucun serveur ne porte ce nom. Vérifie l'adresse.
+evidence-network-denied = Ce serveur refuse l'accès à ce dossier.
+evidence-network-no-share = Ce dossier partagé n'existe pas sur le serveur.
+evidence-network-unsupported = Ce type de serveur n'est pas pris en charge sur cet ordinateur.
 evidence-connecting = Connexion à { $server }…
 evidence-login-title = Se connecter à { $server }
-evidence-token = { $name } : { $chosen }
+evidence-token = { $name } : { $chosen }
 evidence-free-space = { $size } libres
 evidence-model-of = { $model } de { $size }
 evidence-volume-of = Volume de { $size }
-evidence-disguised = Attention : malgré son nom en .{ $extension }, ce fichier est { $real }.
+evidence-disguised = Attention : malgré son nom en .{ $extension }, ce fichier est { $real }.
 evidence-search-placeholder = Rechercher dans { $folder }
 evidence-branch = branche { $name }
 evidence-kind-from-extension = Fichier { $extension }
@@ -298,16 +305,23 @@ evidence-done-skipping = { $count ->
    *[other] Terminé. { $count } fichiers spéciaux (sockets ou périphériques) ont été ignorés.
 }
 evidence-taken-many = { $others ->
-    [one] « { $first } » et un autre élément existent déjà dans ce dossier.
-   *[other] « { $first } » et { $others } autres éléments existent déjà dans ce dossier.
+    [one] « { $first } » et un autre élément existent déjà dans ce dossier.
+   *[other] « { $first } » et { $others } autres éléments existent déjà dans ce dossier.
 }
 evidence-empty-trash-detail = { $count ->
     [one] L'élément de la Corbeille sera supprimé définitivement. Cette action est irréversible.
    *[other] Les { $count } éléments de la Corbeille seront supprimés définitivement. Cette action est irréversible.
 }
 evidence-in-git = { $size }, { $state } dans git
-evidence-already-exists = « { $name } » existe déjà dans ce dossier.
-evidence-system-error = Le système a refusé l'opération : { $detail }
+evidence-already-exists = « { $name } » existe déjà dans ce dossier.
+evidence-system-error = L'opération a échoué.
+evidence-system-disk = Le disque a répondu par une erreur. Il est peut-être abîmé ou mal branché.
+evidence-system-busy = Cet élément est utilisé par un autre programme. Ferme-le, puis réessaie.
+evidence-system-name-long = Ce nom est trop long pour ce disque.
+evidence-system-not-empty = Ce dossier n'est pas vide.
+evidence-system-gone = Le disque ou le serveur ne répond plus. Reconnecte-le, puis réessaie.
+evidence-system-unsupported = Ce disque ne permet pas cette opération.
+evidence-system-too-big = Ce fichier est trop gros pour ce disque.
 
 # Archives (lot E-28).
 evidence-extract = Extraire
@@ -317,7 +331,10 @@ evidence-extracting = Extraction de « { $name } »…
 evidence-compressing = Compression de { $items }…
 evidence-archive-name = Archive
 evidence-archive-tool-missing = Impossible d'ouvrir les archives : bsdtar est introuvable (paquet libarchive).
-evidence-archive-unreadable = Cette archive ne peut pas être lue : { $reason }
+evidence-archive-unreadable = Cette archive ne peut pas être lue.
+evidence-archive-format = Ce fichier n'est pas une archive que je sais ouvrir.
+evidence-archive-damaged = Cette archive est abîmée ou incomplète.
+evidence-archive-unsupported = Cette archive utilise une méthode que je ne sais pas lire.
 evidence-archive-password-title = Mot de passe de « { $name } »
 evidence-archive-password-detail = Cette archive est protégée par un mot de passe.
 evidence-archive-password-wrong = Mot de passe incorrect. Réessaie.

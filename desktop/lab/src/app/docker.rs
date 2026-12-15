@@ -118,6 +118,10 @@ pub struct Project<'a> {
 
 impl App {
     pub(super) fn update_docker(&mut self, message: Dock) -> Task<Message> {
+        // A new answer of Docker: its own words are folded again (lot UX-08).
+        if matches!(message, Dock::Removed(..) | Dock::Composed(..)) {
+            self.failure_details = false;
+        }
         let d = &mut self.docker;
         match message {
             Dock::Shelf(shelf) => {

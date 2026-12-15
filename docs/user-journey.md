@@ -45,7 +45,11 @@ In order, each step reported on the serial port as `journey: …`:
    did not show that bug when this check was written.
 3. **Login**: the password typed on the login screen (greetd and `sherlockos-greeter`), Enter. The
    session must come within 90 s: the compositor, the bar, the dock, the notifications and the
-   launcher running 10 s later.
+   launcher running 10 s later. The keyring (lot UX-04b, `docs/greeter.md`): greetd's PAM
+   service must have the two lines of `sherlockos-login-keyring`, the journal no complaint of
+   PAM about that service (a module it cannot load, a line it cannot read), and the « login »
+   keyring must be there and unlocked within 30 s, asked through the Secret Service on the
+   session's bus: the password typed on the login screen opened it.
 4. **The session's environment**: read from the dock's process, the one the applications it starts
    inherit. `command -v claude` must find `~/.local/bin/claude`; `~/.config/user-dirs.dirs` must
    exist, and every folder it names.

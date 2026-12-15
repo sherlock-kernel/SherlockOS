@@ -673,6 +673,64 @@ fn the_icon_bounces_until_the_first_window_comes() {
     assert!(!dock.animating(), "no frame is asked for at rest");
 }
 
+/// Lot UX-03, « Réduire les animations »: an application that starts does not bounce. Its
+/// icon shows its dot from the click on, which the picture of the dock shows; the window
+/// come, the icon waits no more. No smoke either.
+#[test]
+fn when_nothing_may_move_a_starting_icon_shows_its_dot_and_does_not_bounce() {
+    let _theme = in_dark();
+    sherlock_ui::motion::set_thread_still(Some(true));
+    let data = quick_app("quick-still");
+    let mut dock = dock(
+        &[data],
+        &["org.example.Files", "org.example.Quick"],
+        flat(),
+        None,
+    );
+    let _ = dock.update(shell(&["files"]));
+    let t = settle(&mut dock);
+    let index = dock
+        .items
+        .iter()
+        .position(|i| i.name == "Rapide")
+        .expect("pinned");
+    assert!(!dock.waits(index, t));
+    let picture = |dock: &Dock, name: &str| {
+        capture(dock, name).expect("screenshot written");
+        let file = format!("{name}-tiny-skia.png");
+        std::fs::read(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(file)).expect("read")
+    };
+    let at_rest = picture(&dock, "dock-still-rest");
+    dock.activate(index, dock::launch::What::App);
+    let t0 = dock.now();
+    let period = tokens::BOUNCE_PERIOD;
+    for at in [t0, t0 + period / 4, t0 + period / 2, t0 + period * 3 / 2] {
+        assert_eq!(dock.lift(index, at), 0.0, "{at:?}");
+        assert!(dock.waits(index, at), "{at:?}");
+    }
+    let _ = dock.tick(t0 + period / 2);
+    let waiting = picture(&dock, "dock-still-waits");
+    assert_ne!(waiting, at_rest, "the dot says it");
+    // Its window comes: it waits until the hop it would have made ends, then rests.
+    let _ = dock.tick(t0 + period * 3 + period / 2);
+    let _ = dock.update(shell(&["files", "QuickExample"]));
+    let landing = t0 + period * 4;
+    let _ = dock.tick(landing);
+    assert!(dock.launches.is_empty());
+    assert!(!dock.waits(index, landing));
+    assert!(!dock.animating(), "no frame is asked for at rest");
+    // The smoke of an application unpinned: none.
+    let poof = dock::anim::Poof {
+        at: (100.0, 40.0),
+        side: 52.0,
+        start: landing,
+    };
+    assert!(poof.puffs(landing + ms(100)).is_none() && poof.is_done(landing));
+    sherlock_ui::motion::set_thread_still(Some(false));
+    assert!(poof.puffs(landing + ms(100)).is_some());
+    sherlock_ui::motion::set_thread_still(None);
+}
+
 #[test]
 fn the_icon_stops_bouncing_at_the_timeout() {
     let data = quick_app("quick-timeout");
