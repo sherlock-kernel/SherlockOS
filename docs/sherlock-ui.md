@@ -1055,10 +1055,10 @@ that the edges stay one pixel soft.
   is and gives its rounded bounds to iced_exwlshell as the blur region of the surface
   (`ext_background_effect_v1`). The dock and its menu, the top bar, the notification bubbles and
   the launcher's panel are wrapped in it. The tint and the border stay the content's style.
-  `.lifted(opacity)` (lot UI-16) draws past its bounds a dark rim (`Palette::dock_rim`) and a
-  soft shadow (`surface::lift`: iced's blurred quad shadow on the GPU, rings in software, so
-  that nothing shows through the glass): the dock's, so that it keeps an edge on a white
-  window.
+  `.lifted(opacity)` (lot UI-16) draws past its bounds a soft shadow (`surface::lift`: iced's
+  blurred quad shadow on the GPU, rings in software, so that nothing shows through the glass):
+  the dock's, so that it keeps an edge on a white window. No line of its own: the glass's
+  border is its one edge (lot UI-17 took out the dark rim UI-16 drew outside it).
 - **A window's glass sidebar** (lot Q-289, after E-22): `sidebar_window(above, sidebar, page,
   below)` lays Evidence's and Control Room's wide window: the bars across, the sidebar of glass
   of the given width, a line, the page. The window's body is painted in one piece under all of
