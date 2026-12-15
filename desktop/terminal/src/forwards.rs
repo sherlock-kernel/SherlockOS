@@ -161,7 +161,9 @@ pub fn tunnel(
 ) -> Option<Launch> {
     let forward = host.forwards.get(index).filter(|f| f.check())?;
     let mut launch = crate::remote::launch(host, checked, helper);
+    // Its own connection, never a shell tab's master: closing the tab closes the rule.
     let mut command = vec!["ssh".to_owned(), "-N".to_owned()];
+    command.extend(["-o".to_owned(), "ControlPath=none".to_owned()]);
     command.extend(["-o".to_owned(), "ExitOnForwardFailure=yes".to_owned()]);
     if checked {
         command.extend(["-o".to_owned(), "StrictHostKeyChecking=yes".to_owned()]);
@@ -246,6 +248,8 @@ mod tests {
             [
                 "ssh",
                 "-N",
+                "-o",
+                "ControlPath=none",
                 "-o",
                 "ExitOnForwardFailure=yes",
                 "-o",
