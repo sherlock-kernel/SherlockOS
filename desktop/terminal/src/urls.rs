@@ -90,7 +90,9 @@ impl Links {
 /// on the line it wraps into. Its address is the program's, shown on its own text.
 fn marked<T>(term: &Term<T>, point: Point, start: Point, end: Point) -> Option<Link> {
     let grid = term.grid();
-    let link = grid[point].hyperlink()?;
+    let link = grid[point]
+        .hyperlink()
+        .filter(|l| !crate::graphics::is_mark(l.uri()))?;
     let same = |p: Point| grid[p].hyperlink().as_ref() == Some(&link);
     let last_column = Column(term.columns().saturating_sub(1));
     let before = |p: Point| {
