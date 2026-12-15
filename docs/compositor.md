@@ -1443,7 +1443,10 @@ the Super + V panel of the shell (ADR 0030 for pasting).
 - **For the shell** (`shell/clipboard.rs`): `sherlock_clipboard_history_v1`, only on the shell
   socket (ADR 0021), lists the items (their thumbnail in a memfd), and takes `paste`,
   `set_pinned`, `remove` and `clear` from the Super + V panel. Super + V (Alt + V nested) starts
-  `sherlockos-clipboard` as Super + Space starts the launcher; pasting follows ADR 0030.
+  `sherlockos-clipboard` as Super + Space starts the launcher; pasting follows ADR 0030. The
+  panel opens its layer-shell surface on the shell socket (lot Q-287):
+  `tests/shell_program_globals.rs` presses Super + V on a session's sockets and checks that the
+  program started finds `zwlr_layer_shell_v1` and the history through `shell_protocol::connect`.
 
 ## GPU buffers (linux-dmabuf)
 

@@ -41,6 +41,7 @@ mod properties;
 pub use archives::{AskPassword, PASSWORD_FIELD};
 pub use properties::Properties;
 mod network;
+pub(crate) use network::shown_servers;
 pub use network::{Field, Login};
 mod hint;
 mod path;
@@ -541,6 +542,8 @@ pub enum Message {
     OpenServer(String),
     /// The eject button beside a connected server.
     EjectServer(String),
+    /// « Tous les appareils »: the « Réseau » section shows all its servers, or a few (E-32).
+    AllServers(bool),
     /// A right click on a server (lot Q-56).
     ServerMenu(String),
     /// « Se connecter en tant que… » on a server: the sheet, even when the guest gets in.
@@ -738,6 +741,8 @@ pub struct App {
     /// The servers of the network, and the folders of those connected, by host.
     pub(crate) servers: Vec<crate::network::Server>,
     pub(crate) mounted: HashMap<String, PathBuf>,
+    /// Whether the « Réseau » section shows all its servers (lot E-32).
+    pub(crate) all_servers: bool,
     /// The sheet that asks a server's name and password, its fade, and the last name typed.
     pub(crate) login: Option<Login>,
     pub(crate) login_fade: Option<Fade>,
@@ -877,6 +882,7 @@ impl App {
             properties: None,
             servers: Vec::new(),
             mounted: HashMap::new(),
+            all_servers: false,
             login: None,
             login_fade: None,
             login_user: String::new(),
@@ -1709,6 +1715,7 @@ impl App {
             Message::Servers(servers) => self.servers = servers,
             Message::OpenServer(host) => return self.open_server(&host),
             Message::EjectServer(host) => return self.eject_server(&host),
+            Message::AllServers(all) => self.all_servers = all,
             Message::ServerMenu(host) => {
                 self.renaming = None;
                 self.server_menu = Some(host);

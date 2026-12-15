@@ -35,6 +35,7 @@ members = [
     "desktop/notifications",
     "desktop/notifications-config",
     "desktop/portal",
+    "desktop/remote-hosts",
     "desktop/settings-files",
     "desktop/sherlock-3d",
     "desktop/sherlock-app",

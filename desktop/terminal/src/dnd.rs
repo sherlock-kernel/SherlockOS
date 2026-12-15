@@ -1,19 +1,27 @@
-//! The text clipboard of Control Room's fields on Wayland (lot CR-01), as Evidence serves its
-//! own (lot Q-63): a thread with a data device of its own on the runtime's Wayland connection,
-//! on a queue of its own, instead of smithay-clipboard's second state of the protocol over the
-//! same socket. The primary selection (lot E-17: selecting copies, the middle button pastes)
-//! is served by the same thread, with `zwp_primary_selection_v1`.
+//! Drops on Inquiry and its text clipboard on Wayland (lot T-03).
+//!
+//! winit, under iced, receives no drop on Wayland, and `iced_exwlshell` neither: before T-03 a
+//! file dragged from Evidence, or the screenshot's thumbnail, was refused by the window (no
+//! `wl_data_offer.accept`, no action), so the compositor glided it back. As Evidence and
+//! Control Room do (lots E-03, Q-63, CR-01), Inquiry speaks `wl_data_device` itself, on the
+//! runtime's own connection, with an event queue of its own in a thread: it accepts a drag
+//! that carries files, text or a picture, reads it when dropped (bounded, off this thread),
+//! and tells the window what was dropped and where. The same thread serves the text clipboard
+//! and the primary selection (`iced_exwlshell::set_text_clipboard`), instead of
+//! smithay-clipboard's second state of the protocol over the same socket, which would mix up
+//! the offers the compositor creates.
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
-use std::sync::{Mutex, OnceLock, mpsc};
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use iced::advanced::clipboard::Kind;
+use iced::futures::channel::mpsc as stream;
 use wayland_client::protocol::{
     wl_data_device::{self, WlDataDevice},
-    wl_data_device_manager::WlDataDeviceManager,
+    wl_data_device_manager::{DndAction, WlDataDeviceManager},
     wl_data_offer::{self, WlDataOffer},
     wl_data_source::{self, WlDataSource},
     wl_keyboard::{self, WlKeyboard},
@@ -31,60 +39,82 @@ use wayland_protocols::wp::primary_selection::zv1::client::{
     zwp_primary_selection_source_v1::{self, ZwpPrimarySelectionSourceV1 as PrimarySource},
 };
 
-/// The text types offered and read, the preferred first.
-const TEXTS: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
-/// How long a field waits for the clipboard's text: iced's clipboard reads at once.
-const PATIENCE: Duration = Duration::from_millis(400);
-/// Most bytes read from the clipboard.
-const MAX_BYTES: usize = 1 << 20;
+use crate::dropped::{self, Dropped};
 
-/// What the fields ask of the thread.
+/// The text types offered when copying.
+const OFFERED: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
+/// How long a paste waits for the clipboard's text: iced's clipboard reads at once.
+const TEXT_PATIENCE: Duration = Duration::from_millis(400);
+/// Longest wait for the next piece of a drop or a paste.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// Most bytes read from the clipboard or a drop (a screenshot's picture fits).
+const MAX_BYTES: usize = 32 << 20;
+
+/// A drop, once read: where it landed in the window (logical pixels) and what it holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drop {
+    pub at: (f32, f32),
+    pub dropped: Dropped,
+}
+
 enum Command {
     Write(Kind, String),
     Read(Kind, mpsc::Sender<Option<String>>),
 }
 
-/// The runtime's connection, given by `shell::run`.
-static SHARED: OnceLock<Connection> = OnceLock::new();
 /// The thread's commands, once started.
 static LINK: Mutex<Option<mpsc::Sender<Command>>> = Mutex::new(None);
+/// The drops, handed to the window's subscription once.
+static DROPS: Mutex<Option<stream::UnboundedReceiver<Drop>>> = Mutex::new(None);
 
-/// Control Room runs on `iced_exwlshell` with this connection: the clipboard uses it too.
-/// Its thread starts at once, to know the keyboard's serials before the first copy.
+/// Inquiry runs on `iced_exwlshell` with this connection: the drops and the clipboard use it
+/// too. The thread starts at once, to know the keyboard's serials before the first copy.
 pub fn share(connection: Connection) {
-    let _ = SHARED.set(connection.clone());
-    if let Ok(mut link) = LINK.lock() {
-        *link = start(connection);
-    }
-}
-
-/// The clipboard of a window of the runtime (`iced_exwlshell::set_text_clipboard`).
-pub fn session() -> Box<dyn iced_exwlshell::TextClipboard> {
-    Box::new(Session)
-}
-
-struct Session;
-
-impl Session {
-    /// Sends `command` to the thread, started on first use.
-    fn send(command: Command) -> bool {
-        let Ok(mut link) = LINK.lock() else {
-            return false;
-        };
-        if link.is_none() {
-            *link = SHARED.get().cloned().and_then(start);
+    let (commands, received) = mpsc::channel();
+    let (drops, receiver) = stream::unbounded();
+    let spawned = thread::Builder::new()
+        .name("inquiry-data".into())
+        .spawn(move || run(&connection, &received, &drops));
+    match spawned {
+        Ok(_) => {
+            if let Ok(mut link) = LINK.lock() {
+                *link = Some(commands);
+            }
+            if let Ok(mut slot) = DROPS.lock() {
+                *slot = Some(receiver);
+            }
         }
-        link.as_ref().is_some_and(|l| l.send(command).is_ok())
+        Err(error) => tracing::warn!(%error, "no drag and drop, no clipboard"),
     }
 }
 
-impl iced_exwlshell::TextClipboard for Session {
+/// The drops, for the window's subscription.
+pub fn drops() -> impl iced::futures::Stream<Item = Drop> {
+    use iced::futures::StreamExt as _;
+    let receiver = DROPS.lock().ok().and_then(|mut r| r.take());
+    match receiver {
+        Some(receiver) => receiver.left_stream(),
+        None => iced::futures::stream::pending().right_stream(),
+    }
+}
+
+/// The text clipboard of the window (`iced_exwlshell::set_text_clipboard`).
+pub struct SessionText;
+
+impl SessionText {
+    fn send(command: Command) -> bool {
+        let link = LINK.lock().ok().and_then(|l| l.clone());
+        link.is_some_and(|l| l.send(command).is_ok())
+    }
+}
+
+impl iced_exwlshell::TextClipboard for SessionText {
     fn read(&self, kind: Kind) -> Option<String> {
         let (reply, answer) = mpsc::channel();
         if !Self::send(Command::Read(kind, reply)) {
             return None;
         }
-        answer.recv_timeout(PATIENCE).ok().flatten()
+        answer.recv_timeout(TEXT_PATIENCE).ok().flatten()
     }
 
     fn write(&mut self, kind: Kind, contents: String) {
@@ -92,19 +122,11 @@ impl iced_exwlshell::TextClipboard for Session {
     }
 }
 
-/// Starts the thread on `connection`.
-fn start(connection: Connection) -> Option<mpsc::Sender<Command>> {
-    let (commands, received) = mpsc::channel();
-    let spawned = thread::Builder::new()
-        .name("control-room-clipboard".into())
-        .spawn(move || run(&connection, &received));
-    match spawned {
-        Ok(_) => Some(commands),
-        Err(error) => {
-            tracing::warn!(%error, "no clipboard");
-            None
-        }
-    }
+/// A drag over the window: its offer, the serial of its entry, where the pointer is.
+struct Over {
+    offer: WlDataOffer,
+    serial: u32,
+    at: (f32, f32),
 }
 
 #[derive(Default)]
@@ -119,19 +141,31 @@ struct Worker {
     input: Option<u32>,
     offers: Vec<(WlDataOffer, Vec<String>)>,
     selection: Option<WlDataOffer>,
+    over: Option<Over>,
+    /// Drops being read, by their offer, with where they landed.
+    reading: Vec<(WlDataOffer, (f32, f32))>,
+    /// Where the reading threads hand what they read.
+    reads: Option<mpsc::Sender<Read>>,
     primary_manager: Option<PrimaryManager>,
     primary_device: Option<PrimaryDevice>,
     primary_offers: Vec<(PrimaryOffer, Vec<String>)>,
     primary: Option<PrimaryOffer>,
 }
 
-fn run(connection: &Connection, commands: &mpsc::Receiver<Command>) {
+/// A drop read off the protocol's thread: its offer, what it held.
+type Read = (WlDataOffer, Option<Dropped>);
+
+fn run(
+    connection: &Connection,
+    commands: &mpsc::Receiver<Command>,
+    drops: &stream::UnboundedSender<Drop>,
+) {
     let mut queue = connection.new_event_queue();
     let qh = queue.handle();
     let mut worker = Worker::default();
     let registry = connection.display().get_registry(&qh, ());
     if let Err(error) = queue.roundtrip(&mut worker) {
-        tracing::warn!(%error, "no clipboard");
+        tracing::warn!(%error, "no drag and drop, no clipboard");
         return;
     }
     let find = |name: &str| {
@@ -158,9 +192,11 @@ fn run(connection: &Connection, commands: &mpsc::Receiver<Command>) {
         worker.primary_device = Some(manager.get_device(seat, &qh, ()));
         worker.primary_manager = Some(manager);
     }
+    let (reads, read) = mpsc::channel::<Read>();
+    worker.reads = Some(reads);
     loop {
         if let Err(error) = queue.dispatch_pending(&mut worker) {
-            tracing::warn!(%error, "clipboard stopped");
+            tracing::warn!(%error, "drag and drop and clipboard stopped");
             return;
         }
         loop {
@@ -170,11 +206,14 @@ fn run(connection: &Connection, commands: &mpsc::Receiver<Command>) {
                 Err(mpsc::TryRecvError::Disconnected) => return,
             }
         }
+        while let Ok((offer, content)) = read.try_recv() {
+            worker.finish_drop(&offer, content, drops);
+        }
         if connection.flush().is_err() {
             return;
         }
         if let Some(guard) = queue.prepare_read() {
-            if readable(guard.connection_fd().as_raw_fd(), Duration::from_millis(20)) {
+            if readable(guard.connection_fd().as_raw_fd(), Duration::from_millis(16)) {
                 let _ = guard.read();
             }
         } else {
@@ -184,6 +223,88 @@ fn run(connection: &Connection, commands: &mpsc::Receiver<Command>) {
 }
 
 impl Worker {
+    fn types_of(&self, offer: &WlDataOffer) -> &[String] {
+        self.offers
+            .iter()
+            .find(|o| o.0 == *offer)
+            .map(|o| o.1.as_slice())
+            .unwrap_or_default()
+    }
+
+    fn forget(&mut self, offer: &WlDataOffer) {
+        self.offers.retain(|o| o.0 != *offer);
+        offer.destroy();
+    }
+
+    /// Tells the source whether the window takes the drag where it is: a copy of what it
+    /// carries, when Inquiry can type it. Said again at each motion, as the protocol asks.
+    fn answer(&self) {
+        let Some(over) = &self.over else {
+            return;
+        };
+        match dropped::chosen(self.types_of(&over.offer)) {
+            Some(mime) => {
+                over.offer.accept(over.serial, Some(mime.to_owned()));
+                if over.offer.version() >= 3 {
+                    over.offer.set_actions(DndAction::Copy, DndAction::Copy);
+                }
+            }
+            None => {
+                over.offer.accept(over.serial, None);
+                if over.offer.version() >= 3 {
+                    over.offer
+                        .set_actions(DndAction::empty(), DndAction::empty());
+                }
+            }
+        }
+    }
+
+    /// The drop of `offer` at `at`: its content is asked for, read off this thread.
+    fn start_read(&mut self, offer: WlDataOffer, at: (f32, f32)) {
+        let Some(reads) = self.reads.clone() else {
+            return;
+        };
+        let mime = dropped::chosen(self.types_of(&offer));
+        tracing::info!(types = ?self.types_of(&offer), ?mime, "drop");
+        self.reading.push((offer.clone(), at));
+        let Some(mime) = mime else {
+            let _ = reads.send((offer, None));
+            return;
+        };
+        let read = offer.clone();
+        receive(
+            |fd| offer.receive(mime.to_owned(), fd),
+            move |bytes| {
+                let content = bytes.and_then(|bytes| content_of(mime, &bytes));
+                let _ = reads.send((read, content));
+            },
+        );
+    }
+
+    /// A drop read: the source is told it is done, the window what it holds.
+    fn finish_drop(
+        &mut self,
+        offer: &WlDataOffer,
+        content: Option<Dropped>,
+        drops: &stream::UnboundedSender<Drop>,
+    ) {
+        let Some(index) = self.reading.iter().position(|(o, _)| o == offer) else {
+            return;
+        };
+        let (offer, at) = self.reading.remove(index);
+        if offer.version() >= 3 && content.is_some() {
+            offer.finish();
+        }
+        self.forget(&offer);
+        match content {
+            Some(dropped) => {
+                tracing::info!(?dropped, "dropped");
+                let _ = drops.unbounded_send(Drop { at, dropped });
+            }
+            None => tracing::info!("the drop held nothing to type"),
+        }
+    }
+
     fn command(&mut self, command: Command, qh: &QueueHandle<Self>) {
         match command {
             Command::Write(Kind::Primary, text) => {
@@ -193,7 +314,7 @@ impl Worker {
                     return;
                 };
                 let source = manager.create_source(qh, Given(text));
-                TEXTS.iter().for_each(|t| source.offer((*t).to_owned()));
+                OFFERED.iter().for_each(|t| source.offer((*t).to_owned()));
                 device.set_selection(Some(&source), serial);
             }
             Command::Read(Kind::Primary, reply) => {
@@ -202,7 +323,12 @@ impl Worker {
                     Some((offer.clone(), text_type(&types.1)?))
                 });
                 match found {
-                    Some((offer, mime)) => receive(reply, |fd| offer.receive(mime.into(), fd)),
+                    Some((offer, mime)) => receive(
+                        |fd| offer.receive(mime.into(), fd),
+                        move |bytes| {
+                            let _ = reply.send(bytes.map(|b| String::from_utf8_lossy(&b).into()));
+                        },
+                    ),
                     None => {
                         let _ = reply.send(None);
                     }
@@ -216,16 +342,21 @@ impl Worker {
                     return;
                 };
                 let source = manager.create_data_source(qh, Given(text));
-                TEXTS.iter().for_each(|t| source.offer((*t).to_owned()));
+                OFFERED.iter().for_each(|t| source.offer((*t).to_owned()));
                 device.set_selection(Some(&source), serial);
             }
             Command::Read(Kind::Standard, reply) => {
-                let found = self.selection.as_ref().and_then(|offer| {
-                    let types = self.offers.iter().find(|o| o.0 == *offer)?;
-                    Some((offer.clone(), text_type(&types.1)?))
-                });
+                let found = self
+                    .selection
+                    .as_ref()
+                    .and_then(|offer| Some((offer.clone(), text_type(self.types_of(offer))?)));
                 match found {
-                    Some((offer, mime)) => receive(reply, |fd| offer.receive(mime.into(), fd)),
+                    Some((offer, mime)) => receive(
+                        |fd| offer.receive(mime.into(), fd),
+                        move |bytes| {
+                            let _ = reply.send(bytes.map(|b| String::from_utf8_lossy(&b).into()));
+                        },
+                    ),
                     None => {
                         let _ = reply.send(None);
                     }
@@ -235,27 +366,47 @@ impl Worker {
     }
 }
 
+/// What the bytes of a drop in `mime` give: a picture is saved in the cache and typed as its
+/// file; the rest as `dropped::read` says.
+fn content_of(mime: &str, bytes: &[u8]) -> Option<Dropped> {
+    if mime != dropped::PNG {
+        return dropped::read(mime, bytes);
+    }
+    let folder = dropped::drops_folder()?;
+    match dropped::save_png(&folder, bytes) {
+        Ok(path) => Some(Dropped::Paths(vec![path])),
+        Err(error) => {
+            tracing::warn!(%error, "the dropped picture is not saved");
+            None
+        }
+    }
+}
+
 /// The preferred text type among `types`.
 fn text_type(types: &[String]) -> Option<&'static str> {
-    TEXTS.into_iter().find(|t| types.iter().any(|s| s == t))
+    dropped::TEXTS
+        .into_iter()
+        .find(|t| types.iter().any(|s| s == t))
 }
 
 /// Asks the owner to write into a pipe (`ask`), and reads it off this thread: the owner may be
 /// slow, or never write.
-fn receive(reply: mpsc::Sender<Option<String>>, ask: impl FnOnce(std::os::fd::BorrowedFd<'_>)) {
+fn receive(
+    ask: impl FnOnce(std::os::fd::BorrowedFd<'_>),
+    done: impl FnOnce(Option<Vec<u8>>) + Send + 'static,
+) {
     let Ok((reader, writer)) = std::io::pipe() else {
-        let _ = reply.send(None);
+        done(None);
         return;
     };
     ask(writer.as_fd());
     drop(writer);
-    let _ = thread::Builder::new()
-        .name("control-room-paste".into())
-        .spawn(move || {
-            let text = read_bounded(OwnedFd::from(reader))
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-            let _ = reply.send(text);
-        });
+    let spawned = thread::Builder::new()
+        .name("inquiry-receive".into())
+        .spawn(move || done(read_bounded(OwnedFd::from(reader))));
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "nothing read");
+    }
 }
 
 /// Up to `MAX_BYTES`, each piece awaited `PATIENCE` at most.
@@ -265,7 +416,7 @@ fn read_bounded(fd: OwnedFd) -> Option<Vec<u8>> {
     let mut data = Vec::new();
     let mut piece = [0; 16 << 10];
     loop {
-        if start.elapsed() > PATIENCE || !readable(file.as_raw_fd(), PATIENCE) {
+        if start.elapsed() > PATIENCE * 4 || !readable(file.as_raw_fd(), PATIENCE) {
             return None;
         }
         match file.read(&mut piece) {
@@ -278,18 +429,14 @@ fn read_bounded(fd: OwnedFd) -> Option<Vec<u8>> {
 
 /// Waits at most `wait` for `fd` to be readable.
 fn readable(fd: i32, wait: Duration) -> bool {
-    let mut poll = libc_poll(fd);
-    let ms = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
-    // SAFETY: one valid `pollfd`, on the stack, for the duration of the call.
-    unsafe { libc::poll(&mut poll, 1, ms) > 0 }
-}
-
-fn libc_poll(fd: i32) -> libc::pollfd {
-    libc::pollfd {
+    let mut poll = libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
-    }
+    };
+    let ms = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
+    // SAFETY: one valid `pollfd`, on the stack, for the duration of the call.
+    unsafe { libc::poll(&mut poll, 1, ms) > 0 }
 }
 
 /// The text a source of the thread holds.
@@ -361,6 +508,21 @@ impl Dispatch<WlKeyboard, ()> for Worker {
     }
 }
 
+impl Dispatch<WlPointer, ()> for Worker {
+    fn event(
+        worker: &mut Self,
+        _: &WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_pointer::Event::Button { serial, .. } = event {
+            worker.input = Some(serial);
+        }
+    }
+}
+
 impl Dispatch<WlDataDevice, ()> for Worker {
     fn event(
         worker: &mut Self,
@@ -373,17 +535,42 @@ impl Dispatch<WlDataDevice, ()> for Worker {
         match event {
             wl_data_device::Event::DataOffer { id } => worker.offers.push((id, Vec::new())),
             wl_data_device::Event::Selection { id } => {
-                if let Some(old) = std::mem::replace(&mut worker.selection, id) {
-                    worker.offers.retain(|o| o.0 != old);
-                    old.destroy();
+                if let Some(old) = std::mem::replace(&mut worker.selection, id)
+                    && worker.over.as_ref().is_none_or(|o| o.offer != old)
+                    && worker.reading.iter().all(|(o, _)| *o != old)
+                {
+                    worker.forget(&old);
                 }
             }
-            // A drag over the window: not this thread's, its offer goes.
             wl_data_device::Event::Enter {
-                id: Some(offer), ..
+                serial, x, y, id, ..
             } => {
-                worker.offers.retain(|o| o.0 != offer);
-                offer.destroy();
+                let Some(offer) = id else {
+                    return;
+                };
+                if let Some(old) = worker.over.take() {
+                    worker.forget(&old.offer);
+                }
+                let at = (x as f32, y as f32);
+                tracing::info!(?at, types = ?worker.types_of(&offer), "drag over the window");
+                worker.over = Some(Over { offer, serial, at });
+                worker.answer();
+            }
+            wl_data_device::Event::Motion { x, y, .. } => {
+                if let Some(over) = worker.over.as_mut() {
+                    over.at = (x as f32, y as f32);
+                    worker.answer();
+                }
+            }
+            wl_data_device::Event::Leave => {
+                if let Some(over) = worker.over.take() {
+                    worker.forget(&over.offer);
+                }
+            }
+            wl_data_device::Event::Drop => {
+                if let Some(over) = worker.over.take() {
+                    worker.start_read(over.offer, over.at);
+                }
             }
             _ => {}
         }
@@ -423,7 +610,7 @@ impl Dispatch<WlDataSource, Given> for Worker {
     ) {
         match event {
             wl_data_source::Event::Send { mime_type, fd }
-                if TEXTS.contains(&mime_type.as_str()) =>
+                if OFFERED.contains(&mime_type.as_str()) =>
             {
                 write_off_thread(fd, given.0.clone());
             }
@@ -435,21 +622,6 @@ impl Dispatch<WlDataSource, Given> for Worker {
 
 delegate_noop!(Worker: WlDataDeviceManager);
 delegate_noop!(Worker: PrimaryManager);
-
-impl Dispatch<WlPointer, ()> for Worker {
-    fn event(
-        worker: &mut Self,
-        _: &WlPointer,
-        event: wl_pointer::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wl_pointer::Event::Button { serial, .. } = event {
-            worker.input = Some(serial);
-        }
-    }
-}
 
 impl Dispatch<PrimaryDevice, ()> for Worker {
     fn event(
@@ -508,7 +680,7 @@ impl Dispatch<PrimarySource, Given> for Worker {
     ) {
         match event {
             zwp_primary_selection_source_v1::Event::Send { mime_type, fd }
-                if TEXTS.contains(&mime_type.as_str()) =>
+                if OFFERED.contains(&mime_type.as_str()) =>
             {
                 write_off_thread(fd, given.0.clone());
             }
@@ -521,7 +693,7 @@ impl Dispatch<PrimarySource, Given> for Worker {
 /// Writes `text` into `fd` off this thread: the reader may be slow, or never read.
 fn write_off_thread(fd: OwnedFd, text: String) {
     let _ = thread::Builder::new()
-        .name("control-room-copy".into())
+        .name("inquiry-copy".into())
         .spawn(move || {
             let _ = std::fs::File::from(fd).write_all(text.as_bytes());
         });

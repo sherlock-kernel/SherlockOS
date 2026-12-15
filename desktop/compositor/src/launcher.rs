@@ -204,9 +204,17 @@ impl State {
         self.applications_program = Some(program);
     }
 
+    /// Replaces the program Super + V starts (the tests).
+    pub fn set_clipboard_program(&mut self, program: PathBuf) {
+        self.clipboard_program = Some(program);
+    }
+
     /// Opens the clipboard history panel, or closes it if it is open, the same way (lot D-42).
     pub(crate) fn start_clipboard_panel(&mut self) {
-        let program = program_named(CLIPBOARD, |key| std::env::var_os(key));
+        let program = self
+            .clipboard_program
+            .clone()
+            .unwrap_or_else(|| program_named(CLIPBOARD, |key| std::env::var_os(key)));
         self.start_shell_program(program, &[], None);
     }
 

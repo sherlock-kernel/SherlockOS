@@ -1332,7 +1332,11 @@ impl Bar {
 
     pub fn view(&self, id: Id) -> Element<'_, Message> {
         match self.panel {
-            Some((which, panel)) if panel == id => return self.view_panel(which),
+            // The primary selection of its fields: the Wi-Fi password, the hidden network's
+            // name (lot Q-288).
+            Some((which, panel)) if panel == id => {
+                return sherlock_ui::primary::primary(self.view_panel(which)).into();
+            }
             _ => {}
         }
         if let Some(level) = self.global.level_of(id) {

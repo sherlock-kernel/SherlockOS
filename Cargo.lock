@@ -746,7 +746,6 @@ dependencies = [
  "iced_runtime",
  "iced_test",
  "image",
- "libc",
  "mime-apps",
  "rustix 1.1.6",
  "serde_json",
@@ -3600,6 +3599,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "remote-hosts"
+version = "2027.0.0"
+dependencies = [
+ "libc",
+ "mime-apps",
+ "serde",
+ "serde_json",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3932,12 +3943,14 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_test",
+ "libc",
  "resvg",
  "serde_json",
  "shell-protocol",
  "tracing",
  "unic-langid",
  "wayland-client",
+ "wayland-protocols",
  "wgpu",
 ]
 
@@ -4428,6 +4441,7 @@ dependencies = [
  "iced_exwlshell",
  "iced_test",
  "image",
+ "libc",
  "polling",
  "serde_json",
  "sherlock-app",
@@ -4435,6 +4449,8 @@ dependencies = [
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
  "zbus",
 ]
 
