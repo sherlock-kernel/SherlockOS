@@ -8,7 +8,6 @@ use sherlock_conversations::client::{Client, ClientError};
 use sherlock_conversations::{Id, Source, Summary};
 use sherlock_ui::animated::clock;
 use sherlock_ui::i18n::Tr;
-use sherlock_ui::sherlock::steps;
 use sherlock_ui::sherlock_app::text as t;
 
 use crate::conversations::{self, Followed};
@@ -86,6 +85,10 @@ pub enum Message {
     Pin,
     Dismiss,
     Fix(crate::outside::Fix),
+    /// Something dropped on the window (lot A-47): files attached, text written in the field.
+    Dropped(crate::dnd::Drop),
+    /// The theme of the appearance file, at start and on each change (lot A-50).
+    Theme(sherlock_ui::color::Theme),
 }
 
 /// What a key of the window does (lot A-36).
@@ -146,6 +149,8 @@ pub struct App {
     /// (lot A-36).
     pub width: f32,
     pub sidebar: bool,
+    /// The theme of the appearance file, faded from one to the other (lot A-50).
+    theme: sherlock_ui::color::ThemeFade,
 }
 
 /// The service's word for a failure.
@@ -196,6 +201,7 @@ impl App {
             opened: None,
             width: sherlock_ui::sherlock_app::WINDOW.0,
             sidebar: false,
+            theme: sherlock_ui::color::ThemeFade::default(),
         };
         let opened = match asked {
             Some(Asked::Open(id)) => app.update(Message::Open(id)),
@@ -318,6 +324,17 @@ impl App {
                 self.field = iced::widget::text_editor::Content::with_text(&text);
                 self.composer = text;
             }
+            // Up in the empty field: the last request back in it, to change and send again
+            // (lot A-47, as ChatGPT's).
+            Message::Edit(iced::widget::text_editor::Action::Move(
+                iced::widget::text_editor::Motion::Up,
+            )) if self.composer.trim().is_empty() && self.thread.last_request().is_some() => {
+                let last = self.thread.last_request().unwrap_or_default().to_owned();
+                let _ = self.update(Message::Compose(last));
+                self.field.perform(iced::widget::text_editor::Action::Move(
+                    iced::widget::text_editor::Motion::DocumentEnd,
+                ));
+            }
             Message::Edit(action) => {
                 self.field.perform(action);
                 self.composer = self.field.text();
@@ -437,14 +454,8 @@ impl App {
             }
             Message::Dismiss => self.notice = None,
             Message::Fix(fix) => fix.open(),
-            Message::Instance(Asked::Attach(path)) => {
-                let path = path.display().to_string();
-                if !self.attached.contains(&path)
-                    && self.attached.len() < sherlock_conversations::service::MAX_ATTACHMENTS
-                {
-                    self.attached.push(path);
-                }
-            }
+            Message::Instance(Asked::Attach(path)) => self.attach(&path),
+            Message::Dropped(drop) => return self.dropped(drop.dropped),
             Message::Project(edit) => return self.edit(edit),
             Message::Journal => {
                 if self.journal.take().is_none() {
@@ -458,7 +469,11 @@ impl App {
                 }
             }
             Message::JournalAll(all) => self.journal_all = all,
-            Message::Frame(at) => self.now = sherlock_ui::animated::at(at),
+            Message::Frame(at) => {
+                self.theme.tick(at);
+                self.now = sherlock_ui::animated::at(at);
+            }
+            Message::Theme(theme) => self.theme.set(theme, std::time::Instant::now()),
             Message::Remove(index) => {
                 if index < self.attached.len() {
                     self.attached.remove(index);
@@ -546,6 +561,40 @@ impl App {
     }
 
     /// Sends the last request again, with the files of the conversation (« Réessayer »).
+    /// `path` attached to the next request, once, `MAX_ATTACHMENTS` at most (lot A-28f).
+    fn attach(&mut self, path: &std::path::Path) {
+        let path = path.display().to_string();
+        if !self.attached.contains(&path)
+            && self.attached.len() < sherlock_conversations::service::MAX_ATTACHMENTS
+        {
+            self.attached.push(path);
+        }
+    }
+
+    /// A drop (lot A-47): its files attached to the next request, as « Continuer dans
+    /// Sherlock » from Evidence does; its text written in the field where it ends; the field
+    /// focused, to send.
+    fn dropped(&mut self, dropped: crate::dropped::Dropped) -> Task<Message> {
+        use iced::widget::text_editor::{Action, Edit, Motion};
+        match dropped {
+            crate::dropped::Dropped::Paths(paths) => {
+                for path in &paths {
+                    self.attach(path);
+                }
+            }
+            crate::dropped::Dropped::Text(text) => {
+                self.field.perform(Action::Move(Motion::DocumentEnd));
+                if !self.composer.is_empty() && !self.composer.ends_with(char::is_whitespace) {
+                    self.field.perform(Action::Edit(Edit::Insert(' ')));
+                }
+                self.field
+                    .perform(Action::Edit(Edit::Paste(std::sync::Arc::new(text))));
+                self.composer = self.field.text();
+            }
+        }
+        iced::widget::operation::focus(crate::view::FIELD)
+    }
+
     fn retry(&mut self) -> Task<Message> {
         if self.sending || self.thread.running {
             return Task::none();
@@ -590,16 +639,26 @@ impl App {
         });
         // Frames only while something comes in.
         let now = clock();
-        let opening = self.opened.is_some_and(|at| now < at + steps::APPEAR);
-        let frames = match opening || self.thread.moving(now) {
+        let opening = self
+            .opened
+            .is_some_and(|at| !sherlock_ui::motion::Appear::PAGE.entered(now.saturating_sub(at)));
+        let frames = match opening || self.thread.moving(now) || self.theme.running() {
             true => window::frames().map(Message::Frame),
             false => Subscription::none(),
         };
+        let appearance = match appearance_config::path() {
+            Some(path) => {
+                Subscription::run_with(path, crate::shell::appearance).map(Message::Theme)
+            }
+            None => Subscription::none(),
+        };
         Subscription::batch([
+            appearance,
             followed,
             frames,
             keys,
             Subscription::run(instance::asked).map(Message::Instance),
+            Subscription::run(crate::dnd::drops).map(Message::Dropped),
             window::resize_events().map(|(_, size)| Message::Resized(size)),
             window::close_events().map(Message::WindowClosed),
         ])

@@ -273,6 +273,7 @@ impl Source for System {
                     tile: Tile::Glyph(glyph),
                     app: None,
                     action: Action::Session(power),
+                    actions: Vec::new(),
                 }
             })
             .collect()

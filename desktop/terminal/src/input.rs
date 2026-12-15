@@ -67,6 +67,8 @@ pub enum Action {
     /// prompt (lot T-09).
     PreviousBlock,
     NextBlock,
+    /// The font's ligatures, on or off (lot T-12).
+    ToggleLigatures,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

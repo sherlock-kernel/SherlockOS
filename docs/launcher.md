@@ -136,8 +136,9 @@ Titles and subtitles of the results stay on one line, ending with « … » when
 ### Search
 
 Every key typed in the field searches again: the first one already filters. An empty query (or
-spaces only) shows no result, no section at all, but « Reprendre la conversation » while
-Sherlock's last conversation can be brought back (lot A-40, see Sherlock). A query is folded (lower case, accents removed: « É » is « e », « œ » is « oe ») and
+spaces only) shows « Reprendre la conversation » while Sherlock's last conversation can be
+brought back (lot A-40, see Sherlock), then « Récents »: the last applications started from the
+launcher, five at most, most recent first (lot A-45); without either, no section at all. A query is folded (lower case, accents removed: « É » is « e », « œ » is « oe ») and
 split into terms; every term must be found. Each term is scored where it fits best:
 
 | Where | Score |
@@ -170,7 +171,18 @@ same match in the name, so « files » shows the application called Files before
 Scattered letters only count in the name: in the longer generic names and keywords they matched
 almost anything. A result's score is the sum over the terms. The order is stable and total:
 score, then folded name, then desktop id. The files' order never matters (tested by reading
-them backwards). Searching 500 applications takes well under 50 ms (tested in a debug build, best of 5 runs).
+them backwards).
+
+**What it learns** (lot A-45). Each application started from the launcher is kept in
+`$XDG_STATE_HOME/sherlockos/launcher-recents` (`recents.rs`): one line per application, its
+desktop id, how many times, when last; written off the interface's thread, read again at each
+load, 100 applications at most (the one that counts least goes, never the one just started), 64
+KiB at most read. A match gains up to 90 points (`recents::MAX_BOOST`): its starts, each weighed
+by the age of the last one as Firefox's frecency does (1 within 4 days, 0.7 within 14, 0.5
+within 31, 0.3 within 90, 0.1 later), six recent starts reaching the most. 90 is less than what
+separates an exact name from a prefix and a prefix from a word: a better match always comes
+first, and only matches as good are reordered: « k » gives the KWrite started this morning
+before Kate and Kitty, « kate » still gives Kate. Searching 500 applications takes well under 50 ms (tested in a debug build, best of 5 runs).
 
 ## Sections
 
@@ -181,6 +193,7 @@ The sources answer in this order, each under its title (`launcher::arrange`):
 | « Calculatrice » | `calc.rs` | The query is an expression with at least one operation |
 | « Applications » | `apps.rs` | As above |
 | « Système » | `system.rs` | The query starts the command's name, or is one of its keywords in full |
+| « Réglages » | `settings.rs` | Control Room's pages, by their name and the words of the sentence under it, 2 at most (lot A-45) |
 | « Fichiers » | `files.rs` | Every term is inside the file's name |
 | « Système » | `system.rs` | The same section, here when the commands are found by a keyword only |
 | « Sherlock » | `ask.rs` | Always, last, when the query is not empty |
@@ -188,8 +201,15 @@ The sources answer in this order, each under its title (`launcher::arrange`):
 The board orders « Applications », « Réglages », « Fichiers », « Sherlock ». It has neither the
 calculator nor the system commands: the calculator comes first, its single result being the
 most precise answer to a query that is a calculation (and an expression rarely matches
-anything else); the system commands take the place of the board's « Réglages », which have no
-source yet. A command found only by a keyword (`logout`) is a weaker guess than a file whose
+anything else); the system commands come before the board's « Réglages ».
+
+**« Réglages »** (lot A-45): Control Room's 26 pages, as Spotlight finds System Settings' panes.
+Their ids, names and sentences are `sherlock_ui::launcher::CONTROL_ROOM_PAGES`, which Control
+Room checks against its own `Page` (`search::tests::the_launcher_s_pages_are_these`). A page is
+found by its name, or by a word that starts a word of its sentence (« fond » finds « Apparence »,
+the sentence's words with a hyphen joined too: « wifi » finds « Réseau »). Choosing one starts
+`control-room --page <id>`, which shows it in the Control Room already open. Two at most, so
+that the files keep their room. A command found only by a keyword (`logout`) is a weaker guess than a file whose
 name holds the query: its section then comes after the files. A section gives 5 results at most (`launcher::SECTION_RESULTS`), and the panel 9 in
 all (`launcher::MAX_RESULTS`) on the reference screen, fewer on a smaller one (see Surface,
 `launcher::fit`), which keeps it clear of the dock with every section (tested). Sherlock's row is reserved: the sources before it never
@@ -385,6 +405,7 @@ still running keeps running in the service, and its consents in the compositor's
 | Down, Up | Next, previous result; they stop at both ends; they cancel a confirmation |
 | Enter | Runs the selected result (starts, opens, copies, runs the session command), then the launcher closes; « Redémarrer » and « Éteindre » want a second Enter |
 | Tab | Hands the query to Sherlock in a new conversation; on an empty field, brings his last conversation back (lot A-40) |
+| Ctrl + K | The selected result's actions, or back from them (lot A-46) |
 | Escape | Closes the launcher; over Sherlock's panel, comes back to a new search |
 | Super, Super + Space | Opens the launcher on a new search; closes it over a search; over Sherlock's panel, comes back to a new search (lot A-40) |
 | Super + S, the Copilot key, the assistant key | Opens Sherlock's panel, closes it when it shows; over a search being typed, hands the query to him in a new conversation (lot A-42) |
@@ -421,14 +442,24 @@ starts it too.
 the field through the headless simulator, then sends Enter. Another test checks that every
 application of the fixtures is the first result for two letters of its name.
 
-### Keeping an application in the dock
+### A result's actions (lot A-46)
 
-A right click on an application opens its menu inside its row, on the right, so that it never
-leaves the panel: « Garder dans le Dock », or « Retirer du Dock » when it is pinned (D-41).
-Pinning goes through `dock::pins`, as in the applications view (`docs/apps.md`). Any other key
-or click closes the menu; Escape closes it alone.
+Ctrl + K, or a right click, shows the selected result's actions in place of the results, under
+« Actions », as Raycast's action panel and Alfred's → do: the result itself first (Enter does what
+it did), then what else it offers. The arrows choose, Enter runs, Escape or Ctrl + K come back
+to the results as they were, selection included; typing searches again. The selected row shows
+« Ctrl K » beside « Entrée » when it has actions.
 
-![The menu of an application](../desktop/launcher/screenshots/launcher-menu.png)
+| Result | Actions |
+| --- | --- |
+| An application | « Garder dans le Dock », or « Retirer du Dock » when it is pinned (D-41), through `dock::pins` as in the applications view (`docs/apps.md`); then the results come back |
+| A file or a folder | « Afficher dans Evidence » (`evidence <path>`, which opens its folder with it selected), « Copier le chemin », « Ouvrir avec » each other application of its type (3 at most, the default left out), « Demander à Sherlock »: his panel, a new conversation, « Explique-moi ce que c'est » and the path written in his field and not sent, as Evidence's (`sherlock_ui::ask`) |
+
+The other results (calculator, system, settings, Sherlock) have none: Ctrl + K leaves them. The
+actions are rows as any other (`Hit::actions`, filled by their source; the dock's added by the
+launcher), so the keys, the slides and the panel's height are the results'.
+
+![The actions of an application](../desktop/launcher/screenshots/launcher-menu.png)
 
 ### Starting a program
 
@@ -702,8 +733,13 @@ RUST_LOG=launcher=debug cargo run -p launcher
 - the board of the typing (`the_typing_board`, ignored, slow: `cargo test -p launcher --test
   launcher -- --ignored board`): the opening, then « e », « ed » and an arrow down, frames 0,
   40, 80 and 240 ms after, in both themes, in `target/tmp/launcher-board.png`;
-- sources (`tests/sources.rs`): the order of the sections (applications, system, files,
-  Sherlock last; the calculator first), an empty query showing nothing, 5 results a section and
+- sources (`tests/sources.rs`): the order of the sections (applications, system, settings,
+  files, Sherlock last; the calculator first), an empty query showing nothing; an application
+  started kept in a temporary recents' file, then shown alone under « Récents » on an empty query
+  and ranked first among matches as good, never before an exact name; « bluetooth » finding the
+  page under « Réglages »;
+  a file's actions (Ctrl + K): Evidence started on it, its path offered for copying, Sherlock's
+  panel opened with the request written and not sent, Escape back to the results as they were; 5 results a section and
   9 in all with Sherlock's row kept, a disabled Sherlock doing nothing; « Se déconnecter »,
   « Éteindre » and « Redémarrer » waiting for a second Enter at least 400 ms later, an arrow
   cancelling it, « Verrouiller » at once, a held Enter (`repeat`) and a double click never
@@ -752,6 +788,11 @@ RUST_LOG=launcher=debug cargo run -p launcher
   requests acknowledged, a second service refused, a stale socket replaced, an unknown line
   refused.
 
+`recents.rs`'s tests: starts counted and the latest first, the file read back, a line it cannot
+read left out, the boost growing with starts and fading with age, never past its bound, the least
+used going past 100. `settings.rs`'s: a page found by its name, a word of its sentence, « wifi »,
+and started as `control-room --page <id>`.
+
 `cargo test -p sherlock-ui launcher`: contrast of the texts on the panel, on the selected row
 and on Sherlock's row in both themes, of the glyphs on their tiles, the glyphs inside the grid,
 and the panel height with five sections.
@@ -763,11 +804,8 @@ what they cost the user, each a lot of its own:
 
 - **A key for Sherlock** (A-42): Super + S, the Copilot key (Shift + Super + F23) and the
   assistant key open Sherlock's panel at once; with a query typed, they hand it over.
-- **A launcher that learns** (A-45): what is chosen for a query ranks first the next time
-  (frecency, in a small file of the user's), recent applications on an empty query, and
-  Control Room's pages as « Réglages » results (« wifi », « fond d'écran »).
-- **Actions on a result** (A-46), Ctrl + K or →: open, reveal in Evidence, copy the path, open
-  with, ask Sherlock about it, run in a sandbox (with lot L-19's entry).
+- **More actions** (after A-46): run in a sandbox (with lot L-19's entry), → as Alfred's when
+  the cursor is at the end of the field.
 - **More sources** (A-48): open windows, the clipboard history, emoji, units and currencies.
 - **Sherlock from a selection** (A-49): the Sherlock key with text selected offers it to him.
 

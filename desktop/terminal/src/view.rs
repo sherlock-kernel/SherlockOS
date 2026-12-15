@@ -83,6 +83,20 @@ fn pill<'a>(kind: Pill, icon: Option<Icon>, label: String) -> Element<'a, Messag
         .into()
 }
 
+/// The folder's pill of a block or of the prompt, that a click opens in the file manager (lot
+/// T-07b), for a pane of this machine.
+fn folder_pill<'a>(pane: &Pane, folder: &std::path::Path, label: String) -> Element<'a, Message> {
+    let shown = pill(Pill::Folder, Some(Icon::Folder), label);
+    if pane.inside.is_some() {
+        return shown;
+    }
+    button(shown)
+        .padding(0)
+        .style(|_, _| iced::widget::button::Style::default())
+        .on_press(Message::OpenFolder(pane.id, folder.to_path_buf()))
+        .into()
+}
+
 /// A block's small button: « Copier », « Relancer », the fold's.
 fn small_button<'a>(label: String, height: f32, message: Message) -> Element<'a, Message> {
     button(container(small(label, color::palette().text_secondary)).center_y(Length::Fill))
@@ -447,8 +461,8 @@ impl App {
         }
         if let Some(running) = &pane.session.running {
             let header = self.header(
-                running.directory.as_deref(),
-                running.branch.clone(),
+                pane,
+                (running.directory.as_deref(), running.branch.clone()),
                 &running.command,
                 look::status(None, false, running.started.elapsed()),
                 None,
@@ -490,11 +504,12 @@ impl App {
             .into()
     }
 
-    /// A block's header: the folder, the branch, the command; its status and its buttons.
+    /// A block's header: the folder (a click opens it) and the branch, the command; its status
+    /// and its buttons.
     fn header<'a>(
         &self,
-        directory: Option<&std::path::Path>,
-        branch: Option<String>,
+        pane: &Pane,
+        (directory, branch): (Option<&std::path::Path>, Option<String>),
         command: &str,
         status: String,
         failed: Option<bool>,
@@ -505,11 +520,7 @@ impl App {
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
         if let Some(directory) = directory {
-            line = line.push(pill(
-                Pill::Folder,
-                Some(Icon::Folder),
-                folder_name(directory),
-            ));
+            line = line.push(folder_pill(pane, directory, folder_name(directory)));
         }
         if let Some(branch) = branch {
             line = line.push(pill(Pill::Branch, None, branch));
@@ -560,8 +571,8 @@ impl App {
             // A click on the header chooses the block (lot T-09).
             body = body.push(
                 iced::widget::mouse_area(self.header(
-                    block.directory.as_deref(),
-                    block.branch.clone(),
+                    pane,
+                    (block.directory.as_deref(), block.branch.clone()),
                     &block.command,
                     look::status(block.code, block.finished, block.duration),
                     failed,
@@ -575,7 +586,12 @@ impl App {
         let fold = block.fold();
         if fold.shown > 0 {
             let rows = &block.output.rows[fold.hidden..];
-            body = body.push(crate::output::output(rows, self.font_size, (id, block.id)));
+            body = body.push(crate::output::output(
+                rows,
+                self.font_size,
+                (id, block.id),
+                block.directory.as_deref(),
+            ));
         }
         if fold.hidden > 0 {
             body = body.push(small_button(
@@ -721,11 +737,8 @@ impl App {
             .spacing(look::PILL_GAP)
             .align_y(Alignment::Center);
         if let Some(folder) = pane.folder() {
-            segments = segments.push(pill(
-                Pill::Folder,
-                Some(Icon::Folder),
-                crate::context::tilde(&folder),
-            ));
+            let label = crate::context::tilde(&folder);
+            segments = segments.push(folder_pill(pane, &folder, label));
         }
         if let Some(git) = &context.git
             && let Some(name) = context.branch()

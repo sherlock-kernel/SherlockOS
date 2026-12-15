@@ -234,6 +234,8 @@ fn config() -> term::Config {
     term::Config {
         scrolling_history: look::SCROLLBACK,
         osc52: term::Osc52::OnlyCopy,
+        // The kitty keyboard protocol, for the programs that ask for it (lot T-13).
+        kitty_keyboard: true,
         ..term::Config::default()
     }
 }

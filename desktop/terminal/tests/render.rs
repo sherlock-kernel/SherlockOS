@@ -466,7 +466,11 @@ mod tests {
             PathBuf::from("/home/lea/Mes captures/l'écran.png"),
         ]);
         let at = (right.x + right.width / 2.0, right.y + right.height / 2.0);
-        let _ = app.update(Message::Dropped(Drop { at, dropped }));
+        let _ = app.update(Message::Dropped(Drop {
+            at,
+            dropped,
+            asked: false,
+        }));
         assert_eq!(app.tabs[0].panes.get(app.tabs[0].focus), Some(&2));
         app.panes[&2].write(b"\r".to_vec());
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -946,6 +950,20 @@ mod tests {
         assert_eq!(chosen(&app).as_deref(), Some("just verifier"));
         let _ = app.update(Message::Block(1, first, BlockAction::Choose));
         assert_eq!(chosen(&app), None);
+    }
+
+    #[test]
+    fn powerline_separators_are_drawn_on_the_cells() {
+        // A prompt of Starship or Powerlevel10k: arrows, halves of circles, slopes.
+        let mut app = app_with(concat!(
+            "\x1b[30;42m ~/projets \x1b[32;44m\u{e0b0}\x1b[30;44m main \x1b[34;49m\u{e0b0}\x1b[0m",
+            " \u{e0b1} \u{e0b3} ",
+            "\x1b[35m\u{e0b6}\x1b[30;45m 12:04 \x1b[35;49m\u{e0b4}\x1b[0m ",
+            "\x1b[33m\u{e0b8}\u{e0ba}\u{e0bc}\u{e0be}\x1b[0m\r\n",
+            "a -> b != c => d\r\n",
+        ));
+        settle(&mut app);
+        capture(&app, "terminal-powerline");
     }
 
     fn settle_at(app: &mut App, size: (f32, f32)) {

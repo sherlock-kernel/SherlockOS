@@ -32,6 +32,7 @@ pub mod properties;
 pub mod remote;
 pub mod saved_servers;
 pub mod selection;
+pub mod session;
 pub mod shell;
 pub mod smb;
 pub mod ssh_hosts;

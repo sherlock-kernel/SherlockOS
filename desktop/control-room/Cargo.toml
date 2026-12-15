@@ -23,6 +23,8 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
 # Sherlock's memory, read and written by the same functions as sherlockd's (lot A-23b).
 sherlock-memory = { path = "../../sherlock/sherlock-memory" }
+# The user's MCP servers (lot A-44, ADR 0070): their file, as sherlockd reads it.
+sherlock-mcp = { path = "../../sherlock/sherlock-mcp" }
 # Wayland runtime (lot CR-01, ADR 0029 as Evidence): an `xdg_toplevel` window, its lists as
 # `xdg_popup`s, the blur behind its glass. The version and features Evidence pins (the patched
 # copy of `third_party/iced_exwlshell`).

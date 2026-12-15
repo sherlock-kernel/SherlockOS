@@ -47,6 +47,31 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## A new look (lot A-50)
+
+The owner found the window plain. The first of four lots (A-50 to A-53, `ROADMAP.md`):
+
+- **The theme of the session.** The window reads the appearance file before its first frame
+  (`appearance_config::theme_now`), then follows it (`shell::appearance`, on
+  `appearance_config::follow_themes`): light, dark or automatic, a change faded in
+  (`color::ThemeFade`), as every application. « Réduire les animations », « Réduire la
+  transparence » and « Augmenter le contraste » are applied as the file changes them. It was
+  always dark.
+- **The field's button** is round, in the accent: an arrow « Envoyer », a square « Arrêter »
+  while a request runs; their words are their tooltips (`sherlock_app::send_button`).
+- **Under an answer**, icons: two sheets « Copier la réponse », the round arrow « Réessayer »
+  (`view::answer_actions_of`). The journal is an icon beside the star and the bin.
+- **« Nouvelle conversation »** is a quiet row with its pen at the top of the list: the green
+  is the send's. A request's bubble has no edge.
+- **A conversation opened** rises into place as a page of an application
+  (`motion::Appear::PAGE`), at once under « Réduire les animations ».
+- Tests: `the_window_follows_the_appearance_file` (the first theme at once, the next faded);
+  the tests that found « Réessayer », « Arrêter » or « Envoyer » read them from
+  `App::last_answer_actions` and `App::composer_action`.
+
+**Coming** (A-51 to A-53): the tool calls as folding cards with the consent waiting in place;
+the list's rows with their actions on hover; a settings panel with Claude Code's model.
+
 ## The conversation view (lot A-34)
 
 The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field first. Now:
@@ -167,8 +192,16 @@ it. It shows as a chip above the field, by its name, with a button « Retirer »
 - The files stay with the conversation: kept with its request in the store (their paths, never
   their content), they come back above the field when the conversation opens again, and are
   read again with each request, so that Sherlock sees them as they are now.
-- Not yet: a file dropped on the window itself (the drop needs the data device, as Evidence and
-  the dock speak it), and pictures read as pictures (sherlockd gives their metadata only).
+- Dropped on the window (lot A-47): files and folders from Evidence or the dock are attached
+  as above; a picture without a file (the screenshot's thumbnail when the capture was not
+  saved) is saved in `$XDG_CACHE_HOME/sherlock/drops` under a new name, then attached; text (a
+  selection dragged from a browser or an editor) is written at the end of the field, a space
+  before it. The application speaks `wl_data_device` itself on the runtime's connection, as
+  Inquiry does since lot T-03 (`dnd.rs` and `dropped.rs` are its modules, their names changed),
+  and serves the text clipboard on it too, so that two states of the protocol never mix the
+  compositor's offers.
+- Not yet: a picture pasted in the field (Ctrl + V reads text only), and pictures read as
+  pictures (sherlockd gives their metadata only).
 
 ## Projects (lot A-28g)
 
@@ -230,6 +263,12 @@ no surface of his answers it. What the stream shows is where the question is. A 
 (« Attend ton accord », amber) says under its sentence « La fenêtre du système te demande ton
 accord. Sherlock ne peut ni la voir ni y répondre. », in the application, the launcher's panel
 and Inquiry (`sherlock_ui::sherlock::steps`).
+
+## Up brings the last request back (lot A-47)
+
+Up in an empty field writes the conversation's last request in it, the cursor at its end, to
+change and send again, as ChatGPT's and a shell's history do. In a field that holds words, Up
+moves the cursor as always; without a request yet, it does nothing.
 
 ## Search, rename, delete (lot A-28d3)
 
@@ -321,9 +360,8 @@ cargo run -p sherlock-app
 
 From the audit of lot A-41 (`docs/design/launcher-sherlock-audit.md`):
 
-- **Drops and pasted images** (A-47): files and images dropped on the window or pasted in the
-  field are attached, a screenshot's thumbnail included (`wl_data_device`, as Inquiry since
-  T-03); Up in an empty field edits the last request.
+- **Pasted images**: a picture in the clipboard pasted in the field attached as a dropped one
+  is (after A-47, which takes drops).
 - **His tools in sight** (A-43, A-44): the servers he has and the user's own MCP servers,
   managed in Control Room's « Serveurs MCP » page, which the application links to.
 
@@ -342,7 +380,7 @@ references (`desktop/visual-check/references`). With A-34: the field written whi
 on two lines, kept when an earlier request is accepted; « Réessayer » handing the last request;
 « Copier la réponse » under each answer, « Réessayer » under the last once ended. With A-36:
 the keys, « Échap » closing one thing at a time then stopping, the list folded on a narrow
-window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-38: a suggestion
+window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-47 (`tests/app.rs`): files dropped attached once each, text dropped written at the end of the field, Up bringing the last request back only in an empty field; `dropped`'s tests (the types of an offer, a `text/uri-list` decoded, addresses that are not local files taken as text, a picture saved under a new name). With A-38: a suggestion
 put in the field and not sent; the failures' buttons and their commands; the notice closed,
 and gone by itself once the service answers; capture `sherlock-app-failed`. With A-28d2: `outside` (only the web and mail open); the Markdown
 of an answer and of words being written, parsed once, the code block's « Copier »; capture
