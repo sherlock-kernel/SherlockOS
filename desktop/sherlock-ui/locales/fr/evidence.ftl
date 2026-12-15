@@ -363,6 +363,21 @@ evidence-server-identity-certificate = Le certificat de { $server } ne peut pas 
 evidence-server-identity-accept = Se connecter quand même
 evidence-servers = Serveurs
 evidence-disconnect = Se déconnecter
+evidence-delete-for-good-question = Supprimer définitivement ?
+evidence-delete-for-good-detail = { $count ->
+    [one] Ce serveur n'a pas de corbeille : l'élément sera supprimé définitivement. Cette action est irréversible.
+   *[other] Ce serveur n'a pas de corbeille : les { $count } éléments seront supprimés définitivement. Cette action est irréversible.
+}
+evidence-delete-for-good = Supprimer
+evidence-deleted = { $count ->
+    [one] Élément supprimé.
+   *[other] { $count } éléments supprimés.
+}
+evidence-delete-for-good-menu = Supprimer définitivement…
+evidence-taken-detail-server = Ton choix s'applique à tous les éléments. Ce serveur n'a pas de corbeille : un élément remplacé est supprimé définitivement.
+evidence-not-connected = Déconnecté
+evidence-forget-server = Oublier ce serveur
+evidence-connect-sftp = Se connecter en SFTP…
 
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Ouvrir un fichier

@@ -266,6 +266,8 @@ pub enum Command {
     ServerOpen,
     ServerLoginAs,
     ServerEject,
+    /// On a network machine that announces SFTP: the sheet filled with its address (lot E-35).
+    ServerSftp,
     /// Sort by a column, from the « Trier par » submenu: the same column again reverses.
     SortBy(Column),
     /// Undo the last step done to the disk, or redo the last undone (lot E-10).
@@ -1013,7 +1015,13 @@ impl App {
             app.tag_names = crate::tags::Names::read(&file);
             app.tag_names_file = Some(file);
             crate::tags::use_store(dirs.data_home.join("evidence").join("tags"));
-            app.remote.saved_file = Some(crate::saved_servers::path(&dirs.config_home));
+            let servers = crate::saved_servers::path(&dirs.config_home);
+            app.remote.saved = crate::saved_servers::read(&servers);
+            app.remote.saved_file = Some(servers);
+            // The SFTP servers saved are the desktop's SSH hosts, shared with Inquiry.
+            let places = crate::ssh_hosts::Places::new(&dirs.config_home, &app.config.home);
+            app.remote.ssh = crate::ssh_hosts::read(&places);
+            app.remote.ssh_places = Some(places);
         }
         let task = app.load(&[]);
         let devices = app.refresh_devices();
@@ -1066,7 +1074,10 @@ impl App {
         // The folder shown, watched for the changes of other programs (lot E-09); only with
         // the live sources, never in the tests.
         let folder = match &self.location {
-            Location::Folder(dir) if self.config.watch_devices => {
+            // A server's folder sends no inotify event: it is reread after each operation.
+            Location::Folder(dir)
+                if self.config.watch_devices && !crate::remote::is_remote(dir) =>
+            {
                 Subscription::run_with(crate::watch::Watched(dir.clone()), crate::watch::changes)
                     .map(Message::FolderChanged)
             }
@@ -1098,8 +1109,24 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The servers gvfs has mounted, by whatever program (lot E-35).
+        let mounts = if self.config.watch_devices {
+            Subscription::run(crate::remote::mounts_stream)
+                .map(|mounts| Message::Server(ServerMessage::Mounts(mounts)))
+        } else {
+            Subscription::none()
+        };
+        // The SSH hosts, which Inquiry may change meanwhile (lot E-35).
+        let ssh_hosts = match (&self.remote.ssh_places, self.config.watch_devices) {
+            (Some(places), true) => {
+                Subscription::run_with(places.clone(), crate::ssh_hosts::stream)
+                    .map(|hosts| Message::Server(ServerMessage::SshHosts(hosts)))
+            }
+            _ => Subscription::none(),
+        };
         Subscription::batch([
-            closed, events, frames, folder, devices, appearance, menubar, network,
+            closed, events, frames, folder, devices, appearance, menubar, network, mounts,
+            ssh_hosts,
         ])
     }
 
@@ -1153,6 +1180,13 @@ impl App {
         match location {
             Location::Trash => texts::TRASH.into(),
             Location::Folder(dir) if *dir == self.config.home => texts::HOME.into(),
+            // A server's folder at its root: the server's name (lot E-34).
+            Location::Folder(dir)
+                if let Some((address, mount)) = crate::remote::mount_of(dir)
+                    && mount == *dir =>
+            {
+                address.display()
+            }
             Location::Folder(dir) => dir
                 .file_name()
                 .map_or_else(|| texts::ROOT.into(), |n| n.to_string_lossy().into_owned()),
@@ -1848,6 +1882,7 @@ impl App {
                 self.close_path_edit();
                 self.login = None;
                 self.remote.sheet = None;
+                self.remote.confirm_delete = None;
                 self.ask_password = None;
                 self.close_properties();
                 self.folded_menu(false);
@@ -2128,14 +2163,15 @@ impl App {
             async move { read_location(&location, hidden, trash.as_ref()) },
             move |result| Message::Loaded(generation, result),
         );
+        // No git on a server: it would read every folder up to the root over the network.
         let git = match self.location.clone() {
-            Location::Folder(dir) => {
+            Location::Folder(dir) if !crate::remote::is_remote(&dir) => {
                 let target = dir.clone();
                 Task::perform(async move { git::status(&target) }, move |repo| {
                     Message::Git(dir.clone(), repo)
                 })
             }
-            Location::Trash => Task::none(),
+            Location::Folder(_) | Location::Trash => Task::none(),
         };
         let places: Vec<PathBuf> = self
             .config
@@ -2453,10 +2489,27 @@ impl App {
             ];
         }
         if let Some(host) = &self.server_menu {
-            let mut items = vec![
-                MenuItem::action(texts::OPEN.get(), None, Command::ServerOpen),
-                MenuItem::action(texts::LOGIN_AS.get(), None, Command::ServerLoginAs),
-            ];
+            let server = self.servers.iter().find(|s| &s.host == host);
+            let mut items = vec![MenuItem::action(
+                texts::OPEN.get(),
+                None,
+                Command::ServerOpen,
+            )];
+            // Over SMB, as someone; over SFTP, by the sheet (lot E-35).
+            if !server.is_some_and(|s| s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::LOGIN_AS.get(),
+                    None,
+                    Command::ServerLoginAs,
+                ));
+            }
+            if server.is_some_and(|s| s.sftp.is_some() && !s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::CONNECT_SFTP.get(),
+                    None,
+                    Command::ServerSftp,
+                ));
+            }
             if self.mounted.contains_key(host) {
                 items.insert(1, Self::open_in_tab_item());
                 items.push(Separator);
@@ -2566,7 +2619,15 @@ impl App {
                     MenuItem::Tags(TagRow::Give),
                     Separator,
                     Action {
-                        label: texts::MOVE_TO_TRASH.get(),
+                        // A server has no trash (lot E-34).
+                        label: if self
+                            .current_dir()
+                            .is_some_and(|d| crate::remote::is_remote(&d))
+                        {
+                            texts::DELETE_FOR_GOOD_MENU.get()
+                        } else {
+                            texts::MOVE_TO_TRASH.get()
+                        },
                         keys: Some(texts::KEY_TRASH.get()),
                         command: Command::Trash,
                         danger: true,
@@ -3007,10 +3068,11 @@ impl App {
             };
         }
         // The sheet « Se connecter à un serveur… » holds the keyboard (lot E-33).
-        if self.remote.sheet.is_some() {
+        if self.remote.sheet.is_some() || self.remote.confirm_delete.is_some() {
             return match key {
                 Key::Named(Named::Escape) => {
                     self.remote.sheet = None;
+                    self.remote.confirm_delete = None;
                     Task::none()
                 }
                 Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
@@ -3238,7 +3300,19 @@ impl App {
                 if let Some(dir) = self.current_dir() {
                     let terminal = "x-terminal-emulator";
                     let mut terminal = mime_apps::launch::command(terminal, terminal);
-                    terminal.current_dir(dir);
+                    // On an SSH server, the shell opens on the server, in the same folder
+                    // (lot E-34); elsewhere, here.
+                    match crate::remote::mount_of(&dir) {
+                        Some((address, mount)) if address.protocol.is_ssh() => {
+                            let folder = crate::remote::server_path(&address, &mount, &dir);
+                            terminal
+                                .arg("-e")
+                                .args(crate::remote::ssh_command(&address, &folder));
+                        }
+                        _ => {
+                            terminal.current_dir(dir);
+                        }
+                    }
                     return self.launch(terminal);
                 }
             }
@@ -3376,13 +3450,17 @@ impl App {
                 self.filters.size = size;
                 return self.filters_changed();
             }
-            Command::ServerOpen | Command::ServerLoginAs | Command::ServerEject => {
+            Command::ServerOpen
+            | Command::ServerLoginAs
+            | Command::ServerEject
+            | Command::ServerSftp => {
                 let Some(host) = self.server_menu.take() else {
                     return Task::none();
                 };
                 return match command {
                     Command::ServerOpen => self.open_server(&host),
                     Command::ServerEject => self.eject_server(&host),
+                    Command::ServerSftp => self.connect_sftp(&host),
                     _ => {
                         self.ask_login(host);
                         Task::none()
@@ -3405,6 +3483,11 @@ impl App {
     /// Runs an operation off the interface thread, and keeps its step for Ctrl+Z (lot E-10).
     /// Puts `paths` in the trash, off the interface thread; undone by Ctrl+Z.
     pub(super) fn trash_paths(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
+        // A server has no trash: deleting asks first, then deletes for good (lot E-34).
+        if paths.iter().any(|p| crate::remote::is_remote(p)) {
+            self.remote.confirm_delete = Some(paths);
+            return Task::none();
+        }
         let Some(trash) = self.config.trash.clone() else {
             return Task::none();
         };
@@ -3422,7 +3505,7 @@ impl App {
         })
     }
 
-    fn spawn_step(
+    pub(super) fn spawn_step(
         &mut self,
         text: String,
         job: impl FnOnce() -> ops::Result<(String, Vec<PathBuf>, Option<Undoable>)> + Send + 'static,
@@ -3765,6 +3848,19 @@ impl App {
             Location::Folder(dir) => dir,
         };
         let home = &self.config.home;
+        // A server's folder starts at the server, by its name (lot E-34).
+        if let Some((address, mount)) = crate::remote::mount_of(dir) {
+            let mut crumbs = vec![(address.display(), Location::Folder(mount.clone()))];
+            let mut path = mount.clone();
+            for part in dir.strip_prefix(&mount).unwrap_or(Path::new("")).iter() {
+                path.push(part);
+                crumbs.push((
+                    part.to_string_lossy().into_owned(),
+                    Location::Folder(path.clone()),
+                ));
+            }
+            return crumbs;
+        }
         let (mut path, mut crumbs, rest) = match dir.strip_prefix(home) {
             Ok(rest) => (
                 home.clone(),

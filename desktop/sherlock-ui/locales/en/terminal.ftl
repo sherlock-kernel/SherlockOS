@@ -113,6 +113,12 @@ terminal-sherlock-cancel = Cancel
 terminal-sherlock-no-fix = I found no safe command. Click Explain to learn more.
 terminal-sherlock-destructive = This command may erase data or change the system. Read it again before running it.
 terminal-fix-request = A command failed in my terminal. Suggest ONE shell command that fixes the problem, in a ```sh block, after one short sentence saying what it does. Do not run anything yourself: I will run it after reading it. If no safe command fits, say so without a block.
+terminal-words-request = Here is what I want to do in my terminal. Suggest ONE shell command that does it, in a ```sh block, after a short sentence that says what it does. Do not run anything yourself: I will read it before I run it. If no safe command fits, say so without a block.
+terminal-words-asked = What I want to do:
+terminal-words = Commands asked in words (#)
+terminal-sherlock-insert = Insert
+terminal-sherlock-proposal-words = I suggest typing:
+terminal-sherlock-no-command = I found no safe command for that.
 terminal-ask-request = A question about my terminal. Answer in a few simple sentences. Do not run anything: if a command helps, give it in a ```sh block and I will run it myself.
 terminal-ask-question = My question:
 terminal-ask-context = Folder: { $folder }
@@ -216,5 +222,6 @@ terminal-color-grey = Grey
 
 # A long command ended while the window was elsewhere (lot T-06).
 terminal-done-ok = Command finished
+terminal-program-notify = Terminal
 terminal-done-failed = Command failed
 terminal-done-show = Show

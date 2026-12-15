@@ -10,8 +10,8 @@ use sherlock_ui::theme;
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{
-    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, Message, ServerField,
-    ServerMessage,
+    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, Location, Message,
+    ServerField, ServerMessage,
 };
 use crate::remote::Protocol;
 
@@ -156,8 +156,19 @@ impl App {
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);
         let connect = (!sheet.waiting).then_some(submit.clone());
+        // A saved server can be forgotten from its sheet (lot E-35).
+        let forget: Element<'a, Message> = if sheet.saved {
+            ui::secondary_button(
+                t::FORGET_SERVER.get(),
+                Some(Message::Server(ServerMessage::Forget)),
+            )
+            .into()
+        } else {
+            space::horizontal().width(0).into()
+        };
         card.push(save).push(
             row![
+                forget,
                 space::horizontal(),
                 ui::secondary_button(
                     t::CANCEL.get(),
@@ -169,35 +180,67 @@ impl App {
         )
     }
 
-    /// The sidebar's « Serveurs »: the servers connected by address, a click opens one, its
-    /// eject button disconnects it.
+    /// The question before deleting a server's items for good: a server has no trash.
+    pub(crate) fn delete_dialog(&self, count: usize) -> Element<'_, Message> {
+        let actions = row![
+            space::horizontal(),
+            ui::secondary_button(
+                t::CANCEL.get(),
+                Some(Message::Server(ServerMessage::DeleteCancel))
+            ),
+            ui::danger_button(
+                t::DELETE_FOR_GOOD.get(),
+                Some(Message::Server(ServerMessage::DeleteConfirm))
+            ),
+        ]
+        .spacing(metrics::BUTTON_STACK_GAP);
+        let card = column![
+            ui::body(t::DELETE_FOR_GOOD_QUESTION)
+                .font(typography::UI_SEMIBOLD)
+                .size(typography::CARD_TITLE_SIZE),
+            ui::description(t::delete_for_good_detail(count)),
+            actions,
+        ]
+        .spacing(metrics::PREVIEW_GAP);
+        let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
+        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+    }
+
+    /// The sidebar's « Serveurs » (lots E-33, E-35): the servers saved and those connected,
+    /// each with its state. A click opens one, connecting it first; the eject button of one
+    /// connected disconnects it.
     pub(crate) fn servers_section<'a>(
         &'a self,
         mut nav: Column<'a, Message>,
     ) -> Column<'a, Message> {
-        if self.remote.connected.is_empty() {
+        let rows = self.remote.rows();
+        if rows.is_empty() {
             return nav;
         }
         nav = nav.push(ui::nav_section(t::SERVERS.get()));
         let shown = self.server_shown();
-        for (i, connected) in self.remote.connected.iter().enumerate() {
-            let item = ui::nav_item_owned(
-                Icon::Network,
-                connected.address.display(),
-                None,
-                shown == Some(i),
-                Some(Message::Server(ServerMessage::Go(i))),
-            );
-            let line: Element<'_, Message> = row![
-                container(item).width(Length::Fill),
-                ui::icon_button(
+        for row in rows {
+            let root = row.connected.as_ref().map(|c| c.root.clone());
+            let active = root.is_some() && root == shown;
+            // Not connected: its state, in the place of the count.
+            let state = root.is_none().then(|| t::NOT_CONNECTED.get().to_owned());
+            // Connected: its folder; otherwise it connects first.
+            let open = match &root {
+                Some(root) => Message::Go(Location::Folder(root.clone())),
+                None => Message::Server(ServerMessage::Go(row.address.clone())),
+            };
+            let item = ui::nav_item_owned(Icon::Network, row.name, state, active, Some(open));
+            let mut line = row![container(item).width(Length::Fill)].align_y(Alignment::Center);
+            if let Some(connected) = row.connected {
+                line = line.push(ui::icon_button(
                     Icon::Eject,
                     t::DISCONNECT.get(),
-                    Some(Message::Server(ServerMessage::Disconnect(i))),
-                ),
-            ]
-            .align_y(Alignment::Center)
-            .into();
+                    Some(Message::Server(ServerMessage::Disconnect(
+                        connected.address,
+                    ))),
+                ));
+            }
+            let line: Element<'_, Message> = line.into();
             nav = nav.push(line);
         }
         nav

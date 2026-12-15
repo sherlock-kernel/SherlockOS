@@ -263,10 +263,10 @@ on the desktop, is still to be checked on the reference laptop.
 | E-30 | Type-ahead: typing a name on the list goes to the item, case and accents aside, the same letter again to the next | In review |
 | E-31 | « Propriétés »'s captures held still: fixed dates, place and owner, no tolerance | Done (#1080) |
 | E-32 | « Réseau » by names: mDNS, WS-Discovery metadata, NetBIOS, reverse DNS, kept a while; only machines that share over SMB; the first 5, the others behind « Tous les appareils »; the address on hover, an icon by kind | Done (#1085) |
-| E-33 | Servers by address through gvfs (ADR 0069): « Se connecter à un serveur… » (Ctrl+K) for SFTP, FTP, FTPS, WebDAV and SMB, by address or by fields; the server's identity asked; the password in the keyring; « Serveurs » in the sidebar with disconnect | In review |
-| E-34 | Remote folders browsed as local ones: deleting for good after a question, rereading after each operation, no thumbnails, counts or git over the network, « Ouvrir un terminal ici » with ssh | Planned |
-| E-35 | Saved servers in « Serveurs » with their state, SSH hosts shared with Inquiry (`remote-hosts`), « Se connecter » on the network's machines | Planned |
-| E-36 | Tests against throwaway local servers (SFTP, FTP, WebDAV) with gvfs in the CI | Planned |
+| E-33 | Servers by address through gvfs (ADR 0069): « Se connecter à un serveur… » (Ctrl+K) for SFTP, FTP, FTPS, WebDAV and SMB, by address or by fields; the server's identity asked; the password in the keyring; « Serveurs » in the sidebar with disconnect | Done (#1094) |
+| E-34 | Remote folders browsed as local ones: the server's name in the path bar, deleting for good after a question, no thumbnails, counts, git nor watching over the network, « Ouvrir un terminal ici » with ssh on the server | Done (#1096) |
+| E-35 | Saved servers in « Serveurs » with their state, the SFTP ones being the desktop's SSH hosts shared with Inquiry (`remote-hosts`); servers mounted by other programs listed; network machines announcing SFTP open the sheet; an address typed in the path field connects | Done (#1101) |
+| E-36 | Tests against throwaway local servers (SFTP, FTP, WebDAV) with gvfs in the CI | Done (#1097) |
 | E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
@@ -394,9 +394,10 @@ Code and Docker.
 | A-48 | More launcher sources: windows, clipboard history, emoji, units | Planned |
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
 | A-50 | Sherlock's application, a new look (1/4): it follows the appearance file (light, dark, automatic, faded; the Accessibility settings live); a round « Envoyer » / « Arrêter » button; icon buttons under an answer (copy, regenerate) and for the journal; « Nouvelle conversation » a quiet row; a request without an edge; a conversation opened rises as a page (`motion::Appear::PAGE`) | Done |
-| A-51 | Sherlock's application (2/4): the tool calls as folding cards, the consent waiting shown in place and the consent window brought forward | Planned |
-| A-52 | Sherlock's application (3/4): the list's rows with their actions on hover and a right click (pin, rename, delete), the search's matches highlighted | Planned |
+| A-51 | Sherlock's application (2/4): an ended stream of steps folds into one line (« 3 étapes », a check or a cross) that opens it; live, each step shows, the consent waiting in amber in place (the consent window stays the compositor's, ADR 0058) | Done |
+| A-52 | Sherlock's application (3/4): the list's rows with their actions under the pointer or held by a right click (the star, the pen, the bin; « Échap » closes them), the words a search found in the accent in a row's title and line | Done |
 | A-53 | Sherlock's application (4/4): a settings panel, the model and the effort of Claude Code (`sherlockd` passes `--model`) | Planned |
+| A-54 | The launcher started by a key opens with « Récents » too: it computed them only when a resident launcher was shown again | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base
@@ -487,7 +488,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | L-16 | Sandboxes in microVMs: the options surveyed (Docker Sandboxes, krun, Firecracker, Cloud Hypervisor, Kata, gVisor), rootless Podman with `krun` chosen, the sandbox model, one service for the Lab and Sherlock (ADR 0069, superseding ADR 0010) | Done (#1091) |
 | L-17 | The sandbox engine: `sandbox-engine`, `sherlockos-sandbox create/run/shell/stop/start/freeze/snapshot/restore/clone/rm/ls`, the guest program (commands and terminals in the VM), the network cut, open or by allow-list through a proxy, one folder, ports, the fallback without KVM said; a real microVM booted by the CI (`docs/sandboxes.md`) | Done (#1099) |
 | L-18 | The Lab's « Bacs à sable » on the engine: « Nouveau bac à sable » in one click with presets (« Linux vierge », « Python », « Node », « Rust », « Agent IA », « Navigateur jetable », « Tester un fichier suspect »), the advanced panel (resources, network, folder, ports), CPU and memory live, the snapshots' timeline, the shell in Inquiry; the agents' installs, « Ouvrir dans le navigateur » | Done (#1100) |
-| L-19 | Sandboxes across the desktop: « Ouvrir dans un bac à sable » in Evidence's « Ouvrir avec » (`sherlockos-sandbox open`: the file in a throwaway microVM, its network cut), « Bac à sable » in the launcher with its presets as actions (`sherlockos-sandbox quick`); Sherlock's tools on the engine left for later | In review |
+| L-19 | Sandboxes across the desktop: « Ouvrir dans un bac à sable » in Evidence's « Ouvrir avec » (`sherlockos-sandbox open`: the file in a throwaway microVM, its network cut), « Bac à sable » in the launcher with its presets as actions (`sherlockos-sandbox quick`); Sherlock's tools on the engine left for later | Done (#1102) |
 | L-20 | The Lab's containers: images (pull, prune, disk used), volumes, networks, Compose projects with up and down, each container's CPU and memory | In review |
 | Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
 | T-03 | Inquiry takes drops: files from Evidence, a file manager or the screenshot's thumbnail type their paths quoted for the shell, text its text, in the pane under the pointer, bracketed as a paste; its own `wl_data_device` on the runtime's connection, which serves the text clipboard too | Done |
@@ -509,6 +510,9 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-13 | Inquiry speaks kitty's keyboard protocol to the programs that ask for it (Neovim, Helix, Kakoune, fish 4): Esc, Ctrl+I and Shift+Enter told apart, repeats and releases, alternate keys, every key as a code with its text | Done |
 | T-12 | Inquiry's fonts: the Powerline separators (U+E0B0 to U+E0BF) drawn on the cells, the fallback to the session's fonts (`noto-fonts-cjk` optional for CJK), and JetBrains Mono's ligatures as a choice of the View menu and the palette, kept in `inquiry.conf` | Done |
 | T-11 | Inquiry shows pictures: kitty's graphics protocol (`kitten icat`, timg, chafa, yazi, Neovim's image plugins), PNG, RGB and RGBA sent in chunks or from a file, shown at the cursor or over the cells asked for, scrolled and kept in the blocks with the text, answered when the program asks | Done |
+| T-10 | A command asked in words: with the choice made (« Affichage » menu), `# some words` then Enter at the prompt asks Sherlock for one command, shown on a card above the prompt and typed on the line only on « Insérer », never run by him | Done |
+| T-14 | Inquiry takes the files a Flatpak application drags: the document portal's key read with the list, the paths the portal gives for it typed (`RetrieveFiles`), the list as before without it | Done |
+| T-06b | Inquiry shows the notifications programs ask for (OSC 777 `notify`, OSC 9), which pass through `ssh`: a remote command's end told, by hand or from the remote `~/.bashrc` (snippet in `docs/terminal.md`); only when the window or the pane is elsewhere, one every 3 s a pane at most | Done |
 
 ## Store
 
@@ -572,9 +576,10 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-06 | The Bluetooth agent lives with the session: pairings started by the device, services to authorize | Planned |
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
 | UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
-| UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | Planned |
+| UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | In progress (UX-09a, UX-09b) |
 | UX-09a | Supplies' keyboard, a first part of UX-09: Escape goes back one thing at a time (the plan asked, the sheet, the search), Ctrl + F goes to the search field, Tab and Shift + Tab move the focus | Done |
-| UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste » | Planned |
+| UX-09b | Supplies and the Lab without a pointer: Supplies' cards, tiles, rows and link are stops of Tab, the arrows go from card to card, what takes the focus is scrolled into view; the Lab reads Tab, Shift + Tab and Escape (it read no key). In the kit: `focus::advance_seen`, `reveal`, `on_arrow`, `grid_step`, `Stops`, and `probe` for the tests (a click every few pixels against Enter on every stop) | Done |
+| UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste »: the edge of a field, of an empty check box and of a toggle that is off, a deeper green for a toggle that is on, a slider and a progress bar; the dark theme as its boards draw it unless that setting is on | Done |
 | UX-11 | Sheets and pages in Evidence, Inquiry, the game mode and the Lab, on the motion helpers | Planned |
 | UX-12 | Rows that arrive and leave, in every list | Planned |
 | UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | Planned |

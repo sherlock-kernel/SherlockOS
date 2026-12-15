@@ -41,6 +41,8 @@ pub enum Note {
     Exited(Option<i32>),
     /// A mark of the shell around its prompt and commands.
     Block(BlockEvent),
+    /// A program asked for a notification (OSC 777 or 9, lot T-06b): its title and text.
+    Notify(String, String),
 }
 
 /// The size of the grid, in cells.

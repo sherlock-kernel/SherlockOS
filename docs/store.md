@@ -367,8 +367,23 @@ The keyboard (lot UX-09a, the first part of UX-09): Escape goes back one thing a
 plan asked under « Installer » or « Retirer » first (as « Annuler »), then the sheet (as
 « Retour »), then the search; Ctrl + F gives the keyboard to the search field; Tab and
 Shift + Tab move the focus between the controls that take it (`app::key`, test
-`escape_goes_back_and_ctrl_f_goes_to_the_search`). Still to do in UX-09: every card and button
-a stop of Tab, the arrows in the grid.
+`escape_goes_back_and_ctrl_f_goes_to_the_search`).
+
+Since lot UX-09b every card, tile of a category and row of « Installées », and the link
+of a sheet, is a stop of Tab with the focus ring, pressed by Enter or
+Space (`view::stop`, on `focus::Focusable`): until then they took the pointer only, and Tab
+went from the side bar to « Afficher plus » without stopping on one application. On a card or
+a tile the arrows go to the cell they point at and stay in the grid at its edges
+(`Message::Step`, `focus::grid_step`). What takes the focus, by Tab or by an arrow, is
+scrolled into view (`focus::advance_seen`). Tests, on the window laid out without a screen
+(`app/keyboard_tests.rs`, `sherlock_ui::probe`):
+`everything_the_pointer_presses_the_keyboard_presses_too` (« Découvrir », a search,
+« Installées », « Mises à jour », a sheet: a click every 8 px against Enter on every stop;
+only the drag of the window by its bar is the pointer's own),
+`every_card_is_a_stop_of_tab_and_enter_opens_its_sheet`,
+`the_arrows_go_from_card_to_card_and_stay_in_the_grid`,
+`what_takes_the_focus_is_scrolled_into_view`. Not done: Home, End and the page keys in the
+grid; the pictures of a sheet are not stops (they open nothing).
 
 A page that takes the place of another arrives as every page of the desktop (lot UX-02,
 `motion::Appear::PAGE`, `docs/sherlock-ui.md`): it rises 12 px into place while it fades in, in

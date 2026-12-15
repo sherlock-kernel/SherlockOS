@@ -11,9 +11,9 @@ use sherlock_ui::scroll::scroll;
 use sherlock_ui::store::{self as look, text as t};
 use sherlock_ui::{color, metrics, typography};
 
-use super::{category_tile, columns, flathub_age, rows};
+use super::{category_tile, columns, flathub_age, placed, rows};
 use crate::app::{App, Message};
-use crate::shelf::{Scope, Shelf};
+use crate::shelf::{Entry, Scope, Shelf};
 
 impl App {
     pub(super) fn discover<'a>(&'a self, shelf: &'a Shelf) -> Element<'a, Message> {
@@ -33,11 +33,11 @@ impl App {
                 (t::FEATURED.get(), &self.featured),
                 (t::RECENT.get(), &self.recent),
             ] {
-                let items: Vec<Element<'a, Message>> = indexes
+                let entries: Vec<&Entry> = indexes
                     .iter()
                     .filter_map(|&index| shelf.get(index))
-                    .map(|entry| self.card(entry))
                     .collect();
+                let items = placed(entries, cards, |entry, place| self.card(entry, place));
                 if !items.is_empty() {
                     page = page.push(part(heading, rows(cards, items)));
                 }
@@ -57,16 +57,16 @@ impl App {
                 }
                 page = page.push(part(t::MODULES.get(), part_of));
             }
-            let tiles: Vec<Element<'a, Message>> = Category::STORE
+            let categories: Vec<(Category, usize)> = Category::STORE
                 .into_iter()
                 .map(|c| (c, shelf.count(Scope::Category(c))))
                 .filter(|(_, count)| *count > 0)
-                .map(|(category, count)| category_tile(category, count))
                 .collect();
-            page = page.push(part(
-                t::CATEGORIES.get(),
-                rows(columns(size.width, look::TILE_MIN_WIDTH), tiles),
-            ));
+            let in_a_row = columns(size.width, look::TILE_MIN_WIDTH);
+            let tiles = placed(categories, in_a_row, |(category, count), place| {
+                category_tile(category, count, place)
+            });
+            page = page.push(part(t::CATEGORIES.get(), rows(in_a_row, tiles)));
             scroll(page).into()
         })
         .into()

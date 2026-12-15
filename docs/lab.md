@@ -14,6 +14,19 @@ of `sandbox-engine` (ADR 0069), with presets, live usage and snapshots.
 An `xdg_toplevel` window made by `iced_exwlshell`, as Sherlock's application (ADR 0029), 1180
 by 720 at first. It follows the theme of the appearance file live, with its fade (ADR 0019).
 
+The keyboard (lot UX-09b; until then the Lab took the pointer only, no key was read): Tab and
+Shift + Tab move the focus through every control of the window, and what takes it is scrolled
+into view (`app::key`, `focus::advance_seen`). Escape closes what is open in the section
+shown, one thing at a time, as the button that closes it would (`App::back`): the logs of a
+container; a sandbox's removal asked, then the form of a new one, then a timeline; the form
+of a project, then the project made; the form of a version, then an install that ended. An
+install that runs is never cancelled by Escape: « Annuler » stays a choice made on purpose.
+Tests (`app/keyboard_tests.rs`, on `sherlock_ui::probe`):
+`everything_the_pointer_presses_the_keyboard_presses_too` in the four sections and their
+open states, `tab_walks_every_stop_once_and_shift_tab_walks_back`,
+`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns of the sandbox's form open
+with the pointer only until the kit's dropdown takes the keyboard (the rest of UX-09).
+
 | Part | What it shows |
 | --- | --- |
 | Title bar | The Lab's icon, « Labo », « Tout pour développer, déjà en place », the three window buttons; a drag moves it, a double click maximizes it |

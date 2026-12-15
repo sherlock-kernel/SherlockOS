@@ -58,6 +58,14 @@ pub(crate) fn shown_servers<'a>(
 }
 
 impl App {
+    /// The SFTP sheet of a network machine that announces SFTP (lot E-35).
+    pub(super) fn connect_sftp(&mut self, host: &str) -> Task<Message> {
+        match self.server(host).and_then(|s| s.sftp_address()) {
+            Some(address) => self.open_connect(Some(&address)),
+            None => Task::none(),
+        }
+    }
+
     /// The server of this host, among those found.
     fn server(&self, host: &str) -> Option<&crate::network::Server> {
         self.servers.iter().find(|s| s.host == host)
@@ -67,6 +75,12 @@ impl App {
     pub(super) fn open_server(&mut self, host: &str) -> Task<Message> {
         if let Some(folder) = self.mounted.get(host).cloned() {
             return self.go(Location::Folder(folder));
+        }
+        // A machine that shares only over SFTP: the sheet of « Se connecter à un serveur… »,
+        // filled with its address, for the name and the password (lot E-35).
+        if let Some(server) = self.server(host).filter(|s| s.sftp_only) {
+            let address = server.sftp_address();
+            return self.open_connect(address.as_ref());
         }
         let Some(server) = self.server(host).cloned() else {
             return Task::none();

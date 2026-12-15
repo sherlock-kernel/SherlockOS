@@ -5,12 +5,14 @@
 use std::time::Instant;
 
 use docker_engine::{Action, Container, Engine, Failure, Paths};
-use iced::{Event, Subscription, Task, event, window};
+use iced::{Event, Subscription, Task, event, keyboard, window};
 use sherlock_ui::color::{Theme, ThemeFade};
 use sherlock_ui::lab::text as t;
 
 mod containers;
 pub(crate) mod docker;
+#[cfg(test)]
+mod keyboard_tests;
 pub(crate) mod sandboxes;
 mod templates;
 #[cfg(test)]
@@ -107,6 +109,23 @@ pub enum Message {
     Frame(Instant),
     Window(WindowAction),
     WindowClosed(window::Id),
+    /// Tab and Shift + Tab: the focus moves, and what takes it is scrolled into view.
+    Focus(sherlock_ui::focus::Direction),
+    /// Escape: what is open in the section closes, as its « Annuler », « Fermer » or
+    /// « Retour » would (`App::back`).
+    Back,
+}
+
+/// The keys of the window (lot UX-09; until then the Lab took the pointer only): Tab and
+/// Shift + Tab move the focus, Escape closes what is open. A letter typed is the field's.
+pub fn key(event: keyboard::Event) -> Option<Message> {
+    match &event {
+        keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            ..
+        } => Some(Message::Back),
+        _ => sherlock_ui::focus::tab(event).map(Message::Focus),
+    }
 }
 
 /// The application.
@@ -277,6 +296,12 @@ impl App {
                 self.start_refused = !done;
                 return self.read();
             }
+            Message::Focus(direction) => return sherlock_ui::focus::advance_seen(direction),
+            Message::Back => {
+                if let Some(close) = self.back() {
+                    return self.update(close);
+                }
+            }
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
             Message::Frame(now) => {
                 self.theme.tick(now);
@@ -297,6 +322,42 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    /// What Escape stands for: the button that closes the innermost thing open in the section
+    /// shown, one thing at a time. A confirmation before its form, a form before a timeline.
+    /// Nothing while nothing is open, and never the « Annuler » of an install that runs: a
+    /// key pressed by habit does not throw away ten minutes of download.
+    pub fn back(&self) -> Option<Message> {
+        match self.section {
+            Section::Containers => self.logs.as_ref().map(|_| Message::CloseLogs),
+            Section::Sandboxes => {
+                let s = &self.sandboxes;
+                if s.confirm.is_some() {
+                    return Some(Message::Sandbox(Bac::CancelRemove));
+                }
+                if s.form.is_some() {
+                    return Some(Message::Sandbox(Bac::Cancel));
+                }
+                let timeline = s.timeline.clone();
+                timeline.map(|name| Message::Sandbox(Bac::Timeline(name)))
+            }
+            Section::Templates => {
+                let p = &self.projects;
+                if p.form.is_some() {
+                    return Some(Message::CancelProject);
+                }
+                p.made.as_ref().map(|_| Message::CloseMade)
+            }
+            Section::Tools => {
+                let t = &self.tools;
+                if t.editing.is_some() {
+                    return Some(Message::CancelPin);
+                }
+                let ended = t.run.is_some() && !t.running();
+                ended.then_some(Message::CloseInstall)
+            }
+        }
     }
 
     /// Reads Docker off the interface thread, and when its running containers started.
@@ -330,6 +391,7 @@ impl App {
             Event::Window(window::Event::CloseRequested) => {
                 Some(Message::Window(WindowAction::Close))
             }
+            Event::Keyboard(event) => key(event),
             _ => None,
         });
         Subscription::batch([

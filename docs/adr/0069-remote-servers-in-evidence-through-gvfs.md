@@ -51,8 +51,11 @@ Two ways were possible for SFTP, FTP, FTPS and WebDAV:
 5. **One store of saved connections per kind of host.** SSH hosts belong to the desktop's store
    of hosts shared with Inquiry (`desktop/remote-hosts`, lot T-04): an SFTP server saved in
    Evidence is a host Inquiry opens a terminal on, and a host saved in Inquiry is a server
-   Evidence shows. Until that crate lands, and for the protocols that are not SSH, Evidence keeps
-   the addresses (never a password) in `$XDG_CONFIG_HOME/evidence/servers`, one per line.
+   Evidence shows (lot E-35, `src/ssh_hosts.rs`): Evidence mounts `sftp://<alias>/`, which
+   OpenSSH resolves through the file the crate writes, and reads the password under the host's
+   alias in the keyring (`org.sherlockos.RemoteHost`). For the protocols that are not SSH,
+   Evidence keeps the addresses (never a password) in `$XDG_CONFIG_HOME/evidence/servers`, one
+   per line, their passwords under gvfs's schema.
 6. **Every call runs off the interface thread**, with a time limit (30 s to connect, 15 s to
    look up and to disconnect).
 

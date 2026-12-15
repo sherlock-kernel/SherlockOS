@@ -271,6 +271,7 @@ impl Tracker {
         let note = |event| listener.note(Note::Block(event));
         match mark {
             Mark::Directory(path) => note(BlockEvent::Directory(path)),
+            Mark::Notify { title, body } => listener.note(Note::Notify(title, body)),
             Mark::InputStart => {
                 let cursor = term.grid().cursor.point;
                 self.input = Some((absolute(term, cursor.line), cursor.column.0));
