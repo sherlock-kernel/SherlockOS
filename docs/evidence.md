@@ -100,6 +100,8 @@ with the last sheet, and a click in another application (`popup_done`) closes th
 | `clock` | Local time (`localtime_r`, `mktime`) | no |
 | `probe` | `--measure`: smoothness measurement | no |
 | `log_file` | Its own log beside the session's, `evidence.log`, moved aside past 2 MiB (lot E-21) | no |
+| `remote` | Servers by address (lot E-33): addresses read and written, `gio mount` on a pseudo-terminal, its questions, the FUSE folder | no |
+| `saved_servers` | The servers saved, one address per line, no password | no |
 | `selection` | Selected items, cursor and anchor; clicks with Ctrl and Shift, ranges, the lasso and its scrolling at the edges | no |
 | `app` | State, messages, keyboard, commands, animations | yes |
 | `view` | The window, after the design board | yes |
@@ -532,6 +534,31 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   question it could not ask on its closed input (« User [ »), an NT status
   (`NT_STATUS_ACCESS_DENIED`, `NT_STATUS_LOGON_FAILURE`), « Operation not permitted », a refused
   anonymous access.
+- Servers by address (lot E-33, ADR 0069): « Se connecter à un serveur… » (Ctrl+K, as the
+  Finder's Cmd+K, and in the « Aller » menu) opens a sheet that takes an address
+  (`sftp://ada@nas:2222/srv`, `ftp://`, `ftps://`, `davs://`, `dav://`, `smb://nas/photos`; also
+  scp's `ada@nas:/srv` and a bare host, both SFTP; `ssh://`, `webdav://`, `https://` are read as
+  their gvfs scheme) or the same split in fields: protocol (SFTP, FTP, FTPS, WebDAV, SMB), server
+  and port, user, domain (SMB only), password, folder. Each follows the other as it is typed. A
+  host or a user that `ssh` would read as an option (`-oProxyCommand=…`), a port out of range
+  or a host with spaces is refused with a sentence that says why (`remote::AddressError`). A
+  password written in the address goes to the password field, never into the address kept.
+  « Se connecter » mounts the server through gvfs (`src/remote.rs`): `gio mount` runs on a
+  pseudo-terminal, in the C locale, off the interface thread, for 30 s at most; its questions
+  are answered as they come (the name, the domain, the password once; a second question means
+  a refusal and the sheet says so). Without a password, SFTP tries the user's SSH keys and
+  agent. An SSH server seen for the first time, or a certificate that cannot be checked, is
+  never accepted for the user: the sheet shows « Evidence ne connaît pas encore ce serveur »
+  with the key's fingerprint, and « Se connecter quand même » answers gvfs's very question.
+  Then Evidence opens the folder gvfs shows the server in (`gio info`, « local path »), and the
+  server joins the sidebar's « Serveurs » section, where a click opens it and the eject button
+  disconnects it (leaving its folder first). « Enregistrer le serveur et son mot de passe »
+  (on by default) keeps the address, never the password, in `$XDG_CONFIG_HOME/evidence/servers`
+  (`saved_servers`, one address per line), and the password in the Secret Service keyring under
+  gvfs's and Nautilus's schema (`org.gnome.keyring.NetworkPassword`: protocol, server, port
+  when it is not the protocol's own, user, domain), so that they share it; the next connection
+  reads it first. gvfs, gvfs-dnssd (WebDAV), gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP)
+  are dependencies of the package.
 - Network names and the list (lot E-32). Before it, every WS-Discovery answer was listed by
   its address, printers and computers that share nothing included: a large network filled the
   section with bare addresses. Now:

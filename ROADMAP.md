@@ -263,6 +263,10 @@ on the desktop, is still to be checked on the reference laptop.
 | E-30 | Type-ahead: typing a name on the list goes to the item, case and accents aside, the same letter again to the next | In review |
 | E-31 | « Propriétés »'s captures held still: fixed dates, place and owner, no tolerance | Done (#1080) |
 | E-32 | « Réseau » by names: mDNS, WS-Discovery metadata, NetBIOS, reverse DNS, kept a while; only machines that share over SMB; the first 5, the others behind « Tous les appareils »; the address on hover, an icon by kind | Done (#1085) |
+| E-33 | Servers by address through gvfs (ADR 0069): « Se connecter à un serveur… » (Ctrl+K) for SFTP, FTP, FTPS, WebDAV and SMB, by address or by fields; the server's identity asked; the password in the keyring; « Serveurs » in the sidebar with disconnect | In review |
+| E-34 | Remote folders browsed as local ones: deleting for good after a question, rereading after each operation, no thumbnails, counts or git over the network, « Ouvrir un terminal ici » with ssh | Planned |
+| E-35 | Saved servers in « Serveurs » with their state, SSH hosts shared with Inquiry (`remote-hosts`), « Se connecter » on the network's machines | Planned |
+| E-36 | Tests against throwaway local servers (SFTP, FTP, WebDAV) with gvfs in the CI | Planned |
 | E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
