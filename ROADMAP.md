@@ -170,6 +170,8 @@ on the desktop, is still to be checked on the reference laptop.
 | D-23c to D-23f | Notification bubbles: texts and actions inside, close and swipe, piles by application, notification centre, Do not disturb, the macOS « × » badge | Done |
 | D-32 | Battery, brightness and power profiles: in the bar, and Control Room's « Énergie » page | Done |
 | D-79a | « En cours de lecture » in the clock's panel: the MPRIS players of the session, the one shown, its track and its position counted from its rate (`docs/bar.md`) | Done (#1154) |
+| D-79b | « En cours de lecture »: the players followed on the session bus without polling (`NameOwnerChanged`, `PropertiesChanged`, `Seeked`), and what the card asks of them | Done (#1157) |
+| D-79c | « En cours de lecture »: the picture of a track from a file, HTTPS (YouTube's thumbnail) or a `data:` address, off the interface thread, bounded in bytes and time, cut square, kept | In review (#1159) |
 
 ### Dock
 
@@ -576,7 +578,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | ID | Item | State |
 | --- | --- | --- |
 | EB-01 | ADR 0073: a session service, one interface and a family per protocol, the microphone policy, the case opening, Fast Pair's feasibility | Done (#1151) |
-| EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames | Planned |
+| EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames (`docs/earbuds.md`) | Done (#1152) |
 | EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | Planned |
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
@@ -614,7 +616,7 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-02 | The motion system: role tokens, `shake`, `Appear` and `stagger` helpers; one shake instead of four; windows open and close at once under « Réduire les animations »; Supplies' pages | Done |
 | UX-03 | Reduced motion everywhere: springs and fades settle at once, the compositor's slides, the programs that never read the setting | Planned |
 | UX-03a | Reduced motion, the first part of UX-03: the kit's `Animation` and `Fade` are at their target at once when nothing may move (`motion::still`), with `Fade::always` for a fade that is the message and `motion::eased`, `motion::share` for a movement timed by hand; the whole compositor follows (snap, workspaces, Mission Control, on-screen display, arrival, curtain) | Done |
-| UX-04 | The keyring opens with the session; what is still asked (another keyring, a GPG passphrase) in our sheet | Planned |
+| UX-04 | What the keyring and GnuPG ask (a keyring's password, a new one, a GPG passphrase) is asked by our sheet: `sherlockos-auth` serves gcr's prompter, and `pinentry-gnome3` asks through it (`docs/auth-agent.md`) | Done |
 | UX-05 | A NetworkManager secret agent in our sheet: the password of a VPN, of a wired 802.1X network or of a mobile connection is asked by `sherlockos-auth`, only for NetworkManager, only when the user asked to connect; Wi-Fi secrets stay with the panels that join networks; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |
 | UX-05b | A saved Wi-Fi network whose password changed says so when NetworkManager fails alone (a notification that opens the bar's field), and the VPNs are listed where the networks are | Planned |
 | UX-06 | The Bluetooth agent lives with the session: `sherlockos-auth` is BlueZ's default agent, and a pairing started by the device (its code to check, to type or shown) and a service of a paired device are asked in the sheet; only a click accepts, after a delay; a pairing without a code stays refused; the bar's own pairings are unchanged; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |

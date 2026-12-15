@@ -22,6 +22,7 @@ use system_services::agent::{Asked, Event as Polkit, Said};
 use system_services::bluetooth_agent;
 use system_services::conversation::about_fingerprint;
 use system_services::network_agent;
+use system_services::prompter;
 use system_services::secret::Secret;
 
 use crate::who::{Apps, Asker};
@@ -41,6 +42,10 @@ pub enum Message {
     /// The application that asks the question `cookie`, found off the interface's thread.
     Asker(String, Option<Asker>),
     Typed(String),
+    /// The new password typed a second time (lot UX-04).
+    TypedAgain(String),
+    /// The box beside the question, ticked or not (lot UX-04).
+    Choice(bool),
     Reveal,
     Submit,
     Cancel,
@@ -79,6 +84,8 @@ pub struct Question {
     /// The application that asks, once found.
     pub asker: Option<Asker>,
     pub password: String,
+    /// A new password typed a second time (the keyring's, lot UX-04).
+    pub again: String,
     /// The password shows in clear.
     pub reveal: bool,
     pub phase: Phase,
@@ -97,12 +104,15 @@ pub struct Question {
 
 impl Question {
     fn new(asked: Asked, since: Duration) -> Self {
-        // A question of NetworkManager comes once the secret given before was refused.
-        let wrong = asked.again && look::network::is(&asked.action);
+        // A question of NetworkManager, or of the keyring, comes once the secret given before
+        // was refused.
+        let wrong =
+            asked.again && (look::network::is(&asked.action) || look::keyring::is(&asked.action));
         Self {
             asked,
             asker: None,
             password: String::new(),
+            again: String::new(),
             reveal: false,
             phase: Phase::Asking,
             wrong,
@@ -123,6 +133,14 @@ impl Question {
             .or_else(|| look::bluetooth::title(&self.asked.action));
         if let Some(title) = ours {
             return title.get().to_owned();
+        }
+        if self.keyring() {
+            // The caller's own words: its message, else its window's title, else ours.
+            let said = [self.asked.message.as_str(), detail(prompter::DETAIL_TITLE)];
+            return match said.iter().find(|said| !said.trim().is_empty()) {
+                Some(said) => said.trim().to_owned(),
+                None => look::keyring::title(&self.asked.action).get().to_owned(),
+            };
         }
         if self.asked.action == "org.freedesktop.systemd1.manage-units"
             && let Some(sentence) = look::unit_action(detail("unit"), detail("verb"))
@@ -150,6 +168,14 @@ impl Question {
                 detail(bluetooth_agent::DETAIL_SERVICE),
             );
         }
+        if self.keyring() {
+            let detail = |key: &str| self.asked.details.get(key).map_or("", String::as_str);
+            let said = detail(prompter::DETAIL_DESCRIPTION);
+            return match said.is_empty() {
+                true => look::keyring::needed(detail(prompter::DETAIL_CALLER)),
+                false => said.to_owned(),
+            };
+        }
         if self.network() {
             // What the VPN's plugin says itself, when it does; else our sentence.
             let said = self.asked.message.trim();
@@ -176,6 +202,19 @@ impl Question {
         }
         if self.phase == Phase::Checking {
             return Some((Hint::Checking, texts::CHECKING.get().to_owned()));
+        }
+        if self.keyring() {
+            // A new password typed twice: said while the two differ.
+            if !self.again.is_empty() && self.again != self.password {
+                return Some((Hint::Problem, look::keyring::DIFFERENT.get().to_owned()));
+            }
+            if self.wrong && self.password.is_empty() {
+                // Why, in the caller's words when it has some.
+                let said = self.asked.details.get(prompter::DETAIL_WARNING);
+                let line = said.map_or_else(|| look::keyring::WRONG.get().to_owned(), Clone::clone);
+                return Some((Hint::Problem, line));
+            }
+            return None;
         }
         if self.wrong && self.password.is_empty() {
             let line = match self.network() {
@@ -222,6 +261,20 @@ impl Question {
             }
             return lines;
         }
+        if self.keyring() {
+            let labels = [
+                (prompter::DETAIL_CALLER, look::keyring::DETAIL_CALLER),
+                (prompter::DETAIL_TITLE, look::keyring::DETAIL_TITLE),
+            ];
+            let title = self.title();
+            for (key, label) in labels {
+                let value = details.get(key).filter(|value| !value.is_empty());
+                if let Some(value) = value.filter(|value| **value != title) {
+                    lines.push((label.get(), value.clone()));
+                }
+            }
+            return lines;
+        }
         if self.network() {
             let labels = [
                 (
@@ -259,6 +312,23 @@ impl Question {
         look::network::is(&self.asked.action)
     }
 
+    /// A question of the keyring's prompter (lot UX-04): the keyring's password, GnuPG's
+    /// passphrase, a new password, a yes or a no.
+    pub fn keyring(&self) -> bool {
+        look::keyring::is(&self.asked.action)
+    }
+
+    /// A new password, typed twice.
+    pub fn new_password(&self) -> bool {
+        self.asked.action == look::keyring::NEW
+    }
+
+    /// A question a click answers, without anything typed: a Bluetooth question, a yes or a
+    /// no of the keyring.
+    pub fn typed(&self) -> bool {
+        !self.bluetooth() && self.asked.action != look::keyring::CONFIRM
+    }
+
     /// A question of the Bluetooth agent (lot UX-06): a code to look at and a click, no
     /// password.
     pub fn bluetooth(&self) -> bool {
@@ -275,7 +345,12 @@ impl Question {
     /// time; a Bluetooth question comes by itself, and a click meant for what was under it
     /// must not accept: it waits `ARMING`.
     pub fn armed(&self, now: Duration) -> bool {
-        !self.bluetooth() || now.saturating_sub(self.since) >= look::bluetooth::ARMING
+        let seen = now.saturating_sub(self.since);
+        match self.typed() {
+            true => true,
+            false if self.bluetooth() => seen >= look::bluetooth::ARMING,
+            false => seen >= look::keyring::ARMING,
+        }
     }
 
     /// Whether there is something to send at `now`: a password typed, or a Bluetooth
@@ -284,17 +359,31 @@ impl Question {
         if self.phase != Phase::Asking {
             return false;
         }
-        match self.bluetooth() {
-            true => look::bluetooth::accept(&self.asked.action).is_some() && self.armed(now),
-            false => !self.password.is_empty(),
+        if self.bluetooth() {
+            return look::bluetooth::accept(&self.asked.action).is_some() && self.armed(now);
+        }
+        match self.asked.action.as_str() {
+            look::keyring::CONFIRM => self.armed(now),
+            // Twice the same; an empty one is an answer (a keyring left without encryption:
+            // the keyring asks to confirm it).
+            look::keyring::NEW => self.again == self.password,
+            _ => !self.password.is_empty(),
         }
     }
 
     /// The button that answers: « Autoriser », « Se connecter » for a network, « Confirmer »
     /// for a pairing; none for a code that is only shown.
-    pub fn answer_label(&self) -> Option<&'static str> {
+    pub fn answer_label(&self) -> Option<&str> {
         if self.bluetooth() {
             return look::bluetooth::accept(&self.asked.action).map(|label| label.get());
+        }
+        if self.keyring() {
+            // The caller's label (« Déverrouiller »), else ours.
+            let said = self.asked.details.get(prompter::DETAIL_CONTINUE);
+            return Some(said.map_or_else(
+                || look::keyring::accept(&self.asked.action).get(),
+                String::as_str,
+            ));
         }
         Some(match self.network() {
             true => look::network::CONNECT.get(),
@@ -304,15 +393,21 @@ impl Question {
 
     /// The button that gives up: « Annuler »; « Refuser » or « Fermer » for a Bluetooth
     /// question.
-    pub fn cancel_label(&self) -> &'static str {
+    pub fn cancel_label(&self) -> &str {
+        if let Some(said) = self.asked.details.get(prompter::DETAIL_CANCEL)
+            && self.keyring()
+        {
+            return said;
+        }
         match self.bluetooth() {
             true => look::bluetooth::refuse(&self.asked.action).get(),
             false => texts::CANCEL.get(),
         }
     }
 
-    /// The password, taken out of the field and wiped with it.
+    /// The password, taken out of the field and wiped with it; its second typing wiped too.
     fn take_password(&mut self) -> Secret {
+        drop(Secret::new(std::mem::take(&mut self.again)));
         Secret::new(std::mem::take(&mut self.password))
     }
 }
@@ -484,6 +579,21 @@ impl Sheet {
                     && question.phase == Phase::Asking
                 {
                     question.password = password;
+                }
+            }
+            Message::TypedAgain(password) => {
+                if let Some(question) = &mut self.question
+                    && question.phase == Phase::Asking
+                {
+                    question.again = password;
+                }
+            }
+            Message::Choice(chosen) => {
+                if let Some(question) = &mut self.question
+                    && question.phase == Phase::Asking
+                    && let Some(choice) = &question.asked.choice
+                {
+                    choice.set(chosen);
                 }
             }
             Message::Reveal => {
@@ -737,7 +847,11 @@ impl Sheet {
             );
         }
         let typed: Option<fn(String) -> Message> = asking.then_some(Message::Typed);
-        let field = ui::text_field(texts::PASSWORD.get(), &question.password, typed)
+        let placeholder = match question.new_password() {
+            true => look::keyring::FIELD_NEW,
+            false => texts::PASSWORD,
+        };
+        let field = ui::text_field(placeholder.get(), &question.password, typed)
             .id(PASSWORD)
             .secure(!question.reveal)
             .on_submit(Message::Submit)
@@ -756,9 +870,32 @@ impl Sheet {
                 let ask = row![field, eye]
                     .spacing(metrics::GAP_INLINE / 2.0)
                     .align_y(Alignment::Center);
+                let mut ask = column![ask].spacing(metrics::GAP_TIGHT * 3.0);
+                if question.new_password() {
+                    // Typed again, under the first and as wide as it.
+                    let typed: Option<fn(String) -> Message> =
+                        asking.then_some(Message::TypedAgain);
+                    let again = look::keyring::FIELD_AGAIN.get();
+                    let again = ui::text_field(again, &question.again, typed)
+                        .secure(!question.reveal)
+                        .on_submit(Message::Submit)
+                        .width(Length::Fill);
+                    let beside = Space::new().width(metrics::ICON_BUTTON);
+                    ask = ask.push(row![again, beside].spacing(metrics::GAP_INLINE / 2.0));
+                }
                 reveal(ask).offset(dx, 0.0).into()
             }
         };
+        // The box to tick beside the answer (« Déverrouiller à chaque connexion »).
+        let choice = question.asked.choice.as_ref().map(|choice| {
+            let toggled: Option<fn(bool) -> Message> = asking.then_some(Message::Choice);
+            row![
+                ui::toggle(choice.chosen(), toggled),
+                ui::body(choice.label.clone()).width(Length::Fill),
+            ]
+            .spacing(metrics::GAP_INLINE)
+            .align_y(Alignment::Center)
+        });
         let ready = question.ready(self.now).then_some(Message::Submit);
         let cancel = (!matches!(question.phase, Phase::Allowed(_))).then_some(Message::Cancel);
         let chevron = if question.details {
@@ -796,17 +933,24 @@ impl Sheet {
             true => Icon::Bluetooth,
             false => Icon::Lock,
         };
+        let shows = match question.bluetooth() {
+            true => question.code().is_some(),
+            false => question.typed(),
+        };
         let mut content = column![
             container(view_icon(question.asker.as_ref(), glyph)).center_x(Length::Fill),
             head,
-            match question.bluetooth() && question.code().is_none() {
+            match shows {
+                true => column![ask, view_hint(question.hint())],
                 // Nothing to look at but the sentence and its caution.
-                true => column![view_hint(question.hint())],
-                false => column![ask, view_hint(question.hint())],
+                false => column![view_hint(question.hint())],
             }
             .spacing(metrics::GAP_TIGHT * 3.0),
         ]
         .spacing(look::GAP);
+        if let Some(choice) = choice {
+            content = content.push(choice);
+        }
         if question.details {
             content = content.push(view_details(question.detail_lines()));
         }

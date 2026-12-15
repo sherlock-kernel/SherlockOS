@@ -1135,6 +1135,8 @@ left out.
 | Module | Role |
 | --- | --- |
 | `media.rs` | The players and the one shown: a track from `Metadata` (title, artists, album, the page's site, the picture's address, the length), the `Can*` properties, the position counted from `Rate` |
+| `media/dbus.rs` | The players on the session bus: read when the bar starts, followed on their signals, and what the card asks of them (`PlayPause`, `Next`, `Previous`, `SetPosition` or `Seek`, `Raise`) |
+| `media/art.rs` | The picture of a track: `file://`, `https://` or `data:`, loaded on a thread of its own within bounds, decoded, cut square, kept |
 | `system-services/src/mpris.rs` | The names and interfaces of MPRIS, shared with the media keys (`docs/media-keys.md`) |
 
 **Which player.** A stopped player shows nothing; the others are shown one at a time. The card
@@ -1145,6 +1147,34 @@ that plays, else the first by name. A player that quits takes the next one in it
 player appears and after each change of state, of rate or of track, then counted on locally from
 the time passed and the rate (`Player::position_at`), within the track's length. A pause holds
 the position where it was; `Seeked` sets it again; another track starts at 0 until it is read.
+
+**Live, without polling.** The bar lists the names once, reads each player (`GetAll` of both
+interfaces, and the process that owns the name), then only follows signals, subscribed before
+the list is read so that nothing is lost between the two: `NameOwnerChanged` for the names under
+`org.mpris.MediaPlayer2` (a player that comes or quits), `PropertiesChanged` on
+`/org/mpris/MediaPlayer2` (its state, its track, its rate, its rights) and `Seeked`. A signal
+comes from the unique name of a connection: the bar keeps which players each one owns. A
+property only named as changed (`invalidated`) reads the player again; a player whose object
+was not there yet when its name came is read at its first signal. After a change of state, of
+rate or of track, its `Position` is read once. A player that hangs costs the 5 s of the bus
+(`bus::TIMEOUT`), never the interface: everything runs in iced's subscription.
+
+**The picture** (`mpris:artUrl`). Loaded on a thread of its own, never on the interface thread,
+and kept (`art::Cache`, the 24 last ones, failures too, so that nothing is asked twice):
+
+- `file://`: a regular file of 4 MiB at most (`art::MAX_BYTES`), opened without blocking and
+  checked once open, so that a pipe put in its place is never waited on.
+- `https://`: what a browser gives for a video's page, such as YouTube's thumbnail. `curl`
+  without its configuration (`-q`), cookies nor `Referer`, a generic `User-Agent`, `Accept:
+  image/*`, HTTPS only, redirections included (3 at most), 4 MiB and 8 s at most
+  (`art::TIMEOUT`); kept only when the server calls it a picture. Past its time, `curl` and
+  whatever it started are killed. Plain `http://` is never fetched.
+- `data:`: a picture written in the address (`image/*`, base64 or not), 4 MiB at most; such an
+  address is kept whole, where a title is cut at 512 characters.
+
+PNG, JPEG and WebP are decoded within 4096 pixels a side; the black bands of a video's 4:3
+thumbnail around a 16:9 frame are cut, then the square at its centre is kept and reduced to 128
+pixels, the card's at scale 2. Without a picture, the card shows the application's icon.
 
 **Bounds.** At most 16 players (`media::MAX_PLAYERS`), a text cut at 512 characters, 8 artists.
 
@@ -1445,6 +1475,16 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   the position counted while it plays, held on a pause, set by a jump, twice as fast at rate 2,
   never past the end, from 0 on another track; the player shown among several (a stopped one
   hidden, the one that started last, the one chosen, the next one when it quits).
+- **Pictures** (`media/art.rs`, D-79): which addresses are read (`file://`, `https://`, a
+  `data:` picture; never `http://`, another scheme, a page in a `data:`, one past the bound); a
+  file within its bound, never a pipe; a picture decoded within bounds, its bands cut, squared;
+  a download through a fake `curl` kept when it is a picture, refused when it is a page, too
+  large, or too slow (killed in its time), and the arguments `curl` is given; the cache.
+- **Players on a bus** (`tests/media.rs`, D-79): fake MPRIS players on a private bus started by
+  the test (its own `dbus-daemon`): one that appears playing, read whole (name, desktop entry,
+  track, rights, its process); its track changed, paused, a jump with `SetPosition` seen as
+  `Seeked`; a second player paused, then playing and shown; `Raise`; each one quitting. Players
+  there before the bar are read at once, and `playerctld` is left out.
 - **Calendar** (`calendar.rs`): leap years (2000, 1900, 2028), weekdays of known dates, months
   across years, the grid of November and December 2026 and of February 2027 and 2028.
 - **Panels** (`panel.rs`): both panels land at 54, their right edge at 1428, with and without
