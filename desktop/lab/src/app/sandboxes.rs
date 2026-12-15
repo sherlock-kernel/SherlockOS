@@ -73,7 +73,7 @@ pub enum Bac {
     ModelName(String),
     SaveModel,
     CancelModel,
-    ModelSaved(String, Result<Model, Failure>),
+    ModelSaved(String, Box<Result<Model, Failure>>),
     RemoveModel(String),
     ModelRemoved(Result<(), Failure>),
     Preparing(&'static str, u64, u64),
@@ -877,12 +877,12 @@ impl App {
                         let saved = engine.save_model(&name, &model);
                         (name, saved)
                     },
-                    |(name, saved)| Message::Sandbox(Bac::ModelSaved(name, saved)),
+                    |(name, saved)| Message::Sandbox(Bac::ModelSaved(name, Box::new(saved))),
                 );
             }
             Bac::ModelSaved(name, saved) => {
                 s.busy = None;
-                match saved {
+                match *saved {
                     Ok(model) => {
                         s.moved = Some(Ok(sherlock_ui::lab::text::sbx_model_saved(&model.name)));
                         if let Some(page) = s.page.as_mut() {

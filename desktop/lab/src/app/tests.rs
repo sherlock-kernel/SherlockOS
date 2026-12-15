@@ -1600,7 +1600,10 @@ fn a_sandbox_is_kept_as_a_model_and_a_sandbox_made_from_it() {
         },
         made: 0,
     };
-    let _ = app.update(bac(Bac::ModelSaved("agent-site".into(), Ok(model.clone()))));
+    let _ = app.update(bac(Bac::ModelSaved(
+        "agent-site".into(),
+        Box::new(Ok(model.clone())),
+    )));
     assert_eq!(app.sandboxes.busy, None);
     assert!(shows(
         &app,
