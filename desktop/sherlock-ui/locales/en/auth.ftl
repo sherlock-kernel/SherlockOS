@@ -27,6 +27,7 @@ auth-action-drivers = Install the drivers of your computer
 auth-action-charge-limit = Limit how far the battery charges
 auth-action-login-screens = Keep the arrangement of the screens for the login screen
 auth-action-secure-boot = Change how this computer starts
+auth-action-wifi-password = Show a Wi-Fi network's password
 auth-action-run = Run a command as the administrator
 auth-action-units = Manage the system's services
 auth-action-unit-files = Turn a system service on or off

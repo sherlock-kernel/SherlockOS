@@ -218,6 +218,48 @@ network in use, with its secrets. Every call goes to NetworkManager on the syste
 interface thread (`system_services::network`, shared with the bar), and polkit asks where its
 policy wants it; the secrets are bounded (256 bytes, 32 for a name) and never logged.
 
+**The saved networks (lot UX-30).** The networks around come in the parts the bar shows them
+in (`network::arranged`): the one in use, « Réseaux connus » (the saved ones around), then
+« Autres réseaux » by signal. Under them, « Réseaux enregistrés » lists every Wi-Fi connection
+NetworkManager keeps (`system_services::saved_wifi`), around or not: « Connecté », « À portée »
+or « Hors de portée ». A saved network out of reach is there and nowhere else. They are in
+the order NetworkManager tries them when several are around: the highest
+`connection.autoconnect-priority` first, then the one used last (`connection.timestamp`),
+then by name. A network opens on its settings, which arrive as a row of a list does
+(`motion::Appear::ROW`; at once with « Réduire les animations »):
+
+| Setting | What it changes |
+| --- | --- |
+| « Rejoindre automatiquement » | `connection.autoconnect` |
+| « Connexion limitée » | `connection.metered`: yes, or back to NetworkManager's own guess |
+| « Mot de passe », « Afficher » | Reads the password NetworkManager keeps (`GetSecrets`), once polkit let it; only for a personal network or a WEP key |
+| « Oublier ce réseau » | Deletes the connection, after « Oublier … ? » was confirmed |
+
+A setting is changed as NetworkManager's own tools change one: the connection's settings are
+read, one key changes, and the whole goes back to `Update`, which keeps the secrets it has
+when it is given none. Only Wi-Fi connections are changed or deleted from here.
+
+Before a password is shown, Control Room asks polkit for the action
+`org.sherlockos.wifi.show-password` (`system_services::authority`, the policy
+`org.sherlockos.wifi.policy`): an administrator's password, every time, typed in the
+session's sheet under « Afficher le mot de passe d'un réseau Wi-Fi » (`docs/auth-agent.md`).
+Nothing runs as root for it, and the check does not replace NetworkManager's own policy,
+which still decides who may read the secret: it is the question a password manager asks
+before it shows a password. Refused or given up, nothing is read. Shown, the password is
+hidden again after a minute, when another network is opened, when « Masquer » is pressed or
+when the page is left, and the memory that held it is wiped; it is never logged.
+
+Tests: `system-services/tests/saved_wifi.rs` runs the module against a stand-in for
+NetworkManager's settings and for polkit on a private bus (the list and its order with a
+cable among the connections, a change sent back whole with its key alone changed and no
+secret, a network forgotten, a cable neither changed nor deleted, a password read, polkit
+asked for this program with a question allowed, its no and an unknown action); `scenarios/
+network.rs` drives the page on the same kind of data (the parts, a network opened, the
+question before forgetting, a password shown only once read and not staying, a failure said
+under its network) and writes `network-saved-*`.
+
+![The saved networks, one opened](../desktop/visual-check/references/control-room-network-saved-wide-dark.png)
+
 **One window (lot D-26n).** `control-room --page <id>` opens a page: `displays`, `network`,
 `bluetooth`, `energy`, `sound`, `appearance`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
 `$XDG_RUNTIME_DIR/sherlockos-control-room.sock`; a second one hands it its page (one line of at
