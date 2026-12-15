@@ -562,6 +562,7 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
 | UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
 | UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | Planned |
+| UX-09a | Supplies' keyboard, a first part of UX-09: Escape goes back one thing at a time (the plan asked, the sheet, the search), Ctrl + F goes to the search field, Tab and Shift + Tab move the focus | Done |
 | UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste » | Planned |
 | UX-11 | Sheets and pages in Evidence, Inquiry, the game mode and the Lab, on the motion helpers | Planned |
 | UX-12 | Rows that arrive and leave, in every list | Planned |
