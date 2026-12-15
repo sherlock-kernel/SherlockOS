@@ -109,6 +109,8 @@ pub enum Message {
     /// and SH-03).
     Settings,
     Model(desktop_config::sherlock::Model),
+    /// The user's MCP servers read for the settings (lot SH-08a).
+    Servers(Vec<crate::servers::Server>),
     /// The mode « Agir » or « Expliquer » (lot SH-06a), and « Ctrl + Maj + E » that swaps it.
     Explain(bool),
     ToggleExplain,
@@ -215,6 +217,8 @@ pub struct App {
     /// Sherlock's settings, while they are shown in place of the conversation; the model
     /// chosen there, and the file that keeps it (lot A-53).
     pub prefs: bool,
+    /// The user's MCP servers as the settings list them (lot SH-08a), read when they open.
+    pub servers: Vec<crate::servers::Server>,
     pub model: desktop_config::sherlock::Model,
     /// The next requests go in the mode « Expliquer » (lot SH-06a): only reads run.
     pub explain: bool,
@@ -279,6 +283,7 @@ impl App {
             hovered: None,
             menu: None,
             prefs: false,
+            servers: Vec::new(),
             model: desktop_config::sherlock::Model::default(),
             explain: false,
             mention: None,
@@ -519,7 +524,13 @@ impl App {
             Message::Settings => {
                 self.prefs = !self.prefs;
                 self.sidebar = false;
+                // The servers read each time the settings open: Control Room may have changed
+                // them.
+                if self.prefs {
+                    return Task::perform(crate::servers::read(), Message::Servers);
+                }
             }
+            Message::Servers(servers) => self.servers = servers,
             Message::Model(model) => {
                 self.model = model;
                 self.write_model(model);

@@ -1391,18 +1391,57 @@ impl App {
             );
         }
         form = form.push(ui::card(models).width(Length::Fill));
+        // The user's MCP servers and their state (lot SH-08a), managed in Control Room.
         form = form.push(Space::new().height(metrics::GAP_TIGHT));
-        form = form.push(
+        form = form.push(ui::section_label(t::SERVERS.get()));
+        form = form.push(ui::description(t::SERVERS_LINE.get()));
+        let mut servers = Column::new().spacing(metrics::GAP_TIGHT);
+        if self.servers.is_empty() {
+            servers = servers.push(ui::description(t::NO_SERVERS.get()));
+        }
+        for server in &self.servers {
+            servers = servers.push(
+                row![
+                    text(server.name.as_str())
+                        .font(typography::UI_MEDIUM)
+                        .width(Length::Fill),
+                    ui::description(server.state.said()),
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            );
+        }
+        let manage = ui::secondary_button(
+            t::MORE_SETTINGS.get(),
+            Some(Message::Fix(crate::outside::Fix::Settings)),
+        );
+        servers = servers.push(
             row![
                 ui::description(t::MORE_SETTINGS_LINE.get()).width(Length::Fill),
-                ui::secondary_button(
-                    t::MORE_SETTINGS.get(),
-                    Some(Message::Fix(crate::outside::Fix::Settings))
-                ),
+                manage
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center),
         );
+        form = form.push(ui::card(servers).width(Length::Fill));
+        // What asks the user, and where (lot SH-08a): the consent window is the system's.
+        form = form.push(Space::new().height(metrics::GAP_TIGHT));
+        form = form.push(ui::section_label(t::PERMISSIONS.get()));
+        form = form.push(
+            ui::card(
+                column![
+                    ui::description(t::PERMISSIONS_READ.get()),
+                    ui::description(t::PERMISSIONS_ACT.get()),
+                    ui::description(t::PERMISSIONS_ALWAYS.get()),
+                ]
+                .spacing(metrics::GAP_TIGHT),
+            )
+            .width(Length::Fill),
+        );
+        // About (lot SH-08a).
+        form = form.push(Space::new().height(metrics::GAP_TIGHT));
+        form = form.push(ui::section_label(t::ABOUT.get()));
+        form = form.push(ui::description(t::about(env!("CARGO_PKG_VERSION"))));
         let form = container(form)
             .max_width(look::SETTINGS_MAX_WIDTH)
             .padding(look::THREAD_PADDING);

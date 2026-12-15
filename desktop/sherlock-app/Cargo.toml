@@ -16,6 +16,8 @@ iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["m
 sherlock-ui = { path = "../sherlock-ui", features = ["markdown"] }
 # The conversations, their service and its client (workspace crate, ADR 0058).
 sherlock-conversations = { path = "../../sherlock/sherlock-conversations" }
+# The user's MCP servers, listed in the settings (lot SH-08a).
+sherlock-mcp = { path = "../../sherlock/sherlock-mcp" }
 # A project's memory, read and changed in its settings as Control Room does the general one
 # (workspace crate, lot A-28g).
 sherlock-memory = { path = "../../sherlock/sherlock-memory" }

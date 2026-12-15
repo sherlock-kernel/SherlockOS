@@ -310,6 +310,23 @@ mod tests {
         app.model = Model::Default;
         let _ = app.update(Message::Settings);
         assert!(found(&app, "Réglages de Sherlock") && found(&app, "Sonnet"));
+        // Lot SH-08a: the user's MCP servers with their state, what asks the user and where,
+        // and the version.
+        assert!(found(&app, look::text::NO_SERVERS.get()));
+        use sherlock_app::servers::{Server, State};
+        let _ = app.update(Message::Servers(vec![
+            Server {
+                name: "notes".into(),
+                state: State::On,
+            },
+            Server {
+                name: "github".into(),
+                state: State::Off,
+            },
+        ]));
+        assert!(found(&app, "notes") && found(&app, look::text::SERVER_OFF.get()));
+        assert!(found(&app, look::text::PERMISSIONS_ACT.get()));
+        assert!(found(&app, &look::text::about(env!("CARGO_PKG_VERSION"))));
         capture(&mut app, "sherlock-app-settings");
         let _ = app.update(Message::Model(Model::Haiku));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "model = haiku\n");

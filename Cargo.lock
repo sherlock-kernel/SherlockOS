@@ -4061,6 +4061,7 @@ dependencies = [
  "mime-apps",
  "serde_json",
  "sherlock-conversations",
+ "sherlock-mcp",
  "sherlock-memory",
  "sherlock-ui",
  "tracing",
