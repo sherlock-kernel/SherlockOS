@@ -358,7 +358,10 @@ mod tests {
         let o = s.dir.join("out");
         write(
             &s.dir.join("bin/sherlockos-earbuds"),
-            &format!("#!/bin/sh\necho started > '{}/earbuds'\nsleep 3\n", o.display()),
+            &format!(
+                "#!/bin/sh\necho started > '{}/earbuds'\nsleep 3\n",
+                o.display()
+            ),
         );
         let log = s.run(&[]);
         assert_eq!(s.out("earbuds").trim(), "started", "{log}");
