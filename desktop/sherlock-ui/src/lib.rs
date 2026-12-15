@@ -47,6 +47,7 @@ pub mod mode_switch;
 pub mod modules;
 pub mod motion;
 pub mod notifications;
+pub mod optical;
 pub mod osd;
 pub mod panels;
 pub mod pictograms;

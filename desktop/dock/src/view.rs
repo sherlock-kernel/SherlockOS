@@ -462,8 +462,9 @@ fn glyph(glyph: &Glyph, side: f32, opacity: f32) -> Element<'static, Message> {
     match glyph {
         // The hole of an application dragged over the dock: room, nothing drawn (D-41d).
         Glyph::None => space().width(side).height(side).into(),
-        // Smooth edges on the GPU, at rest and magnified, rasterized once per step (UI-05).
-        Glyph::File(handle) => sherlock_ui::raster::icon(handle, side)
+        // Smooth edges on the GPU, at rest and magnified, rasterized once per step (UI-05), at
+        // its optical size: every icon looks as large as the others (lot D-77).
+        Glyph::File(handle) => sherlock_ui::raster::app_icon(handle, side)
             .opacity(opacity)
             .into(),
         // The folder, its cards over it, in the same box (Q-69).

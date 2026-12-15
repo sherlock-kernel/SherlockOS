@@ -322,6 +322,14 @@ theme is found and every application shows its initial. sherlock-ui's text sizes
 caller (`ellipsis`, `glyph_fade`, the applications view's initial) go through
 `ellipsis::at_least_a_pixel` for the same reason.
 
+Every icon is drawn at its **optical size** (lot D-77): its transparent margin cropped, its
+shape read from how much of its bounds it covers (square, round or glyph), then scaled so that
+its longest side takes 0.90, 0.93 or 0.96 of the box. A padded hicolor PNG, a round logo and one
+of our full tiles then look the same size, as macOS's grid of 824 of 1,024 pixels makes them.
+The launcher and the Applications view draw theirs the same way, and so does the icon of an
+application dragged out of the view. See `docs/sherlock-ui.md`, Optical sizes of application
+icons, for the measure, the numbers on real icons and why no plate is drawn.
+
 SVG and PNG both go through tiny-skia's SVG renderer: a PNG is drawn through a small SVG that
 embeds it by path. iced's `image` feature would add the `image` crate and its decoders; resvg
 already reads PNG. The handles are built once at startup; the renderer keeps the parsed trees
