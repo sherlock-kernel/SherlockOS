@@ -389,6 +389,10 @@ Code and Docker.
 | A-47 | Sherlock's application takes drops: files attached, a picture without a file saved then attached, text written in the field (`wl_data_device`, as Inquiry); Up in the empty field brings the last request back | Done |
 | A-48 | More launcher sources: windows, clipboard history, emoji, units | Planned |
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
+| A-50 | Sherlock's application, a new look (1/4): it follows the appearance file (light, dark, automatic, faded; the Accessibility settings live); a round « Envoyer » / « Arrêter » button; icon buttons under an answer (copy, regenerate) and for the journal; « Nouvelle conversation » a quiet row; a request without an edge; a conversation opened rises as a page (`motion::Appear::PAGE`) | Done |
+| A-51 | Sherlock's application (2/4): the tool calls as folding cards, the consent waiting shown in place and the consent window brought forward | Planned |
+| A-52 | Sherlock's application (3/4): the list's rows with their actions on hover and a right click (pin, rename, delete), the search's matches highlighted | Planned |
+| A-53 | Sherlock's application (4/4): a settings panel, the model and the effort of Claude Code (`sherlockd` passes `--model`) | Planned |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base
