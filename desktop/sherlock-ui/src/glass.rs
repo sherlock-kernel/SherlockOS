@@ -24,6 +24,8 @@ use crate::blur::rounded_region;
 pub struct Glass<'a, Message> {
     content: Element<'a, Message>,
     radius: f32,
+    /// The opacity of its lift, if it has one.
+    lift: Option<f32>,
 }
 
 pub fn glass<'a, Message>(
@@ -33,7 +35,68 @@ pub fn glass<'a, Message>(
     Glass {
         content: content.into(),
         radius,
+        lift: None,
     }
+}
+
+impl<Message> Glass<'_, Message> {
+    /// Lifted off what is behind it (lot UI-16): a dark rim just outside its shape and a soft
+    /// shadow around it, drawn past its bounds at `opacity` (`surface::lift`). For glass that
+    /// floats over anything without a shadow of its own, the dock: its edge stays on a white
+    /// window. The dock fades it as it hides, so that the band it leaves on the screen shows no
+    /// shadow.
+    pub fn lifted(mut self, opacity: f32) -> Self {
+        self.lift = Some(opacity.clamp(0.0, 1.0));
+        self
+    }
+}
+
+/// A window with a sidebar of glass `width` wide, the desktop blurred behind it as the
+/// Finder's (Evidence, Control Room): `above` (the title bar, the toolbars) and `below` (the
+/// status bar) across the window, painted by their caller; between them the sidebar, a line, and
+/// `page`.
+///
+/// The window's body is painted in one piece under all of it, right of the glass, from the top
+/// of the window to its bottom. The line beside the glass is translucent: drawn on the surface,
+/// which starts transparent on Wayland, it let the desktop show through on a pixel's width (lots
+/// E-22, Q-289); and two pieces of body meeting at a fractional scale (the title bar's foot at
+/// 41 points is at 51.25 pixels at 125 %) would let it show through their seam.
+pub fn sidebar_window<'a, Message: 'a>(
+    above: impl Into<Element<'a, Message>>,
+    sidebar: Option<(f32, Element<'a, Message>)>,
+    page: impl Into<Element<'a, Message>>,
+    below: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    use iced::widget::{Column, container, row, space, stack};
+    let width = sidebar.as_ref().map_or(0.0, |(width, _)| *width);
+    let body = container(space())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(crate::theme::window);
+    let under = row![space().width(width), body]
+        .width(Length::Fill)
+        .height(Length::Fill);
+    let middle: Element<'a, Message> = match sidebar {
+        Some((width, sidebar)) => {
+            let sidebar = container(sidebar).width(width).height(Length::Fill);
+            let line = container(space())
+                .width(crate::metrics::BORDER_WIDTH)
+                .height(Length::Fill)
+                .style(crate::theme::divider);
+            row![glass(sidebar, 0.0), line, page.into()]
+                .height(Length::Fill)
+                .into()
+        }
+        None => container(page).height(Length::Fill).into(),
+    };
+    let mut window = Column::new().push(above).push(middle);
+    if let Some(below) = below {
+        window = window.push(below);
+    }
+    stack![under, window.width(Length::Fill).height(Length::Fill)]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 /// The blur region of glass at `bounds`, in the coordinates of the surface.
@@ -187,6 +250,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Glass<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        if let Some(opacity) = self.lift.filter(|o| *o > 0.0) {
+            crate::surface::lift(renderer, theme, layout.bounds(), self.radius, opacity);
+        }
         self.content.as_widget().draw(
             &tree.children[0],
             renderer,

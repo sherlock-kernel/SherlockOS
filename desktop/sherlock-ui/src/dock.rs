@@ -36,6 +36,19 @@ pub const LABEL_SIDE_ROOM: f32 = 200.0;
 /// thickness, its length across the bar, its margin on each side.
 pub const SEPARATOR: (f32, f32) = (1.0, 40.0);
 pub const SEPARATOR_MARGIN: f32 = 2.0;
+/// The dock's lift off what is behind it (lot UI-16), so that it keeps an edge on a white
+/// window or wallpaper as on a black one, as macOS's: a hairline of `Palette::dock_rim` just
+/// outside the glass, and a soft shadow of `Palette::shadow` around it, this far down and this
+/// blurred. Both stay inside the surface: the gap of `MARGIN_BOTTOM` below the bar, the room of
+/// the label above it, `SURFACE_SLACK` on its sides. Both fade as the dock hides: the band of
+/// `HIDE_STRIP` a hidden dock leaves on the screen is in the gap below the bar, where the
+/// shadow falls.
+pub const SHADOW_OFFSET: f32 = 2.0;
+pub const SHADOW_BLUR: f32 = 16.0;
+/// The same shadow for the software renderer, which blurs nothing and draws a shadow under
+/// the whole shape, through the glass: rings of (width, opacity) laid outward from the rim,
+/// each opacity scaled by that of the theme's `shadow_base` (see `surface::lift`).
+pub const SHADOW_RINGS: [(f32, f32); 3] = [(2.0, 0.14), (3.0, 0.06), (4.0, 0.03)];
 /// Room left on each side of the widest magnified dock, so that the label of an icon at the
 /// edge still fits in the surface.
 pub const SURFACE_SLACK: f32 = 52.0;
@@ -543,13 +556,14 @@ mod styles {
         }
     }
 
-    /// Dock bar: dock glass, its border, radius 22. Blur and shadow are the compositor's job.
+    /// Dock bar: dock glass over its backing (lot UI-16), its border, radius 22. The blur
+    /// behind is the compositor's job; the rim and the shadow around it, `glass::lifted`'s.
     pub fn bar(theme: &Theme) -> container::Style {
         let p = palette(theme);
         let edge = border::width(metrics::BORDER_WIDTH)
             .color(p.dock_border)
             .rounded(metrics::DOCK_RADIUS);
-        fill(p.dock_glass, edge)
+        fill(p.dock_tint(), edge)
     }
 
     /// Tile behind an icon drawn by the dock, at the icon radius (27 % of its side).
@@ -704,9 +718,46 @@ mod tests {
         for p in [&Palette::DARK, &Palette::LIGHT] {
             assert!(p.text_on_cream.contrast(p.cream) >= 4.5);
             // The open dot, a non-text element, on the dock glass over the desktop.
-            let glass = p.dock_glass.over(p.desktop);
+            let glass = p.dock_tint().over(p.desktop);
             assert!(p.logo_dot.contrast(glass) >= 3.0, "{:?}", p.logo_dot);
         }
         assert!(FALLBACK_LETTER.contrast(FALLBACK_TILE) >= 4.5);
+    }
+
+    /// Lot UI-16: the dock keeps an edge on any background, a white window as a black
+    /// wallpaper, in both themes, as macOS's: its glass, or the rim just outside it, stands
+    /// apart from what is behind, and the dot of an open application reads on the glass.
+    #[test]
+    fn the_dock_keeps_its_edge_on_any_background() {
+        let backgrounds = [
+            ("white", Color::rgb(255, 255, 255)),
+            ("black", Color::rgb(0, 0, 0)),
+            ("mid-grey", Color::rgb(128, 128, 128)),
+            ("yellow", Color::rgb(240, 210, 60)),
+            ("sky", Color::rgb(120, 170, 230)),
+        ];
+        for p in [&Palette::DARK, &Palette::LIGHT] {
+            let desktops = std::iter::once(("desktop", p.desktop));
+            for (name, behind) in backgrounds.into_iter().chain(desktops) {
+                let glass = p.dock_tint().over(behind);
+                let rim = p.dock_rim.over(behind);
+                let inside = p.dock_border.over(glass);
+                let edge = glass
+                    .contrast(behind)
+                    .max(rim.contrast(behind))
+                    .max(inside.contrast(behind));
+                assert!(
+                    edge >= 1.4,
+                    "{name}, {:?}: edge at {edge:.2}",
+                    p.text_primary
+                );
+                let dot = p.logo_dot.contrast(glass);
+                assert!(dot >= 2.9, "{name}, {:?}: dot at {dot:.2}", p.text_primary);
+            }
+        }
+        // Before UI-16, the dark dock over a white window: its cream tint and its white border
+        // came out white, at 1.03 to 1.
+        let before = Palette::DARK.dock_glass.over(Color::rgb(255, 255, 255));
+        assert!(before.contrast(Color::rgb(255, 255, 255)) < 1.1);
     }
 }
