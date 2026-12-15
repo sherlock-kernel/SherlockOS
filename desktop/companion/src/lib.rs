@@ -241,7 +241,7 @@ impl Companion {
     }
 
     pub fn view(&self, _id: Id) -> Element<'_, Message> {
-        let reduced = sherlock_ui::motion::reduced();
+        let reduced = sherlock_ui::motion::still();
         let mascot = Sherlock3d::new(self.model.clone())
             .mood(mood(self.state))
             .follow_pointer(!reduced)

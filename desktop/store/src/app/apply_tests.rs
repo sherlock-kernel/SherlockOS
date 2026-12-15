@@ -527,7 +527,7 @@ fn every_refusal_and_failure_in_words() {
 #[test]
 fn captures_of_the_plans() {
     use sherlock_ui::color::{self, Theme};
-    sherlock_ui::motion::set_reduced(true);
+    sherlock_ui::motion::set_thread_still(Some(true));
     let system = fixture::system("plan-captures");
     let data = system
         .locations

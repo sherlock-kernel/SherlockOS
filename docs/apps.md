@@ -340,7 +340,7 @@ After macOS. Everything is computed from the time, from the springs of `sherlock
 | --- | --- | --- |
 | Opening | The glass comes from a scale of 0.94 to 1 around its center, fading in, on the spring of the shell's panels, a little past its size and back | `apps::OPEN_SCALE`, `OPEN_SPRING` (`motion::OPEN_SPRING`) |
 | Closing (Escape, a click beside, the dock's button, F4, a start) | The reverse, towards 0.94, fading out | Same |
-| « Réduire les animations » (Control Room, `appearance-config`) | Nothing moves: the glass is there, and gone, at once | `motion::reduced` |
+| « Réduire les animations » (Control Room, `appearance-config`) | Nothing moves: the glass is there, and gone, at once | `motion::still` |
 | Scrolling | The scroller fades in and out; the rubber band at the ends | `sherlock_ui::scroll` |
 | Hover, press | The veils of the cells, the chips and the toggle fade | `metrics::HOVER_MS` |
 

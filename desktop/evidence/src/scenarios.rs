@@ -3815,7 +3815,10 @@ fn the_search_tokens_narrow_and_reach_the_subfolders() {
     let mut names = bench.names();
     names.sort_unstable();
     assert_eq!(names, ["film.mkv", "vacances.jpg"]);
-    assert_eq!(bench.app.token_label(Token::Kind), "Type : Images, Vidéos");
+    assert_eq!(
+        bench.app.token_label(Token::Kind),
+        "Type\u{a0}: Images, Vidéos"
+    );
     bench.press(Named::Escape);
     // Today, and small: both still there; large: none.
     bench.send(Message::Run(Command::FilterDate(Some(DateFilter::Today))));

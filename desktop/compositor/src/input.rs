@@ -972,6 +972,7 @@ impl State {
             self.note_press(serial, focus.as_ref());
         }
         let mut x11_key = None;
+        let leds = keyboard.led_state();
         let shortcut = keyboard.input(self, key, key_state, serial, time, |state, mods, sym| {
             let sym = sym.modified_sym();
             x11_key = Some(crate::x11_keys::Key::of(sym, mods));
@@ -1110,6 +1111,8 @@ impl State {
                 _ => FilterResult::Forward,
             }
         });
+        // Caps Lock, Num Lock or Scroll Lock changed: its pill (lot D-80a).
+        self.lock_key_typed(leds);
         // Discord's push to talk under XWayland hears it too, when it is not in front (lot J-16).
         if let Some(x11_key) = x11_key {
             self.forward_key_to_x11(key, key_state, time, x11_key);
