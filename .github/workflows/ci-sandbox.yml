@@ -68,8 +68,17 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
+      # Ubuntu 24.04 keeps unprivileged user namespaces from what AppArmor does not name:
+      # rootless Podman's network helper, pasta, failed there with no word. SherlockOS and Arch
+      # have no such rule.
+      - name: Let rootless Podman make its namespaces
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0 || true
+
       - name: Boot sandboxes in microVMs
         run: |
-          docker run --rm --privileged --device /dev/kvm \
+          docker run --rm --privileged --device /dev/kvm --device /dev/net/tun \
+            --security-opt apparmor=unconfined \
             -v "$PWD/out:/out:ro" -v "$PWD/.github/scripts:/scripts:ro" \
             docker.io/library/archlinux:latest bash /scripts/sandbox-vm.sh
