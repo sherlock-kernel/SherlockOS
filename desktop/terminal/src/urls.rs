@@ -1,5 +1,6 @@
-//! The links of the grid: found under the pointer on the line it wraps into, without the
-//! punctuation that ends a sentence. The web and mail open (`sherlock_app::outside`), and this
+//! The links of the grid: those a program marks (OSC 8, lot T-08: `ls --hyperlink`, GCC,
+//! systemd), then the addresses written out, found under the pointer on the line it wraps
+//! into, without the punctuation that ends a sentence. The web and mail open (`sherlock_app::outside`), and this
 //! machine's files (`files`, lot T-07).
 
 use alacritty_terminal::grid::Dimensions;
@@ -49,12 +50,18 @@ pub fn trimmed(text: &str) -> &str {
 impl Links {
     /// The link at `point`, if one covers it.
     pub fn at<T>(&mut self, term: &Term<T>, point: Point) -> Option<Link> {
-        let regex = self.0.as_mut()?;
-        if point.line < term.topmost_line() || point.line > term.bottommost_line() {
+        if point.line < term.topmost_line()
+            || point.line > term.bottommost_line()
+            || point.column.0 >= term.columns()
+        {
             return None;
         }
         let start = term.line_search_left(point);
         let end = term.line_search_right(point);
+        if let Some(link) = marked(term, point, start, end) {
+            return Some(link);
+        }
+        let regex = self.0.as_mut()?;
         let found = RegexIter::new(start, end, Direction::Right, term, regex)
             .find(|m| m.contains(&point))?;
         let text = term.bounds_to_string(*found.start(), *found.end());
@@ -77,6 +84,45 @@ impl Links {
             url,
         })
     }
+}
+
+/// The link a program marked (OSC 8) at `point`: the cells around it that carry the same one,
+/// on the line it wraps into. Its address is the program's, shown on its own text.
+fn marked<T>(term: &Term<T>, point: Point, start: Point, end: Point) -> Option<Link> {
+    let grid = term.grid();
+    let link = grid[point].hyperlink()?;
+    let same = |p: Point| grid[p].hyperlink().as_ref() == Some(&link);
+    let last_column = Column(term.columns().saturating_sub(1));
+    let before = |p: Point| {
+        if p.column.0 > 0 {
+            Some(Point::new(p.line, p.column - 1))
+        } else if p.line > start.line {
+            Some(Point::new(p.line - 1, last_column))
+        } else {
+            None
+        }
+    };
+    let after = |p: Point| {
+        if p.column < last_column {
+            Some(Point::new(p.line, p.column + 1))
+        } else if p.line < end.line {
+            Some(Point::new(p.line + 1, Column(0)))
+        } else {
+            None
+        }
+    };
+    let mut first = point;
+    while let Some(p) = before(first).filter(|p| same(*p)) {
+        first = p;
+    }
+    let mut last = point;
+    while let Some(p) = after(last).filter(|p| same(*p)) {
+        last = p;
+    }
+    Some(Link {
+        range: first..=last,
+        url: link.uri().to_owned(),
+    })
 }
 
 #[cfg(test)]

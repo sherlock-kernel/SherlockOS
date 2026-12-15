@@ -668,16 +668,22 @@ impl App {
             GridEvent::Shortcut(action) => return self.action(action),
             GridEvent::Selected(text) => return iced::clipboard::write_primary(text),
             GridEvent::Menu(at, link) => self.menu = Some(Menu { at, link }),
-            GridEvent::Open(url) if url.starts_with("file://") => {
-                // Another machine's file, in a pane of ssh or of a container, is not ours.
-                let here = self.panes.get(&id).is_some_and(|p| p.inside.is_none());
-                if let Some(path) = here.then(|| crate::files::target(&url)).flatten() {
-                    crate::files::open(&path);
-                }
-            }
-            GridEvent::Open(url) => sherlock_app::outside::open_link(&url),
+            GridEvent::Open(url) => self.open_link(id, &url),
         }
         Task::none()
+    }
+
+    /// Opens a link of pane `id`: the web and mail with the browser, a `file://` of this
+    /// machine as `files` says (lot T-07).
+    fn open_link(&self, id: PaneId, url: &str) {
+        if !url.starts_with("file://") {
+            return sherlock_app::outside::open_link(url);
+        }
+        // Another machine's file, in a pane of ssh or of a container, is not ours.
+        let here = self.panes.get(&id).is_some_and(|p| p.inside.is_none());
+        if let Some(path) = here.then(|| crate::files::target(url)).flatten() {
+            crate::files::open(&path);
+        }
     }
 
     fn action(&mut self, action: Action) -> Task<Message> {
@@ -822,7 +828,9 @@ impl App {
             MenuAction::Paste => self.action(Action::Paste),
             MenuAction::SelectAll => self.action(Action::SelectAll),
             MenuAction::OpenLink(url) => {
-                sherlock_app::outside::open_link(&url);
+                if let Some(id) = self.focused_id() {
+                    self.open_link(id, &url);
+                }
                 Task::none()
             }
             MenuAction::CopyLink(url) => iced::clipboard::write(url),
