@@ -284,6 +284,100 @@ mod tests {
         capture(&mut app, "sherlock-app-empty");
     }
 
+    /// Lot A-53: Sherlock's settings show in place of the conversation; the model chosen is
+    /// written alone in Sherlock's file, the rest kept; « Échap » closes them.
+    #[test]
+    fn the_model_chosen_in_the_settings_is_written_in_sherlock_s_file() {
+        use desktop_config::sherlock::Model;
+        use sherlock_app::app::Shortcut;
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("app-settings");
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("sherlockos/sherlock.conf");
+        let (mut app, _) = App::new(None, None);
+        app.config_path = Some(path.clone());
+        app.model = Model::Default;
+        let _ = app.update(Message::Settings);
+        assert!(found(&app, "Réglages de Sherlock") && found(&app, "Sonnet"));
+        capture(&mut app, "sherlock-app-settings");
+        let _ = app.update(Message::Model(Model::Haiku));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "model = haiku\n");
+        std::fs::write(&path, "# mine\nbar = off\nmodel = haiku\n").unwrap();
+        let _ = app.update(Message::Model(Model::Opus));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# mine\nbar = off\nmodel = opus\n"
+        );
+        assert_eq!(app.model, Model::Opus);
+        let _ = app.update(Message::Key(Shortcut::Escape));
+        assert!(!app.prefs && found(&app, "Demande à Sherlock"));
+    }
+
+    /// Lot A-52: a row's actions show under the pointer or held by a right click (« Échap »
+    /// closes them); renaming or deleting opens the conversation and asks in its header.
+    #[test]
+    fn a_row_s_actions_show_on_hover_and_act_on_its_conversation() {
+        use sherlock_app::app::{RowAction, Shortcut};
+        let (mut app, _) = App::new(None, None);
+        let (a, b) = (Id::new().unwrap(), Id::new().unwrap());
+        let summary = |id: &Id, title: &str, pinned: bool| {
+            serde_json::from_value(json!({"id": id.as_str(), "title": title, "created": 1,
+                "updated": 2, "project": null, "source": "app", "pinned": pinned}))
+            .unwrap()
+        };
+        let _ = app.update(Message::Listed(Ok(vec![
+            summary(&a, "Pilotes NVIDIA", true),
+            summary(&b, "Disque plein", false),
+        ])));
+        let (a, b) = (a.as_str().to_owned(), b.as_str().to_owned());
+        assert!(app.row_actions(&a).is_empty());
+        let _ = app.update(Message::Hover(a.clone()));
+        assert_eq!(
+            app.row_actions(&a),
+            [
+                "Retirer des conversations épinglées",
+                "Renommer",
+                "Supprimer"
+            ]
+        );
+        assert!(app.row_actions(&b).is_empty());
+        capture(&mut app, "sherlock-app-row-actions");
+        let _ = app.update(Message::Unhover(a.clone()));
+        assert!(app.row_actions(&a).is_empty());
+        let _ = app.update(Message::RowMenu(b.clone()));
+        assert_eq!(app.row_actions(&b)[0], "Épingler la conversation");
+        let _ = app.update(Message::Key(Shortcut::Escape));
+        assert!(app.row_actions(&b).is_empty(), "« Échap » closes them");
+        let _ = app.update(Message::Row(a.clone(), RowAction::Rename));
+        assert_eq!(app.open.as_ref().map(Id::as_str), Some(a.as_str()));
+        assert_eq!(app.renaming.as_deref(), Some("Pilotes NVIDIA"));
+        let _ = app.update(Message::Row(b.clone(), RowAction::Delete));
+        assert_eq!(app.open.as_ref().map(Id::as_str), Some(b.as_str()));
+        assert!(app.confirm_delete && app.renaming.is_none());
+    }
+
+    /// Lot A-52: the words a search found, told apart in the line under a conversation, as
+    /// the search compares them: without case nor accents.
+    #[test]
+    fn the_words_found_are_told_apart() {
+        use sherlock_app::view::highlights;
+        let on = |pieces: Vec<(String, bool)>| -> Vec<String> {
+            pieces
+                .into_iter()
+                .filter(|(_, f)| *f)
+                .map(|(w, _)| w)
+                .collect()
+        };
+        assert_eq!(
+            on(highlights("Le pilote NVIDIA plante", "nvidia pilote")),
+            ["pilote", "NVIDIA"]
+        );
+        assert_eq!(
+            highlights("Été chaud", "ete"),
+            [("Été".to_owned(), true), (" chaud".to_owned(), false)]
+        );
+        assert!(on(highlights("Rien", "steam")).is_empty());
+    }
+
     /// Lot A-51: an ended stream of steps folds into one line (« 2 étapes »), which opens it;
     /// live, each step shows.
     #[test]
@@ -470,7 +564,13 @@ mod tests {
         assert!(app.hits.is_none());
         let _ = app.update(Message::Found(Ok(found), "STEAM".into()));
         assert_eq!(app.hits.as_ref().map(Vec::len), Some(1));
-        assert!(found_text(&app, "Installe Steam"));
+        // The title found is drawn in pieces, « Steam » told apart (lot A-52).
+        let hits = app.hits.as_ref().unwrap();
+        assert_eq!(hits[0].0.title, "Installe Steam");
+        assert_eq!(
+            sherlock_app::view::highlights(&hits[0].0.title, &app.query),
+            [("Installe ".to_owned(), false), ("Steam".to_owned(), true)]
+        );
         assert!(!found_text(&app, "Le réseau est lent"));
         capture(&mut app, "sherlock-app-search");
         let _ = app.update(Message::Search(String::new()));

@@ -3,7 +3,7 @@
 //! notification centre under it (opened by the clock), as on a Mac. Their size, their place,
 //! and their views.
 
-use iced::widget::{Column, column, container, mouse_area, opaque, row, space, text};
+use iced::widget::{Column, column, container, mouse_area, opaque, row, space, svg, text};
 use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::component::{self as ui};
 use sherlock_ui::icon::Icon;
@@ -243,7 +243,7 @@ fn notice(line: &str) -> Element<'_, Message> {
     container(line).center(Length::Fill).into()
 }
 
-/// The card of an application: its tile and name and « × » that clears them all, then its newest
+/// The card of an application: its icon (or initial) and name and « × » that clears them all, then its newest
 /// notifications, all of them once `open` (« N autres notifications », D-23d).
 fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message> {
     let initial: String = group
@@ -252,13 +252,21 @@ fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message>
         .next()
         .map(|c| c.to_uppercase().collect())
         .unwrap_or_default();
-    let tile = container(
-        text(initial)
-            .font(typography::UI_SEMIBOLD)
-            .size(panels::TILE_LETTER_SIZE),
-    )
-    .center(panels::TILE)
-    .style(panels::tile);
+    // The icon of the application the daemon found (lot Q-292), else its initial.
+    let tile: Element<'_, Message> = match &group.icon {
+        Some(icon) => svg(icon.clone())
+            .width(panels::TILE)
+            .height(panels::TILE)
+            .into(),
+        None => container(
+            text(initial)
+                .font(typography::UI_SEMIBOLD)
+                .size(panels::TILE_LETTER_SIZE),
+        )
+        .center(panels::TILE)
+        .style(panels::tile)
+        .into(),
+    };
     let small = |s: &str| -> Element<'_, Message> {
         text(s.to_owned())
             .font(typography::UI)

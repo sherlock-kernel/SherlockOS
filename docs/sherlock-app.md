@@ -78,8 +78,24 @@ in place: the consent itself is the compositor's window, which the application n
 Inquiry's panel shows the steps unfolded. Test `the_steps_fold_once_the_request_ended`,
 capture `sherlock-app-steps-folded`.
 
-**Coming** (A-52, A-53): the list's rows with their actions on hover; a settings panel with
-Claude Code's model.
+**The list's rows** (lot A-52). Under the pointer, or held open by a right click, a row shows
+its actions beside it: the star that pins it or unpins it, the pen that renames it, the bin that
+deletes it (`view::row_actions`, `Message::Row`). Renaming and deleting open the conversation and
+ask in its header, as before; « Échap » closes the actions held open first. A search tells the
+words it found apart, in the accent and semibold, in a row's title and in its line, compared as
+the service compares them, without case nor accents (`view::highlights`, on
+`sherlock_conversations::fold`). Tests `a_row_s_actions_show_on_hover_and_act_on_its_conversation`
+and `the_words_found_are_told_apart`; capture `sherlock-app-row-actions`.
+
+**Sherlock's settings** (lot A-53). « Réglages », at the foot of the list, shows them in place
+of the conversation (« Échap » closes them): the model of Claude Code, « Par défaut » (its own
+choice), « Opus », « Sonnet » or « Haiku », each with what it is for. The choice is written at
+once as the `model` line of `<config dir>/sherlock.conf`, the rest of the file as Control Room
+wrote it (`desktop_config::sherlock::Model`); `sherlockd` reads it at each request and hands
+Claude Code `--model=<alias>` (`docs/sherlockd.md`), so it counts from the next one. « Ouvrir
+dans Control Room » opens Sherlock's page for the rest (alerts, presences, memory, MCP
+servers). Test `the_model_chosen_in_the_settings_is_written_in_sherlock_s_file`; capture
+`sherlock-app-settings`.
 
 ## The conversation view (lot A-34)
 

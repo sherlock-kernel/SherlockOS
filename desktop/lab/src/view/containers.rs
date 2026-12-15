@@ -57,6 +57,14 @@ impl App {
                     .color(p.text_secondary),
             );
         }
+        if let Some(usage) = self.docker.usage.get(&c.id).filter(|_| c.state.running()) {
+            let last = usage.last;
+            state = state.push(
+                ui::ellipsis(t::sbx_usage(usage.cpu, last.memory, last.limit))
+                    .size(typography::SMALL_SIZE)
+                    .color(p.text_secondary),
+            );
+        }
         self.row_with_failure(c, names, state, self.actions(c), narrow)
     }
 

@@ -40,8 +40,8 @@ pub fn glass<'a, Message>(
 }
 
 impl<Message> Glass<'_, Message> {
-    /// Lifted off what is behind it (lot UI-16): a dark rim just outside its shape and a soft
-    /// shadow around it, drawn past its bounds at `opacity` (`surface::lift`). For glass that
+    /// Lifted off what is behind it (lot UI-16): a soft shadow around it, drawn past its bounds
+    /// at `opacity` (`surface::lift`); its own border stays its one edge (lot UI-17). For glass that
     /// floats over anything without a shadow of its own, the dock: its edge stays on a white
     /// window. The dock fades it as it hides, so that the band it leaves on the screen shows no
     /// shadow.

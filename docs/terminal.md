@@ -195,6 +195,13 @@ offers.
   shell that brackets; its own closing bracket is taken out.
 - **Bounded.** 32 MiB at most, each piece awaited 5 s, read off the protocol's thread; 10,000
   files.
+- **From a Flatpak application** (lot T-14). Its own paths may mean nothing outside its
+  sandbox: when the source also offers the document portal's key
+  (`application/vnd.portal.filetransfer`, or its old name `application/vnd.portal.files`), the
+  key and the list (or the text) are read together, and the files the portal gives for the key
+  (`org.freedesktop.portal.FileTransfer.RetrieveFiles`, the paths it exported for Inquiry) are
+  typed. Without the portal, or when it gives none, the list is typed as before. A source that
+  offers only the key is accepted.
 
 ## Saved hosts (lot T-05)
 
@@ -244,8 +251,34 @@ first line (80 characters at most) and its status as its block says it (« réus
 brings Inquiry forward, and the window shows the tab and the pane of the command. Whether the
 window has the keyboard comes from the compositor (`wl_keyboard` enter and leave, on the thread
 of the drops). The blocks give the command and its time: a shell without our integration (`ssh`
-to another machine, another shell) sends none. Nothing but the command line goes to the
+to another machine, another shell) sends none by itself (but see below). Nothing but the command line goes to the
 notification service of the session.
+
+**Through `ssh`, and from any program (lot T-06b).** A program may ask for a notification
+itself, with the sequences other terminals read: `OSC 777 ; notify ; <title> ; <text>` (urxvt,
+foot, WezTerm, Ghostty) or `OSC 9 ; <text>` (iTerm2; ConEmu's `9;4;…` progress and its other
+numbered commands are not texts). They pass through `ssh`, so a command on another machine can
+say it ended. Inquiry shows one when the window or the pane is elsewhere, at most one every 3 s
+a pane, its title and text without control characters and bounded (200 characters), clicked as
+above; « Terminal » when it gives no title. Nothing is run. On the remote machine, by hand:
+
+```sh
+make -j8; printf '\e]777;notify;make;ended with code %s\a' "$?"
+```
+
+or in its `~/.bashrc`, the end of every command of 10 s or more:
+
+```sh
+__inquiry_start() { [ -z "$__inquiry_t" ] && __inquiry_t=$SECONDS; }
+__inquiry_end() {
+  local took=$((SECONDS - ${__inquiry_t:-$SECONDS}))
+  [ "$took" -ge 10 ] && printf '\e]777;notify;%s;code %s after %s s\a' \
+    "$(HISTTIMEFORMAT= history 1 | sed 's/^ *[0-9]* *//')" "$__inquiry_code" "$took"
+  unset __inquiry_t
+}
+trap '__inquiry_start' DEBUG
+PROMPT_COMMAND="__inquiry_code=\$?${PROMPT_COMMAND:+; $PROMPT_COMMAND}; __inquiry_end"
+```
 
 ## Files of the grid (lot T-07)
 
@@ -589,6 +622,7 @@ ordinary terminal, by lots:
 | T-03 | Drops: files as quoted paths, text as text, in the pane under the pointer | Done |
 | T-04, T-05 | Saved SSH hosts as Termius: quick connect, colored tabs, keys in one click, secrets in the keyring, host keys said plainly; the store shared with Evidence | Done |
 | T-06 | A long command's end told when the window is elsewhere; a click shows its tab | Done |
+| T-06b | The notifications programs ask for (OSC 777, OSC 9), from this machine or through `ssh` | Done |
 | T-07 | Ctrl+click on a `file://` link opens this machine's file or folder | Done |
 | T-07b | Files: Alt+drop goes to a folder with `cd`; a click on a folder's pill opens it in Evidence; the links of finished blocks (addresses, OSC 8, the paths an output names such as `src/main.rs:12:5`) open on Ctrl+click | Done |
 | T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Done |
@@ -597,7 +631,7 @@ ordinary terminal, by lots:
 | T-11 | Pictures in the terminal: kitty's graphics protocol (PNG, RGB and RGBA, chunks, files, placement, queries, deletion); sixel later | Done |
 | T-12 | Fonts: Powerline separators drawn on the cells, the fallback for what JetBrains Mono lacks, ligatures as a choice that lasts | Done |
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
-| T-14 | Drops from Flatpak applications through the document portal's key | Planned |
+| T-14 | Drops from Flatpak applications through the document portal's key | Done |
 
 ## Not yet
 
@@ -610,10 +644,7 @@ ordinary terminal, by lots:
 - The input method's preedit (compose works). Sixel pictures.
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
-- Opening `file://` links (only the web and mail open).
-- A drop from a Flatpak application that only offers the document portal's key
-  (`application/vnd.portal.filetransfer`) is refused: Evidence reads it, Inquiry not yet.
-  fish does not read `$'…'`: a dropped name with a line end is only safe in bash and zsh.
+- fish does not read `$'…'`: a dropped name with a line end is only safe in bash and zsh.
 - The engine's gaps esctest2 lists (`tests/conformance/expected-failures.txt`): left and right
   margins, rectangular operations, protected cells, DECRQSS, reverse wraparound, line feed mode,
   blink. Modes 47 and 1047 clear the other screen on the way in, as 1049 does. A color asked for

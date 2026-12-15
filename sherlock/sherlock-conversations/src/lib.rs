@@ -6,7 +6,7 @@
 
 pub mod client;
 pub mod fingerprint;
-mod fold;
+pub mod fold;
 pub mod journal;
 pub mod projects;
 pub mod service;

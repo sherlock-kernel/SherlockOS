@@ -140,6 +140,58 @@ lab-sbx-taken = { $age } ago · { $size }
 lab-sbx-restore = Restore
 lab-sbx-clone = Clone
 
+# What Docker keeps besides the containers (lot L-20).
+lab-dk-containers = Containers
+lab-dk-images = Images
+lab-dk-volumes = Volumes
+lab-dk-networks = Networks
+lab-dk-reading = Reading what Docker keeps…
+lab-dk-room = Images { $images } · volumes { $volumes } · build cache { $cache }
+lab-dk-no-image = No image. Pull one, or start a project that builds one.
+lab-dk-no-volume = No volume. A container keeps its data there from one start to the next.
+lab-dk-no-network = No network.
+lab-dk-projects = Compose projects
+lab-dk-project-running = { $running } of { $total } running · { $dir }
+lab-dk-project-stopped = Stopped · { $dir }
+lab-dk-pull-label = Pull an image
+lab-dk-pull-placeholder = python:3.13-slim
+lab-dk-pull = Pull
+lab-dk-pulling = Pulling { $image }…
+lab-dk-pulled = { $image } is pulled.
+lab-dk-pull-invalid = An image's name is written in lowercase, like python:3.13-slim or ghcr.io/org/app:v1.
+lab-dk-untagged = Untagged ({ $id })
+lab-dk-image-line = { $size } · { $count ->
+        [0] unused
+        [one] used by one container
+       *[other] used by { $count } containers
+    } · { $age } ago
+lab-dk-size-unknown = size unknown
+lab-dk-volume-line = { $size } · { $count ->
+        [0] unused
+        [one] mounted by one container
+       *[other] mounted by { $count } containers
+    }
+lab-dk-with-project = { $line } · project { $project }
+lab-dk-network-line = { $driver } · { $count ->
+        [0] no container
+        [one] one container
+       *[other] { $count } containers
+    }
+lab-dk-network-builtin = { $driver } · Docker's own network
+lab-dk-remove = Remove
+lab-dk-remove-ask = Remove { $name }?
+lab-dk-removing = { $what }…
+lab-dk-removed = Removed.
+lab-dk-freed = { $size } freed.
+lab-dk-prune-images = Remove unused images
+lab-dk-prune-cache = Empty the build cache
+lab-dk-prune-volumes = Remove unused volumes
+lab-dk-prune-networks = Remove unused networks
+lab-dk-prune-images-ask = Remove every image no container uses? They will have to be pulled again.
+lab-dk-prune-cache-ask = Empty the build cache? The next builds will take longer.
+lab-dk-prune-volumes-ask = Remove every volume no container mounts? Their data will be lost.
+lab-dk-prune-networks-ask = Remove every network no container is on?
+
 # The project templates (lot L-14).
 lab-templates = Project templates
 lab-templates-line = A project ready to code, made in one click in your Projects folder.

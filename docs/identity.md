@@ -17,7 +17,7 @@ They live in the library `desktop/sherlock-ui`, and no component writes a color 
 | Card | `#152238` | Cards in a window. `#101B2E` for the blocks of the terminal |
 | Glass | `rgba(16,26,44,0.82)` | Floating panels, with a 24 px blur and a border `rgba(255,255,255,0.10)` |
 | Menu glass | `rgba(22,34,56,0.96)` | Menus and submenus, 28 px blur |
-| Dock glass | `rgba(244,235,227,0.17)` | Dock, 30 px blur, border `rgba(255,255,255,0.26)` |
+| Dock glass | `rgba(244,235,227,0.17)` | Dock, 30 px blur, border `rgba(255,255,255,0.26)` (drawn at 0.12 since lot UI-17, over the darker backing of UI-16: see `dock.md`) |
 | Main text | `#EEF2F7` | Titles and content |
 | Secondary text | `#C5CEDB` | Descriptions, values |
 | Tertiary text | `#A9B4C6` | Labels, shortcuts. `#8492A8` for line numbers |

@@ -197,19 +197,35 @@ impl App {
                 summary.title.clone()
             };
             let id = sherlock_conversations::Id::parse(&summary.id);
-            list = list.push(look::conversation_row(
-                title,
-                second_line(summary, excerpt, when),
-                active,
-                id.map(Message::Open),
-            ));
+            // The words a search found, in the accent (lot A-52).
+            let line = second_line(summary, excerpt, when).map(|line| {
+                match ranked && excerpt.is_some_and(|e| e == line) {
+                    true => highlights(&line, &self.query),
+                    false => vec![(line, false)],
+                }
+            });
+            let title = match ranked {
+                true => highlights(&title, &self.query),
+                false => vec![(title, false)],
+            };
+            let row = look::conversation_row_found(title, line, active, id.map(Message::Open));
+            list = list.push(self.with_actions(&summary.id, row));
         }
         if !projects_first {
             list = list.push(Space::new().height(look::DAY_PADDING));
             list = list.push(self.projects_section());
         }
         let list = sherlock_ui::scroll::scroll(list).height(Length::Fill);
-        let side = column![new, search, list]
+        // Sherlock's settings at the foot of the list (lot A-53).
+        let settings: Element<'_, Message> = ui::nav_item(
+            sherlock_ui::icon::Icon::Arrange,
+            t::SETTINGS.get(),
+            None,
+            self.prefs,
+            Some(Message::Settings),
+        )
+        .into();
+        let side = column![new, search, list, settings]
             .spacing(metrics::GAP_TIGHT)
             .padding(look::SIDEBAR_PADDING);
         let rule = container(Space::new())
@@ -337,6 +353,13 @@ impl App {
 
     /// The conversation open, or the welcome, and the field; or a project's settings.
     fn conversation(&self) -> Element<'_, Message> {
+        if self.prefs {
+            return container(self.preferences())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(look::thread)
+                .into();
+        }
         if let Some(settings) = &self.settings {
             return container(self.project_settings(settings))
                 .width(Length::Fill)
@@ -866,6 +889,89 @@ fn mark() -> Element<'static, Message> {
     .into()
 }
 
+impl App {
+    /// A row of the list with its actions (lot A-52): under the pointer, or held open by a
+    /// right click, the star, the pen and the bin beside it.
+    fn with_actions<'a>(
+        &'a self,
+        id: &str,
+        row: sherlock_ui::component::Control<'a, Message>,
+    ) -> Element<'a, Message> {
+        let shown = self.hovered.as_deref() == Some(id) || self.menu.as_deref() == Some(id);
+        let mut line = iced::widget::Row::new()
+            .push(row)
+            .align_y(Alignment::Center)
+            .spacing(metrics::GAP_TIGHT / 2.0);
+        if shown {
+            for (glyph, label, action) in row_actions(self.is_pinned(id)) {
+                line = line.push(ui::icon_button(
+                    glyph,
+                    label,
+                    Some(Message::Row(id.to_owned(), action)),
+                ));
+            }
+        }
+        mouse_area(line)
+            .on_enter(Message::Hover(id.to_owned()))
+            .on_exit(Message::Unhover(id.to_owned()))
+            .on_right_press(Message::RowMenu(id.to_owned()))
+            .into()
+    }
+}
+
+/// A row's actions, in order (lot A-52): the star that pins it or unpins it (`pinned`), the
+/// pen that renames it, the bin that deletes it.
+pub fn row_actions(
+    pinned: bool,
+) -> [(sherlock_ui::icon::Icon, &'static str, crate::app::RowAction); 3] {
+    use crate::app::RowAction;
+    use sherlock_ui::icon::Icon;
+    let pin = match pinned {
+        true => t::UNPIN.get(),
+        false => t::PIN.get(),
+    };
+    [
+        (Icon::Star, pin, RowAction::Pin),
+        (Icon::Compose, t::RENAME.get(), RowAction::Rename),
+        (Icon::Trash, t::DELETE.get(), RowAction::Delete),
+    ]
+}
+
+/// `line` in pieces, each with whether a word of `query` is there (lot A-52): compared as the
+/// search does, in lower case and without accents, one character of `line` at a time.
+pub fn highlights(line: &str, query: &str) -> Vec<(String, bool)> {
+    use sherlock_conversations::fold::fold;
+    // Each character's folded form, and where it starts in the folded line.
+    let chars: Vec<char> = line.chars().collect();
+    let mut folded = String::new();
+    let mut starts = Vec::with_capacity(chars.len());
+    for c in &chars {
+        starts.push(folded.len());
+        folded.push_str(&fold(&c.to_string()));
+    }
+    let mut found = vec![false; chars.len()];
+    for word in query.split_whitespace().map(fold).filter(|w| !w.is_empty()) {
+        let mut from = 0;
+        while let Some(at) = folded[from..].find(&word) {
+            let (begin, end) = (from + at, from + at + word.len());
+            for (index, start) in starts.iter().enumerate() {
+                if *start >= begin && *start < end {
+                    found[index] = true;
+                }
+            }
+            from = end;
+        }
+    }
+    let mut pieces: Vec<(String, bool)> = Vec::new();
+    for (c, on) in chars.into_iter().zip(found) {
+        match pieces.last_mut() {
+            Some((words, was)) if *was == on => words.push(c),
+            _ => pieces.push((c.to_string(), on)),
+        }
+    }
+    pieces
+}
+
 /// Days since 1970 in the local time zone, for `epoch`.
 fn day(epoch: i64) -> Option<i64> {
     let tm = appearance_config::local(epoch).ok()?;
@@ -1045,6 +1151,50 @@ impl App {
 }
 
 impl App {
+    /// Sherlock's settings (lot A-53): the model of Claude Code, each with what it is for, the
+    /// one chosen marked; then the way to the rest of his settings in Control Room.
+    fn preferences(&self) -> Element<'_, Message> {
+        use desktop_config::sherlock::Model;
+        let mut form = column![
+            text(t::SETTINGS_TITLE.get())
+                .font(typography::TITLE)
+                .size(look::WELCOME_SIZE),
+            ui::section_label(t::MODEL.get()),
+            ui::description(t::MODEL_LINE.get()),
+        ]
+        .spacing(metrics::GAP_TIGHT);
+        let mut models = Column::new().spacing(metrics::GAP_TIGHT);
+        for (model, (name, line)) in Model::ALL.into_iter().zip(t::MODELS) {
+            models = models.push(
+                row![
+                    ui::radio(name.get(), self.model == model, Some(Message::Model(model))),
+                    ui::description(line.get()),
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            );
+        }
+        form = form.push(ui::card(models).width(Length::Fill));
+        form = form.push(Space::new().height(metrics::GAP_TIGHT));
+        form = form.push(
+            row![
+                ui::description(t::MORE_SETTINGS_LINE.get()).width(Length::Fill),
+                ui::secondary_button(
+                    t::MORE_SETTINGS.get(),
+                    Some(Message::Fix(crate::outside::Fix::Settings))
+                ),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center),
+        );
+        let form = container(form)
+            .max_width(look::SETTINGS_MAX_WIDTH)
+            .padding(look::THREAD_PADDING);
+        sherlock_ui::scroll::scroll(container(form).center_x(Length::Fill))
+            .height(Length::Fill)
+            .into()
+    }
+
     /// The journal (lot A-28e), as in the launcher's panel: « Tout ce que Sherlock fait est
     /// noté », « Cette conversation » or « Tout », then each decision, the newest first, with
     /// its time.

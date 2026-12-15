@@ -170,6 +170,12 @@ fn target(
             let is_dir = fs::symlink_metadata(source)?.is_dir();
             Ok(Some(dest.join(ops::free_name(dest, name, is_dir))))
         }
+        // On a server, which has no trash, the item replaced is deleted, as the user chose
+        // « Remplacer » (lot E-34).
+        Taken::Replace if crate::remote::is_remote(&target) => {
+            ops::delete_for_good(std::slice::from_ref(&target))?;
+            Ok(Some(target))
+        }
         // Never deleted for good: the item replaced goes to the trash.
         Taken::Replace => {
             let trash = trash.ok_or(ops::Error::Exists(name.to_string_lossy().into_owned()))?;
