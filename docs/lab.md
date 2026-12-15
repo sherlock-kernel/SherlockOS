@@ -195,6 +195,13 @@ sizes are not read while an image comes down.
   « Arrêt… », « Suppression… »); the engine's refusal under it.
   A sandbox stopped for its disk says so.
 
+**Models of one's own (lot L-30).** « Enregistrer comme modèle » on a sandbox's page asks a name
+(the sandbox's by default), then keeps the sandbox as it is: its disk and its settings
+(« Enregistrement du modèle… », then where to find it). The models follow the presets as tiles of their own, « Mon
+modèle » on each, the preset they came from and their network said; a click fills the form from
+the model (its sizes, network, ports, folder, variables, start command), named after it.
+« Retirer ce modèle », beside « Créer et démarrer » while a model is chosen, forgets it.
+
 **A sandbox's page** (lot L-23): « Détails » on its card opens it, « Retour » or Escape
 closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
 kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a

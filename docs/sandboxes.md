@@ -166,6 +166,16 @@ first free `<name>-2`…, tags the image `…/<name>:origin` as its base, keeps 
 it is one of this account's (`places::check`), and makes it as `create` does: started. Its key is
 a new one; its snapshots are not in the file.
 
+## Models of one's own (lot L-30)
+
+`Engine::save_model` commits a sandbox's disk (paused while copied when it runs) to
+`localhost/sherlockos-model/<id>:1`, a repository apart from the snapshots', and keeps the model
+in `models.json` of the engine's folder: its id (its name in lowercase letters and digits, `-`
+between, `-2`… when taken), its name, and the sandbox's spec with that image, kept (not
+throwaway). 32 models at most. `model_spec` gives a new sandbox's spec from one;
+`remove_model` forgets it and removes its image, which Podman keeps while a sandbox still runs
+from it. A model is this account's, on this machine: `export` carries a sandbox elsewhere.
+
 ## How long it takes (lot L-21)
 
 The author found the sandboxes slow: « les VM mettent 15 ans à s'allumer ». Lot L-21 measured

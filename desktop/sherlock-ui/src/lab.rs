@@ -226,6 +226,26 @@ pub mod text {
     pub const SBX_LOGS_LINE: Tr = Tr("lab-sbx-logs-line");
     pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
     pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
+    /// The models of one's own (lot L-30).
+    pub const SBX_MODEL_SAVE: Tr = Tr("lab-sbx-model-save");
+    pub const SBX_MODEL_SAVING: Tr = Tr("lab-sbx-model-saving");
+    pub const SBX_MODEL_SAVE_LINE: Tr = Tr("lab-sbx-model-save-line");
+    pub const SBX_MODEL_NAME: Tr = Tr("lab-sbx-model-name");
+    pub const SBX_MODEL_KEEP: Tr = Tr("lab-sbx-model-keep");
+    pub const SBX_MODEL_BADGE: Tr = Tr("lab-sbx-model-badge");
+    pub const SBX_MODEL_LINE: Tr = Tr("lab-sbx-model-line");
+    pub const SBX_MODEL_REMOVE: Tr = Tr("lab-sbx-model-remove");
+
+    /// « Enregistré depuis un bac à sable Python. »
+    pub fn sbx_model_from(preset: &str) -> String {
+        crate::t!("lab-sbx-model-from", preset = preset)
+    }
+
+    /// « Modèle « Mon API » enregistré : il est parmi les modèles de « Nouveau bac à sable ». »
+    pub fn sbx_model_saved(name: &str) -> String {
+        crate::t!("lab-sbx-model-saved", name = name)
+    }
+
     /// « Exporter » and « Importer… » (lot L-29).
     pub const SBX_EXPORT: Tr = Tr("lab-sbx-export");
     pub const SBX_EXPORTING: Tr = Tr("lab-sbx-exporting");

@@ -7,6 +7,7 @@ pub mod archive;
 pub mod engine;
 pub mod files;
 pub mod logs;
+pub mod models;
 pub mod places;
 pub mod podman;
 pub mod spec;
