@@ -227,8 +227,26 @@ impl State {
             // The journey of the bench waits for this line (docs/user-journey.md).
             tracing::info!(app = %crate::shell::app_id(&window), "window shown");
             self.join_active_workspace(&window);
+            // A dialog of another program's window (xdg-foreign, the portal's file picker, lot
+            // D-75) or of its own: on its parent's workspace, centered over it.
+            let parent = self.parent_of(&window);
+            if let Some(parent) = &parent {
+                let workspace = self.workspace_of(parent);
+                self.move_to_workspace(&window, &workspace);
+            }
             if let (false, Some(area)) = (filled, self.output_area()) {
-                let loc = decorations::centered(&window, area, size);
+                let over = parent.as_ref().and_then(|p| {
+                    let content = self.space.element_geometry(p)?;
+                    Some(decorations::frame(p, content))
+                });
+                let loc = match over {
+                    Some(over) => {
+                        let inset = decorations::inset(&window);
+                        let whole = Size::from((size.w, size.h + inset));
+                        crate::foreign::over_parent(over, whole, area) + Point::from((0, inset))
+                    }
+                    None => decorations::centered(&window, area, size),
+                };
                 self.move_window(&window, loc, false);
             }
             self.focus(Some(window));
