@@ -485,11 +485,19 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 ## Kernel
 
 Arch's `linux` and `linux-lts`, copied unchanged with our NVIDIA and Broadcom modules (ADR 0042,
-`docs/kernels.md`): keeping them current, and using what each new kernel brings.
+`docs/kernels.md`): keeping them current, and using what each new kernel brings. What Linux 7.0
+to 7.3 bring and what SherlockOS does with each: `docs/kernel-features.md`.
 
 | ID | Item | State |
 | --- | --- | --- |
-| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | In review |
+| K-01 | The audit of Linux 7.0 to 7.3 for a desktop, a laptop and games: each feature, its kernel, Arch's configuration, SherlockOS's use and what to do (`docs/kernel-features.md`); 7.4's state and readiness | In review |
+| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | Done (#1243) |
+| K-06 | HDR and colour management in the compositor: `wp_color_management_v1`, an output in BT.2020/PQ with its metadata when the screen's EDID allows it, the planes' colour pipelines (Linux 6.19) or a shader pass; only called supported once seen on a real HDR screen (`docs/kernel-features.md`) | Planned |
+| K-07 | VRR and tearing for games, with J-11: `VRR_ENABLED` on a capable connector for a fullscreen game, `wp_tearing_control_v1` with atomic async page flips, adaptive sync in `output_management` | Planned |
+| K-08 | LE Audio earbuds: BlueZ's experimental LE Audio profiles and the kernel's ISO sockets turned on, checked on real earbuds without changing classic pairing; with the earbuds' lots | Planned |
+| K-09 | Landlock (ABI 11) for sherlockd's files server, as ADR 0033 foresaw; its path checks kept | Planned |
+| K-10 | A monthly btrfs scrub of an installed system (`btrfs-scrub@-.timer`), on mains power only | Planned |
+| K-11 | Broadcom's `wl` for Linux 7.4: Arch's `broadcom-wl-dkms` 6.30.223.271-50 does not build against 7.4-rc7 (`ndo_do_ioctl` gone, cfg80211's key operations changed); until Arch patches it, the set cannot take 7.4. Patch it in our recipe, or let the set move without `wl`, if Arch has not when 7.4 reaches `[core]` | Planned |
 
 ## J7 and J8: NVIDIA, Steam and game mode
 
