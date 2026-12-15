@@ -1,0 +1,22 @@
+#!/bin/sh
+# Lot UX-04b, on systems installed before it: the keyring opens with the session. greetd's PAM
+# service (/etc/pam.d/greetd, greetd's own file) gets two optional lines that hand the password
+# typed on the login screen to gnome-keyring, as a new installation's has from the install
+# recipe: the first secret of a session is no longer asked for.
+#
+# The work is `sherlockos-login-keyring apply` (sherlockos-greeter), which says what it does:
+# the lines are `optional` and skipped where the module is missing, so a login never depends
+# on them; a file that names the module already, or of a layout it does not know, is left as
+# it is; everything else of the file is kept. Idempotent: run again, it changes nothing.
+# Undone with `sherlockos-login-keyring remove`. Best effort: without the program (a system
+# without our login screen), nothing is done, never an error.
+#
+# SHERLOCKOS_LOGIN_KEYRING, for the tests only: the program.
+set -eu
+
+tool="${SHERLOCKOS_LOGIN_KEYRING:-/usr/lib/sherlockos/sherlockos-login-keyring}"
+if [ ! -x "$tool" ]; then
+	echo "sherlockos-login-keyring is not installed: greetd's PAM service is left as it is"
+	exit 0
+fi
+"$tool" apply || echo "greetd's PAM service is left as it is"

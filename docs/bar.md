@@ -1141,7 +1141,7 @@ only today comes from `localtime_r`.
 
 What a media player plays, under the calendar, as in the date panel of GNOME and macOS: the card
 « En cours de lecture » (lot D-79), its own glass between the calendar and the notification
-centre, there only while a player plays or is paused (the card itself is the next lot). It is driven by MPRIS on the session bus: every
+centre, there only while a player plays or is paused. It is driven by MPRIS on the session bus: every
 name `org.mpris.MediaPlayer2.*` is a player, a browser giving one per tab that plays, a music
 application one for itself. `playerctld`, which repeats another player under its own name, is
 left out.
@@ -1151,8 +1151,31 @@ left out.
 | `media.rs` | The players and the one shown: a track from `Metadata` (title, artists, album, the page's site, the picture's address, the length), the `Can*` properties, the position counted from `Rate` |
 | `media/dbus.rs` | The players on the session bus: read when the bar starts, followed on their signals, and what the card asks of them (`PlayPause`, `Next`, `Previous`, `SetPosition` or `Seek`, `Raise`) |
 | `media/art.rs` | The picture of a track: `file://`, `https://` or `data:`, loaded on a thread of its own within bounds, decoded, cut square, its corners rounded in its pixels, kept |
-| `media/card.rs` | The card's state in the bar: the player shown, the pictures and icons asked for while the panel is open, what its buttons ask of the player as it allows, the time that moves, how it arrives and leaves |
+| `media/card.rs` | The card: its state in the bar, what its buttons ask of the player, its view, how it arrives and leaves |
 | `system-services/src/mpris.rs` | The names and interfaces of MPRIS, shared with the media keys (`docs/media-keys.md`) |
+
+**The card**, 320 wide like the calendar, 130 high (`panels::MEDIA_HEIGHT`), on the panel's
+glass in both themes:
+
+- its header: the application's icon (from its desktop entry, `DesktopEntry` of MPRIS, through
+  the icon theme as the notification area finds its icons; its initial without one), its name
+  (the entry's, in the user's language, else `Identity`), and a dot per player when there are
+  several, the one shown lit; a click on another dot shows that player;
+- the track's picture, 48 with rounded corners (the application's icon on a veil without one),
+  its title (the application's name without one) and the line under it: the artists, else the
+  album, else the site of the page for a browser (« youtube.com »);
+- « Piste précédente », « Lire » or « Pause », « Piste suivante »: each where the player allows it
+  (`CanGoPrevious`, `CanPlay`, `CanPause`, `CanGoNext`, all under `CanControl`), faded else;
+- the time played, the progress and the length (« 1:42 », « 5:03 », « 1:02:03 » past an hour).
+  Where the player allows it (`CanSeek`, and a track with a length) the progress is the panels'
+  slider: dragged, it shows where it is held, and the track goes there when it is let go
+  (`SetPosition`, `Seek` without a track id), shown there at once; elsewhere a bar that only
+  shows. A track without a length (a live stream) shows the rail alone. While the panel is open
+  on a track that plays, the time moves each second (a tick from a thread of the bar's, only
+  then); the bus is never asked for it.
+
+A click on the picture or the title, where the player can be raised (`CanRaise`), asks it to
+bring its window forward (`Raise`) and closes the panel, as a click on a notification does.
 
 **Its place.** When the popup of the clock opens with a player there, it keeps room for the
 card (`panel::reserve_media`): 16 more and the card, the notification centre keeping its 280
@@ -1161,6 +1184,11 @@ giving up its height first, as for UI-08. A player that comes while the panel is
 room from the centre; one that quits gives it back to the centre: the popup never changes size
 under the pointer (`panel::calendar_heights`). Without a player, the panel is as before, to the
 pixel.
+
+**Motion.** The card arrives in an open panel as a row of a list (`motion::Appear::ROW`: 8 px
+up into place and a fade, 160 ms) and leaves faster (150 ms), still showing the player that
+quit; under « Réduire les animations » it is there and gone at once. A picture loaded later
+replaces the icon in place.
 
 **Which player.** A stopped player shows nothing; the others are shown one at a time. The card
 shows the one that started playing last, or that the user chose last; before any of that, one
@@ -1498,13 +1526,13 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   the position counted while it plays, held on a pause, set by a jump, twice as fast at rate 2,
   never past the end, from 0 on another track; the player shown among several (a stopped one
   hidden, the one that started last, the one chosen, the next one when it quits).
-- **The card's state** (`media/card.rs`, D-79): times as a clock (« 3:07 », « 1:02:03 »); the
-  card arriving in an open panel, resting, leaving with the player that quit, never moving in a
-  closed panel, and ticking only while a track plays under the open panel; the application
-  named by its desktop entry or its bus name.
-- **Room for the card** (`panel.rs`, D-79): its room in the panel of the clock on every
-  reference screen, taken from the notification centre when a player comes after the panel
-  opened, given back to it when the player quits.
+- **The card** (`media/card.rs`, `panel.rs`, D-79): times as a clock; the card arriving in an
+  open panel, resting, leaving with the player that quit, never moving in a closed panel, and
+  ticking only while a track plays under the open panel; the application named by its desktop
+  entry or its bus name; its room in the panel on every reference screen, taken from the centre
+  or given back to it. Captures `calendar-media` (a track playing with its picture, a second
+  player paused), `calendar-media-video` (a browser's tab: the site under its title, the
+  application's initial in place of a picture) and `calendar-no-player`, in both themes.
 - **Pictures** (`media/art.rs`, D-79): which addresses are read (`file://`, `https://`, a
   `data:` picture; never `http://`, another scheme, a page in a `data:`, one past the bound); a
   file within its bound, never a pipe; a picture decoded within bounds, its bands cut, squared;
