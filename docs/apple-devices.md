@@ -185,7 +185,7 @@ is open it reads the agent's properties every few seconds, only when the agent r
 | « Réception » | « Recevoir des fichiers d'un appareil Apple » | Closed, or open for so many minutes; « Recevoir » calls `Receive()` (the agent's sheet asks first when the Wi-Fi is cut), « Arrêter » `Stop()` |
 | | | Whether the Wi-Fi is cut while receiving (1 minute) or stays (10 minutes), from `Card` |
 | « Cet ordinateur » | « Nom vu par les appareils Apple » | The host name, the one `owly receive` gives |
-| | « Qui peut vous envoyer des fichiers » | « Tout le monde, pendant la réception »: each request is asked |
+| | « Qui peut t'envoyer des fichiers » | « Tout le monde, pendant la réception »: each request is asked |
 | | « Dossier des fichiers reçus » | « Téléchargements » |
 
 Nothing is chosen here that the agent does not already decide: Owly has no contacts-only mode
