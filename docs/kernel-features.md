@@ -113,5 +113,5 @@ final release on 20 December. Arch puts a new major kernel in `core-testing` fir
   `net_device_ops`, and cfg80211's key operations now take an `enum nl80211_key_type`). Unless
   Arch patches it first, the set's pull request for 7.4 will fail its `kernels` job on `wl` alone
   and hold back the kernel and NVIDIA's modules with it: K-11. NVIDIA 620.73.04's first failure
-  (`del_timer_sync`) came from the job's missing `Module.symvers`, since fixed; its result is
-  pending.
+  (`del_timer_sync`) came from the job's missing `Module.symvers`, since fixed. Its next run
+  against 7.4-rc7 builds NVIDIA 620.73.04's five open modules: `wl` alone fails.
