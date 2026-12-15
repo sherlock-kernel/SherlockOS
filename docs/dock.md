@@ -27,7 +27,7 @@ Surface):
 
 | Element | Board | Dock |
 | --- | --- | --- |
-| Bar | 76 high, radius 22, glass `rgba(244,235,227,0.17)`, border `rgba(255,255,255,0.26)`, padding 12 on the sides and below | Same, 8 above the screen edge (Main board) |
+| Bar | 76 high, radius 22, glass `rgba(244,235,227,0.17)`, border `rgba(255,255,255,0.26)`, padding 12 on the sides and below | Same, 8 above the screen edge (Main board); the glass over a darker backing, a dark rim outside the border and a soft shadow, so that it keeps an edge on a white window (UI-16, see Legible on any background) |
 | Icons | 52, radius 27 %, 8 apart, bottoms on the padding | Same; an application icon is drawn as its theme gives it |
 | Magnification | Bell of reach 1.2 icon, factor 1.7, `cubic-bezier(0.2, 0.9, 0.3, 1.25)` over 150 ms | Same formula, a spring with the same peak (see Magnification) |
 | Neighbours | Pushed by the flex layout | The bar widens on both sides, the gap of 8 stays |
@@ -58,7 +58,8 @@ Surface):
 | `previews.rs` | When the previews of an application's windows are asked for, over its icon (D-50) |
 
 Every color, size and text comes from `sherlock-ui`: `metrics::DOCK_*` (already there since
-D-01), the palette (`dock_glass`, `dock_border`, `dock_separator`, `logo_dot`, `cream`), and the
+D-01), the palette (`dock_glass`, `dock_backing`, `dock_border`, `dock_rim`, `dock_separator`,
+`logo_dot`, `cream`), and the
 module `sherlock_ui::dock`: padding, edge margin, dot, label, separator, menu width and gap, the
 bounds of the settings, the magnification spring `dock::SPRING`, the label fade, the tile
 colors, the styles `bar`, `tile`, `label`, `dot`, `separator` and `ring`, and the texts
@@ -81,6 +82,75 @@ library and sherlock-ui tokens only, so that the settings application (Control R
 writes the same file the same way. It also holds the key file reader that the dock uses for
 desktop entries and icon themes. The menu reuses `menu`,
 `menu_item`, `menu_separator` and `open` of `sherlock_ui::component`.
+
+### Legible on any background (lot UI-16)
+
+The owner's report: over a white wallpaper, or under a maximized white window (a web page, a
+document), the dock could hardly be seen. The causes, measured on the palette (WCAG ratios of
+the colors as laid, `color::tests` and `dock::tests`):
+
+- **Dark theme.** The board's glass is a cream tint at 0.17 and its border a white line at
+  0.26. Over the navy desktop they read; over white, both come out white: the glass at 1.03 to 1
+  against the page, the border at 1.02, and the cream dot of an open application at 1.15 on the
+  glass. There was no shadow (the doc said it would overflow the surface).
+- **Light theme.** White glass at 0.62 over a white page is white (1.00); only the night blue
+  border at 0.16 drew the edge, at 1.38 to 1.
+- **The blur does not help.** The compositor blurs what is behind and makes it livelier
+  (`blur::SATURATION`, 1.3, the vibrancy of macOS); a white page blurred and saturated is still
+  white.
+
+What the dock does since, as macOS's Dock keeps an edge over a white window:
+
+- **A darker backing under the glass** (`Palette::dock_backing`, laid under `dock_glass`:
+  `Palette::dock_tint`). In the dark theme it is the desktop's own navy at 0.6: over the
+  desktop the dock is the board's to the pixel, over white it is a mid grey (133, 138, 146; 3.5
+  to 1). In the light theme a night blue veil at 0.16: over white the glass is a light grey
+  (241, 242, 243), over the light desktop it keeps its tone.
+- **A rim just outside the border** (`Palette::dock_rim`): a dark hairline, `rgba(3,8,18,0.5)`
+  in the dark theme, the night blue at 0.2 in the light one. The board's border runs just inside
+  it: a double line, dark outside for light backgrounds, lighter inside (in the dark theme) for
+  dark ones. The two lines are each even all around: iced has no border of two colors, and a
+  gradient under a translucent glass would show through it.
+- **A soft shadow** around the glass, `palette.shadow` (`rgba(3,8,18,0.55)`, its light value at
+  a third), 2 down and blurred over 16 (`dock::SHADOW_OFFSET`, `SHADOW_BLUR`). It fits in the
+  surface: the gap of 8 below the bar, the label's room above it, the slack on its sides. On the
+  GPU it is iced's blurred quad shadow, which stops at the shape: nothing of it shows through the
+  glass. tiny-skia would draw it under the whole shape, through the glass: in software it is
+  three rings laid outward from the rim (`dock::SHADOW_RINGS`). The rim and the shadow fade as
+  the dock hides (`hide.progress`): the band of `HIDE_STRIP` that a hidden dock leaves on the
+  screen is the bottom of the gap, where the shadow falls, and stays clear.
+
+Both are drawn by `glass::glass(…).lifted(opacity)` of sherlock-ui (`surface::lift`), past the
+bounds of the glass; the blur region stays its rounded shape. The dots and the separator keep
+their colors: on the dock over white, the cream dot reads at 2.96 to 1 in the dark theme (1.15
+before) and the night blue one at 14 to 1 in the light one; `dock::tests` holds the edge at
+1.4 to 1 at least and the dot at 2.9 to 1 at least over white, black, mid-grey, a yellow, a sky
+blue and the desktop, in both themes.
+
+**Not adaptive.** The compositor has the pixels behind the dock and could measure their
+lightness and tell the dock to adjust its tint. It is not done: the measure means reading a
+texture back from the graphics chip at each change behind the dock (a stall, or a frame late), a
+round trip of the protocol to the dock, and a threshold that flickers when a window moves or a
+video plays behind it; the software renderer has no blur pass to measure in. Static values that
+read everywhere were measured first, and they are enough.
+
+The captures `dock-on-white-dark`, `dock-on-white-light`, `dock-on-black-dark` and
+`dock-on-black-light` (`tests/render.rs`, references of `visual-check`) show the dock with two
+open applications and the separator over a white window and a black wallpaper. They come from
+tiny-skia: the shadow is the rings of the software renderer, the blur is not drawn.
+
+![The dock over white, dark theme](../desktop/visual-check/references/dock-on-white-dark.png)
+![The dock over white, light theme](../desktop/visual-check/references/dock-on-white-light.png)
+
+The other glass of the shell: the bar's menus and panels, the applications view, the
+notification bubbles and the window previews float over their own shadow (`surface::shadowed`)
+or the compositor's, on a glass at 0.82 to 0.97. The window previews above an icon take the
+dock's glass over its backing too (`window_previews::Colors::panel`). The launcher and the
+clipboard panel have no room for a shadow on their surface, sized to the panel: in the light
+theme their border goes from the board's 0.12 to 0.2 (`launcher::Colors::LIGHT`), 1.5 to 1 over
+white. The top bar is unchanged: its dark glass reads over white, its band attached over a
+maximized window is opaque, and its floating glass fills its surface, with no room outside for a
+rim or a shadow; in the light theme over a white wallpaper, only its border draws its edge.
 
 ### Surface
 
@@ -1321,15 +1391,17 @@ X focus): the keyboard steps were checked in the nested KWin.
   like a maximized one.
 - **Pinned order** (`dock-config`): `move_pinned` before another id, at the end, unchanged.
 - **Rendering** (`tests/render.rs`): headless screenshots at rest, magnified with the label, on
-  the left edge, with an open application after the separator, and of the menu; the pointer tracked over the surface; a disabled entry picks nothing; unpinning
+  the left edge, with an open application after the separator, and of the menu; over white and
+  black in both themes, and the band of a hidden dock clear of its shadow (UI-16); the pointer tracked over the surface; a disabled entry picks nothing; unpinning
   keeps Sherlock in the middle. In English (`set_thread_language`), the trash, the stack's and
   the trash's menus and an application's menu carry the English texts.
 
 ## Differences from the design board
 
-- **Glass, blur, shadow**: the glass is a translucent tint on black (opaque software surfaces,
-  see Surface); blur is the compositor's job; the board's shadow (`0 18px 44px`) would overflow
-  the surface: not drawn.
+- **Glass, blur, shadow**: blur is the compositor's job. The board's shadow (`0 18px 44px`)
+  would overflow the surface: since UI-16 a shorter one is drawn (`0 2px 16px`), with a dark
+  rim outside the border and a backing under the glass, which the board does not have (see
+  Legible on any background).
 - **Application icons**: the board draws our applications as line glyphs on colored tiles.
   Since D-03 they are the author's icons, found in the hicolor theme of sherlock-ui; their tiles
   have a radius of 22 % where the board has 27 %. Other applications show their theme icon as

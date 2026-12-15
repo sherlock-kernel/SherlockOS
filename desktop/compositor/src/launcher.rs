@@ -95,6 +95,16 @@ impl State {
         self.start_shell_program(program, &[], None);
     }
 
+    /// Opens Sherlock's panel in the launcher, or closes it (lot A-42): `launcher --sherlock`,
+    /// which hands the press to the launcher's service.
+    pub(crate) fn start_sherlock(&mut self) {
+        let program = self
+            .launcher_program
+            .clone()
+            .unwrap_or_else(|| program(|key| std::env::var_os(key)));
+        self.start_shell_program(program, &["--sherlock"], None);
+    }
+
     /// Opens the applications view, or closes it if it is open, the same way (lot D-41).
     pub(crate) fn start_applications(&mut self) {
         self.start_applications_with(None);
