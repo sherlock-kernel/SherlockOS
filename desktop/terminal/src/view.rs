@@ -495,6 +495,13 @@ impl App {
         let list = Placed::height(pane.id, Spot::Area, heights, list);
         let mut column = Column::new().push(list).height(Length::Fill);
         if pane.session.running.is_none() {
+            // Sherlock's command asked in words, above the prompt (lot T-10).
+            if let Some(help) = self.help.get(&(pane.id, crate::help::PROMPT)) {
+                column = column.push(
+                    container(self.sherlock(pane.id, crate::help::PROMPT, help))
+                        .padding([0.0, side]),
+                );
+            }
             column = column.push(container(self.prompt(pane, keys, size)).padding([0.0, side]));
         }
         container(column)
@@ -586,12 +593,15 @@ impl App {
         let fold = block.fold();
         if fold.shown > 0 {
             let rows = &block.output.rows[fold.hidden..];
-            body = body.push(crate::output::output(
-                rows,
-                self.font_size,
-                (id, block.id),
-                block.directory.as_deref(),
-            ));
+            body = body.push(
+                crate::output::output(
+                    rows,
+                    self.font_size,
+                    (id, block.id),
+                    block.directory.as_deref(),
+                )
+                .images(pane.images()),
+            );
         }
         if fold.hidden > 0 {
             body = body.push(small_button(
@@ -672,6 +682,13 @@ impl App {
             Help::Asking => row![words(t::SHERLOCK_ASKING.get().to_owned())]
                 .align_y(Alignment::Center)
                 .into(),
+            Help::NoFix if block == crate::help::PROMPT => row![
+                words(t::SHERLOCK_NO_COMMAND.get().to_owned()),
+                action(t::SHERLOCK_CANCEL.get(), false, BlockAction::Dismiss),
+            ]
+            .spacing(look::SHERLOCK_GAP)
+            .align_y(Alignment::Center)
+            .into(),
             Help::NoFix => row![
                 words(t::SHERLOCK_NO_FIX.get().to_owned()),
                 action(t::SHERLOCK_EXPLAIN.get(), false, BlockAction::Explain),
@@ -685,7 +702,14 @@ impl App {
             } => {
                 let mut said = Column::new()
                     .spacing(4.0)
-                    .push(words(t::SHERLOCK_PROPOSAL.get().to_owned()))
+                    .push(words(
+                        if block == crate::help::PROMPT {
+                            t::SHERLOCK_PROPOSAL_WORDS.get()
+                        } else {
+                            t::SHERLOCK_PROPOSAL.get()
+                        }
+                        .to_owned(),
+                    ))
                     .push(
                         text(command.clone())
                             .font(typography::CODE_MEDIUM)
@@ -703,7 +727,16 @@ impl App {
                 }
                 row![
                     said.width(Length::Fill),
-                    action(t::SHERLOCK_RUN.get(), true, BlockAction::RunFix),
+                    // At the prompt, his command is typed on the line, not run.
+                    action(
+                        if block == crate::help::PROMPT {
+                            t::SHERLOCK_INSERT.get()
+                        } else {
+                            t::SHERLOCK_RUN.get()
+                        },
+                        true,
+                        BlockAction::RunFix,
+                    ),
                     action(t::SHERLOCK_CANCEL.get(), false, BlockAction::Dismiss),
                 ]
                 .spacing(look::SHERLOCK_GAP)
@@ -776,9 +809,16 @@ impl App {
             _ => None,
         };
         let has_ghost = ghost.is_some();
+        // `# some words`: Enter asks Sherlock for a command, when the user chose it (lot T-10).
+        let words = self.words
+            && typed
+                .as_ref()
+                .and_then(|(t, _)| crate::help::words(t))
+                .is_some();
         let live = grid::grid(pane, keys, self.font_size, None, size)
             .rows(pane.used_rows())
-            .prompt(ghost);
+            .prompt(ghost)
+            .words(words);
         let line = grid::cell_size(self.font_size).1;
         let chevron = container(path_icon(
             Icon::Chevron.path(),

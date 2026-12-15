@@ -247,6 +247,76 @@ pub fn block_element(c: char) -> Option<Block> {
     })
 }
 
+/// Whether the runs of ASCII are shaped, for the font's ligatures (`->`, `=>`, `!=`) (lot
+/// T-12): off by default, the choice of the View menu and of the palette.
+static LIGATURES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_ligatures(on: bool) {
+    LIGATURES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ligatures() -> bool {
+    LIGATURES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The side a Powerline glyph leans on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lean {
+    Left,
+    Right,
+}
+
+/// A Powerline separator, drawn on the cell's pixels rather than taken from the font (lot
+/// T-12): it meets its neighbours exactly at any size. `width(t)` is its width at the height
+/// `t` (0 at the top, 1 at the bottom), as a share of the cell; `solid`: filled, else its edge.
+#[derive(Debug, Clone, Copy)]
+pub struct Powerline {
+    pub from: Lean,
+    pub width: fn(f32) -> f32,
+    pub solid: bool,
+}
+
+fn arrow(t: f32) -> f32 {
+    1.0 - (2.0 * t - 1.0).abs()
+}
+
+fn round(t: f32) -> f32 {
+    (1.0 - (2.0 * t - 1.0).powi(2)).max(0.0).sqrt()
+}
+
+fn rising(t: f32) -> f32 {
+    t
+}
+
+fn falling(t: f32) -> f32 {
+    1.0 - t
+}
+
+/// The Powerline separators (U+E0B0 to U+E0BF, the arrows, the halves of circles and the
+/// slopes).
+pub fn powerline(c: char) -> Option<Powerline> {
+    let (from, width, solid): (Lean, fn(f32) -> f32, bool) = match c {
+        '\u{e0b0}' => (Lean::Left, arrow, true),
+        '\u{e0b1}' => (Lean::Left, arrow, false),
+        '\u{e0b2}' => (Lean::Right, arrow, true),
+        '\u{e0b3}' => (Lean::Right, arrow, false),
+        '\u{e0b4}' => (Lean::Left, round, true),
+        '\u{e0b5}' => (Lean::Left, round, false),
+        '\u{e0b6}' => (Lean::Right, round, true),
+        '\u{e0b7}' => (Lean::Right, round, false),
+        '\u{e0b8}' => (Lean::Left, rising, true),
+        '\u{e0b9}' => (Lean::Left, rising, false),
+        '\u{e0ba}' => (Lean::Right, rising, true),
+        '\u{e0bb}' => (Lean::Right, rising, false),
+        '\u{e0bc}' => (Lean::Left, falling, true),
+        '\u{e0bd}' => (Lean::Left, falling, false),
+        '\u{e0be}' => (Lean::Right, falling, true),
+        '\u{e0bf}' => (Lean::Right, falling, false),
+        _ => return None,
+    };
+    Some(Powerline { from, width, solid })
+}
+
 pub fn fill(renderer: &mut Renderer, bounds: Rectangle, tint: Color) {
     if tint.a <= 0.0 || bounds.width <= 0.0 || bounds.height <= 0.0 {
         return;
@@ -341,6 +411,10 @@ impl Painter<'_, '_> {
             self.box_lines(rect, lines, cell.fg);
             return true;
         }
+        if let Some(shape) = powerline(c) {
+            self.powerline(rect, shape, cell.fg);
+            return true;
+        }
         if let Some(block) = block_element(c) {
             match block {
                 Block::Parts(parts) => {
@@ -368,6 +442,76 @@ impl Painter<'_, '_> {
             return true;
         }
         false
+    }
+
+    /// The pictures of kitty's protocol (lot T-11) that `rows` mark, `rows` drawn from line
+    /// `first` of the geometry: each from its first row seen, at its own size or over the cells
+    /// asked for, clipped to the pane.
+    pub fn pictures<'r>(
+        &mut self,
+        first: usize,
+        rows: impl Iterator<Item = &'r Row<Cell>>,
+        store: &crate::graphics::Store,
+    ) {
+        use iced::advanced::image::Renderer as _;
+        for shown in crate::graphics::shown(rows) {
+            let Some(placement) = store.placements.get(&shown.placement) else {
+                continue;
+            };
+            let Some(image) = store.image(placement.image) else {
+                continue;
+            };
+            let (cell_width, cell_height) = self.geometry.cell;
+            let x = self.geometry.origin.x + shown.column as f32 * cell_width;
+            let y = self.geometry.origin.y + (first as i32 + shown.line) as f32 * cell_height;
+            let size = if placement.sized {
+                Size::new(
+                    placement.columns as f32 * cell_width,
+                    placement.rows as f32 * cell_height,
+                )
+            } else {
+                Size::new(image.width as f32, image.height as f32)
+            };
+            self.renderer.draw_image(
+                iced::advanced::image::Image::new(image.handle.clone()),
+                Rectangle::new(iced::Point::new(x, y), size),
+                self.clip,
+            );
+        }
+    }
+
+    /// A Powerline separator in `rect`, one row of pixels at a time; an edge joins its rows so
+    /// that a steep one has no gap.
+    fn powerline(&mut self, rect: Rectangle, shape: Powerline, tint: Color) {
+        let stroke = look::STROKE;
+        let top = rect.y.round() as i32;
+        let bottom = (rect.y + rect.height).round() as i32;
+        let mut before: Option<f32> = None;
+        for y in top..bottom {
+            let t = (y as f32 + 0.5 - rect.y) / rect.height;
+            let width = (shape.width)(t.clamp(0.0, 1.0)) * rect.width;
+            let (x, w) = if shape.solid {
+                match shape.from {
+                    Lean::Left => (rect.x, width),
+                    Lean::Right => (rect.x + rect.width - width, width),
+                }
+            } else {
+                let edge = match shape.from {
+                    Lean::Left => rect.x + width,
+                    Lean::Right => rect.x + rect.width - width,
+                };
+                let prev = before.unwrap_or(edge);
+                before = Some(edge);
+                let (low, high) = (prev.min(edge), prev.max(edge));
+                let low = low - stroke / 2.0;
+                (low, (high - low + stroke / 2.0).max(stroke))
+            };
+            let bounds = Rectangle::new(
+                iced::Point::new(x.max(rect.x), y as f32),
+                Size::new(w.min(rect.width), 1.0),
+            );
+            fill(self.renderer, bounds, tint);
+        }
     }
 
     /// The arms of a frame's character, from the middle of its cell to its edges.
@@ -566,8 +710,9 @@ impl Painter<'_, '_> {
                 font: face(flags),
                 align_x: core_text::Alignment::Left,
                 align_y: alignment::Vertical::Top,
-                // ASCII without shaping: no ligature ever joins two cells.
-                shaping: if ascii {
+                // ASCII without shaping: no ligature ever joins two cells, unless they are
+                // asked for (lot T-12; JetBrains Mono's keep the cells' advance).
+                shaping: if ascii && !ligatures() {
                     Shaping::Basic
                 } else {
                     Shaping::Advanced

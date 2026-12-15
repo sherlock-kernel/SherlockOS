@@ -30,6 +30,9 @@ pub const COMPOSER_HEIGHT: f32 = 48.0;
 pub const COMPOSER_RADIUS: f32 = 16.0;
 /// The field grows with its lines up to this height, then scrolls (lot A-34).
 pub const COMPOSER_MAX_HEIGHT: f32 = 168.0;
+/// The round button of the field, « Envoyer » or « Arrêter » (lot A-50), and its glyph.
+pub const SEND_SIZE: f32 = 34.0;
+pub const SEND_GLYPH: f32 = 18.0;
 /// The quiet buttons under an answer (« Copier », « Réessayer »): their text size, the
 /// padding of each, the room above them (lot A-34).
 pub const ACTION_SIZE: f32 = 12.5;
@@ -159,6 +162,13 @@ pub mod text {
     pub const PROJECT_INVALID: Tr = Tr("sherlock-app-project-invalid");
     pub const NO_PROJECT: Tr = Tr("sherlock-app-no-project");
     pub const FROM_LAUNCHER: Tr = Tr("sherlock-app-from-launcher");
+    /// An ended stream of steps, folded into one line (lot A-51): how many it holds, and the
+    /// tooltip of the line.
+    pub fn steps_count(count: usize) -> String {
+        crate::t!("sherlock-app-plan-count", count = count)
+    }
+    pub const UNFOLD: Tr = Tr("sherlock-app-unfold");
+    pub const FOLD: Tr = Tr("sherlock-app-fold");
     /// The days of the list (lot A-31c).
     pub const TODAY: Tr = Tr("sherlock-app-today");
     pub const YESTERDAY: Tr = Tr("sherlock-app-yesterday");
@@ -206,14 +216,13 @@ mod styles {
 
     use crate::{metrics, theme};
 
-    /// A request of the user: the soft accent, as in the launcher's panel.
+    /// A request of the user: the soft accent, as in the launcher's panel, without an edge
+    /// (lot A-50).
     pub fn request(theme: &Theme) -> container::Style {
         let p = theme::palette(theme);
         container::Style {
             background: Some(Background::Color(p.accent_soft.into())),
-            border: border::width(metrics::BORDER_WIDTH)
-                .color(p.accent_border)
-                .rounded(super::REQUEST_RADIUS),
+            border: border::rounded(super::REQUEST_RADIUS),
             text_color: Some(p.text_primary.into()),
             ..container::Style::default()
         }
@@ -240,6 +249,50 @@ mod styles {
         active: bool,
         on_press: Option<M>,
     ) -> crate::component::Control<'a, M> {
+        conversation_row_found(
+            vec![(title, false)],
+            line.map(|l| vec![(l, false)]),
+            active,
+            on_press,
+        )
+    }
+
+    /// Words in pieces as one line without wrapping, cut at the row's edge: the pieces a
+    /// search found in the accent, semibold (lot A-52).
+    fn found_line<'a, M: 'a>(
+        pieces: Vec<(String, bool)>,
+        size: f32,
+        font: iced::Font,
+        rest: crate::color::Color,
+    ) -> iced::Element<'a, M> {
+        let p = crate::color::palette();
+        let spans: Vec<iced::widget::text::Span<'a, ()>> = pieces
+            .into_iter()
+            .map(|(words, found)| match found {
+                true => iced::widget::span(words)
+                    .color(p.accent_text)
+                    .font(crate::typography::UI_SEMIBOLD),
+                false => iced::widget::span(words).color(rest).font(font),
+            })
+            .collect();
+        iced::widget::container(
+            iced::widget::rich_text(spans)
+                .size(size)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .width(iced::Length::Fill)
+        .clip(true)
+        .into()
+    }
+
+    /// `conversation_row` whose second line is in pieces, each said with whether a search
+    /// found it there: those in the accent, semibold (lot A-52).
+    pub fn conversation_row_found<'a, M: Clone + 'a>(
+        title: Vec<(String, bool)>,
+        line: Option<Vec<(String, bool)>>,
+        active: bool,
+        on_press: Option<M>,
+    ) -> crate::component::Control<'a, M> {
         use iced::Length;
         use iced::widget::column;
         let p = crate::color::palette();
@@ -247,21 +300,36 @@ mod styles {
             true => crate::typography::UI_SEMIBOLD,
             false => crate::typography::UI,
         };
-        let mut lines = column![
-            crate::ellipsis::ellipsis(title)
-                .font(font)
-                .color(p.text_primary)
-                .width(Length::Fill)
-        ]
-        .spacing(1)
-        .width(Length::Fill);
-        if let Some(line) = line {
-            lines = lines.push(
-                crate::ellipsis::ellipsis(line)
-                    .size(super::EXCERPT_SIZE)
-                    .color(p.text_tertiary)
-                    .width(Length::Fill),
-            );
+        let title: iced::Element<'a, M> = match title.iter().any(|(_, found)| *found) {
+            true => found_line(title, crate::typography::UI_SIZE, font, p.text_primary),
+            false => {
+                crate::ellipsis::ellipsis(title.into_iter().map(|(w, _)| w).collect::<String>())
+                    .font(font)
+                    .color(p.text_primary)
+                    .width(Length::Fill)
+                    .into()
+            }
+        };
+        let mut lines = column![title].spacing(1).width(Length::Fill);
+        match line {
+            Some(pieces) if pieces.iter().any(|(_, found)| *found) => {
+                lines = lines.push(found_line(
+                    pieces,
+                    super::EXCERPT_SIZE,
+                    crate::typography::UI,
+                    p.text_tertiary,
+                ));
+            }
+            Some(pieces) => {
+                let line: String = pieces.into_iter().map(|(words, _)| words).collect();
+                lines = lines.push(
+                    crate::ellipsis::ellipsis(line)
+                        .size(super::EXCERPT_SIZE)
+                        .color(p.text_tertiary)
+                        .width(Length::Fill),
+                );
+            }
+            None => {}
         }
         let content = iced::widget::container(lines)
             .height(Length::Fill)
@@ -278,6 +346,50 @@ mod styles {
             .height(super::ROW_HEIGHT)
             .padding([0.0, metrics::NAV_ITEM_PADDING]);
         control
+    }
+
+    /// The round button of the field (lot A-50): the accent while it sends, the toolbar's veil
+    /// while there is nothing to send. `glyph` is `ArrowUp` (« Envoyer ») or `Stop`
+    /// (« Arrêter »), `label` its tooltip.
+    pub fn send_button<'a, M: Clone + 'a>(
+        glyph: crate::icon::Icon,
+        label: &'a str,
+        on_press: Option<M>,
+    ) -> crate::component::Control<'a, M> {
+        let p = crate::color::palette();
+        let tint = match on_press {
+            Some(_) => p.text_on_accent,
+            None => p.text_tertiary,
+        };
+        let content =
+            iced::widget::container(crate::component::icon(glyph, super::SEND_GLYPH, tint))
+                .center(iced::Length::Fill);
+        let mut control =
+            crate::component::Control::new(content, send, on_press, super::SEND_SIZE / 2.0);
+        control.button = control
+            .button
+            .width(super::SEND_SIZE)
+            .height(super::SEND_SIZE)
+            .padding(0);
+        control.label = Some(label);
+        control
+    }
+
+    fn send(theme: &Theme, status: iced::widget::button::Status) -> iced::widget::button::Style {
+        use iced::widget::button::{Status, Style};
+        let p = theme::palette(theme);
+        let fill = match status {
+            Status::Active => p.accent,
+            Status::Hovered => p.accent_hover,
+            Status::Pressed => p.accent_pressed,
+            Status::Disabled => p.pressed,
+        };
+        Style {
+            background: Some(Background::Color(fill.into())),
+            text_color: p.text_on_accent.into(),
+            border: border::rounded(super::SEND_SIZE / 2.0),
+            ..Style::default()
+        }
     }
 
     /// The hairline under the header (lot A-31).

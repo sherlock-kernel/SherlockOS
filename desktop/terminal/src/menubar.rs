@@ -25,6 +25,8 @@ const REGISTRAR_PATH: &str = "/com/canonical/AppMenu/Registrar";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     pub sidebar: bool,
+    pub ligatures: bool,
+    pub words: bool,
 }
 
 /// The first state of the menus: the subscription starts once, whatever it holds.
@@ -178,6 +180,14 @@ pub fn tree(state: &State) -> Node {
                     &["Control", "Shift", "b"],
                 ),
                 state.sidebar,
+            ),
+            checked(
+                entry(37, t::LIGATURES.get(), Action::ToggleLigatures, &[]),
+                state.ligatures,
+            ),
+            checked(
+                entry(38, t::WORDS.get(), Action::ToggleWords, &[]),
+                state.words,
             ),
             entry(
                 31,
@@ -519,11 +529,16 @@ mod tests {
 
     #[test]
     fn the_board_s_four_menus_and_the_sidebar_s_check() {
-        let root = tree(&State { sidebar: true });
+        let root = tree(&State {
+            sidebar: true,
+            ligatures: false,
+            words: true,
+        });
         let labels: Vec<_> = root.children.iter().map(|m| m.label).collect();
         assert_eq!(labels, ["Fichier", "Édition", "Affichage", "Fenêtre"]);
         assert_eq!(root.find(30).unwrap().check, Some(true));
         assert_eq!(root.find(31).unwrap().action, Some(Action::Palette));
+        assert_eq!(root.find(37).unwrap().check, Some(false));
         let (_, properties, _) = root.find(10).unwrap().layout(0).unwrap();
         let shortcut: Vec<Vec<String>> = properties["shortcut"]
             .try_clone()
@@ -532,8 +547,24 @@ mod tests {
             .unwrap();
         assert_eq!(shortcut, [["Control", "Shift", "t"]]);
         assert_eq!(
-            tree(&State { sidebar: false }).find(30).unwrap().check,
+            tree(&State {
+                sidebar: false,
+                ligatures: true,
+                words: false,
+            })
+            .find(30)
+            .unwrap()
+            .check,
             Some(false)
         );
+        let on = tree(&State {
+            sidebar: false,
+            ligatures: true,
+            words: false,
+        });
+        assert_eq!(on.find(37).unwrap().check, Some(true));
+        assert_eq!(on.find(37).unwrap().action, Some(Action::ToggleLigatures));
+        assert_eq!(on.find(38).unwrap().check, Some(false));
+        assert_eq!(root.find(38).unwrap().check, Some(true));
     }
 }

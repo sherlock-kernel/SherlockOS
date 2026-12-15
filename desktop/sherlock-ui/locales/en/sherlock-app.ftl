@@ -78,3 +78,5 @@ sherlock-app-dismiss = Close the message
 sherlock-app-pin = Pin the conversation
 sherlock-app-unpin = Unpin the conversation
 sherlock-app-pinned = Pinned
+sherlock-app-unfold = Show the steps
+sherlock-app-fold = Hide the steps

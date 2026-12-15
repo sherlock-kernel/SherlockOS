@@ -242,6 +242,10 @@ pub struct App {
     pub places: crate::place::Places,
     /// The heights of the blocks at the last layout, for the keyboard's moves (lot T-09).
     pub heights: crate::place::Heights,
+    /// Where the choices that last are kept (lot T-12); none in the tests.
+    pub prefs_path: Option<std::path::PathBuf>,
+    /// `#` at the prompt asks Sherlock for a command: the user's choice, off at first (lot T-10).
+    pub words: bool,
     /// The saved SSH hosts (lot T-05), read when first wanted.
     pub hosts: crate::hosts::Hosts,
 }
@@ -286,6 +290,8 @@ impl App {
             menubar: None,
             places: crate::place::Places::default(),
             heights: crate::place::Heights::default(),
+            prefs_path: None,
+            words: false,
             hosts: crate::hosts::Hosts::default(),
         }
     }
@@ -301,7 +307,54 @@ impl App {
     pub fn menubar_state(&self) -> crate::menubar::State {
         crate::menubar::State {
             sidebar: self.sidebar,
+            ligatures: crate::paint::ligatures(),
+            words: self.words,
         }
+    }
+
+    /// Keeps the choices that last (lot T-12), and shows them in the menus.
+    fn save_prefs(&self) {
+        let prefs = crate::prefs::Prefs {
+            ligatures: crate::paint::ligatures(),
+            words: self.words,
+        };
+        if let Some(path) = &self.prefs_path
+            && let Err(error) = crate::prefs::save(path, prefs)
+        {
+            tracing::warn!(%error, "the choices are not kept");
+        }
+        self.sync_menubar();
+    }
+
+    /// Enter on `# some words` at the prompt (lot T-10): the line is emptied and Sherlock asked
+    /// for one command, which shows above the prompt and is typed only on « Insérer ». Nothing
+    /// is sent before that Enter, and only when the user chose it.
+    fn ask_words(&mut self) -> Task<Message> {
+        let Some(pane) = self.focused().filter(|_| self.words) else {
+            return Task::none();
+        };
+        let Some(words) = pane
+            .typed()
+            .and_then(|(typed, _)| crate::help::words(&typed).map(str::to_owned))
+        else {
+            return Task::none();
+        };
+        let id = pane.id;
+        let folder = pane
+            .folder()
+            .map(|f| crate::context::tilde(&f))
+            .unwrap_or_default();
+        pane.write(&b"\x05\x15"[..]);
+        let request = format!(
+            "{}\n\n{} {}\n{}",
+            t::WORDS_REQUEST.get(),
+            sherlock_ui::i18n::Tr("terminal-words-asked").get(),
+            words,
+            sherlock_ui::t!("terminal-ask-context", folder = folder),
+        );
+        let origin = (id, crate::help::PROMPT);
+        self.help.insert(origin, crate::help::Help::Asking);
+        self.ask_sherlock(request, Some(origin), true)
     }
 
     fn sync_menubar(&self) {
@@ -559,6 +612,14 @@ impl App {
                 }
             }
             Message::Asked(Err(word)) => {
+                // A fix asked for is not coming: the block says so, the prompt's card goes.
+                if let Some(origin) = self.panel.as_ref().filter(|p| p.fix).and_then(|p| p.origin) {
+                    if origin.1 == crate::help::PROMPT {
+                        self.help.remove(&origin);
+                    } else {
+                        self.help.insert(origin, crate::help::Help::NoFix);
+                    }
+                }
                 self.panel = None;
                 self.notice = Some(sherlock_app::app::notice(&word).get().to_owned());
             }
@@ -871,6 +932,15 @@ impl App {
                 self.hosts.ensure_loaded();
                 return self.open_palette(PaletteMode::Hosts);
             }
+            Action::ToggleLigatures => {
+                crate::paint::set_ligatures(!crate::paint::ligatures());
+                self.save_prefs();
+            }
+            Action::ToggleWords => {
+                self.words = !self.words;
+                self.save_prefs();
+            }
+            Action::Words => return self.ask_words(),
             Action::ToggleSidebar => {
                 self.sidebar = !self.sidebar;
                 self.sync_menubar();
@@ -1106,6 +1176,8 @@ impl App {
         let branch = pane.branch();
         let mut told = Task::none();
         if let Some(block) = pane.session.apply(event, branch) {
+            // A command ran: the one asked in words at the prompt is out of date.
+            self.help.remove(&(id, crate::help::PROMPT));
             // A long command ended while the window was elsewhere: a notification (lot T-06).
             if crate::notify::worth(block, crate::dnd::focused()) {
                 let clicked = crate::notify::send(crate::notify::said(block), id);
@@ -1149,6 +1221,17 @@ impl App {
             // A second click on the chosen one gives the keyboard back to the prompt.
             let chosen = &mut pane.session.chosen;
             *chosen = (*chosen != Some(block)).then_some(block);
+            return Task::none();
+        }
+        if block == crate::help::PROMPT {
+            // His command asked in words: typed on the line, never run (lot T-10).
+            if let (BlockAction::RunFix, Some(crate::help::Help::Proposed { command, .. })) =
+                (action, self.help.get(&(id, block)))
+            {
+                pane.write(&b"\x05\x15"[..]);
+                pane.paste(command);
+            }
+            self.help.remove(&(id, block));
             return Task::none();
         }
         let Some(found) = pane.session.block_mut(block) else {
@@ -1389,6 +1472,8 @@ impl App {
                         t::ACTION_SIDEBAR.get(),
                         Some(look::keys::SIDEBAR.get()),
                     ),
+                    (Action::ToggleLigatures, t::LIGATURES.get(), None),
+                    (Action::ToggleWords, t::WORDS.get(), None),
                     (
                         Action::ClearHistory,
                         t::CLEAR.get(),

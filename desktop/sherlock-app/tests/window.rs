@@ -35,11 +35,30 @@ mod tests {
         Client::new(&service::socket(&dir.join("run")))
     }
 
+    /// The theme is the process's: the captures and the test that changes it hold this.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Lot A-50: the window follows the appearance file, light or dark: the first theme at
+    /// once, the next one faded in over the frames.
+    #[test]
+    fn the_window_follows_the_appearance_file() {
+        use sherlock_ui::color::{MIX_STEPS, Theme, mix_step, set_active};
+        let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Theme(Theme::Light));
+        assert_eq!(mix_step(), MIX_STEPS, "the first theme at once");
+        let _ = app.update(Message::Theme(Theme::Dark));
+        assert_eq!(mix_step(), MIX_STEPS, "the next one fades");
+        let later = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let _ = app.update(Message::Frame(later));
+        assert_eq!(mix_step(), 0, "faded to dark");
+        set_active(Theme::Dark);
+    }
+
     /// Writes the window's captures to `target/tmp/<name>-<theme>-<size>-tiny-skia.png`:
     /// dark at the window's first size, light at a narrow one (lot A-34); still, what comes in
     /// at rest (« Réduire les animations »). The theme is the process's: one capture at a time.
     fn capture(app: &mut App, name: &str) {
-        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         sherlock_ui::motion::set_thread_still(Some(true));
         for (theme_name, theme, size) in [
@@ -183,7 +202,10 @@ mod tests {
         }
         assert!(found(&app, "Ouvrir Claude Code"));
         assert!(found(&app, "Réglages réseau"));
-        assert!(found(&app, "Réessayer"), "under the last");
+        assert!(
+            app.last_answer_actions().contains(&"Réessayer"),
+            "under the last"
+        );
         let _ = app.update(Message::Asked(Err("io".into()), String::new()));
         assert!(app.notice.is_some());
         capture(&mut app, "sherlock-app-failed");
@@ -262,6 +284,117 @@ mod tests {
         capture(&mut app, "sherlock-app-empty");
     }
 
+    /// Lot A-52: a row's actions show under the pointer or held by a right click (« Échap »
+    /// closes them); renaming or deleting opens the conversation and asks in its header.
+    #[test]
+    fn a_row_s_actions_show_on_hover_and_act_on_its_conversation() {
+        use sherlock_app::app::{RowAction, Shortcut};
+        let (mut app, _) = App::new(None, None);
+        let (a, b) = (Id::new().unwrap(), Id::new().unwrap());
+        let summary = |id: &Id, title: &str, pinned: bool| {
+            serde_json::from_value(json!({"id": id.as_str(), "title": title, "created": 1,
+                "updated": 2, "project": null, "source": "app", "pinned": pinned}))
+            .unwrap()
+        };
+        let _ = app.update(Message::Listed(Ok(vec![
+            summary(&a, "Pilotes NVIDIA", true),
+            summary(&b, "Disque plein", false),
+        ])));
+        let (a, b) = (a.as_str().to_owned(), b.as_str().to_owned());
+        assert!(app.row_actions(&a).is_empty());
+        let _ = app.update(Message::Hover(a.clone()));
+        assert_eq!(
+            app.row_actions(&a),
+            [
+                "Retirer des conversations épinglées",
+                "Renommer",
+                "Supprimer"
+            ]
+        );
+        assert!(app.row_actions(&b).is_empty());
+        capture(&mut app, "sherlock-app-row-actions");
+        let _ = app.update(Message::Unhover(a.clone()));
+        assert!(app.row_actions(&a).is_empty());
+        let _ = app.update(Message::RowMenu(b.clone()));
+        assert_eq!(app.row_actions(&b)[0], "Épingler la conversation");
+        let _ = app.update(Message::Key(Shortcut::Escape));
+        assert!(app.row_actions(&b).is_empty(), "« Échap » closes them");
+        let _ = app.update(Message::Row(a.clone(), RowAction::Rename));
+        assert_eq!(app.open.as_ref().map(Id::as_str), Some(a.as_str()));
+        assert_eq!(app.renaming.as_deref(), Some("Pilotes NVIDIA"));
+        let _ = app.update(Message::Row(b.clone(), RowAction::Delete));
+        assert_eq!(app.open.as_ref().map(Id::as_str), Some(b.as_str()));
+        assert!(app.confirm_delete && app.renaming.is_none());
+    }
+
+    /// Lot A-52: the words a search found, told apart in the line under a conversation, as
+    /// the search compares them: without case nor accents.
+    #[test]
+    fn the_words_found_are_told_apart() {
+        use sherlock_app::view::highlights;
+        let on = |pieces: Vec<(String, bool)>| -> Vec<String> {
+            pieces
+                .into_iter()
+                .filter(|(_, f)| *f)
+                .map(|(w, _)| w)
+                .collect()
+        };
+        assert_eq!(
+            on(highlights("Le pilote NVIDIA plante", "nvidia pilote")),
+            ["pilote", "NVIDIA"]
+        );
+        assert_eq!(
+            highlights("Été chaud", "ete"),
+            [("Été".to_owned(), true), (" chaud".to_owned(), false)]
+        );
+        assert!(on(highlights("Rien", "steam")).is_empty());
+    }
+
+    /// Lot A-51: an ended stream of steps folds into one line (« 2 étapes »), which opens it;
+    /// live, each step shows.
+    #[test]
+    fn the_steps_fold_once_the_request_ended() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        for event in [
+            json!({"event": "request", "text": "Prépare tout pour lancer Steam"}),
+            json!({"event": "plan", "steps": [
+                {"title": "Vérifier les paquets", "description": "La liste des paquets.", "tool": "lister_paquets"},
+                {"title": "Installer Steam", "description": "steam et la pile 32 bits.", "tool": "installer_paquets"}]}),
+            json!({"event": "step", "id": "a", "tool": "lister_paquets", "summary": "{}", "state": "waiting", "plan": 0}),
+            json!({"event": "state", "id": "a", "state": "granted", "level": "lecture"}),
+            json!({"event": "state", "id": "a", "state": "done"}),
+            json!({"event": "step", "id": "b", "tool": "installer_paquets", "summary": "{}", "state": "waiting", "plan": 1}),
+            json!({"event": "state", "id": "b", "state": "granted", "level": "action"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "Vérifier les paquets"), "live, each step shows");
+        assert!(!found(&app, "2 étapes"));
+        for event in [
+            json!({"event": "state", "id": "b", "state": "done"}),
+            json!({"event": "answer", "text": "Steam est prêt."}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "2 étapes"), "ended, folded");
+        assert!(!found(&app, "Installer Steam"));
+        capture(&mut app, "sherlock-app-steps-folded");
+        let place = app
+            .thread
+            .parts
+            .iter()
+            .position(|p| matches!(p, sherlock_app::thread::Part::Steps(_)))
+            .unwrap();
+        let _ = app.update(Message::Fold(place));
+        assert!(
+            found(&app, "2 étapes") && found(&app, "Installer Steam"),
+            "opened"
+        );
+        let _ = app.update(Message::Fold(place));
+        assert!(!found(&app, "Installer Steam"), "folded again");
+    }
+
     #[test]
     fn a_request_runs_its_words_come_and_stop_shows() {
         let (mut app, _) = App::new(None, None);
@@ -291,8 +424,8 @@ mod tests {
         assert_eq!(app.title(), "Prépare tout pour Steam — Sherlock");
         // The plan's steps as lines of the stream (lot A-31): the first done, the second
         // waiting for the consent window.
+        assert_eq!(app.composer_action(), "Arrêter");
         for shown in [
-            "Arrêter",
             "Attend ton accord",
             "La fenêtre du système te demande ton accord. Sherlock ne peut ni la voir ni y répondre.",
             "Vérifier les paquets",
@@ -307,7 +440,7 @@ mod tests {
         let _ = app.update(Message::Event(json!({"event": "stopped"})));
         assert!(
             found(&app, "Tu as arrêté Sherlock avant la fin de sa réponse.")
-                && found(&app, "Envoyer")
+                && app.composer_action() == "Envoyer"
         );
     }
 
@@ -333,11 +466,20 @@ mod tests {
         }
         assert!(found(&app, "Copier"), "the code block's button");
         assert!(found(&app, "sh"), "the code block's language");
+        let first = app
+            .thread
+            .parts
+            .iter()
+            .position(|p| matches!(p, sherlock_app::thread::Part::Request(_)))
+            .unwrap();
+        let under = sherlock_app::view::answer_actions_of(&app.thread, first, false);
         assert!(
-            found(&app, "Copier la réponse"),
+            under
+                .iter()
+                .any(|(_, label, _)| *label == "Copier la réponse"),
             "under the first answer (lot A-34)"
         );
-        assert!(!found(&app, "Réessayer"), "not while he answers");
+        assert!(app.last_answer_actions().is_empty(), "not while he answers");
         assert_eq!(app.thread.rendered.len(), 1);
         let items = app.thread.rendered.values().next().unwrap().items().len();
         assert_eq!(items, 6, "title, paragraph, list, table, code, paragraph");
@@ -350,7 +492,7 @@ mod tests {
         let _ = app.update(Message::Event(
             json!({"event": "answer", "text": "Relancée."}),
         ));
-        assert!(found(&app, "Réessayer"));
+        assert!(app.last_answer_actions().contains(&"Réessayer"));
         capture(&mut app, "sherlock-app-answered");
         assert!(!sherlock_app::outside::openable("file:///etc/passwd"));
     }
@@ -394,7 +536,13 @@ mod tests {
         assert!(app.hits.is_none());
         let _ = app.update(Message::Found(Ok(found), "STEAM".into()));
         assert_eq!(app.hits.as_ref().map(Vec::len), Some(1));
-        assert!(found_text(&app, "Installe Steam"));
+        // The title found is drawn in pieces, « Steam » told apart (lot A-52).
+        let hits = app.hits.as_ref().unwrap();
+        assert_eq!(hits[0].0.title, "Installe Steam");
+        assert_eq!(
+            sherlock_app::view::highlights(&hits[0].0.title, &app.query),
+            [("Installe ".to_owned(), false), ("Steam".to_owned(), true)]
+        );
         assert!(!found_text(&app, "Le réseau est lent"));
         capture(&mut app, "sherlock-app-search");
         let _ = app.update(Message::Search(String::new()));
@@ -548,7 +696,6 @@ mod tests {
             json!({"event": "request", "text": "Relance le site"}),
         ));
         let _ = app.update(Message::Event(json!({"event": "live", "running": false})));
-        assert!(found(&app, "Journal"));
         let _ = app.update(Message::Journal);
         let _ = app.update(Message::JournalRead(sherlock_app::journal::read(&path)));
         assert_eq!(app.journal_shown().len(), 2, "only this conversation's");

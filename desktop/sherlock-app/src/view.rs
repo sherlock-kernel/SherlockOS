@@ -8,7 +8,7 @@ use sherlock_ui::component as ui;
 use sherlock_ui::launcher::sherlock::text as steps;
 use sherlock_ui::sherlock::steps as stream;
 use sherlock_ui::sherlock_app::{self as look, text as t};
-use sherlock_ui::{color, metrics, theme, typography};
+use sherlock_ui::{color, metrics, motion, theme, typography};
 
 use crate::app::{App, Message, WindowAction};
 use crate::project::Edit;
@@ -116,9 +116,15 @@ impl App {
     /// recent first under their day (lot A-31c), or those found with the line where the first
     /// word is.
     fn sidebar(&self) -> Element<'_, Message> {
-        let new: Element<'_, Message> = ui::primary_button(t::NEW.get(), Some(Message::New))
-            .width(Length::Fill)
-            .into();
+        // A quiet row with its pen, as the navigations' (lot A-50): the green is the send's.
+        let new: Element<'_, Message> = ui::nav_item(
+            sherlock_ui::icon::Icon::Compose,
+            t::NEW.get(),
+            None,
+            false,
+            Some(Message::New),
+        )
+        .into();
         let width = look::SIDEBAR_WIDTH - 2.0 * look::SIDEBAR_PADDING;
         let search = ui::search_field(
             t::SEARCH.get(),
@@ -191,12 +197,19 @@ impl App {
                 summary.title.clone()
             };
             let id = sherlock_conversations::Id::parse(&summary.id);
-            list = list.push(look::conversation_row(
-                title,
-                second_line(summary, excerpt, when),
-                active,
-                id.map(Message::Open),
-            ));
+            // The words a search found, in the accent (lot A-52).
+            let line = second_line(summary, excerpt, when).map(|line| {
+                match ranked && excerpt.is_some_and(|e| e == line) {
+                    true => highlights(&line, &self.query),
+                    false => vec![(line, false)],
+                }
+            });
+            let title = match ranked {
+                true => highlights(&title, &self.query),
+                false => vec![(title, false)],
+            };
+            let row = look::conversation_row_found(title, line, active, id.map(Message::Open));
+            list = list.push(self.with_actions(&summary.id, row));
         }
         if !projects_first {
             list = list.push(Space::new().height(look::DAY_PADDING));
@@ -262,8 +275,10 @@ impl App {
                     |place| Message::Project(Edit::Move(place)),
                     look::PLACE_WIDTH,
                 )),
-                // The journal of the conversation, or of everything (lot A-28e).
-                ui::chip(
+                // The journal of the conversation, or of everything (lot A-28e): a quiet icon
+                // beside the others (lot A-50).
+                ui::toolbar_toggle(
+                    sherlock_ui::icon::Icon::History,
                     steps::JOURNAL.get(),
                     self.journal.is_some(),
                     Some(Message::Journal)
@@ -358,11 +373,13 @@ impl App {
                 let parts = container(parts)
                     .max_width(look::THREAD_MAX_WIDTH)
                     .padding(look::THREAD_PADDING);
-                // A conversation opened fades in.
-                let t = stream::arrived(self.opened, self.now);
+                // A conversation opened rises into place, as a page (lot A-50).
+                let pose = self.opened.map_or(motion::Pose::REST, |at| {
+                    motion::Appear::PAGE.entering(self.now.saturating_sub(at))
+                });
                 let parts = sherlock_ui::animated::reveal(parts)
-                    .opacity(t)
-                    .offset(0.0, stream::APPEAR_OFFSET * (1.0 - t));
+                    .opacity(pose.opacity)
+                    .offset(0.0, pose.offset);
                 sherlock_ui::scroll::scroll(container(parts).center_x(Length::Fill))
                     .anchor_bottom()
                     .height(Length::Fill)
@@ -399,11 +416,17 @@ impl App {
             .max_height(look::COMPOSER_MAX_HEIGHT)
             .padding([vertical, metrics::FIELD_PADDING])
             .style(look::composer_editor);
+        // A round button (lot A-50): the arrow sends, the square stops.
         let action: Element<'_, Message> = if self.thread.running {
-            ui::secondary_button(t::STOP.get(), Some(Message::Stop)).into()
+            look::send_button(
+                sherlock_ui::icon::Icon::Stop,
+                t::STOP.get(),
+                Some(Message::Stop),
+            )
+            .into()
         } else {
             let send = (!self.composer.trim().is_empty() && !waiting).then_some(Message::Send);
-            ui::primary_button(t::SEND.get(), send).into()
+            look::send_button(sherlock_ui::icon::Icon::ArrowUp, t::SEND.get(), send).into()
         };
         // A single line beside the button's middle; several, the button at their foot.
         let several = self.composer.contains('\n');
@@ -591,6 +614,18 @@ pub fn thread_with(
                 Some(rendered) => crate::markdown::view(rendered.items()),
                 None => words(said).into(),
             },
+            // Once ended, the steps fold into one line that opens them (lot A-51); live,
+            // each shows. Inquiry's panel (without `actions`) shows them all.
+            Part::Steps(steps) if actions && folds(steps, now) => {
+                let open = thread.unfolded.contains(&place);
+                let line = folded_steps(steps, open, place);
+                match open {
+                    true => column![line, stream::view(steps, now)]
+                        .spacing(metrics::GAP_TIGHT)
+                        .into(),
+                    false => line,
+                }
+            }
             Part::Steps(steps) => stream::view(steps, now),
             Part::Failed(failure) => failure_card(*failure, actions),
         };
@@ -636,18 +671,13 @@ pub fn thread_with(
 /// The quiet buttons under the answer to the request at `parts[from]`: « Copier la réponse »
 /// when Sherlock said something, « Réessayer » under the `last` one.
 fn answer_actions(thread: &Thread, from: usize, last: bool) -> Option<Element<'_, Message>> {
-    let answer = thread.answer_after(from);
     let mut row = iced::widget::Row::new()
         .spacing(metrics::GAP_TIGHT)
         .align_y(Alignment::Center);
-    let mut any = false;
-    if !answer.is_empty() {
-        row = row.push(action(t::COPY_ANSWER.get(), Message::Copy(answer)));
-        any = true;
-    }
-    if last {
-        row = row.push(action(t::RETRY.get(), Message::Retry));
-        any = true;
+    let actions = answer_actions_of(thread, from, last);
+    let any = !actions.is_empty();
+    for (glyph, label, message) in actions {
+        row = row.push(action(glyph, label, message));
     }
     // Pulled up to the words it acts on.
     any.then(|| {
@@ -660,17 +690,122 @@ fn answer_actions(thread: &Thread, from: usize, last: bool) -> Option<Element<'_
     })
 }
 
-/// A quiet button under an answer: its words only, veiled on hover.
-fn action(label: &'static str, message: Message) -> Element<'static, Message> {
-    iced::widget::button(
-        text(label)
-            .size(look::ACTION_SIZE)
-            .color(color::palette().text_secondary),
+/// The buttons under the answer to the request at `parts[from]`, in order: each its icon, its
+/// words (its tooltip) and what it does.
+pub fn answer_actions_of(
+    thread: &Thread,
+    from: usize,
+    last: bool,
+) -> Vec<(sherlock_ui::icon::Icon, &'static str, Message)> {
+    let answer = thread.answer_after(from);
+    let mut actions = Vec::new();
+    if !answer.is_empty() {
+        actions.push((
+            sherlock_ui::icon::Icon::Copy,
+            t::COPY_ANSWER.get(),
+            Message::Copy(answer),
+        ));
+    }
+    if last {
+        actions.push((
+            sherlock_ui::icon::Icon::Restart,
+            t::RETRY.get(),
+            Message::Retry,
+        ));
+    }
+    actions
+}
+
+impl App {
+    /// What the buttons under the last answer say, as `thread_with` shows them: none while
+    /// Sherlock answers (lot A-50: their words are tooltips).
+    pub fn last_answer_actions(&self) -> Vec<&'static str> {
+        let last = self
+            .thread
+            .parts
+            .iter()
+            .rposition(|part| matches!(part, Part::Request(_)));
+        match last {
+            Some(from) if !self.thread.running => answer_actions_of(&self.thread, from, true)
+                .into_iter()
+                .map(|(_, label, _)| label)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What the round button of the field says: « Arrêter » while a request runs, else
+    /// « Envoyer ».
+    pub fn composer_action(&self) -> &'static str {
+        match self.thread.running {
+            true => t::STOP.get(),
+            false => t::SEND.get(),
+        }
+    }
+}
+
+/// Whether a stream of steps folds into one line (lot A-51): it ended (none runs nor waits
+/// for the consent) and holds more than one step.
+pub fn folds(steps: &stream::Steps, now: std::time::Duration) -> bool {
+    use stream::State;
+    steps.lines.len() > 1
+        && steps
+            .lines
+            .iter()
+            .all(|line| !matches!(line.shown(now), State::Running | State::Waiting))
+}
+
+/// An ended stream folded into one line (lot A-51): a green check when every step was done, a
+/// salmon cross when one was refused or failed, a grey one when the request stopped first;
+/// how many steps; the chevron that opens them.
+fn folded_steps(steps: &stream::Steps, open: bool, place: usize) -> Element<'static, Message> {
+    use stream::State;
+    let p = color::palette();
+    let states = || steps.lines.iter().map(|line| line.state);
+    let (glyph, tint) = if states().all(|s| s == State::Done) {
+        (sherlock_ui::icon::Icon::Check, p.accent_text)
+    } else if states().any(|s| matches!(s, State::Failed | State::Refused)) {
+        (sherlock_ui::icon::Icon::Close, p.salmon_text)
+    } else {
+        (sherlock_ui::icon::Icon::Close, p.text_tertiary)
+    };
+    let chevron = match open {
+        true => sherlock_ui::icon::Icon::ChevronDown,
+        false => sherlock_ui::icon::Icon::Chevron,
+    };
+    let line = row![
+        ui::icon(glyph, stream::MARK, tint),
+        text(t::steps_count(steps.lines.len()))
+            .size(stream::TEXT_SIZE)
+            .color(p.text_secondary),
+        ui::icon(chevron, stream::MARK, p.text_tertiary),
+    ]
+    .spacing(metrics::GAP_ICON)
+    .align_y(Alignment::Center);
+    let label = match open {
+        true => t::FOLD.get(),
+        false => t::UNFOLD.get(),
+    };
+    iced::widget::tooltip(
+        button(line)
+            .padding([2.0, stream::LINE_PADDING])
+            .on_press(Message::Fold(place))
+            .style(theme::icon_button),
+        container(text(label).size(typography::SMALL_SIZE))
+            .padding(metrics::GAP_TIGHT)
+            .style(theme::tooltip),
+        iced::widget::tooltip::Position::Bottom,
     )
-    .padding([2.0, look::ACTION_PADDING])
-    .on_press(message)
-    .style(theme::toolbar_button)
     .into()
+}
+
+/// A quiet button under an answer (lot A-50): its icon, its words as its tooltip.
+fn action(
+    glyph: sherlock_ui::icon::Icon,
+    label: &'static str,
+    message: Message,
+) -> Element<'static, Message> {
+    ui::icon_button(glyph, label, Some(message)).into()
 }
 
 /// Why a request has no answer (lot A-38): stopped or interrupted, a quiet line; anything
@@ -736,6 +871,89 @@ fn mark() -> Element<'static, Message> {
     .spacing(metrics::GAP_TIGHT)
     .align_y(Alignment::Center)
     .into()
+}
+
+impl App {
+    /// A row of the list with its actions (lot A-52): under the pointer, or held open by a
+    /// right click, the star, the pen and the bin beside it.
+    fn with_actions<'a>(
+        &'a self,
+        id: &str,
+        row: sherlock_ui::component::Control<'a, Message>,
+    ) -> Element<'a, Message> {
+        let shown = self.hovered.as_deref() == Some(id) || self.menu.as_deref() == Some(id);
+        let mut line = iced::widget::Row::new()
+            .push(row)
+            .align_y(Alignment::Center)
+            .spacing(metrics::GAP_TIGHT / 2.0);
+        if shown {
+            for (glyph, label, action) in row_actions(self.is_pinned(id)) {
+                line = line.push(ui::icon_button(
+                    glyph,
+                    label,
+                    Some(Message::Row(id.to_owned(), action)),
+                ));
+            }
+        }
+        mouse_area(line)
+            .on_enter(Message::Hover(id.to_owned()))
+            .on_exit(Message::Unhover(id.to_owned()))
+            .on_right_press(Message::RowMenu(id.to_owned()))
+            .into()
+    }
+}
+
+/// A row's actions, in order (lot A-52): the star that pins it or unpins it (`pinned`), the
+/// pen that renames it, the bin that deletes it.
+pub fn row_actions(
+    pinned: bool,
+) -> [(sherlock_ui::icon::Icon, &'static str, crate::app::RowAction); 3] {
+    use crate::app::RowAction;
+    use sherlock_ui::icon::Icon;
+    let pin = match pinned {
+        true => t::UNPIN.get(),
+        false => t::PIN.get(),
+    };
+    [
+        (Icon::Star, pin, RowAction::Pin),
+        (Icon::Compose, t::RENAME.get(), RowAction::Rename),
+        (Icon::Trash, t::DELETE.get(), RowAction::Delete),
+    ]
+}
+
+/// `line` in pieces, each with whether a word of `query` is there (lot A-52): compared as the
+/// search does, in lower case and without accents, one character of `line` at a time.
+pub fn highlights(line: &str, query: &str) -> Vec<(String, bool)> {
+    use sherlock_conversations::fold::fold;
+    // Each character's folded form, and where it starts in the folded line.
+    let chars: Vec<char> = line.chars().collect();
+    let mut folded = String::new();
+    let mut starts = Vec::with_capacity(chars.len());
+    for c in &chars {
+        starts.push(folded.len());
+        folded.push_str(&fold(&c.to_string()));
+    }
+    let mut found = vec![false; chars.len()];
+    for word in query.split_whitespace().map(fold).filter(|w| !w.is_empty()) {
+        let mut from = 0;
+        while let Some(at) = folded[from..].find(&word) {
+            let (begin, end) = (from + at, from + at + word.len());
+            for (index, start) in starts.iter().enumerate() {
+                if *start >= begin && *start < end {
+                    found[index] = true;
+                }
+            }
+            from = end;
+        }
+    }
+    let mut pieces: Vec<(String, bool)> = Vec::new();
+    for (c, on) in chars.into_iter().zip(found) {
+        match pieces.last_mut() {
+            Some((words, was)) if *was == on => words.push(c),
+            _ => pieces.push((c.to_string(), on)),
+        }
+    }
+    pieces
 }
 
 /// Days since 1970 in the local time zone, for `epoch`.

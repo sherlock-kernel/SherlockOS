@@ -515,6 +515,11 @@ pub mod text {
     pub const SHERLOCK_TESTS: Tr = Tr("terminal-sherlock-tests");
     pub const SHERLOCK_NETWORK: Tr = Tr("terminal-sherlock-network");
     pub const FIX_REQUEST: Tr = Tr("terminal-fix-request");
+    pub const WORDS_REQUEST: Tr = Tr("terminal-words-request");
+    pub const WORDS: Tr = Tr("terminal-words");
+    pub const SHERLOCK_INSERT: Tr = Tr("terminal-sherlock-insert");
+    pub const SHERLOCK_PROPOSAL_WORDS: Tr = Tr("terminal-sherlock-proposal-words");
+    pub const SHERLOCK_NO_COMMAND: Tr = Tr("terminal-sherlock-no-command");
     pub const ASK_REQUEST: Tr = Tr("terminal-ask-request");
     pub const PALETTE_FIELD: Tr = Tr("terminal-palette-field");
     pub const HISTORY_FIELD: Tr = Tr("terminal-history-field");
@@ -527,6 +532,7 @@ pub mod text {
     pub const ACTION_RERUN: Tr = Tr("terminal-action-rerun");
     pub const ACTION_PREVIOUS_BLOCK: Tr = Tr("terminal-action-previous-block");
     pub const ACTION_NEXT_BLOCK: Tr = Tr("terminal-action-next-block");
+    pub const LIGATURES: Tr = Tr("terminal-ligatures");
     pub const ACTION_ASK: Tr = Tr("terminal-action-ask");
     pub const ACTION_HISTORY: Tr = Tr("terminal-action-history");
     pub const ACTION_ZOOM_IN: Tr = Tr("terminal-action-zoom-in");

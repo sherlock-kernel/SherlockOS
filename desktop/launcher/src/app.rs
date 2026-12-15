@@ -335,6 +335,16 @@ impl Launcher {
     }
 
     /// Keeps the applications started in `path` (lot A-45): the session's file, or a test's.
+    /// The panel as it opens with nothing typed: « Reprendre la conversation » and « Récents »
+    /// (lot A-54). A resident launcher computes them again at each `show`; one started by a key
+    /// opens with them.
+    pub fn idle(mut self) -> Self {
+        if self.query.trim().is_empty() {
+            self.sections = self.idle_sections();
+        }
+        self
+    }
+
     pub fn with_recents(mut self, path: Option<std::path::PathBuf>) -> Self {
         self.recents_path = path;
         self

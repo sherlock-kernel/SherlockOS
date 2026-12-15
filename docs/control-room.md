@@ -65,7 +65,11 @@ Glass blurred behind (lot CR-01c, as Evidence's in lot UI-12a): Control Room tak
 (`theme::sidebar_glass`) over the desktop blurred behind the window, as the Finder's: the window's
 body is painted beside it, not under it, in one piece under the line and the page
 (`sherlock_ui::glass::sidebar_window`, lot Q-289: the line lay on the transparent surface, and
-the desktop showed through it between the sidebar and the page). Folded over the page in a
+the desktop showed through it between the sidebar and the page). Its list scrolls over the
+whole glass, down to the window's foot (`sherlock_ui::glass::sidebar_list`, lot Q-290): its foot
+fades into the glass while more lies below (lot Q-193) only where the glass is opaque; on
+translucent glass the fade, drawn inside the padding in the opaque sidebar's color, was a dark
+band with square ends inside the window's rounded corner. Folded over the page in a
 narrow window, the sidebar stays opaque (the page is under it, not the desktop). Control Room
 has no sheet. With « Réduire la transparence », without alpha or on a chip too slow, the glass
 is opaque or veiled, as everywhere.
@@ -967,7 +971,9 @@ chosen: lot D-26q, "Light mode" in `docs/compositor.md`):
 - reduce transparency: every glass of the palette opaque, laid over the desktop color (the
   compositor has no blur to replace: the veil is the glass itself);
 - increase contrast: the opaque glass, borders and dividers two and a half times as present,
-  the secondary texts as the primary ones (`Palette::contrasted`);
+  the secondary texts as the primary ones, and the edge of every control at 5.9 to 1 at
+  least, in the dark theme too, where a field and a toggle that is off have none otherwise
+  (`Palette::contrasted`; the edges since lot UX-10, see `docs/sherlock-ui.md`);
 - reduced effects, the light mode of the J3 plan: a shrink and fade instead of the genie,
   Sherlock as his still picture on the lock screen, Mission Control's thumbnails without their
   live windows; no effects: none of these animations at all.

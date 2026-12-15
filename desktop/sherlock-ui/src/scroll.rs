@@ -495,8 +495,31 @@ fn colors(palette: &Palette, look: Look) -> (Color, Color, Color, Color) {
 pub struct Scroll<'a, Message> {
     inner: Scrollable<'a, Message, Theme, Renderer>,
     elastic: bool,
-    /// The color the content fades into at the bottom edge while more of it lies below.
-    fade_end: Option<Color>,
+    /// What the content fades into at the bottom edge while more of it lies below.
+    fade_end: Option<FadeEnd>,
+}
+
+/// What the content of a scroll area fades into at its bottom edge.
+#[derive(Debug, Clone, Copy)]
+enum FadeEnd {
+    /// The opaque surface of this color under the area.
+    Into(Color),
+    /// The glass under the area, as the theme draws it (lot Q-290): only while it is opaque.
+    Glass,
+}
+
+impl FadeEnd {
+    /// The color to fade into in `theme`, if any. A veil can only melt into what is under it
+    /// when it is of its color: translucent glass shows the desktop through, which no color
+    /// matches; a veil of the glass's tint over it is a darker band (a lighter one in light),
+    /// at the glass's foot. Iced has no mask to fade the content itself: on translucent glass
+    /// the content goes to the edge, as in the Finder.
+    fn color(self, theme: &Theme) -> Option<Color> {
+        match self {
+            Self::Into(color) => Some(color),
+            Self::Glass => Some(theme::palette(theme).glass).filter(|glass| glass.a >= 1.0),
+        }
+    }
 }
 
 /// Scrolls `content` vertically, the scroller floating over it.
@@ -538,9 +561,19 @@ impl<'a, Message: 'a> Scroll<'a, Message> {
     }
 
     /// Fades the content into `color` at the bottom edge while more of it lies below: a hint
-    /// that the area scrolls, as the knob is hidden at rest.
+    /// that the area scrolls, as the knob is hidden at rest. For an area over an opaque surface
+    /// of that color, whose bounds reach the surface's edges: the fade is drawn over the area's
+    /// bounds, and a band of another color shows where they stop.
     pub fn fade_end(mut self, color: Color) -> Self {
-        self.fade_end = Some(color);
+        self.fade_end = Some(FadeEnd::Into(color));
+        self
+    }
+
+    /// `fade_end` into the glass under the area (`theme::sidebar_glass`), read from the theme
+    /// as it is drawn: only while the glass is opaque (« Réduire la transparence », more
+    /// contrast, buffers without alpha), no fade on translucent glass (`FadeEnd::color`).
+    pub fn fade_into_glass(mut self) -> Self {
+        self.fade_end = Some(FadeEnd::Glass);
         self
     }
 
@@ -1003,7 +1036,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Scroll<'_, Message> {
             });
         }
 
-        if let Some(end) = self.fade_end {
+        if let Some(end) = self.fade_end.and_then(|end| end.color(theme)) {
             let below = content - bounds.height - state.offset.unwrap_or_default();
             if overflow && below > 1.0 {
                 let height = FADE_HEIGHT.min(bounds.height);

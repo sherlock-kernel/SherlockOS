@@ -68,13 +68,19 @@ impl Entry {
             Ok(meta) => (Kind::Special, meta),
             Err(_) => (Kind::Link, link),
         };
+        // A folder of a server is not opened to count its items: one more trip over the
+        // network for each (lot E-34).
         let children = match kind {
-            Kind::Folder => fs::read_dir(path).ok().map(|items| {
-                items
-                    .filter_map(Result::ok)
-                    .filter(|item| show_hidden || !is_hidden(&item.file_name().to_string_lossy()))
-                    .count()
-            }),
+            Kind::Folder if !crate::remote::is_remote(path) => {
+                fs::read_dir(path).ok().map(|items| {
+                    items
+                        .filter_map(Result::ok)
+                        .filter(|item| {
+                            show_hidden || !is_hidden(&item.file_name().to_string_lossy())
+                        })
+                        .count()
+                })
+            }
             _ => None,
         };
         let mut entry = Self {

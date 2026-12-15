@@ -572,6 +572,14 @@ pub struct Palette {
     /// the dock's own border, lighter in the dark theme, runs just inside it.
     pub dock_rim: Color,
     pub secondary_border: Color,
+    /// The edge that is all there is to see of a control: an empty check box or radio
+    /// button, a field under the pointer (lot UX-10). In the light theme, and with « Augmenter
+    /// le contraste » in both, 3 to 1 at least on what a control sits on (WCAG 1.4.11).
+    pub control_edge: Color,
+    /// The edge of a control at rest that its fill alone does not show on a light
+    /// background: a field, the track of a toggle that is off (lot UX-10). Nothing in the
+    /// dark theme, whose boards draw neither.
+    pub control_edge_rest: Color,
     pub divider: Color,
     pub field: Color,
     pub hover: Color,
@@ -605,6 +613,13 @@ pub struct Palette {
     pub accent_text: Color,
     pub accent_hover: Color,
     pub accent_pressed: Color,
+    /// The green of a control that is nothing but its green (lot UX-10): the track of a
+    /// toggle that is on, the handle and the filled rail of a slider, a progress bar. The
+    /// scarf's green in the dark theme; in the light one the green of an icon, since the
+    /// scarf's reads at 2 to 1 on white.
+    pub accent_control: Color,
+    pub accent_control_hover: Color,
+    pub accent_control_pressed: Color,
     pub blue_dark: Color,
     pub blue: Color,
     pub blue_bright: Color,
@@ -635,6 +650,18 @@ pub struct Palette {
 }
 
 /// Tint and light border of the light theme: the night blue of the text on cream.
+/// Opacity of the light `control_edge`: 3.5 to 1 on white, 3.4 on the darkest thing a
+/// control sits on (`theme::tests::every_control_is_seen_at_3_to_1`).
+const CONTROL_EDGE: f32 = 0.54;
+/// Opacity of the light `control_edge_rest`, a step below so that a field under the pointer
+/// shows it: 3.2 to 1 over the field's veil, where it is drawn.
+const CONTROL_EDGE_REST: f32 = 0.48;
+/// Opacity of both edges with « Augmenter le contraste », in white on dark and in navy on
+/// light: 5.9 to 1 at least, more than a text needs.
+const CONTROL_EDGE_FIRM: f32 = 0.72;
+/// The light `accent_control`: the table's green of an icon, as the ring of the bar's logo.
+const ACCENT_CONTROL_LIGHT: Color = Color::rgb(0x2E, 0x7D, 0x4F);
+
 const fn navy(a: f32) -> Color {
     Color::rgba(20, 35, 59, a)
 }
@@ -676,6 +703,8 @@ impl Palette {
         dock_border: DOCK_BORDER,
         dock_rim: Color::rgba(3, 8, 18, 0.5),
         secondary_border: SECONDARY_BORDER,
+        control_edge: SECONDARY_BORDER,
+        control_edge_rest: Color::rgba(255, 255, 255, 0.0),
         divider: DIVIDER,
         field: FIELD,
         hover: HOVER,
@@ -705,6 +734,9 @@ impl Palette {
         accent_text: ACCENT,
         accent_hover: ACCENT_HOVER,
         accent_pressed: ACCENT_PRESSED,
+        accent_control: ACCENT,
+        accent_control_hover: ACCENT_HOVER,
+        accent_control_pressed: ACCENT_PRESSED,
         blue_dark: BLUE_DARK,
         blue: BLUE,
         blue_bright: BLUE_BRIGHT,
@@ -764,6 +796,10 @@ impl Palette {
         dock_border: navy(0.16),
         dock_rim: navy(0.2),
         secondary_border: navy(0.16),
+        // Not the table's rule (a tint capped at 0.16, which reads at 1.4 to 1): what
+        // these edges are for is to be seen. See `docs/sherlock-ui.md`.
+        control_edge: navy(CONTROL_EDGE),
+        control_edge_rest: navy(CONTROL_EDGE_REST),
         divider: navy(0.07),
         field: navy(0.07),
         hover: navy(0.07),
@@ -797,6 +833,9 @@ impl Palette {
         accent_text: Color::rgb(0x2C, 0x76, 0x4D),
         accent_hover: ACCENT_HOVER,
         accent_pressed: ACCENT_PRESSED,
+        accent_control: ACCENT_CONTROL_LIGHT,
+        accent_control_hover: ACCENT_CONTROL_LIGHT.mix(Color::rgb(0x14, 0x23, 0x3B), 0.14),
+        accent_control_pressed: ACCENT_CONTROL_LIGHT.mix(Color::rgb(0x14, 0x23, 0x3B), 0.26),
         blue_dark: BLUE_DARK,
         blue: BLUE,
         blue_bright: BLUE_BRIGHT,
@@ -862,6 +901,10 @@ impl Palette {
             ..c
         };
         let opaque = self.opaque();
+        let edge = Color {
+            a: CONTROL_EDGE_FIRM,
+            ..self.control_edge
+        };
         Self {
             border: firm(self.border),
             menu_border: firm(self.menu_border),
@@ -870,6 +913,10 @@ impl Palette {
             dock_border: firm(self.dock_border),
             dock_rim: firm(self.dock_rim),
             secondary_border: firm(self.secondary_border),
+            // Lot UX-10: the edges of the controls at a text's contrast, in both themes, the
+            // dark one included, which shows none at rest otherwise.
+            control_edge: edge,
+            control_edge_rest: edge,
             divider: firm(self.divider),
             text_secondary: self.text_primary,
             text_tertiary: self.text_secondary,
@@ -933,6 +980,8 @@ impl Palette {
             dock_border,
             dock_rim,
             secondary_border,
+            control_edge,
+            control_edge_rest,
             divider,
             field,
             hover,
@@ -962,6 +1011,9 @@ impl Palette {
             accent_text,
             accent_hover,
             accent_pressed,
+            accent_control,
+            accent_control_hover,
+            accent_control_pressed,
             blue_dark,
             blue,
             blue_bright,

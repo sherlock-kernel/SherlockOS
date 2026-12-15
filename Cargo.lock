@@ -1265,6 +1265,7 @@ dependencies = [
  "image",
  "libc",
  "mime-apps",
+ "remote-hosts",
  "serde_json",
  "sherlock-ui",
  "smithay",
@@ -2475,6 +2476,8 @@ dependencies = [
  "iced",
  "iced_exwlshell",
  "iced_test",
+ "sandbox-engine",
+ "serde_json",
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
@@ -3759,6 +3762,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "sandbox-engine"
+version = "2027.0.0"
+dependencies = [
+ "libc",
+ "sandbox-guest",
+ "serde",
+ "serde_json",
+ "sherlock-ui",
+]
+
+[[package]]
+name = "sandbox-guest"
+version = "2027.0.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

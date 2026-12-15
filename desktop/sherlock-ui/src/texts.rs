@@ -158,6 +158,56 @@ pub mod evidence {
     pub const LOGIN_PASSWORD: Tr = Tr("evidence-login-password");
     pub const LOGIN_REMEMBER: Tr = Tr("evidence-login-remember");
     pub const LOGIN_CONNECT: Tr = Tr("evidence-login-connect");
+    /// Servers reached by address (lot E-33): the sheet « Se connecter à un serveur… », its
+    /// fields and its refusals, the server's identity, the sidebar's « Serveurs ».
+    pub const CONNECT_SERVER: Tr = Tr("evidence-connect-server");
+    pub const CONNECT_TITLE: Tr = Tr("evidence-connect-title");
+    pub const CONNECT_HINT: Tr = Tr("evidence-connect-hint");
+    pub const CONNECT_ADDRESS: Tr = Tr("evidence-connect-address");
+    pub const CONNECT_HOST: Tr = Tr("evidence-connect-host");
+    pub const CONNECT_PORT: Tr = Tr("evidence-connect-port");
+    pub const CONNECT_FOLDER: Tr = Tr("evidence-connect-folder");
+    pub const CONNECT_KEY_HINT: Tr = Tr("evidence-connect-key-hint");
+    pub const CONNECT_SAVE: Tr = Tr("evidence-connect-save");
+    pub const SERVER_REFUSED: Tr = Tr("evidence-server-refused");
+    pub const SERVER_ADDRESS_EMPTY: Tr = Tr("evidence-server-address-empty");
+    pub const SERVER_ADDRESS_SCHEME: Tr = Tr("evidence-server-address-scheme");
+    pub const SERVER_ADDRESS_HOST: Tr = Tr("evidence-server-address-host");
+    pub const SERVER_ADDRESS_PORT: Tr = Tr("evidence-server-address-port");
+    pub const SERVER_ADDRESS_USER: Tr = Tr("evidence-server-address-user");
+    pub const SERVER_IDENTITY_UNKNOWN: Tr = Tr("evidence-server-identity-unknown");
+    pub fn server_identity_key(server: &str, print: &str) -> String {
+        crate::t!(
+            "evidence-server-identity-key",
+            server = server,
+            print = print
+        )
+    }
+    pub fn server_identity_certificate(server: &str, why: &str) -> String {
+        crate::t!(
+            "evidence-server-identity-certificate",
+            server = server,
+            why = why
+        )
+    }
+    pub const SERVER_IDENTITY_ACCEPT: Tr = Tr("evidence-server-identity-accept");
+    pub const SERVERS: Tr = Tr("evidence-servers");
+    /// Deleting on a server, which has no trash (lot E-34).
+    pub const DELETE_FOR_GOOD_QUESTION: Tr = Tr("evidence-delete-for-good-question");
+    pub fn delete_for_good_detail(count: usize) -> String {
+        crate::t!("evidence-delete-for-good-detail", count = count)
+    }
+    pub const DELETE_FOR_GOOD: Tr = Tr("evidence-delete-for-good");
+    pub const DELETE_FOR_GOOD_MENU: Tr = Tr("evidence-delete-for-good-menu");
+    pub fn deleted(count: usize) -> String {
+        crate::t!("evidence-deleted", count = count)
+    }
+    pub const DISCONNECT: Tr = Tr("evidence-disconnect");
+    /// A saved server not connected, and forgetting one (lot E-35).
+    pub const NOT_CONNECTED: Tr = Tr("evidence-not-connected");
+    pub const FORGET_SERVER: Tr = Tr("evidence-forget-server");
+    /// A network machine's menu, when it announces SFTP (lot E-35).
+    pub const CONNECT_SFTP: Tr = Tr("evidence-connect-sftp");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");
@@ -537,6 +587,7 @@ pub mod evidence {
         }
     }
     pub const TAKEN_DETAIL: Tr = Tr("evidence-taken-detail");
+    pub const TAKEN_DETAIL_SERVER: Tr = Tr("evidence-taken-detail-server");
     pub const REPLACE: Tr = Tr("evidence-replace");
     pub const KEEP_BOTH: Tr = Tr("evidence-keep-both");
     pub const SKIP: Tr = Tr("evidence-skip");
