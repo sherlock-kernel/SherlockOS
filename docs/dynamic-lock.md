@@ -64,6 +64,18 @@ Only paired devices that BlueZ classes as phones are offered. When no phone is p
 says « Aucun téléphone appairé. Appaire d'abord ton téléphone dans Bluetooth. » and shows
 « Ouvrir Bluetooth ».
 
+## The phone in the desktop (lot DL-05)
+
+- The bar's device list (« Appareils » in the control centre) shows a paired phone with its
+  glyph, « Connecté » and its battery when BlueZ gives one (`Battery1`), as for a headset. It
+  uses the same `system_services::bluetooth` reading; the earbuds' model (ADR 0073) is for
+  earbuds and is not used for a phone.
+- Control Room's Bluetooth page adds « Verrouillage dynamique » after the line of the phone that
+  the dynamic lock watches: its link is kept on purpose.
+- The battery is BlueZ's only. Whether a phone gives it to a computer is not established
+  (ADR 0074): it depends on the phone, on its system and on BlueZ. Nothing is made up when
+  BlueZ has none: the line says « Connecté » alone. The lock screen shows none.
+
 ## Tests
 
 - `tests/presence.rs`, with the clock moved by hand:
@@ -87,6 +99,8 @@ says « Aucun téléphone appairé. Appaire d'abord ton téléphone dans Bluetoo
   - the file is written;
   - the state, the battery, and the silent service show;
   - the captures `lock-dynamic-*`.
+- The bar's `a_phone_shows_its_battery_when_bluez_gives_one` and Control Room's
+  `the_bluetooth_page_names_the_phone_the_dynamic_lock_watches` (lot DL-05).
 
 ## Manual test (rule 9)
 
