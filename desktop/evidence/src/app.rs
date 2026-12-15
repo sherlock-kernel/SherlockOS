@@ -261,6 +261,8 @@ pub enum Command {
     ServerOpen,
     ServerLoginAs,
     ServerEject,
+    /// On a network machine that announces SFTP: the sheet filled with its address (lot E-35).
+    ServerSftp,
     /// Sort by a column, from the « Trier par » submenu: the same column again reverses.
     SortBy(Column),
     /// Undo the last step done to the disk, or redo the last undone (lot E-10).
@@ -1005,7 +1007,13 @@ impl App {
             app.tag_names = crate::tags::Names::read(&file);
             app.tag_names_file = Some(file);
             crate::tags::use_store(dirs.data_home.join("evidence").join("tags"));
-            app.remote.saved_file = Some(crate::saved_servers::path(&dirs.config_home));
+            let servers = crate::saved_servers::path(&dirs.config_home);
+            app.remote.saved = crate::saved_servers::read(&servers);
+            app.remote.saved_file = Some(servers);
+            // The SFTP servers saved are the desktop's SSH hosts, shared with Inquiry.
+            let places = crate::ssh_hosts::Places::new(&dirs.config_home, &app.config.home);
+            app.remote.ssh = crate::ssh_hosts::read(&places);
+            app.remote.ssh_places = Some(places);
         }
         let task = app.load(&[]);
         let devices = app.refresh_devices();
@@ -1093,8 +1101,24 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The servers gvfs has mounted, by whatever program (lot E-35).
+        let mounts = if self.config.watch_devices {
+            Subscription::run(crate::remote::mounts_stream)
+                .map(|mounts| Message::Server(ServerMessage::Mounts(mounts)))
+        } else {
+            Subscription::none()
+        };
+        // The SSH hosts, which Inquiry may change meanwhile (lot E-35).
+        let ssh_hosts = match (&self.remote.ssh_places, self.config.watch_devices) {
+            (Some(places), true) => {
+                Subscription::run_with(places.clone(), crate::ssh_hosts::stream)
+                    .map(|hosts| Message::Server(ServerMessage::SshHosts(hosts)))
+            }
+            _ => Subscription::none(),
+        };
         Subscription::batch([
-            closed, events, frames, folder, devices, appearance, menubar, network,
+            closed, events, frames, folder, devices, appearance, menubar, network, mounts,
+            ssh_hosts,
         ])
     }
 
@@ -2457,10 +2481,27 @@ impl App {
             ];
         }
         if let Some(host) = &self.server_menu {
-            let mut items = vec![
-                MenuItem::action(texts::OPEN.get(), None, Command::ServerOpen),
-                MenuItem::action(texts::LOGIN_AS.get(), None, Command::ServerLoginAs),
-            ];
+            let server = self.servers.iter().find(|s| &s.host == host);
+            let mut items = vec![MenuItem::action(
+                texts::OPEN.get(),
+                None,
+                Command::ServerOpen,
+            )];
+            // Over SMB, as someone; over SFTP, by the sheet (lot E-35).
+            if !server.is_some_and(|s| s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::LOGIN_AS.get(),
+                    None,
+                    Command::ServerLoginAs,
+                ));
+            }
+            if server.is_some_and(|s| s.sftp.is_some() && !s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::CONNECT_SFTP.get(),
+                    None,
+                    Command::ServerSftp,
+                ));
+            }
             if self.mounted.contains_key(host) {
                 items.insert(1, Self::open_in_tab_item());
                 items.push(Separator);
@@ -3365,13 +3406,17 @@ impl App {
                 self.filters.size = size;
                 return self.filters_changed();
             }
-            Command::ServerOpen | Command::ServerLoginAs | Command::ServerEject => {
+            Command::ServerOpen
+            | Command::ServerLoginAs
+            | Command::ServerEject
+            | Command::ServerSftp => {
                 let Some(host) = self.server_menu.take() else {
                     return Task::none();
                 };
                 return match command {
                     Command::ServerOpen => self.open_server(&host),
                     Command::ServerEject => self.eject_server(&host),
+                    Command::ServerSftp => self.connect_sftp(&host),
                     _ => {
                         self.ask_login(host);
                         Task::none()
