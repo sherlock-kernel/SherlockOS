@@ -1,7 +1,8 @@
 # Containers: Docker Engine and Compose
 
 SherlockOS ships Docker Engine and Compose, started with the system (ADR 0009, lot S-18). The
-Lab, the sandboxes (ADR 0010) and Sherlock's containers server (ADR 0034) use the daemon's API.
+Lab (its sandboxes too until ADR 0069 moves them to microVMs) and Sherlock's containers server
+(ADR 0034) use the daemon's API.
 
 ## What is installed
 
