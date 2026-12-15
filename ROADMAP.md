@@ -599,7 +599,7 @@ screenshots.
 | AD-04 | `sherlockos-share`, the sharing agent: receiving, the confirmation and request sheets, the notifications | In review (#1171) |
 | AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | Planned |
 | AD-06 | Sending: the device picker and the progress, from Evidence, the launcher and the screenshots | Planned |
-| AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Planned |
+| AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | In review |
 | AD-08 | The documentation and the manual test plan for the reference laptop | Planned |
 
 ## Interface and experience

@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod app;
+pub mod apple;
 pub mod apps;
 pub mod arrangement;
 pub mod aur;
