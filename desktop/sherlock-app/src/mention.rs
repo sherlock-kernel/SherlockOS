@@ -111,7 +111,7 @@ pub fn entries(base: &Path, query: &str) -> Vec<Entry> {
             Some((rank, !folder, name, entry.path()))
         })
         .collect();
-    found.sort_by(|a, b| (a.0, a.1, a.2.to_lowercase()).cmp(&(b.0, b.1, b.2.to_lowercase())));
+    found.sort_by_key(|(rank, file, name, _)| (*rank, *file, name.to_lowercase()));
     found
         .into_iter()
         .take(MAX_ENTRIES)
