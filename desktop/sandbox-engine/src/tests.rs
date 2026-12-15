@@ -596,6 +596,92 @@ fn a_suspect_file_is_copied_in_never_shared() {
 }
 
 #[test]
+fn a_sandbox_s_files_are_listed_put_and_taken() {
+    use crate::files::{self, Entry, Kind};
+    let out = "directory\t4096\t1765790000\tsrc\n\
+               regular file\t12\t1765790100\tREADME.md\n\
+               regular empty file\t0\t1765790200\t.env\n\
+               symbolic link\t7\t1765790300\tlien\n\
+               garbage\n\
+               directory\t4096\t1765790000\tDocs\n";
+    let listed = files::parse(out);
+    let names: Vec<&str> = listed.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Docs", "src", ".env", "lien", "README.md"]);
+    assert_eq!(
+        listed[4],
+        Entry {
+            name: "README.md".into(),
+            kind: Kind::File,
+            size: 12,
+            modified: 1_765_790_100,
+        }
+    );
+    assert_eq!(listed[2].kind, Kind::File, "an empty file is a file");
+    assert_eq!(
+        files::inside("/projet/", "a.txt").as_deref(),
+        Some("/projet/a.txt")
+    );
+    for (dir, name) in [("projet", "a"), ("/p", ".."), ("/p", "a/b"), ("/p", "")] {
+        assert_eq!(files::inside(dir, name), None, "{dir} {name}");
+    }
+    assert_eq!(files::parent("/projet/src"), "/projet");
+    assert_eq!(files::parent("/projet"), "/");
+    assert_eq!(files::parent("/"), "/");
+
+    let fake = Fake::new("files");
+    let port = guest();
+    fake.lists(&spec("labo"), "running", port);
+    // The guest runs here: it lists a folder of this machine with this machine's `stat`.
+    let shown = fake.dir.join("shown");
+    std::fs::create_dir_all(shown.join("src")).unwrap();
+    std::fs::write(shown.join("notes.txt"), "bonjour").unwrap();
+    std::fs::write(shown.join(".cache"), "").unwrap();
+    let listed = fake.engine.files("labo", shown.to_str().unwrap()).unwrap();
+    let names: Vec<(&str, Kind, u64)> = listed
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind, e.size))
+        .collect();
+    assert_eq!(names[0].0, "src");
+    assert!(names.contains(&("notes.txt", Kind::File, 7)), "{names:?}");
+    assert!(names.contains(&(".cache", Kind::File, 0)), "{names:?}");
+    assert!(matches!(
+        fake.engine
+            .files("labo", shown.join("notes.txt").to_str().unwrap()),
+        Err(Failure::Io(_))
+    ));
+    assert!(matches!(
+        fake.engine.files("labo", "relatif"),
+        Err(Failure::Io(_))
+    ));
+
+    fake.clear();
+    let put = fake
+        .engine
+        .put("labo", &shown.join("notes.txt"), "/projet")
+        .unwrap();
+    assert_eq!(put, "/projet/notes.txt");
+    assert_eq!(
+        fake.call("cp"),
+        format!(
+            "cp|--|{}|sbx-labo:/projet/notes.txt",
+            shown.join("notes.txt").display()
+        )
+    );
+    // Taken out under a name free in the folder.
+    fake.clear();
+    let taken = fake
+        .engine
+        .take("labo", "/projet/notes.txt", &shown)
+        .unwrap();
+    assert_eq!(taken, shown.join("notes (2).txt"));
+    assert_eq!(
+        fake.call("cp"),
+        format!("cp|--|sbx-labo:/projet/notes.txt|{}", taken.display())
+    );
+    assert!(fake.engine.take("labo", "/projet/..", &shown).is_err());
+}
+
+#[test]
 fn the_list_and_the_images_are_read_from_podman() {
     let fake = Fake::new("list");
     let mut s = spec("plein");

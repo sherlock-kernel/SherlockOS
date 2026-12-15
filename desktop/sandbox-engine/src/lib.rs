@@ -4,6 +4,7 @@
 //! `sherlockos-sandbox`.
 
 pub mod engine;
+pub mod files;
 pub mod places;
 pub mod podman;
 pub mod spec;

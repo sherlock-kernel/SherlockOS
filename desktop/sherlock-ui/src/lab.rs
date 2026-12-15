@@ -198,6 +198,33 @@ pub mod text {
     pub const SBX_STOPPED_USAGE: Tr = Tr("lab-sbx-stopped-usage");
     pub const SBX_ISOLATION_MICROVM: Tr = Tr("lab-sbx-isolation-microvm");
     pub const SBX_ISOLATION_CONTAINER: Tr = Tr("lab-sbx-isolation-container");
+    /// A sandbox's files (lot L-24).
+    pub const SBX_TAB_FILES: Tr = Tr("lab-sbx-tab-files");
+    pub const SBX_FILES_STOPPED: Tr = Tr("lab-sbx-files-stopped");
+    pub const SBX_FILES_READING: Tr = Tr("lab-sbx-files-reading");
+    pub const SBX_FILES_EMPTY: Tr = Tr("lab-sbx-files-empty");
+    pub const SBX_UP: Tr = Tr("lab-sbx-up");
+    pub const SBX_SEND: Tr = Tr("lab-sbx-send");
+    pub const SBX_SEND_TITLE: Tr = Tr("lab-sbx-send-title");
+    pub const SBX_DOWNLOAD: Tr = Tr("lab-sbx-download");
+    pub const SBX_SENDING: Tr = Tr("lab-sbx-sending");
+    pub const SBX_DOWNLOADING: Tr = Tr("lab-sbx-downloading");
+    pub const SBX_FOLDER_ENTRY: Tr = Tr("lab-sbx-folder-entry");
+
+    /// « Et 120 de plus, non affichés. »: a folder's entries past those shown.
+    pub fn sbx_files_more(count: usize) -> String {
+        crate::t!("lab-sbx-files-more", count = count)
+    }
+
+    /// « Envoyé dans /projet/notes.txt. »
+    pub fn sbx_sent(path: &str) -> String {
+        crate::t!("lab-sbx-sent", path = path)
+    }
+
+    /// « Copié dans ~/Téléchargements/notes.txt. »
+    pub fn sbx_downloaded(path: &str) -> String {
+        crate::t!("lab-sbx-downloaded", path = path)
+    }
 
     /// « 4 processeurs ».
     pub fn sbx_cpus(count: u8) -> String {

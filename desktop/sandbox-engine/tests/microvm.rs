@@ -89,6 +89,23 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     let (mark, _) = sh(&engine, "it-cut", "cat /root/mark");
     assert_eq!(mark, "gardé\n");
 
+    // Its files (lot L-24): listed by the guest, a file put in and taken out by `podman cp`.
+    let listed = engine.files("it-cut", "/root").unwrap();
+    assert!(listed.iter().any(|e| e.name == "mark"), "{listed:?}");
+    let put = engine
+        .put("it-cut", &folder.join("hello.txt"), "/root")
+        .unwrap();
+    assert_eq!(put, "/root/hello.txt");
+    assert_eq!(
+        sh(&engine, "it-cut", "cat /root/hello.txt").0,
+        "bonjour du dossier\n"
+    );
+    let out = std::env::temp_dir().join(format!("it-take-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let taken = engine.take("it-cut", "/root/mark", &out).unwrap();
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "gardé\n");
+    let _ = std::fs::remove_dir_all(&out);
+
     // Frozen and thawed, where Podman has cgroups.
     if engine.limits {
         engine.freeze("it-cut").unwrap();
