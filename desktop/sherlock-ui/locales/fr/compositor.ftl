@@ -14,8 +14,8 @@ compositor-projection-laptop = Écran de l'ordinateur seulement
 compositor-projection-duplicate = Dupliquer
 compositor-projection-extend = Étendre
 compositor-projection-second = Écran externe seulement
-compositor-projection-dnd-on = Ne pas déranger pendant la projection : oui (Espace)
-compositor-projection-dnd-off = Ne pas déranger pendant la projection : non (Espace)
+compositor-projection-dnd-on = Ne pas déranger pendant la projection : oui (Espace)
+compositor-projection-dnd-off = Ne pas déranger pendant la projection : non (Espace)
 compositor-plugged = Écran { $name } branché — { $choice }
 compositor-plugged-change = Changer
 

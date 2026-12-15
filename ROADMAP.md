@@ -638,7 +638,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-12 | Rows that arrive and leave, in every list | Planned |
 | UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | Planned |
 | UX-14 | Closed scales of type, spacing and radii; one sidebar width, one row height | Planned |
-| UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | Planned |
+| UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | In progress (UX-15a) |
+| UX-15a | The non-breaking spaces, a first part of UX-15: every French file of the kit has them before « : ; ? ! % » and inside the quotes (174 lines in 17 files had a plain one), and the test that read two files reads them all (`docs/writing-style.md`, rule 13). Left: the quotes and percents that the code builds itself, the glossary, English sentence case | Done |
 | UX-16 | Windows: inactive title bars, a window switcher, a window that stopped answering | Planned |
 | UX-17 | Colors: the theme fades in every program, hovers from the palette, `panels::Colors::of` | Planned |
 | UX-18 | Notifications: keyboard, progress, inline reply, the application's icon; the share picker remembers | Planned |

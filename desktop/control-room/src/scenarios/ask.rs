@@ -41,7 +41,7 @@ fn every_page_asks_sherlock_for_help_with_itself() {
         let _ = app.update(Message::AskSherlock(page));
         assert_eq!(
             server.join().expect("server"),
-            format!("ask Aide-moi avec : {}\n", page.name())
+            format!("ask Aide-moi avec\u{a0}: {}\n", page.name())
         );
     }
 }
