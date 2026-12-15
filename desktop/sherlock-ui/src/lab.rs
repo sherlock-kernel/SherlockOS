@@ -229,6 +229,11 @@ pub mod text {
     pub const CT_NETWORKS: Tr = Tr("lab-ct-networks");
     pub const CT_VARIABLES: Tr = Tr("lab-ct-variables");
     pub const CT_NONE: Tr = Tr("lab-ct-none");
+    /// Docker's restart policies, said.
+    pub const CT_RESTART_NO: Tr = Tr("lab-ct-restart-no");
+    pub const CT_RESTART_ALWAYS: Tr = Tr("lab-ct-restart-always");
+    pub const CT_RESTART_UNLESS_STOPPED: Tr = Tr("lab-ct-restart-unless-stopped");
+    pub const CT_RESTART_ON_FAILURE: Tr = Tr("lab-ct-restart-on-failure");
 
     pub fn ct_remove_ask(name: &str) -> String {
         crate::t!("lab-ct-remove-ask", name = name)
@@ -244,17 +249,6 @@ pub mod text {
         match writable {
             true => crate::t!("lab-ct-mount-rw", from = from, to = to),
             false => crate::t!("lab-ct-mount-ro", from = from, to = to),
-        }
-    }
-
-    /// Docker's restart policy, said.
-    pub fn ct_restart(policy: &str) -> String {
-        match policy {
-            "always" => crate::t!("lab-ct-restart-always"),
-            "unless-stopped" => crate::t!("lab-ct-restart-unless-stopped"),
-            "on-failure" => crate::t!("lab-ct-restart-on-failure"),
-            "no" => crate::t!("lab-ct-restart-no"),
-            other => other.to_owned(),
         }
     }
 
