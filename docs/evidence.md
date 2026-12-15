@@ -69,7 +69,9 @@ completion list) and the tooltips' popups, over their rounded shape; and the sid
 the palette (`theme::sidebar_glass`) over the desktop blurred behind the window, as the
 Finder's: the window's body is painted around it, not under it, in one piece right of it
 under the line and the listing (`sherlock_ui::glass::sidebar_window`, lots E-22 and Q-289; test
-`no_desktop_shows_between_the_sidebar_and_the_listing`, at 100, 125, 150 and 200 %). With « Réduire la
+`no_desktop_shows_between_the_sidebar_and_the_listing`, at 100, 125, 150 and 200 %). Its list
+scrolls over the whole glass, its foot fading into opaque glass while more lies below, as Control
+Room's (`sherlock_ui::glass::sidebar_list`, lot Q-290). With « Réduire la
 transparence », without alpha (software rendering) or on a chip too slow, the glass is opaque or
 the compositor lays its veil, as everywhere. The sheets and dialogs (connection, « Aller
 au dossier », copy conflicts, emptying the trash, « Autre application… », Quick Look) are, on
