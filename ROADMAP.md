@@ -376,6 +376,15 @@ Code and Docker.
 | A-37 | History: pin, rename and delete from the list, a quieter header | Done |
 | A-38 | Errors and empty states: failures with their action, a welcome with suggestions | Done |
 | A-39 | Polish and wording across Sherlock's surfaces | Done |
+| A-41 | The launcher, Sherlock and his servers audited as a power user would, against Raycast, Spotlight, Alfred, the Copilot key, Claude Desktop and ChatGPT (`docs/design/launcher-sherlock-audit.md`) | Done |
+| A-42 | A key for Sherlock: Super + S, the Copilot key and the assistant key open his panel; with a query typed, they hand it over | Planned |
+| A-43 | The user's MCP servers in `sherlockd`: a file in Claude Desktop's shape, each server third-party, switched on or off, a tool switched off; a check of a server | Planned |
+| A-44 | Control Room's « Serveurs MCP » page: his servers and the user's, add, switch, per-tool switches, check with its state and log, import of Claude Desktop's file | Planned |
+| A-45 | The launcher learns: frecency, recent applications on an empty query, Control Room's pages as « Réglages » results | Planned |
+| A-46 | Actions on a launcher result: reveal in Evidence, copy the path, open with, ask Sherlock about it | Planned |
+| A-47 | Sherlock's application takes drops and pasted images; Up edits the last request | Planned |
+| A-48 | More launcher sources: windows, clipboard history, emoji, units | Planned |
+| A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base
