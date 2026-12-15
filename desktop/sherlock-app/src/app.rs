@@ -112,6 +112,8 @@ pub enum Message {
     /// Whether Claude Code is installed and logged in (lot SH-08c), and the check asked again.
     Setup(crate::setup::Setup),
     CheckSetup,
+    /// The projects as a grid of cards, in place of the conversation (lot SH-08b).
+    ProjectGrid,
     /// The user's MCP servers read for the settings (lot SH-08a).
     Servers(Vec<crate::servers::Server>),
     /// The mode « Agir » or « Expliquer » (lot SH-06a), and « Ctrl + Maj + E » that swaps it.
@@ -220,6 +222,8 @@ pub struct App {
     /// Sherlock's settings, while they are shown in place of the conversation; the model
     /// chosen there, and the file that keeps it (lot A-53).
     pub prefs: bool,
+    /// The projects' grid shown (lot SH-08b).
+    pub grid: bool,
     /// Claude Code's state, as the welcome shows it (lot SH-08c).
     pub setup: crate::setup::Setup,
     /// The user's MCP servers as the settings list them (lot SH-08a), read when they open.
@@ -288,6 +292,7 @@ impl App {
             hovered: None,
             menu: None,
             prefs: false,
+            grid: false,
             setup: crate::setup::Setup::Unknown,
             servers: Vec::new(),
             model: desktop_config::sherlock::Model::default(),
@@ -397,6 +402,7 @@ impl App {
             Message::New => {
                 self.settings = None;
                 self.prefs = false;
+                self.grid = false;
                 self.attached.clear();
                 self.renaming = None;
                 self.confirm_delete = false;
@@ -533,6 +539,7 @@ impl App {
                 return self.call(move |c| c.rename(&id, &title), Message::Renamed);
             }
             Message::Settings => {
+                self.grid = false;
                 self.prefs = !self.prefs;
                 self.sidebar = false;
                 // The servers read each time the settings open: Control Room may have changed
@@ -543,6 +550,11 @@ impl App {
             }
             Message::Servers(servers) => self.servers = servers,
             Message::Setup(setup) => self.setup = setup,
+            Message::ProjectGrid => {
+                self.grid = !self.grid;
+                self.prefs = false;
+                self.sidebar = false;
+            }
             Message::CheckSetup => {
                 self.setup = crate::setup::Setup::Unknown;
                 return Task::perform(crate::setup::check(), Message::Setup);
@@ -784,6 +796,7 @@ impl App {
             Shortcut::Escape => {
                 // One thing at a time, the one over the others first.
                 let closed = self.mention.take().is_some()
+                    || std::mem::take(&mut self.grid)
                     || std::mem::take(&mut self.prefs)
                     || self.menu.take().is_some()
                     || self.renaming.take().is_some()

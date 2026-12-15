@@ -94,6 +94,13 @@ sherlock-app-model-haiku = Haiku
 sherlock-app-model-haiku-line = Le plus rapide, pour les questions simples.
 sherlock-app-more-settings = Ouvrir dans Control Room
 sherlock-app-more-settings-line = Alertes, présences, mémoire et serveurs MCP de Sherlock.
+sherlock-app-projects-line = Chaque projet a son dossier, ses consignes et sa mémoire. Choisis-en un pour voir ses conversations.
+sherlock-app-no-folder = Sans dossier
+sherlock-app-project-card-line = { $count ->
+    [one] 1 conversation
+   *[other] { $count } conversations
+} · { $when }
+sherlock-app-project-card-empty = Aucune conversation
 sherlock-app-setup-title = Prépare Sherlock
 sherlock-app-setup-line = Sherlock répond avec Claude Code, connecté à ton compte. Deux étapes avant ta première demande.
 sherlock-app-setup-installed = Claude Code installé

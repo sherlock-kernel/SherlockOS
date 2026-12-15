@@ -384,6 +384,13 @@ impl App {
 
     /// The conversation open, or the welcome, and the field; or a project's settings.
     fn conversation(&self) -> Element<'_, Message> {
+        if self.grid && self.settings.is_none() {
+            return container(self.project_grid())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(look::thread)
+                .into();
+        }
         if self.prefs {
             return container(self.preferences())
                 .width(Length::Fill)
@@ -562,6 +569,28 @@ impl App {
         }
         container(under).max_width(look::THREAD_MAX_WIDTH).into()
     }
+}
+
+/// A card of the projects' grid (lot SH-08b): its tile, its words, a click.
+fn project_card<'a>(
+    glyph: sherlock_ui::icon::Icon,
+    words: Element<'a, Message>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let p = color::palette();
+    let tile = container(ui::icon(glyph, metrics::ICON_SIZE, p.accent_text))
+        .center(metrics::ICON_SIZE + 2.0 * metrics::GAP_TIGHT)
+        .style(theme::inset);
+    button(
+        row![tile, words]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding(look::REQUEST_PADDING)
+    .style(look::suggestion)
+    .on_press(on_press)
+    .into()
 }
 
 /// A model in the composer's dropdown, by its name (lot SH-03).
@@ -1305,7 +1334,12 @@ impl App {
     /// « Projets »: each project, chosen by a click (a second click shows every
     /// conversation again), then « Nouveau projet » (lot A-28g).
     fn projects_section(&self) -> Element<'_, Message> {
-        let mut section = column![container(panel_label(t::PROJECTS.get())).padding(Padding {
+        // « Projets », a quiet button: the projects as cards (lot SH-08b).
+        let label = button(panel_label(t::PROJECTS.get()))
+            .padding(0)
+            .style(iced::widget::button::text)
+            .on_press(Message::ProjectGrid);
+        let mut section = column![container(label).padding(Padding {
             top: look::DAY_PADDING,
             bottom: 2.0,
             left: metrics::NAV_ITEM_PADDING,
@@ -1346,6 +1380,91 @@ impl App {
                 false,
                 Some(Message::Project(Edit::Open(None))),
             ))
+            .into()
+    }
+
+    /// The projects as a grid of cards (lot SH-08b): each its name, its folder, how many
+    /// conversations it holds and when it was last spoken in; a click chooses it, as in the
+    /// list. « Nouveau projet » last. « Échap » closes the grid.
+    fn project_grid(&self) -> Element<'_, Message> {
+        use sherlock_ui::icon::Icon;
+        let p = color::palette();
+        let today = day(appearance_config::epoch_now());
+        let home = std::env::var("HOME").unwrap_or_default();
+        let mut cards: Vec<Element<'_, Message>> = Vec::new();
+        for project in &self.projects {
+            let held: Vec<_> = self
+                .list
+                .iter()
+                .filter(|s| s.project.as_ref() == Some(&project.id))
+                .collect();
+            let last = held.iter().map(|s| s.updated).max();
+            let when = last
+                .and_then(day)
+                .zip(today)
+                .map(|(d, t)| look::Day::of(t, d).label());
+            let line = t::project_card_line(held.len(), when);
+            let folder = project
+                .folder
+                .as_deref()
+                .map(|f| match f.strip_prefix(&home) {
+                    Some(rest) if !home.is_empty() => format!("~{rest}"),
+                    _ => f.to_owned(),
+                })
+                .unwrap_or_else(|| t::NO_FOLDER.get().to_owned());
+            let words = column![
+                ui::ellipsis(project.name.as_str())
+                    .font(typography::UI_SEMIBOLD)
+                    .width(Length::Fill),
+                ui::ellipsis(folder)
+                    .size(look::EXCERPT_SIZE)
+                    .color(p.text_secondary)
+                    .width(Length::Fill),
+                ui::ellipsis(line)
+                    .size(look::EXCERPT_SIZE)
+                    .color(p.text_tertiary)
+                    .width(Length::Fill),
+            ]
+            .spacing(2);
+            cards.push(project_card(
+                Icon::Folder,
+                words.into(),
+                Message::Project(Edit::Pick(Some(project.id.clone()))),
+            ));
+        }
+        cards.push(project_card(
+            Icon::Plus,
+            text(t::NEW_PROJECT.get())
+                .font(typography::UI_SEMIBOLD)
+                .into(),
+            Message::Project(Edit::Open(None)),
+        ));
+        let mut grid = Column::new().spacing(look::SUGGESTION_GAP);
+        let mut cards = cards.into_iter().peekable();
+        while cards.peek().is_some() {
+            let mut line = iced::widget::Row::new().spacing(look::SUGGESTION_GAP);
+            for _ in 0..2 {
+                line = match cards.next() {
+                    Some(card) => line.push(card),
+                    None => line.push(Space::new().width(Length::Fill)),
+                };
+            }
+            grid = grid.push(line);
+        }
+        let page = column![
+            text(t::PROJECTS.get())
+                .font(typography::TITLE)
+                .size(look::WELCOME_SIZE),
+            ui::description(t::PROJECTS_LINE.get()),
+            Space::new().height(metrics::GAP_TIGHT),
+            grid,
+        ]
+        .spacing(metrics::GAP_TIGHT);
+        let page = container(page)
+            .max_width(look::SETTINGS_MAX_WIDTH)
+            .padding(look::THREAD_PADDING);
+        sherlock_ui::scroll::scroll(container(page).center_x(Length::Fill))
+            .height(Length::Fill)
             .into()
     }
 
