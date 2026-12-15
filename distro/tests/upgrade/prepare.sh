@@ -9,7 +9,9 @@
 #   prepare.sh [PREVIOUS_ISO]
 #
 # Writes distro/tests/output/upgrade/drive.img: ext4, labelled sherlockos-test, made from a
-# folder (nothing is mounted). With the network install key of the last preview, whose folder
+# folder (nothing is mounted). It also holds what the store's test installs (lot ST-08,
+# distro/tests/store/guest-store.sh): an application of Arch the disk does not have, with Arch's
+# packages, and a Flatpak test remote in flatpak/, signed by the same key. With the network install key of the last preview, whose folder
 # holds `packages` (previous.sh: the release of sherlock-kernel/packages it was published with and
 # Arch's date), also previous-drive.img beside it: that release, downloaded and laid out the same
 # way, with Arch's packages of its date, from which the upgrade test installs the preview (lot
@@ -23,6 +25,8 @@ repo=/repo
 packages="$repo/distro/output/repo"
 output="$repo/distro/tests/output/upgrade"
 tag='repo-2099.01.01-1'
+# The store's test application of Arch: in the catalog, small, its libraries the desktop's.
+store_package=galculator
 
 # shellcheck source=distro/arch/setup.sh
 . "$repo/distro/arch/setup.sh"
@@ -36,7 +40,7 @@ give_back() {
 }
 work="$(mktemp -d)"
 trap 'give_back; rm -rf "$work"' EXIT
-arch_setup git gnupg e2fsprogs >/dev/null
+arch_setup git gnupg e2fsprogs flatpak >/dev/null
 
 make_key "$work"
 install -d "$output"
@@ -91,6 +95,7 @@ make_drive() {
     # The boot marker of this run: it belongs to no package, and the system of the last preview
     # keeps its own, whose checks may be those of before (guest-upgrade.sh).
     install -m 755 "$repo/distro/image/profile/airootfs/usr/local/bin/sherlockos-boot-marker" "$drive/"
+    [[ "$image" != "$output/drive.img" ]] || "$repo/distro/tests/store/flatpak-repo.sh" "$drive/flatpak" "$KEY_ID"
 
     # Arch's packages that pacstrap of the disk's list takes, at that date, beside the databases
     # of that date: the bench's installations read nothing from the Internet. This run's date
@@ -101,7 +106,7 @@ make_drive() {
     install -d "$db"
     printf '[options]\nArchitecture = auto\n%s\nSigLevel = Never\n\n[sherlockos]\nServer = file://%s\n\n' \
         "$SHERLOCKOS_XFER" "$drive/$tag" >"$conf"
-    for repository in core extra; do
+    for repository in core extra multilib; do
         if [[ "$date" == "$snapshot" ]]; then
             printf '[%s]\nInclude = /etc/pacman.d/mirrorlist\n\n' "$repository"
         else
@@ -110,6 +115,9 @@ make_drive() {
         fi
     done >>"$conf"
     mapfile -t list < <(grep -v '^#' "$list_file" | grep -v '^$')
+    # This run's drive: the store's test application too, never installed by the key, whose list
+    # is the disk's (lot ST-08).
+    [[ "$image" != "$output/drive.img" ]] || list+=("$store_package")
     pacman --config "$conf" --dbpath "$db" -Sy >/dev/null
     pacman --config "$conf" --dbpath "$db" --cachedir "$cache" -Sw --noconfirm "${list[@]}" >/dev/null
     count=0
@@ -130,7 +138,7 @@ make_drive() {
         fi
         count=$((count + 1))
     done < <(pacman --config "$conf" --dbpath "$db" -Sp --noconfirm --print-format '%r %f' "${list[@]}")
-    for repository in core extra; do
+    for repository in core extra multilib; do
         install -D -m 644 "$db/sync/$repository.db" "$drive/arch/$date/$repository/os/x86_64/$repository.db"
     done
     printf "upgrade: %s of Arch's packages of %s on the drive\n" "$count" "$date"

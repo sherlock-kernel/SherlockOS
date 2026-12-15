@@ -477,7 +477,7 @@ Supplies, the store of Arch's and Flathub's applications (ADR 0065, `docs/store.
 | ST-05 | The sheet: description, source, licence, sandbox, plan before the password, progress, removal with its data box; screenshots from Flathub's mirror | Done (#1053, #1058) |
 | ST-06 | « Mises à jour » and « Installées », the offline states, the modules on the home page | Done (#1064, #1066) |
 | ST-07 | Sherlock: `chercher_applications`, `details_application`, the plans of an application through `sherlockos-update app`, `appliquer_plan` on the unit | Done (#1038) |
-| ST-08 | The CI: the catalog read on the reference disk; an Arch application and a Flatpak from a local test remote installed and removed | Planned |
+| ST-08 | The CI: the catalog read on the reference disk; an Arch application and a Flatpak from a local test remote installed and removed | Done (#1036) |
 | ST-09 | « Désinstaller… » in the Applications view opens the store's sheet; installed games of the `Game` category in the Games app | Done (#1069) |
 
 ## The AUR

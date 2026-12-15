@@ -661,8 +661,32 @@ Code: `discover.rs` (the list, the modules), `Shelf::recent`, `view/discover.rs`
 `discover_puts_forward_the_latest_and_the_modules` (a fake `sherlockos-update` in `fixture.rs`).
 The sizes of the modules stay in Control Room, which asks their plan.
 
-## Coming
+## The CI (ST-08)
 
-| Lot | What |
+`just test-store` (`distro/tests/store/guest-store.sh`), in the job `install` of CI distro after
+the user's journey: the disk `just test-install` made is booted in the QEMU bench with the
+bench's mirror plugged read only (`BOOT_MIRROR`, the drive of `just test-mirror`) and without a
+network card, and its boot marker runs the script as root (QEMU's fw_cfg). It fails the job when
+a step fails; the system's writes go to the bench's throwaway layer.
+
+| Step | What it checks |
 | --- | --- |
-| ST-08 | The CI: the catalog on the reference disk, an Arch application and a Flatpak installed and removed |
+| Arch's catalog | `core`, `extra` and `multilib.xml.gz` of `archlinux-appstream-data` are on the disk, well-formed (`xmllint --stream`) and of their `origin`; `galculator`'s component is a `desktop-application` whose cached icon is in `/usr/share/swcatalog/icons` |
+| An application of Arch | Arch's mirrorlist pointed at the drive (`file://`, the date of its index), and the drive's throwaway key trusted by pacman again, as the upgrade test does (it signed the disk's `sherlockos.db`, and was trusted for the installation only). A system just installed has `[multilib]` turned on without its database, and pacman then refuses every transaction (« could not find database »): the test says so and puts the mirror's, of the same date, as a first `pacman -Sy` would; the installer's fix is left over. `sherlockos-update app plan add arch:galculator` takes it from `extra`; its unit, started with `systemctl start` as root (no password), ends with `result=done` and a snapshot; `galculator` installed. The same for its removal: `galculator` gone |
+| A Flatpak | The system's `flathub` remote pointed at the drive's test remote (`flatpak remote-modify --url --gpg-import`); `flatpak update --appstream` writes its catalog where the store reads Flathub's; `flathub:org.sherlockos.BenchApp` planned with its runtime and its installed size, installed from `flathub`, then removed with its runtime |
+
+What the drive holds for it (`distro/tests/upgrade/prepare.sh`): `galculator` (an application of
+the catalog, 173 KiB to download, its libraries the desktop's) and what it needs beside the disk's
+packages, with their signatures; in `flatpak/`, an OSTree repository signed by the drive's
+throwaway key (`distro/tests/store/flatpak-repo.sh`): `org.sherlockos.BenchApp` and the runtime it
+names, `org.sherlockos.BenchPlatform`, made by hand in a few files rather than built (a real
+runtime is hundreds of MiB, and the bench never reaches Flathub, ADR 0055), with the application's
+AppStream component.
+
+Found while writing this test, with the Arch container's flatpak: flatpak (glib) puts a no-break
+space between a size and its unit (« 1.5 kB »), even with `LC_ALL=C`; the plans read « 102.6 MB »
+as 102 bytes. `sherlockos-update-apps` reads it now, and `test-apps.sh`'s flatpak prints it.
+
+What it does not check: Flathub itself and a real application of it (as WPS Office, ADR 0060);
+the store's window and Sherlock, which start these same commands and have their own tests; the
+polkit password, which root does not need.

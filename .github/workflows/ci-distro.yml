@@ -787,6 +787,12 @@ jobs:
       - name: just test-journey
         run: just test-journey
 
+      # The store (lot ST-08, docs/store.md) on that disk, the bench's mirror plugged and no
+      # network: Arch's catalog read, an application of Arch and a Flatpak of the mirror's test
+      # remote installed and removed through sherlockos-update app and its unit.
+      - name: just test-store
+        run: just test-store
+
       - name: Upload the serial logs and the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

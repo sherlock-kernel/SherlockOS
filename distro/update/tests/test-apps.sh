@@ -124,7 +124,7 @@ case "$1" in
             exit 0
         fi
         printf '\nAn application\n\n            ID: x\n           Ref: %s\n Download Size: %s\nInstalled Size: %s\n' \
-            "$ref" "$(field "$ref" 3 "$FAKE/remote" | tr _ ' ')" "$(field "$ref" 4 "$FAKE/remote" | tr _ ' ')"
+            "$ref" "$(field "$ref" 3 "$FAKE/remote" | sed 's/_/\xc2\xa0/')" "$(field "$ref" 4 "$FAKE/remote" | sed 's/_/\xc2\xa0/')"
         runtime="$(field "$ref" 5 "$FAKE/remote")"
         [[ "$runtime" == - ]] || printf '       Runtime: %s\n' "$runtime"
         printf '\n        Commit: %s\n        Parent: -\n' "$(field "$ref" 2 "$FAKE/remote")"
@@ -195,7 +195,7 @@ fresh() {
         'gtk3 gimp inkscape' 'babl gimp' 'inkscape' 'sherlockos-base' >"$root/required"
     printf '%s\n' 'inkscape' >"$root/orphans"
     : >"$root/flatpaks"
-    # Sizes as flatpak prints them, a « _ » for their space.
+    # Sizes as flatpak prints them, a « _ » for their no-break space.
     printf '%s\n' "app/org.gimp.GIMP/x86_64/stable $(printf 'a%.0s' {1..64}) 102.6_MB 268.8_MB org.gnome.Platform/x86_64/51" \
         "runtime/org.gnome.Platform/x86_64/51 $(printf 'b%.0s' {1..64}) 435.0_MB 1.1_GB -" \
         "runtime/org.gnome.Platform.Locale/x86_64/51 $(printf 'c%.0s' {1..64}) 20_MB 300_MB -" \

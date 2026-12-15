@@ -82,9 +82,10 @@ app_field() {
         END { print value }'
 }
 # Sizes as pacman (« 2.50 MiB ») or flatpak (« 102.6 MB », « 512 bytes ») print them, in bytes;
-# one per line on stdin.
+# one per line on stdin. flatpak (glib) puts a no-break space before a unit of a thousand bytes or
+# more, even with LC_ALL=C (seen by the store's CI test, lot ST-08).
 app_bytes() {
-    awk '{
+    sed 's/\xc2\xa0/ /g' | awk '{
         n = $1 + 0; u = $2
         if (u == "KiB") n *= 1024; else if (u == "MiB") n *= 1048576; else if (u == "GiB") n *= 1073741824
         else if (u == "kB") n *= 1000; else if (u == "MB") n *= 1000000; else if (u == "GB") n *= 1000000000
