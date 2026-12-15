@@ -680,6 +680,12 @@ package_sherlockos-greeter() {
     "$pkgdir/usr/lib/sherlockos/sherlockos-login-screens"
   install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-screens.policy \
     "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-screens.policy"
+  # The keyring opens with the session (lot UX-04b): the program that adds two optional lines
+  # to greetd's PAM service, and takes them out. The install recipe runs it on a new system,
+  # the migration 0016-login-keyring on one installed before; pacman keeps the file as it is
+  # changed (greetd lists it in its backup).
+  install -Dm755 distro/packages/sherlockos/greeter/sherlockos-login-keyring \
+    "$pkgdir/usr/lib/sherlockos/sherlockos-login-keyring"
 }
 
 package_sherlockos-mascot() {
@@ -758,6 +764,8 @@ package_sherlockos-hardware() {
   # (sherlockos-hardware-packages). wireless-regdb is
   # the Wi-Fi's regulatory database, which cfg80211 loads at every start (#839): here rather than
   # in the disk's list, so it reaches the systems already installed with their next update.
+  # owly (ours, distro/packages/owly) and hostapd, its hidden access point: files with Apple
+  # devices (ADR 0072), offered only where the card can; owlyd starts only when called.
   # docs/hardware.md.
   depends=(
     amd-ucode intel-ucode
@@ -767,6 +775,7 @@ package_sherlockos-hardware() {
     linux-firmware-nvidia
     wireless-regdb sof-firmware alsa-ucm-conf bluez bluez-utils power-profiles-daemon fwupd
     libnotify polkit pciutils usbutils xdg-user-dirs
+    owly hostapd
   )
   cd "sherlockos-$pkgver"
   local folder=distro/packages/sherlockos/hardware
