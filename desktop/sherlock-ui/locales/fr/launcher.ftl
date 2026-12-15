@@ -7,6 +7,7 @@ launcher-key-enter = Entrée
 launcher-applications = Applications
 launcher-nothing = Aucun résultat
 launcher-calculator = Calculatrice
+launcher-conversion = Conversion
 launcher-system = Système
 launcher-files = Fichiers
 launcher-sherlock = Sherlock
