@@ -373,3 +373,10 @@ terminal-files-sent = { $count ->
     [one] Un élément envoyé.
    *[other] { $count } éléments envoyés.
 }
+
+# Taper dans tous les panneaux d'un onglet à la fois (lot T-23).
+terminal-broadcast = Diffuser la saisie
+terminal-key-broadcast = Ctrl+Maj+M
+terminal-broadcast-stop = Arrêter
+terminal-broadcast-alone = Un seul panneau dans cet onglet : divisez-le d'abord (Ctrl+Maj+D ou Ctrl+Maj+E), puis diffusez la saisie.
+terminal-broadcast-on = Ce que vous tapez va aux { $count } panneaux de cet onglet.

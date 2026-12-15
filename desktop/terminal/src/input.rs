@@ -70,6 +70,8 @@ pub enum Action {
     /// Ctrl + Shift + O: the files of the tab's host (lot T-22). Ctrl + Shift + F is the
     /// search's already.
     Files,
+    /// Ctrl + Shift + M: what is typed goes to every pane of the tab (lot T-23).
+    Broadcast,
     /// Ctrl + Shift + Up and Down: the block of the command before, or after, down to the
     /// prompt (lot T-09).
     PreviousBlock,
@@ -156,6 +158,7 @@ pub fn shortcut(key: &Key, physical: Physical, modifiers: Modifiers) -> Option<A
             "h" => Some(Action::Hosts),
             "i" => Some(Action::Snippets),
             "o" => Some(Action::Files),
+            "m" => Some(Action::Broadcast),
             "+" | "=" => Some(Action::ZoomIn),
             _ => None,
         };

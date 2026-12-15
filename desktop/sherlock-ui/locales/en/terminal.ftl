@@ -369,3 +369,10 @@ terminal-files-sent = { $count ->
     [one] One item sent.
    *[other] { $count } items sent.
 }
+
+# Typing in every pane of a tab at once (lot T-23).
+terminal-broadcast = Broadcast input
+terminal-key-broadcast = Ctrl+Shift+M
+terminal-broadcast-stop = Stop
+terminal-broadcast-alone = Only one pane in this tab: split it first (Ctrl+Shift+D or Ctrl+Shift+E), then broadcast the input.
+terminal-broadcast-on = What you type goes to the { $count } panes of this tab.

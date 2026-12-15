@@ -248,7 +248,7 @@ impl Grid<'_> {
                     press: crate::kitty::Press::Up,
                 };
                 if let Some(bytes) = crate::kitty::encode(&event, self.pane.mode()) {
-                    self.pane.write(bytes);
+                    self.pane.keyed(bytes);
                 }
             }
             keyboard::Event::KeyPressed {
@@ -266,7 +266,7 @@ impl Grid<'_> {
                 let enter = matches!(key, keyboard::Key::Named(keyboard::key::Named::Enter))
                     && modifiers.is_empty();
                 if let (true, Some(ghost)) = (accept, &self.ghost) {
-                    self.pane.write(ghost.clone().into_bytes());
+                    self.pane.keyed(ghost.clone().into_bytes());
                 } else if enter && self.at_prompt && self.words {
                     self.publish(shell, GridEvent::Shortcut(Action::Words));
                 } else if let Some(action) = self
@@ -298,7 +298,7 @@ impl Grid<'_> {
                     .flatten()
                     .or_else(|| input::bytes(key, text.as_deref(), *modifiers, self.pane.mode()))
                 {
-                    self.pane.write(bytes);
+                    self.pane.keyed(bytes);
                     state.hovered = None;
                 }
                 shell.capture_event();
