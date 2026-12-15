@@ -107,6 +107,8 @@ Linked dynamically or started as separate programs, never copied into this repos
 | Xwayland | X11 applications | MIT |
 | greetd (lots D-24, in review) | Login screen daemon, spoken to over its socket | GPL-3.0 |
 | gnome-keyring, polkit agents, xdg-desktop-portal | Session services, when installed | Their own free licenses |
+| Owly (`owly`, `owlyd`), by T4T5 | AWDL and AirDrop in user space: the radio service and the command the sharing agent drives (ADR 0072). Packaged from upstream's sources with three patches (`distro/packages/owly`), started as separate programs | MIT |
+| hostapd | The hidden access point of Owly's exclusive mode on cards with no ad-hoc mode | BSD-3-Clause |
 | Claude Code | The model behind Sherlock: started by `sherlockd` with the user's own installation and subscription | Proprietary, Anthropic's terms. Never shipped nor modified by SherlockOS |
 
 The packages of the future system image (`distro/`) are built from upstream sources and keep

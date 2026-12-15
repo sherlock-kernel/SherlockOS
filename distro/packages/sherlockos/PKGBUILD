@@ -747,6 +747,8 @@ package_sherlockos-hardware() {
   # (sherlockos-hardware-packages). wireless-regdb is
   # the Wi-Fi's regulatory database, which cfg80211 loads at every start (#839): here rather than
   # in the disk's list, so it reaches the systems already installed with their next update.
+  # owly (ours, distro/packages/owly) and hostapd, its hidden access point: files with Apple
+  # devices (ADR 0072), offered only where the card can; owlyd starts only when called.
   # docs/hardware.md.
   depends=(
     amd-ucode intel-ucode
@@ -756,6 +758,7 @@ package_sherlockos-hardware() {
     linux-firmware-nvidia
     wireless-regdb sof-firmware alsa-ucm-conf bluez bluez-utils power-profiles-daemon fwupd
     libnotify polkit pciutils usbutils xdg-user-dirs
+    owly hostapd
   )
   cd "sherlockos-$pkgver"
   local folder=distro/packages/sherlockos/hardware
