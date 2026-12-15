@@ -130,6 +130,27 @@ mod tests {
             Helper::Program(script)
         }
 
+        /// A helper as PAM with a fingerprint reader: it tells to place a finger, then takes
+        /// the finger when the file `finger` is there, else asks for the password `juste`.
+        fn helper_with_reader(&self) -> Helper {
+            let script = self.dir.join("helper-reader");
+            std::fs::write(
+                &script,
+                format!(
+                    "#!/bin/sh\nread cookie\necho \"$1 $cookie\" >> {dir}/asked\n\
+                     echo 'PAM_TEXT_INFO Place your finger on the fingerprint reader'\n\
+                     if [ -e {dir}/finger ]; then echo SUCCESS; exit 0; fi\n\
+                     echo 'PAM_ERROR_MSG Verification timed out'\n\
+                     echo 'PAM_PROMPT_ECHO_OFF Mot de passe\\302\\240: '\nread password\n\
+                     if [ \"$password\" = juste ]; then echo SUCCESS; else echo FAILURE; fi\n",
+                    dir = self.dir.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Helper::Program(script)
+        }
+
         /// polkit's question, on a thread: its answer once the agent ends it.
         fn begin_on(
             &self,
@@ -155,8 +176,14 @@ mod tests {
                     &(
                         "org.example.do",
                         "Authentication is required",
-                        "",
-                        HashMap::<String, String>::new(),
+                        "system-software-update",
+                        HashMap::from([
+                            ("polkit.caller-pid", "1"),
+                            ("polkit.subject-pid", "4242"),
+                            ("unit", "cups.service\n\u{202E}"),
+                            ("verb", "restart"),
+                            ("secret", "kept away"),
+                        ]),
                         cookie.as_str(),
                         vec![identity],
                     ),
@@ -195,6 +222,17 @@ mod tests {
         assert_eq!(asked.cookie, "cookie-1");
         assert_eq!(asked.message, "Authentication is required");
         assert!(!asked.again);
+        // The application that asks: the process the action is for, not pid 1 that relays it.
+        assert_eq!(asked.subject, Some(4242));
+        assert_eq!(asked.icon, "system-software-update");
+        // Only the details shown are kept, cleaned.
+        assert_eq!(
+            asked.details.iter().collect::<Vec<_>>(),
+            [
+                (&"unit".to_owned(), &"cups.service".to_owned()),
+                (&"verb".to_owned(), &"restart".to_owned())
+            ]
+        );
         asked.answer(Some(Secret::new("faux".into())));
         let Some(Event::Asked(asked)) = zbus::block_on(events.next()) else {
             panic!("asked again");
@@ -246,5 +284,79 @@ mod tests {
         );
         assert!(question.join().unwrap().is_err());
         assert!(!bus.dir.join("asked").exists(), "the helper never ran");
+    }
+
+    /// The desktop's agent (lot UX-01): the helper runs while the question shows.
+    #[test]
+    fn a_conversing_question_tells_what_pam_says_and_takes_the_password_when_asked() {
+        use system_services::agent::Said;
+        let bus = Bus::start("converse");
+        let client = bus.connect();
+        let helper = bus.helper_with_reader();
+        let mut events = zbus::block_on(agent::serve_conversing(&client, "c4", helper)).unwrap();
+        let question = bus.begin_on(&client, "cookie-4");
+        let mut next = || zbus::block_on(events.next()).unwrap();
+        let Event::Asked(asked) = next() else {
+            panic!("asked");
+        };
+        assert!(!asked.again);
+        // PAM's words, before anything is typed: the reader, then its time out.
+        assert_eq!(next(), Event::Said("cookie-4".into(), Said::Fingerprint));
+        assert_eq!(
+            next(),
+            Event::Said(
+                "cookie-4".into(),
+                Said::Error("Verification timed out".into())
+            )
+        );
+        asked.answer(Some(Secret::new("faux".into())));
+        let Event::Asked(asked) = next() else {
+            panic!("asked again");
+        };
+        assert!(asked.again, "a wrong password is asked again");
+        assert_eq!(next(), Event::Said("cookie-4".into(), Said::Fingerprint));
+        asked.answer(Some(Secret::new("juste".into())));
+        // The words of the second helper, then the end.
+        let mut last = next();
+        while matches!(last, Event::Said(..)) {
+            last = next();
+        }
+        assert_eq!(last, Event::Done("cookie-4".into(), true));
+        assert!(question.join().unwrap().is_ok());
+        let asked = std::fs::read_to_string(bus.dir.join("asked")).unwrap();
+        assert_eq!(asked.lines().count(), 2, "one helper for each try");
+    }
+
+    #[test]
+    fn a_finger_is_enough_and_a_cancelled_conversation_stops_its_helper() {
+        use system_services::agent::Said;
+        let bus = Bus::start("finger");
+        let client = bus.connect();
+        let helper = bus.helper_with_reader();
+        let mut events = zbus::block_on(agent::serve_conversing(&client, "c5", helper)).unwrap();
+        // The finger is on the reader: no password is ever asked.
+        std::fs::write(bus.dir.join("finger"), "").unwrap();
+        let question = bus.begin_on(&client, "cookie-5");
+        let mut next = || zbus::block_on(events.next()).unwrap();
+        let Event::Asked(_) = next() else {
+            panic!("asked");
+        };
+        assert_eq!(next(), Event::Said("cookie-5".into(), Said::Fingerprint));
+        assert_eq!(next(), Event::Done("cookie-5".into(), true));
+        assert!(question.join().unwrap().is_ok());
+        std::fs::remove_file(bus.dir.join("finger")).unwrap();
+
+        // Cancelled while PAM waits for the password: the question fails.
+        let question = bus.begin_on(&client, "cookie-6");
+        let Event::Asked(asked) = next() else {
+            panic!("asked");
+        };
+        asked.answer(None);
+        let mut last = next();
+        while matches!(last, Event::Said(..)) {
+            last = next();
+        }
+        assert_eq!(last, Event::Done("cookie-6".into(), false));
+        assert!(question.join().unwrap().is_err());
     }
 }

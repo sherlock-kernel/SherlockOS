@@ -429,7 +429,15 @@ pub fn toggle<'a, Message: Clone + 'a>(
     on: bool,
     on_toggle: Option<fn(bool) -> Message>,
 ) -> Control<'a, Message> {
-    let on_press = on_toggle.map(|f| f(!on));
+    toggle_to(on, on_toggle.map(|f| f(!on)))
+}
+
+/// The same toggle, for one switch among others of a list: `on_press` is the message of the
+/// value it switches to, `None` disabled.
+pub fn toggle_to<'a, Message: Clone + 'a>(
+    on: bool,
+    on_press: Option<Message>,
+) -> Control<'a, Message> {
     let mut control = Control::new(
         space(),
         theme::toggle_press,

@@ -27,6 +27,13 @@ fn window() -> IcedXdgWindowSettings {
 
 /// Runs the application until its window closes.
 pub fn run(asked: Asked) -> Result<(), iced_exwlshell::Error> {
+    // One Wayland connection for the whole program (lot A-47), as Inquiry's: the runtime's,
+    // which the drops and the text clipboard use too, on a queue of their own (`dnd`).
+    let connection = wayland_client::Connection::connect_to_env().ok();
+    if let Some(connection) = &connection {
+        crate::dnd::share(connection.clone());
+        iced_exwlshell::set_text_clipboard(|| Box::new(crate::dnd::SessionText));
+    }
     let boot = move || {
         let (mut app, task) = App::new(crate::conversations::client(), Some(asked.clone()));
         let open = app.open_window(window());
@@ -47,6 +54,7 @@ pub fn run(asked: Asked) -> Result<(), iced_exwlshell::Error> {
                 start_mode: StartMode::Background,
                 ..LayerShellSettings::default()
             },
+            with_connection: connection.map(Into::into),
             gestures: true,
             ..ExWlSettings::default()
         })

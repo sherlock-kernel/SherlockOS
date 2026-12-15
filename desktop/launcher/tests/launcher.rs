@@ -231,6 +231,27 @@ fn only_the_launcher_keys_are_taken() {
         key(keyboard::key::Named::Escape),
         Some(Message::Key(app::Key::Escape))
     ));
+    // Ctrl + K: the selected result's actions (lot A-46); K alone is typed.
+    let letter = |modifiers| {
+        let k = keyboard::Key::Character("k".into());
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: k.clone(),
+            modified_key: k,
+            physical_key: keyboard::key::Physical::Unidentified(
+                keyboard::key::NativeCode::Unidentified,
+            ),
+            location: keyboard::Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        });
+        app::on_event(event, iced::event::Status::Captured, Id::unique())
+    };
+    assert!(matches!(
+        letter(keyboard::Modifiers::CTRL),
+        Some(Message::Key(app::Key::Actions))
+    ));
+    assert!(letter(keyboard::Modifiers::empty()).is_none());
 }
 
 #[test]
@@ -449,6 +470,8 @@ fn the_surface_is_resized_when_the_rows_change() {
     assert!(launcher.update(Message::Query("k".into())).units() > 0);
 }
 
+/// Lot A-46: a right click shows the application's actions in place of the results: « Ouvrir »
+/// and « Garder dans le Dock »; Enter on the second keeps it, and the results come back.
 #[test]
 fn a_right_click_keeps_an_application_in_the_dock() {
     let dir = std::env::temp_dir().join(format!("launcher-dock-{}", std::process::id()));
@@ -459,8 +482,14 @@ fn a_right_click_keeps_an_application_in_the_dock() {
     let mut launcher = launcher.with_dock_file(path.clone());
     let _ = launcher.update(Message::Query("kit".into()));
     settled(&mut launcher);
+    let results: Vec<String> = launcher.hits().map(|h| h.title.clone()).collect();
     let _ = launcher.update(Message::Menu(0));
-    assert_eq!(launcher.menu, Some((0, false)));
+    assert!(launcher.actions.is_some());
+    let titles: Vec<String> = launcher.hits().map(|h| h.title.clone()).collect();
+    assert_eq!(titles, ["Kitty", sherlock_ui::dock::text::KEEP.get()]);
+    assert_eq!(launcher.sections[0].title, look::text::ACTIONS.get());
+    // Later than the first settling, which already took the clock 5 s ahead.
+    let _ = launcher.update(Message::Frame(Instant::now() + Duration::from_secs(10)));
     let mut ui = Simulator::with_size(
         launcher::settings(),
         (look::WIDTH, launcher.height()),
@@ -469,18 +498,23 @@ fn a_right_click_keeps_an_application_in_the_dock() {
     assert!(ui.find(sherlock_ui::dock::text::KEEP.get()).is_ok());
     drop(ui);
     assert!(capture(&launcher, "launcher-menu").expect("screenshot written") > 2_000);
-    let _ = launcher.update(Message::Pin);
+    let _ = launcher.update(Message::Key(app::Key::Down));
+    let _ = launcher.update(Message::Key(app::Key::Enter));
     let text = std::fs::read_to_string(&path).expect("dock file");
     assert_eq!(text, "[Dock]\nPinned=firefox;kitty;\n");
-    assert_eq!(launcher.menu, None);
-    // Pinned: « Retirer du Dock »; Escape closes the menu, not the launcher.
-    let _ = launcher.update(Message::Menu(0));
-    assert_eq!(launcher.menu, Some((0, true)));
+    assert!(launcher.actions.is_none() && !launcher.closing);
+    let back: Vec<String> = launcher.hits().map(|h| h.title.clone()).collect();
+    assert_eq!(back, results, "the results come back");
+    // Pinned: « Retirer du Dock »; Ctrl + K opens the selected one's too, Escape comes back
+    // to the results, not closing the launcher.
+    let _ = launcher.update(Message::Key(app::Key::Actions));
+    assert_eq!(
+        launcher.hits().nth(1).map(|h| h.title.as_str()),
+        Some(sherlock_ui::dock::text::UNPIN.get())
+    );
     let _ = launcher.update(Message::Key(app::Key::Escape));
-    assert_eq!(launcher.menu, None);
+    assert!(launcher.actions.is_none());
     assert!(!launcher.closing);
-    // Without its menu, nothing is pinned.
-    let _ = launcher.update(Message::Pin);
     assert_eq!(std::fs::read_to_string(&path).expect("dock file"), text);
     let _ = std::fs::remove_dir_all(&dir);
 }

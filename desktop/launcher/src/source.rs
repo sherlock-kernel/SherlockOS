@@ -61,6 +61,12 @@ pub enum Action {
     Ask(String),
     /// « Reprendre la conversation »: back to Sherlock's panel as it was left (lot A-40).
     Resume,
+    /// Sherlock's panel, a new conversation, this request written in its field and not sent
+    /// (lot A-46, as Evidence's « Demander à Sherlock »).
+    Draft(String),
+    /// Keeps the application in the dock, or takes it out: its id, and whether to keep it
+    /// (lot A-46).
+    Pin(String, bool),
     /// Shown, does nothing.
     Disabled,
 }
@@ -84,6 +90,10 @@ pub struct Hit {
     pub action: Action,
     /// The desktop file id of an application, which its menu pins to the dock.
     pub app: Option<String>,
+    /// What else can be done with it, Ctrl + K or a right click away (lot A-46): each is a
+    /// row of its own; the launcher adds « Ouvrir » before them, and the dock for an
+    /// application.
+    pub actions: Vec<Hit>,
 }
 
 /// A query: as typed, and folded into terms (`crate::search::terms`).
@@ -113,6 +123,11 @@ pub trait Source: Send {
     fn reserved(&self) -> usize {
         0
     }
+    /// Its results on an empty query, `limit` at most: the applications started last (lot
+    /// A-45). Most sources have none.
+    fn recent(&self, _limit: usize) -> Vec<Hit> {
+        Vec::new()
+    }
 }
 
 /// The results of one source.
@@ -120,6 +135,26 @@ pub trait Source: Send {
 pub struct Section {
     pub title: &'static str,
     pub hits: Vec<Hit>,
+}
+
+/// The sections of an empty query: each source's recent results, `limit` in all.
+pub fn recent(sources: &[Box<dyn Source>], limit: usize) -> Vec<Section> {
+    let mut left = limit;
+    let mut sections = Vec::new();
+    for source in sources {
+        if left == 0 {
+            break;
+        }
+        let hits = source.recent(left);
+        left = left.saturating_sub(hits.len());
+        if !hits.is_empty() {
+            sections.push(Section {
+                title: sherlock_ui::launcher::text::RECENT.get(),
+                hits,
+            });
+        }
+    }
+    sections
 }
 
 /// Asks the sources in their order, `per_section` results each and `limit` in all, leaving
