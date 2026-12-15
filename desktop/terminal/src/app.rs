@@ -668,6 +668,13 @@ impl App {
             GridEvent::Shortcut(action) => return self.action(action),
             GridEvent::Selected(text) => return iced::clipboard::write_primary(text),
             GridEvent::Menu(at, link) => self.menu = Some(Menu { at, link }),
+            GridEvent::Open(url) if url.starts_with("file://") => {
+                // Another machine's file, in a pane of ssh or of a container, is not ours.
+                let here = self.panes.get(&id).is_some_and(|p| p.inside.is_none());
+                if let Some(path) = here.then(|| crate::files::target(&url)).flatten() {
+                    crate::files::open(&path);
+                }
+            }
             GridEvent::Open(url) => sherlock_app::outside::open_link(&url),
         }
         Task::none()
