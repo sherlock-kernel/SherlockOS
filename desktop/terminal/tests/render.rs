@@ -379,6 +379,87 @@ mod tests {
         drop(term);
     }
 
+    /// A pane that runs `sh`, reads one line and prints it back: what a drop types.
+    fn reader(id: u64, sender: mpsc::UnboundedSender<(u64, Note)>) -> Pane {
+        let launch = Launch {
+            command: [
+                "sh",
+                "-c",
+                "printf 'pret\\n'; read -r ligne; printf 'lu:%s|\\n' \"$ligne\"; sleep 5",
+            ]
+            .map(String::from)
+            .to_vec(),
+            directory: Some(std::env::temp_dir()),
+            inside: None,
+            read_back: false,
+        };
+        let size = GridSize {
+            columns: 60,
+            lines: 10,
+        };
+        Pane::spawn(id, &launch, size, (8.0, 18.0), sender).unwrap()
+    }
+
+    /// The text pane `id` shows, its wrapped rows joined.
+    fn shown(app: &App, id: u64) -> String {
+        let term = app.panes[&id].term.lock();
+        (0..10)
+            .map(|l| {
+                term.bounds_to_string(
+                    Point::new(Line(l), Column(0)),
+                    Point::new(Line(l), Column(59)),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    }
+
+    /// Lot T-03: a drop is typed in the pane under the pointer, which takes the keyboard:
+    /// files as their paths quoted for the shell, separated by spaces.
+    #[test]
+    fn files_dropped_on_a_pane_are_typed_there_as_quoted_paths() {
+        use terminal::dnd::Drop;
+        use terminal::dropped::Dropped;
+        let (sender, mut receiver) = mpsc::unbounded();
+        let mut app = App::new(Launch::default(), None);
+        app.add_tab(reader(1, sender.clone()));
+        app.add_split(reader(2, sender), iced::widget::pane_grid::Axis::Vertical);
+        // The left pane takes the keyboard back; the drop lands on the right one.
+        let _ = app.update(Message::Grid(1, GridEvent::Focus));
+        assert_eq!(app.tabs[0].panes.get(app.tabs[0].focus), Some(&1));
+        // A frame drawn notes where the panes are.
+        {
+            let mut ui = Simulator::with_size(terminal::settings(), size(), app.view());
+            let _ = ui.snapshot(&theme::theme()).unwrap();
+        }
+        let right = app.places.borrow()[&2];
+        let left = app.places.borrow()[&1];
+        assert!(right.x > left.x, "{left:?} {right:?}");
+        let mut ready = 0;
+        assert!(wait_for(&mut receiver, |n| {
+            ready += usize::from(matches!(n, Note::Wakeup));
+            ready >= 2
+        }));
+        let dropped = Dropped::Paths(vec![
+            PathBuf::from("/home/lea/notes.txt"),
+            PathBuf::from("/home/lea/Mes captures/l'écran.png"),
+        ]);
+        let at = (right.x + right.width / 2.0, right.y + right.height / 2.0);
+        let _ = app.update(Message::Dropped(Drop { at, dropped }));
+        assert_eq!(app.tabs[0].panes.get(app.tabs[0].focus), Some(&2));
+        app.panes[&2].write(b"\r".to_vec());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let want = r"lu:/home/lea/notes.txt '/home/lea/Mes captures/l'\''écran.png'|";
+        while Instant::now() < deadline && !shown(&app, 2).contains("lu:") {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let text = shown(&app, 2);
+        // What the shell read back: the typed words, quotes included (`read -r` keeps them;
+        // it drops the space typed after the last path).
+        assert!(text.contains(want), "{text}");
+        assert!(!shown(&app, 1).contains("lu:"));
+    }
+
     #[test]
     fn a_shell_that_fails_keeps_its_pane_and_one_that_ends_well_closes_it() {
         let mut app = app_with("$ make\r\nmake: *** Pas de règle\r\n");
