@@ -4522,3 +4522,94 @@ fn dragging_still_works_after_a_click_and_a_shift_click_through_the_widgets() {
     through_widgets(&mut bench, (at(5).0, at(5).1 + 40.0), vec![]);
     assert_eq!(dragged(&sent).map(|d| d.len()), Some(9));
 }
+
+/// The window drawn at `scale` over a background of `under`, as the compositor would over the
+/// desktop: RGBA rows from the top.
+fn over(app: &App, scale: f32, under: iced::Color) -> ::image::RgbaImage {
+    use iced::advanced::renderer::{Headless, Style};
+    use iced::mouse;
+    use iced_test::core::theme::Base;
+    use iced_test::core::{clipboard, time, window};
+    use iced_test::runtime::{UserInterface, user_interface};
+    let (width, height) = metrics::REFERENCE_WINDOW;
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    // The simulator loads the fonts of the settings, once for the process.
+    let _ = simulator::Simulator::with_size(settings, (width, height), app.view());
+    let mut renderer = iced_test::futures::futures::executor::block_on(
+        <iced_test::renderer::Renderer as Headless>::new(
+            typography::UI,
+            Pixels(typography::UI_SIZE),
+            std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+        ),
+    )
+    .expect("renderer");
+    let mut ui = UserInterface::build(
+        app.view(),
+        iced::Size::new(width, height),
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[Event::Window(window::Event::RedrawRequested(
+            time::Instant::now(),
+        ))],
+        mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    let theme = theme::window_theme();
+    let base = theme.base();
+    ui.draw(
+        &mut renderer,
+        &theme,
+        &Style {
+            text_color: base.text_color,
+        },
+        mouse::Cursor::Unavailable,
+    );
+    let physical = iced::Size::new(
+        (width * scale).round() as u32,
+        (height * scale).round() as u32,
+    );
+    let rgba = renderer.screenshot(physical, scale, under);
+    ::image::RgbaImage::from_raw(physical.width, physical.height, rgba).expect("capture")
+}
+
+/// Beside Evidence's glass sidebar, the desktop showed through a column of the window (lots
+/// E-22, Q-289): right of the glass, no pixel changes when the window is drawn over black, then
+/// over white, at 100, 125, 150 and 200 %, in both themes.
+#[test]
+fn no_desktop_shows_between_the_sidebar_and_the_listing() {
+    for which in [Theme::Light, Theme::Dark] {
+        let _theme = crate::testing::in_theme(which);
+        let mut bench = Bench::new("seam");
+        // No fade under way: both drawings show the same window.
+        bench.app.settle();
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let black = over(&bench.app, scale, iced::Color::BLACK);
+            let white = over(&bench.app, scale, iced::Color::WHITE);
+            let edge = (metrics::SIDEBAR_WIDTH * scale).ceil() as u32;
+            let through: Vec<_> = black
+                .enumerate_pixels()
+                .filter(|(x, y, b)| {
+                    let w = white.get_pixel(*x, *y);
+                    *x >= edge && (0..3).any(|i| w[i].abs_diff(b[i]) > 2)
+                })
+                .map(|(x, y, _)| (x, y))
+                .collect();
+            assert!(
+                through.is_empty(),
+                "{which:?} at {scale}: the desktop shows through {} pixels, first {:?}",
+                through.len(),
+                &through[..through.len().min(8)]
+            );
+        }
+    }
+}
