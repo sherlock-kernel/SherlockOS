@@ -341,7 +341,7 @@ mod tests {
         assert!(app.panel.is_none());
         assert_eq!(
             app.notice.as_deref(),
-            Some("Rien à expliquer : lance d'abord une commande.")
+            Some("Rien à expliquer\u{a0}: lance d'abord une commande.")
         );
     }
 
@@ -1077,9 +1077,9 @@ mod tests {
             "RECETTES DU PROJET",
             "just verifier",
             "Ouvrir un terminal dedans",
-            "bac à sable : essai-smithay",
+            "bac à sable\u{a0}: essai-smithay",
             "api-spring",
-            "Ctrl+K : palette de commandes",
+            "Ctrl+K\u{a0}: palette de commandes",
             "21:46",
         ] {
             assert!(found(&app, text) || found_at(&app, text, BOARD), "{text}");

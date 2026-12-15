@@ -98,7 +98,7 @@ const FRENCH: Said = Said {
     results: ["Échap", "Entrée", "APPLICATIONS"],
     system: ["Éteindre", "Éteins l'ordinateur"],
     plan: ["Attend ton accord", "J'utilise l'outil containers list"],
-    journal: ["restart, avec ton accord", "Lecture : list_packages"],
+    journal: ["restart, avec ton accord", "Lecture\u{a0}: list_packages"],
 };
 
 const ENGLISH: Said = Said {
