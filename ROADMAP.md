@@ -580,7 +580,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-04b | Control Room's Bluetooth page: the same, with the modes' full names | In review |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | In progress (EB-05a, EB-05b) |
 | EB-05a | Wear detection in the service: when to pause and resume, the players whose sound goes to the earbuds, the setting in `earbuds.conf` | In review |
-| EB-05b | « Mettre en pause quand tu retires un écouteur » in Control Room's Bluetooth page | Planned |
+| EB-05b | « Mettre en pause quand tu retires un écouteur » in Control Room's Bluetooth page | In review |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
 | EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Planned |
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Planned |

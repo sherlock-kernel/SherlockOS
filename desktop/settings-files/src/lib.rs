@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use appearance_config::AppearanceConfig;
 use desktop_config::{
-    alerts, clipboard, games, graphics, keyboard, locale, lock, pointer, power, sherlock, time,
-    touchpad, wallpaper,
+    alerts, clipboard, earbuds, games, graphics, keyboard, locale, lock, pointer, power, sherlock,
+    time, touchpad, wallpaper,
 };
 use dock_config::DockConfig;
 use dock_config::bar::BarConfig;
@@ -38,6 +38,8 @@ pub struct Paths {
     pub sherlock: PathBuf,
     /// Whether the desktop shows the games and their launchers (issue #944).
     pub games: PathBuf,
+    /// Whether the playback pauses when an earbud leaves the ear (ADR 0073).
+    pub earbuds: PathBuf,
     /// The card that renders the session (lot D-40).
     pub graphics: PathBuf,
     /// The session's language and region, `$XDG_CONFIG_HOME/locale.conf`, and whether the
@@ -74,6 +76,7 @@ impl Paths {
             alerts: desktop.join(alerts::FILE),
             sherlock: desktop.join(sherlock::FILE),
             games: desktop.join(games::FILE),
+            earbuds: desktop.join(earbuds::FILE),
             graphics: desktop.join(graphics::FILE),
             locale: config_home.join(locale::FILE),
             time: desktop.join(time::FILE),
@@ -107,6 +110,7 @@ impl Paths {
             alerts: alerts::config_file(var)?,
             sherlock: sherlock::config_file(var)?,
             games: games::config_file(var)?,
+            earbuds: earbuds::config_file(var)?,
             graphics: graphics::config_file(var)?,
             locale: std::env::var_os("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
@@ -149,6 +153,7 @@ pub enum File {
     Sherlock,
     Games,
     Bar,
+    Earbuds,
 }
 
 impl Paths {
@@ -171,6 +176,7 @@ impl Paths {
             File::Sherlock => &self.sherlock,
             File::Games => &self.games,
             File::Bar => &self.bar,
+            File::Earbuds => &self.earbuds,
         }
     }
 }
@@ -186,7 +192,7 @@ impl File {
         }
     }
 
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Appearance,
         Self::Dock,
         Self::Wallpaper,
@@ -203,6 +209,7 @@ impl File {
         Self::Sherlock,
         Self::Games,
         Self::Bar,
+        Self::Earbuds,
     ];
 }
 
@@ -225,6 +232,7 @@ pub struct Settings {
     pub sherlock: sherlock::Config,
     pub games: games::Config,
     pub bar: BarConfig,
+    pub earbuds: earbuds::Config,
 }
 
 impl Settings {
@@ -329,6 +337,11 @@ impl Settings {
                 self.games = config;
                 problems.iter().map(ToString::to_string).collect()
             }
+            File::Earbuds => {
+                let (config, problems) = earbuds::Config::parse_lenient(text);
+                self.earbuds = config;
+                problems.iter().map(ToString::to_string).collect()
+            }
             File::Bar => {
                 let (config, problems) = BarConfig::parse(text);
                 self.bar = config;
@@ -360,6 +373,7 @@ impl Settings {
             File::Sherlock => self.sherlock = other.sherlock,
             File::Games => self.games = other.games,
             File::Bar => self.bar = other.bar,
+            File::Earbuds => self.earbuds = other.earbuds,
         }
     }
 
@@ -414,6 +428,7 @@ impl Settings {
             File::Sherlock => self.sherlock.write_into(text),
             File::Games => self.games.write_into(text),
             File::Bar => self.bar.write_into(text),
+            File::Earbuds => self.earbuds.write_into(text),
         }
     }
 
