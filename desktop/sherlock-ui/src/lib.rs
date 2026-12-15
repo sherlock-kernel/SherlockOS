@@ -28,6 +28,7 @@ pub mod cursor;
 pub mod decorations;
 pub mod dock;
 pub mod drag;
+pub mod dynamic_lock;
 pub mod evidence;
 pub mod games;
 pub mod games_compat;

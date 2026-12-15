@@ -7,10 +7,21 @@
 //! - `aap`: AirPods' protocol (AAP, on L2CAP PSM `0x1001`), from LibrePods' documentation: the
 //!   frames the computer sends, and a bounded parser of everything the earbuds send.
 //!
-//! Nothing here touches Bluetooth: the frames are bytes in and bytes out, so that every rule is
-//! tested on recorded frames. The session service that opens the channel is lot EB-03.
+//! - The channel and the conversation on it (lot EB-03a): `link`, a socket of sequential
+//!   packets (L2CAP for AirPods), bounded at every read; `driver`, the conversation with one pair,
+//!   on a thread of its own.
+//! - What the service publishes (lot EB-03b): `bluez`, which devices get a channel and when one
+//!   is tried again; `bus`, the entries on the session bus and how the bar and Control Room read
+//!   them.
+//!
+//! `model` and `aap` touch no Bluetooth: bytes in, bytes out, tested on recorded frames. The
+//! session service that ties it all is lot EB-03.
 
 pub mod aap;
+pub mod bluez;
+pub mod bus;
+pub mod driver;
+pub mod link;
 pub mod model;
 
 pub use model::{Batteries, Battery, Mode, Placement, State, Wear};

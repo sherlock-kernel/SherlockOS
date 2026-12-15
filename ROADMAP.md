@@ -170,7 +170,11 @@ on the desktop, is still to be checked on the reference laptop.
 | D-23c to D-23f | Notification bubbles: texts and actions inside, close and swipe, piles by application, notification centre, Do not disturb, the macOS « × » badge | Done |
 | D-32 | Battery, brightness and power profiles: in the bar, and Control Room's « Énergie » page | Done |
 | D-79a | « En cours de lecture » in the clock's panel: the MPRIS players of the session, the one shown, its track and its position counted from its rate (`docs/bar.md`) | Done (#1154) |
-| D-79b | « En cours de lecture »: the players followed on the session bus without polling (`NameOwnerChanged`, `PropertiesChanged`, `Seeked`), and what the card asks of them | In review (#1157) |
+| D-79b | « En cours de lecture »: the players followed on the session bus without polling (`NameOwnerChanged`, `PropertiesChanged`, `Seeked`), and what the card asks of them | Done (#1157) |
+| D-79c | « En cours de lecture »: the picture of a track from a file, HTTPS (YouTube's thumbnail) or a `data:` address, off the interface thread, bounded in bytes and time, cut square, kept | Done (#1159) |
+| D-79d | « En cours de lecture »: its room in the clock's panel, the notification centre giving it up first; its glyphs (play, pause, previous, next) and words; the picture's corners rounded in its pixels | Done (#1164) |
+| D-79e | « En cours de lecture »: the card's state in the bar, the player shown, its picture and the application's icon asked for while the panel is open, what its buttons ask as the player allows, the time that moves, how it arrives and leaves | Done (#1166) |
+| D-79f | « En cours de lecture »: the card under the calendar, its picture or the application's icon, its title and artist or site, previous, play or pause and next as the player allows, the progress that seeks, a dot per player, a click that raises the player; it arrives and leaves with the motion of a row | In review (#1168) |
 
 ### Dock
 
@@ -435,6 +439,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | S-16 | Multilib: Arch's `[multilib]` repository, on the key and on installed systems (migration `0010-multilib`), no 32-bit package installed until Steam (J-12) | Done (#683) |
 | S-17a, S-17b | Our desktop in packages: greeter and mascot packaged, greetd set up, `/usr/lib/sherlockos`; the key and the disk boot to our login screen | Done (#519, #520) |
 | S-18 | Docker Engine, Compose, cgroups v2: the daemon started with the system, the administrators in the group `docker`, its data in subvolumes of its own | Done (#682) |
+| S-40 | Memory swap (ADR 0071): zram by default (`zram-generator`, half the memory up to 8 GiB, zstd, the kernel tuned as Pop!_OS), then a swap file of 4 to 8 GiB in its own subvolume `@swap` at priority 10, made by the installer and the migration `0016-swap` on a disk with 64 GiB free; « Mémoire d'échange » in Control Room's « À propos » | In review |
 | S-19a to S-19d | Automatic updates: `sherlockos-update` follows the signed index, installs at the time set with snapshots before and after, its service and notifications, the weekly move of the Arch archive date | Done (#509, #510, #511, #521) |
 | S-25c to S-25j | Updates without installing again: the installed system follows `[sherlockos]`, migrations of what no package owns, the upgrade test from the last preview, GRUB written again, Flatpak, `.pacnew` files, firmware told (ADR 0052, proposed) | Done (#636 to #644) |
 | S-26 | The everyday programs with the desktop: a browser, a terminal, Flatpak and printing | Done (#648) |
@@ -578,7 +583,10 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | --- | --- | --- |
 | EB-01 | ADR 0073: a session service, one interface and a family per protocol, the microphone policy, the case opening, Fast Pair's feasibility | Done (#1151) |
 | EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames (`docs/earbuds.md`) | Done (#1152) |
-| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | Planned |
+| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | In progress (EB-03a, EB-03b, EB-03c) |
+| EB-03a | The channel (L2CAP, bounded reads) and the conversation with one pair on a thread, tested against fake earbuds on a socket pair | Done (#1160) |
+| EB-03b | Which devices get a channel and when one is tried again; the entries on the session bus and their readers | Done (#1161) |
+| EB-03c | The service's loop, the program, the session and the package | Planned |
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
@@ -641,6 +649,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-20 | GTK and Qt applications: our font, icons, accent, contrast and animation settings | Planned |
 | UX-21 to UX-24 | Polish: the sound set, micro-interactions, materials and hairlines, icons | Planned |
 | UX-25 to UX-29 | What would make it ours: motion with an origin, the case in the bar, the lens, the action panel, undo instead of confirm | Planned |
+| UX-30 | The saved Wi-Fi networks apart from the others, in the bar's list and in Control Room, where every saved one is listed and managed (forgotten, joined automatically or not, metered, its password shown) | In progress (UX-30a) |
+| UX-30a | The bar's Wi-Fi list in its parts, a first part of UX-30: the network in use, « Réseaux connus » (the saved ones around), « Autres réseaux » by signal with « Autre réseau… », then « Réglages Wi-Fi… »; a saved network around is never the one cut from a long list (`network::arranged`) | Done |
 
 ## Dynamic lock
 
@@ -651,8 +661,9 @@ presence never unlocks.
 | ID | Item | State |
 | --- | --- | --- |
 | DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | Done (#1163) |
-| DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Planned |
-| DL-03 | `sherlockos-dynamic-lock`: the L2CAP link and the signal, BlueZ's reasons, the lock mark, sleep, the notification, the state on the session bus; tested on a private bus with a fake BlueZ and a fake logind | Planned |
+| DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Done (#1172) |
+| DL-03a | The service's parts: the L2CAP link and the signal over HCI, BlueZ's view and reasons, the notification with « Annuler », the service joining them; tested on a private bus with a fake BlueZ, a fake notification daemon and a fake locker | In review (#1180) |
+| DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | Planned |
 | DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Planned |
 | DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Planned |
 

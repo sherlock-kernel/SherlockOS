@@ -13,7 +13,7 @@ that repository is built, versioned and signed (lot S-12).
 | `distro/arch/setup.sh` | In the container: pacman pointed at the archive, system at the date, `builder` user |
 | `distro/arch/fetch.sh` | pacman's downloader: tries a file again after a connection, TLS or server error, waiting longer each time, never after a 404 (lot Q-88) |
 | `distro/packages/sherlockos/PKGBUILD` | The recipe: one build of the workspace, split into our packages |
-| `distro/packages/<name>/PKGBUILD` | The recipes of the other programs we build, from their authors' sources (`supergfxctl`); `build.sh` builds each one after ours |
+| `distro/packages/<name>/PKGBUILD` | The recipes of the other programs we build, from their authors' sources (`supergfxctl`, `owly`); `build.sh` builds each one after ours |
 | `distro/packages/build.sh` | Builds the packages and the repository, in the container |
 | `distro/packages/sign.sh` | Signs the packages and the database, in the container |
 | `distro/output/repo/` | The result, ignored by git |
@@ -51,6 +51,7 @@ in `docs/modules.md`.
 | `sherlockos-hardware` | Microcode, firmware, Wi-Fi regulatory database, sound, Bluetooth, power profiles, firmware updates, and `sherlockos-hardware-packages` (`docs/hardware.md`) |
 | `sherlockos-hw-asus` | `asusctl` (Arch) and `supergfxctl` (ours), for ASUS machines (`docs/hardware.md`) |
 | `supergfxctl` | Built from asus-linux.org's sources at a pinned version and checksum (`distro/packages/supergfxctl`): not in Arch's repositories |
+| `owly` | Owly (MIT): `owlyd`, the radio service D-Bus starts, and the `owly` command, for files with Apple devices (ADR 0072, `docs/apple-devices.md`). Built from upstream's commit `b611c302` (an archive pinned by its checksum) with three patches of `distro/packages/owly`: upstream pull request 149, the request's preview in JSON, the MT7921 `14c3:7961` marked tested. Pulled by `sherlockos-hardware`, with `hostapd` |
 
 The session's programs go to `/usr/lib/sherlockos`, their data to `/usr/share/sherlockos`:
 `sherlockos-session` finds both from its own folder, as it finds `/usr/local/libexec/sherlockos`
