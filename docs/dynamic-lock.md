@@ -43,9 +43,12 @@ golden range) or `high` (−10 dB). A wrong line is left out and logged, the res
   - `Authentication` is a forgotten bond;
   - `Suspend` is the sleep;
   - the rest means away.
+
+  The first read waits until the signals are subscribed (lot Q-298): a `Disconnected` sent after
+  that read is always heard, even when the listening thread starts late.
 - `notice` (lot DL-03a): the urgent notification (`urgency` 2) with « Annuler » (action
   `cancel`). Only a click on its own notification counts; it is withdrawn with
-  `CloseNotification`.
+  `CloseNotification`. `Desktop::new` subscribes to the clicks before it returns.
 - `service` (lot DL-03a): the setting, BlueZ, the channel, the lock mark, the sleep and
   « Annuler » become the presence machine's events. It runs the locker and the notifier, and
   logs the signal whenever it moves by 3 dB (`dynamic-lock: signal -12 dB`). Another phone
