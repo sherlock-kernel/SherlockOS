@@ -522,6 +522,8 @@ pub struct ClaudeCode {
     login_checked: bool,
     /// The user's local memory, as data (A-23), before each request; empty without one.
     memory: String,
+    /// The pictures the user attached to the next request (lot A-58), after its text.
+    pictures: Vec<crate::attachments::Picture>,
     workdir: Option<PathBuf>,
     // True if `workdir` is a private directory created here, to remove at the end.
     private_workdir: bool,
@@ -536,6 +538,7 @@ impl ClaudeCode {
             exchanges: Vec::new(),
             login_checked: false,
             memory: String::new(),
+            pictures: Vec::new(),
             workdir: None,
             private_workdir: false,
         }
@@ -639,9 +642,10 @@ impl ClaudeCode {
             self.check_login().await?;
             self.login_checked = true;
         }
-        let prompt = self.prompt(request);
+        let pictures = std::mem::take(&mut self.pictures);
+        let input = Self::input(&self.prompt(request), &pictures);
         self.history.push(Message::User(bounded(request)));
-        let transcript = self.run(&prompt, each, delta).await?;
+        let transcript = self.run(&input, !pictures.is_empty(), each, delta).await?;
         self.history.extend(transcript.messages);
         let mut total: usize = self.history.iter().map(size).sum();
         while total > MAX_HISTORY_BYTES && !self.history.is_empty() {
@@ -675,6 +679,41 @@ impl ClaudeCode {
         self.memory.push_str(&data);
     }
 
+    /// The pictures the user attached (lot A-58, `attachments::pictures`): given to the next
+    /// request only, after its text, as Claude Code takes them on its standard input
+    /// (`--input-format=stream-json`).
+    pub fn with_pictures(&mut self, pictures: Vec<crate::attachments::Picture>) {
+        self.pictures = pictures;
+    }
+
+    /// What Claude Code reads on its standard input for `prompt`: the text as it is, or, with
+    /// pictures, one user message of `stream-json` whose content is the pictures then the text.
+    pub fn input(prompt: &str, pictures: &[crate::attachments::Picture]) -> String {
+        use base64::Engine as _;
+        if pictures.is_empty() {
+            return prompt.to_owned();
+        }
+        let mut content: Vec<Value> = pictures
+            .iter()
+            .map(|picture| {
+                json!({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": picture.media_type,
+                        "data": base64::engine::general_purpose::STANDARD.encode(&picture.bytes),
+                    },
+                })
+            })
+            .collect();
+        content.push(json!({ "type": "text", "text": prompt }));
+        let message = json!({
+            "type": "user",
+            "message": { "role": "user", "content": content },
+        });
+        format!("{message}\n")
+    }
+
     pub fn prompt(&self, request: &str) -> String {
         if self.memory.is_empty() {
             return self.prompt_without_memory(request);
@@ -697,17 +736,23 @@ impl ClaudeCode {
         )
     }
 
+    /// `prompt` is the request, or a `stream-json` message when `messages` (`input`).
     async fn run(
         &mut self,
         prompt: &str,
+        messages: bool,
         each: &mut (dyn FnMut(&Message) + Send),
         delta: &mut (dyn FnMut(&str) + Send),
     ) -> Result<Transcript, ClaudeCodeError> {
         let workdir = self.workdir().map_err(ClaudeCodeError::Spawn)?;
+        let mut args = self.config.args();
+        if messages {
+            args.push("--input-format=stream-json".into());
+        }
         let mut child = self
             .config
             .command()
-            .args(self.config.args())
+            .args(args)
             .current_dir(workdir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
