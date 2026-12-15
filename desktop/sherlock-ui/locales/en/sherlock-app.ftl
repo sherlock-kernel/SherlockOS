@@ -125,4 +125,5 @@ sherlock-app-suggestion-error = Explain the last error
 sherlock-app-suggestion-error-line = What the system's journal noted
 
 # A code block's button that puts the code in the field (lot SH-04).
+sherlock-app-run = Run
 sherlock-app-insert = Insert

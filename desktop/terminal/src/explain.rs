@@ -215,6 +215,26 @@ fn fence(text: &str) -> String {
     "`".repeat(longest.max(2) + 1)
 }
 
+/// `lines` cut to their first lines and bytes: a passage chosen reads from its start (lot SH-09).
+pub fn bounded_head(lines: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut bytes = 0;
+    for line in lines.iter().take(look::EXPLAIN_LINES) {
+        bytes += line.len() + 1;
+        if bytes > look::EXPLAIN_BYTES {
+            break;
+        }
+        kept.push(line.clone());
+    }
+    kept
+}
+
+/// A passage the user chose, already bounded and masked, as data in fences (lot SH-09).
+pub fn quoted(quote: &str) -> String {
+    let fence = fence(quote);
+    format!("{}\n{fence}\n{quote}\n{fence}\n", t::ASK_SELECTION.get())
+}
+
 /// The request to Sherlock: what is asked, then the command and its output, bounded and
 /// masked, as data in fences.
 pub fn request(last: &Last) -> String {
