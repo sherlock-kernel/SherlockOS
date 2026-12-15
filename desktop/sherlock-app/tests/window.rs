@@ -565,6 +565,57 @@ mod tests {
         capture(&mut app, "sherlock-app-code");
     }
 
+    /// Lot SH-05: the calls of one tool that follow each other are one card with its
+    /// duration; a click opens it on what each call gave back; a call waiting for the consent
+    /// is an amber card of its own, without any button.
+    #[test]
+    fn the_calls_are_cards_opened_by_a_click() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let read = |id: &str, path: &str, at: i64| {
+            json!({"event": "step", "id": id, "tool": "lire_fichier",
+                "summary": format!("{{\"chemin\":\"{path}\"}}"), "state": "waiting", "at": at})
+        };
+        let done = |id: &str, at: i64, output: &str| json!({"event": "state", "id": id, "state": "done", "at": at, "output": output});
+        for event in [
+            json!({"event": "request", "text": "Pourquoi mon jeu ne se lance pas ?", "at": 100}),
+            read("a", "~/.steam/steam/logs/content_log.txt", 100),
+            done(
+                "a",
+                101,
+                "[2026-12-15 20:41:07] AppID 1091500 update canceled : Failed (Disk write failure)",
+            ),
+            read("b", "~/.steam/steam/logs/stderr.txt", 101),
+            done(
+                "b",
+                103,
+                "ld.so: object 'libgamemodeauto.so.0' cannot be preloaded",
+            ),
+            json!({"event": "step", "id": "c", "tool": "redemarrer_conteneur",
+                "summary": "{\"conteneur\":\"steam-runtime\"}", "state": "waiting", "at": 104}),
+            json!({"event": "live", "running": true}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "3\u{a0}s"));
+        assert!(!found(
+            &app,
+            "ld.so: object 'libgamemodeauto.so.0' cannot be preloaded"
+        ));
+        let _ = app.update(Message::Card(1, 0));
+        assert!(found(
+            &app,
+            "ld.so: object 'libgamemodeauto.so.0' cannot be preloaded"
+        ));
+        assert!(!found(&app, "Autoriser"), "no control for the consent");
+        capture(&mut app, "sherlock-app-cards");
+        let _ = app.update(Message::Card(1, 0));
+        assert!(!found(
+            &app,
+            "ld.so: object 'libgamemodeauto.so.0' cannot be preloaded"
+        ));
+    }
+
     #[test]
     fn a_request_runs_its_words_come_and_stop_shows() {
         let (mut app, _) = App::new(None, None);

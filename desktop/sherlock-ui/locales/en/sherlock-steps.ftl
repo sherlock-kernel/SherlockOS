@@ -114,3 +114,12 @@ sherlock-step-jeter-bac = I throw away the sandbox { $bac }
 sherlock-step-etat-systeme = I look at the state of the machine
 sherlock-step-lister-processus = I look at the programs running
 sherlock-step-arreter-processus = I stop the program { $nom }
+
+## The cards of the calls (lot SH-05): several calls of one tool, and how long they took.
+sherlock-steps-and-more = { $sentence } and { $count ->
+        [one] 1 other
+       *[other] { $count } others
+    }
+sherlock-steps-under-second = under 1 s
+sherlock-steps-seconds = { $count } s
+sherlock-steps-minutes = { $minutes } min { $seconds } s

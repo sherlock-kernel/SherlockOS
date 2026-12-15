@@ -58,6 +58,9 @@ pub struct Thread {
     /// The ended streams of steps opened again by a click, by their place in `parts` (lot
     /// A-51): an ended stream folds into one line.
     pub unfolded: std::collections::BTreeSet<usize>,
+    /// The cards of calls opened by a click (lot SH-05): by the place of their stream in
+    /// `parts` and their index among its cards.
+    pub cards_open: std::collections::BTreeSet<(usize, usize)>,
 }
 
 impl Thread {
