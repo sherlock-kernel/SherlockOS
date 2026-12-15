@@ -655,7 +655,7 @@ impl Installer {
             .look_at(gaze)
             // Elsewhere his eyes and head follow the pointer, then glance around (lot M-01).
             .follow_pointer(true)
-            .head_follows(!sherlock_ui::motion::reduced())
+            .head_follows(!sherlock_ui::motion::still())
             .width(Length::Fixed(ui::SHERLOCK_WIDTH))
             .height(Length::Fixed(ui::SHERLOCK_HEIGHT))
             .into()

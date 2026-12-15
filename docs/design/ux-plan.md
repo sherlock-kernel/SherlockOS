@@ -29,10 +29,11 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-01 | The administrator's password is asked by our sheet (`sherlockos-auth`, `docs/auth-agent.md`), no longer by KDE's dialog |
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
+| UX-03a | « Réduire les animations » and « Effets visuels : Aucun » stop every spring and fade of the kit (`Animation`, `Fade`), so every program that follows the appearance file, and the whole compositor: snap, workspaces, Mission Control, on-screen display, arrival, curtain. The movements written by hand in the programs, and the five programs that do not read the setting, are UX-03b |
 
 Still as the audit says: the keyring's, the network's, the Bluetooth's and the portals'
-questions (UX-04 to UX-07), « Réduire les animations » in the rest of the compositor, the shell
-and the applications (UX-03), and everything from UX-08 on.
+questions (UX-04 to UX-07), « Réduire les animations » in the programs that never read it
+(UX-03b), and everything from UX-08 on.
 
 ## Summary
 

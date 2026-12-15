@@ -960,8 +960,10 @@ appearance file (`ReduceMotion`, `ReduceTransparency`, `IncreaseContrast`, `Effe
 a slow machine, the compositor sets « Réduits » by itself at the first session, unless one was
 chosen: lot D-26q, "Light mode" in `docs/compositor.md`):
 
-- reduce motion: `sherlock_ui::motion::set_reduced` (what only decorates jumps to its end), and
-  in the compositor no opening or closing animation and no minimize effect;
+- reduce motion: `sherlock_ui::motion::set_reduced`, read through `motion::still()`: every
+  spring and fade of the kit is at its target at once (lot UX-03, "Motion" in
+  `docs/sherlock-ui.md`), and in the compositor nothing slides, scales nor bounces
+  (`docs/compositor.md`);
 - reduce transparency: every glass of the palette opaque, laid over the desktop color (the
   compositor has no blur to replace: the veil is the glass itself);
 - increase contrast: the opaque glass, borders and dividers two and a half times as present,

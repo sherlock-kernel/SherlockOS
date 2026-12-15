@@ -41,7 +41,7 @@ mod tests {
     fn capture(app: &mut App, name: &str) {
         static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        sherlock_ui::motion::set_reduced(true);
+        sherlock_ui::motion::set_thread_still(Some(true));
         for (theme_name, theme, size) in [
             ("dark-wide", sherlock_ui::color::Theme::Dark, look::WINDOW),
             ("light-narrow", sherlock_ui::color::Theme::Light, NARROW),
