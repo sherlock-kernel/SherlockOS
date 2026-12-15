@@ -1,6 +1,6 @@
 # ADR 0010 : Bacs à sable construits sur Docker
 
-- Statut : accepté
+- Statut : remplacé par 0069 (`0069-sandboxes-in-microvms-podman-and-krun.md`, 2026-12-15) : les bacs à sable deviennent des microVM, Docker reste le moteur des conteneurs
 - Date : 2026-11-24
 - Lot : plan, tableau « Décisions figées »
 

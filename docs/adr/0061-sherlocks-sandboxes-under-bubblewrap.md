@@ -1,6 +1,7 @@
 # ADR 0061: Sherlock's sandboxes: throwaway, under bubblewrap, opened only with a consent
 
-- Status: accepted
+- Status: accepted; amended by ADR 0069 (2026-12-15): `creer_bac` makes a microVM sandbox when the
+  sandbox engine is there, bubblewrap stays the sandbox without it
 - Date: 2026-12-01
 - Lot: A-29
 
