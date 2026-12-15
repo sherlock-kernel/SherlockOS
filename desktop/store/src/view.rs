@@ -11,6 +11,7 @@ use sherlock_ui::animated::reveal;
 use sherlock_ui::app_icon::AppIcon;
 use sherlock_ui::categories::Category;
 use sherlock_ui::component as ui;
+use sherlock_ui::focus::{self, Focusable};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::scroll::scroll;
 use sherlock_ui::store::{self as look, text as t};
@@ -256,13 +257,13 @@ impl App {
         if self.results.is_empty() {
             return ui::description(nothing).into();
         }
-        grid(look::CARD_MIN_WIDTH, move || {
-            let mut cards: Vec<Element<'a, Message>> = self
+        grid(look::CARD_MIN_WIDTH, move |columns| {
+            let entries: Vec<&Entry> = self
                 .cards()
                 .iter()
                 .filter_map(|&index| shelf.get(index))
-                .map(|entry| self.card(entry))
                 .collect();
+            let mut cards = placed(entries, columns, |entry, place| self.card(entry, place));
             if self.results.len() > self.shown {
                 cards.push(
                     container(ui::secondary_button(t::MORE.get(), Some(Message::More)))
@@ -277,7 +278,7 @@ impl App {
 
     /// An application: its icon, its name, its summary, its sources in words, and
     /// « Installée » when it is. A click opens its sheet.
-    fn card(&self, entry: &Entry) -> Element<'_, Message> {
+    fn card(&self, entry: &Entry, place: Place) -> Element<'_, Message> {
         let p = color::palette();
         let picture: Element<'_, Message> = match self.icons.get(entry.id()) {
             Some(Some(handle)) => image(handle.clone())
@@ -308,7 +309,8 @@ impl App {
         ]
         .spacing(look::CARD_LINE_GAP)
         .width(Length::Fill);
-        button(
+        let open = Message::OpenSheet(entry.id().to_owned());
+        let card = button(
             row![picture, texts]
                 .spacing(look::CARD_ICON_GAP)
                 .align_y(Alignment::Start),
@@ -317,8 +319,8 @@ impl App {
         .height(look::CARD_HEIGHT)
         .padding(look::CARD_PADDING)
         .style(look::tile)
-        .on_press(Message::OpenSheet(entry.id().to_owned()))
-        .into()
+        .on_press(open.clone());
+        stop(card, open, look::CARD_RADIUS, Some(place))
     }
 }
 
@@ -332,10 +334,11 @@ fn flathub_age(shelf: &Shelf) -> Option<u64> {
 /// `look::MAX_COLUMNS` at most; the last row keeps the width of the others.
 fn grid<'a>(
     min_width: f32,
-    build: impl Fn() -> Vec<Element<'a, Message>> + 'a,
+    build: impl Fn(usize) -> Vec<Element<'a, Message>> + 'a,
 ) -> Element<'a, Message> {
     iced::widget::responsive(move |size| {
-        scroll(rows(columns(size.width, min_width), build())).into()
+        let columns = columns(size.width, min_width);
+        scroll(rows(columns, build(columns))).into()
     })
     .into()
 }
@@ -377,7 +380,45 @@ fn sources(entry: &Entry) -> String {
 }
 
 /// A category on « Découvrir »: its glyph, its name and its count; opens it.
-fn category_tile<'a>(category: Category, count: usize) -> Element<'a, Message> {
+/// The place of a cell in a grid: its index, how many cells, in rows of how many.
+pub(super) type Place = (usize, usize, usize);
+
+/// `items` as the cells of a grid in rows of `columns`, each told its place.
+pub(super) fn placed<'a, T>(
+    items: Vec<T>,
+    columns: usize,
+    cell: impl Fn(T, Place) -> Element<'a, Message>,
+) -> Vec<Element<'a, Message>> {
+    let count = items.len();
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| cell(item, (index, count, columns)))
+        .collect()
+}
+
+/// `content`, a button drawn by hand, made a stop of Tab that Enter and Space press, with
+/// the focus ring (lot UX-09: until then the cards, the tiles and the rows of Supplies took
+/// the pointer only). In a grid, the arrows go to the cell they point at.
+pub(super) fn stop<'a>(
+    content: impl Into<Element<'a, Message>>,
+    press: Message,
+    radius: f32,
+    place: Option<Place>,
+) -> Element<'a, Message> {
+    let stop = Focusable::new(content, Some(press), radius);
+    match place {
+        Some((index, count, columns)) => stop
+            .on_arrow(move |arrow| {
+                focus::grid_step(arrow, index, count, columns)
+                    .map(|(direction, steps)| Message::Step(direction, steps))
+            })
+            .into(),
+        None => stop.into(),
+    }
+}
+
+fn category_tile<'a>(category: Category, count: usize, place: Place) -> Element<'a, Message> {
     let p = color::palette();
     let content = column![
         ui::icon(
@@ -389,13 +430,14 @@ fn category_tile<'a>(category: Category, count: usize) -> Element<'a, Message> {
         ui::description(t::count(count)),
     ]
     .spacing(metrics::GAP_TIGHT);
-    button(content)
+    let open = Message::Open(Section::Category(category));
+    let tile = button(content)
         .width(Length::Fill)
         .height(look::TILE_HEIGHT)
         .padding(look::CARD_PADDING)
         .style(look::tile)
-        .on_press(Message::Open(Section::Category(category)))
-        .into()
+        .on_press(open.clone());
+    stop(tile, open, look::CARD_RADIUS, Some(place))
 }
 
 /// The initial of an application without an icon, on a tile `side` wide.

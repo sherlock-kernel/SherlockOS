@@ -20,6 +20,9 @@ iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["m
 sherlock-ui = { path = "../sherlock-ui" }
 # Docker's API on its socket, the client Control Room shares (workspace crate, ADR 0034).
 docker-engine = { path = "../docker-engine" }
+# The sandboxes in microVMs (lot L-18, ADR 0069): Podman and krun, through the engine and its
+# texts (workspace crate).
+sandbox-engine = { path = "../sandbox-engine" }
 # The theme of the appearance file, followed live (workspace crate).
 appearance-config = { path = "../appearance-config" }
 # The portal's folder chooser of the project templates (lot L-14), on the session bus: the
@@ -32,9 +35,13 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 ] }
 
 [dev-dependencies]
+# The sandboxes as Podman lists them, made in the tests: the version the workspace pins.
+serde_json = "=1.0.154"
 # The captures and the window's tests: iced's headless simulator, the version the other
 # programs pin.
 iced_test = "=0.14.0"
+# The window at the keyboard, without a screen (lot UX-09).
+sherlock-ui = { path = "../sherlock-ui", features = ["probe"] }
 
 [lints]
 workspace = true

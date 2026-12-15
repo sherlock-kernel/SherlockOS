@@ -84,7 +84,10 @@ pub fn at(rows: &[Row<Cell>], at: (usize, usize), folder: Option<&Path>) -> Opti
 }
 
 fn marked(chars: &[Char], index: usize) -> Option<Found> {
-    let link = chars[index].marked.clone()?;
+    let link = chars[index]
+        .marked
+        .clone()
+        .filter(|l| !crate::graphics::is_mark(l.uri()))?;
     let same = |i: usize| chars[i].marked.as_ref() == Some(&link);
     let mut start = index;
     while start > 0 && same(start - 1) {

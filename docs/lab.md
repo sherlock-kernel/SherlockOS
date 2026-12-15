@@ -6,12 +6,26 @@ tile of `sherlock_ui::app_icon::AppIcon::Lab`). The Labo board (`docs/design/pla
 and its light twin) draws it. It comes in lots: L-10 lays its window and its navigation, L-11
 lists the containers, starts, stops and restarts them and reads their logs, L-12 makes the
 sandboxes, freezes them, cuts their network and throws them away, L-14 makes projects from
-templates and L-13 pins and installs a project's tools.
+templates and L-13 pins and installs a project's tools. L-18 moves the sandboxes to the microVMs
+of `sandbox-engine` (ADR 0069), with presets, live usage and snapshots.
 
 ## The window (lot L-10)
 
 An `xdg_toplevel` window made by `iced_exwlshell`, as Sherlock's application (ADR 0029), 1180
 by 720 at first. It follows the theme of the appearance file live, with its fade (ADR 0019).
+
+The keyboard (lot UX-09b; until then the Lab took the pointer only, no key was read): Tab and
+Shift + Tab move the focus through every control of the window, and what takes it is scrolled
+into view (`app::key`, `focus::advance_seen`). Escape closes what is open in the section
+shown, one thing at a time, as the button that closes it would (`App::back`): the logs of a
+container; a sandbox's removal asked, then the form of a new one, then a timeline; the form
+of a project, then the project made; the form of a version, then an install that ended. An
+install that runs is never cancelled by Escape: « Annuler » stays a choice made on purpose.
+Tests (`app/keyboard_tests.rs`, on `sherlock_ui::probe`):
+`everything_the_pointer_presses_the_keyboard_presses_too` in the four sections and their
+open states, `tab_walks_every_stop_once_and_shift_tab_walks_back`,
+`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns of the sandbox's form open
+with the pointer only until the kit's dropdown takes the keyboard (the rest of UX-09).
 
 | Part | What it shows |
 | --- | --- |
@@ -69,60 +83,65 @@ bytes are as they are. « Suivre », on for a running container, reads them agai
 and keeps the end in sight: it is a read every 3 s, not Docker's stream (`follow=1`), which
 the client's one bounded request per connection cannot hold. « Retour » goes back to the list.
 
-## The sandboxes (lot L-12)
+## The sandboxes (lots L-12, L-18)
 
-> **Superseded by ADR 0069** (lot L-16): the sandboxes become microVMs made by rootless Podman
-> with the `krun` runtime from any OCI image, one engine and one command (`sherlockos-sandbox`)
-> for the Lab, the desktop and Sherlock; lots L-17 to L-19 build it. The engine and the command
-> are there since L-17 (`docs/sandboxes.md`); until L-18 lands, the section below is what the
-> Lab's view does.
+Since lot L-18, « Bacs à sable » shows the sandboxes of `sandbox-engine` (ADR 0069,
+`docs/sandboxes.md`): microVMs made by rootless Podman with `krun`, from any OCI image. The view
+asks the engine for everything, in a task off the interface thread, and reads it again every
+three seconds with Docker. Docker is not needed: the section works with Docker absent. The
+sandboxes of lot L-12, Docker containers labelled `org.sherlockos.lab.sandbox`, now show among
+« Conteneurs », where they can be stopped and removed.
 
-ADR 0010 builds the Lab's sandboxes on Docker: throwaway places to try code or a command, with
-the network cut and the home folder hidden. A sandbox is a container with the label
-`org.sherlockos.lab.sandbox`; « Bacs à sable » lists those, « Conteneurs » the others. They are
-not Sherlock's sandboxes, which run under bubblewrap without Docker (ADR 0061, `docs/sherlockd.md`)
-and are not shown here.
+**What the engine offers** heads the section. With microVMs, nothing is said. Without KVM or
+without `krun`, a card says « Isolation réduite… » and why, and sandboxes are still made, each
+card's badge « conteneur » in amber. Without Podman, the guest or sub-ids, a notice says what is
+missing and what to do, and nothing is offered.
 
-**« Nouveau bac à sable »** opens a form: a name (1 to 32 lowercase letters, digits and `-`, not
-`-` first, and not a container's already; the form says what is wrong before anything is sent)
-and an image among five, `debian:stable-slim` (the default), `ubuntu:24.04`, `alpine:3`,
-`python:3-slim`, `node:22-slim`. « Créer » sends `POST /containers/create?name=<name>` with:
+**« Nouveau bac à sable »** opens the form on « Linux vierge ». An empty list shows the presets
+at once, and a click on one opens the form on it.
 
-| Field | Value | Why |
-| --- | --- | --- |
-| `Cmd` | `sleep infinity` | It stays up, for its shell |
-| `HostConfig.NetworkMode` | `none` | The network cut from its birth: only its loopback |
-| `Binds`, `Mounts` | empty | No folder of the machine, the home folder least of all |
-| `Privileged` | `false`, Docker's default capabilities | |
-| `SecurityOpt` | `no-new-privileges:true` | No setuid program gains a right |
-| `Memory`, `MemorySwap` | 2 GiB, no swap besides | A runaway script does not take the machine's memory |
-| `PidsLimit` | 512 | Nor fork without end |
+- The presets are tiles: each its name, line and network. A click takes its image, size,
+  network, ports and kind (throwaway or kept), and a name free among the sandboxes (`python`,
+  then `python-2`…).
+- « Dossier partagé »: « Choisir un dossier… » asks the portal's chooser. The engine's rules
+  (`places::check`) judge the folder at once: never the home folder, a folder of secrets or the
+  system's. « Modifiable depuis le bac à sable » makes it writable; it is seen under `/projet`.
+- « Tester un fichier suspect » adds « Fichier à examiner »: the file chosen is copied to
+  `/suspect` once the sandbox runs, never shared, and « Créer » waits for it.
+- « Options avancées » opens the processors (1 to 16), the memory (512 Mio to 16 Gio), the disk
+  (5 to 100 Gio), the network (« Coupé », « Ouvert », « Liste autorisée » and its domains), the
+  ports, and « Le garder après l'arrêt ».
+- « Créer et démarrer » checks the spec as the engine does (the name, a port, a domain), says
+  what is wrong under the form, then makes the sandbox: the image pulled if missing, the
+  network, the VM started and its guest answering. The form stays, « Création… », until then.
 
-then starts it. An image not on the machine (`404`) is pulled first (`POST /images/create`,
-10 min at most; Docker says a failure in the lines of its answer), and the creation asked again.
-While Docker works, the button says « Création… »; its refusal is said under the form.
+**Each sandbox is a card.**
 
-Each row holds the name and image, the state (« Figé » for a paused one) and the network
-(« Réseau coupé », « Réseau ouvert » in amber), and the actions:
+- Its name, the badge of its isolation (« microVM », or « conteneur » in amber) and of its kind
+  (« jetable », « persistant »), its preset, its image.
+- On the right, its state (« en marche », « figé », « arrêté »), its network (« Réseau
+  limité à 10 domaines »), and while it runs « Processeur 12 % · 340 Mio sur 4 Gio », read from
+  its cgroup at each read; the processor once read twice.
+- Its folder (« ~/Projets/site partagé en écriture »), each published port with « Ouvrir dans le
+  navigateur » (`xdg-open http://127.0.0.1:<port>/`; the guest's port is not offered).
+- Its actions: « Terminal », « Figer », « Arrêter » while it runs; « Reprendre » frozen;
+  « Démarrer » stopped; « Instantanés » and « Supprimer » always, the last asking « Supprimer
+  <name> avec son disque et ses instantanés ? » first. The AI agent's preset adds « Installer
+  Claude Code » and « Installer Codex ».
+- One action at a time; « En cours… » on its card meanwhile; the engine's refusal under it.
+  A sandbox stopped for its disk says so.
 
-| Action | When | What Docker is asked |
-| --- | --- | --- |
-| « Terminal » | Running | Nothing: `sherlockos-terminal --sandbox <name> -e docker exec -it <id> sh`, its tab « bac à sable : <name> » (`docs/terminal.md`), with Docker's id, never what was typed |
-| « Figer », « Reprendre » | Running, frozen | `POST /containers/{id}/pause`, `unpause` |
-| « Ouvrir le réseau » | Cut | `POST /networks/none/disconnect` (made in `none`, which shares with no other network; its refusal is let go), then `POST /networks/bridge/connect`: Docker's default bridge |
-| « Couper le réseau » | Open | `POST /networks/bridge/disconnect`, forced |
-| « Lancer » | Stopped | `POST /containers/{id}/start`, as a container's « Démarrer » |
-| « Jeter » | Always | First « Jeter <name> et tout ce qu'il contient ? », then `DELETE /containers/{id}?v=1&force=1`: killed and removed with its anonymous volumes |
+**« Terminal »** opens `sherlockos-terminal --sandbox <name> -e sherlockos-sandbox shell <name>`:
+Inquiry's tab tinted as a sandbox's, the shell in the VM through its guest. An agent's install
+opens the same with `-- /bin/sh -c "<install>; exec bash -l"`: the install shown, then a shell
+to start the agent.
 
-As for the containers, one action at a time, « En cours… » meanwhile, Docker's refusal under
-its row; the list is read again once Docker answers. A change that does not fit the state, or
-« Jeter » not confirmed, is not sent.
+**« Instantanés »** opens the card's timeline: a note (« avant la mise à jour ») and « Prendre
+un instantané », then the snapshots, latest first, on a rail: each its note, age and size,
+« Restaurer » (the sandbox made again from it) and « Cloner » (a new sandbox, `<name>-2`).
 
-Decided here, since ADR 0010 leaves it open: the network cut by `none` rather than by a network
-of its own (if opening fails, the sandbox stays cut); the throw-away by force in one request
-rather than a stop then a removal (a sandbox has nothing to save); the memory and process bounds
-above, Docker's default capabilities kept so that a package manager works once the network is
-open.
+The fixtures of the tests and captures are made by `parse_list` from what Podman lists: the
+engine itself is tested in its crate, against a fake Podman and a real microVM in the CI.
 
 ## The project templates (lot L-14)
 
@@ -269,10 +288,14 @@ the machine's:
 | `an_action_goes_to_docker_once_and_its_refusal_is_said` | An action that does not fit the state is not sent, one at a time, « En cours… »; Docker's answers read (204, 304, 404, its message, a silent socket), an id that is not Docker's never sent; each refusal said |
 | `the_logs_are_read_followed_and_closed` | Docker's frames taken off and the colors left out; followed, read again with each tick, one read at a time; another container's lines left; « Suivre » and « Retour » |
 | `an_uptime_is_said_in_its_largest_unit` | Seconds, minutes, hours, days |
-| `the_sandboxes_are_listed_apart_with_their_state_and_network` | The label tells them apart; frozen, network open or cut, stopped; each button's message |
-| `a_sandbox_is_named_checked_and_made_sealed` | A wrong or taken name never sent; « Création… », Docker's refusal; the body sent (network `none`, no folder); an image pulled when missing, its failure read from its lines |
-| `a_sandbox_is_frozen_cut_and_thrown_away_once_confirmed` | A change that does not fit is not sent, « Jeter » only once confirmed, one at a time; the requests of each change |
-| `a_running_sandbox_s_shell_opens_in_the_terminal` | A fake terminal given `--sandbox <name> -e docker exec -it <id> sh` for the running one only; a missing terminal said |
+| `the_sandboxes_show_their_state_isolation_network_and_usage` | Four sandboxes made by `parse_list` from Podman's listing: the badges, state, network, the processor from two reads (0.36 s in 3 s is 12 %) and the memory, the shared folder, the published port and not the guest's, an agent's installs; each button's message |
+| `what_the_engine_lacks_is_said_with_what_to_do` | Read, then Podman missing (nothing offered), then no KVM (« Isolation réduite… », still offered); the empty list's presets open the form on theirs |
+| `a_new_sandbox_takes_its_preset_then_what_is_changed` | The form on « Linux vierge »; a preset's network, domains, writable folder and free name; the advanced panel; a wrong port said and not sent; the spec made; a taken name; the form held while it is made; the engine's refusal said; closed once made |
+| `a_suspect_file_is_asked_for_and_a_folder_of_secrets_refused` | « Créer » waits for the file; `.ssh` and the home folder refused at once, a project's folder taken |
+| `an_action_fits_the_state_and_waits_for_the_engine` | An action that does not fit the state is not sent, « Supprimer » only once confirmed, one at a time, « En cours… »; a refusal said |
+| `the_shell_and_an_agent_s_install_open_in_the_terminal` | A fake terminal given `--sandbox <name> -e sherlockos-sandbox shell <name>` for the running one only; the install after `--`; a missing terminal said |
+| `the_snapshots_are_a_timeline_to_restore_or_clone` | Read, none, two; their notes, ages and sizes; each button's message; the note taken with the snapshot; closed again |
+| `a_gone_sandbox_takes_its_timeline_and_names_stay_free` | A sandbox gone closes its timeline and its usage; the next free name |
 | `the_sandboxes_speak_english_too` | The sandboxes' texts in English |
 | `a_template_makes_its_project_in_one_click` | « Créer » sends the template, one at a time, « Création… »; the files written with the name, `.gitignore` and the dev container; a fake git run in the folder; the next free name; without git, the project all the same |
 | `a_template_with_a_database_brings_its_compose_file_and_recipes` | Both templates with a database in the catalog, « Créer » as for the others; their `compose.yaml` (`postgres:18`, `127.0.0.1`, the named volume, the healthcheck, the dev password marked), the app's config read from the environment with the dev database by default, no other password in any file; the `Makefile`'s targets as Inquiry lists them, `run` and `test` after `db-up`, recipes under tabs; the `.tool-versions` read by « Outils »; the name in `pom.xml`, the Java classes, `package.json` |

@@ -1,24 +1,25 @@
-//! The Lab's state: the section open and what Docker answered last. Every request to Docker
-//! runs in a task, off the interface thread, and is read again every `shell::READ_EVERY` while
-//! the window is open.
+//! The Lab's state: the section open, what Docker answered last, and the sandboxes of
+//! `sandbox-engine`. Every request to Docker or to the engine runs in a task, off the
+//! interface thread, and is read again every `shell::READ_EVERY` while the window is open.
 
 use std::time::Instant;
 
-use docker_engine::sandbox::Change;
 use docker_engine::{Action, Container, Engine, Failure, Paths};
-use iced::{Event, Subscription, Task, event, window};
+use iced::{Event, Subscription, Task, event, keyboard, window};
 use sherlock_ui::color::{Theme, ThemeFade};
 use sherlock_ui::lab::text as t;
 
 mod containers;
-mod sandboxes;
+#[cfg(test)]
+mod keyboard_tests;
+pub(crate) mod sandboxes;
 mod templates;
 #[cfg(test)]
 mod tests;
 mod tools;
 
 pub use containers::{LOGS, Logs};
-pub use sandboxes::Form;
+pub use sandboxes::{Act, Bac, Form, Gib, Mib, NetworkChoice, Sandboxes};
 pub use templates::{Opener, ProjectForm, Projects};
 pub use tools::{Run, Tools};
 
@@ -65,21 +66,9 @@ pub enum Message {
     LogsRead(String, Result<Vec<String>, Failure>),
     Follow(bool),
     CloseLogs,
-    /// « Nouveau bac à sable »: the form, its name and image, « Créer » and Docker's answer.
-    NewSandbox,
-    SandboxName(String),
-    SandboxBase(&'static str),
-    CreateSandbox,
-    CancelSandbox,
-    Created(Result<String, Failure>),
-    /// A sandbox frozen, thawed, given or cut from the network, thrown away once confirmed
-    /// (« Jeter », then its confirmation), and Docker's answer.
-    Change(String, Change),
-    AskThrowAway(String),
-    CancelThrowAway,
-    Changed(String, Result<(), Failure>),
-    /// « Terminal »: a shell in the sandbox, in the terminal's window.
-    Shell(String),
+    /// « Bacs à sable »: the engine read, the form of a new one, a sandbox's actions and
+    /// timeline (`app/sandboxes.rs`).
+    Sandbox(Bac),
     /// « Modèles de projet »: « Créer » with the template's defaults, or its form first (name,
     /// parent folder from the portal's chooser), the project written; opened, or closed.
     Template(&'static str),
@@ -115,6 +104,23 @@ pub enum Message {
     Frame(Instant),
     Window(WindowAction),
     WindowClosed(window::Id),
+    /// Tab and Shift + Tab: the focus moves, and what takes it is scrolled into view.
+    Focus(sherlock_ui::focus::Direction),
+    /// Escape: what is open in the section closes, as its « Annuler », « Fermer » or
+    /// « Retour » would (`App::back`).
+    Back,
+}
+
+/// The keys of the window (lot UX-09; until then the Lab took the pointer only): Tab and
+/// Shift + Tab move the focus, Escape closes what is open. A letter typed is the field's.
+pub fn key(event: keyboard::Event) -> Option<Message> {
+    match &event {
+        keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            ..
+        } => Some(Message::Back),
+        _ => sherlock_ui::focus::tab(event).map(Message::Focus),
+    }
 }
 
 /// The application.
@@ -136,12 +142,8 @@ pub struct App {
     pub failed: Option<(String, Failure)>,
     /// The logs open in place of the list.
     pub logs: Option<Logs>,
-    /// The form of a new sandbox, while open.
-    pub form: Option<Form>,
-    /// The sandbox whose « Jeter » waits for its confirmation; the one whose terminal did not
-    /// open.
-    pub confirm: Option<String>,
-    pub shell_failed: Option<String>,
+    /// The sandboxes' section, on `sandbox-engine`.
+    pub sandboxes: Sandboxes,
     /// The terminal that opens a sandbox's shell, and a project made.
     pub terminal: std::ffi::OsString,
     /// The templates' section: its form, the project made.
@@ -172,9 +174,7 @@ impl App {
             busy: None,
             failed: None,
             logs: None,
-            form: None,
-            confirm: None,
-            shell_failed: None,
+            sandboxes: Sandboxes::new(sandbox_engine::Engine::system()),
             terminal: "sherlockos-terminal".into(),
             projects: Projects::new(),
             tools: Tools::new(),
@@ -182,7 +182,7 @@ impl App {
             theme: ThemeFade::default(),
             main: None,
         };
-        let read = app.read();
+        let read = Task::batch([app.read(), app.sandboxes.read()]);
         (app, read)
     }
 
@@ -200,15 +200,11 @@ impl App {
         t::APP_NAME.get().to_owned()
     }
 
-    /// The containers Docker listed, when it runs: the sandboxes, or the others.
-    pub fn listed(&self, sandboxes: bool) -> Option<Vec<&Container>> {
+    /// The containers Docker listed, when it runs; the sandboxes of the Docker of lot L-12
+    /// among them, until they are removed.
+    pub fn listed(&self) -> Option<Vec<&Container>> {
         match &self.engine {
-            Some(Engine::Running { containers, .. }) => Some(
-                containers
-                    .iter()
-                    .filter(|c| c.sandbox == sandboxes)
-                    .collect(),
-            ),
+            Some(Engine::Running { containers, .. }) => Some(containers.iter().collect()),
             _ => None,
         }
     }
@@ -229,29 +225,25 @@ impl App {
             Message::Tick => {
                 let logs = self.follow_logs();
                 // A change of ours on its way shows itself once done.
+                let sandboxes = match self.sandboxes.busy {
+                    None => self.sandboxes.read(),
+                    Some(_) => Task::none(),
+                };
                 if self.reading || self.busy.is_some() {
-                    return logs;
+                    return Task::batch([logs, sandboxes]);
                 }
-                return Task::batch([self.read(), logs]);
+                return Task::batch([self.read(), logs, sandboxes]);
             }
-            Message::Refresh if !self.reading => return self.read(),
+            Message::Refresh if !self.reading => {
+                return Task::batch([self.read(), self.sandboxes.read()]);
+            }
             Message::Act(..)
             | Message::Acted(..)
             | Message::Logs(_)
             | Message::LogsRead(..)
             | Message::Follow(_)
             | Message::CloseLogs => return self.update_containers(message),
-            Message::NewSandbox
-            | Message::SandboxName(_)
-            | Message::SandboxBase(_)
-            | Message::CreateSandbox
-            | Message::CancelSandbox
-            | Message::Created(_)
-            | Message::Change(..)
-            | Message::AskThrowAway(_)
-            | Message::CancelThrowAway
-            | Message::Changed(..)
-            | Message::Shell(_) => return self.update_sandboxes(message),
+            Message::Sandbox(message) => return self.update_sandboxes(message),
             Message::Template(_)
             | Message::Customize(_)
             | Message::ProjectName(_)
@@ -290,6 +282,12 @@ impl App {
                 self.start_refused = !done;
                 return self.read();
             }
+            Message::Focus(direction) => return sherlock_ui::focus::advance_seen(direction),
+            Message::Back => {
+                if let Some(close) = self.back() {
+                    return self.update(close);
+                }
+            }
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
             Message::Frame(now) => {
                 self.theme.tick(now);
@@ -310,6 +308,42 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    /// What Escape stands for: the button that closes the innermost thing open in the section
+    /// shown, one thing at a time. A confirmation before its form, a form before a timeline.
+    /// Nothing while nothing is open, and never the « Annuler » of an install that runs: a
+    /// key pressed by habit does not throw away ten minutes of download.
+    pub fn back(&self) -> Option<Message> {
+        match self.section {
+            Section::Containers => self.logs.as_ref().map(|_| Message::CloseLogs),
+            Section::Sandboxes => {
+                let s = &self.sandboxes;
+                if s.confirm.is_some() {
+                    return Some(Message::Sandbox(Bac::CancelRemove));
+                }
+                if s.form.is_some() {
+                    return Some(Message::Sandbox(Bac::Cancel));
+                }
+                let timeline = s.timeline.clone();
+                timeline.map(|name| Message::Sandbox(Bac::Timeline(name)))
+            }
+            Section::Templates => {
+                let p = &self.projects;
+                if p.form.is_some() {
+                    return Some(Message::CancelProject);
+                }
+                p.made.as_ref().map(|_| Message::CloseMade)
+            }
+            Section::Tools => {
+                let t = &self.tools;
+                if t.editing.is_some() {
+                    return Some(Message::CancelPin);
+                }
+                let ended = t.run.is_some() && !t.running();
+                ended.then_some(Message::CloseInstall)
+            }
+        }
     }
 
     /// Reads Docker off the interface thread, and when its running containers started.
@@ -343,6 +377,7 @@ impl App {
             Event::Window(window::Event::CloseRequested) => {
                 Some(Message::Window(WindowAction::Close))
             }
+            Event::Keyboard(event) => key(event),
             _ => None,
         });
         Subscription::batch([

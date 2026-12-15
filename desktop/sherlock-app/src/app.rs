@@ -89,6 +89,25 @@ pub enum Message {
     Dropped(crate::dnd::Drop),
     /// The theme of the appearance file, at start and on each change (lot A-50).
     Theme(sherlock_ui::color::Theme),
+    /// An ended stream of steps opened or folded again, by its place (lot A-51).
+    Fold(usize),
+    /// A row of the list under the pointer, or left (lot A-52): its actions show on it.
+    Hover(String),
+    Unhover(String),
+    /// A row's actions held open by a right click, and one of them chosen.
+    RowMenu(String),
+    Row(String, RowAction),
+}
+
+/// What a row of the list does to its conversation (lot A-52).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowAction {
+    /// Pinned, or unpinned.
+    Pin,
+    /// Opened, its new name typed in the header.
+    Rename,
+    /// Opened, its deletion asked in the header.
+    Delete,
 }
 
 /// What a key of the window does (lot A-36).
@@ -151,6 +170,10 @@ pub struct App {
     pub sidebar: bool,
     /// The theme of the appearance file, faded from one to the other (lot A-50).
     theme: sherlock_ui::color::ThemeFade,
+    /// The row of the list under the pointer, and the one whose actions a right click holds
+    /// open (lot A-52), by the conversation's id.
+    pub hovered: Option<String>,
+    pub menu: Option<String>,
 }
 
 /// The service's word for a failure.
@@ -202,6 +225,8 @@ impl App {
             width: sherlock_ui::sherlock_app::WINDOW.0,
             sidebar: false,
             theme: sherlock_ui::color::ThemeFade::default(),
+            hovered: None,
+            menu: None,
         };
         let opened = match asked {
             Some(Asked::Open(id)) => app.update(Message::Open(id)),
@@ -405,6 +430,27 @@ impl App {
                 }
                 return self.call(move |c| c.rename(&id, &title), Message::Renamed);
             }
+            Message::Hover(id) => self.hovered = Some(id),
+            Message::Unhover(id) => {
+                if self.hovered.as_ref() == Some(&id) {
+                    self.hovered = None;
+                }
+            }
+            Message::RowMenu(id) => {
+                self.menu = match self.menu.as_ref() == Some(&id) {
+                    true => None,
+                    false => Some(id),
+                };
+            }
+            Message::Row(id, action) => {
+                self.menu = None;
+                return self.row(&id, action);
+            }
+            Message::Fold(place) => {
+                if !self.thread.unfolded.remove(&place) {
+                    self.thread.unfolded.insert(place);
+                }
+            }
             Message::Pin => {
                 let Some(summary) = self.open_summary() else {
                     return Task::none();
@@ -527,7 +573,8 @@ impl App {
         match key {
             Shortcut::Escape => {
                 // One thing at a time, the one over the others first.
-                let closed = self.renaming.take().is_some()
+                let closed = self.menu.take().is_some()
+                    || self.renaming.take().is_some()
                     || std::mem::take(&mut self.confirm_delete)
                     || self.journal.take().is_some()
                     || (self.narrow() && std::mem::take(&mut self.sidebar));
@@ -740,5 +787,57 @@ impl App {
             false => self.update(Message::Search(self.query.clone())),
         };
         Task::batch([app_list(self), search])
+    }
+}
+
+impl App {
+    /// A row's action on its conversation (lot A-52): pinned at once; renamed or deleted in
+    /// the header, the conversation opened first, as a click on it would.
+    fn row(&mut self, id: &str, action: RowAction) -> Task<Message> {
+        let Some(parsed) = Id::parse(id) else {
+            return Task::none();
+        };
+        match action {
+            RowAction::Pin => {
+                let pinned = self
+                    .list
+                    .iter()
+                    .chain(self.hits.iter().flatten().map(|(s, _)| s))
+                    .find(|s| s.id == id)
+                    .is_some_and(|s| s.pinned);
+                self.call(move |c| c.pin(&parsed, !pinned), Message::Renamed)
+            }
+            RowAction::Rename => {
+                let open = self.update(Message::Open(parsed));
+                Task::batch([open, self.update(Message::Rename)])
+            }
+            RowAction::Delete => {
+                let open = self.update(Message::Open(parsed));
+                self.confirm_delete = true;
+                open
+            }
+        }
+    }
+
+    /// What the actions of the row of conversation `id` say, when they show: under the
+    /// pointer, or held open by a right click (lot A-52; their words are tooltips).
+    pub fn row_actions(&self, id: &str) -> Vec<&'static str> {
+        let shown = self.hovered.as_deref() == Some(id) || self.menu.as_deref() == Some(id);
+        if !shown {
+            return Vec::new();
+        }
+        crate::view::row_actions(self.is_pinned(id))
+            .into_iter()
+            .map(|(_, label, _)| label)
+            .collect()
+    }
+
+    /// Whether conversation `id` is pinned, as the list or the search has it.
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.list
+            .iter()
+            .chain(self.hits.iter().flatten().map(|(s, _)| s))
+            .find(|s| s.id == id)
+            .is_some_and(|s| s.pinned)
     }
 }

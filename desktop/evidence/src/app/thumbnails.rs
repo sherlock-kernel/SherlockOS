@@ -93,7 +93,11 @@ impl App {
                 continue;
             };
             let key = (entry.path.clone(), entry.modified);
-            if crate::thumbs::source(&entry.path).is_none() || self.thumbnails.known(&key) {
+            // A server's file would be read whole over the network for its picture (lot E-34).
+            if crate::thumbs::source(&entry.path).is_none()
+                || crate::remote::is_remote(&entry.path)
+                || self.thumbnails.known(&key)
+            {
                 continue;
             }
             let cache = self.config.thumbnails.clone();

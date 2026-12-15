@@ -92,6 +92,8 @@ pub mod list_button;
 pub mod pointer;
 #[cfg(feature = "iced")]
 pub mod primary;
+#[cfg(feature = "probe")]
+pub mod probe;
 #[cfg(feature = "iced")]
 pub mod raster;
 #[cfg(feature = "iced")]

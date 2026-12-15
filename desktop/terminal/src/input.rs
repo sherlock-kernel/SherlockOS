@@ -69,6 +69,10 @@ pub enum Action {
     NextBlock,
     /// The font's ligatures, on or off (lot T-12).
     ToggleLigatures,
+    /// Enter on `# some words` at the prompt: Sherlock is asked for a command (lot T-10).
+    Words,
+    /// Whether `#` at the prompt asks Sherlock, on or off.
+    ToggleWords,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

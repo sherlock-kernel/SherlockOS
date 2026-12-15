@@ -117,6 +117,12 @@ terminal-sherlock-cancel = Annuler
 terminal-sherlock-no-fix = Je n'ai pas trouvé de commande sûre. Clique sur Expliquer pour en savoir plus.
 terminal-sherlock-destructive = Cette commande peut effacer des données ou changer le système. Relis-la avant de la lancer.
 terminal-fix-request = Une commande a échoué dans mon terminal. Propose UNE commande shell qui corrige le problème, dans un bloc ```sh, précédée d'une phrase courte qui dit ce qu'elle fait. Ne lance rien toi-même : je la lancerai après l'avoir relue. Si aucune commande sûre ne convient, dis-le sans bloc.
+terminal-words-request = Voici ce que je veux faire dans mon terminal. Propose UNE commande shell qui le fait, dans un bloc ```sh, précédée d'une phrase courte qui dit ce qu'elle fait. Ne lance rien toi-même : je la relirai avant de la lancer. Si aucune commande sûre ne convient, dis-le sans bloc.
+terminal-words-asked = Ce que je veux faire :
+terminal-words = Commandes demandées en mots (#)
+terminal-sherlock-insert = Insérer
+terminal-sherlock-proposal-words = Je propose de taper :
+terminal-sherlock-no-command = Je n'ai pas trouvé de commande sûre pour cela.
 terminal-ask-request = Une question sur mon terminal. Réponds en quelques phrases simples. Ne lance rien : si une commande aide, donne-la dans un bloc ```sh et je la lancerai moi-même.
 terminal-ask-question = Ma question :
 terminal-ask-context = Dossier : { $folder }
@@ -220,5 +226,6 @@ terminal-color-grey = Gris
 
 # A long command ended while the window was elsewhere (lot T-06).
 terminal-done-ok = Commande terminée
+terminal-program-notify = Terminal
 terminal-done-failed = Commande en échec
 terminal-done-show = Afficher

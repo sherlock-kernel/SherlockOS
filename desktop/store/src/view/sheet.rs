@@ -131,11 +131,14 @@ impl App {
             rows = rows.push(detail(t::DEVELOPER.get(), ui::body(developer.as_str())));
         }
         if let Some(homepage) = &component.homepage {
+            let open = Message::OpenHomepage(homepage.clone());
             let link =
                 iced::widget::button(text(homepage.as_str()).color(color::palette().accent_text))
                     .padding(0)
                     .style(iced::widget::button::text)
-                    .on_press(Message::OpenHomepage(homepage.clone()));
+                    .on_press(open.clone());
+            // A stop of Tab (lot UX-09).
+            let link = super::stop(link, open, metrics::ICON_BUTTON_RADIUS, None);
             rows = rows.push(detail(t::HOMEPAGE.get(), link));
         }
         if let Some(sandbox) = &sheet.sandbox {

@@ -10,10 +10,10 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use docker_engine::sandbox::{self, Change};
 use docker_engine::{Action, Engine, Failure, Paths, State};
 use iced::{Pixels, Settings};
 use iced_test::simulator::Simulator;
+use sandbox_engine::{Isolation, Readiness};
 use sherlock_ui::color::{self, Theme};
 use sherlock_ui::{theme, typography};
 
@@ -300,13 +300,23 @@ fn captures_of_the_lab() {
         for (name, size) in [("1080p", (1920.0, 1080.0)), ("small", (760.0, 520.0))] {
             capture(&list, &format!("containers-{theme}-{name}"), size);
         }
+        // The form open on the agent and the frozen one's timeline on a large screen; the list
+        // alone in a small window.
         let mut sandboxes = with_sandboxes();
-        let _ = sandboxes.update(Message::NewSandbox);
-        let _ = sandboxes.update(Message::SandboxName("essai-script".into()));
-        let _ = sandboxes.update(Message::AskThrowAway(id("ba03")));
-        for (name, size) in [("1080p", (1920.0, 1080.0)), ("small", (760.0, 520.0))] {
-            capture(&sandboxes, &format!("sandboxes-{theme}-{name}"), size);
-        }
+        sandboxes.now = 1_765_790_180;
+        capture(
+            &sandboxes,
+            &format!("sandboxes-{theme}-small"),
+            (760.0, 520.0),
+        );
+        let _ = sandboxes.update(bac(Bac::NewFrom("agent")));
+        let _ = sandboxes.update(bac(Bac::Timeline("essai".into())));
+        let _ = sandboxes.update(bac(Bac::Snapshots("essai".into(), Ok(two_snapshots()))));
+        capture(
+            &sandboxes,
+            &format!("sandboxes-{theme}-1080p"),
+            (1920.0, 1080.0),
+        );
         // The project made and a form on a large screen; the catalog alone in a small window.
         capture(
             &with_made_and_form(),
@@ -347,7 +357,7 @@ fn log_lines() -> Vec<String> {
 /// A Docker with three containers: front-next started 3 h 5 min before the read, the other
 /// two stopped, with a fourth made by hand without a project. Its socket's log, and the Lab
 /// showing what it read.
-fn shown() -> (App, Arc<Mutex<Vec<String>>>) {
+pub(super) fn shown() -> (App, Arc<Mutex<Vec<String>>>) {
     let dir = folder("shown");
     let paths = paths(&dir, true);
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -559,312 +569,442 @@ fn an_uptime_is_said_in_its_largest_unit() {
     );
 }
 
-/// The Lab on a Docker with the two containers of `listed` and three sandboxes: the first
-/// running with the network cut, the second frozen with the network, the third stopped.
-fn with_sandboxes() -> App {
-    let sandboxes = format!(
-        r#"[{{"Id":"{}","Names":["/essai-smithay"],"Image":"debian:stable-slim","State":"running",
-             "Labels":{{"org.sherlockos.lab.sandbox":"1"}},"NetworkSettings":{{"Networks":{{"none":{{}}}}}}}},
-           {{"Id":"{}","Names":["/revue-api"],"Image":"node:22-slim","State":"paused",
-             "Labels":{{"org.sherlockos.lab.sandbox":"1"}},"NetworkSettings":{{"Networks":{{"bridge":{{}}}}}}}},
-           {{"Id":"{}","Names":["/script-inconnu"],"Image":"alpine:3","State":"exited",
-             "Labels":{{"org.sherlockos.lab.sandbox":"1"}},"NetworkSettings":{{"Networks":{{}}}}}}]"#,
-        id("ba01"),
-        id("ba02"),
-        id("ba03")
-    );
-    let mut all = docker_engine::containers(listed().as_bytes());
-    all.extend(docker_engine::containers(sandboxes.as_bytes()));
+/// A sandbox as Podman lists it: its spec in its label, its state and ports.
+fn sandbox_json(
+    spec: &sandbox_engine::spec::Spec,
+    state: &str,
+    isolation: &str,
+    ports: &[(u16, u16)],
+) -> serde_json::Value {
+    let ports: Vec<_> = ports
+        .iter()
+        .map(|(inside, host)| serde_json::json!({"container_port": inside, "host_port": host}))
+        .collect();
+    serde_json::json!({
+        "Id": format!("{:0<64}", spec.name.len()),
+        "State": state,
+        "Ports": ports,
+        "Created": 1_765_700_000,
+        "Labels": {
+            "org.sherlockos.sandbox": spec.name,
+            "org.sherlockos.sandbox.spec": serde_json::to_string(spec).unwrap(),
+            "org.sherlockos.sandbox.key": "0123456789abcdef0123456789abcdef",
+            "org.sherlockos.sandbox.isolation": isolation,
+        },
+    })
+}
+
+/// The four sandboxes of the captures: an AI agent running on a project, the browser running
+/// with its page published, a plain Linux frozen, a suspect file's stopped, a container for
+/// want of KVM.
+fn four_sandboxes() -> Vec<sandbox_engine::Sandbox> {
+    use sandbox_engine::spec::{Folder, preset};
+    let mut agent = preset("agent").unwrap().spec("agent-site");
+    agent.folder = Some(Folder {
+        host: "/home/alex/Projets/site".into(),
+        writable: true,
+    });
+    let browser = preset("browser").unwrap().spec("navigateur");
+    let mut linux = preset("linux").unwrap().spec("essai");
+    linux.throwaway = false;
+    let suspect = preset("suspect").unwrap().spec("facture-pdf");
+    let list = serde_json::json!([
+        sandbox_json(&agent, "running", "microvm", &[(7070, 40_001)]),
+        sandbox_json(
+            &browser,
+            "running",
+            "microvm",
+            &[(5800, 41_234), (7070, 40_002)]
+        ),
+        sandbox_json(&linux, "paused", "microvm", &[(7070, 40_003)]),
+        sandbox_json(&suspect, "exited", "container-nokvm", &[]),
+    ]);
+    sandbox_engine::engine::parse_list(&list.to_string())
+}
+
+/// The Lab on « Bacs à sable », its engine ready with microVMs and the four sandboxes read
+/// twice: the agent's processor known.
+pub(super) fn with_sandboxes() -> App {
     let mut app = lab(Paths::default());
     app.section = Section::Sandboxes;
-    let _ = app.update(Message::Read(Box::new(Engine::Running {
-        version: "29.1.0".into(),
-        containers: all,
-    })));
+    app.sandboxes.engine.home = "/home/alex".into();
+    let at = std::time::Instant::now();
+    for (cpu_usec, later) in [(1_000_000, 0), (1_360_000, 3)] {
+        let usage = sandbox_engine::Usage {
+            cpu_usec,
+            memory: 340 << 20,
+            at: at + std::time::Duration::from_secs(later),
+        };
+        let _ = app.update(Message::Sandbox(Bac::Read(Box::new(sandboxes::Read {
+            readiness: Readiness::Ready(Isolation::MicroVm),
+            list: Ok(four_sandboxes()),
+            usage: vec![("agent-site".into(), usage)],
+            full: Vec::new(),
+        }))));
+    }
     app
 }
 
+pub(super) fn bac(message: Bac) -> Message {
+    Message::Sandbox(message)
+}
+
 #[test]
-fn the_sandboxes_are_listed_apart_with_their_state_and_network() {
-    let mut app = with_sandboxes();
-    assert_eq!(app.listed(true).unwrap().len(), 3);
-    assert_eq!(
-        app.listed(false).unwrap().len(),
-        2,
-        "not among the containers"
-    );
+fn the_sandboxes_show_their_state_isolation_network_and_usage() {
+    let app = with_sandboxes();
+    assert_eq!(app.sandboxes.listed().unwrap().len(), 4);
+    let live = app.sandboxes.live["agent-site"];
+    assert_eq!(live.cpu.map(f32::round), Some(12.0), "0.36 s in 3 s");
     for line in [
         "Bacs à sable",
         "Nouveau bac à sable",
-        "essai-smithay",
-        "debian:stable-slim",
-        "Réseau coupé",
-        "Figé",
-        "Réseau ouvert",
-        "script-inconnu",
-        "Arrêté",
+        "agent-site",
+        "Agent IA",
+        "microVM",
+        "conteneur",
+        "jetable",
+        "persistant",
+        "en marche",
+        "figé",
+        "arrêté",
+        "Processeur 12 % · 340 Mio sur 4 Gio",
+        "Réseau limité à 10 domaines",
+        "~/Projets/site partagé en écriture",
+        "5800 → 127.0.0.1:41234",
+        "Installer Claude Code",
+        "Installer Codex",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
+    assert!(
+        simulator(&app).find("7070 → 127.0.0.1:40002").is_err(),
+        "the guest's port is not offered"
+    );
     let mut ui = simulator(&app);
     for button in [
-        "Terminal",
-        "Figer",
-        "Ouvrir le réseau",
+        "Ouvrir dans le navigateur",
         "Reprendre",
-        "Couper le réseau",
-        "Lancer",
+        "Démarrer",
+        "Installer Codex",
     ] {
         ui.click(button).unwrap();
     }
     let messages: Vec<_> = ui.into_messages().collect();
-    let (running, frozen, stopped) = (id("ba01"), id("ba02"), id("ba03"));
+    assert!(
+        matches!(
+            &messages[..],
+            [
+                Message::Sandbox(Bac::Browse(41_234)),
+                Message::Sandbox(Bac::Do(a, Act::Thaw)),
+                Message::Sandbox(Bac::Do(b, Act::Start)),
+                Message::Sandbox(Bac::Install(c, "codex")),
+            ] if a == "essai" && b == "facture-pdf" && c == "agent-site"
+        ),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn what_the_engine_lacks_is_said_with_what_to_do() {
+    let mut app = lab(Paths::default());
+    app.section = Section::Sandboxes;
+    assert!(shows(&app, "Lecture des bacs à sable…"));
+    let read = |readiness| {
+        Message::Sandbox(Bac::Read(Box::new(sandboxes::Read {
+            readiness,
+            list: Ok(Vec::new()),
+            usage: Vec::new(),
+            full: Vec::new(),
+        })))
+    };
+    let _ = app.update(read(Readiness::NoPodman));
+    assert!(shows(&app, "Les bacs à sable ne sont pas disponibles"));
+    assert!(
+        simulator(&app).find("Nouveau bac à sable").is_err(),
+        "nothing to make them with"
+    );
+    let _ = app.update(read(Readiness::Ready(Isolation::Container(
+        sandbox_engine::Fallback::NoKvm,
+    ))));
+    assert!(shows(
+        &app,
+        "Isolation réduite. Cet ordinateur n'offre pas KVM, le bac à sable partage donc le \
+         noyau du système."
+    ));
+    assert!(
+        shows(&app, "Nouveau bac à sable"),
+        "still offered, said as such"
+    );
+    assert!(
+        shows(&app, "Linux vierge"),
+        "the empty list offers the presets"
+    );
+    let mut ui = simulator(&app);
+    ui.click("Python").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
     assert!(matches!(
         &messages[..],
-        [
-            Message::Shell(a),
-            Message::Change(b, Change::Freeze),
-            Message::Change(c, Change::OpenNetwork),
-            Message::Change(d, Change::Thaw),
-            Message::Change(e, Change::CutNetwork),
-            Message::Act(f, Action::Start),
-        ] if *a == running && *b == running && *c == running && *d == frozen && *e == frozen
-            && *f == stopped
+        [Message::Sandbox(Bac::NewFrom("python"))]
     ));
-    let _ = app.update(Message::Open(Section::Containers));
-    assert!(
-        !shows(&app, "essai-smithay"),
-        "the containers leave them out"
-    );
 }
 
 #[test]
-fn a_sandbox_is_named_checked_and_made_sealed() {
+fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
     let mut app = with_sandboxes();
-    let _ = app.update(Message::NewSandbox);
-    assert!(!shows(&app, "Nouveau bac à sable"), "the form is open");
-    assert!(shows(
-        &app,
-        "Il naît sans réseau et sans accès à tes fichiers. L'image est téléchargée si elle manque."
-    ));
-    let _ = app.update(Message::SandboxName("Essai".into()));
-    assert!(shows(
-        &app,
-        "Des minuscules, des chiffres et des tirets, 32 au plus, sans tiret au début."
-    ));
-    let _ = app.update(Message::CreateSandbox);
-    assert!(
-        !app.form.as_ref().unwrap().creating,
-        "a wrong name is not sent"
-    );
-    let _ = app.update(Message::SandboxName("front-next".into()));
-    assert!(shows(&app, "Ce nom est déjà pris."));
-    let _ = app.update(Message::CreateSandbox);
-    assert!(!app.form.as_ref().unwrap().creating, "nor a taken one");
-    let _ = app.update(Message::SandboxName("essai".into()));
-    let _ = app.update(Message::SandboxBase("alpine:3"));
-    let _ = app.update(Message::CreateSandbox);
-    assert!(app.form.as_ref().unwrap().creating);
-    assert!(shows(&app, "Création…"));
-    let _ = app.update(Message::CancelSandbox);
-    assert!(app.form.is_some(), "kept while Docker makes it");
-    let _ = app.update(Message::Created(Err(Failure::Refused(
-        "pull access denied".into(),
-    ))));
-    assert!(shows(&app, "Docker a refusé : pull access denied"));
-    let _ = app.update(Message::Created(Ok(id("ba04"))));
-    assert!(app.form.is_none());
-
-    // What Docker is asked: the container made sealed, then started.
-    let dir = folder("create");
-    let socket = dir.join("docker.sock");
-    let log = Arc::new(Mutex::new(Vec::new()));
-    fake_docker(
-        &socket,
-        vec![
-            (
-                "/containers/create?name=essai".into(),
-                201,
-                format!(r#"{{"Id":"{}","Warnings":[]}}"#, id("ba04")),
-            ),
-            (
-                format!("/containers/{}/start", id("ba04")),
-                204,
-                String::new(),
-            ),
-        ],
-        log.clone(),
-    );
-    assert_eq!(
-        sandbox::create(&socket, "essai", "alpine:3"),
-        Ok(id("ba04"))
-    );
-    assert_eq!(sandbox::create(&socket, "a/../b", "alpine:3").ok(), None);
-    assert_eq!(sandbox::create(&socket, "essai", "evil:latest").ok(), None);
-    let log = log.lock().unwrap().clone();
-    let made = sandbox::config("alpine:3", "essai").to_string();
-    assert_eq!(
-        log,
-        [
-            format!("POST /v1.41/containers/create?name=essai HTTP/1.1 {made}"),
-            format!("POST /v1.41/containers/{}/start HTTP/1.1", id("ba04")),
-        ],
-        "a wrong name or image never sent"
-    );
-
-    // An image missing is pulled; Docker says its failure in the pull's lines.
-    let socket = dir.join("pull.sock");
-    let log = Arc::new(Mutex::new(Vec::new()));
-    fake_docker(
-        &socket,
-        vec![(
-            "/images/create?fromImage=alpine&tag=3".into(),
-            200,
-            "{\"status\":\"Pulling\"}\n{\"error\":\"pull access denied\"}\n".into(),
-        )],
-        log.clone(),
-    );
-    assert_eq!(
-        sandbox::create(&socket, "essai", "alpine:3"),
-        Err(Failure::Refused("pull access denied".into()))
-    );
-    assert_eq!(log.lock().unwrap().len(), 2, "made, pulled, not made again");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_sandbox_is_frozen_cut_and_thrown_away_once_confirmed() {
-    let mut app = with_sandboxes();
-    let (running, frozen) = (id("ba01"), id("ba02"));
-    for (which, change) in [
-        (&running, Change::Thaw),
-        (&running, Change::CutNetwork),
-        (&frozen, Change::Freeze),
-        (&frozen, Change::OpenNetwork),
-        (&running, Change::ThrowAway),
+    let _ = app.update(bac(Bac::New));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!((form.preset.id, form.name.as_str()), ("linux", "linux"));
+    assert_eq!(form.network, NetworkChoice::Cut);
+    for line in [
+        "MODÈLE",
+        "Linux vierge",
+        "Tester un fichier suspect",
+        "Créer et démarrer",
     ] {
-        let _ = app.update(Message::Change(which.clone(), change));
-        assert_eq!(
-            app.busy, None,
-            "{change:?} does not fit, or is not confirmed"
-        );
+        assert!(shows(&app, line), "{line} missing");
     }
-    let _ = app.update(Message::AskThrowAway(running.clone()));
-    assert!(shows(
-        &app,
-        "Jeter essai-smithay et tout ce qu'il contient ?"
-    ));
-    let mut ui = simulator(&app);
-    ui.click("Annuler").unwrap();
-    let messages: Vec<_> = ui.into_messages().collect();
-    assert!(matches!(messages[..], [Message::CancelThrowAway]));
-    let _ = app.update(Message::Change(running.clone(), Change::ThrowAway));
-    assert_eq!(app.busy.as_deref(), Some(running.as_str()), "confirmed");
-    let _ = app.update(Message::Change(frozen.clone(), Change::Thaw));
-    assert_eq!(app.busy.as_deref(), Some(running.as_str()), "one at a time");
-    let _ = app.update(Message::Changed(running.clone(), Err(Failure::Silent)));
-    assert!((app.busy.is_none() && app.confirm.is_none()));
-    assert!(shows(
-        &app,
-        "Docker n'a pas répondu à temps. Réessaie dans un instant."
+
+    let _ = app.update(bac(Bac::Preset("agent")));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.name, "agent", "free: agent-site is another");
+    assert_eq!(form.network, NetworkChoice::Allow);
+    assert!(form.domains.contains("anthropic.com"));
+    assert!(form.writable, "an agent writes its project");
+
+    let _ = app.update(bac(Bac::Advanced(true)));
+    for line in ["Processeurs", "Mémoire", "Disque", "Ports"] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let _ = app.update(bac(Bac::Cpus(4)));
+    let _ = app.update(bac(Bac::Memory(Mib(8192))));
+    let _ = app.update(bac(Bac::Ports("3000, 80800".into())));
+    let _ = app.update(bac(Bac::Create));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert!(!form.creating);
+    assert!(form.failed.is_some(), "a port past 65535");
+    assert!(shows(&app, form.failed.as_deref().unwrap()));
+    let _ = app.update(bac(Bac::Ports("3000".into())));
+    let made = app.sandboxes.form.as_ref().unwrap().spec().unwrap();
+    assert_eq!(
+        (made.cpus, made.memory_mib, made.ports.clone()),
+        (4, 8192, vec![3000])
+    );
+    assert!(matches!(
+        made.network,
+        sandbox_engine::spec::Network::Allow { .. }
     ));
 
-    // What Docker is asked for each.
-    let dir = folder("change");
-    let socket = dir.join("docker.sock");
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let ok = |path: String, status| (path, status, String::new());
-    fake_docker(
-        &socket,
-        vec![
-            ok(format!("/containers/{running}/pause"), 204),
-            ok(format!("/containers/{running}/unpause"), 204),
-            ok("/networks/bridge/connect".into(), 200),
-            ok("/networks/bridge/disconnect".into(), 200),
-            ok(format!("/containers/{running}?v=1&force=1"), 204),
-        ],
-        log.clone(),
+    let _ = app.update(bac(Bac::Name("agent-site".into())));
+    let _ = app.update(bac(Bac::Create));
+    let failed = app.sandboxes.form.as_ref().unwrap().failed.clone().unwrap();
+    assert!(
+        failed.contains("s'appelle déjà"),
+        "the name is taken: {failed}"
     );
-    for change in [
-        Change::Freeze,
-        Change::Thaw,
-        Change::OpenNetwork,
-        Change::CutNetwork,
-        Change::ThrowAway,
-    ] {
-        assert_eq!(
-            sandbox::change(&socket, &running, change),
-            Ok(()),
-            "{change:?}"
-        );
-    }
+    assert!(shows(&app, &failed));
+
+    let _ = app.update(bac(Bac::Name("agent-2".into())));
+    let _ = app.update(bac(Bac::Create));
+    assert!(app.sandboxes.form.as_ref().unwrap().creating);
+    let _ = app.update(bac(Bac::Name("other".into())));
     assert_eq!(
-        sandbox::change(&socket, "../x", Change::ThrowAway),
-        Err(Failure::Gone),
-        "never sent"
+        app.sandboxes.form.as_ref().unwrap().name,
+        "agent-2",
+        "held while it is made"
     );
-    let (attach, detach) = (
-        format!(r#"{{"Container":"{running}"}}"#),
-        format!(r#"{{"Container":"{running}","Force":true}}"#),
-    );
-    assert_eq!(
-        *log.lock().unwrap(),
-        [
-            format!("POST /v1.41/containers/{running}/pause HTTP/1.1"),
-            format!("POST /v1.41/containers/{running}/unpause HTTP/1.1"),
-            format!("POST /v1.41/networks/none/disconnect HTTP/1.1 {detach}"),
-            format!("POST /v1.41/networks/bridge/connect HTTP/1.1 {attach}"),
-            format!("POST /v1.41/networks/bridge/disconnect HTTP/1.1 {detach}"),
-            format!("DELETE /v1.41/containers/{running}?v=1&force=1 HTTP/1.1"),
-        ],
-        "made in none: left first, then the bridge joined; thrown away with its volumes"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = app.update(bac(Bac::Created(
+        "agent-2".into(),
+        Err(sandbox_engine::Failure::Refused(
+            "no space left on device".into(),
+        )),
+    )));
+    assert!(shows(&app, "Podman a refusé. no space left on device"));
+    let _ = app.update(bac(Bac::Created("agent-2".into(), Ok(()))));
+    assert!(app.sandboxes.form.is_none());
 }
 
 #[test]
-fn a_running_sandbox_s_shell_opens_in_the_terminal() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let dir = folder("shell");
-    let out = dir.join("args");
-    let terminal = dir.join("terminal");
-    std::fs::write(
-        &terminal,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}.part\nmv {0}.part {0}\n",
-            out.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
+fn a_suspect_file_is_asked_for_and_a_folder_of_secrets_refused() {
     let mut app = with_sandboxes();
-    app.terminal = terminal.into_os_string();
-    let _ = app.update(Message::Shell(id("ba02")));
-    let _ = app.update(Message::Shell(id("ba01")));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !out.exists() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let args = std::fs::read_to_string(&out).unwrap();
-    let running = id("ba01");
+    let _ = app.update(bac(Bac::NewFrom("suspect")));
+    assert!(shows(&app, "Fichier à examiner"));
+    let _ = app.update(bac(Bac::Create));
+    assert!(shows(&app, "Choisis d'abord le fichier à examiner."));
+    let _ = app.update(bac(Bac::FileChosen(Ok(Some(
+        "/home/alex/facture.pdf".into(),
+    )))));
+    assert!(app.sandboxes.form.as_ref().unwrap().spec().is_ok());
+
+    let home = folder("secrets");
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    app.sandboxes.engine.home = home.clone();
+    let _ = app.update(bac(Bac::FolderChosen(Ok(Some(home.join(".ssh"))))));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.folder, None);
+    assert!(
+        form.failed.as_deref().unwrap().contains(".ssh"),
+        "{:?}",
+        form.failed
+    );
+    let _ = app.update(bac(Bac::FolderChosen(Ok(Some(home.clone())))));
     assert_eq!(
-        args.lines().collect::<Vec<_>>(),
+        app.sandboxes.form.as_ref().unwrap().folder,
+        None,
+        "nor the home"
+    );
+    std::fs::create_dir_all(home.join("Projets/site")).unwrap();
+    let _ = app.update(bac(Bac::FolderChosen(Ok(Some(home.join("Projets/site"))))));
+    assert_eq!(
+        app.sandboxes.form.as_ref().unwrap().folder,
+        Some(home.join("Projets/site"))
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn an_action_fits_the_state_and_waits_for_the_engine() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Do("essai".into(), Act::Freeze)));
+    assert_eq!(app.sandboxes.busy, None, "a frozen one is not frozen");
+    let _ = app.update(bac(Bac::Do("navigateur".into(), Act::Start)));
+    assert_eq!(app.sandboxes.busy, None, "a running one is not started");
+    let _ = app.update(bac(Bac::Do("essai".into(), Act::Remove)));
+    assert_eq!(app.sandboxes.busy, None, "not removed unasked");
+    let _ = app.update(bac(Bac::AskRemove("essai".into())));
+    assert!(shows(
+        &app,
+        "Supprimer essai avec son disque et ses instantanés ?"
+    ));
+    let _ = app.update(bac(Bac::Do("essai".into(), Act::Remove)));
+    assert_eq!(app.sandboxes.busy, Some(("essai".into(), Act::Remove)));
+    assert!(shows(&app, "En cours…"));
+    let _ = app.update(bac(Bac::Do("navigateur".into(), Act::Freeze)));
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("essai".into(), Act::Remove)),
+        "one at a time"
+    );
+    let _ = app.update(bac(Bac::Done(
+        "essai".into(),
+        Err(sandbox_engine::Failure::TimedOut),
+    )));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(app.sandboxes.failed.is_some());
+    assert!(shows(&app, &app.sandboxes.failed.as_ref().unwrap().1));
+}
+
+#[test]
+fn the_shell_and_an_agent_s_install_open_in_the_terminal() {
+    let dir = folder("bac-shell");
+    let mut app = with_sandboxes();
+    app.terminal = fake_program(&dir, "terminal");
+    let _ = app.update(bac(Bac::Shell("essai".into())));
+    let _ = app.update(bac(Bac::Shell("agent-site".into())));
+    assert_eq!(
+        ran(&dir, "terminal")[1..],
         [
             "--sandbox",
-            "essai-smithay",
+            "agent-site",
             "-e",
-            "docker",
-            "exec",
-            "-it",
-            running.as_str(),
-            "sh"
+            "sherlockos-sandbox",
+            "shell",
+            "agent-site"
         ],
-        "the running one only, by Docker's id"
+        "the running one only"
+    );
+    let _ = app.update(bac(Bac::Install("agent-site".into(), "claude-code")));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[7..10], ["--", "/bin/sh", "-c"]);
+    assert!(
+        args[10].starts_with("npm install -g @anthropic-ai/claude-code; "),
+        "{}",
+        args[10]
     );
     app.terminal = dir.join("none").into_os_string();
-    let _ = app.update(Message::Shell(running));
+    let _ = app.update(bac(Bac::Shell("agent-site".into())));
     assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two snapshots of the frozen sandbox, the latest first.
+fn two_snapshots() -> Vec<sandbox_engine::Snapshot> {
+    vec![
+        sandbox_engine::Snapshot {
+            tag: "s1765790000".into(),
+            reference: "localhost/sherlockos-sandbox/essai:s1765790000".into(),
+            created: 1_765_790_000,
+            note: "avant la mise à jour".into(),
+            size: 48_000_000,
+        },
+        sandbox_engine::Snapshot {
+            tag: "s1765700000".into(),
+            reference: "localhost/sherlockos-sandbox/essai:s1765700000".into(),
+            created: 1_765_700_000,
+            note: String::new(),
+            size: 12_000_000,
+        },
+    ]
+}
+
+#[test]
+fn the_snapshots_are_a_timeline_to_restore_or_clone() {
+    let mut app = with_sandboxes();
+    app.now = 1_765_790_180;
+    let _ = app.update(bac(Bac::Timeline("essai".into())));
+    assert!(shows(&app, "Lecture des instantanés…"));
+    let _ = app.update(bac(Bac::Snapshots("essai".into(), Ok(Vec::new()))));
+    assert!(shows(
+        &app,
+        "Aucun instantané. Un instantané garde le disque tel qu'il est, pour y revenir ou en faire une copie."
+    ));
+    let _ = app.update(bac(Bac::Snapshots("essai".into(), Ok(two_snapshots()))));
+    for line in [
+        "avant la mise à jour",
+        "Il y a 3 min · 48 Mo",
+        "Sans note",
+        "Prendre un instantané",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let _ = app.update(bac(Bac::Note("propre".into())));
+    let mut ui = simulator(&app);
+    ui.click("Restaurer").unwrap();
+    ui.click("Cloner").unwrap();
+    ui.click("Prendre un instantané").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        matches!(
+            &messages[..],
+            [
+                Message::Sandbox(Bac::Restore(a, t)),
+                Message::Sandbox(Bac::Clone(..)),
+                Message::Sandbox(Bac::Snapshot(b)),
+            ] if a == "essai" && t == "s1765790000" && b == "essai"
+        ),
+        "{messages:?}"
+    );
+    let _ = app.update(bac(Bac::Snapshot("essai".into())));
+    assert_eq!(app.sandboxes.busy, Some(("essai".into(), Act::Snapshot)));
+    assert!(app.sandboxes.note.is_empty(), "the note goes with it");
+    let _ = app.update(bac(Bac::Timeline("essai".into())));
+    assert_eq!(app.sandboxes.timeline, None, "closed again");
+}
+
+#[test]
+fn a_gone_sandbox_takes_its_timeline_and_names_stay_free() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Timeline("essai".into())));
+    let _ = app.update(Message::Sandbox(Bac::Read(Box::new(sandboxes::Read {
+        readiness: Readiness::Ready(Isolation::MicroVm),
+        list: Ok(Vec::new()),
+        usage: Vec::new(),
+        full: Vec::new(),
+    }))));
+    assert_eq!(app.sandboxes.timeline, None);
+    assert!(app.sandboxes.live.is_empty());
+    let taken = ["linux".to_owned(), "linux-2".to_owned()];
+    assert_eq!(sandboxes::free_name("linux", &taken), "linux-3");
+    assert_eq!(sandboxes::free_name("rust", &taken), "rust");
 }
 
 #[test]
@@ -874,9 +1014,11 @@ fn the_sandboxes_speak_english_too() {
     for line in [
         "Sandboxes",
         "New sandbox",
-        "Network cut",
-        "Frozen",
-        "Throw away",
+        "AI agent",
+        "throwaway",
+        "Open in the browser",
+        "Snapshots",
+        "Delete",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
@@ -923,7 +1065,7 @@ fn with_templates(dir: &Path) -> App {
 }
 
 /// A project made and the form of another, as the captures show them: made-up paths.
-fn with_made_and_form() -> App {
+pub(super) fn with_made_and_form() -> App {
     let mut app = lab(Paths::default());
     app.section = Section::Templates;
     app.projects.home = "/home/alex/Projets".into();
@@ -1385,7 +1527,7 @@ fn with_tools(project: &Path, env: crate::tools::Env) -> App {
 }
 
 /// What the captures show: a made-up project, Node.js being installed, mise's lines.
-fn with_tools_shown() -> App {
+pub(super) fn with_tools_shown() -> App {
     use crate::tools::{Pinned, Report, Row, Tool};
     let mut app = lab(Paths::default());
     app.section = Section::Tools;
