@@ -288,6 +288,27 @@ mod tests {
     }
 
     #[test]
+    fn a_link_a_program_marks_opens_its_address_from_its_text() {
+        // OSC 8 (lot T-08), as `ls --hyperlink` writes it: the address is not on screen.
+        let pane = fed(
+            1,
+            "voir \x1b]8;id=a;file:///home/lea/notes.txt\x1b\\notes.txt\x1b]8;;\x1b\\ et \
+             \x1b]8;;https://example.org/rapport\x07le rapport\x1b]8;;\x07.\r\n",
+        );
+        let term = pane.term.lock();
+        let mut links = terminal::urls::Links::default();
+        let at = |column| Point::new(Line(0), Column(column));
+        let notes = links.at(&*term, at(7)).unwrap();
+        assert_eq!(notes.url, "file:///home/lea/notes.txt");
+        assert_eq!(notes.range, at(5)..=at(13));
+        let report = links.at(&*term, at(20)).unwrap();
+        assert_eq!(report.url, "https://example.org/rapport");
+        assert_eq!(report.range, at(18)..=at(27));
+        assert_eq!(links.at(&*term, at(15)), None);
+        assert_eq!(links.at(&*term, at(28)), None);
+    }
+
+    #[test]
     fn sherlock_s_panel_shows_his_answer_in_steps() {
         let mut app = app_with(SESSION);
         settle(&mut app);

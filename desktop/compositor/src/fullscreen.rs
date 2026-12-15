@@ -279,6 +279,11 @@ impl State {
     /// Follows the pointer against the edges of covered screens: once at each turn of the
     /// loop, and when the wait at an edge ends.
     pub(crate) fn refresh_reveals(&mut self) {
+        // The screenshot tool holds the edges as they are: nothing comes out or goes back
+        // under it (lot D-78).
+        if self.picking_area() {
+            return;
+        }
         let Some(pos) = self.seat.get_pointer().map(|p| p.current_location()) else {
             return;
         };

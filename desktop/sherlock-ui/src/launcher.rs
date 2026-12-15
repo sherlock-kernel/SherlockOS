@@ -43,6 +43,10 @@ pub const ICON_SCALE: u32 = 2;
 pub const MAX_RESULTS: usize = 9;
 /// Results of one section at most.
 pub const SECTION_RESULTS: usize = 5;
+
+/// How long after its last answer Sherlock's conversation is offered again on an empty search
+/// (« Reprendre la conversation », lot A-40); older, a question starts a new one.
+pub const RESUME_FOR: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// Sections at most: calculator, applications, system, files, Sherlock.
 pub const MAX_SECTIONS: usize = 5;
 /// Least time between arming a session command (« Se déconnecter », « Redémarrer »,
@@ -264,6 +268,14 @@ pub mod text {
     /// request from the shell.
     pub const ASK: Tr = Tr("launcher-ask");
     pub const ASK_LINE: Tr = Tr("launcher-ask-line");
+    /// The row of an empty search that brings Sherlock's last conversation back (lot A-40);
+    /// its line is `resume_line`.
+    pub const RESUME: Tr = Tr("launcher-resume");
+
+    /// The line of « Reprendre la conversation »: the key, and the conversation's last request.
+    pub fn resume_line(request: &str) -> String {
+        crate::t!("launcher-resume-line", request = request)
+    }
 }
 
 /// Line glyphs of the result tiles, on the grid and stroke of `crate::icon`. The board draws
