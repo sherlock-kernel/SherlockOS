@@ -379,11 +379,11 @@ Code and Docker.
 | A-39 | Polish and wording across Sherlock's surfaces | Done |
 | A-40 | The launcher never stays in Sherlock's panel: Super or Super + Space come back to a new search, every opening is a search, « Reprendre la conversation » or Tab bring the conversation back, a question from the search is a new conversation | Done |
 | A-41 | The launcher, Sherlock and his servers audited as a power user would, against Raycast, Spotlight, Alfred, the Copilot key, Claude Desktop and ChatGPT (`docs/design/launcher-sherlock-audit.md`) | Done |
-| A-42 | A key for Sherlock: Super + S, the Copilot key and the assistant key open his panel; with a query typed, they hand it over | Planned |
-| A-43 | The user's MCP servers in `sherlockd`: a file in Claude Desktop's shape, each server third-party, switched on or off, a tool switched off; a check of a server | Planned |
-| A-44 | Control Room's « Serveurs MCP » page: his servers and the user's, add, switch, per-tool switches, check with its state and log, import of Claude Desktop's file | Planned |
-| A-45 | The launcher learns: frecency, recent applications on an empty query, Control Room's pages as « Réglages » results | Planned |
-| A-46 | Actions on a launcher result: reveal in Evidence, copy the path, open with, ask Sherlock about it | Planned |
+| A-42 | A key for Sherlock: Super + S, the Copilot key and the assistant key open his panel; with a query typed, they hand it over | Done |
+| A-43 | The user's MCP servers in `sherlockd`: `mcp.json` in Claude Desktop's shape, each server third-party and named after itself, switched on or off, a tool switched off; `sherlockd --mcp-check` (ADR 0070) | Done |
+| A-44 | Control Room's « Serveurs MCP »: the user's servers on Sherlock's page, switched, checked (tools and time, or why not), each tool on its switch, the server's log, added by a command line, removed, Claude Desktop's imported | Done |
+| A-45 | The launcher learns: an application started ranks first among matches as good (frecency, `launcher-recents`), the last ones under « Récents » on an empty query, Control Room's pages under « Réglages » | Done |
+| A-46 | Actions on a launcher result, Ctrl + K or a right click: the dock for an application; Evidence, copy the path, open with, ask Sherlock for a file | Done |
 | A-47 | Sherlock's application takes drops: files attached, a picture without a file saved then attached, text written in the field (`wl_data_device`, as Inquiry); Up in the empty field brings the last request back | Done |
 | A-48 | More launcher sources: windows, clipboard history, emoji, units | Planned |
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
