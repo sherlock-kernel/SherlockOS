@@ -98,6 +98,8 @@ pub enum Message {
 /// What a block's buttons do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockAction {
+    /// A click on its header: the block becomes the chosen one (lot T-09).
+    Choose,
     Copy,
     Rerun,
     Fold,
@@ -234,6 +236,8 @@ pub struct App {
     pub clock: Option<String>,
     /// Where each pane was drawn, for a drop (`place`).
     pub places: crate::place::Places,
+    /// The heights of the blocks at the last layout, for the keyboard's moves (lot T-09).
+    pub heights: crate::place::Heights,
     /// The saved SSH hosts (lot T-05), read when first wanted.
     pub hosts: crate::hosts::Hosts,
 }
@@ -277,6 +281,7 @@ impl App {
             clock: None,
             menubar: None,
             places: crate::place::Places::default(),
+            heights: crate::place::Heights::default(),
             hosts: crate::hosts::Hosts::default(),
         }
     }
@@ -686,6 +691,44 @@ impl App {
         }
     }
 
+    /// Moves the chosen block of pane `id` one command up or down (lot T-09), and scrolls its
+    /// list to show it at the top, or to its end for the prompt.
+    fn choose_block(&mut self, id: PaneId, up: bool) -> Task<Message> {
+        use crate::place::Spot;
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return Task::none();
+        };
+        if !pane.session.integrated {
+            return Task::none();
+        }
+        let index = pane.session.choose(up);
+        let offset = index.map_or(0.0, |index| {
+            let heights = self.heights.borrow();
+            let height = |spot| heights.get(&(id, spot)).copied().unwrap_or(0.0);
+            let mut list: Vec<f32> = pane
+                .session
+                .blocks
+                .iter()
+                .map(|b| height(Spot::Block(b.id)))
+                .collect();
+            if pane.session.running.is_some() {
+                list.push(height(Spot::Running));
+            }
+            crate::place::offset_for(
+                &list,
+                index,
+                look::BLOCK_GAP,
+                look::BLOCK_GAP,
+                height(Spot::Area),
+                look::BLOCK_GAP,
+            )
+        });
+        iced::widget::operation::scroll_to(
+            crate::view::blocks_id(id),
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+        )
+    }
+
     fn action(&mut self, action: Action) -> Task<Message> {
         self.menu = None;
         match action {
@@ -701,6 +744,11 @@ impl App {
                     .focused()
                     .and_then(|p| p.term.lock().selection_to_string())
                     .or_else(|| self.selected.clone())
+                    // Nothing selected, a block chosen (lot T-09): its output.
+                    .or_else(|| {
+                        let session = &self.focused()?.session;
+                        Some(session.block(session.chosen?)?.output.text())
+                    })
                 {
                     return iced::clipboard::write(text);
                 }
@@ -800,22 +848,23 @@ impl App {
                 self.sync_menubar();
             }
             Action::CopyOutput => {
-                let last = self.focused().and_then(|p| p.session.blocks.last());
-                if let Some(block) = last {
+                let block = self.focused().and_then(|p| p.session.chosen_or_last());
+                if let Some(block) = block {
                     return iced::clipboard::write(block.output.text());
                 }
             }
             Action::Rerun => {
-                let last = self.focused().and_then(|p| {
-                    p.session
-                        .blocks
-                        .iter()
-                        .rev()
-                        .find(|b| !b.command.is_empty())
-                        .map(|b| b.command.clone())
-                });
-                if let Some(command) = last {
+                let command = self
+                    .focused()
+                    .and_then(|p| p.session.chosen_or_last())
+                    .map(|b| b.command.clone());
+                if let Some(command) = command {
                     self.run_command(&command);
+                }
+            }
+            Action::PreviousBlock | Action::NextBlock => {
+                if let Some(id) = self.focused_id() {
+                    return self.choose_block(id, action == Action::PreviousBlock);
                 }
             }
         }
@@ -1068,10 +1117,17 @@ impl App {
         let Some(pane) = self.panes.get_mut(&id) else {
             return Task::none();
         };
+        if action == BlockAction::Choose {
+            // A second click on the chosen one gives the keyboard back to the prompt.
+            let chosen = &mut pane.session.chosen;
+            *chosen = (*chosen != Some(block)).then_some(block);
+            return Task::none();
+        }
         let Some(found) = pane.session.block_mut(block) else {
             return Task::none();
         };
         match action {
+            BlockAction::Choose => {}
             BlockAction::Fold => found.expanded = !found.expanded,
             BlockAction::Copy => {
                 let text = if found.command.is_empty() {
@@ -1259,6 +1315,11 @@ impl App {
                         Some(look::keys::ASK.get()),
                     ),
                     (Action::Rerun, t::ACTION_RERUN.get(), None),
+                    (
+                        Action::PreviousBlock,
+                        t::ACTION_PREVIOUS_BLOCK.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-previous-block").get()),
+                    ),
                     (Action::CopyOutput, t::ACTION_COPY_OUTPUT.get(), None),
                     (
                         Action::Explain,

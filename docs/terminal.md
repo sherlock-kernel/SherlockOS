@@ -264,7 +264,21 @@ click opens the address the program gave, under the same rules (the web and mail
 browser, this machine's files as in T-07). Such a link wins over an address written out under
 it. The address itself is never shown on screen; the right-click menu copies it.
 
-## Keyboard
+## From block to block (lot T-09)
+
+Ctrl+Shift+Up chooses the block of the last command, then the one before, and so on up to the
+first (the shell's welcome, which ran nothing, is passed over); Ctrl+Shift+Down goes back down,
+and past the last block to the prompt. A click on a block's header chooses it too, a second
+click gives the keyboard back to the prompt; a command that starts does as well. The chosen
+block has a thicker edge in the accent (salmon when it failed), and its list scrolls to show it
+at the top: the heights of the blocks are noted at each layout (`place::Spot`), and the offset
+is counted from the end of the list, where it is anchored (`place::offset_for`).
+
+What acts on « the last block » takes the chosen one instead: « Copier la sortie du bloc »,
+« Relancer la commande du bloc » (palette, menu bar), and Ctrl+Shift+C when nothing is
+selected, which copies its output without the command (the block's own « Copier » button keeps
+the command line). The keys go to the window only: the shell never sees Ctrl+Shift+Up/Down.
+
 
 The window's shortcuts never reach the shell; every other key is sent as xterm encodes it: the
 cursor keys in normal or application mode, with modifiers (`ESC [1;5A`), F1 to F12, Ctrl + a
@@ -294,6 +308,7 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+Shift+S | Ask Sherlock |
 | Ctrl+Shift+B | Project sidebar |
 | Ctrl+Shift+H | Saved SSH hosts |
+| Ctrl+Shift+Up / Down | The block of the command before / after, down to the prompt |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
 | Alt+1 … Alt+9 | Tab 1 … 9 |
@@ -493,7 +508,7 @@ ordinary terminal, by lots:
 | T-07 | Ctrl+click on a `file://` link opens this machine's file or folder | Done |
 | T-07b | Files: Alt+drop of a folder types `cd` to it; a click on the prompt card's folder opens it in Evidence; Ctrl+click on the paths an output names (`src/main.rs:12:5`) | Planned |
 | T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Done |
-| T-09 | Between commands: Ctrl+Shift+Up/Down jump from block to block (from prompt to prompt in the classic grid, OSC 133 `A`); « Copier la sortie » without the command; a block's output selected with one click | Planned |
+| T-09 | Between commands: Ctrl+Shift+Up/Down go from block to block, a click on a header chooses one; copying its output and running it again take it | Done |
 | T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
 | T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |
 | T-12 | Fonts: a fallback chain for the scripts JetBrains Mono lacks (CJK, symbols), Powerline glyphs drawn, ligatures behind a setting (off: the runs stay unshaped) | Planned |
