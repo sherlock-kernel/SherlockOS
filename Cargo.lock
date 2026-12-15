@@ -1157,6 +1157,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "earbuds"
+version = "2027.0.0"
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"

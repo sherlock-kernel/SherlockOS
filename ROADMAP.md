@@ -170,6 +170,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-23c to D-23f | Notification bubbles: texts and actions inside, close and swipe, piles by application, notification centre, Do not disturb, the macOS « × » badge | Done |
 | D-32 | Battery, brightness and power profiles: in the bar, and Control Room's « Énergie » page | Done |
 | D-79a | « En cours de lecture » in the clock's panel: the MPRIS players of the session, the one shown, its track and its position counted from its rate (`docs/bar.md`) | Done (#1154) |
+| D-79b | « En cours de lecture »: the players followed on the session bus without polling (`NameOwnerChanged`, `PropertiesChanged`, `Seeked`), and what the card asks of them | In review (#1157) |
 
 ### Dock
 
@@ -576,7 +577,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | ID | Item | State |
 | --- | --- | --- |
 | EB-01 | ADR 0073: a session service, one interface and a family per protocol, the microphone policy, the case opening, Fast Pair's feasibility | Done (#1151) |
-| EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames | Planned |
+| EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames (`docs/earbuds.md`) | Done (#1152) |
 | EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | Planned |
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |

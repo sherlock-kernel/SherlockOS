@@ -89,6 +89,34 @@ radio is never left held by a forgotten value.
 output (rewritten after `\r`), an indication only, and the outcome from its last line,
 `delivered`, `declined` or `failed: …`; no outcome is a failure.
 
+**The receiving window** (`window.rs`, lot AD-03c). A state machine without a clock of its own:
+the agent gives it each input with the time (`Window::handle(input, now)`) and does what it
+returns. Its phases are `Closed`, `Asking` (the sheet before the Wi-Fi is cut), `Starting`,
+`Open`, `Finishing` (the window ended, a transfer goes on) and `Restoring` (the Wi-Fi coming
+back).
+
+| Input | In | Becomes | Does |
+| --- | --- | --- | --- |
+| `Open` | `Closed` | `Asking` if the mode cuts the Wi-Fi, else `Starting` | `AskConfirm`, or `StartRadio(window + grace)` |
+| `Confirm(yes)`, or 30 s without an answer (`Tick`), or `Stop` | `Asking` | `Starting`, or `Closed` | `CloseConfirm`, then `StartRadio` on yes |
+| `RadioReady`, `ReceiverReady` | `Starting` | `Open`, the window counted from then | `StartReceiver` |
+| `Event(Request)` | `Open` | | `ShowRequest`, one at a time, the others waiting in turn |
+| `Event(Request)` | `Finishing` | | `Answer(false)` at once |
+| `Answer { accept }` | `Open` | | `CloseRequest`, `Answer`; an acceptance makes it « Réception… » |
+| `Event(Withdrawn)`, or Owly's wait plus 2 s (`Tick`) | | | `CloseRequest`, and a refusal written; the next request shown |
+| `Event(Received)`, `Urls`, `Failed` | | | `Notify` the files, the links, the failure |
+| `Tick` at the end of the window | `Open` | `Finishing`, or stopped when nothing is under way | the waiting requests refused |
+| `Tick` at the radio's bound | any | stopped | `Notify(Interrupted)` if a transfer was cut |
+| `Stop` during a transfer | `Open` | | `AskStop`; `Stop { confirmed }` stops it |
+| `Sleep`, `Broken` | any | stopped | `Notify(Interrupted)` if a transfer was cut, `NotStarted` while starting |
+| `WifiBack(back)` | `Restoring` | `Closed` | `Notify(WifiBack(back))` |
+
+Stopping is always `StopAll` (the receiver, then the radio), every shown request closed, then
+`WatchWifi` in a mode that cuts the Wi-Fi, so that the notification says when it is back. A
+request waiting past its time when its turn comes is refused without a sheet. `left(now)` is
+the time shown in the tile and the bar, `receiving()` is « Réception… », `wifi_cut()` the Wi-Fi
+menu's line.
+
 ## Tests
 
 `cargo test -p owly-session`: the reports of each mode and of each missing reason, the
@@ -100,7 +128,11 @@ each case, a `doctor` that hangs or is missing, the radio given back on `stop`, 
 **when the thread that started it ends** (`PR_SET_PDEATHSIG`), a radio that never gets ready,
 requests answered in order with malformed and unknown lines skipped, the end of the input
 refusing the rest, a receiver whose output stays open stopped in time, `browse`'s devices,
-`send`'s progress and each outcome, file names starting with `-`.
+`send`'s progress and each outcome, file names starting with `-`. The window: the sheet first,
+no answer or « Annuler » as a refusal, 10 minutes without a sheet when the Wi-Fi is kept,
+requests in turn and expiring, the radio kept through a transfer past the window and refusing
+new requests then, the bound cutting even a transfer, a stop asked during a transfer, the sleep,
+a broken start, links notified.
 
 ## What only a real card and an Apple device can confirm
 
