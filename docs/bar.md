@@ -1133,6 +1133,7 @@ left out.
 | `media.rs` | The players and the one shown: a track from `Metadata` (title, artists, album, the page's site, the picture's address, the length), the `Can*` properties, the position counted from `Rate` |
 | `media/dbus.rs` | The players on the session bus: read when the bar starts, followed on their signals, and what the card asks of them (`PlayPause`, `Next`, `Previous`, `SetPosition` or `Seek`, `Raise`) |
 | `media/art.rs` | The picture of a track: `file://`, `https://` or `data:`, loaded on a thread of its own within bounds, decoded, cut square, its corners rounded in its pixels, kept |
+| `media/card.rs` | The card's state in the bar: the player shown, the pictures and icons asked for while the panel is open, what its buttons ask of the player as it allows, the time that moves, how it arrives and leaves |
 | `system-services/src/mpris.rs` | The names and interfaces of MPRIS, shared with the media keys (`docs/media-keys.md`) |
 
 **Its place.** When the popup of the clock opens with a player there, it keeps room for the
@@ -1479,6 +1480,10 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   the position counted while it plays, held on a pause, set by a jump, twice as fast at rate 2,
   never past the end, from 0 on another track; the player shown among several (a stopped one
   hidden, the one that started last, the one chosen, the next one when it quits).
+- **The card's state** (`media/card.rs`, D-79): times as a clock (« 3:07 », « 1:02:03 »); the
+  card arriving in an open panel, resting, leaving with the player that quit, never moving in a
+  closed panel, and ticking only while a track plays under the open panel; the application
+  named by its desktop entry or its bus name.
 - **Room for the card** (`panel.rs`, D-79): its room in the panel of the clock on every
   reference screen, taken from the notification centre when a player comes after the panel
   opened, given back to it when the player quits.
