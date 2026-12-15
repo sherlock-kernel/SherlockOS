@@ -166,31 +166,31 @@ Control Room › Bluetooth. Note the phone's model, its system's version and the
 pull request that changes the thresholds.
 
 1. **Choose the phone.** Control Room › Verrouillage: turn on « Verrouiller quand mon téléphone
-   s'éloigne », choose the phone. Expected: the state says « À proximité » within a few seconds;
-   the phone shows « Connecté » in the Bluetooth lists; no sound, call or music moves to the
-   computer; nothing shows on the phone.
-2. **Walk away.** Leave the room with the phone, at « Moyenne ». Expected: the notification
-   within about 30 s of the link dropping (at most about a minute after leaving), then the lock.
-   Note the time from leaving to the lock, and the signals in the session log
-   (`dynamic-lock: signal`) at the desk, at 3 m and at 10 m.
-3. **Come back.** Unlock with the password. Expected: the password is asked, the phone near
-   changes nothing to it; the state goes back to « À proximité ».
-4. **« Annuler ».** Walk away again, come back and click « Annuler » in the notification.
-   Expected: no lock; nothing locks again until the phone has been near once more.
-5. **An hour at the desk.** Work an hour with the phone in a pocket, then on the desk, then
-   behind the screen. Expected: no notification, no lock. Note the phone's battery before and
-   after.
-6. **Bluetooth off on the computer.** Turn Bluetooth off in the control centre. Expected: no
-   lock; the state says « Bluetooth est désactivé ». Turn it back on: « À proximité » again.
+   s'éloigne », choose the phone. Expected: the state says « <phone> est à proximité. » within a
+   few seconds; the phone shows « Connecté » in the Bluetooth lists; no sound, call or music moves
+   to the computer; nothing shows on the phone.
+2. **Walk away.** Leave the room with the phone, at « Moyenne ». Expected: the notification within
+   about 30 s of the link dropping (at most about a minute after leaving), then the lock. Note the
+   time from leaving to the lock, and the signals in the session log (`dynamic-lock: signal`) at
+   the desk, at 3 m and at 10 m.
+3. **Come back.** Unlock with the password. Expected: the password is asked, the phone near changes
+   nothing to it; the state goes back to « <phone> est à proximité. ».
+4. **« Annuler ».** Walk away again, come back and click « Annuler » in the notification. Expected:
+   no lock; nothing locks again until the phone has been near once more.
+5. **An hour at the desk.** Work an hour with the phone in a pocket, then on the desk, then behind
+   the screen. Expected: no notification, no lock. Note the phone's battery before and after.
+6. **Bluetooth off on the computer.** Turn Bluetooth off in the control centre. Expected: no lock;
+   the state says « Bluetooth est désactivé ». Turn it back on: « <phone> est à proximité. » again.
 7. **Bluetooth off on the phone.** Expected: the notification, then the lock, as in step 2. After
    the unlock, with the phone's Bluetooth still off: no other lock.
 8. **Disconnect.** « Déconnecter » the phone in the Bluetooth page. Expected: no lock; the state
-   says the phone was disconnected from this computer. « Connecter »: « À proximité » again.
+   says the phone was disconnected from this computer. « Connecter »: « <phone> est à proximité. »
+   again.
 9. **Sleep.** Close the lid with the phone near, leave it 5 minutes, open it. Expected: the
-   ordinary lock for the sleep; after the unlock, « À proximité » and no second lock.
+   ordinary lock for the sleep; after the unlock, « <phone> est à proximité. » and no second lock.
 10. **Full screen.** Play a video in full screen and walk away. Expected: the notification shows
     over the video, then the lock.
-11. **Earbuds.** With earbuds playing music, repeat step 5 for 10 minutes. Expected: no cut in
-    the sound.
-12. **Battery.** Look at the phone in the control centre's devices and in Control Room ›
-    Bluetooth. Note whether a battery level shows, and whether it matches the phone's.
+11. **Earbuds.** With earbuds playing music, repeat step 5 for 10 minutes. Expected: no cut in the
+    sound.
+12. **Battery.** Look at the phone in the control centre's devices and in Control Room › Bluetooth.
+    Note whether a battery level shows, and whether it matches the phone's.
