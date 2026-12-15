@@ -10,8 +10,11 @@
 set -euo pipefail
 
 test_binary=/out/microvm
+timing_binary=/out/boot_time
 guest=/out/sherlockos-sandbox-guest
-[[ -x $test_binary && -x $guest ]] || { echo "missing $test_binary or $guest" >&2; exit 1; }
+for file in "$test_binary" "$timing_binary" "$guest"; do
+    [[ -x $file ]] || { echo "missing $file" >&2; exit 1; }
+done
 [[ -c /dev/kvm ]] || { echo "no /dev/kvm in the container" >&2; exit 1; }
 
 for attempt in 1 2 3; do
@@ -30,6 +33,7 @@ chmod u+s /usr/bin/newuidmap /usr/bin/newgidmap
 chmod 0666 /dev/kvm
 install -m 0755 "$guest" /usr/local/lib/sherlockos-sandbox-guest
 install -m 0755 "$test_binary" /home/sandboxer/microvm
+install -m 0755 "$timing_binary" /home/sandboxer/boot_time
 
 runtime=/tmp/sandboxer-runtime
 install -d -m 0700 -o sandboxer -g sandboxer "$runtime"
@@ -47,4 +51,7 @@ su - sandboxer -c "
     export SHERLOCKOS_SANDBOX_GUEST=/usr/local/lib/sherlockos-sandbox-guest
     podman info --format '{{.Host.OCIRuntime.Name}} {{.Store.GraphDriverName}}'
     ./microvm --nocapture --test-threads=1
+    # The time to a usable shell, against its budgets (lot L-21): each preset made twice, the
+    # second from its image already there; stopped and started again.
+    SHERLOCKOS_SANDBOX_BENCH=linux,python,linux,python ./boot_time --nocapture --test-threads=1
 "

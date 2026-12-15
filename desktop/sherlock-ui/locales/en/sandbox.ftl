@@ -26,12 +26,17 @@ sandbox-not-running = This sandbox is not running. Start it first.
 sandbox-podman-refused = Podman refused. { $message }
 sandbox-podman-timeout = Podman did not answer in time. Try again in a moment.
 sandbox-guest-silent = The sandbox does not answer ({ $message }). Stop it, then start it again.
+sandbox-exited = The virtual machine stopped as it started. It wrote: "{ $message }"
+sandbox-exited-silent = The virtual machine stopped as it started, without a word. Check that the image has /bin/sh.
 sandbox-io = Could not read or write a file. { $message }
 
 sandbox-step-pulling = Downloading the image…
+sandbox-step-pulling-percent = Downloading the image… { $percent }%
 sandbox-step-network = Preparing the network…
 sandbox-step-creating = Creating…
 sandbox-step-starting = Starting the virtual machine…
+sandbox-prepared-none = The presets' images are already there.
+sandbox-preparing = Preparing the preset "{ $preset }"…
 sandbox-made = Sandbox "{ $name }" ready ({ $isolation }).
 sandbox-stopped = Sandbox "{ $name }" stopped.
 sandbox-thrown = Sandbox "{ $name }" deleted.
@@ -67,6 +72,7 @@ sandbox-usage = Usage: sherlockos-sandbox <command> …
     status                      What sandboxes offer on this computer
     ls                          The sandboxes
     presets                     The ready-made presets
+    prepare [--all | <preset>…]  Downloads the presets' images ahead
     create <name> [options]     Creates a sandbox and starts it
         --preset <id>  --image <image>  --cpus <n>  --memory <MiB>  --disk <GiB>
         --network cut|open|<domain>,<domain>…  --folder <folder>[:rw]
