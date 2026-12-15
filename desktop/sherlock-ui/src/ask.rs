@@ -230,10 +230,10 @@ mod tests {
             (&stream).write_all(b"ok\n").expect("reply");
             line
         });
-        send(&socket, "Aide-moi avec\u{a0}: Wi-Fi").expect("sent");
+        send(&socket, "Aide-moi avec : Wi-Fi").expect("sent");
         assert_eq!(
             server.join().expect("server"),
-            "ask Aide-moi avec\u{a0}: Wi-Fi\n"
+            "ask Aide-moi avec : Wi-Fi\n"
         );
         assert!(send(&dir.join("none.sock"), "x").is_err(), "nobody listens");
         let _ = std::fs::remove_dir_all(&dir);

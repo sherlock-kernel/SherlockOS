@@ -188,7 +188,7 @@ fn docker_missing_stopped_and_closed_are_said_apart() {
         shows(
             &app,
             "Il n'est pas dans le groupe docker. Un administrateur peut l'y ajouter avec \
-             «\u{a0}sudo gpasswd -a alex docker\u{a0}» ; déconnecte-toi ensuite, puis reconnecte-toi."
+             «\u{a0}sudo gpasswd -a alex docker\u{a0}»\u{a0}; déconnecte-toi ensuite, puis reconnecte-toi."
         ),
         "what to do names the account"
     );
