@@ -29,12 +29,13 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-01 | The administrator's password is asked by our sheet (`sherlockos-auth`, `docs/auth-agent.md`), no longer by KDE's dialog |
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-05 | A VPN's, a wired enterprise network's or a mobile connection's password is asked by our sheet (`sherlockos-auth` is NetworkManager's secret agent, `docs/auth-agent.md`); Wi-Fi secrets stay with the panels, which already ask them again when refused; a saved Wi-Fi network that fails alone and a list of the VPNs are UX-05b |
+| UX-06 | A device that asks to pair, and a service of a paired device that asks to connect, are asked by our sheet (`sherlockos-auth` is BlueZ's default agent, `docs/auth-agent.md`): the code, « Confirmer » alive after a delay, a pairing without a code still refused; the bar's own pairings stay in its panel |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 | UX-10 | In the light theme, what shows a control and its state reads at 3 to 1 at least (WCAG 1.4.11): an edge around a field, an empty check box and the track of a toggle that is off; a deeper green for a toggle that is on, a slider and a progress bar. « Augmenter le contraste » strengthens these edges in both themes. Tested (`every_control_is_seen_at_3_to_1`). Left to the author: the same four edges in the dark theme, which stay as the boards draw them without that setting |
 
-Still as the audit says: the keyring's, the Bluetooth's and the portals' questions (UX-04,
-UX-06, UX-07), « Réduire les animations » in the rest of the compositor, the shell
-and the applications (UX-03), and everything from UX-08 on.
+Still as the audit says: the keyring's and the portals' questions (UX-04, UX-07), « Réduire
+les animations » in the rest of the compositor, the shell and the applications (UX-03), and
+everything from UX-08 on.
 
 ## Summary
 

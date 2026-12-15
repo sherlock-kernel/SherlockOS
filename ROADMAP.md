@@ -574,7 +574,7 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-04 | The keyring opens with the session; what is still asked (another keyring, a GPG passphrase) in our sheet | Planned |
 | UX-05 | A NetworkManager secret agent in our sheet: the password of a VPN, of a wired 802.1X network or of a mobile connection is asked by `sherlockos-auth`, only for NetworkManager, only when the user asked to connect; Wi-Fi secrets stay with the panels that join networks; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |
 | UX-05b | A saved Wi-Fi network whose password changed says so when NetworkManager fails alone (a notification that opens the bar's field), and the VPNs are listed where the networks are | Planned |
-| UX-06 | The Bluetooth agent lives with the session: pairings started by the device, services to authorize | Planned |
+| UX-06 | The Bluetooth agent lives with the session: `sherlockos-auth` is BlueZ's default agent, and a pairing started by the device (its code to check, to type or shown) and a service of a paired device are asked in the sheet; only a click accepts, after a delay; a pairing without a code stays refused; the bar's own pairings are unchanged; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
 | UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
 | UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | Planned |
