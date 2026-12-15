@@ -46,6 +46,9 @@ pub const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 /// Default timeout of a request to the server.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Timeout of a request to a server of the user (lot A-43): `npx` may download it first.
+pub const USER_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Maximum length of a server message copied into a log.
 const LOG_PREVIEW_BYTES: usize = 200;
 
@@ -171,6 +174,16 @@ pub struct ServerConfig {
     pub timeout: Duration,
     /// Third party by default: only an explicit mark makes its annotations trusted.
     pub trust: Trust,
+    /// Variables given on top of [`ENV_ALLOWED`]: a server of the user's file and its keys
+    /// (lot A-43, ADR 0070).
+    pub env: Vec<(String, String)>,
+    /// Put before each tool's name, which the model sees (`github__`), and taken off before
+    /// the server is called: a server of the user never takes the name of another's tool.
+    pub prefix: Option<String>,
+    /// Tools left out, by the server's own names: the user switched them off.
+    pub hidden: Vec<String>,
+    /// Where its error output goes; the session's log otherwise.
+    pub log: Option<std::path::PathBuf>,
 }
 
 impl ServerConfig {
@@ -182,7 +195,30 @@ impl ServerConfig {
             args: args.iter().map(|a| (*a).to_owned()).collect(),
             timeout: DEFAULT_TIMEOUT,
             trust: Trust::ThirdParty,
+            env: Vec::new(),
+            prefix: None,
+            hidden: Vec::new(),
+            log: None,
         }
+    }
+
+    /// A server of the user's file (lot A-43, ADR 0070): third-party, its tools named after
+    /// it, those switched off left out, its error output in its log.
+    pub fn of_user(server: &sherlock_mcp::Server) -> Option<Self> {
+        let sherlock_mcp::Transport::Command { command, args, env } = &server.transport else {
+            return None;
+        };
+        Some(Self {
+            name: server.name.clone(),
+            program: command.clone(),
+            args: args.clone(),
+            timeout: USER_TIMEOUT,
+            trust: Trust::ThirdParty,
+            env: env.clone(),
+            prefix: Some(format!("{}{}", server.name, sherlock_mcp::SEPARATOR)),
+            hidden: server.disabled_tools.clone(),
+            log: sherlock_mcp::log_path(&server.name),
+        })
     }
 
     /// Marks the server as one of ours.
@@ -326,6 +362,8 @@ pub struct McpClient {
     next_id: u64,
     timeout: Duration,
     trust: Trust,
+    prefix: Option<String>,
+    hidden: Vec<String>,
 }
 
 impl McpClient {
@@ -341,12 +379,16 @@ impl McpClient {
             // A server receives no key and no token from the session.
             .env_clear()
             .envs(clean_env(std::env::vars_os(), &[]))
+            .envs(config.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // Safety net if the client goes away without `shutdown`.
             .kill_on_drop(true);
         // And if the process goes away: the server dies with it.
         crate::process::die_with_parent(&mut command);
+        if let Some(log) = config.log.as_deref().and_then(open_log) {
+            command.stderr(log);
+        }
         let mut child = command.spawn().map_err(spawn_err)?;
         let missing = || std::io::Error::other("tube standard absent");
         let stdin = child.stdin.take().ok_or_else(missing).map_err(spawn_err)?;
@@ -361,6 +403,8 @@ impl McpClient {
             next_id: 1,
             timeout: config.timeout,
             trust: config.trust,
+            prefix: config.prefix.clone(),
+            hidden: config.hidden.clone(),
         };
         if let Err(error) = client.initialize().await {
             client.shutdown().await;
@@ -406,9 +450,25 @@ impl McpClient {
             let raw = raw.ok_or_else(|| self.protocol("tools/list sans liste d'outils".into()))?;
             let raw: Vec<RawTool> = serde_json::from_value(raw)
                 .map_err(|e| self.protocol(format!("tools/list : {e}")))?;
-            for tool in raw {
+            for mut tool in raw {
                 if !names.insert(tool.name.clone()) {
                     return Err(McpError::DuplicateTool(tool.name));
+                }
+                // A tool the user switched off never reaches the model.
+                if self.hidden.contains(&tool.name) {
+                    continue;
+                }
+                // A server of the user: its tool named after it, or left out when that name
+                // does not fit (lot A-43).
+                if let Some(prefix) = &self.prefix {
+                    let server = prefix.trim_end_matches(sherlock_mcp::SEPARATOR);
+                    match sherlock_mcp::tool_name(server, &tool.name) {
+                        Some(name) => tool.name = name,
+                        None => {
+                            tracing::warn!(server, "a tool whose name does not fit, left out");
+                            continue;
+                        }
+                    }
                 }
                 if tools.len() == MAX_TOOLS_PER_SERVER {
                     let detail = format!("plus de {MAX_TOOLS_PER_SERVER} outils");
@@ -447,6 +507,14 @@ impl McpClient {
         tool: &str,
         arguments: Value,
     ) -> Result<ToolOutput, McpError> {
+        // The server's own name of the tool: without the user's server's prefix.
+        let tool = match &self.prefix {
+            Some(prefix) => tool.strip_prefix(prefix.as_str()).unwrap_or(tool),
+            None => tool,
+        };
+        if self.hidden.iter().any(|h| h == tool) {
+            return Err(McpError::UnknownTool(tool.to_owned()));
+        }
         let params = json!({ "name": tool, "arguments": arguments });
         let result = self.request("tools/call", params).await?;
         let content = result.get("content").and_then(Value::as_array);
@@ -886,6 +954,34 @@ impl ToolHost for McpServers {
     fn consents(&self) -> bool {
         true
     }
+}
+
+/// The log of a server of the user, opened to append, for its owner alone; started again
+/// once past `sherlock_mcp::MAX_LOG_BYTES`. `None` when it cannot be opened: the error output
+/// then goes to the session's log.
+fn open_log(path: &std::path::Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+    let dir = path.parent()?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .ok()?;
+    let long = std::fs::metadata(path).is_ok_and(|m| m.len() > sherlock_mcp::MAX_LOG_BYTES);
+    let mut options = std::fs::OpenOptions::new();
+    options
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW);
+    if long {
+        options.write(true).truncate(true);
+    } else {
+        options.append(true);
+    }
+    options
+        .open(path)
+        .inspect_err(|error| tracing::warn!(%error, "a server's log cannot be opened"))
+        .ok()
 }
 
 /// `text` cut to `max` bytes at most, on a character boundary, with « … » when it was cut.

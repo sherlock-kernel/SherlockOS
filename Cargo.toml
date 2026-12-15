@@ -49,6 +49,7 @@ members = [
     "desktop/visual-check",
     "sherlock/sherlock-conversations",
     "sherlock/sherlock-memory",
+    "sherlock/sherlock-mcp",
     "sherlock/sherlock-state",
     "sherlock/sherlockd",
 ]
