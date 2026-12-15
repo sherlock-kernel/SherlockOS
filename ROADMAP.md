@@ -525,6 +525,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-10 | A command asked in words: with the choice made (« Affichage » menu), `# some words` then Enter at the prompt asks Sherlock for one command, shown on a card above the prompt and typed on the line only on « Insérer », never run by him | Done |
 | T-14 | Inquiry takes the files a Flatpak application drags: the document portal's key read with the list, the paths the portal gives for it typed (`RetrieveFiles`), the list as before without it | Done |
 | T-06b | Inquiry shows the notifications programs ask for (OSC 777 `notify`, OSC 9), which pass through `ssh`: a remote command's end told, by hand or from the remote `~/.bashrc` (snippet in `docs/terminal.md`); only when the window or the pane is elsewhere, one every 3 s a pane at most | Done |
+| T-15 | Inquiry's choices assumed, as the owner asked (« comme les ligatures, active par défaut »): JetBrains Mono's ligatures and the commands asked in words (`#`) on by default, the second when Sherlock's service is there; `inquiry.conf` now keeps only what the user chose (`version = 2`), so an explicit « off » stays and those who never chose get the new defaults; the empty prompt says « # pour demander une commande à Sherlock »; the first request waits on a card that says what is sent where (the words and the folder's name, to Sherlock then Claude Code), with « Demander » and « Désactiver » | Done |
 
 ## Store
 
