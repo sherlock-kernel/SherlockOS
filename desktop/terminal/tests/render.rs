@@ -117,6 +117,7 @@ mod tests {
 
     #[test]
     fn a_session_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = app_with(SESSION);
         settle(&mut app);
         let pane = app.focused().unwrap();
@@ -590,6 +591,7 @@ mod tests {
 
     #[test]
     fn every_tab_shows_its_name_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = named_tabs();
         assert_eq!(app.tabs.len(), 3);
         for (size, label) in [(LAPTOP, "1920x1080"), (size(), "small")] {
@@ -622,6 +624,7 @@ mod tests {
     /// The first takes the home folder's name, the title names neither.
     #[test]
     fn a_tab_in_the_home_folder_shows_its_name_not_a_tilde() {
+        let _turn = theme_turn();
         let home_name = PathBuf::from(home())
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -691,6 +694,7 @@ mod tests {
 
     #[test]
     fn a_cross_closes_the_tab_under_the_pointer_and_the_active_one() {
+        let _turn = theme_turn();
         let mut app = named_tabs();
         settle_at(&mut app, LAPTOP);
         let press = [
@@ -1047,6 +1051,7 @@ mod tests {
 
     #[test]
     fn the_board_s_blocks_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = board_app();
         settle_at(&mut app, BOARD);
         let pane = app.panes.get(&1).unwrap();
@@ -1287,6 +1292,7 @@ mod tests {
     /// their card: the card's own color after them, as wide as its padding at least.
     #[test]
     fn the_shell_is_told_the_columns_the_blocks_and_the_prompt_draw() {
+        let _turn = theme_turn();
         color::set_active(Theme::Dark);
         let colors = look::colors();
         let (red, magenta) = (colors.ansi[1], colors.ansi[5]);
@@ -1435,6 +1441,14 @@ mod tests {
     }
 
     /// A scratch home for the saved hosts: their file and `~/.ssh`.
+    /// The theme is the process's (`color::set_active`): the tests that change it, or that
+    /// read its colours in a capture, take turns.
+    fn theme_turn() -> std::sync::MutexGuard<'static, ()> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        TURN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn hosts_home(name: &str) -> (PathBuf, terminal::hosts::Hosts) {
         let dir = std::env::temp_dir().join(format!("inquiry-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1536,6 +1550,7 @@ mod tests {
     /// arrows choose a card, Enter connects; Escape goes back to the terminal.
     #[test]
     fn the_servers_home_shows_the_hosts_by_group_with_their_state() {
+        let _turn = theme_turn();
         use remote_hosts::probe::Reach;
         use terminal::servers::{HomeMsg, Section};
         for theme in [Theme::Dark, Theme::Light] {
