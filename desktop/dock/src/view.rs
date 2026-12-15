@@ -30,8 +30,10 @@ impl Dock {
             .width(bar.width)
             .height(bar.height)
             .style(dock::bar);
-        // The blur behind the glass, over its rounded shape (lot D-37).
-        let glass = sherlock_ui::glass::glass(glass, metrics::DOCK_RADIUS);
+        // The blur behind the glass, over its rounded shape (lot D-37); its rim and its shadow
+        // around it, so that it keeps an edge on a white window (lot UI-16), fading as it hides.
+        let raised = 1.0 - self.hide.progress();
+        let glass = sherlock_ui::glass::glass(glass, metrics::DOCK_RADIUS).lifted(raised);
         let mut layers = vec![place(glass, bar.x, bar.y)];
         if let Some(separator) = layout.separator {
             let line = container(space())

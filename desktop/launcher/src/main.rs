@@ -17,6 +17,11 @@ const RESIDENT: &str = "--resident";
 /// « Expliquer » and « Réparer ».
 const ASK: &str = "--ask";
 
+/// `launcher --sherlock`: Sherlock's panel, or closes it, through the resident service (lot
+/// A-42): Super + S, the Copilot key. Without the service, the launcher opens as the shortcut
+/// opens it.
+const SHERLOCK: &str = "--sherlock";
+
 fn main() -> ExitCode {
     // Before anything else: the renderer is chosen through the environment (ADR 0018). It only
     // reads a few files of /sys, well under a millisecond.
@@ -42,12 +47,18 @@ fn main() -> ExitCode {
         };
     }
     startup::begin();
-    let resident = std::env::args_os().nth(1).is_some_and(|a| a == RESIDENT);
+    let first = std::env::args_os().nth(1);
+    let resident = first.as_ref().is_some_and(|a| a == RESIDENT);
+    let press = if first.is_some_and(|a| a == SHERLOCK) {
+        Request::Sherlock
+    } else {
+        Request::Toggle
+    };
     let dir = instance::runtime_dir();
     // A press while the service runs: handed over before anything that costs, and done.
     if !resident
         && let Some(dir) = &dir
-        && service::send(&service::socket(dir, service::LAUNCHER), Request::Toggle).is_ok()
+        && service::send(&service::socket(dir, service::LAUNCHER), press).is_ok()
     {
         return ExitCode::SUCCESS;
     }
