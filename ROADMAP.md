@@ -674,7 +674,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste »: the edge of a field, of an empty check box and of a toggle that is off, a deeper green for a toggle that is on, a slider and a progress bar; the dark theme as its boards draw it unless that setting is on | Done |
 | UX-11 | Sheets and pages in Evidence, Inquiry, the game mode and the Lab, on the motion helpers | Planned |
 | UX-12 | Rows that arrive and leave, in every list | Planned |
-| UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | Planned |
+| UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | In progress (UX-13a) |
+| UX-13a | The loading line, a first part of UX-13: `component::busy_line`, the spinner and what is under way on one line, moves from Control Room to the kit; the Lab (Docker's state, what Docker keeps, the sandboxes, their snapshots) and Supplies (the catalog, the screenshots, the state of the updates) show it where they wrote a bare « Lecture… » or « Chargement… ». Left: the skeletons, Evidence's folder and transfer, the notification center | Done |
 | UX-14 | Closed scales of type, spacing and radii; one sidebar width, one row height | Planned |
 | UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | In progress (UX-15a) |
 | UX-15a | The non-breaking spaces, a first part of UX-15: every French file of the kit has them before « : ; ? ! % » and inside the quotes (174 lines in 17 files had a plain one), and the test that read two files reads them all (`docs/writing-style.md`, rule 13). Left: the quotes and percents that the code builds itself, the glossary, English sentence case | Done |
@@ -700,7 +701,7 @@ presence never unlocks.
 | DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | Done (#1163) |
 | DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Done (#1172) |
 | DL-03a | The service's parts: the L2CAP link and the signal over HCI, BlueZ's view and reasons, the notification with « Annuler », the service joining them; tested on a private bus with a fake BlueZ, a fake notification daemon and a fake locker | Done (#1180) |
-| DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | In review (#1190) |
+| DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | Done (#1190) |
 | DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Done (#1194) |
 | DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Done (#1201) |
 

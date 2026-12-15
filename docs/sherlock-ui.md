@@ -911,6 +911,7 @@ lacked, and what UI-01 did:
 | Badge | `badge`, three tones | Nothing | Unchanged |
 | Progress bar | None (boards Demarrage, InstalleurInstallation) | All | `progress_bar`: the Demarrage board's 5 px rail, fill following its value on a spring |
 | Loading indicator | None | All | `spinner`: a green arc turning once every 900 ms (`motion::SPIN`), the only control drawing while still |
+| Loading line | None | All | `busy_line`: the spinner and what is under way, on one line; what a page shows while it reads, in place of a bare « Chargement… » (lot UX-13). Control Room, the Lab and Supplies |
 | Text | `body`, clipped by its container | « … » | `ellipsis` (UI-01a) |
 
 Each one in its states, dark then light (`tests/gallery.rs`, `each_component_renders_in_both_themes`):
