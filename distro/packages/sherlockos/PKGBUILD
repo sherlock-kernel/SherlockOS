@@ -76,7 +76,7 @@ _target="${SHERLOCKOS_CARGO_TARGET_DIR:-target}"
 _programs=(
   compositor bar dock launcher apps clipboard-panel companion notifications lock autostart
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
-  sherlock-app sherlock-conversations games-app gpu-run terminal lab store
+  sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
 )
 
 prepare() {
@@ -103,6 +103,10 @@ build() {
     packages+=(-p "$package")
   done
   cargo build --frozen --release "${packages[@]}"
+  # The sandboxes' guest (ADR 0069, docs/sandboxes.md) runs inside any image, whatever its libc:
+  # linked statically, in a target folder of its own so the flag does not reach the others.
+  RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static" cargo build --frozen --release \
+    -p sandbox-guest --target "$(rustc --print host-tuple)" --target-dir "$_target/static"
   # Data generated at build time: the cursor themes, the wallpaper variants and SherlockOS's
   # icon theme (lot UI-13d: its sizes are not committed).
   cargo run --frozen --release -p cursor-theme --features render -- \
@@ -553,11 +557,14 @@ package_sherlockos-module-development() {
   # L-13, docs/lab.md): rustup for Rust, its toolchain pinned by a project's rust-toolchain.toml,
   # and mise for Node.js, Python and Java, pinned by .tool-versions; both install the versions in
   # the user's home folder, as the user, never as root.
-  depends=(sherlockos-base sherlockos-containers sherlockos-lab git base-devel rustup mise)
+  # The sandboxes (ADR 0069, docs/sandboxes.md): rootless Podman with krun, which runs each one
+  # in a microVM (libkrun, libkrunfw's kernel); passt, netavark and aardvark-dns are its network.
+  depends=(sherlockos-base sherlockos-containers sherlockos-lab git base-devel rustup mise
+    podman krun passt netavark aardvark-dns)
 }
 
 package_sherlockos-lab() {
-  pkgdesc='The Lab of SherlockOS: containers, sandboxes, project templates and tools (docs/lab.md)'
+  pkgdesc='The Lab of SherlockOS: containers, sandboxes in microVMs, project templates and tools (docs/lab.md)'
   depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa)
   cd "sherlockos-$pkgver"
   _install_programs sherlockos-lab
@@ -566,6 +573,12 @@ package_sherlockos-lab() {
   install -d "$pkgdir/usr/bin"
   ln -s ../lib/sherlockos/sherlockos-lab "$pkgdir/usr/bin/sherlockos-lab"
   install -Dm644 desktop/lab/lab.desktop "$pkgdir/usr/share/applications/lab.desktop"
+  # The sandboxes' command and their guest (ADR 0069, docs/sandboxes.md); Podman and krun come
+  # with the module Development.
+  _install_programs sherlockos-sandbox
+  ln -s ../lib/sherlockos/sherlockos-sandbox "$pkgdir/usr/bin/sherlockos-sandbox"
+  install -Dm755 "$_target/static/$(rustc --print host-tuple)/release/sherlockos-sandbox-guest" \
+    "$pkgdir/usr/lib/sherlockos/sherlockos-sandbox-guest"
 }
 
 package_sherlockos-store() {

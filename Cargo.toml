@@ -34,6 +34,8 @@ members = [
     "desktop/notifications",
     "desktop/notifications-config",
     "desktop/portal",
+    "desktop/sandbox-engine",
+    "desktop/sandbox-guest",
     "desktop/settings-files",
     "desktop/sherlock-3d",
     "desktop/sherlock-app",

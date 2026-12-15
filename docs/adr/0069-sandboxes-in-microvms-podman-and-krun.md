@@ -111,8 +111,8 @@ What krun does not give, and how the engine does it instead:
 
 `/dev/kvm` missing or closed (a VM without nested virtualisation, a BIOS without SVM or VT-x),
 or `krun` not installed: the engine makes the same sandbox with `crun`, a rootless container,
-and **says so everywhere it shows a sandbox**: « Isolation réduite : pas de machine virtuelle sur
-cet ordinateur (KVM indisponible). Le bac à sable partage le noyau du système. » The CLI prints it
+and **says so everywhere it shows a sandbox**: « Isolation réduite. Cet ordinateur n'offre pas
+KVM, le bac à sable partage donc le noyau du système. » The CLI prints it
 on `create`, `ls` has a column, Sherlock's tools say it in their result. gVisor would be a better
 fallback; it is in the AUR only, so it waits (« What would change our mind »).
 

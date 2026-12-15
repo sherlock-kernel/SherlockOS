@@ -1,0 +1,75 @@
+# The sandboxes' microVM (ADR 0069, docs/sandboxes.md): a real VM booted by Podman and krun, on
+# a GitHub machine, which has KVM. The other tests of sandbox-engine run against a fake Podman
+# in `verify`; this one alone proves the isolation itself. Only when the sandboxes change.
+name: CI sandbox
+
+on:
+  pull_request:
+    paths:
+      - desktop/sandbox-engine/**
+      - desktop/sandbox-guest/**
+      - .github/workflows/ci-sandbox.yml
+      - .github/scripts/sandbox-vm.sh
+  push:
+    branches: [main]
+    paths:
+      - desktop/sandbox-engine/**
+      - desktop/sandbox-guest/**
+      - .github/workflows/ci-sandbox.yml
+      - .github/scripts/sandbox-vm.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-sandbox-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  sandbox-vm:
+    name: sandbox-vm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust from rust-toolchain.toml
+        run: rustup toolchain install
+
+      # The guest runs in any image: linked statically, as the package builds it.
+      - name: Build the guest and the test
+        run: |
+          mkdir -p out
+          RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p sandbox-guest \
+            --target x86_64-unknown-linux-gnu --target-dir target/static
+          cp target/static/x86_64-unknown-linux-gnu/release/sherlockos-sandbox-guest out/
+          test=$(cargo test -p sandbox-engine --test microvm --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "microvm"
+                     and .executable != null) | .executable' | tail -n 1)
+          cp "$test" out/microvm
+
+      # /dev/kvm exists on GitHub machines, but only the kvm group opens it.
+      - name: Open KVM
+        run: |
+          [[ -e /dev/kvm ]] || { echo "::error::no /dev/kvm on this runner"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Boot sandboxes in microVMs
+        run: |
+          docker run --rm --privileged --device /dev/kvm \
+            -v "$PWD/out:/out:ro" -v "$PWD/.github/scripts:/scripts:ro" \
+            docker.io/library/archlinux:latest bash /scripts/sandbox-vm.sh

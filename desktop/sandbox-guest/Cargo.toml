@@ -1,0 +1,22 @@
+[package]
+name = "sandbox-guest"
+description = "The program of SherlockOS's sandboxes inside their microVM: commands and terminals, and the allow-list proxy (ADR 0069)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Linked statically by the package (`-C target-feature=+crt-static`): it runs in any image, on
+# Alpine's musl as on Debian's glibc. Hence no dependency but libc's bindings.
+[[bin]]
+name = "sherlockos-sandbox-guest"
+path = "src/main.rs"
+
+[dependencies]
+# The terminal (openpty, setsid, TIOCSCTTY, TIOCSWINSZ), the reaper (waitpid), the signals: the
+# version the workspace pins.
+libc = "=0.2.191"
+
+[lints]
+workspace = true
