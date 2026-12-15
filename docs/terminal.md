@@ -527,7 +527,7 @@ ordinary terminal, by lots:
 | T-09 | Between commands: Ctrl+Shift+Up/Down go from block to block, a click on a header chooses one; copying its output and running it again take it | Done |
 | T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
 | T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |
-| T-12 | Fonts: a fallback chain for the scripts JetBrains Mono lacks (CJK, symbols), Powerline glyphs drawn, ligatures behind a setting (off: the runs stay unshaped) | Planned |
+| T-12 | Fonts: Powerline separators drawn on the cells, the fallback for what JetBrains Mono lacks, ligatures as a choice that lasts | Done |
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Planned |
 

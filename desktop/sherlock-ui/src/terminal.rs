@@ -527,6 +527,7 @@ pub mod text {
     pub const ACTION_RERUN: Tr = Tr("terminal-action-rerun");
     pub const ACTION_PREVIOUS_BLOCK: Tr = Tr("terminal-action-previous-block");
     pub const ACTION_NEXT_BLOCK: Tr = Tr("terminal-action-next-block");
+    pub const LIGATURES: Tr = Tr("terminal-ligatures");
     pub const ACTION_ASK: Tr = Tr("terminal-action-ask");
     pub const ACTION_HISTORY: Tr = Tr("terminal-action-history");
     pub const ACTION_ZOOM_IN: Tr = Tr("terminal-action-zoom-in");

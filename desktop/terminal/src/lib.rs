@@ -26,6 +26,7 @@ pub mod output;
 pub mod paint;
 pub mod pane;
 pub mod place;
+pub mod prefs;
 pub mod project;
 pub mod reader;
 pub mod recipes;
