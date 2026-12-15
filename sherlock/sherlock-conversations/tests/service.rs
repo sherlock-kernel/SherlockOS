@@ -177,6 +177,18 @@ echo '{"event":"answer","text":"C'"'"'est fait."}'
         )
         .unwrap();
         assert!(!text.contains("\"abc\""), "never the content");
+        // Lot SH-06a: the mode « Expliquer » goes to sherlockd and stays with the request.
+        assert_eq!(input_mode(&dir), "act");
+        settled(&client, &id);
+        client.ask_in(&id, "Explique-moi", &[], true).unwrap();
+        let stored = settled(&client, &id);
+        let last = stored
+            .iter()
+            .rev()
+            .find(|e| e["event"] == "request")
+            .unwrap();
+        assert_eq!(last["mode"], "explain");
+        assert_eq!(input_mode(&dir), "explain");
         let hits = client.search("FRONT").unwrap();
         assert_eq!(hits.len(), 1);
         client.rename(&id, "Le conteneur").unwrap();
@@ -361,5 +373,12 @@ wait
         client.move_to(&id, Some(&again_id)).unwrap();
         client.delete_project(&again_id, true).unwrap();
         assert!(client.list().unwrap().is_empty(), "taken with it");
+    }
+
+    /// The mode of the last input the fake sherlockd read.
+    fn input_mode(dir: &std::path::Path) -> String {
+        let input: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("input")).unwrap()).unwrap();
+        input["mode"].as_str().unwrap_or_default().to_owned()
     }
 }

@@ -471,6 +471,33 @@ mod tests {
         capture(&mut app, "sherlock-app-composer");
     }
 
+    /// Lot SH-06a: « Agir » or « Expliquer » in the composer's row, « Ctrl + Maj + E » swaps
+    /// them; in the second, a line under the card says that only reads run.
+    #[test]
+    fn the_mode_explain_is_chosen_in_the_composer() {
+        use iced::keyboard::{Key, Modifiers};
+        use sherlock_app::app::shortcut;
+        assert!(matches!(
+            shortcut(
+                &Key::Character("e".into()),
+                Modifiers::CTRL | Modifiers::SHIFT
+            ),
+            Some(Message::ToggleExplain)
+        ));
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        assert!(!app.explain);
+        assert!(found(&app, look::text::MODE_ACT.get()));
+        assert!(found(&app, look::text::MODE_EXPLAIN.get()));
+        assert!(!found(&app, look::text::EXPLAIN_LINE.get()));
+        let _ = app.update(Message::Explain(true));
+        assert!(app.explain && found(&app, look::text::EXPLAIN_LINE.get()));
+        let _ = app.update(Message::Compose("Pourquoi le Wi-Fi coupe ?".into()));
+        capture(&mut app, "sherlock-app-explain");
+        let _ = app.update(Message::ToggleExplain);
+        assert!(!app.explain);
+    }
+
     /// Lot SH-02: three zones. Ctrl + B folds the list away on a wide window and the header
     /// shows it again; Ctrl + Maj + P shows the context panel beside the conversation, or over
     /// it when both do not fit: the project, the plan as a checklist that follows the broker,

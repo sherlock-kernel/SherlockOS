@@ -69,6 +69,9 @@ pub enum Decision {
     Unavailable,
     /// Not asked: the user already refused `MAX_REFUSALS` times in this session.
     Stopped,
+    /// Not asked: the request was sent in the mode « Expliquer » (lot SH-06a), where only the
+    /// reads run.
+    ReadOnly,
 }
 
 impl Decision {
@@ -79,6 +82,7 @@ impl Decision {
             Self::TimedOut => "timed-out",
             Self::Unavailable => "unavailable",
             Self::Stopped => "stopped",
+            Self::ReadOnly => "read-only",
         }
     }
 }
@@ -208,6 +212,8 @@ pub struct Broker {
     refusals: usize,
     /// The steps of the plans accepted, not called yet: each covers one exact call (A-21).
     planned: Vec<Planned>,
+    /// The mode « Expliquer » (lot SH-06a): every call beyond a read is refused unasked.
+    read_only: bool,
 }
 
 impl Broker {
@@ -220,7 +226,15 @@ impl Broker {
             next: 1,
             refusals: 0,
             planned: Vec::new(),
+            read_only: false,
         }
+    }
+
+    /// The broker of a request in the mode « Expliquer » (lot SH-06a): reads run, nothing
+    /// else is asked or done, each refusal journaled.
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
     }
 
     /// Nobody to ask, no journal: read only. The default of a tool host.
@@ -262,6 +276,8 @@ impl Broker {
             .map(|index| self.planned.remove(index));
         let decision = if level == Level::Read || planned.is_some() {
             Decision::Granted
+        } else if self.read_only {
+            Decision::ReadOnly
         } else {
             self.ask(&request).await
         };
@@ -307,7 +323,9 @@ impl Broker {
             .collect();
         let level = calls.iter().map(|c| c.level).max().unwrap_or(Level::Read);
         let plan = PlanRequest { id, steps };
-        let answer = if self.refusals >= MAX_REFUSALS {
+        let answer = if self.read_only && level != Level::Read {
+            PlanDecision::refused(Decision::ReadOnly, calls.len())
+        } else if self.refusals >= MAX_REFUSALS {
             PlanDecision::refused(Decision::Stopped, calls.len())
         } else {
             let asked = self.consent.ask_plan(&plan);
@@ -757,6 +775,31 @@ mod tests {
             }
             .reinforced()
         );
+    }
+
+    /// Lot SH-06a: in the mode « Expliquer », reads run and nothing else is asked or done.
+    #[tokio::test]
+    async fn the_mode_explain_runs_only_reads_and_asks_nothing() {
+        let consent = Box::new(Fake(vec![Decision::Granted], Vec::new()));
+        let mut broker = Broker::new(consent, Journal::none()).read_only();
+        assert!(
+            broker
+                .authorize("lire", Level::Read, &json!({}))
+                .await
+                .is_ok()
+        );
+        let refused = broker.authorize("ranger", Level::Action, &json!({})).await;
+        assert_eq!(refused.unwrap_err().decision, Decision::ReadOnly);
+        let plan = [PlannedCall {
+            tool: "ranger".into(),
+            level: Level::Action,
+            arguments: json!({}),
+        }];
+        assert_eq!(
+            broker.propose(&plan).await.unwrap_err().decision,
+            Decision::ReadOnly
+        );
+        assert_eq!(broker.refusals, 0, "not the user's refusals");
     }
 
     #[tokio::test]

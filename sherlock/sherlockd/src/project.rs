@@ -118,19 +118,27 @@ impl Project {
 pub struct Served {
     pub folder: Option<String>,
     pub memory: Option<String>,
+    /// `--read-only`: the request is in the mode « Expliquer » (lot SH-06a).
+    pub read_only: bool,
 }
 
 impl Served {
     /// The proxy's arguments after its session; `None` for anything unknown or repeated.
     pub fn parse(args: &[&str]) -> Option<Self> {
         let mut served = Self::default();
-        for pair in args.chunks(2) {
-            let slot = match pair {
-                ["--project-folder", _] => &mut served.folder,
-                ["--project-memory", _] => &mut served.memory,
+        let mut args = args.iter();
+        while let Some(&option) = args.next() {
+            let slot = match option {
+                "--read-only" if !served.read_only => {
+                    served.read_only = true;
+                    continue;
+                }
+                "--project-folder" => &mut served.folder,
+                "--project-memory" => &mut served.memory,
                 _ => return None,
             };
-            if slot.replace(pair[1].to_owned()).is_some() {
+            let value = args.next()?;
+            if slot.replace((*value).to_owned()).is_some() {
                 return None;
             }
         }
@@ -227,10 +235,14 @@ mod tests {
         assert_eq!(served.files_args(), ["--files-server", "--project", "/p"]);
         assert_eq!(served.memory_args(), ["--memory-server", "--project", "/m"]);
         assert_eq!(Served::parse(&[]).unwrap().files_args(), ["--files-server"]);
+        let explain = Served::parse(&["--project-folder", "/p", "--read-only"]).unwrap();
+        assert!(explain.read_only && explain.folder.as_deref() == Some("/p"));
+        assert!(!served.read_only);
         for args in [
             &["--project-folder"][..],
             &["--project-folder", "/p", "--project-folder", "/q"],
             &["--other", "/p"],
+            &["--read-only", "--read-only"],
         ] {
             assert_eq!(Served::parse(args), None, "{args:?}");
         }

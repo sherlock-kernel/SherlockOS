@@ -61,7 +61,7 @@ stops reading never holds the service.
 | Request | Answer |
 | --- | --- |
 | `{"op": "create", "source", "project"}` | `{"ok": true, "conversation": {...}}` |
-| `{"op": "ask", "id", "text", "attachments"}` | `{"ok": true}`; `busy` while a request runs in that conversation, or three run |
+| `{"op": "ask", "id", "text", "attachments", "mode"}` (`mode`: `"explain"` for « Expliquer », SH-06a, else « Agir ») | `{"ok": true}`; `busy` while a request runs in that conversation, or three run |
 | `{"op": "follow", "id"}` | The stored events, `{"event": "live", "running"}`, then the live ones as they come, until the client goes |
 | `{"op": "stop", "id"}` | The request's process group killed, `stopped` stored; `not-running` otherwise |
 | `{"op": "list"}`, `{"op": "search", "query"}` | `conversations`, `hits` (each with its `excerpt`) |
