@@ -901,6 +901,7 @@ impl Setting {
             | Page::Modules
             | Page::Sound
             | Page::Bluetooth
+            | Page::Apple
             | Page::Network
             | Page::About
             | Page::Updates
@@ -1003,7 +1004,7 @@ mod tests {
         use Page::*;
         let sections = Page::sections();
         let expected = [
-            (Section::Connections, vec![Network, Bluetooth]),
+            (Section::Connections, vec![Network, Bluetooth, Apple]),
             (Section::DisplaysAndSound, vec![Displays, Sound]),
             (Section::Personalization, vec![Appearance, Dock, Bar]),
             (
