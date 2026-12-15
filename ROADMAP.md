@@ -406,7 +406,7 @@ Code and Docker.
 | A-47 | Sherlock's application takes drops: files attached, a picture without a file saved then attached, text written in the field (`wl_data_device`, as Inquiry); Up in the empty field brings the last request back | Done |
 | A-48 | Conversions in the launcher: « 5 km en mi », « 72 f to c », « 3,5 go en mo » (lengths, masses, volumes, data, times, speeds, temperatures), first and copied on Enter as the calculator's | Done |
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
-| A-55 | More launcher sources: the windows open, the clipboard's history, emoji | Planned |
+| A-55 | More launcher sources: « Fenêtres » (the open windows by title or application, Enter brings one forward), « Presse-papiers » (the clipboard's history, Enter puts an item back), « Émojis » (1,906 emoji by their French CLDR names and keywords, Enter copies) | Done |
 | A-56 | The launcher's motion audited frame by frame and fixed: a row's tile, words, keys and veil fade and rise as one; no row travels across another, a new or moved one arrives in its slot (`motion::Appear::ROW`, `stagger`); the veil is under its row, slides only with the arrows (`spring::BRISK`); the panel fades out whole; Sherlock's panel's words fade in; reduced motion honoured | Done |
 | A-58 | A picture pasted in Sherlock's application (Ctrl+V) attached as a dropped one, copied files too; pictures seen by Sherlock: PNG, JPEG, GIF, WebP up to 3.75 MB given to Claude Code as images (`--input-format=stream-json`) after the request's text, under the attached files' rules and journal | Done |
 | A-50 | Sherlock's application, a new look (1/4): it follows the appearance file (light, dark, automatic, faded; the Accessibility settings live); a round « Envoyer » / « Arrêter » button; icon buttons under an answer (copy, regenerate) and for the journal; « Nouvelle conversation » a quiet row; a request without an edge; a conversation opened rises as a page (`motion::Appear::PAGE`) | Done |
@@ -415,6 +415,26 @@ Code and Docker.
 | A-53 | Sherlock's application (4/4): « Réglages » at the foot of the list, the model of Claude Code (default, Opus, Sonnet, Haiku) kept in `sherlock.conf` and passed by `sherlockd` as `--model` at the next request; the rest of his settings in Control Room | Done |
 | A-54 | The launcher started by a key opens with « Récents » too: it computed them only when a resident launcher was shown again | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
+
+## Sherlock v2
+
+The owner, on 15 December 2026: Sherlock's application should look and work like Codex and
+Claude Desktop, and Sherlock should be part of Inquiry and Evidence for real, visually and in
+what he does. The audit and the target are `docs/design/sherlock-v2.md`.
+
+| ID | Item | State |
+| --- | --- | --- |
+| SH-01 | Sherlock v2 designed: the application, Inquiry and Evidence compared with Claude Desktop, Codex, Cursor and Zed, the gaps ranked, the target drawn (`docs/design/sherlock-v2.md`) | Done |
+| SH-02 | The application in three zones: the list the whole height, folded by Ctrl + B; the header as the title bar; the column and the composer at 720; the context panel (project, plan as a checklist, files, journal), beside or over the conversation | Planned |
+| SH-03 | The composer: its row (« + » through the portal's file chooser, the model, send and stop), two lines at rest, the keys; the welcome around it with suggestions from the machine | Planned |
+| SH-04 | Messages: no header per answer, code cards with colours, « Copier » and « Insérer », the writing caret, tables | Planned |
+| SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Planned |
+| SH-06 | Mentions with « @ » (files, folders, windows, applications) and the mode « Agir » or « Expliquer » (read tools only, in `sherlockd`) | Planned |
+| SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd`, unified or side by side, in the thread and the panel | Planned |
+| SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
+| SH-09 | Sherlock in Inquiry: a panel per tab, what it sees with consent, « Insérer » and « Exécuter », « Demander à Sherlock » on a selection; « Corriger » and `#` in it | Planned |
+| SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Planned |
+| SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Planned |
 
 ## J5 and J6: our own base
 
@@ -444,7 +464,8 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | S-16 | Multilib: Arch's `[multilib]` repository, on the key and on installed systems (migration `0010-multilib`), no 32-bit package installed until Steam (J-12) | Done (#683) |
 | S-17a, S-17b | Our desktop in packages: greeter and mascot packaged, greetd set up, `/usr/lib/sherlockos`; the key and the disk boot to our login screen | Done (#519, #520) |
 | S-18 | Docker Engine, Compose, cgroups v2: the daemon started with the system, the administrators in the group `docker`, its data in subvolumes of its own | Done (#682) |
-| S-40 | Memory swap (ADR 0071): zram by default (`zram-generator`, half the memory up to 8 GiB, zstd, the kernel tuned as Pop!_OS), then a swap file of 4 to 8 GiB in its own subvolume `@swap` at priority 10, made by the installer and the migration `0016-swap` on a disk with 64 GiB free; « Mémoire d'échange » in Control Room's « À propos » | In review |
+| S-40 | Memory swap (ADR 0071): zram by default (`zram-generator`, half the memory up to 8 GiB, zstd, the kernel tuned as Pop!_OS), then a swap file of 4 to 8 GiB in its own subvolume `@swap` at priority 10, made by the installer and the migration `0016-swap` on a disk with 64 GiB free; « Mémoire d'échange » in Control Room's « À propos » | Done (#1140) |
+| S-40b | The migration `0016-swap` turns zram's swap on at once (`dev-zram0.swap`), not only its device | In review |
 | S-19a to S-19d | Automatic updates: `sherlockos-update` follows the signed index, installs at the time set with snapshots before and after, its service and notifications, the weekly move of the Arch archive date | Done (#509, #510, #511, #521) |
 | S-25c to S-25j | Updates without installing again: the installed system follows `[sherlockos]`, migrations of what no package owns, the upgrade test from the last preview, GRUB written again, Flatpak, `.pacnew` files, firmware told (ADR 0052, proposed) | Done (#636 to #644) |
 | S-26 | The everyday programs with the desktop: a browser, a terminal, Flatpak and printing | Done (#648) |
@@ -655,7 +676,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-12 | Rows that arrive and leave, in every list | Planned |
 | UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | Planned |
 | UX-14 | Closed scales of type, spacing and radii; one sidebar width, one row height | Planned |
-| UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | Planned |
+| UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | In progress (UX-15a) |
+| UX-15a | The non-breaking spaces, a first part of UX-15: every French file of the kit has them before « : ; ? ! % » and inside the quotes (174 lines in 17 files had a plain one), and the test that read two files reads them all (`docs/writing-style.md`, rule 13). Left: the quotes and percents that the code builds itself, the glossary, English sentence case | Done |
 | UX-16 | Windows: inactive title bars, a window switcher, a window that stopped answering | Planned |
 | UX-17 | Colors: the theme fades in every program, hovers from the palette, `panels::Colors::of` | Planned |
 | UX-18 | Notifications: keyboard, progress, inline reply, the application's icon; the share picker remembers | Planned |
@@ -678,8 +700,8 @@ presence never unlocks.
 | DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Done (#1172) |
 | DL-03a | The service's parts: the L2CAP link and the signal over HCI, BlueZ's view and reasons, the notification with « Annuler », the service joining them; tested on a private bus with a fake BlueZ, a fake notification daemon and a fake locker | Done (#1180) |
 | DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | Planned |
-| DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | In review (#1194) |
-| DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Planned |
+| DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Done (#1194) |
+| DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | In review (#1201) |
 
 ## Beyond the first beta
 

@@ -136,6 +136,24 @@ impl Apps {
             .clone()
     }
 
+    /// The applications as the open windows are told apart, and their icons (lot A-55).
+    pub fn owners(&self) -> crate::open_windows::Owners {
+        let entries = self
+            .catalog
+            .applications
+            .iter()
+            .map(|app| {
+                (
+                    short_id(&app.id).to_owned(),
+                    app.name.clone(),
+                    app.exec.clone(),
+                    app.icon.clone(),
+                )
+            })
+            .collect();
+        crate::open_windows::Owners::new(entries, self.icons.clone(), self.icon_size)
+    }
+
     /// Every application, with what it is called, in the order of the files.
     pub fn entries(&self) -> impl Iterator<Item = (&DesktopEntry, &Haystack)> {
         self.catalog.applications.iter().zip(&self.names)
