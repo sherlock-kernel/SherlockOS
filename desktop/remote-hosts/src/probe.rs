@@ -98,8 +98,9 @@ mod tests {
         let reach = probe(&local(port), Duration::from_secs(5));
         server.join().unwrap();
         assert_eq!(reach.os(), Some(Os::Debian));
-        // The port is closed once the listener is gone.
-        assert_eq!(probe(&local(port), Duration::from_secs(2)), Reach::Down);
+        // A closed port: 1, which no test of this machine may open (the listener's own
+        // port, once free, could be taken by another program at once).
+        assert_eq!(probe(&local(1), Duration::from_secs(2)), Reach::Down);
         let mut behind = local(port);
         behind.jump = Some("bastion".into());
         assert_eq!(
