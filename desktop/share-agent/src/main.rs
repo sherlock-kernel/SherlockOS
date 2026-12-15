@@ -1,6 +1,7 @@
 //! The sharing agent of the session (ADR 0072): started by the session bus on the first call to
 //! `org.sherlockos.Share1`, in our compositor (it needs the shell socket). With `--preview`, the
-//! decoder of a request's preview, in a process of its own (`preview`). See
+//! decoder of a request's preview, in a process of its own (`preview`); with `--send -- FILES`,
+//! a call to the agent to send them (Evidence and the launcher run it). See
 //! `docs/apple-devices.md`.
 
 use std::process::ExitCode;
