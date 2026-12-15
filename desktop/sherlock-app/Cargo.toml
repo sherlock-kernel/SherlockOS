@@ -26,6 +26,12 @@ appearance-config = { path = "../appearance-config" }
 mime-apps = { path = "../mime-apps" }
 # The events of a conversation: the version the workspace pins.
 serde_json = "=1.0.154"
+# Drops and the text clipboard on Wayland (lot A-47), as Inquiry's (lot T-03): the versions it
+# pins.
+wayland-client = "=0.31.15"
+wayland-protocols = { version = "=0.32.13", features = ["client", "unstable"] }
+# `poll` on the drop's pipe, bounded in time, as Inquiry: the version it pins.
+libc = "=0.2.191"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",
