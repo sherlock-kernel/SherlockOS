@@ -58,7 +58,7 @@ pane, and nothing of it is copied into this repository or the system.
 
 ## Rust crates
 
-The programs are built from about 480 crates of crates.io, pinned in `Cargo.lock`. All of them
+The programs are built from about 490 crates of crates.io, pinned in `Cargo.lock`. All of them
 are under permissive licenses compatible with GPL-3.0-or-later:
 
 | License (as declared) | Crates |
@@ -84,6 +84,9 @@ The main ones:
 | `calloop`, `drm`, `gbm`, `input`, `libseat`, `xkbcommon`, `wayland-protocols` | Real session: event loop, KMS, input, seats, keymaps | MIT |
 | `tokio`, `tracing`, `serde`, `serde_json` | Runtime, logs, data | MIT, or MIT OR Apache-2.0 |
 | `quick-xml`, `flate2` | The store's AppStream catalogs: XML read as a stream, gzip | MIT; MIT OR Apache-2.0 |
+| `crypto-bigint`, `hkdf`, `aes`, `cbc` | The secret exchange of the keyring's prompter (RustCrypto) | MIT OR Apache-2.0 |
+| `reqwest`, `hyper`, `hyper-rustls`, `rustls` and its crate of the platform's certificate check | HTTP and TLS of the user's MCP servers at an address (lot A-57, ADR 0075) | MIT; MIT OR Apache-2.0; Apache-2.0 OR ISC OR MIT |
+| `aws-lc-rs`, `aws-lc-sys` | The cryptography under rustls, its post-quantum key exchange included (AWS-LC, built from C) | ISC AND (Apache-2.0 OR ISC); with MIT, BSD-3-Clause and Apache-2.0 parts |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
 reason the project is under GPL-3.0-or-later. To list every crate with its license:
@@ -107,6 +110,8 @@ Linked dynamically or started as separate programs, never copied into this repos
 | Xwayland | X11 applications | MIT |
 | greetd (lots D-24, in review) | Login screen daemon, spoken to over its socket | GPL-3.0 |
 | gnome-keyring, polkit agents, xdg-desktop-portal | Session services, when installed | Their own free licenses |
+| Owly (`owly`, `owlyd`), by T4T5 | AWDL and AirDrop in user space: the radio service and the command the sharing agent drives (ADR 0072). Packaged from upstream's sources with three patches (`distro/packages/owly`), started as separate programs | MIT |
+| hostapd | The hidden access point of Owly's exclusive mode on cards with no ad-hoc mode | BSD-3-Clause |
 | Claude Code | The model behind Sherlock: started by `sherlockd` with the user's own installation and subscription | Proprietary, Anthropic's terms. Never shipped nor modified by SherlockOS |
 
 The packages of the future system image (`distro/`) are built from upstream sources and keep

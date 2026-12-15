@@ -119,7 +119,23 @@ installer-step-drivers = Pilotes de l'ordinateur
 installer-step-initramfs = Préparation du démarrage du système
 installer-step-bootloader = Installation du menu de démarrage
 installer-step-finish = Finalisation
-installer-failed = L'installation s'est arrêtée. { $message }
+# A failure, in our words (lot UX-08). The line of the program that failed is under
+# « Détails » (common-details), never in the sentence.
+installer-failed-dismissed = Tu as fermé la demande du mot de passe. Rien n'a été écrit sur le disque.
+installer-failed-refused = L'autorisation n'a pas été donnée. Rien n'a été écrit sur le disque.
+installer-failed-unstarted = Le programme d'installation n'a pas démarré. Rien n'a été écrit sur le disque.
+installer-failed-password = Ton mot de passe n'a pas pu être préparé. Rien n'a été écrit sur le disque.
+installer-failed-step = L'installation s'est arrêtée à cette étape.
+installer-failed-ended = L'installation s'est arrêtée sans dire pourquoi.
+installer-failed-small = Il n'y a pas assez de place sur ce disque pour SherlockOS.
+installer-failed-full = Le disque est plein : l'installation n'a pas pu finir d'écrire.
+installer-failed-disk = Le disque a répondu par une erreur. Il est peut-être abîmé ou mal branché.
+installer-failed-busy = Le disque est utilisé par autre chose. Redémarre, puis relance l'installation sans rien ouvrir d'autre.
+installer-failed-gone = Le disque n'est plus là. S'il est amovible, rebranche-le, puis redémarre.
+installer-failed-read-only = Le disque refuse qu'on y écrive : il est protégé en écriture.
+installer-failed-network = Le réseau s'est interrompu pendant le téléchargement. Vérifie la connexion, puis redémarre pour relancer l'installation.
+installer-retry = Réessayer
+installer-sherlock-retry = Rien n'a commencé. On réessaie quand tu veux.
 installer-sherlock-installing = J'installe tout. Ça prend quelques minutes.
 installer-sherlock-failed = Désolé, l'installation a échoué. Le journal est dans /var/log/sherlockos-install.log.
 
@@ -143,7 +159,7 @@ installer-disk-windows-system = Windows (système)
 
 # À côté de Windows (lot S-21f, ADR 0049).
 installer-beside-probing = Analyse de Windows…
-installer-beside-failed = Impossible d'analyser Windows. { $message }
+installer-beside-failed = Je n'ai pas pu lire Windows sur ce disque.
 installer-beside-bitlocker = Windows est chiffré par BitLocker. Dans Windows, suspends BitLocker, puis relance l'installation.
 installer-beside-hibernated = Windows est en veille prolongée ou utilise le démarrage rapide. Dans Windows, désactive le démarrage rapide, puis éteins-le complètement.
 installer-beside-unclean = Windows doit d'abord vérifier son disque. Dans Windows, lance chkdsk, puis éteins-le complètement.

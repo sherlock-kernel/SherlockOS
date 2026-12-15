@@ -253,6 +253,68 @@ pub mod network {
     }
 }
 
+/// The questions of the keyring's prompter (lot UX-04): what `gnome-keyring-daemon` and
+/// GnuPG's `pinentry` ask through gcr's prompter, served by the session
+/// (`system_services::prompter`), which names each by an action of ours. The title and the
+/// sentence are the caller's, in the session's language already; ours fill what it leaves
+/// empty.
+pub mod keyring {
+    use crate::i18n::Tr;
+    use std::time::Duration;
+
+    pub const PASSWORD: &str = "org.sherlockos.keyring.password";
+    pub const NEW: &str = "org.sherlockos.keyring.new-password";
+    pub const CONFIRM: &str = "org.sherlockos.keyring.confirm";
+
+    /// How long a yes-or-no question shows before a click may accept it: it can come by
+    /// itself, over what the user was doing (the consent window's delay, ADR 0031).
+    pub const ARMING: Duration = Duration::from_millis(600);
+
+    /// The field of a new password, and the one where it is typed again.
+    pub const FIELD_NEW: Tr = Tr("auth-keyring-field-new");
+    pub const FIELD_AGAIN: Tr = Tr("auth-keyring-field-again");
+    /// The line under the fields while the two differ.
+    pub const DIFFERENT: Tr = Tr("auth-keyring-different");
+    /// The line under the field when the caller says the password was wrong without a word
+    /// of its own.
+    pub const WRONG: Tr = Tr("auth-keyring-wrong");
+    pub const UNLOCK: Tr = Tr("auth-keyring-unlock");
+    pub const CONTINUE: Tr = Tr("auth-keyring-continue");
+    pub const DETAIL_CALLER: Tr = Tr("auth-keyring-detail-caller");
+    pub const DETAIL_TITLE: Tr = Tr("auth-keyring-detail-title");
+
+    /// Whether `action` is one of the prompter's.
+    pub fn is(action: &str) -> bool {
+        [PASSWORD, NEW, CONFIRM].contains(&action)
+    }
+
+    /// The title of a question whose caller gives none.
+    pub fn title(action: &str) -> Tr {
+        match action {
+            NEW => Tr("auth-keyring-title-new"),
+            CONFIRM => Tr("auth-keyring-title-confirm"),
+            _ => Tr("auth-keyring-title"),
+        }
+    }
+
+    /// The sentence under the title when the caller gives none: the program that asks, by
+    /// the name of its executable.
+    pub fn needed(program: &str) -> String {
+        match program.is_empty() {
+            true => Tr("auth-keyring-needed").get().to_owned(),
+            false => crate::t!("auth-keyring-needed-by", program = program),
+        }
+    }
+
+    /// The button that answers when the caller names none.
+    pub fn accept(action: &str) -> Tr {
+        match action {
+            PASSWORD => UNLOCK,
+            _ => CONTINUE,
+        }
+    }
+}
+
 /// The questions of the session's Bluetooth agent (lot UX-06): a device that asks to pair
 /// with a code, and a service of a paired device that asks to connect. The agent
 /// (`system_services::bluetooth_agent`) names each by an action of ours. No password is
