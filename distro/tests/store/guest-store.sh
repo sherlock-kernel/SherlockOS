@@ -82,15 +82,14 @@ if ! pacman-key --add "$drive/test.asc" >/dev/null 2>&1 ||
     die "the test key is refused"
 fi
 say "sync databases: $(find /var/lib/pacman/sync -mindepth 1 -maxdepth 1 -printf '%f ' 2>/dev/null)"
-# A system just installed has [multilib] turned on but not its database (the installer syncs
-# core and extra only): pacman then refuses any transaction, the store's plans included. Said,
-# and the mirror's put there, of the date the system was installed from, as its first
-# `pacman -Sy` would.
-if grep -qx '\[multilib\]' /etc/pacman.conf && [[ ! -f /var/lib/pacman/sync/multilib.db ]]; then
-    say "WARNING: [multilib] has no sync database on the installed system: the mirror's of $date put there"
-    install -m 644 "$drive/arch/$date/multilib/os/x86_64/multilib.db" /var/lib/pacman/sync/multilib.db ||
-        die "the mirror has no database of multilib"
-fi
+# Every repository pacman.conf turns on has its sync database on the system just installed,
+# [multilib] included: pacman refuses every transaction otherwise, the store's plans included
+# (the installer's pacstrap downloads them all, lot I-11).
+while read -r repository; do
+    [[ "$repository" == options || -s "/var/lib/pacman/sync/$repository.db" ]] ||
+        die "[$repository] has no sync database on the installed system"
+done < <(sed -n 's/^\[\([^]]*\)\]$/\1/p' /etc/pacman.conf)
+grep -qx '\[multilib\]' /etc/pacman.conf || die "[multilib] is not turned on"
 pacman -Sl core >/dev/null 2>/run/sherlockos-store-pacman.err ||
     die "pacman cannot read the sync databases: $(head -c 400 /run/sherlockos-store-pacman.err)"
 

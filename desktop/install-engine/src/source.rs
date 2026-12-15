@@ -201,7 +201,10 @@ pub const PACSTRAP_ENV: [(&str, &str); 2] = [("LC_ALL", "C"), ("SNAP_PAC_SKIP", 
 
 /// The configuration `pacstrap` reads: our release first, then Arch's archive at the index's
 /// date, every package signed and checked against the engine's own keyring (`gpgdir`); our
-/// database signed too, Arch's not being signed in the archive.
+/// database signed too, Arch's not being signed in the archive. Every repository the installed
+/// system's `pacman.conf` turns on, `[multilib]` included: pacstrap downloads the sync database of
+/// each repository named here into the target, and pacman refuses every transaction of a system
+/// missing one ("could not find database", lot I-11). The recipe checks it.
 pub fn pacman_conf(source: &Source, index: &Index, gpgdir: &Path) -> String {
     let arch = format!(
         "{}/{}/$repo/os/$arch",
@@ -211,7 +214,7 @@ pub fn pacman_conf(source: &Source, index: &Index, gpgdir: &Path) -> String {
         "[options]\nHoldPkg = pacman glibc\nArchitecture = auto\nParallelDownloads = 5\n\
          GPGDir = {}\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\n\n\
          [sherlockos]\nSigLevel = Required DatabaseRequired\nServer = {}/{}\n\n\
-         [core]\nServer = {arch}\n\n[extra]\nServer = {arch}\n",
+         [core]\nServer = {arch}\n\n[extra]\nServer = {arch}\n\n[multilib]\nServer = {arch}\n",
         gpgdir.display(),
         source.releases_url,
         index.tag,
@@ -409,6 +412,12 @@ mod tests {
                 "Server = https://archive.archlinux.org/repos/2026/11/27/$repo/os/$arch\n"
             )
         );
+        for repository in ["[core]", "[extra]", "[multilib]"] {
+            let at = conf.find(repository).unwrap();
+            assert!(conf[at..].starts_with(&format!(
+                "{repository}\nServer = https://archive.archlinux.org/repos/2026/11/27/$repo/os/$arch\n"
+            )));
+        }
         assert!(conf.contains("GPGDir = /run/sherlockos-install/gnupg\n"));
         assert!(conf.contains("SigLevel = Required DatabaseRequired\n"));
         assert!(!conf.contains("Optional TrustAll"));
