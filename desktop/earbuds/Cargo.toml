@@ -27,6 +27,8 @@ futures = { version = "=0.3.34", default-features = false, features = ["std", "a
 
 # BlueZ's changes and the system bus (workspace crate).
 system-services = { path = "../system-services" }
+# The setting of wear detection, `earbuds.conf` (workspace crate).
+desktop-config = { path = "../desktop-config" }
 # The service's timers: the version system-services pins.
 async-io = "=2.6.0"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [

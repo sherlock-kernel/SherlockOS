@@ -1153,6 +1153,7 @@ name = "earbuds"
 version = "2027.0.0"
 dependencies = [
  "async-io",
+ "desktop-config",
  "futures",
  "libc",
  "serde",
