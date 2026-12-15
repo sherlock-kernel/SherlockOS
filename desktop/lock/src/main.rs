@@ -17,7 +17,7 @@ fn main() -> ExitCode {
     sherlock_ui::i18n::init();
     // Right after the renderer (ADR 0018), before the password can be typed: no other process
     // of the user may trace this program or read its memory, and a panic writes no core dump
-    // (lot D-25k). Logged once the log is set up.
+    // (lot D-25k, Q-293). Said once the log is set up.
     let private = lock::keep_memory_private();
     let rescue = renderer == sherlock_ui::gpu::Choice::Software(sherlock_ui::gpu::Reason::Rescue);
     // A panic aborts, without unwinding through the toolkit: a clean exit of the toolkit would
@@ -34,7 +34,10 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .init();
     if let Err(err) = private {
-        tracing::warn!("the memory of the lock screen could not be made private: {err}");
+        // Never a password typed into memory another process may read (ADR 0023, lot Q-293):
+        // the compositor keeps the session locked and starts the program again.
+        tracing::error!("the lock screen stops: {err}");
+        return ExitCode::FAILURE;
     }
     tracing::info!(?renderer, "renderer");
     match lock::run(rescue) {

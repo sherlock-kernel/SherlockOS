@@ -121,6 +121,17 @@ NetworkManager to connect; a plugin that needs its own dialog (OpenConnect's web
 served; and a saved Wi-Fi network whose password changed still fails when NetworkManager tries
 alone, until it is chosen in the bar (lot UX-05b).
 
+## Its memory closed (lot Q-293, ADR 0023)
+
+Every password of polkit and of NetworkManager passes through this program, so no other process
+of the user may trace it, open its `/proc/<pid>/mem`, nor use `process_vm_readv` on it,
+whatever `kernel.yama.ptrace_scope` says (SherlockOS leaves it at 0, for Wine and Proton).
+Packaged, its file is mode 0711, not readable by the user: the kernel makes the process not
+dumpable from its `execve` on. `main` calls `system_services::private_memory::keep` before
+anything is asked (`PR_SET_DUMPABLE` and `RLIMIT_CORE` at 0, for a build by hand); if that
+fails, or a process traced it before, the sheet does not start, and the session starts it
+again.
+
 ## In the session
 
 `sherlockos-session` starts `sherlockos-auth`, next to it, before any other agent installed

@@ -126,12 +126,24 @@ _install_programs() {
   done
 }
 
+# The programs that see the user's password (ADR 0023, lot Q-293): their files cannot be read by
+# the user, only run, so the kernel makes them not dumpable from the execve on (would_dump):
+# nothing of the user can trace them nor open their memory, not even before their first
+# instruction. ptrace_scope stays at 0, for Wine and Proton.
+_install_private_programs() {
+  local program
+  for program in "$@"; do
+    install -Dm711 "$_target/release/$program" "$pkgdir/usr/lib/sherlockos/$program"
+  done
+}
+
 package_sherlockos-compositor() {
   pkgdesc='Wayland compositor of SherlockOS'
   depends=(libgcc glibc libxkbcommon libinput seatd systemd-libs mesa xorg-xwayland)
   cd "sherlockos-$pkgver"
-  _install_programs compositor
-  # No program of the user may trace the lock screen or the compositor (lot D-25k).
+  _install_private_programs compositor
+  # ptrace_scope at 0, where Arch's kernel starts at 1: Wine and Proton need it (lot Q-293);
+  # the programs that see the password close their memory themselves (ADR 0023).
   install -Dm644 distro/sysctl.d/60-sherlockos-ptrace.conf \
     "$pkgdir/usr/lib/sysctl.d/60-sherlockos-ptrace.conf"
 }
@@ -156,9 +168,8 @@ package_sherlockos-shell() {
   backup=(etc/pam.d/sherlockos-lock)
   cd "sherlockos-$pkgver"
   _install_programs bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
-    sherlockos-auth \
-    notifications sherlockos-lock sherlockos-autostart sherlock-app sherlock-conversations \
-    sherlockos-games
+    notifications sherlockos-autostart sherlock-app sherlock-conversations sherlockos-games
+  _install_private_programs sherlockos-auth sherlockos-lock
   install -Dm755 desktop/compositor/session/sherlockos-session \
     "$pkgdir/usr/lib/sherlockos/sherlockos-session"
   install -Dm755 desktop/compositor/session/sherlockos-mode \
@@ -644,7 +655,8 @@ package_sherlockos-greeter() {
   provides=(greetd-greeter)
   backup=(etc/greetd/sherlockos.toml)
   cd "sherlockos-$pkgver"
-  _install_programs sherlockos-greeter sherlockos-switch-user
+  _install_programs sherlockos-switch-user
+  _install_private_programs sherlockos-greeter
   install -Dm644 distro/packages/sherlockos/greeter/sherlockos.toml \
     "$pkgdir/etc/greetd/sherlockos.toml"
   install -Dm644 distro/packages/sherlockos/greeter/greetd-sherlockos.conf \

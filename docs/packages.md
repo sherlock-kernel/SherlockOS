@@ -26,7 +26,7 @@ in `docs/modules.md`.
 
 | Package | Content |
 | --- | --- |
-| `sherlockos-compositor` | `compositor`, and the `ptrace_scope` setting (`/usr/lib/sysctl.d`) |
+| `sherlockos-compositor` | `compositor`, and the `ptrace_scope` setting at 0 (`/usr/lib/sysctl.d`, lot Q-293: Wine and Proton need it). The compositor, `sherlockos-lock`, `sherlockos-auth` and `sherlockos-greeter` see the password: their files are mode 0711, run but not read by the user, so the kernel makes them not dumpable from their start (ADR 0023) |
 | `sherlockos-shell` | `sherlockos-session` and its entry for the login screen, bar, dock, launcher, applications view, clipboard panel, notifications, lock screen and its PAM service, autostart, application icons, lock pictures, portal setting; depends on `xdg-user-dirs`, with which the session creates the user's folders in its language (Q-105) |
 | `sherlockos-evidence` | Evidence, linked into `/usr/bin`, and its desktop entry |
 | `sherlockos-terminal` | Inquiry, the terminal, linked into `/usr/bin` and as `x-terminal-emulator`, its desktop entry, and `/etc/xdg/xdg-terminals.list` that makes it the default (lot T-01) |

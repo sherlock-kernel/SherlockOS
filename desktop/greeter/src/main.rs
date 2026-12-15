@@ -44,6 +44,13 @@ fn main() -> ExitCode {
         "login screen starting"
     );
     tracing::info!(?renderer, "renderer");
+    // Before the password can be typed: no other process of greetd's user may trace this program,
+    // read its memory, nor dump it (ADR 0023, lots D-25k and Q-293). greetd starts the screen
+    // again.
+    if let Err(error) = system_services::private_memory::keep() {
+        tracing::error!(%error, "the login screen does not start");
+        return ExitCode::FAILURE;
+    }
     match greeter::run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

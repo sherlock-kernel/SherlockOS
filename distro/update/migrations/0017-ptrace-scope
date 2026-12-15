@@ -1,0 +1,32 @@
+#!/bin/sh
+# Lot Q-293, on systems installed before it: kernel.yama.ptrace_scope back to 0 at once, so that
+# the games under Wine and Proton start again without a restart (ADR 0023, amended). The package
+# sherlockos-compositor now sets it to 0 (/usr/lib/sysctl.d/60-sherlockos-ptrace.conf), which
+# pacman's hook of systemd applies already; this makes sure of it, and removes the copy that
+# `just install-session` put in /etc before the packages existed, which would still say 1 and
+# hide the package's file. Only that copy, recognised by its lot: a file the user wrote stays,
+# and so does any value the user set in /etc/sysctl.d (systemd-sysctl applies it over ours).
+# Idempotent. Best effort: a value that cannot be applied now is applied at the next start.
+#
+# SHERLOCKOS_ROOT, for the tests only: the folder that stands for /. SHERLOCKOS_SYSCTL: the
+# program that applies the setting, for the tests (nothing is applied in another root otherwise).
+set -eu
+
+root="${SHERLOCKOS_ROOT:-}"
+copy="$root/etc/sysctl.d/60-sherlockos-ptrace.conf"
+if [ -f "$copy" ] && grep -q 'D-25k' "$copy" &&
+	grep -Eq '^[[:space:]]*kernel\.yama\.ptrace_scope[[:space:]]*=[[:space:]]*1[[:space:]]*$' "$copy"; then
+	rm -f "$copy"
+	echo "removed /etc/sysctl.d/60-sherlockos-ptrace.conf, the copy of a development install"
+fi
+
+apply="${SHERLOCKOS_SYSCTL:-}"
+if [ -z "$apply" ]; then
+	[ -z "$root" ] || exit 0
+	apply=/usr/lib/systemd/systemd-sysctl
+fi
+if "$apply" --prefix=kernel.yama.ptrace_scope >/dev/null 2>&1; then
+	echo "kernel.yama.ptrace_scope applied: $(cat "$root/proc/sys/kernel/yama/ptrace_scope" 2>/dev/null || echo unknown)"
+else
+	echo "kernel.yama.ptrace_scope could not be applied now: it will be at the next start"
+fi
