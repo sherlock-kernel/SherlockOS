@@ -11,7 +11,6 @@ lock-wrong = Mot de passe incorrect
 lock-too-many = Trop de tentatives. Patiente avant de réessayer.
 lock-unavailable = Vérification impossible. Réessaie.
 lock-busy = Vérification en cours. Réessaie dans un instant.
-lock-caps-lock = Verrouillage majuscules activé
 lock-sleep = Veille
 lock-reboot = Redémarrer
 lock-power-off = Éteindre
