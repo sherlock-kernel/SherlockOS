@@ -186,6 +186,11 @@ What changed:
   and its files read directly after (`Engine::cgroup`), instead of a `podman inspect` per
   sandbox per read; the disk's sizes (`podman ps --size`) wait for a pull to end.
 
+**Each command answered at once** (lot L-22). The CI's timings showed every first command at
+100 ms: the guest, the VM's first process, reaps every process, and with no child left it slept
+100 ms before asking again; a command that ended meanwhile was answered late, and so was each
+try of the guest while a sandbox starts. The reaper now sleeps until a command is started.
+
 **No pool of VMs started ahead.** A microVM is ready 0.3 s after `podman start` and a sandbox
 from a local image in under a second: a pool would hold memory (2 to 4 Gio a VM) to save less
 than a second, and its VMs would not have the user's folder, network or name. The time was in
