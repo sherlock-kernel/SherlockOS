@@ -1,4 +1,5 @@
-//! The Sound page: the output and the microphone to use, each with its volume.
+//! The Sound page: the output and the microphone to use, each with its volume, and whether the
+//! applications may change the microphone's level (lot Q-296).
 
 use iced::Element;
 use iced::widget::{Column, container};
@@ -71,12 +72,24 @@ impl App {
                 Some(|v| Message::SetSound(Change::Volume(Device::Microphone, v))),
             ),
         };
-        self.card(
-            Some(title.get()),
-            vec![
-                self.row(which, width, help.get(), choices.into(), true),
-                self.row(volume, width, t::VOLUME_HELP.get(), slider, true),
-            ],
-        )
+        let mut rows = vec![
+            self.row(which, width, help.get(), choices.into(), true),
+            self.row(volume, width, t::VOLUME_HELP.get(), slider, true),
+        ];
+        // The applications kept off the microphone's level (lot Q-296).
+        if device == Device::Microphone {
+            let guard = ui::toggle(
+                self.microphone_guard,
+                Some(Message::MicrophoneGuard as fn(bool) -> Message),
+            );
+            rows.push(self.row(
+                Setting::MicrophoneGuard,
+                width,
+                t::MICROPHONE_GUARD_HELP.get(),
+                guard.into(),
+                false,
+            ));
+        }
+        self.card(Some(title.get()), rows)
     }
 }

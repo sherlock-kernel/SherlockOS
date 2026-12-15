@@ -2881,3 +2881,29 @@ fn no_desktop_shows_between_the_sidebar_and_the_page() {
         }
     }
 }
+
+/// Lot Q-296: the switch that keeps the applications off the microphone's level reads and writes
+/// the drop-in of `pipewire-pulse` under the user's configuration folder, never elsewhere; on
+/// until the user turns it off.
+#[test]
+fn the_microphones_guard_follows_its_file() {
+    use system_services::audio::guard;
+    let (tmp, mut app) = bench("guard", Vec::new());
+    let file = app.guard_file();
+    assert!(file.starts_with(&tmp.0), "{}", file.display());
+    assert!(app.microphone_guard, "on until turned off");
+    // Turned off: shown at once; the write runs off the interface thread.
+    let _ = app.update(Message::MicrophoneGuard(false));
+    assert!(!app.microphone_guard);
+    // A write that failed: the switch shows the file as it is, still on.
+    let _ = app.update(Message::MicrophoneGuardWritten(false));
+    assert!(app.microphone_guard);
+    // Written off, Control Room opened again: off.
+    guard::set(&file, false).expect("written");
+    let relative = file
+        .strip_prefix(tmp.0.join("config"))
+        .expect("under config");
+    let off = fs::read_to_string(&file).expect("file");
+    let (_tmp, again) = bench_with("guard-off", &[(relative.to_str().expect("path"), &off)]);
+    assert!(!again.microphone_guard);
+}
