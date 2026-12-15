@@ -627,8 +627,8 @@ presence never unlocks.
 
 | ID | Item | State |
 | --- | --- | --- |
-| DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | In review |
-| DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Planned |
+| DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | Done (#1163) |
+| DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | In review (#1172) |
 | DL-03 | `sherlockos-dynamic-lock`: the L2CAP link and the signal, BlueZ's reasons, the lock mark, sleep, the notification, the state on the session bus; tested on a private bus with a fake BlueZ and a fake logind | Planned |
 | DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Planned |
 | DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Planned |

@@ -5,6 +5,30 @@ presence never unlocks: the password is asked as for any lock.
 
 This page grows with the lots DL-02 to DL-05; until DL-03 is merged, nothing runs.
 
+## The setting
+
+`$XDG_CONFIG_HOME/sherlockos/dynamic-lock.conf` (`desktop_config::dynamic_lock`, lot DL-02),
+written by Control Room only; a missing file is off:
+
+```text
+enabled = true
+phone = 00:11:22:33:44:55
+sensitivity = medium
+```
+
+`sensitivity` is `low` (the link lost only), `medium` (or a signal at or below −20 dB from the
+golden range) or `high` (−10 dB). A wrong line is left out and logged, the rest still counts.
+
+## The crate `desktop/dynamic-lock`
+
+- `presence` (lot DL-02): the state machine of ADR 0074. It has no clock: each call gives the
+  time, and the service ticks it every second. It answers with actions (notify, withdraw, lock;
+  there is no other) and a state for Control Room (`off`, `no-adapter`, `bluetooth-off`,
+  `not-paired`, `forgotten`, `disconnected`, `waiting`, `near`, `weak`, `out-of-range`,
+  `leaving`).
+- `locker` (lot DL-02): logind's `LockSession` on `$XDG_SESSION_ID`, or on the caller's own
+  session without one. Nothing else of logind is called.
+
 ## What the user sees
 
 - Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the choice of the
@@ -24,6 +48,24 @@ This page grows with the lots DL-02 to DL-05; until DL-03 is merged, nothing run
 
 Never counted: the session locked, the computer's Bluetooth off or missing, the phone
 disconnected from this computer by the user, the time around a sleep.
+
+## Tests
+
+- `tests/presence.rs`, with the clock moved by hand:
+  - the 20 s then the 10 s;
+  - the phone back in time, and « Annuler »;
+  - a weak signal at `medium` and `high`, never at `low`;
+  - no loop after an unlock with the phone away;
+  - nothing at all while the session is locked, the phone coming and going;
+  - the computer's Bluetooth off or missing;
+  - the user's « Déconnecter », in either order of BlueZ's signals;
+  - a forgotten bond tried again only once paired again;
+  - the sleep, turned off and on, a phone never seen.
+- `tests/locker.rs`, against a fake logind on a private `dbus-daemon`:
+  - `LockSession` with the session's id, or the caller's;
+  - the error without logind;
+  - the unlocking methods served but never called;
+  - a scan of `src/` for anything that could unlock.
 
 ## Manual test (rule 9)
 
