@@ -1,5 +1,5 @@
 //! Which backend serves each portal in the session (`sherlockos-portals.conf`, lots D-35b,
-//! D-28d and D-55), read as `xdg-desktop-portal` reads it: a `[preferred]` group of
+//! D-28d, D-55 and D-75), read as `xdg-desktop-portal` reads it: a `[preferred]` group of
 //! `interface=backend` lines, `default` for the others.
 
 // Test module: clippy allows unwrap and expect there, as in unit tests.
@@ -41,10 +41,14 @@ mod tests {
     }
 
     #[test]
-    fn the_dialogs_and_the_color_scheme_come_from_the_gtk_backend() {
-        // sherlock-portal has no file chooser: the dialogs are GTK's, drawn with the session's
-        // theme (lot D-55), and the color scheme Electron reads comes from the same backend.
-        assert_eq!(backend("org.freedesktop.impl.portal.FileChooser"), "gtk");
+    fn the_open_and_save_dialogs_are_ours_the_color_scheme_gtks() {
+        // Evidence's picker, through sherlock-portal (lot D-75), which hands the call to GTK's
+        // backend when Evidence cannot start; the color scheme Electron reads, and choosing an
+        // application, stay GTK's (lot D-55).
+        assert_eq!(
+            backend("org.freedesktop.impl.portal.FileChooser"),
+            "sherlockos"
+        );
         assert_eq!(backend("org.freedesktop.impl.portal.Settings"), "gtk");
         assert_eq!(backend("org.freedesktop.impl.portal.AppChooser"), "gtk");
     }
