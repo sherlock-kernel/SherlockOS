@@ -394,20 +394,25 @@ impl Store {
         Ok(())
     }
 
+    /// `d=a` (or none) and `d=A`: every placement, `A` the images too; `d=i` and `d=I`: the
+    /// placements of image `i`, `I` its data too. The other kinds (by cell, by column…) are
+    /// left alone rather than guessed.
     fn delete(&mut self, command: &Command) {
         match (command.key('d').unwrap_or("a"), command.number('i')) {
-            ("i" | "I", Some(id)) => {
-                self.images.remove(&id);
-                self.order.retain(|&i| i != id);
+            (kind @ ("i" | "I"), Some(id)) => {
                 self.placements.retain(|_, p| p.image != id);
-            }
-            _ => {
-                self.placements.clear();
-                if command.key('d').is_some_and(|d| d == "A") {
-                    self.images.clear();
-                    self.order.clear();
+                if kind == "I" {
+                    self.images.remove(&id);
+                    self.order.retain(|&i| i != id);
                 }
             }
+            ("a", _) => self.placements.clear(),
+            ("A", _) => {
+                self.placements.clear();
+                self.images.clear();
+                self.order.clear();
+            }
+            _ => {}
         }
     }
 }
@@ -639,8 +644,15 @@ mod tests {
         assert!(said.starts_with("\x1b_Gi=9;EINVAL:"), "{said}");
         let unnamed = Command::parse(format!("a=T,f=24,s=1,v=1;{}", encode(b"abc")).as_bytes());
         assert_eq!(store.apply(unnamed, &mut term, (10.0, 20.0)), None);
-        // Deleting all the placements: nothing is drawn any more.
-        store.apply(Command::parse(b"a=d"), &mut term, (10.0, 20.0));
+        // Deleting the placements of 7 keeps its data; then all of them.
+        store.apply(Command::parse(b"a=d,d=i,i=7"), &mut term, (10.0, 20.0));
+        assert!(store.placements.values().all(|p| p.image != 7));
+        assert!(!store.placements.is_empty(), "the unnamed picture stays");
+        assert!(store.image(7).is_some());
+        store.apply(Command::parse(b"a=d,d=p,x=1,y=1"), &mut term, (10.0, 20.0));
+        assert!(store.image(7).is_some());
+        store.apply(Command::parse(b"a=d,d=A"), &mut term, (10.0, 20.0));
+        assert!(store.image(7).is_none());
         assert!(store.placements.is_empty());
     }
 
