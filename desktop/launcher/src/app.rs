@@ -30,6 +30,36 @@ use crate::source::{self, Action, Command, Hit, Section, Source, Tile};
 use crate::startup;
 use crate::system::{NoSession, Session};
 
+/// What brings an open window forward and puts an item of the clipboard's history back on
+/// the clipboard (lot A-55).
+pub trait Desktop: Send + Sync {
+    fn activate(&self, window: u64);
+    fn put_back(&self, item: u32);
+}
+
+/// Neither: the default, and the tests that do not watch them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoDesktop;
+
+impl Desktop for NoDesktop {
+    fn activate(&self, _: u64) {}
+    fn put_back(&self, _: u32) {}
+}
+
+/// The session's: the dock's control of the windows, the compositor's clipboard history.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SessionDesktop;
+
+impl Desktop for SessionDesktop {
+    fn activate(&self, window: u64) {
+        crate::open_windows::activate(window);
+    }
+
+    fn put_back(&self, item: u32) {
+        crate::clips::put_back(item);
+    }
+}
+
 /// Id of the search field, to give it the keyboard.
 pub const QUERY: &str = "query";
 /// Sherlock's answers in the panel: a link opens, a code block is not copied there.
@@ -221,6 +251,8 @@ pub struct Launcher {
     sources: Vec<Box<dyn Source>>,
     spawn: Spawn,
     session: Arc<dyn Session>,
+    /// What brings a window forward and puts a copy back (lot A-55).
+    desktop: Arc<dyn Desktop>,
     clipboard: Clipboard,
     /// The result waiting for its confirmation (« Se déconnecter », « Redémarrer »,
     /// « Éteindre »), and when it was armed.
@@ -308,6 +340,7 @@ impl Launcher {
             sources,
             spawn,
             session: Arc::new(NoSession),
+            desktop: Arc::new(NoDesktop),
             clipboard: Clipboard::Toolkit,
             armed: None,
             copied: None,
@@ -655,6 +688,11 @@ impl Launcher {
     /// Runs the system commands with `session`; without one, they are refused.
     pub fn with_session(mut self, session: Arc<dyn Session>) -> Self {
         self.session = session;
+        self
+    }
+
+    pub fn with_desktop(mut self, desktop: Arc<dyn Desktop>) -> Self {
+        self.desktop = desktop;
         self
     }
 
@@ -1288,6 +1326,14 @@ impl Launcher {
                 self.close_actions()
             }
             Action::Copy(value) => self.copy(index, value),
+            Action::Window(id) => {
+                self.desktop.activate(id);
+                self.close()
+            }
+            Action::PutBack(id) => {
+                self.desktop.put_back(id);
+                self.close()
+            }
             Action::Session(power) if power.needs_confirmation() => match self.armed {
                 // Confirmed by a new press, not too soon: a double click or a key bounce
                 // arms, never confirms (a held Enter never gets here, see `on_event`).
@@ -1922,6 +1968,14 @@ fn tile<'a>(tile: &Tile, title: &str) -> Element<'a, Message> {
         Tile::Sherlock => container(ui::logo(Logo::Color, look::TILE))
             .center(look::TILE)
             .into(),
+        // The emoji font's own colors (lot A-55); several code points make one.
+        Tile::Emoji(emoji) => container(
+            text(emoji.clone())
+                .size(look::TILE_EMOJI_SIZE)
+                .shaping(text::Shaping::Advanced),
+        )
+        .center(look::TILE)
+        .into(),
     }
 }
 

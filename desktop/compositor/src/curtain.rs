@@ -325,7 +325,10 @@ pub fn push_front(items: &mut Vec<Item>, state: &State, view: &View, now: Durati
                 // The picture the login screen left on the screen, whole.
                 push(&mut front, state, view, 1.0, 1.0);
             } else {
-                let reveal = CURTAIN_FADE_EASE.apply(share(t - CURTAIN_BLACK, CURTAIN_REVEAL));
+                let reveal = sherlock_ui::motion::eased(
+                    CURTAIN_FADE_EASE,
+                    share(t - CURTAIN_BLACK, CURTAIN_REVEAL),
+                );
                 push(&mut front, state, view, 1.0, 1.0 - reveal);
             }
             t < CURTAIN_BLACK + CURTAIN_REVEAL

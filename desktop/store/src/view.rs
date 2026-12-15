@@ -203,7 +203,7 @@ impl App {
             None => (
                 self.section.label().to_owned(),
                 String::new(),
-                ui::description(t::LOADING.get()).into(),
+                ui::busy_line(t::LOADING.get()),
             ),
             Some(shelf) if shelf.is_empty() => (
                 self.section.label().to_owned(),

@@ -138,10 +138,10 @@ mod tests {
         assert!(swings[3].abs() < 1.0, "{swings:?}");
         assert_eq!(swings[4], 0.0);
         // « Réduire les animations »: the sentence says it, nothing moves.
-        motion::set_reduced(true);
+        motion::set_thread_still(Some(true));
         sheet.at(start + Duration::from_millis(40));
         assert_eq!(sheet.shake(), 0.0);
-        motion::set_reduced(false);
+        motion::set_thread_still(None);
         // The second try is answered as the first.
         let _ = sheet.update(Message::Typed("juste".into()));
         assert_eq!(sheet.question.as_ref().unwrap().hint(), None);
@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn under_reduced_motion_the_sheet_comes_and_goes_at_once() {
         let _alone = motion_alone();
-        motion::set_reduced(true);
+        motion::set_thread_still(Some(true));
         let mut sheet = sheet();
         let (asked, _answer) = question("c1", false);
         let _ = sheet.update(Message::Polkit(Event::Asked(asked)));
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(sheet.scale(), 1.0);
         let _ = sheet.update(Message::Polkit(Event::Done("c1".into(), true)));
         assert!(sheet.question.is_none() && sheet.surface.is_none());
-        motion::set_reduced(false);
+        motion::set_thread_still(None);
     }
 
     #[test]
@@ -990,6 +990,58 @@ mod tests {
         assert_eq!(bounds.width, look::WIDTH);
         assert!((bounds.center_x() - 640.0).abs() < 1.0, "{bounds:?}");
         assert!((bounds.center_y() - 360.0).abs() < 1.0, "{bounds:?}");
+    }
+
+    /// Lot D-80d: « Verr. Maj activé » under the password while Caps Lock is on, read in the
+    /// compositor's file when the sheet opens and at each key, its release included; a problem
+    /// to say takes its place. `auth-sheet-caps-lock-dark`, `auth-sheet-caps-lock-light`.
+    #[test]
+    fn caps_lock_shows_under_the_password() {
+        use sherlock_ui::caps_lock::{self, CapsLock};
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("auth-caps");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(caps_lock::FILE);
+        std::fs::write(&file, "caps\n").unwrap();
+        let mut sheet = self::sheet();
+        sheet.caps_lock = CapsLock::at(Some(file.clone()));
+        let (asked, _answer) = question("c1", false);
+        show(&mut sheet, asked);
+        let _ = sheet.update(Message::Typed("correct horse".into()));
+        let shows = |sheet: &Sheet| {
+            let mut ui =
+                Simulator::with_size(launcher::settings(), (960.0, 600.0), sheet.view_sheet());
+            ui.find(caps_lock::ON.get()).is_ok()
+        };
+        assert!(shows(&sheet), "on as the sheet opens");
+        for (theme, name) in [(color::Theme::Dark, "dark"), (color::Theme::Light, "light")] {
+            color::set_active(theme);
+            let mut ui =
+                Simulator::with_size(launcher::settings(), (960.0, 600.0), sheet.view_sheet());
+            let snapshot = ui.snapshot(&theme::theme()).unwrap();
+            let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("auth-sheet-caps-lock-{name}.png"));
+            assert!(snapshot.matches_image(&path).unwrap(), "{name}");
+        }
+        color::set_active(color::Theme::Dark);
+        // Released, the key reads the file again.
+        std::fs::write(&file, "").unwrap();
+        let release = iced::Event::Keyboard(keyboard::Event::KeyReleased {
+            key: keyboard::Key::Named(Named::CapsLock),
+            modified_key: keyboard::Key::Named(Named::CapsLock),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::CapsLock),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::default(),
+        });
+        let message = on_event(release, iced::event::Status::Ignored, Id::unique()).unwrap();
+        assert!(matches!(message, Message::Keys));
+        let _ = sheet.update(message);
+        assert!(!shows(&sheet), "off at the release");
+        std::fs::write(&file, "caps\n").unwrap();
+        let _ = sheet.update(Message::Keys);
+        assert!(shows(&sheet));
+        // Nothing else to say: the question itself has no line.
+        assert_eq!(sheet.question.as_ref().unwrap().hint(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The sheet as it shows: `auth-sheet-dark`, `auth-sheet-light`, a wrong password with
