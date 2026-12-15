@@ -1,5 +1,6 @@
 //! The links of the grid: found under the pointer on the line it wraps into, without the
-//! punctuation that ends a sentence. Only the web and mail open (`sherlock_app::outside`).
+//! punctuation that ends a sentence. The web and mail open (`sherlock_app::outside`), and this
+//! machine's files (`files`, lot T-07).
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Direction, Point};
