@@ -69,8 +69,17 @@ The owner found the window plain. The first of four lots (A-50 to A-53, `ROADMAP
   the tests that found « Réessayer », « Arrêter » or « Envoyer » read them from
   `App::last_answer_actions` and `App::composer_action`.
 
-**Coming** (A-51 to A-53): the tool calls as folding cards with the consent waiting in place;
-the list's rows with their actions on hover; a settings panel with Claude Code's model.
+**The steps fold** (lot A-51). Once a request ended, its stream of steps (more than one, none
+running nor waiting) folds into one line: a green check when each was done, a salmon cross
+when one was refused or failed, a grey one when the request stopped first; « 3 étapes »; a
+chevron. A click opens it (`Message::Fold`, kept in `Thread::unfolded`), another folds it.
+While Sherlock works each step shows, and a call waiting for the consent stays the amber line
+in place: the consent itself is the compositor's window, which the application never answers.
+Inquiry's panel shows the steps unfolded. Test `the_steps_fold_once_the_request_ended`,
+capture `sherlock-app-steps-folded`.
+
+**Coming** (A-52, A-53): the list's rows with their actions on hover; a settings panel with
+Claude Code's model.
 
 ## The conversation view (lot A-34)
 

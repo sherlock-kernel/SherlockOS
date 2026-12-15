@@ -373,6 +373,21 @@ their states); « Ouvrir dans Sherlock » continues it there.
 - **Nothing runs by itself.** Sherlock is asked to explain and to propose, not to act. Among
   blocks, « Corriger » proposes his command in the block, run only on « Lancer » (above).
 
+## A command asked in words (lot T-10)
+
+With « Commandes demandées en mots (#) » checked (the « Affichage » menu, or the palette; kept
+in `inquiry.conf` as `words = true`), a line typed at the prompt as `# some words` asks Sherlock
+for a command when Enter is pressed: the line is emptied, the words go to him with the folder,
+and his command shows on a card above the prompt. « Insérer » types it on the line (pasted, so
+several lines are not run), « Annuler » puts the card away; a command that may erase data or
+change the system carries the same warning as « Corriger ». Nothing is ever run by him.
+
+- **Opt-in.** Off until chosen: `#` then stays a comment for the shell. Nothing goes to Sherlock
+  before that Enter; `#!` is never a request.
+- **Minimal.** The request uses the conversations' service as « Corriger » does (ADR 0058), and
+  the card is « Corriger »'s, keyed to the prompt instead of a block. A command that starts in the
+  pane puts it away.
+
 ## Default terminal
 
 - `/usr/bin/x-terminal-emulator` is Inquiry: the first terminal the desktop's programs try
@@ -435,6 +450,30 @@ blocks, copies of the grid, reflow with it when the window is resized.
 The reading thread (`reader.rs`, after alacritty's own loop) changes the grid under a lock and tells the window through a channel, one
 wake-up waiting at most: a flood of output costs a frame, not a message per read. The answers the
 programs ask for (cursor position, colors, size) are written back on the reading thread.
+
+## Pictures (lot T-11)
+
+Inquiry shows the pictures of kitty's graphics protocol, which `kitten icat`, `timg`,
+`chafa -f kitty`, yazi, ranger and Neovim's image plugins send (`graphics.rs`):
+
+- **Read.** The commands are APCs (`ESC _ G … ESC \`) that alacritty's parser drops; the reading
+  thread finds them in the bytes, across reads, as it finds the shell's marks, and applies them
+  under the grid's lock. Data sent directly in chunks (`t=d`, `m=1`), or read from a file
+  (`t=f`), or from a temporary one that is then removed (`t=t`, in the temporary folder, named
+  with `tty-graphics-protocol`). PNG (`f=100`), RGBA (`f=32`) and RGB (`f=24`) with their size.
+  Not shared memory, not zlib: the error is said.
+- **Shown.** Transmit (`a=t`), transmit and show (`a=T`), show again (`a=p`), query (`a=q`),
+  delete (`a=d`). At the cursor, at its own size or over the `c` × `r` cells asked for; the
+  cursor goes past it (not with `C=1`). Each row of the picture marks its first cell with a link
+  of Inquiry's own (`inquiry-image:<placement>:<row>`, never opened, never underlined): the
+  picture scrolls, goes into the history and into the block's output with the text, and goes
+  away where text overwrites it or the screen is cleared.
+- **Answered.** `OK` or the error to a command that names its image (`i`), unless `q` asks for
+  silence: how a program learns that Inquiry shows pictures.
+- **Bounded.** 320 MiB of pictures (4096 at most), the oldest dropped first; 100 MiB a command;
+  10,000 pixels a side. A picture's pixels are taken as the window's logical pixels.
+- **Not yet.** Sixel, kitty's Unicode placeholders (`U=1`), animation frames, placements
+  relative to another one, z-index under the text.
 
 ## Colors
 
@@ -554,8 +593,8 @@ ordinary terminal, by lots:
 | T-07b | Files: Alt+drop goes to a folder with `cd`; a click on a folder's pill opens it in Evidence; the links of finished blocks (addresses, OSC 8, the paths an output names such as `src/main.rs:12:5`) open on Ctrl+click | Done |
 | T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Done |
 | T-09 | Between commands: Ctrl+Shift+Up/Down go from block to block, a click on a header chooses one; copying its output and running it again take it | Done |
-| T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
-| T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |
+| T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Done |
+| T-11 | Pictures in the terminal: kitty's graphics protocol (PNG, RGB and RGBA, chunks, files, placement, queries, deletion); sixel later | Done |
 | T-12 | Fonts: Powerline separators drawn on the cells, the fallback for what JetBrains Mono lacks, ligatures as a choice that lasts | Done |
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Planned |
@@ -568,7 +607,7 @@ ordinary terminal, by lots:
   output). The app's name stays « Inquiry » where the board says « Terminal ».
 - zsh and fish integration is tested by its scripts only when the shells are installed (the CI
   has bash). The diagonals `╱╲╳` come from the font.
-- The input method's preedit (compose works), images.
+- The input method's preedit (compose works). Sixel pictures.
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).
