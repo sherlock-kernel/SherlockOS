@@ -188,6 +188,17 @@ frame, with no line of its own. Three rules for what is written beside them:
 A question asked of the setting is `motion::still()`, never `motion::reduced()` alone, which
 forgets « Effets visuels : Aucun ».
 
+What still turns or runs when nothing may move, on purpose: a spinner and a progress bar (they
+are the progress itself), what follows the hand (a drag, a scroll, a swipe held), and the
+`Fade::always` marks. What says something by moving says it another way: a wrong password by
+its sentence (no shake), an application that starts by its dot in the dock (no bounce).
+
+A program honours the setting only if it follows the appearance file
+(`appearance_config::follow_themes`, which applies the Accessibility settings to the process
+each time they change). Since lots A-50 and UX-03b every program of the desktop does, Sherlock's
+application, the game mode and the companion included; the screen-share picker reads it when
+it opens. The login screen cannot: nobody is logged in.
+
 ### Other tokens
 
 | Token | Value | Use |

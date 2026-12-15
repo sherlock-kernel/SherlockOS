@@ -1197,7 +1197,9 @@ impl App {
             }
             Message::Open(setting) => {
                 let opened = self.go(setting.page());
-                let fade = Fade::new(1.0, 0.0, now, cr::SPOTLIGHT);
+                // The mark on the setting a search found is the answer itself, and moves
+                // nothing: it shows whatever « Réduire les animations » says (lot UX-03).
+                let fade = Fade::new(1.0, 0.0, now, cr::SPOTLIGHT).always();
                 self.spotlight = Some((setting, fade));
                 // The page scrolls to the setting, once it is laid out.
                 let scroll = crate::scroll::find(setting).map(Message::ScrollTo);

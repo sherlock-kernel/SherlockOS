@@ -30,6 +30,7 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-07a | The microphone, the camera, the speakers and the position are asked by our access sheet (`sherlock-portal --ask`, `docs/portal.md`), no longer by a GTK dialog; the account's information, « Ouvrir avec » and screenshots are the rest of UX-07 |
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-03a | « Réduire les animations » and « Effets visuels : Aucun » stop every spring and fade of the kit (`Animation`, `Fade`), so every program that follows the appearance file, and the whole compositor: snap, workspaces, Mission Control, on-screen display, arrival, curtain. The movements written by hand in the programs, and the five programs that do not read the setting, are UX-03b |
+| UX-03b | The rest of UX-03: the game mode and the companion follow the appearance file (theme and Accessibility settings; Sherlock's application does since lot A-50), the screen-share picker reads it when it opens; the movements written by hand are still too (the dock's bounce, whose dot says an application starts, and its smoke; the game mode's tweens; the lock screen's fades; the launcher's and Control Room's rows). The login screen is left: it has no user's file to read |
 | UX-05 | A VPN's, a wired enterprise network's or a mobile connection's password is asked by our sheet (`sherlockos-auth` is NetworkManager's secret agent, `docs/auth-agent.md`); Wi-Fi secrets stay with the panels, which already ask them again when refused; a saved Wi-Fi network that fails alone and a list of the VPNs are UX-05b |
 | UX-06 | A device that asks to pair, and a service of a paired device that asks to connect, are asked by our sheet (`sherlockos-auth` is BlueZ's default agent, `docs/auth-agent.md`): the code, « Confirmer » alive after a delay, a pairing without a code still refused; the bar's own pairings stay in its panel |
 | UX-04 | The keyring's and GnuPG's questions are asked by our sheet: `sherlockos-auth` serves gcr's prompter (`org.gnome.keyring.SystemPrompter`), `pinentry-gnome3` asks through it. The keyring opening at login is UX-04b, its own pull request since it changes greetd's PAM service |
@@ -47,6 +48,10 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 Still as the audit says: the keyring that does not follow a password that changes (UX-04c),
 the portals' other questions (UX-07), « Réduire les animations » in the rest of the compositor,
 the shell and the applications (UX-03), and everything from UX-08 on.
+
+Open after UX-03: the login screen reads no appearance file (nobody is logged in), so it
+stays dark and moving; a machine-wide copy of the Accessibility settings, written with the
+administrator's rights, would be a lot of its own.
 
 ## Summary
 
