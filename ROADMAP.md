@@ -513,6 +513,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-11 | Inquiry shows pictures: kitty's graphics protocol (`kitten icat`, timg, chafa, yazi, Neovim's image plugins), PNG, RGB and RGBA sent in chunks or from a file, shown at the cursor or over the cells asked for, scrolled and kept in the blocks with the text, answered when the program asks | Done |
 | T-10 | A command asked in words: with the choice made (« Affichage » menu), `# some words` then Enter at the prompt asks Sherlock for one command, shown on a card above the prompt and typed on the line only on « Insérer », never run by him | Done |
 | T-14 | Inquiry takes the files a Flatpak application drags: the document portal's key read with the list, the paths the portal gives for it typed (`RetrieveFiles`), the list as before without it | Done |
+| T-06b | Inquiry shows the notifications programs ask for (OSC 777 `notify`, OSC 9), which pass through `ssh`: a remote command's end told, by hand or from the remote `~/.bashrc` (snippet in `docs/terminal.md`); only when the window or the pane is elsewhere, one every 3 s a pane at most | Done |
 
 ## Store
 
@@ -576,8 +577,9 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-06 | The Bluetooth agent lives with the session: pairings started by the device, services to authorize | Planned |
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
 | UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
-| UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | Planned |
+| UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | In progress (UX-09a, UX-09b) |
 | UX-09a | Supplies' keyboard, a first part of UX-09: Escape goes back one thing at a time (the plan asked, the sheet, the search), Ctrl + F goes to the search field, Tab and Shift + Tab move the focus | Done |
+| UX-09b | Supplies and the Lab without a pointer: Supplies' cards, tiles, rows and link are stops of Tab, the arrows go from card to card, what takes the focus is scrolled into view; the Lab reads Tab, Shift + Tab and Escape (it read no key). In the kit: `focus::advance_seen`, `reveal`, `on_arrow`, `grid_step`, `Stops`, and `probe` for the tests (a click every few pixels against Enter on every stop) | Done |
 | UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste »: the edge of a field, of an empty check box and of a toggle that is off, a deeper green for a toggle that is on, a slider and a progress bar; the dark theme as its boards draw it unless that setting is on | Done |
 | UX-11 | Sheets and pages in Evidence, Inquiry, the game mode and the Lab, on the motion helpers | Planned |
 | UX-12 | Rows that arrive and leave, in every list | Planned |
