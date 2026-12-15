@@ -582,7 +582,7 @@ mod tests {
         };
         let chosen = answer("cat >/dev/null; echo 'open org.gnome.Evince'");
         assert!(
-            matches!(chosen.as_deref(), Ok(Some("org.gnome.Evince"))),
+            matches!(&chosen, Ok(Some(id)) if id == "org.gnome.Evince"),
             "{chosen:?}"
         );
         // Nothing, the word of a permission, an application that was not offered: no choice.
