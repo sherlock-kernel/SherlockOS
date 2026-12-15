@@ -120,6 +120,7 @@ pub const SOURCES: &[(Language, &str, &str)] = domains![
     "lab",
     "sandbox",
     "store",
+    "auth",
 ];
 
 /// The language chosen, 0 until read from the session.

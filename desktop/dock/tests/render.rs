@@ -184,6 +184,18 @@ fn on_desktop(element: Element<'_, Message>) -> Element<'_, Message> {
         .into()
 }
 
+/// The dock over a plain `background`: a white window, a black wallpaper.
+fn on(background: iced::Color, element: Element<'_, Message>) -> Element<'_, Message> {
+    container(element)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(background.into()),
+            ..container::Style::default()
+        })
+        .into()
+}
+
 fn size(dock: &Dock) -> (f32, f32) {
     (dock.surface_size.width, dock.surface_size.height)
 }
@@ -363,6 +375,60 @@ fn the_dock_renders_with_an_open_application_after_the_separator() {
     let ui = Simulator::with_size(dock::settings(), size(&dock), on_desktop(dock.view_dock()));
     let bytes = capture(ui, "dock-open").expect("screenshot written");
     assert!(bytes > 2_000, "empty screenshot");
+}
+
+/// Lot UI-16: the dock over a white window and over a black wallpaper, in both themes, with
+/// two open applications (their dots) and the separator: `dock-on-white-dark`,
+/// `dock-on-white-light`, `dock-on-black-dark`, `dock-on-black-light`. Its edge, the rim just
+/// outside its glass and its shadow, shows on each.
+#[test]
+fn the_dock_keeps_its_edge_on_white_and_on_black() {
+    for (theme, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = in_theme(theme);
+        for (background, name) in [(iced::Color::WHITE, "white"), (iced::Color::BLACK, "black")] {
+            let mut dock = sample();
+            let _ = dock.unpin(1);
+            let _ = dock.tick(dock.now() + Duration::from_secs(3));
+            assert!(!dock.animating());
+            assert!(dock.layout(dock.now()).separator.is_some());
+            let view = on(background, dock.view_dock());
+            let ui = Simulator::with_size(dock::settings(), size(&dock), view);
+            let capture_name = format!("dock-on-{name}-{theme_name}");
+            assert!(capture(ui, &capture_name).expect("screenshot written") > 2_000);
+        }
+    }
+    color::set_active(Theme::Dark);
+}
+
+/// The band of `HIDE_STRIP` a hidden dock leaves along its edge is the bottom of the gap below
+/// its bar, where its shadow falls: the shadow fades as the dock hides, and nothing of it is
+/// left on the screen (lot UI-16).
+#[test]
+fn a_hidden_dock_leaves_no_shadow_on_the_screen() {
+    let _theme = in_theme(Theme::Dark);
+    let band = |auto_hide: dock_config::AutoHide, name: &str| {
+        let mut config = DockConfig::default();
+        config.auto_hide = auto_hide;
+        let dock = with_config(config);
+        let (width, height) = size(&dock);
+        let view = on(iced::Color::WHITE, dock.view_dock());
+        let ui = Simulator::with_size(dock::settings(), (width, height), view);
+        capture(ui, name).expect("screenshot written");
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-tiny-skia.png"));
+        let shot = image::open(path).expect("capture").to_rgba8();
+        let strip = sherlock_ui::dock::HIDE_STRIP as u32;
+        let (w, h) = shot.dimensions();
+        (h - strip..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| shot.get_pixel(x, y).0 != [255, 255, 255, 255])
+            .count()
+    };
+    assert!(
+        band(dock_config::AutoHide::Never, "dock-shown-band") > 0,
+        "the shadow, shown"
+    );
+    assert_eq!(band(dock_config::AutoHide::Always, "dock-hidden-band"), 0);
+    color::set_active(Theme::Dark);
 }
 
 #[test]

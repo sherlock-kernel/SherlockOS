@@ -1,6 +1,7 @@
 //! The output of a finished block: its copied rows drawn as the grid draws its cells, as tall
 //! as them. A drag selects text in it; the selection goes to the primary selection and stays
-//! for « Copier » (Ctrl + Shift + C) until another one.
+//! for « Copier » (Ctrl + Shift + C) until another one. With Ctrl held, the link under the
+//! pointer is underlined, and a click opens it (lot T-07b, `row_links`).
 
 use alacritty_terminal::grid::Row;
 use alacritty_terminal::term::cell::{Cell, Flags};
@@ -8,7 +9,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::widget::{Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, mouse};
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, keyboard, mouse};
 use sherlock_ui::terminal as look;
 
 use crate::app::Message;
@@ -21,13 +22,21 @@ pub struct Output<'a> {
     font_size: f32,
     /// What a selection reports: the pane and block.
     owner: (u64, u64),
+    /// The block's folder, for the paths its output names.
+    folder: Option<&'a std::path::Path>,
 }
 
-pub fn output(rows: &[Row<Cell>], font_size: f32, owner: (u64, u64)) -> Output<'_> {
+pub fn output<'a>(
+    rows: &'a [Row<Cell>],
+    font_size: f32,
+    owner: (u64, u64),
+    folder: Option<&'a std::path::Path>,
+) -> Output<'a> {
     Output {
         rows,
         font_size,
         owner,
+        folder,
     }
 }
 
@@ -37,9 +46,25 @@ struct State {
     anchor: Option<(usize, usize)>,
     head: Option<(usize, usize)>,
     dragging: bool,
+    /// Ctrl is held: the links show.
+    ctrl: bool,
+    /// The link under the pointer, while Ctrl is held.
+    hovered: Option<crate::row_links::Found>,
 }
 
 impl Output<'_> {
+    /// The link under `cursor`, if it is over the rows.
+    fn link(
+        &self,
+        geometry: &Geometry,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<crate::row_links::Found> {
+        let at = cursor.position_over(bounds)?;
+        let (line, column, _) = geometry.cell_at(at);
+        crate::row_links::at(self.rows, (line, column), self.folder)
+    }
+
     fn columns(&self) -> usize {
         self.rows.iter().map(Row::len).max().unwrap_or(1)
     }
@@ -122,6 +147,26 @@ impl Widget<Message, Theme, Renderer> for Output<'_> {
         let state = tree.state.downcast_mut::<State>();
         let geometry = self.geometry(layout.bounds());
         match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.ctrl = modifiers.control();
+                let hovered = if state.ctrl {
+                    self.link(&geometry, layout.bounds(), cursor)
+                } else {
+                    None
+                };
+                if hovered != state.hovered {
+                    state.hovered = hovered;
+                    shell.request_redraw();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if state.ctrl && state.hovered.is_some() =>
+            {
+                if let Some(found) = state.hovered.clone() {
+                    shell.publish(Message::OutputLink(self.owner.0, found.target));
+                    shell.capture_event();
+                }
+            }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(at) = cursor.position_over(layout.bounds()) {
                     let (line, column, _) = geometry.cell_at(at);
@@ -132,6 +177,13 @@ impl Widget<Message, Theme, Renderer> for Output<'_> {
                 } else if state.anchor.is_some() {
                     state.anchor = None;
                     state.head = None;
+                    shell.request_redraw();
+                }
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if state.ctrl && !state.dragging => {
+                let hovered = self.link(&geometry, layout.bounds(), cursor);
+                if hovered != state.hovered {
+                    state.hovered = hovered;
                     shell.request_redraw();
                 }
             }
@@ -159,13 +211,16 @@ impl Widget<Message, Theme, Renderer> for Output<'_> {
 
     fn mouse_interaction(
         &self,
-        _tree: &Tree,
+        tree: &Tree,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        if cursor.is_over(layout.bounds()) {
+        let state = tree.state.downcast_ref::<State>();
+        if state.ctrl && state.hovered.is_some() && cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Pointer
+        } else if cursor.is_over(layout.bounds()) {
             mouse::Interaction::Text
         } else {
             mouse::Interaction::None
@@ -229,6 +284,12 @@ impl Widget<Message, Theme, Renderer> for Output<'_> {
         }
         for (line, row) in &lines {
             painter.texts(*line, row);
+        }
+        if let Some(found) = state.hovered.as_ref().filter(|_| state.ctrl) {
+            use alacritty_terminal::index::{Column, Line, Point};
+            let point =
+                |(line, column): (usize, usize)| Point::new(Line(line as i32), Column(column));
+            painter.underline(&(point(found.start)..=point(found.end)), 0, colors.link);
         }
     }
 }

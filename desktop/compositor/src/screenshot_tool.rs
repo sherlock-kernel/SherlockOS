@@ -4,10 +4,16 @@
 //! adjusted by its handles or moved, and taken with Enter or the « Capturer » button; a window
 //! is taken by a click on it. Escape or the right button gives up. The geometry and the look
 //! are in `sherlock_ui::screenshot_tool`; the drawing offscreen, the worker and the clipboard in
-//! `capture`. No client gets the pointer or the keyboard while it is open. See
+//! `capture`. No client gets the pointer or the keyboard while it is open.
+//!
+//! When it opens, the screens are frozen (lot D-78): each one, and each window shown, is drawn
+//! into a texture kept on the GPU, and the screens show those frozen frames under the tool
+//! until it goes. « Zone », « Écran entier » and « Fenêtre » read back only what they take
+//! from them; a timer takes the live screen at its end. No client hears of the pointer while
+//! it is open: the dock, the bar and their menus stay as they were. See
 //! `docs/screenshots.md`.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sherlock_ui::{
     color::{self, Color},
@@ -17,15 +23,18 @@ use sherlock_ui::{
     },
 };
 use smithay::{
+    backend::renderer::gles::GlesTexture,
     desktop::{Window, layer_map_for_output},
     input::{keyboard::Keysym, pointer::CursorIcon},
     output::Output,
     utils::{Logical, Physical, Point, Rectangle},
 };
 
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+
 use crate::{
     State,
-    capture::Target,
+    capture::{Image, Target},
     damage::{Key, Part},
     input::Hit,
     mission_control::{Label, label_width},
@@ -79,9 +88,60 @@ pub(crate) struct Tool {
     menu: bool,
     /// The window under the pointer, in window mode.
     window: Option<Window>,
-    /// The screen as it was when the tool opened, for the loupe.
-    frozen: Option<std::sync::Arc<crate::capture::Image>>,
+    /// What was on the screens when the tool opened (lot D-78).
+    frozen: Frozen,
+    /// The pixels of the frozen screen around the pointer, for the loupe: `LOUPE_PIXELS` on a
+    /// side, black off the screen.
+    loupe: Option<Image>,
+    /// A read of the loupe's pixels waits for its turn.
+    loupe_due: bool,
 }
+
+/// The screens and the windows shown when the tool opened, drawn into textures kept on the GPU
+/// (lot D-78), and where the pointer was. Empty until they are drawn, once the key's event is
+/// handled, and without the backend's freezer (tests without a renderer): the tool then takes
+/// the live screen.
+#[derive(Default)]
+struct Frozen {
+    screens: Vec<(Output, GlesTexture)>,
+    /// The front one first.
+    windows: Vec<FrozenWindow>,
+    pointer: Point<f64, Logical>,
+    /// The number of this freeze, which the damage tracking tells apart.
+    number: u64,
+}
+
+/// A window as at rest when the tool opened, where it was, and the screen it was on.
+struct FrozenWindow {
+    window: Window,
+    rect: Rectangle<i32, Logical>,
+    texture: GlesTexture,
+    output: Option<Output>,
+}
+
+impl Frozen {
+    fn screen(&self, output: &Output) -> Option<&GlesTexture> {
+        let found = self.screens.iter().find(|(o, _)| o == output);
+        found.map(|(_, texture)| texture)
+    }
+
+    fn window(&self, window: &Window) -> Option<&FrozenWindow> {
+        self.windows.iter().find(|w| &w.window == window)
+    }
+}
+
+/// An image taken from what the tool froze: `region` of `texture`, the picture of `output`,
+/// a `window` alone or (part of) a screen.
+struct Shot {
+    texture: GlesTexture,
+    region: Option<Rectangle<i32, Physical>>,
+    output: Option<Output>,
+    window: bool,
+    pointer: Point<f64, Logical>,
+}
+
+/// Time between two reads of the loupe's pixels: at most one a frame of a fast screen.
+const LOUPE_READ: Duration = Duration::from_millis(8);
 
 /// An image to take once the timer is done.
 pub(crate) struct Pending {
@@ -184,25 +244,181 @@ impl State {
             over: None,
             menu: false,
             window: None,
-            frozen: None,
+            frozen: Frozen::default(),
+            loupe: None,
+            loupe_due: false,
         });
         self.tool_motion(p);
-        // The screen without the tool, for the loupe, once the key's event is handled.
-        self.loop_handle.insert_idle(|state| {
-            let Some(output) = state.capture.tool.as_ref().map(|t| t.output.clone()) else {
-                return;
-            };
-            if let Some(tool) = &mut state.capture.tool {
-                tool.hidden = true;
-            }
-            let image = state.draw_target(&Target::Screen(output));
-            if let Some(tool) = &mut state.capture.tool {
-                tool.hidden = false;
-                tool.frozen = image.map(std::sync::Arc::new);
-            }
-            state.queue_redraw();
-        });
+        // The screens frozen once the key's event is handled: a nested backend lends its
+        // renderer only between events. Nothing is drawn in between.
+        self.loop_handle.insert_idle(|state| state.freeze_screens());
         self.queue_redraw();
+    }
+
+    /// Draws each screen as it shows, without the tool and the cursor, and each window shown
+    /// as at rest, into textures kept on the GPU (lot D-78): the screens show them under the
+    /// tool until it goes, and the images are taken from them. Nothing is read back.
+    fn freeze_screens(&mut self) {
+        match &mut self.capture.tool {
+            Some(tool) if !tool.leaving => tool.hidden = true,
+            _ => return,
+        }
+        let start = Instant::now();
+        let pointer = self.seat.get_pointer().map(|p| p.current_location());
+        let pointer = pointer.unwrap_or_default();
+        let mut screens = Vec::new();
+        for output in self.outputs() {
+            if let Some(texture) = self.freeze_target(&Target::Screen(output.clone())) {
+                screens.push((output, texture));
+            }
+        }
+        // The windows « Fenêtre » may take, the front one first: on the active workspace, not
+        // minimized, drawn, on a screen. X11 menus and tooltips are not windows to take.
+        let now = self.now();
+        let shown: Vec<Window> = match screens.is_empty() {
+            true => Vec::new(),
+            false => (self.space.elements().rev())
+                .filter(|w| {
+                    self.is_visible(w)
+                        && self.minimize_progress(w, now).is_none()
+                        && crate::has_buffer(w)
+                        && !crate::is_override_redirect(w)
+                })
+                .cloned()
+                .collect(),
+        };
+        let mut windows = Vec::new();
+        for window in shown {
+            let Some(rect) = crate::window_anim::whole_geometry(self, &window) else {
+                continue;
+            };
+            let on_screen = (self.space.outputs()).any(|o| {
+                self.space
+                    .output_geometry(o)
+                    .is_some_and(|g| g.overlaps(rect))
+            });
+            if !on_screen {
+                continue;
+            }
+            if let Some(texture) = self.freeze_target(&Target::Window(window.clone())) {
+                let output = self.window_output(&window);
+                windows.push(FrozenWindow {
+                    window,
+                    rect,
+                    texture,
+                    output,
+                });
+            }
+        }
+        tracing::debug!(
+            screens = screens.len(),
+            windows = windows.len(),
+            elapsed = ?start.elapsed(),
+            "screenshot tool: screens frozen"
+        );
+        if let Some(tool) = &mut self.capture.tool {
+            tool.hidden = false;
+            static FREEZES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let number = FREEZES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            tool.frozen = Frozen {
+                screens,
+                windows,
+                pointer,
+                number,
+            };
+        }
+        // What is under the pointer, from what was frozen.
+        self.tool_motion(pointer);
+        self.read_loupe();
+        self.queue_redraw();
+    }
+
+    /// The pixels around the pointer are read for the loupe, at most once each `LOUPE_READ`.
+    fn want_loupe(&mut self) {
+        let area = self.capture.options.mode == Mode::Area;
+        let Some(tool) = &mut self.capture.tool else {
+            return;
+        };
+        if tool.loupe_due || tool.frozen.screens.is_empty() || !area {
+            return;
+        }
+        tool.loupe_due = true;
+        let timer = Timer::from_duration(LOUPE_READ);
+        let inserted = self.loop_handle.insert_source(timer, |_, _, state| {
+            state.read_loupe();
+            TimeoutAction::Drop
+        });
+        if let Err(err) = inserted {
+            tracing::warn!("screenshot loupe: {err}");
+        }
+    }
+
+    /// Reads back the `LOUPE_PIXELS` × `LOUPE_PIXELS` pixels of the frozen screen around the
+    /// pointer: only those cross from the GPU.
+    fn read_loupe(&mut self) {
+        let Some(tool) = &mut self.capture.tool else {
+            return;
+        };
+        tool.loupe_due = false;
+        let (Some(texture), Some(screen)) = (
+            tool.frozen.screen(&tool.output).cloned(),
+            self.space.output_geometry(&tool.output),
+        ) else {
+            return;
+        };
+        let scale = tool.output.current_scale().fractional_scale();
+        let pointer = tool.pointer;
+        let (px, py) = (
+            ((pointer.0 - f64::from(screen.loc.x)) * scale).floor() as i32,
+            ((pointer.1 - f64::from(screen.loc.y)) * scale).floor() as i32,
+        );
+        let n = ui::LOUPE_PIXELS as i32;
+        let (x, y) = (px - n / 2, py - n / 2);
+        let region = Rectangle::new((x, y).into(), (n, n).into());
+        let read = self.draw_target(&Target::Frozen {
+            texture,
+            region: Some(region),
+        });
+        // Put back in its place among black pixels: the edge of the screen in the loupe.
+        let mut loupe = Image {
+            width: n as u32,
+            height: n as u32,
+            rgba: [0, 0, 0, 255].repeat((n * n) as usize),
+        };
+        if let Some(read) = read {
+            let (ox, oy) = ((-x).max(0) as usize, (-y).max(0) as usize);
+            let (w, n) = (read.width as usize, n as usize);
+            for (row, line) in read.rgba.chunks(w * 4).enumerate() {
+                let start = ((oy + row) * n + ox) * 4;
+                if let Some(place) = loupe.rgba.get_mut(start..start + line.len()) {
+                    place.copy_from_slice(line);
+                }
+            }
+        }
+        if let Some(tool) = &mut self.capture.tool {
+            tool.loupe = Some(loupe);
+        }
+        self.queue_redraw();
+    }
+
+    /// Each loop iteration: the tool gone out of sight is dropped, and with it the textures of
+    /// what it froze (lot D-78).
+    pub(crate) fn end_screenshot_tool(&mut self) {
+        let now = self.now();
+        let gone =
+            (self.capture.tool.as_ref()).is_some_and(|t| t.leaving && t.presence.is_done(now));
+        if gone {
+            self.capture.tool = None;
+            self.queue_redraw();
+        }
+    }
+
+    /// Screens frozen under the open tool now (the tests).
+    pub fn frozen_screens(&self) -> usize {
+        self.capture
+            .tool
+            .as_ref()
+            .map_or(0, |t| t.frozen.screens.len())
     }
 
     /// Escape, the right button, « Annuler »: the tool goes, nothing taken.
@@ -304,9 +520,16 @@ impl State {
 
     pub(crate) fn tool_motion(&mut self, location: Point<f64, Logical>) {
         let now = self.now();
-        let window = match self.hit(location) {
-            Some(Hit::Surface(w, ..) | Hit::Decoration(w, _) | Hit::Border(w, _)) => Some(w),
-            _ => None,
+        // The window under the pointer as the screens were frozen (lot D-78), or as they are.
+        let frozen = self.capture.tool.as_ref().map(|t| &t.frozen);
+        let window = match frozen.filter(|f| !f.screens.is_empty()) {
+            Some(frozen) => (frozen.windows.iter())
+                .find(|w| w.rect.to_f64().contains(location))
+                .map(|w| w.window.clone()),
+            None => match self.hit(location) {
+                Some(Hit::Surface(w, ..) | Hit::Decoration(w, _) | Hit::Border(w, _)) => Some(w),
+                _ => None,
+            },
         };
         let options = self.capture.options;
         let Some(tool) = &mut self.capture.tool else {
@@ -333,6 +556,7 @@ impl State {
         {
             tool.over = over.map(|o| (o, now));
         }
+        self.want_loupe();
     }
 
     /// The control or the entry under `location`.
@@ -521,14 +745,22 @@ impl State {
         };
         let delay = options.delay.duration();
         if delay.is_zero() {
+            // From what was frozen when the tool opened (lot D-78), or from the live screen
+            // without it.
+            let shot = self.frozen_shot(&target, crop);
             // Not drawn in its own image; then gone at once, as the image is. Taken once the
             // event is handled: a nested backend lends its renderer only between events.
             if let Some(tool) = &mut self.capture.tool {
                 tool.hidden = true;
             }
             self.loop_handle.insert_idle(move |state| {
-                let shadow = matches!(target, Target::Window(_));
-                state.take_with(&target, crop, &options, destination, shadow);
+                match shot {
+                    Some(shot) => state.take_frozen(shot, &options, destination),
+                    None => {
+                        let shadow = matches!(target, Target::Window(_));
+                        state.take_with(&target, crop, &options, destination, shadow);
+                    }
+                }
                 state.capture.tool = None;
                 state.queue_redraw();
             });
@@ -547,9 +779,52 @@ impl State {
         self.queue_redraw();
     }
 
+    /// What `target`, cut to `crop`, was when the tool opened: its frozen texture.
+    fn frozen_shot(&self, target: &Target, crop: Option<Rectangle<i32, Physical>>) -> Option<Shot> {
+        let frozen = &self.capture.tool.as_ref()?.frozen;
+        let pointer = frozen.pointer;
+        match target {
+            Target::Screen(output) => Some(Shot {
+                texture: frozen.screen(output)?.clone(),
+                region: crop,
+                output: Some(output.clone()),
+                window: false,
+                pointer,
+            }),
+            Target::Window(window) => {
+                let frozen = frozen.window(window)?;
+                Some(Shot {
+                    texture: frozen.texture.clone(),
+                    region: None,
+                    output: frozen.output.clone(),
+                    window: true,
+                    pointer,
+                })
+            }
+            Target::Frozen { .. } => None,
+        }
+    }
+
+    /// Reads `shot` back, only its pixels, with the cursor where it was if asked (screen and
+    /// area), and hands it to the worker.
+    fn take_frozen(&mut self, shot: Shot, options: &Options, destination: Destination) {
+        let target = Target::Frozen {
+            texture: shot.texture,
+            region: shot.region,
+        };
+        let Some(mut image) = self.draw_target(&target) else {
+            tracing::warn!("screenshot: nothing read back");
+            return;
+        };
+        if let (Some(output), true, false) = (&shot.output, options.cursor, shot.window) {
+            let origin = shot.region.map(|r| (r.loc.x.max(0), r.loc.y.max(0)).into());
+            self.stamp_cursor(&mut image, output, shot.pointer, origin);
+        }
+        self.hand_over(image, shot.output, options, destination, shot.window);
+    }
+
     /// The timer: a frame each second for the countdown, then the image.
     fn tick_countdown(&mut self) {
-        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
         let Some(pending) = &self.capture.pending else {
             return;
         };
@@ -729,18 +1004,16 @@ pub fn push_items(items: &mut Vec<Item>, state: &State, (output, view): (&Output
     let label_h = f64::from(ui::LABEL_HEIGHT);
     let gap = f64::from(ui::LOUPE_BORDER) * 2.0;
     let (lx, ly) = ui::beside(tool.pointer, (loupe, loupe + gap + label_h), &bounds);
-    if let (Some(frozen), true) = (
-        &tool.frozen,
+    if let (Some(pixels), true) = (
+        &tool.loupe,
         options.mode == Mode::Area && (drawing || aiming),
     ) {
-        let (px, py) = (
-            ((tool.pointer.0 - bounds.x) * scale).floor() as i64,
-            ((tool.pointer.1 - bounds.y) * scale).floor() as i64,
-        );
+        let middle = i64::from(ui::LOUPE_PIXELS / 2);
         let diameter = (loupe * scale).round() as u32;
         let ring = (colors.text, ui::LOUPE_BORDER * scale as f32);
-        let pixels = (ui::LOUPE_PIXELS, diameter);
-        if let Some(picture) = crate::picture::loupe(frozen, (px, py), pixels, ring, colors.accent)
+        let size = (ui::LOUPE_PIXELS, diameter);
+        if let Some(picture) =
+            crate::picture::loupe(pixels, (middle, middle), size, ring, colors.accent)
         {
             paint.items.push(Item::Picture {
                 key: Key::of(None, Part::CaptureLoupe),
@@ -754,7 +1027,7 @@ pub fn push_items(items: &mut Vec<Item>, state: &State, (output, view): (&Output
         let text = ui::size_text((a.w * scale).round() as u32, (a.h * scale).round() as u32);
         let w = f64::from(label_width(&text));
         let h = label_h;
-        let (x, y) = match tool.frozen {
+        let (x, y) = match tool.loupe {
             Some(_) => (lx + (loupe - w) / 2.0, ly + loupe + gap),
             None => ui::beside(tool.pointer, (w, h), &bounds),
         };
@@ -909,9 +1182,15 @@ pub fn push_items(items: &mut Vec<Item>, state: &State, (output, view): (&Output
             }
         }
         Mode::Window => {
-            if let Some(window) = &tool.window
-                && let Some(frame) = crate::window_anim::whole_geometry(state, window)
-            {
+            // Where the window was when the tool opened (lot D-78), or where it is.
+            let frame = tool
+                .window
+                .as_ref()
+                .and_then(|window| match tool.frozen.window(window) {
+                    Some(frozen) => Some(frozen.rect),
+                    None => crate::window_anim::whole_geometry(state, window),
+                });
+            if let Some(frame) = frame {
                 let width = f64::from(ui::HIGHLIGHT_WIDTH);
                 let r = rect(frame.to_f64());
                 let outer = Rect::new(
@@ -931,6 +1210,22 @@ pub fn push_items(items: &mut Vec<Item>, state: &State, (output, view): (&Output
         }
     }
     moving
+}
+
+/// The frozen frame of `output` under the tool (lot D-78), and its opacity: whole while the
+/// tool is open, fading out with it as it goes, over the live screen.
+pub fn frozen_frame(
+    state: &State,
+    output: &Output,
+    now: Duration,
+) -> Option<(GlesTexture, f32, u64)> {
+    let tool = state.capture.tool.as_ref()?;
+    let texture = tool.frozen.screen(output)?;
+    let alpha = match tool.leaving {
+        true => tool.presence.value(now).clamp(0.0, 1.0),
+        false => 1.0,
+    };
+    (alpha > 0.0).then(|| (texture.clone(), alpha, tool.frozen.number))
 }
 
 /// The seconds left on the timer, big, in the middle of the screen of the image.

@@ -10,6 +10,14 @@ launcher-calculator = Calculatrice
 launcher-system = Système
 launcher-files = Fichiers
 launcher-sherlock = Sherlock
+launcher-settings = Réglages
+launcher-recent = Récents
+launcher-actions = Actions
+launcher-actions-key = Ctrl K
+launcher-open = Ouvrir
+launcher-reveal = Afficher dans Evidence
+launcher-copy-path = Copier le chemin
+launcher-open-with = Ouvrir avec { $app }
 launcher-copy = Entrée pour copier le résultat
 launcher-copied = Copié
 # The words that find a system command: folded, without accents, separated by spaces. The
@@ -33,6 +41,8 @@ launcher-confirm = Appuie encore sur Entrée pour confirmer
 launcher-home = Dossier personnel
 launcher-ask = Demander à Sherlock
 launcher-ask-line = Tab pour envoyer la recherche à Sherlock
+launcher-resume = Reprendre la conversation
+launcher-resume-line = Tab pour y revenir : « { $request } »
 
 ## The panel « Demande à Sherlock »
 

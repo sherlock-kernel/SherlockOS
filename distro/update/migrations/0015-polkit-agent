@@ -1,0 +1,32 @@
+#!/bin/sh
+# Lot UX-01, on systems installed before it: KDE's polkit agent is removed when it is only there
+# because `sherlockos-base` pulled it in. The session's agent is SherlockOS's own now
+# (`sherlockos-auth`, in sherlockos-shell): the password of an update or of a setting is asked
+# in a sheet of the desktop, no longer in KDE's dialog.
+#
+# It is removed only if pacman lists it among the packages installed as a dependency that
+# nothing requires any more (`pacman -Qdtq`, once the update dropped the dependency): one the
+# user installed explicitly, or one another package still needs (a Plasma session installed
+# beside ours), stays. It is kept too when SherlockOS's agent is not there: a session must
+# never be left without any agent. The agent of the session already open goes on until it
+# ends; the next session starts ours. Idempotent. Best effort: a pacman busy or a failing
+# removal is said, never an error.
+set -eu
+
+package=polkit-kde-agent
+ours="${SHERLOCKOS_AUTH:-/usr/lib/sherlockos/sherlockos-auth}"
+
+pacman -Q "$package" >/dev/null 2>&1 || exit 0
+if [ ! -x "$ours" ]; then
+	echo "$package stays: $ours is not installed"
+	exit 0
+fi
+if ! pacman -Qdtq 2>/dev/null | grep -qx "$package"; then
+	echo "$package stays: installed on purpose, or another package needs it"
+	exit 0
+fi
+if SNAP_PAC_SKIP=y pacman -Rs --noconfirm "$package" >/dev/null 2>&1; then
+	echo "$package removed: the password sheet is SherlockOS's own"
+else
+	echo "$package could not be removed: it stays"
+fi

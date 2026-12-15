@@ -118,36 +118,90 @@ All tokens are named by their role, in English like the rest of the code.
 ## Motion
 
 The `motion` module, added by D-11, holds the physics of the animations: pure computation,
-without iced, that the compositor already uses and that the shell will take up. Time is a
-`Duration` counted from an origin chosen by the caller: an animation is computed at any
-instant, with no state that advances frame by frame.
+without iced, shared by the compositor and the shell. Time is a `Duration` counted from an
+origin chosen by the caller: an animation is computed at any instant, with no state that
+advances frame by frame. Lot UX-02 made it the motion system of the desktop: durations by
+role, and helpers that say once how a sheet, a page, a toast and a row arrive and leave
+(`docs/design/ux-plan.md`, "Direction").
 
 | Type | Role |
 | --- | --- |
 | `Spring` | Damped spring of mass 1: stiffness (`stiffness`) and damping (`damping`). `damping_ratio` gives the damping ratio. `solve(offset, velocity, t)` returns the offset and the velocity after `t` seconds, by the exact solution (underdamped, critical or overdamped) |
 | `Animation` | A value driven by a `Spring` from `from` to `to`. `value(now)`, `target()`, `is_done(now, precision)`. `retarget(now, to)` changes target while keeping value and velocity: nothing jumps. `with_velocity` starts it moving, as a gesture lets it go (lot D-31) |
-| `Fade` | Fade over a fixed duration, brisk start and gentle arrival (cubic). `value(now)`, `is_done(now)`. `retarget(now, to, duration)` restarts from the current value, for the share of the run that is left |
+| `Fade` | Fade over a fixed duration, brisk start and gentle arrival (cubic), or on an `Ease` given to `eased`. `value(now)`, `is_done(now)`. `retarget(now, to, duration)` restarts from the current value, for the share of the run that is left |
+| `Ease` | `OutCubic`, `OutQuint` (arrivals), `InQuad`, `InCubic` (leavings): never past 1, no bounce |
+| `Appear`, `Pose` | How a kind of thing arrives and leaves, and how it looks at one instant (below) |
+
+### Durations by role (UX-02)
+
+A new animation takes its duration in `motion::tempo`, never a number of its own.
+
+| Role | Value | For |
+| --- | --- | --- |
+| `tempo::PRESS` | 90 ms | A control pressed or released (`PRESS_FADE`) |
+| `tempo::QUICK` | 110 ms | What must be readable at once: a menu, a tooltip (`MENU_FADE`) |
+| `tempo::HOVER` | 150 ms | A hover, a glyph that changes, a color that follows a state (`FADE`, `GLYPH_FADE`, `POPUP_CLOSE`) |
+| `tempo::EXIT` | 180 ms | A sheet, a page or a window leaving (`WINDOW_CLOSE`) |
+| `tempo::ENTER` | 250 ms | A sheet, a page or a window arriving (`WINDOW_OPEN`) |
+| `tempo::SCENE` | 400 ms | A change of scene: the curtain, unlocking. Nothing in an application |
+
+| Spring | Value | For |
+| --- | --- | --- |
+| `spring::GENTLE` | 450 / 34 (ratio 0.80, overshoot of 2 %) | Panels, sheets, toasts, pages (`OPEN_SPRING`) |
+| `spring::STANDARD` | 500 / 33.5 (ratio 0.75, 3 %) | Windows that snap, maximize, restore (`SNAP_SPRING`) |
+| `spring::BRISK` | 700 / 42 (ratio 0.79) | Previews, the selection (`PREVIEW_SPRING`) |
+| `spring::FIRM` | 520 / 44 (ratio 0.97, no overshoot) | The rows of a list, a panel's height (`LIST_SPRING`) |
+
+### Helpers (UX-02)
+
+| Helper | What it gives |
+| --- | --- |
+| `Appear::SHEET` | A dialog, a sheet, a system prompt: from the scale 0.96 while it fades in, `ENTER`; leaves in `EXIT` |
+| `Appear::PAGE` | The page that replaces another: 12 px from below while it fades in, `ENTER`; leaves in `HOVER` |
+| `Appear::TOAST` | A toast, a banner: 16 px from its edge, `ENTER`; leaves in `EXIT` |
+| `Appear::ROW` | A row arriving in a list: 8 px, 160 ms (`LIST_APPEAR`) |
+| `appear.entering(elapsed)`, `appear.leaving(elapsed)` | The `Pose` (opacity, rise, scale) at that instant: an ease-out in, an ease-in out, towards where it came from. `entered`, `left`: no frame is needed any more |
+| `animated::reveal(content).pose(pose)` | Draws `content` as the pose says; at `Pose::REST` it is its content |
+| `stagger(index)` | Things that arrive together start 30 ms apart, the sixth and the next with the fifth |
+| `shake(elapsed, amplitude)`, `shaking(elapsed)` | The one shake that says no: three swings that die out in 450 ms, `SHAKE_WIDE` (12 px) for a thing alone on its screen, `SHAKE_FIELD` (8 px) for a field among others. The lock screen, the login screen, the bar's Wi-Fi password and Evidence's path field share it |
+| `breath(now)` | The veil of a skeleton: a slow breath (1400 ms) between 0.05 and 0.12 |
+
+**« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
+itself, through `motion::still()`: a thing is in place or gone at once, nothing is staggered,
+nothing shakes (the message next to the field says what the shake would have), a skeleton
+keeps its veil without breathing. What is built on the helpers honours the setting without a
+line of its own. `motion::set_thread_still` chooses it for one thread, for the tests, the
+setting being one switch for the process.
+
+### Other tokens
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `SNAP_SPRING` | stiffness 500, damping 33.5 (ratio 0.75, overshoot of 3 %) | Snap, maximize, restore of a window |
-| `OPEN_SPRING` | stiffness 450, damping 34 (ratio 0.80, overshoot of 2 %) | Arrival of a dock icon, of a notification |
-| `WINDOW_OPEN_SPRING` | stiffness 625, damping 50 (ratio 1.0, no overshoot) | Scale of a window as it opens in the compositor (D-34) |
-| `PREVIEW_SPRING` | stiffness 700, damping 42 (ratio 0.79) | Snap preview |
-| `DECORATION_SPRING` | stiffness 700, damping 53 (ratio 1.0, no overshoot) | Corners, border and shadow of a window that becomes maximized or fullscreen, or leaves it (D-18c1) |
-| `OPEN_SCALE` | 0.92 | Scale of a window at the start of its opening, and of the preview that appears |
-| `FADE` | 150 ms, the top of `metrics::HOVER_MS` | Fade of appearing and clearing, hovers |
-| `WINDOW_OPEN_FADE` | 200 ms | Fade of a window opening (D-34) |
-| `WINDOW_CLOSE` | 150 ms | A window closing: its last image shrinks to `OPEN_SCALE` and fades out (D-34) |
+| `TOP_BAR_SPRING` | `SNAP_SPRING` | The top bar attaching to the edge and floating again (D-18b) |
+| `DECORATION_SPRING` | 700 / 53 (ratio 1.0, no overshoot) | Corners, border and shadow of a window that becomes maximized or fullscreen, or leaves it (D-18c1) |
+| `TOGGLE_SPRING` | 600 / 38 (ratio 0.78) | The knob of a toggle (UI-01) |
+| `RAISE_SPRING` | 1000 / 63.3 (no overshoot) | A window raised from behind another (D-19d) |
+| `OPEN_SCALE` | 0.92 | Scale of the snap preview that appears |
+| `WINDOW_OPEN`, `WINDOW_OPEN_SCALE`, `WINDOW_OPEN_EASE` | 250 ms, 0.90, `OutCubic` | A window opening in the compositor (D-34, C-01) |
+| `WINDOW_CLOSE`, `WINDOW_CLOSE_SCALE`, `WINDOW_CLOSE_EASE` | 180 ms, 0.92, `InQuad` | A window closing: its last image shrinks and fades out |
+| `POPUP_CLOSE`, `POPUP_CLOSE_SCALE` | 150 ms, 0.96 | A menu or a panel of the shell closed from outside (UI-06) |
+| `MINIMIZE`, `MINIMIZE_SCALE` | 300 ms, 0.2 | The genie, or its scale fallback (D-19, Q-14) |
+| `PULSE` | 400 ms | One step of an icon that cycles while it waits (UI-01) |
+| `SPIN`, `SPIN_STEPS` | 900 ms, 36 | One turn of the loading indicator |
+| `EDGE_REVEAL_DELAY`, `EDGE_REVEAL` | 150 ms, 250 ms | The bar and the dock coming back from an edge |
+| `THEME_FADE` | 250 ms | The palette going from one theme to the other |
+| `DRAG_RETURN`, `DRAG_RETURN_ALPHA` | 300 ms, 0.4 | A dragged thing going back to its place |
 | `FRAME_RATE` | 60 | Frame rate to hold, animations included (`docs/overview.md`) |
 | `GEOMETRY_PRECISION` | 0.5 px | Offset below which an animated geometry is settled |
 | `SCALE_PRECISION` | 0.001 | Offset below which an animated scale is settled |
 
 `docs/identity.md` only says springs and a slight overshoot: the stiffnesses and dampings
-are choices of D-11, to review with the design. The `motion` tests hold them: overshoot
-between 0.5 and 4 %, 90 % of the run in less than 150 ms, settled within 1 % in less than
-300 ms, fade within the range of a hover. Their use in the compositor is described in
-`docs/compositor.md`, section Animations.
+are choices of D-11. The `motion` tests hold them: overshoot between 0.5 and 4 %, 90 % of the
+run in less than 150 ms, settled within 1 % in less than 300 ms, fade within the range of a
+hover; the roles in their order, a thing leaving faster than it came; each `Appear` from its
+start to its place without passing it; the shake's three swings; the helpers at rest while
+nothing may move. Their use in the compositor is described in `docs/compositor.md`, section
+Animations.
 
 ## Fonts
 
@@ -841,6 +895,80 @@ Documents in memory (the program's own icons) are still drawn at once. Programs 
 it, and the tests, draw at once as before. The applications view draws its grid off the thread
 already (`apps/src/icons.rs`), now with `rasterize_file`.
 
+## Optical sizes of application icons (D-77)
+
+The author saw the dock's icons at different sizes, although every box has the same side. Icons
+come from everywhere: our tiles fill their canvas; a hicolor PNG or SVG keeps a margin of its
+own, often with a soft shadow; Flatpak exports and Electron applications ship a round logo or a
+bare glyph. In the same box a full tile looked larger than a padded square, and a square larger
+than a disc of the same side.
+
+macOS draws every icon on one grid: the body of a square icon takes 824 of 1,024 pixels, with a
+standard margin. Since Big Sur, and strictly since Tahoe, an icon that does not follow the grid
+is set on a standard squircle plate, so that every icon has the same optical size. We cannot
+redraw the icons of other programs, so `optical` measures them and gives each the size its shape
+asks for:
+
+1. **Bounds.** The icon is rasterized at `optical::MEASURE_SIDE` (128 pixels) whatever size it
+   is drawn at, so that it keeps one shape and one frame at every size of the magnification. Its
+   bounds are the pixels of alpha 48 of 255 or more (`ALPHA_THRESHOLD`): a faint shadow or glow
+   is left out of them (it is still drawn). The transparent margin around them is cropped.
+2. **Shape.** Its coverage is the share of those bounds that is opaque, alpha-weighted. A square
+   or squircle covers 85 % or more (`SQUARE_COVERAGE`; a rounded square with corners of 22 %
+   covers 96 %), a disc about 78 % (π/4), down to 70 % (`ROUND_COVERAGE`); anything less is a
+   glyph.
+3. **Size.** Its longest side takes `SQUARE_SIZE` (0.90), `ROUND_SIZE` (0.93) or `GLYPH_SIZE`
+   (0.96) of the box, centred. A square looks larger than a disc of the same side, and a disc
+   larger than a glyph of the same bounds: each target is a little larger than the one before.
+   An icon drawn tiny in a large canvas is enlarged 2.5 times at most (`MAX_SCALE`).
+
+The icon is then drawn again **from its document** in that frame, not resampled from the
+measured raster: an SVG stays as sharp as before at every size and scale (HiDPI included), a
+PNG is sampled once from its own pixels. `raster::app_icon(handle, side)` and
+`raster::app_raster` are `icon` and `raster` at the optical size; the raster is kept by
+document, size and look (`Look::App` beside the plain and tinted ones), so the measure is made
+once per icon and size, never at a later frame, and in the background for a file as before.
+`rasterize_app_file` and `rasterize_app` do the same for the programs that draw their own
+pixels. The dock (every icon of a file or a document: applications, Sherlock, the trash, the
+downloads folder, and the icon of an application dragged), the launcher's results and the
+Applications view (grid and list) use them. There is no app switcher with icons, and Mission
+Control draws no application icon: nothing to change there. Not changed: the icons of the
+stack's fan and of Evidence's « Ouvrir avec » (file types, a menu at the size of a text), the
+tray (status icons), and the downloads stack shown as a pile, whose cards are laid over the
+folder's drawing and must stay aligned with it.
+
+The initial on a tile of an application without icon is drawn at the same size as a square
+icon: in the dock its tile takes `SQUARE_SIZE` of the box, and the Applications view's
+`apps::ICON_BODY` (824 of 1,024 before) is now `SQUARE_SIZE` too. The launcher's results keep
+their 30-pixel tiles, as its glyph tiles do.
+
+**No plate.** On the author's machine the icons that fall under « glyph » (Firefox at 0.69,
+Heroic at 0.69) are full-color logos, not thin glyphs: on a plate they would read as tiles of
+another application. Their size alone puts them level with the others, so no plate is drawn.
+The choice can be revisited if bare single-color glyphs show up.
+
+Measured on the author's machine with `ICON_OPTICS=a.svg:b.png cargo test -p sherlock-ui --lib
+optics_of_real_icons -- --ignored --nocapture`, and checked by eye side by side: the longest
+side, as a share of the box, before and after.
+
+| Icon | Source | Shape (coverage) | Before | After |
+| --- | --- | --- | --- | --- |
+| Evidence, Inquiry, Sherlock | our tiles, SVG | square (0.96) | 1.00 | 0.90 |
+| Zen | Flatpak, SVG | square (0.97) | 1.00 | 0.90 |
+| GNOME Text Editor | hicolor, SVG | square (0.89) | 0.88 | 0.90 |
+| fwupd | hicolor, SVG | square (0.91) | 0.81 | 0.90 |
+| Discord | Flatpak, SVG | round (0.78) | 0.94 | 0.93 |
+| mpv | hicolor, SVG | round (0.78) | 0.88 | 0.93 |
+| Steam | hicolor, PNG 256 | round (0.73) | 1.00 | 0.93 |
+| Firefox | hicolor, SVG | glyph (0.69) | 0.97 | 0.96 |
+| Heroic | Flatpak, PNG 128 | glyph (0.69) | 0.91 | 0.96 |
+
+`optical`'s tests measure synthetic icons: a full square, a square padded by a quarter of the
+canvas (both come out at 0.90, centred), a square with a faint shadow (left out), a disc (round,
+0.93), a plus sign (glyph, 0.96), a tiny square (enlarged 2.5 times at most) and an empty icon
+(drawn as it is). `raster`'s draw SVGs at the optical size and check their bounds in pixels and
+that the edges stay one pixel soft.
+
 ## Additions of D-26a (Control Room)
 
 - **`control_room`**: sizes, motions and French texts of Control Room (`docs/control-room.md`).
@@ -864,6 +992,18 @@ already (`apps/src/icons.rs`), now with `rasterize_file`.
   is and gives its rounded bounds to iced_exwlshell as the blur region of the surface
   (`ext_background_effect_v1`). The dock and its menu, the top bar, the notification bubbles and
   the launcher's panel are wrapped in it. The tint and the border stay the content's style.
+  `.lifted(opacity)` (lot UI-16) draws past its bounds a dark rim (`Palette::dock_rim`) and a
+  soft shadow (`surface::lift`: iced's blurred quad shadow on the GPU, rings in software, so
+  that nothing shows through the glass): the dock's, so that it keeps an edge on a white
+  window.
+- **A window's glass sidebar** (lot Q-289, after E-22): `sidebar_window(above, sidebar, page,
+  below)` lays Evidence's and Control Room's wide window: the bars across, the sidebar of glass
+  of the given width, a line, the page. The window's body is painted in one piece under all of
+  it right of the glass, from the window's top to its bottom: the translucent line never lies on
+  the transparent surface (the desktop showed through it on a pixel's width), and no seam of two
+  pieces of body at a fractional scale lets the desktop through. Test: `tests/sidebar_seam.rs`
+  draws a window over black then over white at 100, 125, 150 and 200 %, in both themes: right of
+  the glass no pixel changes; the former layout, drawn the same way, shows the desktop.
 - **Automatic** (lot D-37b): with `layer-shell`, `surface::shadowed` with the `Menu` or
   `Panel` elevation asks for the blur over its rounded bounds by itself: every menu, submenu,
   floating menu and panel of the shell. `Flat` does not: it only learns the renderer.
@@ -891,8 +1031,13 @@ empty and changed, is written as `clipboard::Kind::Primary`; a press of the midd
 field reads `Kind::Primary` and, when it holds text, gives the field a click there then the text
 as an input method's commit, each in a shell of its own (a widget skips an event already
 captured), so that it lands where the button was pressed. A password's dots are never copied.
-The clipboard is the runtime's: Evidence and Control Room serve it on Wayland. Tests:
-`tests/primary.rs` (a selection copied, a paste over the field and none under it).
+The clipboard is the runtime's: Evidence serves it on Wayland, Control Room and the bar through
+`text_clipboard` (feature `layer-shell`, lot Q-288): a thread with a data device of its own on
+the program's connection, given to the runtime (`ExWlSettings::with_connection`) and named to
+`iced_exwlshell::set_text_clipboard`; it sleeps in `poll` on the socket and a pipe the fields
+write to when they ask. Tests: `tests/primary.rs` (a selection copied, a paste over the field
+and none under it), `tests/secure_paste.rs` (a password field takes Ctrl+V and the middle button,
+gives nothing to Ctrl+C, Ctrl+X nor the primary selection).
 
 ## Scroll areas (UI-11)
 
@@ -935,9 +1080,9 @@ Use it as iced's: `scroll(column).id(LIST).on_scroll(...).height(Length::Fill)`,
 desktop scrolls sideways. The launcher's conversation and notes, the portal's chooser and the
 bar's tray grid use it too: no vertical area keeps iced's own scrollable.
 
-"Reduce motion": the desktop has no such setting yet. The switch is `motion::set_reduced`, one
-per process, off by default; the program that will read the setting (from the appearance file,
-as the theme) calls it at start-up and on change.
+"Reduce motion" is « Réduire les animations » of Control Room's Accessibility page (lot
+D-26p). The switch is `motion::set_reduced`, one per process, off by default; a program that
+follows the appearance file (`appearance_config`) has it set at start-up and on change.
 
 The touchpad (lot Q-84): the programs that scroll (Evidence, Control Room, Apps, the launcher)
 turn on `ExWlSettings::gestures`, so that iced_exwlshell tells the source of each scroll and the

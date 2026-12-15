@@ -48,6 +48,8 @@ pub(crate) use network::shown_servers;
 pub use network::{Field, Login};
 mod hint;
 mod path;
+pub mod pick;
+pub use pick::{PICK_NAME, PickMessage, Picking};
 mod popup;
 pub use hint::HintTarget;
 mod columns;
@@ -57,6 +59,7 @@ pub use groups::GroupBy;
 pub(crate) mod search;
 pub use search::Token;
 mod tabs;
+pub(crate) use tabs::MAX_TABS;
 mod tag;
 mod thumbnails;
 mod type_icons;
@@ -278,6 +281,23 @@ pub enum Command {
     FilterTag(usize),
     /// « Demander à Sherlock » on the selection (lot A-32): his panel, the paths in the request.
     AskSherlock(About),
+    /// The tabs (lot E-37): a new one on this folder; the one shown, or the one whose menu is
+    /// open, closed, kept alone, duplicated, moved to a window of its own; the next or the
+    /// previous shown; the bar shown with one tab or not; the tabs reopened at launch or not.
+    NewTab,
+    CloseTab,
+    CloseOtherTabs,
+    DuplicateTab,
+    TabToWindow,
+    NextTab,
+    PreviousTab,
+    ToggleTabBar,
+    ToggleRestoreTabs,
+    /// « Ouvrir dans un nouvel onglet »: the folders selected, or the place, disk or server
+    /// whose menu is open.
+    OpenInNewTab,
+    /// « Ouvrir » on a place of the sidebar whose menu is open.
+    PlaceOpen,
 }
 
 /// What the menu's row of tags does.
@@ -334,7 +354,11 @@ pub enum MenuItem {
 }
 
 impl MenuItem {
-    const fn action(label: &'static str, keys: Option<&'static str>, command: Command) -> Self {
+    pub(crate) const fn action(
+        label: &'static str,
+        keys: Option<&'static str>,
+        command: Command,
+    ) -> Self {
         Self::Action {
             label,
             keys,
@@ -537,6 +561,13 @@ pub enum Message {
     PressTab(usize),
     OverTab(usize),
     MiddleClick(usize),
+    /// A right click on a tab: its menu (lot E-37).
+    TabMenu(usize),
+    /// A place of the sidebar: clicked (with Ctrl, in a new tab), its menu, the middle button
+    /// (in a tab behind).
+    OpenPlace(Location),
+    PlaceMenu(Location),
+    PlaceTab(Location),
     /// The folder shown changed, by another program (lot E-09).
     FolderChanged(PathBuf),
     /// The file servers of the network, found now (lot E-07).
@@ -605,6 +636,8 @@ pub enum Message {
     PathRecent(usize),
     /// The search, folded to its icon in a narrow window, opens.
     OpenSearch,
+    /// The bar of the file picker (lot D-75).
+    Pick(PickMessage),
 }
 
 /// What was asked of a device.
@@ -652,7 +685,7 @@ pub struct App {
     pub(crate) show_preview: bool,
     /// The preview sliding in or out (lot E-08), and the file that remembers it.
     pub(crate) preview_slide: Option<Fade>,
-    prefs: Option<PathBuf>,
+    pub(crate) prefs: Option<PathBuf>,
     /// The view shown, the views remembered for each folder, and their file (lot E-13).
     pub(crate) view_mode: ViewMode,
     pub(crate) view_memory: crate::views::Memory,
@@ -727,6 +760,9 @@ pub struct App {
     pub(crate) volumes: Vec<Volume>,
     /// The tabs of the window (lot D-27b).
     pub(crate) tabs: tabs::Tabs,
+    /// The program a tab moved to a new window runs: Evidence itself, in the application
+    /// only (lot E-37).
+    pub(crate) evidence_program: Option<PathBuf>,
     /// What can be undone and redone (lot E-10).
     pub(crate) steps: crate::undo::History,
     /// The folder shown changed on disk: reread once nothing is being done in it (a menu, a
@@ -796,6 +832,8 @@ pub struct App {
     pub(crate) search_open: bool,
     /// What was typed on the list to reach an item by its name, and when (lot E-30).
     pub(crate) typed: (String, Option<Instant>),
+    /// Evidence as the file picker of the portal (`evidence --choose`, lot D-75).
+    pub(crate) picking: Option<Picking>,
 }
 
 impl App {
@@ -875,6 +913,9 @@ impl App {
             preview_fade: None,
             volumes: Vec::new(),
             tabs: tabs::Tabs::default(),
+            evidence_program: crate::menubar::enabled()
+                .then(|| std::env::current_exe().ok())
+                .flatten(),
             steps: crate::undo::History::default(),
             folder_changed: false,
             progress: None,
@@ -915,6 +956,7 @@ impl App {
             recent: Vec::new(),
             search_open: false,
             typed: (String::new(), None),
+            picking: None,
         };
         app.probe = app.config.measure.clone().map(Probe::new);
         // The preview as it was left (lot E-08): a file of a few bytes, read before the first
@@ -924,8 +966,24 @@ impl App {
             .xdg
             .as_ref()
             .map(|dirs| crate::prefs::path(&dirs.config_home));
-        if let Some(shown) = app.prefs.as_deref().and_then(crate::prefs::read_preview) {
-            app.show_preview = shown;
+        if let Some(file) = app.prefs.as_deref() {
+            let settings = crate::prefs::read(file);
+            if let Some(shown) = settings.preview {
+                app.show_preview = shown;
+            }
+            app.tabs.always = settings.tab_bar;
+            app.tabs.restore = settings.restore_tabs;
+        }
+        // The tabs of last time, when the application starts without a folder (lot E-37):
+        // reopened if the setting allows, then kept for the next launch.
+        if crate::session::enabled()
+            && let Some(dirs) = &app.config.xdg
+        {
+            let file = crate::session::path(&dirs.config_home);
+            if app.tabs.restore {
+                app.restore_tabs(crate::session::read(&file));
+            }
+            app.tabs.file = Some(file);
         }
         // The views chosen folder by folder (lot E-13), read the same way.
         app.views_file = app
@@ -1065,6 +1123,10 @@ impl App {
 
     /// Window title: the application name only. The folder is shown in the drawn title bar.
     pub fn title(&self) -> String {
+        // The picker's window says what it asks (lot D-75).
+        if let Some(picking) = &self.picking {
+            return picking.title();
+        }
         texts::APP_NAME.get().to_owned()
     }
 
@@ -1108,18 +1170,7 @@ impl App {
         let now = self.now();
         let to = if self.panes().preview { 1.0 } else { 0.0 };
         self.preview_slide = Some(Fade::new(from, to, now, more::PREVIEW_SLIDE));
-        let Some(path) = self.prefs.clone() else {
-            return Task::none();
-        };
-        let shown = self.show_preview;
-        Task::perform(
-            async move {
-                if let Err(error) = crate::prefs::write_preview(&path, shown) {
-                    tracing::warn!(%error, "the preview choice is not remembered");
-                }
-            },
-            |()| Message::Inert,
-        )
+        self.save_settings()
     }
 
     /// How far the preview is in, from 0 (hidden) to 1 (shown).
@@ -1232,6 +1283,7 @@ impl App {
                 | Message::Forward
                 | Message::Up
                 | Message::Go(_)
+                | Message::OpenPlace(_)
         );
         if elsewhere && self.path_edit.as_ref().is_some_and(|e| !e.sheet) {
             self.close_path_edit();
@@ -1241,6 +1293,8 @@ impl App {
         }
         let task = self.handle(message);
         self.sync_menubar();
+        // The tabs, kept for the next launch when they changed (lot E-37).
+        let task = Task::batch([task, self.save_session()]);
         let now = self.now();
         if self.menu.is_some() {
             self.closing = None;
@@ -1273,6 +1327,8 @@ impl App {
             self.token_menu = None;
             self.presentation_menu = false;
             self.server_menu = None;
+            self.tabs.menu = None;
+            self.tabs.place_menu = None;
             // Closing the menu (or the chooser) forgets the "always" switch.
             if self.chooser.is_none() {
                 self.always = false;
@@ -1336,6 +1392,11 @@ impl App {
             can_redo: !self.steps.redo.is_empty(),
             can_back: self.can_go_back(),
             can_forward: self.can_go_forward(),
+            tabs: self.tab_count(),
+            tab_bar: self.tabs.always,
+            restore_tabs: self.tabs.restore,
+            folder_selected: self.location != Location::Trash
+                && !self.selected_folders().is_empty(),
             places: self
                 .config
                 .favorites
@@ -1369,6 +1430,7 @@ impl App {
                 return self.update(message);
             }
             Message::Go(location) => return self.go(location),
+            Message::Pick(message) => return self.pick(message),
             Message::SetView(mode) => return self.set_view(mode),
             Message::IconSize(value) => self.set_icon_slider(value),
             Message::IconSizeDone => return self.save_views(),
@@ -1437,6 +1499,10 @@ impl App {
                 if !self.dnd_press(index, how) {
                     self.selection.click(index, how);
                 }
+                // Saving, a file clicked gives its name (lot D-75).
+                if self.picking.is_some() {
+                    self.pick_clicked();
+                }
                 // The first click selects, which changes the view: the second is recognised
                 // here, not by the row widget, whose state that change may drop.
                 let position = (self.pointer.x, self.pointer.y);
@@ -1446,6 +1512,13 @@ impl App {
                 {
                     self.dnd_forget();
                     self.select_only(index);
+                    // With Ctrl, a folder opens in a new tab, as with Cmd in the Finder (E-37).
+                    if self.modifiers.command() {
+                        let folders = self.selected_folders();
+                        if !folders.is_empty() && self.location != Location::Trash {
+                            return self.open_tabs(folders, true);
+                        }
+                    }
                     return self.open();
                 }
             }
@@ -1531,6 +1604,7 @@ impl App {
             Message::Resized(size) => self.size = size,
             Message::Opened => {
                 crate::startup::first(&OPENED, "window opened");
+                self.pick_shown();
                 return window::latest().and_then(|id| {
                     window::run(id, |window| crate::dnd::handles(window)).map(Message::DndReady)
                 });
@@ -1631,6 +1705,10 @@ impl App {
             Message::Catalog(catalog) => {
                 crate::startup::first(&CATALOG, "applications read");
                 self.catalog = Some(catalog.clone());
+                // The picker's filters by type can now be applied (lot D-75).
+                if self.picking.is_some() {
+                    self.refilter();
+                }
                 // The types and icons are found again with what was read (lot E-16).
                 self.type_icons.reset();
                 return Task::perform(
@@ -1679,10 +1757,19 @@ impl App {
                 self.open_menu(self.pointer);
             }
             Message::DeviceDone(action, result) => return self.device_done(action, result),
-            Message::NewTab => {
-                let here = self.location.clone();
-                return self.open_tabs(vec![here], true);
+            Message::NewTab => return self.tab_command(Command::NewTab),
+            Message::TabMenu(index) => {
+                self.renaming = None;
+                self.tabs.menu = Some(index);
+                self.open_menu(self.pointer);
             }
+            Message::OpenPlace(place) => return self.open_place(place),
+            Message::PlaceMenu(place) => {
+                self.renaming = None;
+                self.tabs.place_menu = Some(place);
+                self.open_menu(self.pointer);
+            }
+            Message::PlaceTab(place) => return self.open_tabs(vec![place], false),
             Message::CloseTab(index) => return self.close_tab(index),
             Message::SwitchTab(index) => return self.switch_tab(index),
             Message::PressTab(index) => {
@@ -1735,6 +1822,14 @@ impl App {
             }
             Message::PathResolved(path, found) => return self.path_resolved(path, found),
             Message::Escaped => {
+                // In the picker, Escape in its name's field (or in the search, emptied) cancels.
+                let open = self.path_edit.is_some()
+                    || self.login.is_some()
+                    || self.ask_password.is_some()
+                    || self.properties.is_some();
+                if !open && let Some(task) = self.pick_escape() {
+                    return task;
+                }
                 self.close_path_edit();
                 self.login = None;
                 self.ask_password = None;
@@ -1769,6 +1864,9 @@ impl App {
             }
             // Closing the window ends the program, whichever runtime holds it: the Wayland
             // daemon would otherwise go on with no window.
+            Message::Window(WindowAction::Close) if self.picking.is_some() => {
+                return self.pick_finish(None);
+            }
             Message::Window(WindowAction::Close) => return iced::exit(),
             Message::Window(action) => {
                 return self.on_window(move |id| match action {
@@ -1780,6 +1878,10 @@ impl App {
             }
             Message::WindowClosed(id) => {
                 if self.main.is_none_or(|main| main == id) {
+                    // The picker closed by the compositor: cancelled.
+                    if self.picking.is_some() {
+                        return self.pick_finish(None);
+                    }
                     return iced::exit();
                 }
                 self.popup_closed(id);
@@ -2093,6 +2195,7 @@ impl App {
             .iter()
             .filter(|e| needle.is_empty() || e.labels.lower.contains(&needle))
             .filter(|e| self.filters.keep(e, now, midnight))
+            .filter(|e| self.pick_shows(e))
             .cloned()
             .collect();
         listing::sort(&mut self.entries, self.sort);
@@ -2323,6 +2426,9 @@ impl App {
         if let Some(token) = self.token_menu {
             return self.token_items(token);
         }
+        if let Some(items) = self.tab_menu_items() {
+            return items;
+        }
         if self.presentation_menu {
             return vec![
                 Submenu(Sub::SortBy),
@@ -2336,6 +2442,7 @@ impl App {
                 MenuItem::action(texts::LOGIN_AS.get(), None, Command::ServerLoginAs),
             ];
             if self.mounted.contains_key(host) {
+                items.insert(1, Self::open_in_tab_item());
                 items.push(Separator);
                 items.push(MenuItem::action(
                     texts::EJECT.get(),
@@ -2352,6 +2459,9 @@ impl App {
                 texts::MOUNT
             };
             let mut items = vec![MenuItem::action(open.get(), None, Command::DeviceOpen)];
+            if volume.mount_point.is_some() {
+                items.push(Self::open_in_tab_item());
+            }
             if volume.mount_point.is_some() || volume.ejectable {
                 items.push(Separator);
             }
@@ -2455,6 +2565,10 @@ impl App {
                     ];
                     items.splice(2..2, extract);
                 }
+                // A folder selected opens in a tab of its own too (lot E-37).
+                if !self.selected_folders().is_empty() {
+                    items.insert(1, Self::open_in_tab_item());
+                }
                 items
             }
             (Location::Folder(_), false) => vec![
@@ -2476,6 +2590,11 @@ impl App {
                 Submenu(Sub::View),
             ],
         }
+    }
+
+    /// « Ouvrir dans un nouvel onglet » (lot E-37).
+    fn open_in_tab_item() -> MenuItem {
+        MenuItem::action(texts::OPEN_IN_NEW_TAB.get(), None, Command::OpenInNewTab)
     }
 
     /// Entries of a submenu.
@@ -2709,6 +2828,8 @@ impl App {
             && self.device_menu.is_none()
             && self.token_menu.is_none()
             && self.server_menu.is_none()
+            && self.tabs.menu.is_none()
+            && self.tabs.place_menu.is_none()
             && !self.presentation_menu;
         let height = Self::menu_height(&self.menu_items(on_selection));
         // Inside the window; a submenu opens on the left when the right has no room. A popup
@@ -2850,6 +2971,15 @@ impl App {
         let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
             return Task::none();
         };
+        // The picker's « Le remplacer ? » holds the keyboard while it is open (lot D-75).
+        if self.picking.as_ref().is_some_and(|p| p.replace.is_some()) {
+            return match key {
+                Key::Named(Named::Escape) => self.pick(PickMessage::Replace(false)),
+                Key::Named(Named::Enter) => self.pick(PickMessage::Replace(true)),
+                Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
+                _ => Task::none(),
+            };
+        }
         if self.confirm_empty {
             return match key {
                 Key::Named(Named::Escape) => {
@@ -2911,12 +3041,21 @@ impl App {
             self.renaming = None;
             return Task::none();
         }
+        // Escape with nothing to close cancels the picker (lot D-75).
+        if key == Key::Named(Named::Escape)
+            && let Some(task) = self.pick_escape()
+        {
+            return task;
+        }
         let ctrl = modifiers.command();
         let shift = modifiers.shift();
         let last = self.entries.len().saturating_sub(1);
         match key.as_ref() {
             // Ctrl+Tab and Ctrl+Maj+Tab go from tab to tab (D-27b).
             Key::Named(Named::Tab) if ctrl => self.cycle_tab(shift),
+            // And Ctrl+Page Up and Ctrl+Page Down, as in Nautilus (lot E-37).
+            Key::Named(Named::PageUp) if ctrl => self.cycle_tab(true),
+            Key::Named(Named::PageDown) if ctrl => self.cycle_tab(false),
             Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
             Key::Named(Named::ArrowLeft) if modifiers.alt() => self.update(Message::Back),
             Key::Named(Named::ArrowRight) if modifiers.alt() => self.update(Message::Forward),
@@ -3013,11 +3152,10 @@ impl App {
                 ("n", true) => self.run(Command::NewFolder),
                 ("h", _) => self.run(Command::ToggleHidden),
                 ("a", _) => self.run(Command::SelectAll),
-                ("t", _) => self.update(Message::NewTab),
-                ("w", _) => {
-                    let active = self.tabs.active;
-                    self.close_tab(active)
-                }
+                ("t", _) => self.run(Command::NewTab),
+                // Ctrl+Maj+W closes the window whatever its tabs, as in the Finder (lot E-37).
+                ("w", true) => self.update(Message::Window(WindowAction::Close)),
+                ("w", false) => self.run(Command::CloseTab),
                 ("z", false) => self.run(Command::Undo),
                 ("z", true) | ("y", _) => self.run(Command::Redo),
                 ("f", _) => {
@@ -3052,6 +3190,21 @@ impl App {
         match command {
             Command::Open if in_trash => {}
             Command::Open => return self.open(),
+            Command::NewTab
+            | Command::CloseTab
+            | Command::CloseOtherTabs
+            | Command::DuplicateTab
+            | Command::TabToWindow
+            | Command::NextTab
+            | Command::PreviousTab
+            | Command::ToggleTabBar
+            | Command::ToggleRestoreTabs
+            | Command::OpenInNewTab => return self.tab_command(command),
+            Command::PlaceOpen => {
+                if let Some(place) = self.tabs.place_menu.take() {
+                    return self.go(place);
+                }
+            }
             Command::OpenTerminal => {
                 if let Some(dir) = self.current_dir() {
                     let terminal = "x-terminal-emulator";
@@ -3315,6 +3468,9 @@ impl App {
     }
 
     fn open(&mut self) -> Task<Message> {
+        if self.picking.is_some() {
+            return self.pick_open();
+        }
         let Some(entry) = self.selection.focus().and_then(|i| self.entries.get(i)) else {
             return Task::none();
         };

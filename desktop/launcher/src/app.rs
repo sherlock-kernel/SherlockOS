@@ -16,7 +16,7 @@ use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize};
 use iced_exwlshell::shell::{ShellEvent, ShellReceiver};
 use iced_exwlshell::to_layer_message;
 use sherlock_ui::animated::reveal;
-use sherlock_ui::component::{self as ui, Trailing};
+use sherlock_ui::component as ui;
 use sherlock_ui::dock::text as dock_texts;
 use sherlock_ui::icon::Icon;
 use sherlock_ui::launcher::{self as look, Glyph, text as texts};
@@ -71,6 +71,8 @@ pub enum Key {
     Escape,
     /// Hands the query over to Sherlock (lot A-19).
     Tab,
+    /// Ctrl + K: the selected result's actions, or back from them (lot A-46).
+    Actions,
 }
 
 #[to_layer_message(multi)]
@@ -85,10 +87,8 @@ pub enum Message {
     Refresh,
     /// The height of Sherlock's conversation, as its scroll area reads it: the panel fits it.
     SherlockContent(f32),
-    /// A right click on an application, by its place in the list: its menu.
+    /// A right click on a result, by its place in the list: its actions (lot A-46).
     Menu(usize),
-    /// « Garder dans le Dock » or « Retirer du Dock » in that menu.
-    Pin,
     /// A request of a client of the resident service (lot P-02).
     Service(Request),
     /// A click beside the panel: it closes, and the click goes no further.
@@ -139,6 +139,13 @@ pub type Reload = Arc<dyn Fn() -> Sources + Send + Sync>;
 /// Sources rebuilt, handed once to `update`.
 #[derive(Clone)]
 pub struct Reloaded(Arc<Mutex<Option<Sources>>>);
+
+/// A result's actions, open (lot A-46): the results they replace, and the one selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub prior: Vec<Section>,
+    pub selected: usize,
+}
 
 impl std::fmt::Debug for Reloaded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -210,8 +217,8 @@ pub struct Launcher {
     surface: Option<Id>,
     /// Asked to close: after a start, or on Escape.
     pub closing: bool,
-    /// The application whose menu is open, by its place in the list, and whether it is pinned.
-    pub menu: Option<(usize, bool)>,
+    /// A result's actions, shown in place of the results (lot A-46): what to come back to.
+    pub actions: Option<Opened>,
     /// The dock's configuration file, where the menu pins.
     dock_file: Option<std::path::PathBuf>,
     /// The resident service's requests; `None`: the program ends when the launcher closes.
@@ -269,6 +276,11 @@ pub struct Launcher {
     /// The height of the conversation in Sherlock's panel, once its scroll area told it.
     sherlock_content: Option<f32>,
     journal_path: Option<std::path::PathBuf>,
+    /// The events of the request running reach the panel through this task: a new
+    /// conversation drops it, and the request goes on in the service (lot A-40).
+    asking: Option<iced::task::Handle>,
+    /// Where the applications started are kept (lot A-45); none in the tests unless given.
+    recents_path: Option<std::path::PathBuf>,
 }
 
 impl Launcher {
@@ -285,7 +297,7 @@ impl Launcher {
             selected: 0,
             surface: None,
             closing: false,
-            menu: None,
+            actions: None,
             dock_file: dock_config::path(),
             service: None,
             reload: None,
@@ -317,7 +329,15 @@ impl Launcher {
             journal_all: false,
             sherlock_content: None,
             journal_path: crate::journal::path(),
+            asking: None,
+            recents_path: None,
         }
+    }
+
+    /// Keeps the applications started in `path` (lot A-45): the session's file, or a test's.
+    pub fn with_recents(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.recents_path = path;
+        self
     }
 
     /// Reads the journal at `path` instead of the user's (the tests).
@@ -723,30 +743,27 @@ impl Launcher {
             }
             Message::Key(Key::Escape) if self.sherlock => return self.leave_sherlock(),
             Message::Key(Key::Up | Key::Down | Key::Tab) if self.sherlock => return Task::none(),
+            // A question from the search starts a conversation of its own (lot A-40).
             Message::Key(Key::Tab) if !self.query.trim().is_empty() => {
                 let query = self.query.trim().to_owned();
+                self.new_conversation();
                 return self.open_sherlock(&query);
             }
+            // An empty search: Tab brings the last conversation back, while it is recent.
+            Message::Key(Key::Tab) if self.resumable() => return self.open_sherlock(""),
             Message::Key(Key::Tab) => return Task::none(),
             _ => {}
         }
-        // Anything but its own entry closes the menu; Escape closes it alone.
-        let menu = self.menu.take();
+        // A result's actions (lot A-46): Ctrl + K or a right click; Escape or Ctrl + K come back
+        // to the results.
         match message {
-            Message::Menu(index) => {
-                let id = self.hits().nth(index).and_then(|h| h.app.clone());
-                if let (Some(id), Some(path)) = (id, self.dock_file.as_deref()) {
-                    self.menu = Some((index, dock::pins::is_pinned(path, &id)));
-                }
-                return Task::none();
-            }
-            Message::Pin => {
-                if let Some((index, pinned)) = menu {
-                    self.pin(index, !pinned);
-                }
-                return Task::none();
-            }
-            Message::Key(Key::Escape) if menu.is_some() => return Task::none(),
+            Message::Menu(index) if self.actions.is_none() => return self.open_actions(index),
+            Message::Menu(_) => return Task::none(),
+            Message::Key(Key::Actions) if self.actions.is_some() => return self.close_actions(),
+            Message::Key(Key::Actions) => return self.open_actions(self.selected),
+            Message::Key(Key::Escape) if self.actions.is_some() => return self.close_actions(),
+            // The rows are the actions': the files walked change nothing until they close.
+            Message::Refresh if self.actions.is_some() => return Task::none(),
             _ => {}
         }
         match message {
@@ -760,6 +777,11 @@ impl Launcher {
                 }
                 return operation::focus(QUERY);
             }
+            // Super or Super + Space over Sherlock's panel: a new search, not a closing (lot
+            // A-40); the conversation stays one key away.
+            Message::Service(Request::Toggle) if self.shown() && self.sherlock => {
+                return self.leave_sherlock();
+            }
             Message::Service(Request::Toggle) if self.shown() => return self.close(),
             Message::Service(Request::Toggle) => return self.show(),
             Message::Service(Request::Hide) if self.shown() => return self.close(),
@@ -770,12 +792,25 @@ impl Launcher {
             Message::Service(Request::Sherlock) if self.shown() && self.sherlock => {
                 return self.close();
             }
+            // Sherlock's key over a search being typed: the query goes to him, as Tab does
+            // (lot A-42).
+            Message::Service(Request::Sherlock)
+                if self.shown() && !self.query.trim().is_empty() =>
+            {
+                let query = self.query.trim().to_owned();
+                self.new_conversation();
+                return self.open_sherlock(&query);
+            }
             Message::Service(Request::Sherlock) => {
                 let shown = if self.shown() {
                     Task::none()
                 } else {
                     self.show()
                 };
+                // As it was left, unless it is old: then a new one (lot A-40).
+                if !self.resumable() {
+                    self.new_conversation();
+                }
                 return shown.chain(self.open_sherlock(""));
             }
             Message::Service(Request::Ask(request)) => {
@@ -784,6 +819,8 @@ impl Launcher {
                 } else {
                     self.show()
                 };
+                // An alert's request is a conversation of its own (lot A-40).
+                self.new_conversation();
                 let opened = self.open_sherlock("");
                 self.request = request;
                 return shown.chain(opened);
@@ -842,12 +879,16 @@ impl Launcher {
     /// Asks the sources again for the query; the panel follows the number of rows, `before`
     /// being its height as drawn.
     fn search(&mut self, before: f32) -> Task<Message> {
+        self.actions = None;
         self.sections = source::search(
             &self.sources,
             &self.query,
             look::SECTION_RESULTS,
             self.fit().results,
         );
+        if self.sections.is_empty() && self.query.trim().is_empty() {
+            self.sections = self.idle_sections();
+        }
         self.armed = None;
         self.copied = None;
         let now = self.clock();
@@ -858,13 +899,90 @@ impl Launcher {
         Task::none()
     }
 
-    /// Pins result `index` to the dock, or unpins it: the dock reads its file again at once.
-    fn pin(&self, index: usize, pinned: bool) {
-        let id = self.hits().nth(index).and_then(|h| h.app.clone());
-        let (Some(id), Some(path)) = (id, self.dock_file.as_deref()) else {
+    /// The actions of result `index` in place of the results (lot A-46): « Ouvrir », the
+    /// dock for an application, then the result's own. A result without any keeps the list.
+    fn open_actions(&mut self, index: usize) -> Task<Message> {
+        let Some(hit) = self.hits().nth(index).cloned() else {
+            return Task::none();
+        };
+        // The result itself first, as it was: Enter does what it did.
+        let mut rows = vec![Hit {
+            title: hit.title.clone(),
+            subtitle: Some(texts::OPEN.get().to_owned()),
+            tile: hit.tile.clone(),
+            action: hit.action.clone(),
+            app: hit.app.clone(),
+            actions: Vec::new(),
+        }];
+        if let (Some(id), Some(path)) = (&hit.app, self.dock_file.as_deref()) {
+            let pinned = dock::pins::is_pinned(path, id);
+            let label = if pinned {
+                dock_texts::UNPIN
+            } else {
+                dock_texts::KEEP
+            };
+            rows.push(Hit {
+                title: label.get().to_owned(),
+                subtitle: None,
+                tile: Tile::Glyph(sherlock_ui::launcher::Glyph::Pin),
+                action: Action::Pin(id.clone(), !pinned),
+                app: None,
+                actions: Vec::new(),
+            });
+        }
+        rows.extend(hit.actions);
+        if rows.len() < 2 || hit.action == Action::Disabled && rows.len() < 3 {
+            return Task::none();
+        }
+        let before = self.height();
+        let prior = std::mem::replace(
+            &mut self.sections,
+            vec![Section {
+                title: texts::ACTIONS.get(),
+                hits: rows,
+            }],
+        );
+        self.actions = Some(Opened {
+            prior,
+            selected: index,
+        });
+        self.selected = 0;
+        self.armed = None;
+        self.copied = None;
+        self.relaid(before)
+    }
+
+    /// Back from the actions to the results as they were.
+    fn close_actions(&mut self) -> Task<Message> {
+        let Some(opened) = self.actions.take() else {
+            return Task::none();
+        };
+        let before = self.height();
+        self.sections = opened.prior;
+        self.selected = opened.selected.min(self.hits().count().saturating_sub(1));
+        self.armed = None;
+        self.copied = None;
+        self.relaid(before)
+    }
+
+    /// The rows changed: they slide to their places, the panel follows its new height.
+    fn relaid(&mut self, before: f32) -> Task<Message> {
+        let now = self.clock();
+        self.place(now);
+        self.slide_selection();
+        if self.height() != before {
+            return self.resize();
+        }
+        Task::none()
+    }
+
+    /// Keeps application `id` in the dock, or takes it out: the dock reads its file again at
+    /// once.
+    fn pin(&self, id: &str, pinned: bool) {
+        let Some(path) = self.dock_file.as_deref() else {
             return;
         };
-        match dock::pins::set(path, &id, pinned) {
+        match dock::pins::set(path, id, pinned) {
             Ok(_) => tracing::info!(id, pinned, "dock"),
             Err(error) => tracing::error!(%error, "cannot write the dock's file"),
         }
@@ -889,11 +1007,16 @@ impl Launcher {
         // The frames of this opening only.
         self.frames = startup::Frames::default();
         self.query.clear();
-        self.sections.clear();
+        // Sherlock's panel never shows again by itself: an opening is a search (lot A-40).
+        self.sherlock = false;
+        self.journal = None;
+        self.journal_all = false;
+        self.sherlock_content = None;
+        self.sections = self.idle_sections();
         self.selected = 0;
         self.armed = None;
         self.copied = None;
-        self.menu = None;
+        self.actions = None;
         self.closing = false;
         self.settle_list();
         self.presence.retarget(now, 1.0);
@@ -1047,12 +1170,32 @@ impl Launcher {
         if self.closing {
             return Task::none();
         }
-        let Some(action) = self.hits().nth(index).map(|h| h.action.clone()) else {
+        let Some(hit) = self.hits().nth(index) else {
             return Task::none();
         };
+        let (action, app) = (hit.action.clone(), hit.app.clone());
         match action {
-            Action::Start(command) => self.start(&command),
-            Action::Ask(request) => self.open_sherlock(&request),
+            Action::Start(command) => {
+                if let Some(app) = app {
+                    self.learn(app);
+                }
+                self.start(&command)
+            }
+            Action::Ask(request) => {
+                self.new_conversation();
+                self.open_sherlock(&request)
+            }
+            Action::Resume => self.open_sherlock(""),
+            Action::Draft(request) => {
+                self.new_conversation();
+                let opened = self.open_sherlock("");
+                self.request = request;
+                opened
+            }
+            Action::Pin(id, keep) => {
+                self.pin(&id, keep);
+                self.close_actions()
+            }
             Action::Copy(value) => self.copy(index, value),
             Action::Session(power) if power.needs_confirmation() => match self.armed {
                 // Confirmed by a new press, not too soon: a double click or a key bounce
@@ -1068,6 +1211,26 @@ impl Launcher {
             },
             Action::Session(power) => self.run_session(power),
             Action::Disabled => Task::none(),
+        }
+    }
+
+    /// Application `app` started from here: kept in the recents' file, off the interface's
+    /// thread (lot A-45).
+    fn learn(&self, app: String) {
+        let Some(path) = self.recents_path.clone() else {
+            return;
+        };
+        let spawned = std::thread::Builder::new()
+            .name("launcher-recents".into())
+            .spawn(move || {
+                let mut recents = crate::recents::Recents::read(&path);
+                recents.record(&app, crate::recents::now());
+                if let Err(error) = recents.write(&path) {
+                    tracing::warn!(%error, "cannot write the launcher's recents");
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "cannot write the launcher's recents");
         }
     }
 
@@ -1151,7 +1314,7 @@ impl Launcher {
         self.sherlock_content = None;
         // The state is read again as the panel follows it: nothing of a former opening shows.
         self.published = sherlock_state::State::Rest;
-        self.menu = None;
+        self.actions = None;
         let now = self.clock();
         self.drawn.retarget(now, f64::from(self.height()));
         // Whether Sherlock shows there, read off the interface thread each time; his model
@@ -1183,7 +1346,11 @@ impl Launcher {
             .ask(self.conversations.as_ref(), request, now)
         {
             Some(events) => {
-                Task::run(events, Message::Sherlock).chain(Task::done(Message::SherlockEnded))
+                let (task, handle) = Task::run(events, Message::Sherlock)
+                    .chain(Task::done(Message::SherlockEnded))
+                    .abortable();
+                self.asking = Some(handle.abort_on_drop());
+                task
             }
             None => Task::none(),
         }
@@ -1203,13 +1370,76 @@ impl Launcher {
         self.start(&command)
     }
 
-    /// Back to the search, the conversation kept.
+    /// Back to a new search, its field empty and focused, the conversation kept: « Reprendre
+    /// la conversation » under the field, or Tab, brings it back (lot A-40).
     fn leave_sherlock(&mut self) -> Task<Message> {
+        let before = self.height();
         self.sherlock = false;
+        self.journal = None;
+        self.query.clear();
+        self.selected = 0;
+        self.armed = None;
+        self.copied = None;
         let rest = self.listening(false);
+        let searched = self.search(before);
         let now = self.clock();
         self.drawn.retarget(now, f64::from(self.height()));
-        Task::batch([self.resize(), rest, operation::focus(QUERY)])
+        self.slide_selection();
+        Task::batch([searched, self.resize(), rest, operation::focus(QUERY)])
+    }
+
+    /// Whether the panel's conversation can be brought back: it has a request, and it runs or
+    /// ended less than `look::RESUME_FOR` ago. An older one is the application's history.
+    pub fn resumable(&mut self) -> bool {
+        let now = self.clock();
+        self.conversation.exchanges.last().is_some_and(|last| {
+            last.ended
+                .is_none_or(|ended| now.saturating_sub(ended) < look::RESUME_FOR)
+        })
+    }
+
+    /// The sections of an empty search: « Reprendre la conversation » while there is one to
+    /// bring back, then the applications started last (lot A-45), as many as the panel holds.
+    fn idle_sections(&mut self) -> Vec<Section> {
+        let mut sections = self.resume_section();
+        let taken: usize = sections.iter().map(|s| s.hits.len()).sum();
+        let room = self.fit().results.saturating_sub(taken);
+        sections.extend(source::recent(&self.sources, room));
+        sections
+    }
+
+    /// « Reprendre la conversation » while there is one to bring back, nothing otherwise.
+    fn resume_section(&mut self) -> Vec<Section> {
+        if !self.resumable() {
+            return Vec::new();
+        }
+        let request = self
+            .conversation
+            .exchanges
+            .last()
+            .map(|e| e.request.lines().next().unwrap_or_default().to_owned())
+            .unwrap_or_default();
+        vec![Section {
+            title: texts::SHERLOCK.get(),
+            hits: vec![Hit {
+                title: texts::RESUME.get().to_owned(),
+                subtitle: Some(texts::resume_line(&request)),
+                tile: Tile::Sherlock,
+                action: Action::Resume,
+                app: None,
+                actions: Vec::new(),
+            }],
+        }]
+    }
+
+    /// Forgets the panel's conversation for a new one: its events stop reaching the panel,
+    /// a request still running goes on in the service, and the application keeps it all.
+    fn new_conversation(&mut self) {
+        self.asking = None;
+        self.conversation = crate::sherlock::Conversation::default();
+        self.request.clear();
+        self.journal = None;
+        self.sherlock_content = None;
     }
 
     /// Tells the compositor the new height of the surface, when it is the panel alone.
@@ -1471,16 +1701,12 @@ impl Launcher {
         // its title in the middle of the row, not at its top (Q-21).
         .height(Length::Fill)
         .align_y(Alignment::Center);
-        if let Some((_, pinned)) = self.menu.filter(|(at, _)| *at == index) {
-            // The menu, inside the row on its right: it never leaves the panel.
-            let label = if pinned {
-                dock_texts::UNPIN.get()
-            } else {
-                dock_texts::KEEP.get()
-            };
-            let item = ui::menu_item(label, Trailing::None, Some(Message::Pin));
-            line = line.push(ui::floating_menu([item.into()], look::MENU_WIDTH));
-        } else if selected && hit.action != Action::Disabled {
+        // Its actions, Ctrl + K away (lot A-46), then Enter.
+        let more = !hit.actions.is_empty() || hit.app.is_some();
+        if selected && more && self.actions.is_none() {
+            line = line.push(key_cap(texts::ACTIONS_KEY.get(), true));
+        }
+        if selected && hit.action != Action::Disabled {
             line = line.push(key_cap(texts::ENTER.get(), true));
         }
         let row = button(line)
@@ -1490,7 +1716,7 @@ impl Launcher {
             .padding([0.0, look::ROW_PADDING]);
         // The selection is the veil sliding under the rows (`view_panel`).
         let row: Element<'a, Message> = row.style(look::row(false)).into();
-        if hit.app.is_some() {
+        if more && self.actions.is_none() {
             mouse_area(row).on_right_press(Message::Menu(index)).into()
         } else {
             row
@@ -1549,8 +1775,8 @@ pub fn hide_other<M: Send + 'static>(name: &'static str) -> Task<M> {
 fn tile<'a>(tile: &Tile, title: &str) -> Element<'a, Message> {
     match tile {
         // In a box of the tile's size, as every other tile: icons centred, titles aligned (UI-03).
-        // Smooth edges on the GPU (UI-05).
-        Tile::App(Some(path)) => container(sherlock_ui::raster::icon(
+        // Smooth edges on the GPU (UI-05), at its optical size, as in the dock (D-77).
+        Tile::App(Some(path)) => container(sherlock_ui::raster::app_icon(
             &icon_handle(path),
             look::APP_ICON,
         ))
@@ -1630,10 +1856,17 @@ fn key_cap<'a>(name: &'a str, in_row: bool) -> Element<'a, Message> {
 /// The arrows, Enter and Escape, even when the search field took them. A held Enter repeats
 /// nothing: every Enter is a new press, so a key held down never confirms a session command.
 pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
-    let Event::Keyboard(keyboard::Event::KeyPressed { key, repeat, .. }) = event else {
+    let Event::Keyboard(keyboard::Event::KeyPressed {
+        key,
+        repeat,
+        modifiers,
+        ..
+    }) = event
+    else {
         return None;
     };
     let key = match key {
+        keyboard::Key::Character(c) if modifiers.control() && c.as_str() == "k" => Key::Actions,
         keyboard::Key::Named(Named::ArrowUp) => Key::Up,
         keyboard::Key::Named(Named::ArrowDown) => Key::Down,
         keyboard::Key::Named(Named::Enter) if !repeat => Key::Enter,

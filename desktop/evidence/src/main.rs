@@ -1,5 +1,6 @@
 //! Evidence: `cargo run -p evidence [folder]`. On Wayland it runs on `iced_exwlshell` (ADR
-//! 0029, `evidence::shell`); under X11, on iced's own runtime.
+//! 0029, `evidence::shell`); under X11, on iced's own runtime. `evidence --choose` is the file
+//! picker of the portal (lot D-75): the request on its standard input, the answer on its output.
 
 use evidence::app::{App, Config};
 use evidence::startup;
@@ -27,8 +28,17 @@ fn main() -> std::process::ExitCode {
             sherlock_ui::color::set_active(appearance_config::theme_now(&path));
         }
     });
+    // The file picker: no menus in the bar, a window of its own (lot D-75).
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--choose") {
+        return choose();
+    }
     // Its menus go to the bar of the session (lot D-36c).
     evidence::menubar::enable();
+    // Started without a folder, from the dock or the launcher, it reopens the tabs of last time
+    // and keeps its own for the next launch (lot E-37).
+    if std::env::args_os().nth(1).is_none() {
+        evidence::session::enable();
+    }
     if shell::on_wayland() {
         return match shell::run(|| startup::timed("configuration read", Config::from_env)) {
             Ok(()) => std::process::ExitCode::SUCCESS,
@@ -42,6 +52,28 @@ fn main() -> std::process::ExitCode {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "Evidence stopped");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// The file picker, for the portal: on Wayland only, as the portal's applications are there.
+fn choose() -> std::process::ExitCode {
+    let request = evidence::app::pick::read_request();
+    tracing::info!(
+        mode = ?request.mode,
+        app = %request.app_id,
+        parent = request.parent.as_deref().unwrap_or(""),
+        "picker asked"
+    );
+    if !shell::on_wayland() {
+        tracing::error!("the picker needs a Wayland compositor");
+        return std::process::ExitCode::FAILURE;
+    }
+    match shell::run_picker(Config::from_env, request) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(%error, "the picker stopped");
             std::process::ExitCode::FAILURE
         }
     }

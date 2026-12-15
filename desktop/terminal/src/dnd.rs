@@ -55,6 +55,8 @@ const MAX_BYTES: usize = 32 << 20;
 pub struct Drop {
     pub at: (f32, f32),
     pub dropped: Dropped,
+    /// Alt was held (the compositor chose « ask », lot T-07b): a folder is gone to with `cd`.
+    pub asked: bool,
 }
 
 enum Command {
@@ -64,6 +66,15 @@ enum Command {
 
 /// The thread's commands, once started.
 static LINK: Mutex<Option<mpsc::Sender<Command>>> = Mutex::new(None);
+/// Whether a surface of the window has the keyboard (lot T-06: a long command's end is told
+/// when it has not). True until the compositor says otherwise.
+static FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the window has the keyboard.
+pub fn focused() -> bool {
+    FOCUSED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The drops, handed to the window's subscription once.
 static DROPS: Mutex<Option<stream::UnboundedReceiver<Drop>>> = Mutex::new(None);
 
@@ -143,7 +154,9 @@ struct Worker {
     selection: Option<WlDataOffer>,
     over: Option<Over>,
     /// Drops being read, by their offer, with where they landed.
-    reading: Vec<(WlDataOffer, (f32, f32))>,
+    reading: Vec<(WlDataOffer, (f32, f32), bool)>,
+    /// The offers whose action the compositor last set to « ask » (Alt held, lot T-07b).
+    asked: Vec<WlDataOffer>,
     /// Where the reading threads hand what they read.
     reads: Option<mpsc::Sender<Read>>,
     primary_manager: Option<PrimaryManager>,
@@ -233,6 +246,7 @@ impl Worker {
 
     fn forget(&mut self, offer: &WlDataOffer) {
         self.offers.retain(|o| o.0 != *offer);
+        self.asked.retain(|o| o != offer);
         offer.destroy();
     }
 
@@ -246,7 +260,9 @@ impl Worker {
             Some(mime) => {
                 over.offer.accept(over.serial, Some(mime.to_owned()));
                 if over.offer.version() >= 3 {
-                    over.offer.set_actions(DndAction::Copy, DndAction::Copy);
+                    // « Ask » too: what the compositor chooses when Alt is held.
+                    over.offer
+                        .set_actions(DndAction::Copy | DndAction::Ask, DndAction::Copy);
                 }
             }
             None => {
@@ -266,7 +282,8 @@ impl Worker {
         };
         let mime = dropped::chosen(self.types_of(&offer));
         tracing::info!(types = ?self.types_of(&offer), ?mime, "drop");
-        self.reading.push((offer.clone(), at));
+        let asked = self.asked.contains(&offer);
+        self.reading.push((offer.clone(), at, asked));
         let Some(mime) = mime else {
             let _ = reads.send((offer, None));
             return;
@@ -288,18 +305,22 @@ impl Worker {
         content: Option<Dropped>,
         drops: &stream::UnboundedSender<Drop>,
     ) {
-        let Some(index) = self.reading.iter().position(|(o, _)| o == offer) else {
+        let Some(index) = self.reading.iter().position(|(o, _, _)| o == offer) else {
             return;
         };
-        let (offer, at) = self.reading.remove(index);
+        let (offer, at, asked) = self.reading.remove(index);
         if offer.version() >= 3 && content.is_some() {
+            // An « ask » is answered before the end: a copy.
+            if asked {
+                offer.set_actions(DndAction::Copy, DndAction::Copy);
+            }
             offer.finish();
         }
         self.forget(&offer);
         match content {
             Some(dropped) => {
                 tracing::info!(?dropped, "dropped");
-                let _ = drops.unbounded_send(Drop { at, dropped });
+                let _ = drops.unbounded_send(Drop { at, dropped, asked });
             }
             None => tracing::info!("the drop held nothing to type"),
         }
@@ -496,7 +517,13 @@ impl Dispatch<WlKeyboard, ()> for Worker {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_keyboard::Event::Enter { serial, .. } => worker.keyed = Some(serial),
+            wl_keyboard::Event::Enter { serial, .. } => {
+                worker.keyed = Some(serial);
+                FOCUSED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                FOCUSED.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
             wl_keyboard::Event::Key { serial, .. } => {
                 worker.keyed = Some(serial);
                 worker.input = Some(serial);
@@ -537,7 +564,7 @@ impl Dispatch<WlDataDevice, ()> for Worker {
             wl_data_device::Event::Selection { id } => {
                 if let Some(old) = std::mem::replace(&mut worker.selection, id)
                     && worker.over.as_ref().is_none_or(|o| o.offer != old)
-                    && worker.reading.iter().all(|(o, _)| *o != old)
+                    && worker.reading.iter().all(|(o, _, _)| *o != old)
                 {
                     worker.forget(&old);
                 }
@@ -590,11 +617,23 @@ impl Dispatch<WlDataOffer, ()> for Worker {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_data_offer::Event::Offer { mime_type } = event
-            && let Some((_, types)) = worker.offers.iter_mut().find(|(o, _)| o == offer)
-            && types.len() < 64
-        {
-            types.push(mime_type);
+        match event {
+            wl_data_offer::Event::Offer { mime_type } => {
+                if let Some((_, types)) = worker.offers.iter_mut().find(|(o, _)| o == offer)
+                    && types.len() < 64
+                {
+                    types.push(mime_type);
+                }
+            }
+            wl_data_offer::Event::Action {
+                dnd_action: WEnum::Value(action),
+            } => {
+                worker.asked.retain(|o| o != offer);
+                if action.contains(DndAction::Ask) {
+                    worker.asked.push(offer.clone());
+                }
+            }
+            _ => {}
         }
     }
 }

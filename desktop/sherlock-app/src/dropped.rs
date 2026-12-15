@@ -1,0 +1,233 @@
+//! What a drop on Sherlock's application holds (lot A-47, taken from Inquiry's lot T-03):
+//! files, attached to the next request; text, written in the field; a picture without a file,
+//! saved, then attached. No Wayland here: the types an offer is read in and the `text/uri-list`
+//! it gives, tested on their own (`dnd.rs` reads them).
+
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt as _;
+use std::path::{Component, Path, PathBuf};
+
+/// The list of files a file manager drags (RFC 2483).
+pub const URI_LIST: &str = "text/uri-list";
+/// A picture without a file: the screenshot's thumbnail when the capture was not saved.
+pub const PNG: &str = "image/png";
+/// The text types, the preferred first.
+pub const TEXTS: [&str; 4] = [
+    "text/plain;charset=utf-8",
+    "UTF8_STRING",
+    "text/plain",
+    "STRING",
+];
+
+/// Most files taken from one drop.
+pub const MAX_FILES: usize = 10_000;
+
+/// What was dropped, once read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dropped {
+    /// Local files and folders, in the order of the list.
+    Paths(Vec<PathBuf>),
+    /// Text: a selection dragged out of a browser or an editor, or addresses that are not
+    /// local files (`https://…`).
+    Text(String),
+}
+
+/// The type a drop is read in among `types`: the list of files first (Evidence offers it with
+/// its text), then text, then a picture alone. `None`: nothing the application can take.
+pub fn chosen(types: &[String]) -> Option<&'static str> {
+    std::iter::once(URI_LIST)
+        .chain(TEXTS)
+        .chain(std::iter::once(PNG))
+        .find(|wanted| types.iter().any(|t| t == wanted))
+}
+
+/// The bytes of `mime` as what they mean: a `text/uri-list`'s local files (its other
+/// addresses as text, one a line), or the text. A picture is saved by the reader, not here.
+pub fn read(mime: &str, bytes: &[u8]) -> Option<Dropped> {
+    let text = String::from_utf8_lossy(bytes);
+    if mime != URI_LIST {
+        let text = text.trim_end_matches('\0');
+        return (!text.is_empty()).then(|| Dropped::Text(text.to_owned()));
+    }
+    let lines: Vec<&str> = text
+        .split(['\r', '\n'])
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .take(MAX_FILES)
+        .collect();
+    let paths: Option<Vec<PathBuf>> = lines.iter().map(|l| local_path(l)).collect();
+    match paths {
+        Some(paths) if !paths.is_empty() => Some(Dropped::Paths(paths)),
+        // An address that is not a local file: the list goes as text, as typed by hand.
+        _ if !lines.is_empty() => Some(Dropped::Text(lines.join(" "))),
+        _ => None,
+    }
+}
+
+/// The path of a local `file://` address: no other host than this one, absolute, decoded,
+/// without `..`.
+pub fn local_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let path = if rest.starts_with('/') {
+        rest
+    } else {
+        // `file://localhost/…`, or this machine's name.
+        let slash = rest.find('/')?;
+        let host = &rest[..slash];
+        let here = host.eq_ignore_ascii_case("localhost")
+            || std::fs::read_to_string("/etc/hostname").is_ok_and(|h| h.trim() == host);
+        if !here {
+            return None;
+        }
+        &rest[slash..]
+    };
+    // A fragment or a query is not part of a file's path.
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let path = PathBuf::from(OsString::from_vec(decoded(path)?));
+    let clean = path.is_absolute()
+        && path
+            .components()
+            .all(|c| !matches!(c, Component::ParentDir | Component::CurDir));
+    clean.then_some(path)
+}
+
+/// `text` with its `%XX` turned back into bytes.
+fn decoded(text: &str) -> Option<Vec<u8>> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    (!out.contains(&0)).then_some(out)
+}
+
+/// Where a picture dropped without a file is saved: `$XDG_CACHE_HOME/sherlock/drops`, else
+/// `~/.cache/sherlock/drops`.
+pub fn drops_folder() -> Option<PathBuf> {
+    let cache = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    Some(cache.join("sherlock").join("drops"))
+}
+
+/// Saves the PNG `bytes` in `folder` under a new name, its path then typed as a dropped file.
+pub fn save_png(folder: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    use std::io::Write as _;
+    std::fs::create_dir_all(folder)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    for n in 0..100u32 {
+        let name = match n {
+            0 => format!("capture-{stamp}.png"),
+            n => format!("capture-{stamp}-{n}.png"),
+        };
+        let path = folder.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(bytes)?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("no free name"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn types(list: &[&str]) -> Vec<String> {
+        list.iter().map(|t| (*t).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_list_of_files_is_read_before_its_text_and_a_picture_last() {
+        // What Evidence offers: the list, GNOME's list, the portal's key, the text.
+        let evidence = types(&[
+            "x-special/gnome-copied-files",
+            "text/uri-list",
+            "application/vnd.portal.filetransfer",
+            "text/plain;charset=utf-8",
+        ]);
+        assert_eq!(chosen(&evidence), Some(URI_LIST));
+        // The screenshot's thumbnail: its picture, and its file when it was saved.
+        assert_eq!(
+            chosen(&types(&["image/png", "text/uri-list"])),
+            Some(URI_LIST)
+        );
+        assert_eq!(chosen(&types(&["image/png"])), Some(PNG));
+        // A browser's selection.
+        assert_eq!(
+            chosen(&types(&["text/html", "text/plain", "UTF8_STRING"])),
+            Some("UTF8_STRING")
+        );
+        assert_eq!(chosen(&types(&["text/html", "application/x-moz"])), None);
+    }
+
+    #[test]
+    fn a_list_of_files_gives_their_decoded_paths() {
+        let list = b"# from Evidence\r\nfile:///home/lea/Mes%20documents/rapport%C3%A9.pdf\r\nfile://localhost/tmp/a\r\n";
+        assert_eq!(
+            read(URI_LIST, list),
+            Some(Dropped::Paths(vec![
+                PathBuf::from("/home/lea/Mes documents/rapporté.pdf"),
+                PathBuf::from("/tmp/a"),
+            ]))
+        );
+        // The compositor's thumbnail ends its single line with CR LF as well.
+        assert_eq!(
+            read(URI_LIST, b"file:///home/lea/Images/capture.png\r\n"),
+            Some(Dropped::Paths(vec![PathBuf::from(
+                "/home/lea/Images/capture.png"
+            )]))
+        );
+    }
+
+    #[test]
+    fn addresses_that_are_not_local_files_are_taken_as_text() {
+        assert_eq!(
+            read(URI_LIST, b"https://sherlockos.org/\r\n"),
+            Some(Dropped::Text("https://sherlockos.org/".into()))
+        );
+        assert_eq!(local_path("file://autre-machine/etc/passwd"), None);
+        assert_eq!(local_path("file:///tmp/../etc/passwd"), None);
+        assert_eq!(local_path("file:///tmp/a%00b"), None);
+        assert_eq!(local_path("file:///tmp/%zz"), None);
+        assert_eq!(read(URI_LIST, b"# rien\r\n"), None);
+    }
+
+    #[test]
+    fn text_is_taken_as_it_is() {
+        assert_eq!(
+            read("text/plain", b"echo bonjour\n"),
+            Some(Dropped::Text("echo bonjour\n".into()))
+        );
+        assert_eq!(read("text/plain", b""), None);
+    }
+
+    #[test]
+    fn a_picture_without_a_file_is_saved_under_a_new_name() {
+        let folder = std::env::temp_dir().join(format!("sherlock-drops-{}", std::process::id()));
+        let first = save_png(&folder, b"\x89PNG").unwrap();
+        let second = save_png(&folder, b"\x89PNG").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(&first).unwrap(), b"\x89PNG");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

@@ -222,13 +222,34 @@ impl Grid<'_> {
     fn keyboard(&self, event: &keyboard::Event, state: &mut State, shell: &mut Shell<'_, Message>) {
         match event {
             keyboard::Event::ModifiersChanged(modifiers) => state.modifiers = *modifiers,
+            // A release goes to a program that asked for them (kitty's protocol, lot T-13).
+            keyboard::Event::KeyReleased {
+                key,
+                modified_key,
+                location,
+                modifiers,
+                ..
+            } if self.focused && crate::kitty::active(self.pane.mode()) => {
+                let event = crate::kitty::KeyEvent {
+                    key: &input::keypad(key, *location, None),
+                    shifted: modified_key,
+                    location: *location,
+                    modifiers: *modifiers,
+                    text: None,
+                    press: crate::kitty::Press::Up,
+                };
+                if let Some(bytes) = crate::kitty::encode(&event, self.pane.mode()) {
+                    self.pane.write(bytes);
+                }
+            }
             keyboard::Event::KeyPressed {
                 key,
+                modified_key,
                 physical_key,
                 location,
                 modifiers,
                 text,
-                ..
+                repeat,
             } if self.focused && !shell.is_event_captured() => {
                 let key = &input::keypad(key, *location, text.as_deref());
                 let accept = matches!(key, keyboard::Key::Named(keyboard::key::Named::ArrowRight))
@@ -243,8 +264,26 @@ impl Grid<'_> {
                     self.publish(shell, GridEvent::Shortcut(action));
                 } else if let Some(action) = input::shortcut(key, *physical_key, *modifiers) {
                     self.publish(shell, GridEvent::Shortcut(action));
-                } else if let Some(bytes) =
-                    input::bytes(key, text.as_deref(), *modifiers, self.pane.mode())
+                } else if let Some(bytes) = crate::kitty::active(self.pane.mode())
+                    .then(|| {
+                        crate::kitty::encode(
+                            &crate::kitty::KeyEvent {
+                                key,
+                                shifted: modified_key,
+                                location: *location,
+                                modifiers: *modifiers,
+                                text: text.as_deref(),
+                                press: if *repeat {
+                                    crate::kitty::Press::Repeat
+                                } else {
+                                    crate::kitty::Press::Down
+                                },
+                            },
+                            self.pane.mode(),
+                        )
+                    })
+                    .flatten()
+                    .or_else(|| input::bytes(key, text.as_deref(), *modifiers, self.pane.mode()))
                 {
                     self.pane.write(bytes);
                     state.hovered = None;
