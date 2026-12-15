@@ -15,7 +15,7 @@ evidence-projects = Projets
 evidence-trash = Corbeille
 evidence-devices = Appareils
 evidence-network = Réseau
-evidence-network-no-gio = Impossible de se connecter à un serveur : gvfs (la commande gio) n'est pas installé.
+evidence-network-no-gio = Impossible de se connecter à un serveur : gvfs (la commande gio) n'est pas installé.
 evidence-network-credentials = Ce serveur demande un nom d'utilisateur et un mot de passe.
 evidence-network-timeout = Le serveur ne répond pas. Vérifie ta connexion, puis réessaie.
 evidence-network-no-folder = Le serveur est monté, mais il ne contient aucun dossier à ouvrir.
@@ -184,7 +184,7 @@ evidence-keep-both = Garder les deux
 evidence-skip = Ignorer
 evidence-path-copied = Chemin copié.
 evidence-trash-emptied = La Corbeille est vide.
-evidence-empty-trash-question = Vider la Corbeille ?
+evidence-empty-trash-question = Vider la Corbeille ?
 evidence-cancel = Annuler
 evidence-confirm-empty = Vider
 evidence-empty-folder = Ce dossier est vide.
@@ -193,7 +193,7 @@ evidence-no-match = Aucun résultat.
 evidence-no-preview = Aucun aperçu disponible pour ce fichier.
 evidence-nothing-selected = Sélectionne un fichier pour afficher son aperçu.
 evidence-location = Emplacement
-evidence-invalid-name = Ce nom n'est pas valide. Il ne peut pas être vide ni contenir « / ».
+evidence-invalid-name = Ce nom n'est pas valide. Il ne peut pas être vide ni contenir « / ».
 evidence-into-itself = Impossible de placer un dossier dans lui-même.
 evidence-not-allowed = Tu n'as pas l'autorisation de faire cela ici.
 evidence-not-found = Ce fichier n'existe plus.
@@ -261,14 +261,14 @@ evidence-tags-refused = { $count ->
     [one] Impossible d'étiqueter un élément.
    *[other] Impossible d'étiqueter { $count } éléments.
 }
-evidence-network-failed = Impossible de se connecter : { $why }
+evidence-network-failed = Impossible de se connecter : { $why }
 evidence-connecting = Connexion à { $server }…
 evidence-login-title = Se connecter à { $server }
-evidence-token = { $name } : { $chosen }
+evidence-token = { $name } : { $chosen }
 evidence-free-space = { $size } libres
 evidence-model-of = { $model } de { $size }
 evidence-volume-of = Volume de { $size }
-evidence-disguised = Attention : malgré son nom en .{ $extension }, ce fichier est { $real }.
+evidence-disguised = Attention : malgré son nom en .{ $extension }, ce fichier est { $real }.
 evidence-search-placeholder = Rechercher dans { $folder }
 evidence-branch = branche { $name }
 evidence-kind-from-extension = Fichier { $extension }
@@ -298,16 +298,16 @@ evidence-done-skipping = { $count ->
    *[other] Terminé. { $count } fichiers spéciaux (sockets ou périphériques) ont été ignorés.
 }
 evidence-taken-many = { $others ->
-    [one] « { $first } » et un autre élément existent déjà dans ce dossier.
-   *[other] « { $first } » et { $others } autres éléments existent déjà dans ce dossier.
+    [one] « { $first } » et un autre élément existent déjà dans ce dossier.
+   *[other] « { $first } » et { $others } autres éléments existent déjà dans ce dossier.
 }
 evidence-empty-trash-detail = { $count ->
     [one] L'élément de la Corbeille sera supprimé définitivement. Cette action est irréversible.
    *[other] Les { $count } éléments de la Corbeille seront supprimés définitivement. Cette action est irréversible.
 }
 evidence-in-git = { $size }, { $state } dans git
-evidence-already-exists = « { $name } » existe déjà dans ce dossier.
-evidence-system-error = Le système a refusé l'opération : { $detail }
+evidence-already-exists = « { $name } » existe déjà dans ce dossier.
+evidence-system-error = Le système a refusé l'opération : { $detail }
 
 # Archives (lot E-28).
 evidence-extract = Extraire

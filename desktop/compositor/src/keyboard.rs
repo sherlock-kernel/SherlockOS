@@ -215,7 +215,9 @@ impl State {
         let config = self.keyboard_setting.config.clone();
         let wanted = Layout::chosen(&config, Layout::system());
         if self.keyboard_setting.applied.as_ref() != Some(&wanted) {
-            match keyboard.set_xkb_config(self, wanted.xkb()) {
+            // xkb starts the new keymap with no lock: Caps Lock and Num Lock stay as they were,
+            // without a pill (lot D-80a).
+            match self.keeping_locks(|state| keyboard.set_xkb_config(state, wanted.xkb())) {
                 Ok(()) => {
                     tracing::info!(layout = ?wanted, "keyboard layout");
                     self.keyboard_setting.applied = Some(wanted);
