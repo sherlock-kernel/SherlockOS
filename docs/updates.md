@@ -137,7 +137,7 @@ until it ends; the next one starts ours. It never fails.
 
 Memory swap (lot S-40, ADR 0071, `docs/disk.md`): `sherlockos-base` brings zram (`zram-generator`
 and SherlockOS's settings in `/usr/lib/systemd/zram-generator.conf`) and the kernel's settings for
-it, which every system gets with the update. The migration `0016-swap` starts zram at once and
+it, which every system gets with the update. The migration `0016-swap` turns zram on at once (`dev-zram0.swap`, which sets the device up) and
 reads the kernel's settings again, then, on SherlockOS's layout (btrfs, `@log` on `/var/log`),
 makes the subvolume `@swap` on `/swap` from the line of `@log`, as `0009-containers` does, and runs
 `sherlockos-swapfile --now`, which makes the swap file and turns it on when the disk has 64 GiB
@@ -435,8 +435,9 @@ anything is published:
 5. **The comparison**: the lines of both states must be the same, but for the patterns of
    `distro/tests/upgrade/expected-differences`: the packages and their versions, the units
    enabled and active, the subvolumes and the default one, `fstab` (UUIDs left out), the kernel's
-   command line, the initramfs's `HOOKS`, `os-release`, the last migration applied, the files of
-   the EFI partition, whether GRUB's modules there are those of the `grub` installed, and its
+   command line, the initramfs's `HOOKS`, `os-release`, the last migration applied, the lines of
+   greetd's PAM service (lot UX-04b: an updated system logs in through those of a new
+   installation, where the user's journey types the password), the files of the EFI partition, whether GRUB's modules there are those of the `grub` installed, and its
    menu. A difference fails the job, and `publish` with it. The differences, the states and the
    serial logs are in the `upgrade` artifact.
 
