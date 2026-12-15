@@ -4523,6 +4523,53 @@ fn dragging_still_works_after_a_click_and_a_shift_click_through_the_widgets() {
     assert_eq!(dragged(&sent).map(|d| d.len()), Some(9));
 }
 
+/// « Se connecter à un serveur… » (lot E-33): Ctrl+K opens the sheet; an address typed fills the
+/// fields and the fields write the address; a wrong one says why without connecting; the sheet
+/// holds the keyboard, and Escape closes it.
+#[test]
+fn the_server_sheet_reads_an_address_and_holds_the_keyboard() {
+    use crate::app::{ServerField, ServerMessage};
+    use crate::remote::Protocol;
+    let mut bench = Bench::new("connect");
+    bench.select("a.txt");
+    bench.ctrl("k");
+    assert!(bench.app.remote.sheet.is_some());
+    let input = |field, text: &str| Message::Server(ServerMessage::Input(field, text.into()));
+    bench.send(input(
+        ServerField::Address,
+        "sftp://ada:secret@nas.local:2222/srv",
+    ));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert_eq!(sheet.protocol, Some(Protocol::Sftp));
+    assert_eq!(
+        (
+            sheet.host.as_str(),
+            sheet.port.as_str(),
+            sheet.user.as_str()
+        ),
+        ("nas.local", "2222", "ada")
+    );
+    assert_eq!(
+        (sheet.password.as_str(), sheet.folder.as_str()),
+        ("secret", "/srv")
+    );
+    // The fields write the address, never with the password.
+    bench.send(Message::Server(ServerMessage::Protocol(Protocol::Ftps)));
+    bench.send(input(ServerField::Port, ""));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert_eq!(sheet.address, "ftps://ada@nas.local/srv");
+    // A host ssh would read as an option is refused before anything runs.
+    bench.send(input(ServerField::Host, "-oProxyCommand=x"));
+    bench.send(Message::Server(ServerMessage::Submit));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert!(sheet.error.is_some() && !sheet.waiting);
+    // The keys of the list do nothing behind the sheet.
+    bench.press(Named::Delete);
+    assert!(bench.path("projet/a.txt").exists());
+    bench.press(Named::Escape);
+    assert!(bench.app.remote.sheet.is_none());
+}
+
 /// The window drawn at `scale` over a background of `under`, as the compositor would over the
 /// desktop: RGBA rows from the top.
 fn over(app: &App, scale: f32, under: iced::Color) -> ::image::RgbaImage {

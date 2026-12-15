@@ -29,6 +29,8 @@ pub mod prefs;
 pub mod preview;
 pub mod probe;
 pub mod properties;
+pub mod remote;
+pub mod saved_servers;
 pub mod selection;
 pub mod session;
 pub mod shell;

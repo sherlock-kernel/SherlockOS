@@ -127,6 +127,10 @@ name = "sidebar_seam"
 required-features = ["iced", "layer-shell"]
 
 [[test]]
+name = "sidebar_foot"
+required-features = ["iced", "layer-shell"]
+
+[[test]]
 name = "scroll"
 required-features = ["iced"]
 

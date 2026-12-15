@@ -79,3 +79,5 @@ sherlock-app-dismiss = Fermer le message
 sherlock-app-pin = Épingler la conversation
 sherlock-app-unpin = Retirer des conversations épinglées
 sherlock-app-pinned = Épinglées
+sherlock-app-unfold = Afficher les étapes
+sherlock-app-fold = Masquer les étapes

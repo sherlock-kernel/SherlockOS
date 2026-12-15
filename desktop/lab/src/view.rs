@@ -111,9 +111,8 @@ impl App {
         for section in Section::ALL {
             let count = match section {
                 Section::Templates | Section::Tools => None,
-                _ => self
-                    .listed(section == Section::Sandboxes)
-                    .map(|c| c.len().to_string()),
+                Section::Sandboxes => self.sandboxes.listed().map(|s| s.len().to_string()),
+                Section::Containers => self.listed().map(|c| c.len().to_string()),
             };
             sections = sections.push(ui::nav_item(
                 section.icon(),
@@ -166,7 +165,7 @@ impl App {
             (Section::Containers, Some(logs)) => (self.logs_heading(logs), self.logs_view(logs)),
             (Section::Containers, None) => {
                 let refresh = self
-                    .listed(false)
+                    .listed()
                     .map(|_| ui::secondary_button(t::REFRESH.get(), Some(Message::Refresh)).into());
                 (
                     heading(self.section.label(), self.section.line(), refresh),
@@ -174,8 +173,13 @@ impl App {
                 )
             }
             (Section::Sandboxes, _) => {
-                let new = self.listed(true).filter(|_| self.form.is_none()).map(|_| {
-                    ui::primary_button(t::NEW_SANDBOX.get(), Some(Message::NewSandbox)).into()
+                let s = &self.sandboxes;
+                let new = (s.ready() && s.form.is_none() && s.listed().is_some()).then(|| {
+                    ui::primary_button(
+                        t::NEW_SANDBOX.get(),
+                        Some(Message::Sandbox(crate::app::Bac::New)),
+                    )
+                    .into()
                 });
                 (
                     heading(self.section.label(), self.section.line(), new),
@@ -205,7 +209,7 @@ impl App {
 
     /// « Conteneurs »: Docker's state when it cannot list them, with what to do.
     fn containers_section(&self) -> Element<'_, Message> {
-        match self.listed(false) {
+        match self.listed() {
             Some(containers) => self.container_list(containers),
             None => self.engine_notice(),
         }
