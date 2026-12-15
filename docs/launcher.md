@@ -418,17 +418,26 @@ Every opening fades the panel in from a scale of 0.96, around the middle of its 
 a click beside, the shortcut again, the applications view opening), fades it out the same way
 before the surface goes. Frames are asked for only while it moves.
 
-The results move too (lot P-02d), on one spring without overshoot (`launcher::LIST_SPRING`,
-`motion::LIST_SPRING`, ratio 0.97, settled in about 250 ms), so that a row never passes its place
-nor the panel its height:
+The results move too (lots P-02d, A-56), and nothing ever travels across something else:
 
 | What | How |
 | --- | --- |
-| A result still there after a key | Slides from where it is drawn to its new place: nothing jumps when the results reorder |
-| A new result, a new section label | Fades in over 160 ms (`APPEAR`, `motion::LIST_APPEAR`) while it comes down 8 pixels to its place (`APPEAR_OFFSET`) |
-| A result gone | Leaves at once: the rows that stay slide over its place |
-| The panel | Its height follows the rows, growing or shrinking, its content cut to it |
-| The selection | A veil under the rows (`launcher::selection`) that slides from one row to the next, with the arrows and when the results move |
+| A result still at its place after a key | Stays as it is: no blink, no move |
+| A new result, a new section label, or one whose place changed | Arrives in its own slot as every row of the desktop does (`motion::Appear::ROW`: fades in over 160 ms while it rises 8 pixels into place), the next ones 30 ms after each other (`motion::stagger`); nothing it draws leaves its slot (`reveal(..).clip_margin(0.0)`) |
+| A result gone | Leaves at once |
+| The panel | Its height follows the rows on `launcher::LIST_SPRING` (`motion::spring::FIRM`, ratio 0.97, never past its height), its content cut to it |
+| The selection | A veil under the rows (`launcher::selection`). The arrows slide it from one row to the next on `motion::spring::BRISK`, the spring of what follows the selection; « Ctrl K » and « Entrée » show on the row as it reaches it. When the results change it is under the selected row at once, and arrives with it when that row arrives: it never slides over arriving rows nor shows on an empty slot |
+
+A row is one motion: its tile, its words, its keys and the veil under it take one opacity and one
+rise, computed once per frame (`Launcher::drawn`, `Launcher::veil`). A view is built inside
+`color::with_opacity` of its fade and drawn by `animated::reveal` at the same opacity, as in the
+applications view and the dock: a color taken when the view is built (a title, an icon's
+opacity, `raster`'s images) and one taken when it is drawn (a style) fade together. Lot A-56
+fixed the launcher, which did not: its titles, its application icons and its glyphs showed whole
+while their row faded in and while the panel faded out, and the rows that slid to a new place
+crossed the others, the pointer's hover (found by iced in a row's final slot) sliding with them.
+With « Réduire les animations » everything is at its end at once: the panel opens and closes,
+the rows and the veil are in place.
 
 Each item of the list is known by its section and its title (and its rank among the results of
 the same title), so a result is followed from one query to the next. An opening starts at rest:
@@ -460,7 +469,7 @@ to the results as they were, selection included; typing searches again. The sele
 
 The other results (calculator, system, settings, Sherlock) have none: Ctrl + K leaves them. The
 actions are rows as any other (`Hit::actions`, filled by their source; the dock's added by the
-launcher), so the keys, the slides and the panel's height are the results'.
+launcher), so the keys, the arrivals and the panel's height are the results'.
 
 ![The actions of an application](../desktop/launcher/screenshots/launcher-menu.png)
 
@@ -736,6 +745,16 @@ RUST_LOG=launcher=debug cargo run -p launcher
 - the board of the typing (`the_typing_board`, ignored, slow: `cargo test -p launcher --test
   launcher -- --ignored board`): the opening, then « e », « ed » and an arrow down, frames 0,
   40, 80 and 240 ms after, in both themes, in `target/tmp/launcher-board.png`;
+- motion, frame by frame (`tests/motion.rs`, lot A-56): fifteen transitions (typing, a section
+  appearing above, the arrows, the actions and back, nothing found, the empty search) stepped at
+  16 frames from 0 to 600 ms: the slots never overlap, nothing is drawn further than a row's rise
+  from its slot, the veil is under the selected row or on its way from the last one, and arrives
+  with its row; a row still at its place stays, the others arrive in turn; half-way through
+  their arrival nothing of the rows stands out more than their opacity allows, nor of the panel
+  as it closes (pixels); with reduced motion nothing is ever mid-way. Its board (ignored:
+  `cargo test -p launcher --test motion -- --ignored board`) draws each transition, Sherlock's
+  panel and the closing at 0, 16, 33, 66, 100 and 200 ms, in both themes, in
+  `target/tmp/launcher-motion.png`;
 - sources (`tests/sources.rs`): the order of the sections (applications, system, settings,
   files, Sherlock last; the calculator first), an empty query showing nothing; an application
   started kept in a temporary recents' file, then shown alone under « Récents » on an empty query
