@@ -377,6 +377,7 @@ Code and Docker.
 | A-38 | Errors and empty states: failures with their action, a welcome with suggestions | Done |
 | A-39 | Polish and wording across Sherlock's surfaces | Done |
 | A-40 | The launcher never stays in Sherlock's panel: Super or Super + Space come back to a new search, every opening is a search, « Reprendre la conversation » or Tab bring the conversation back, a question from the search is a new conversation | Done |
+| A-42 | A key for Sherlock: Super + S, the Copilot key and the assistant key open his panel; with a query typed, they hand it over | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base

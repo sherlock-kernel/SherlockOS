@@ -387,6 +387,7 @@ still running keeps running in the service, and its consents in the compositor's
 | Tab | Hands the query to Sherlock in a new conversation; on an empty field, brings his last conversation back (lot A-40) |
 | Escape | Closes the launcher; over Sherlock's panel, comes back to a new search |
 | Super, Super + Space | Opens the launcher on a new search; closes it over a search; over Sherlock's panel, comes back to a new search (lot A-40) |
+| Super + S, the Copilot key, the assistant key | Opens Sherlock's panel, closes it when it shows; over a search being typed, hands the query to him in a new conversation (lot A-42) |
 
 Every opening fades the panel in from a scale of 0.96, around the middle of its top edge
 (`launcher::OPEN_SCALE`, `OPEN_SPRING`), and every closing, whatever its cause (Escape, a start,
@@ -482,6 +483,10 @@ them (`sherlockos-session`). The service:
   click on Sherlock's head in the bar, or on Sherlock in the dock (lot D-21o). Asked again while
   the panel shows Sherlock, it closes. A conversation older than `RESUME_FOR` is not shown
   again: the panel opens on a new one (lot A-40).
+- `launcher --sherlock` sends `sherlock` the same way (lot A-42): the compositor starts it for
+  Super + S, the Copilot key and the assistant key. Over a search being typed, `sherlock` hands
+  the query to him in a new conversation, as Tab does. Without a service, it opens the launcher
+  as the shortcut does.
 - on `toggle` while Sherlock's panel shows, comes back to a new search instead of hiding (lot
   A-40, see Sherlock).
 
