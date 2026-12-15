@@ -34,6 +34,7 @@ mod columns;
 mod gallery;
 mod grid;
 mod path;
+mod pick;
 mod search;
 
 /// An icon of the theme, `size` square, centered.
@@ -157,7 +158,16 @@ impl App {
             self.tab_bar(),
             self.filter_bar(),
         ];
-        let bottom = column![ui::divider(), self.status_bar()];
+        // The file picker's bar, above the status bar (lot D-75).
+        let bottom = match &self.picking {
+            Some(picking) => column![
+                ui::divider(),
+                self.pick_bar(picking),
+                ui::divider(),
+                self.status_bar()
+            ],
+            None => column![ui::divider(), self.status_bar()],
+        };
         let page = column![
             container(top).width(Length::Fill).style(theme::window),
             middle,
@@ -228,6 +238,9 @@ impl App {
         if let Some(search) = &self.chooser {
             layers.push(self.chooser(search));
         }
+        if let Some(replace) = self.pick_replace_dialog() {
+            layers.push(replace);
+        }
         layers
     }
 
@@ -245,13 +258,22 @@ impl App {
                 Message::Window(WindowAction::Close),
             ],
         );
-        let line = row![
-            badge,
-            ui::body(t::APP_NAME).font(typography::UI_SEMIBOLD),
-            ui::body(self.location_name()).color(color::palette().text_tertiary),
-            space::horizontal(),
-            controls,
-        ]
+        // The picker says what it asks and for whom (lot D-75).
+        let line = match &self.picking {
+            Some(picking) => row![
+                badge,
+                self.pick_title(picking),
+                space::horizontal(),
+                controls
+            ],
+            None => row![
+                badge,
+                ui::body(t::APP_NAME).font(typography::UI_SEMIBOLD),
+                ui::body(self.location_name()).color(color::palette().text_tertiary),
+                space::horizontal(),
+                controls,
+            ],
+        }
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);
         let (left, right) = metrics::TITLE_BAR_PADDING;
