@@ -2949,6 +2949,7 @@ fn the_dynamic_lock_takes_a_paired_phone() {
         assert_eq!(app.settings.dynamic_lock.phone, Some(address));
         let _ = app.update(Message::Set(Change::Sensitivity(Sensitivity::High)));
         let _ = app.update(Message::DynamicLock(Msg::Service(Some("near".into()))));
+        app.finish_writes();
         app.settle();
         let text = fs::read_to_string(&app.paths.dynamic_lock).expect("written");
         assert!(text.contains("enabled = true"), "{text}");
@@ -2968,6 +2969,7 @@ fn the_dynamic_lock_takes_a_paired_phone() {
         drop(ui);
         // Switched off, the phone stays chosen for next time.
         let _ = app.update(Message::Set(Change::DynamicLock(false, None)));
+        app.finish_writes();
         let text = fs::read_to_string(&app.paths.dynamic_lock).expect("written");
         assert!(text.contains("enabled = false"), "{text}");
         assert!(text.contains("phone = A4:C3:F0:12:34:56"), "{text}");
