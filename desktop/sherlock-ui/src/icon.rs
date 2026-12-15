@@ -131,6 +131,8 @@ pub enum Icon {
     /// A fan, three blades around their hub: Control Room's « Ventilateurs » page (lot Q-275),
     /// which had borrowed the restart arrow, as round as the Updates page's.
     Fan,
+    /// A new tab: Evidence's tab bar (lot E-37), the plus of Inquiry's.
+    Plus,
 }
 
 /// The sides, in pixels, of the reductions of the picture icons: twice the small, the usual
@@ -164,7 +166,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 70] = [
+    pub const ALL: [Self; 71] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -235,6 +237,7 @@ impl Icon {
         Self::Star,
         Self::Gauge,
         Self::Fan,
+        Self::Plus,
     ];
 
     /// The name of a picture icon, that of its source `icons/interface/<name>.png`; `None` for
@@ -298,6 +301,7 @@ impl Icon {
             Self::Check => "M5 12.5l4.5 4.5L19 7.5",
             Self::Search => "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13zM15.3 15.3L20 20",
             Self::Close => "M6 6l12 12M18 6L6 18",
+            Self::Plus => "M12 5v14M5 12h14",
             Self::Network => {
                 "M3 9.5a13 13 0 0 1 18 0M6.2 13a8.5 8.5 0 0 1 11.6 0M9.4 16.4a4 4 0 0 1 5.2 0M12 19.5h.01"
             }
