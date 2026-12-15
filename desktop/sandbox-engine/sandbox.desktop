@@ -4,7 +4,6 @@ Name=Bac à sable
 GenericName=Machine virtuelle jetable
 Comment=Un Linux jetable dans une machine virtuelle, effacé quand tu fermes son terminal
 Exec=sherlockos-terminal --sandbox linux -e sherlockos-sandbox quick linux
-Icon=lab
 Terminal=false
 Categories=Development;System;
 Keywords=bac à sable;sandbox;machine virtuelle;vm;microvm;jetable;essai;linux;
