@@ -1,0 +1,1146 @@
+Upstream pull request 149 (https://github.com/t4t5/owly/pull/149, head 8f154eb5, by
+NorviTechGH): owly-radio's stock-kernel 5 GHz injection quirks for mt7921e, exclusive mode
+through a hidden access point (hostapd). Merged on b611c302; the conflict in quirks.rs resolved
+by keeping both checks (tx_rate, then ap_peer_sta). Drop it when upstream merges the pull request.
+
+diff --git a/README.md b/README.md
+index a994c9f..370acb8 100644
+--- a/README.md
++++ b/README.md
+@@ -117,6 +117,7 @@ Make sure you set your phone's Airdrop setting to "Everyone for 10 minutes".
+ |---|---|---|---|
+ | MediaTek MT7925 | `mt7925e` | ✅ Shared | Framework 13, `14c3:0717`, Omarchy 4.0.4 (kernel 7.2.5) |
+ | MediaTek MT7612U (USB) | `mt76x2u` | ✅ Exclusive | `0e8d:7612` (kernel 7.2.9) |
++| MediaTek MT7922 (RZ616) | `mt7921e` | ✅ Exclusive (opt-in) | • Minisforum MS-A2, `14c3:0616`, NixOS 26.05 (kernels 6.18 and 7.2.5)<br>• Micro-Star International Co., Ltd. MS-7E12, `14c3:0616`, Ubuntu 26.04.1 LTS (kernel 7.0.0) |
+ | Realtek RTL8822BE | `rtw88_8822be` | ✅ Exclusive; shared untested | Crosshair VII Hero, `10ec:b822`, NixOS 26.11 (kernel 7.2.9) |
+ | Realtek RTL8851BE | `rtw89_8851be` | ✅ Shared | ASUSTeK COMPUTER INC. ASUS Vivobook 14 X1404VAPBF_X1404VA, `10ec:b851`, openSUSE Tumbleweed (kernel 7.3.0) |
+ | Realtek RTL8852AE | `rtw89_8852ae` | ✅ Shared | • ThinkPad P14s Gen 2a, `10ec:8852`, Ubuntu 26.04.1 (kernel 7.0)<br>• LENOVO ThinkPad T14 Gen 2a, `10ec:8852`, Omarchy (kernel 7.2.8) |
+@@ -137,7 +138,6 @@ Make sure you set your phone's Airdrop setting to "Everyone for 10 minutes".
+ | Intel BE (Panther Lake) | `iwlwifi` | ✅ Exclusive | XPS 16, `8086:e440`, Arch (kernel 7.2) |
+ | Intel BE200 | `iwlwifi` | ✅ Exclusive | • GEEKOM IT13 Max, `8086:272b`, Omarchy 4.0.4 (kernel 7.2.5)<br>• LENOVO Legion Pro 7 16IAX10H, `8086:272b`, Arch Linux (kernel 7.3.4) |
+ | MediaTek MT7921 | `mt7921e` | ⚠️ Exclusive, opt-in; shared fails ([#14](https://github.com/t4t5/owly/issues/14)) | `14c3:7961`, CachyOS (kernel 7.2.9) |
+-| MediaTek MT7922 (RZ616) | `mt7921e` | ⚠️ Exclusive, opt-in; shared fails ([#14](https://github.com/t4t5/owly/issues/14)) | Minisforum MS-A2, `14c3:0616`, NixOS 26.05 (kernels 6.18 and 7.2.5) |
+ | MediaTek MT7927 | `mt7925e` | ❌ Shared: never heard; active monitor (opt-in) sends, but receiving times out ([#44](https://github.com/t4t5/owly/issues/44)) | TP-Link Archer TBE550E, `14c3:7927`, CachyOS (kernel 7.2.9) |
+ | Realtek RTL8821CE | `rtw88_8821ce` | ❌ Shared: OWL syncs but no transfer, Wi-Fi often lost after ([#60](https://github.com/t4t5/owly/issues/60)); exclusive receives nothing | HP laptop, `10ec:c821`, Omarchy (kernel 7.2.5) |
+ | Realtek RTL8821AU (USB) | `rtw88_8821au` | ❌ Exclusive: AWDL syncs but no data gets through ([#93](https://github.com/t4t5/owly/issues/93)); shared untested | TP-Link Archer T2U Plus, `2357:0120`, Ubuntu 24.04.5 (kernel 7.0) |
+diff --git a/crates/owly-radio/drivers.toml b/crates/owly-radio/drivers.toml
+index ecb7b11..649b26c 100644
+--- a/crates/owly-radio/drivers.toml
++++ b/crates/owly-radio/drivers.toml
+@@ -45,6 +45,14 @@
+ #                the driver can LDPC-encode injected frames, for owly-awdl's
+ #                rate selection (not used yet)
+ #                (default false)
++#   tx_pae_fixrate
++#                tag monitor injections with ETH_P_PAE (0x888e) via sendto so
++#                mac80211's control-port path sets IEEE80211_TX_CTL_USE_MINRATE
++#                and mt76 uses MT_TXD2_FIX_RATE OFDM on 5 GHz (default false)
++#   ap_peer_sta  register each valid AWDL peer as an unauthorized station
++#                (AUTHORIZED=0) on exclusive mode's hidden AP interface for a
++#                per-peer hardware WCID, cleaning up on peer expiry and stop
++#                (default false)
+ #   issues       known problems, one sentence each, which the probe reports
+ #   notes        the hardware, and what was observed
+ 
+@@ -71,12 +79,14 @@ notes = "MediaTek MT7927 (TP-Link Archer TBE550E, 14c3:7927, kernel 7.2.9), on t
+ 
+ [drivers.mt7921e]
+ status = "untested"
+-mode = "active-monitor"
+-channels = [6]
++mode = "exclusive"
++mt76_pm_off = true
++tx_pae_fixrate = true
++ap_peer_sta = true
+ issues = [
+-    "This card sends injected unicast at 1 Mbit/s whatever rate is asked for, and not at all on 5 GHz, so discovery and the handshake often stall. Close and reopen the share sheet to retry.",
++    "Stock-kernel 5 GHz injection uses an opt-in hidden AP with ETH_P_PAE fixed-rate tagging and unauthorized peer STA entries (https://github.com/t4t5/owly/issues/14, https://github.com/t4t5/owly/issues/124); shared mode fails.",
+ ]
+-notes = "MediaTek MT7921 (14c3:7961, kernel 7.2.9) and MT7922 (14c3:0616, kernels 6.18 and 7.2.5). No ad-hoc mode. Both ways with an iPhone on channel 6, but not reliably: a full frame at 1 Mbit/s CCK fills most of the one slot in sixteen the phone spends on channel 6. Shared mode fails (https://github.com/t4t5/owly/issues/14). On 44, none of 132 injected unicast frames reached the air; on 6, 115 of 121 did."
++notes = "MediaTek MT7921 (14c3:7961) and MT7922 (14c3:0616, 14c3:7922). No ad-hoc mode, and stock mt7921e ignores radiotap rates on injected unicast data (falling back to 1 Mbit/s CCK and dropping on 5 GHz). Exclusive mode runs a hidden AP (hostapd) with ETH_P_PAE injection (triggering IEEE80211_TX_CTL_USE_MINRATE -> mt76 MT_TXD2_FIX_RATE at 24 Mbit/s OFDM on 5 GHz) and unauthorized nl80211 peer stations (AUTHORIZED=0) for per-peer WTBL WCIDs. Verified with owly test-card on MT7922 (14c3:0616, Ubuntu 26.04.1, kernel 7.0.0-43-generic, US regdom, channel 149): both directions with an iPhone (2.7 MB received, test PNG sent in 7.6 s) and 60/60 Wi-Fi replies with 0 s gap after teardown. MT7921 (14c3:7961) and 14c3:7922 still need test-card confirmation."
+ 
+ [drivers.mt76x2u]
+ status = "tested"
+diff --git a/crates/owly-radio/src/injection/mod.rs b/crates/owly-radio/src/injection/mod.rs
+index 831e3bc..6b2ccfd 100644
+--- a/crates/owly-radio/src/injection/mod.rs
++++ b/crates/owly-radio/src/injection/mod.rs
+@@ -36,7 +36,7 @@ use crate::radio::{Backend, Capabilities, Error, Link, LinkState, PeerInfo};
+ 
+ use crate::config::{CONFIG, Config};
+ use crate::journal::Journal;
+-use crate::native::Native;
++use crate::native::{self, Native};
+ use crate::quirks::Quirks;
+ use crate::rundir::RunDir;
+ use crate::sys::{Ops, System};
+@@ -128,7 +128,13 @@ impl Awdl for Native {
+ /// second, `awdl0`, and publishing its valid peers on the last. Blocking.
+ /// owly-awdl's [`Native`] outside tests.
+ pub type StartAwdl = Arc<
+-    dyn Fn(&str, &str, owly_awdl::Config, watch::Sender<Vec<PeerInfo>>) -> io::Result<Box<dyn Awdl>>
++    dyn Fn(
++            &str,
++            &str,
++            owly_awdl::Config,
++            native::Options,
++            watch::Sender<Vec<PeerInfo>>,
++        ) -> io::Result<Box<dyn Awdl>>
+         + Send
+         + Sync,
+ >;
+@@ -152,8 +158,10 @@ struct Live {
+ 
+ impl Injection {
+     pub fn new(ops: Arc<dyn Ops>, settings: Settings) -> Self {
+-        let start: StartAwdl = Arc::new(|monitor, tap, cfg, peers| {
+-            Ok(Box::new(Native::start(monitor, tap, cfg, peers)?))
++        let start: StartAwdl = Arc::new(|monitor, tap, cfg, opts, peers| {
++            Ok(Box::new(Native::start_with(
++                monitor, tap, cfg, opts, peers,
++            )?))
+         });
+         Injection::with_awdl(ops, settings, start)
+     }
+@@ -240,12 +248,14 @@ impl Injection {
+         let (stop, stopped) = watch::channel(false);
+         let announce = prepared.announce;
+         let cfg = prepared.awdl;
++        let native_opts = prepared.native;
+         let mac = cfg.addr;
+         let start = self.start_awdl.clone();
+-        let started =
+-            tokio::task::spawn_blocking(move || start(MONITOR, AWDL_IFACE, cfg, peers_tx))
+-                .await
+-                .map_err(|e| Error::no_radio(e.to_string()))?;
++        let started = tokio::task::spawn_blocking(move || {
++            start(MONITOR, AWDL_IFACE, cfg, native_opts, peers_tx)
++        })
++        .await
++        .map_err(|e| Error::no_radio(e.to_string()))?;
+         let node = match started {
+             Ok(n) => n,
+             Err(e) => {
+diff --git a/crates/owly-radio/src/injection/setup.rs b/crates/owly-radio/src/injection/setup.rs
+index 2c5beb2..a567537 100644
+--- a/crates/owly-radio/src/injection/setup.rs
++++ b/crates/owly-radio/src/injection/setup.rs
+@@ -29,6 +29,8 @@ pub(crate) struct Prepared {
+     pub mode: Mode,
+     /// What to start owly-awdl with.
+     pub awdl: owly_awdl::Config,
++    /// Linux-specific monitor injection and AP peer-station options.
++    pub native: crate::native::Options,
+     pub announce: Announce,
+     /// The hidden AP's hostapd, when the mode runs one.
+     pub hostapd: Option<Child>,
+@@ -335,9 +337,15 @@ impl Setup<'_> {
+         }
+         awdl.amsdu = self.settings.tx_amsdu;
+         awdl.unicast_groups = self.station.quirk.unicast_groups;
++        let native = crate::native::Options {
++            tx_pae_fixrate: self.station.quirk.tx_pae_fixrate,
++            peer_sta_iface: (self.station.quirk.ap_peer_sta && hostapd.is_some())
++                .then(|| AP.to_string()),
++        };
+         Prepared {
+             mode,
+             awdl,
++            native,
+             announce,
+             hostapd,
+             rejoin: None,
+@@ -524,8 +532,13 @@ impl Setup<'_> {
+         let log = run.file("hostapd.log");
+         for &f in freqs {
+             let channel = social_channel(f).expect("a social channel");
+-            write_hostapd_conf(&conf, channel)
+-                .map_err(|e| Error::no_radio(format!("{}: {e}", conf.display())))?;
++            write_hostapd_conf(
++                &conf,
++                channel,
++                self.station.quirk.tx_pae_fixrate,
++                self.station.quirk.ap_peer_sta,
++            )
++            .map_err(|e| Error::no_radio(format!("{}: {e}", conf.display())))?;
+             let mut child = spawn_hostapd(&hostapd, &conf, &log)
+                 .map_err(|e| Error::no_radio(format!("Couldn't start hostapd: {e}")))?;
+             let process = Process::of(child.id())
+@@ -646,13 +659,28 @@ fn cell_mac(ops: &dyn Ops, iface: &str, mac: MacAddr) {
+ 
+ /// A hidden, WPA2-protected AP with a random name and passphrase, so
+ /// nothing ever joins it: it's there for its MAC to ACK the phone.
+-fn write_hostapd_conf(path: &Path, channel: u8) -> std::io::Result<()> {
++fn write_hostapd_conf(
++    path: &Path,
++    channel: u8,
++    tx_pae_fixrate: bool,
++    ap_peer_sta: bool,
++) -> std::io::Result<()> {
+     use std::io::Write;
+     let mut random = [0u8; 20];
+     std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut random)?;
+     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
++    let mut extra = String::new();
++    if tx_pae_fixrate || ap_peer_sta {
++        extra.push_str("wmm_enabled=1\n");
++    }
++    // With ETH_P_PAE fixed-rate injection, mt76 picks the BSS's lowest basic
++    // rate (`ffs(conf->basic_rates) - 1`). Setting 24 Mbit/s (a mandatory
++    // 802.11a rate) on 5 GHz avoids 6 Mbit/s bottlenecking bulk transfers.
++    if tx_pae_fixrate && channel != 6 {
++        extra.push_str("supported_rates=60 90 120 180 240 360 480 540\nbasic_rates=240\n");
++    }
+     let conf = format!(
+-        "interface={AP}\ndriver=nl80211\nssid=owly-{}\nignore_broadcast_ssid=1\nhw_mode={}\nchannel={channel}\nieee80211n=1\nbeacon_int=1000\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase={}\n",
++        "interface={AP}\ndriver=nl80211\nssid=owly-{}\nignore_broadcast_ssid=1\nhw_mode={}\nchannel={channel}\nieee80211n=1\n{extra}beacon_int=1000\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase={}\n",
+         hex(&random[..4]),
+         if channel == 6 { "g" } else { "a" },
+         hex(&random[4..]),
+diff --git a/crates/owly-radio/src/native.rs b/crates/owly-radio/src/native.rs
+index 02dac1c..7e1cb73 100644
+--- a/crates/owly-radio/src/native.rs
++++ b/crates/owly-radio/src/native.rs
+@@ -20,6 +20,7 @@ use owly_awdl::{Config, Ipv6Packet};
+ use tokio::io::unix::AsyncFd;
+ use tokio::sync::watch;
+ 
++use crate::nl80211::Nl80211;
+ use crate::radiotap;
+ use crate::rtnl::Rtnl;
+ 
+@@ -29,6 +30,23 @@ pub const TAP_MTU: u32 = 1450;
+ pub const MONITOR_MTU: u32 = 8192;
+ /// The most a radiotap header of ours takes.
+ const RADIOTAP_MAX: usize = 16;
++/// `ETH_P_PAE` (IEEE 802.1X / EAPOL control-port protocol, `linux/if_ether.h`).
++const ETH_P_PAE: u16 = 0x888e;
++/// Most concurrent unauthorized peer STA entries on the hidden AP interface.
++const MAX_PEER_STAS: usize = 32;
++
++/// Linux-specific injection and AP peer-station options below `owly-awdl`.
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
++pub struct Options {
++    /// Tag monitor injections with `ETH_P_PAE` (`0x888e`) via `sendto` so
++    /// mac80211's control-port handler sets `IEEE80211_TX_CTL_USE_MINRATE`
++    /// (`MT_TXD2_FIX_RATE` on stock `mt7921e`).
++    pub tx_pae_fixrate: bool,
++    /// When set, register each valid AWDL peer as an unauthorized station
++    /// (`AUTHORIZED = 0`) on this hidden AP interface and remove it on peer
++    /// expiry and teardown.
++    pub peer_sta_iface: Option<String>,
++}
+ 
+ /// A running node.
+ pub struct Native {
+@@ -45,6 +63,17 @@ impl Native {
+         tap: &str,
+         cfg: Config,
+         peers: watch::Sender<Vec<PeerInfo>>,
++    ) -> io::Result<Native> {
++        Native::start_with(monitor, tap, cfg, Options::default(), peers)
++    }
++
++    /// Starts a node with Linux-specific radio [`Options`].
++    pub fn start_with(
++        monitor: &str,
++        tap: &str,
++        cfg: Config,
++        opts: Options,
++        peers: watch::Sender<Vec<PeerInfo>>,
+     ) -> io::Result<Native> {
+         let monitor_index = if_index(monitor)?;
+         let mut rtnl = Rtnl::open()?;
+@@ -59,6 +88,8 @@ impl Native {
+         cfg.max_frame = monitor_mtu.saturating_sub(RADIOTAP_MAX).max(1500);
+ 
+         let air = packet_socket(monitor_index, false)?;
++        let tx_pae = opts.tx_pae_fixrate.then(|| pae_dest(monitor_index));
++        let peer_stas = opts.peer_sta_iface.as_deref().and_then(open_peer_stations);
+         let tap_fd = open_tap(tap)?;
+         let index = if_index(tap)?;
+         // No address of the kernel's own beside ours.
+@@ -76,6 +107,7 @@ impl Native {
+             move || {
+                 let monitor = Monitor {
+                     fd: register(air)?,
++                    tx_pae,
+                     buf: vec![0; 16 * 1024],
+                 };
+                 let tap = Tap {
+@@ -83,6 +115,7 @@ impl Native {
+                     name,
+                     index,
+                     rtnl,
++                    peer_stas,
+                     buf: vec![0; 16 * 1024],
+                 };
+                 Ok((monitor, tap))
+@@ -107,6 +140,8 @@ impl Native {
+ /// The monitor interface's packet socket.
+ struct Monitor {
+     fd: AsyncFd<OwnedFd>,
++    /// When set, inject via `sendto` with `sll_protocol = htons(ETH_P_PAE)`.
++    tx_pae: Option<nix::libc::sockaddr_ll>,
+     buf: Vec<u8>,
+ }
+ 
+@@ -138,9 +173,22 @@ impl Air for Monitor {
+     fn send(&mut self, frame: Frame) -> Result<(), Frame> {
+         let mut buf = radiotap::tx_header(frame.rate, frame.no_ack);
+         buf.extend_from_slice(&frame.bytes);
+-        match nix::unistd::write(self.fd.get_ref(), &buf) {
+-            Ok(_) => Ok(()),
+-            Err(nix::errno::Errno::EAGAIN | nix::errno::Errno::ENOBUFS) => Err(frame),
++        let sent = match &self.tx_pae {
++            Some(dest) => send_raw(self.fd.get_ref(), &buf, dest),
++            None => nix::unistd::write(self.fd.get_ref(), &buf)
++                .map(|_| ())
++                .map_err(io::Error::from),
++        };
++        match sent {
++            Ok(()) => Ok(()),
++            Err(e)
++                if matches!(
++                    e.raw_os_error(),
++                    Some(nix::libc::EAGAIN | nix::libc::ENOBUFS)
++                ) =>
++            {
++                Err(frame)
++            }
+             Err(e) => {
+                 tracing::debug!("couldn't inject a frame: {e}");
+                 Ok(())
+@@ -155,6 +203,7 @@ struct Tap {
+     name: String,
+     index: u32,
+     rtnl: Rtnl,
++    peer_stas: Option<PeerStations>,
+     buf: Vec<u8>,
+ }
+ 
+@@ -193,10 +242,16 @@ impl Netif for Tap {
+         if let Err(e) = self.rtnl.add_neighbour(self.index, mac.link_local(), mac) {
+             tracing::warn!("no neighbour entry for {mac}: {e}");
+         }
++        if let Some(stas) = &mut self.peer_stas {
++            stas.add(mac);
++        }
+     }
+ 
+     fn peer_down(&mut self, mac: MacAddr) {
+         let _ = self.rtnl.del_neighbour(self.index, mac.link_local());
++        if let Some(stas) = &mut self.peer_stas {
++            stas.remove(mac);
++        }
+     }
+ }
+ 
+@@ -328,3 +383,235 @@ fn open_tap(name: &str) -> io::Result<OwnedFd> {
+     }
+     Ok(fd)
+ }
++
++fn pae_dest(ifindex: u32) -> nix::libc::sockaddr_ll {
++    let mut addr = zeroed_sockaddr_ll();
++    addr.sll_family = nix::libc::AF_PACKET as u16;
++    addr.sll_protocol = ETH_P_PAE.to_be();
++    addr.sll_ifindex = ifindex as i32;
++    addr
++}
++
++fn send_raw(fd: &OwnedFd, buf: &[u8], dest: &nix::libc::sockaddr_ll) -> io::Result<()> {
++    #[allow(unsafe_code)]
++    // SAFETY: `buf` is valid for `buf.len()` bytes and `dest` is a valid
++    // `sockaddr_ll` for the duration of the syscall.
++    let r = unsafe {
++        nix::libc::sendto(
++            fd.as_raw_fd(),
++            buf.as_ptr().cast(),
++            buf.len(),
++            0,
++            (dest as *const nix::libc::sockaddr_ll).cast(),
++            size_of::<nix::libc::sockaddr_ll>() as nix::libc::socklen_t,
++        )
++    };
++    if r < 0 {
++        return Err(io::Error::last_os_error());
++    }
++    if r as usize != buf.len() {
++        return Err(io::Error::new(
++            io::ErrorKind::WriteZero,
++            format!("short raw inject ({r}/{})", buf.len()),
++        ));
++    }
++    Ok(())
++}
++
++trait StationOps {
++    fn add(&mut self, ifindex: u32, mac: MacAddr, aid: u16) -> io::Result<()>;
++    fn del(&mut self, ifindex: u32, mac: MacAddr) -> io::Result<()>;
++}
++
++impl StationOps for Nl80211 {
++    fn add(&mut self, ifindex: u32, mac: MacAddr, aid: u16) -> io::Result<()> {
++        self.add_peer_station(ifindex, mac, aid)
++    }
++
++    fn del(&mut self, ifindex: u32, mac: MacAddr) -> io::Result<()> {
++        self.del_peer_station(ifindex, mac)
++    }
++}
++
++/// Bounded table of unauthorized peer stations registered on a hidden AP
++/// interface, with deterministic cleanup on drop.
++struct PeerStations<S: StationOps = Nl80211> {
++    ops: S,
++    ifindex: u32,
++    slots: [Option<MacAddr>; MAX_PEER_STAS],
++}
++
++fn open_peer_stations(iface: &str) -> Option<PeerStations> {
++    let ifindex = match if_index(iface) {
++        Ok(i) => i,
++        Err(e) => {
++            tracing::warn!("peer STA registration disabled on {iface}: {e}");
++            return None;
++        }
++    };
++    match Nl80211::open() {
++        Ok(nl) => Some(PeerStations::new(nl, ifindex)),
++        Err(e) => {
++            tracing::warn!("peer STA registration disabled on {iface}: {e}");
++            None
++        }
++    }
++}
++
++impl<S: StationOps> PeerStations<S> {
++    fn new(ops: S, ifindex: u32) -> Self {
++        PeerStations {
++            ops,
++            ifindex,
++            slots: [None; MAX_PEER_STAS],
++        }
++    }
++
++    fn add(&mut self, mac: MacAddr) {
++        let mut free = None;
++        for (i, slot) in self.slots.iter().enumerate() {
++            match slot {
++                Some(existing) if *existing == mac => return,
++                None if free.is_none() => free = Some(i),
++                _ => {}
++            }
++        }
++        let Some(slot) = free else {
++            tracing::warn!("peer STA table full ({MAX_PEER_STAS}); skipping {mac}");
++            return;
++        };
++        let aid = (slot + 1) as u16;
++        match self.ops.add(self.ifindex, mac, aid) {
++            Ok(()) => self.slots[slot] = Some(mac),
++            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
++                self.slots[slot] = Some(mac);
++            }
++            Err(e) => tracing::warn!("couldn't add peer station {mac}: {e}"),
++        }
++    }
++
++    fn remove(&mut self, mac: MacAddr) {
++        for slot in &mut self.slots {
++            if *slot == Some(mac) {
++                *slot = None;
++                break;
++            }
++        }
++        if let Err(e) = self.ops.del(self.ifindex, mac)
++            && e.kind() != io::ErrorKind::NotFound
++            && e.raw_os_error() != Some(nix::libc::ENODEV)
++        {
++            tracing::warn!("couldn't remove peer station {mac}: {e}");
++        }
++    }
++}
++
++impl<S: StationOps> Drop for PeerStations<S> {
++    fn drop(&mut self) {
++        for i in 0..MAX_PEER_STAS {
++            if let Some(mac) = self.slots[i].take() {
++                let _ = self.ops.del(self.ifindex, mac);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::cell::RefCell;
++    use std::rc::Rc;
++
++    #[derive(Default)]
++    struct FakeStations {
++        calls: Rc<RefCell<Vec<String>>>,
++        next_add: Option<io::ErrorKind>,
++        del_error: Option<i32>,
++    }
++
++    impl StationOps for FakeStations {
++        fn add(&mut self, ifindex: u32, mac: MacAddr, aid: u16) -> io::Result<()> {
++            self.calls
++                .borrow_mut()
++                .push(format!("add {ifindex} {mac} aid={aid}"));
++            if let Some(kind) = self.next_add.take() {
++                return Err(io::Error::new(kind, "injected"));
++            }
++            Ok(())
++        }
++
++        fn del(&mut self, ifindex: u32, mac: MacAddr) -> io::Result<()> {
++            self.calls.borrow_mut().push(format!("del {ifindex} {mac}"));
++            if let Some(errno) = self.del_error {
++                return Err(io::Error::from_raw_os_error(errno));
++            }
++            Ok(())
++        }
++    }
++
++    fn peer(n: u8) -> MacAddr {
++        MacAddr([0x02, 0, 0, 0, 0, n])
++    }
++
++    #[test]
++    fn pae_dest_sets_eth_p_pae_and_ifindex() {
++        let dest = pae_dest(17);
++        assert_eq!(dest.sll_family, nix::libc::AF_PACKET as u16);
++        assert_eq!(dest.sll_protocol, ETH_P_PAE.to_be());
++        assert_eq!(dest.sll_ifindex, 17);
++    }
++
++    #[test]
++    fn peer_stations_assigns_reuses_bounds_and_cleans_up_on_drop() {
++        let calls = Rc::new(RefCell::new(Vec::new()));
++        {
++            let mut stas = PeerStations::new(
++                FakeStations {
++                    calls: calls.clone(),
++                    next_add: None,
++                    del_error: Some(nix::libc::ENODEV),
++                },
++                5,
++            );
++            // Idempotent add.
++            stas.add(peer(1));
++            stas.add(peer(1));
++            assert_eq!(calls.borrow().len(), 1);
++            assert_eq!(calls.borrow()[0], "add 5 02:00:00:00:00:01 aid=1");
++
++            // AlreadyExists still tracks the peer so it gets cleaned up on drop.
++            stas.ops.next_add = Some(io::ErrorKind::AlreadyExists);
++            stas.add(peer(2));
++            assert_eq!(stas.slots[1], Some(peer(2)));
++
++            // Other errors do not consume a slot.
++            stas.ops.next_add = Some(io::ErrorKind::PermissionDenied);
++            stas.add(peer(3));
++            assert_eq!(stas.slots[2], None);
++
++            // Remove frees AID 1 for reuse.
++            stas.remove(peer(1));
++            assert_eq!(stas.slots[0], None);
++            stas.add(peer(4));
++            assert_eq!(
++                calls.borrow().last().unwrap(),
++                "add 5 02:00:00:00:00:04 aid=1"
++            );
++
++            // Fill remaining slots up to MAX_PEER_STAS; an extra peer is skipped.
++            for n in 10..(10 + MAX_PEER_STAS as u8) {
++                stas.add(peer(n));
++            }
++            let before = calls.borrow().len();
++            stas.add(peer(200));
++            assert_eq!(calls.borrow().len(), before, "table full skips 33rd peer");
++        }
++        // Drop must emit a del for all MAX_PEER_STAS occupied slots.
++        let dels = calls
++            .borrow()
++            .iter()
++            .filter(|c| c.starts_with("del 5 "))
++            .count();
++        assert_eq!(dels, 1 + MAX_PEER_STAS);
++    }
++}
+diff --git a/crates/owly-radio/src/nl80211.rs b/crates/owly-radio/src/nl80211.rs
+index 5d957a9..31e390e 100644
+--- a/crates/owly-radio/src/nl80211.rs
++++ b/crates/owly-radio/src/nl80211.rs
+@@ -18,6 +18,8 @@ const CMD_SET_INTERFACE: u8 = 6;
+ const CMD_NEW_INTERFACE: u8 = 7;
+ const CMD_DEL_INTERFACE: u8 = 8;
+ const CMD_START_AP: u8 = 15;
++const CMD_NEW_STATION: u8 = 19;
++const CMD_DEL_STATION: u8 = 20;
+ const CMD_REQ_SET_REG: u8 = 27;
+ const CMD_GET_REG: u8 = 31;
+ const CMD_JOIN_IBSS: u8 = 43;
+@@ -34,8 +36,12 @@ const ATTR_BEACON_INTERVAL: u16 = 12;
+ const ATTR_DTIM_PERIOD: u16 = 13;
+ const ATTR_BEACON_HEAD: u16 = 14;
+ const ATTR_BEACON_TAIL: u16 = 15;
++const ATTR_STA_AID: u16 = 16;
++const ATTR_STA_LISTEN_INTERVAL: u16 = 18;
++const ATTR_STA_SUPPORTED_RATES: u16 = 19;
+ const ATTR_WIPHY_BANDS: u16 = 22;
+ const ATTR_MNTR_FLAGS: u16 = 23;
++const ATTR_HT_CAPABILITY: u16 = 31;
+ const ATTR_SUPPORTED_IFTYPES: u16 = 32;
+ const ATTR_REG_ALPHA2: u16 = 33;
+ const ATTR_BSS_BASIC_RATES: u16 = 36;
+@@ -44,6 +50,7 @@ const ATTR_WIPHY_CHANNEL_TYPE: u16 = 39;
+ const ATTR_SSID: u16 = 52;
+ const ATTR_AUTH_TYPE: u16 = 53;
+ const ATTR_FREQ_FIXED: u16 = 60;
++const ATTR_STA_FLAGS2: u16 = 67;
+ const ATTR_AP_ISOLATE: u16 = 96;
+ const ATTR_INTERFACE_COMBINATIONS: u16 = 120;
+ const ATTR_SOFTWARE_IFTYPES: u16 = 121;
+@@ -51,8 +58,10 @@ const ATTR_HIDDEN_SSID: u16 = 126;
+ const ATTR_FEATURE_FLAGS: u16 = 143;
+ const ATTR_CHANNEL_WIDTH: u16 = 159;
+ const ATTR_CENTER_FREQ1: u16 = 160;
++const ATTR_STA_CAPABILITY: u16 = 171;
+ const ATTR_SPLIT_WIPHY_DUMP: u16 = 174;
+ const ATTR_WIPHY_SELF_MANAGED_REG: u16 = 216;
++const ATTR_STA_SUPPORT_P2P_PS: u16 = 228;
+ const ATTR_MLO_LINKS: u16 = 312;
+ 
+ const BAND_ATTR_FREQS: u16 = 1;
+@@ -75,6 +84,19 @@ const AUTHTYPE_OPEN_SYSTEM: u32 = 0;
+ const HIDDEN_SSID_NOT_IN_USE: u32 = 0;
+ const FEATURE_ACTIVE_MONITOR: u32 = 1 << 17;
+ 
++const STA_FLAG_AUTHORIZED: u32 = 1 << 1;
++const STA_FLAG_WME: u32 = 1 << 3;
++const STA_FLAG_AUTHENTICATED: u32 = 1 << 5;
++const STA_FLAG_ASSOCIATED: u32 = 1 << 7;
++
++/// Mandatory/standard OFDM rates (6..54 Mbit/s in 500 kbit/s units), valid on
++/// both 5 GHz and 2.4 GHz (ERP-OFDM).
++const PEER_STA_RATES: [u8; 8] = [12, 18, 24, 36, 48, 72, 96, 108];
++/// 26-byte `struct ieee80211_ht_cap` for HT20, 1 spatial stream (MCS 0-7).
++const PEER_STA_HT_CAP: [u8; 26] = [
++    0x8c, 0x01, 0x1b, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++];
++
+ /// An interface type, as nl80211 numbers them.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+ pub enum IfType {
+@@ -524,6 +546,47 @@ impl Nl80211 {
+         a.str(ATTR_REG_ALPHA2, alpha2);
+         self.genl.request(CMD_REQ_SET_REG, 0, &a).map(drop)
+     }
++
++    /// Registers an AWDL peer as an unauthorized station on a hidden AP
++    /// interface (`WME | AUTHENTICATED | ASSOCIATED`, with `AUTHORIZED`
++    /// strictly clear) so drivers such as `mt7921e` allocate a per-peer
++    /// hardware WCID while mac80211 continues blocking normal L2/L3 ingress.
++    pub fn add_peer_station(&mut self, ifindex: u32, mac: MacAddr, aid: u16) -> io::Result<()> {
++        let a = peer_station_add_attrs(ifindex, mac, aid);
++        self.genl.request(CMD_NEW_STATION, 0, &a).map(drop)
++    }
++
++    /// Removes a peer station from a hidden AP interface.
++    pub fn del_peer_station(&mut self, ifindex: u32, mac: MacAddr) -> io::Result<()> {
++        let a = peer_station_del_attrs(ifindex, mac);
++        self.genl.request(CMD_DEL_STATION, 0, &a).map(drop)
++    }
++}
++
++fn peer_station_add_attrs(ifindex: u32, mac: MacAddr, aid: u16) -> Attrs {
++    let mask = STA_FLAG_AUTHORIZED | STA_FLAG_WME | STA_FLAG_AUTHENTICATED | STA_FLAG_ASSOCIATED;
++    let set = STA_FLAG_WME | STA_FLAG_AUTHENTICATED | STA_FLAG_ASSOCIATED;
++    let mut flags2 = [0u8; 8];
++    flags2[..4].copy_from_slice(&mask.to_ne_bytes());
++    flags2[4..].copy_from_slice(&set.to_ne_bytes());
++
++    let mut a = Attrs::new();
++    a.u32(ATTR_IFINDEX, ifindex)
++        .bytes(ATTR_MAC, &mac.0)
++        .u16(ATTR_STA_AID, aid)
++        .u16(ATTR_STA_LISTEN_INTERVAL, 10)
++        .bytes(ATTR_STA_SUPPORTED_RATES, &PEER_STA_RATES)
++        .u16(ATTR_STA_CAPABILITY, 0x0401)
++        .bytes(ATTR_HT_CAPABILITY, &PEER_STA_HT_CAP)
++        .u8(ATTR_STA_SUPPORT_P2P_PS, 0)
++        .bytes(ATTR_STA_FLAGS2, &flags2);
++    a
++}
++
++fn peer_station_del_attrs(ifindex: u32, mac: MacAddr) -> Attrs {
++    let mut a = Attrs::new();
++    a.u32(ATTR_IFINDEX, ifindex).bytes(ATTR_MAC, &mac.0);
++    a
+ }
+ 
+ const GO_SSID: &[u8] = b"DIRECT-owly";
+@@ -801,4 +864,49 @@ mod tests {
+         }
+         assert!(nl.regdom().is_ok());
+     }
++
++    #[test]
++    fn peer_station_attrs_keep_authorized_clear() {
++        let mac = MacAddr([0x86, 0x08, 0x04, 0x8a, 0x2b, 0xf4]);
++        let add = peer_station_add_attrs(9, mac, 3);
++        assert_eq!(attr(&add.0, ATTR_IFINDEX).and_then(as_u32), Some(9));
++        assert_eq!(attr(&add.0, ATTR_MAC), Some(&mac.0[..]));
++        assert_eq!(
++            attr(&add.0, ATTR_STA_AID).and_then(crate::netlink::as_u16),
++            Some(3)
++        );
++        assert_eq!(
++            attr(&add.0, ATTR_STA_LISTEN_INTERVAL).and_then(crate::netlink::as_u16),
++            Some(10)
++        );
++        assert_eq!(
++            attr(&add.0, ATTR_STA_SUPPORTED_RATES),
++            Some(&PEER_STA_RATES[..])
++        );
++        assert_eq!(
++            attr(&add.0, ATTR_STA_CAPABILITY).and_then(crate::netlink::as_u16),
++            Some(0x0401)
++        );
++        let ht = attr(&add.0, ATTR_HT_CAPABILITY).unwrap();
++        assert_eq!(ht.len(), 26);
++        assert_eq!(&ht[..4], &[0x8c, 0x01, 0x1b, 0xff]);
++        assert_eq!(
++            attr(&add.0, ATTR_STA_SUPPORT_P2P_PS).and_then(crate::netlink::as_u8),
++            Some(0)
++        );
++        let flags2 = attr(&add.0, ATTR_STA_FLAGS2).unwrap();
++        assert_eq!(flags2.len(), 8);
++        let mask = u32::from_ne_bytes(flags2[..4].try_into().unwrap());
++        let set = u32::from_ne_bytes(flags2[4..8].try_into().unwrap());
++        assert_ne!(mask & STA_FLAG_AUTHORIZED, 0, "AUTHORIZED must be masked");
++        assert_eq!(set & STA_FLAG_AUTHORIZED, 0, "AUTHORIZED must stay clear");
++        assert_eq!(
++            set,
++            STA_FLAG_WME | STA_FLAG_AUTHENTICATED | STA_FLAG_ASSOCIATED
++        );
++
++        let del = peer_station_del_attrs(9, mac);
++        assert_eq!(attr(&del.0, ATTR_IFINDEX).and_then(as_u32), Some(9));
++        assert_eq!(attr(&del.0, ATTR_MAC), Some(&mac.0[..]));
++    }
+ }
+diff --git a/crates/owly-radio/src/quirks.rs b/crates/owly-radio/src/quirks.rs
+index e5b1811..4e09a95 100644
+--- a/crates/owly-radio/src/quirks.rs
++++ b/crates/owly-radio/src/quirks.rs
+@@ -58,6 +58,16 @@ pub struct Quirk {
+     /// firmware stops sending to its stations from the cell's first beacon.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub ibss_rejoin_secs: Option<u64>,
++    /// Tag monitor-injected frames with `ETH_P_PAE` (`0x888e`) so mac80211's
++    /// control-port path sets `IEEE80211_TX_CTL_USE_MINRATE` (giving stock
++    /// `mt7921e` `MT_TXD2_FIX_RATE` OFDM on 5 GHz instead of 1 Mbit/s CCK).
++    #[serde(default)]
++    pub tx_pae_fixrate: bool,
++    /// Register each valid AWDL peer as an unauthorized station (`AUTHORIZED`
++    /// clear) on exclusive mode's hidden AP interface, giving stock `mt7921e`
++    /// a per-peer hardware WCID instead of its throttled reserved WCID.
++    #[serde(default)]
++    pub ap_peer_sta: bool,
+     /// Known problems on this hardware, one sentence each, for the person
+     /// at the computer. The probe reports them.
+     #[serde(default)]
+@@ -178,6 +188,9 @@ impl Quirk {
+             return Err("ibss_rejoin_secs must be greater than zero".into());
+         }
+         self.tx_rate()?;
++        if self.ap_peer_sta && self.mode != Mode::Exclusive {
++            return Err("ap_peer_sta requires exclusive mode".into());
++        }
+         Ok(())
+     }
+ 
+@@ -229,8 +242,9 @@ mod tests {
+         assert!(usb.rx_ampdu, "legacy turned -A on there");
+         assert_eq!(usb.tx_rate.as_deref(), Some("mcs4"));
+         let (mt7921, _) = quirks.get("mt7921e", None);
+-        assert_eq!(mt7921.mode, Mode::ActiveMonitor);
+-        assert_eq!(mt7921.channels, [6]);
++        assert_eq!(mt7921.mode, Mode::Exclusive);
++        assert_eq!(mt7921.channels, [44, 149, 6]);
++        assert!(mt7921.mt76_pm_off && mt7921.tx_pae_fixrate && mt7921.ap_peer_sta);
+         assert!(!mt7921.issues.is_empty());
+     }
+ 
+@@ -323,4 +337,51 @@ mod tests {
+         assert!(Quirks::parse(&format!("{ok}tx_rate = \"mcs4\"\n")).is_ok());
+         assert!(Quirks::parse(&format!("{ok}tx_rate = \"mcs16\"\n")).is_err());
+     }
++
++    #[test]
++    fn mt7921e_workarounds_are_opt_in_and_driver_specific() {
++        let quirks = packaged();
++        for id in [
++            Some("14c3:0616"),
++            Some("14c3:7961"),
++            Some("14c3:7922"),
++            None,
++        ] {
++            let (q, source) = quirks.get("mt7921e", id);
++            assert_eq!(source, Source::Driver);
++            assert_eq!(q.status, Status::Untested);
++            assert_eq!(q.mode, Mode::Exclusive);
++            assert_eq!(q.channels, [44, 149, 6]);
++            assert!(q.mt76_pm_off);
++            assert!(q.tx_pae_fixrate);
++            assert!(q.ap_peer_sta);
++        }
++
++        for driver in [
++            "mt7925e",
++            "iwlwifi",
++            "mt76x2u",
++            "rtw89_8852be",
++            "rtw89_8852bu",
++        ] {
++            let (q, _) = quirks.get(driver, None);
++            assert!(!q.tx_pae_fixrate, "unexpected tx_pae_fixrate for {driver}");
++            assert!(!q.ap_peer_sta, "unexpected ap_peer_sta for {driver}");
++        }
++    }
++
++    #[test]
++    fn ap_peer_sta_requires_exclusive_mode() {
++        for mode in ["shared", "active-monitor", "concurrent"] {
++            let result = Quirks::parse(&format!(
++                r#"
++                [drivers.mt7921e]
++                status = "untested"
++                mode = "{mode}"
++                ap_peer_sta = true
++                "#
++            ));
++            assert!(result.is_err(), "{mode} must reject ap_peer_sta");
++        }
++    }
+ }
+diff --git a/crates/owly-radio/tests/injection.rs b/crates/owly-radio/tests/injection.rs
+index efd4351..fa925dd 100644
+--- a/crates/owly-radio/tests/injection.rs
++++ b/crates/owly-radio/tests/injection.rs
+@@ -388,7 +388,7 @@ struct Fx {
+     dir: tempfile::TempDir,
+     ops: Arc<FakeOps>,
+     /// What AWDL was last started with, and whether it still runs.
+-    awdl: Arc<Mutex<Option<(owly_awdl::Config, bool)>>>,
++    awdl: Arc<Mutex<Option<(owly_awdl::Config, owly_radio::native::Options, bool)>>>,
+ }
+ 
+ /// AWDL as the backend runs it: makes `awdl0` and hears the phone, until
+@@ -396,7 +396,7 @@ struct Fx {
+ /// `<dir>/awdl.fail`, it fails a moment after starting.
+ struct StandIn {
+     dir: PathBuf,
+-    started: Arc<Mutex<Option<(owly_awdl::Config, bool)>>>,
++    started: Arc<Mutex<Option<(owly_awdl::Config, owly_radio::native::Options, bool)>>>,
+     failed: watch::Receiver<Option<String>>,
+ }
+ 
+@@ -409,7 +409,7 @@ impl Awdl for StandIn {
+     }
+     fn stop(self: Box<Self>) {
+         let _ = std::fs::remove_file(self.dir.join("awdl0"));
+-        if let Some((_, running)) = &mut *self.started.lock().unwrap() {
++        if let Some((_, _, running)) = &mut *self.started.lock().unwrap() {
+             *running = false;
+         }
+     }
+@@ -472,9 +472,9 @@ impl Fx {
+     fn backend_with(&self, settings: Settings) -> Injection {
+         let dir = self.dir.path().to_path_buf();
+         let started = self.awdl.clone();
+-        let start: StartAwdl = Arc::new(move |monitor, tap, cfg, peers| {
++        let start: StartAwdl = Arc::new(move |monitor, tap, cfg, opts, peers| {
+             assert_eq!((monitor, tap), (MONITOR, "awdl0"));
+-            *started.lock().unwrap() = Some((cfg, true));
++            *started.lock().unwrap() = Some((cfg, opts, true));
+             std::fs::write(dir.join("awdl0"), "").unwrap();
+             let phone = PeerInfo {
+                 mac: PHONE.parse().unwrap(),
+@@ -508,8 +508,16 @@ impl Fx {
+         self.awdl.lock().unwrap().clone().expect("AWDL started").0
+     }
+ 
++    fn native_opts(&self) -> owly_radio::native::Options {
++        self.awdl.lock().unwrap().clone().expect("AWDL started").1
++    }
++
+     fn awdl_running(&self) -> bool {
+-        self.awdl.lock().unwrap().as_ref().is_some_and(|(_, r)| *r)
++        self.awdl
++            .lock()
++            .unwrap()
++            .as_ref()
++            .is_some_and(|(_, _, r)| *r)
+     }
+ 
+     /// The calls made since `from`.
+@@ -949,7 +957,9 @@ async fn exclusive_mode_runs_a_hidden_ap_without_ad_hoc_mode() {
+     let link = backend.up().await.unwrap();
+     // 44 failed; 149 started.
+     assert_eq!(fx.awdl().radio.channel.0, 149);
++    assert_eq!(fx.native_opts(), owly_radio::native::Options::default());
+     let conf = std::fs::read_to_string(fx.dir.path().join("hostapd.conf.149")).unwrap();
++    assert!(!conf.contains("basic_rates="), "{conf}");
+     for line in [
+         "interface=owlyap0",
+         "ignore_broadcast_ssid=1",
+@@ -1536,3 +1546,60 @@ fn a_dead_holders_process_is_stopped_by_its_step() {
+     assert!(!process.alive());
+     assert_eq!(fx.journal(), None);
+ }
++
++#[tokio::test(flavor = "multi_thread")]
++async fn mt7921e_exclusive_hidden_ap_enables_pae_and_peer_sta() {
++    // MT7921/MT7922 without IBSS and without active-monitor support (#14, #124).
++    let fx = Fx::with(|o| {
++        o.driver = "mt7921e".into();
++        o.device = Some("14c3:0616".into());
++        let mut w = o.wiphy.lock().unwrap();
++        w.iftypes.retain(|t| *t != IfType::Adhoc);
++        w.active_monitor = false;
++    });
++    let mut settings = fx.settings();
++    settings.allow_untested = true;
++    let mut backend = fx.backend_with(settings);
++
++    let caps = backend.probe();
++    assert_eq!(caps.missing, [], "{caps:?}");
++    assert_eq!(caps.mode, Some(Mode::Exclusive));
++    assert_eq!(caps.channel, Some(44));
++
++    let link = backend.up().await.unwrap();
++    assert_eq!(fx.awdl().radio.channel.0, 44);
++    assert!(fx.awdl().no_ack);
++    assert_eq!(
++        fx.native_opts(),
++        owly_radio::native::Options {
++            tx_pae_fixrate: true,
++            peer_sta_iface: Some(AP.to_string()),
++        }
++    );
++
++    let conf = std::fs::read_to_string(fx.dir.path().join("hostapd.conf.44")).unwrap();
++    for line in [
++        "interface=owlyap0",
++        "hw_mode=a",
++        "channel=44",
++        "wmm_enabled=1",
++        "supported_rates=60 90 120 180 240 360 480 540",
++        "basic_rates=240",
++    ] {
++        assert!(conf.lines().any(|l| l == line), "{line} in {conf}");
++    }
++    let calls = fx.ops.calls();
++    assert!(calls.contains(&"write /debug/phy0/mt76/runtime-pm 0".to_string()));
++    assert!(calls.contains(&"write /debug/phy0/mt76/deep-sleep 0".to_string()));
++    assert!(calls.contains(&format!("add phy0 {AP} AP")));
++    assert!(calls.contains(&format!("add phy0 {MONITOR} monitor")));
++
++    backend.down().await.unwrap();
++    let after = fx.since(calls.len());
++    assert!(after.contains(&format!("del {MONITOR}")));
++    assert!(after.contains(&format!("del {AP}")));
++    assert!(after.contains(&"write /debug/phy0/mt76/runtime-pm 1".to_string()));
++    assert!(after.contains(&"write /debug/phy0/mt76/deep-sleep 1".to_string()));
++    assert_eq!(*link.state.borrow(), LinkState::Up);
++    assert_eq!(fx.journal(), None);
++}
+diff --git a/crates/owly-radio/tests/native.rs b/crates/owly-radio/tests/native.rs
+index ae5c318..15483a5 100644
+--- a/crates/owly-radio/tests/native.rs
++++ b/crates/owly-radio/tests/native.rs
+@@ -218,3 +218,92 @@ fn the_kernel_reaches_a_phone_through_the_native_driver() {
+     native.stop();
+     assert!(!ops.exists(TAP), "awdl0 goes with the driver");
+ }
++
++#[test]
++fn pae_fixrate_tags_outgoing_packet_protocol_without_changing_frame_bytes() {
++    const INNER_PAE: &str = "OWLY_NATIVE_PAE_INNER";
++    if std::env::var_os(INNER_PAE).is_none() {
++        let status = Command::new("unshare")
++            .args(["--user", "--map-root-user", "--net", "--mount", "--"])
++            .args([
++                "sh",
++                "-ec",
++                "mount -t sysfs sysfs /sys && exec \"$0\" \"$@\"",
++            ])
++            .arg(std::env::current_exe().unwrap())
++            .args([
++                "pae_fixrate_tags_outgoing_packet_protocol_without_changing_frame_bytes",
++                "--exact",
++                "--nocapture",
++            ])
++            .env(INNER_PAE, "1")
++            .status()
++            .expect("running unshare (util-linux)");
++        assert!(status.success(), "failed in its namespace");
++        return;
++    }
++
++    ip(&["link", "add", MONITOR, "type", "veth", "peer", "name", AIR]);
++    ip(&["link", "set", MONITOR, "up"]);
++    ip(&["link", "set", AIR, "up"]);
++
++    // Capture outgoing frames on MONITOR itself (before veth peer RX rewrites
++    // skb->protocol from Ethernet offsets) to verify sll_protocol == ETH_P_PAE.
++    let mon_index = nix::net::if_::if_nametoindex(MONITOR).unwrap();
++    let tap_sock = owly_radio::native::packet_socket(mon_index, true).unwrap();
++
++    let (peers_tx, _peers) = watch::channel(Vec::new());
++    let mut cfg = Config::new(US, "owly-pae-test", radio());
++    cfg.rssi_threshold = None;
++    let opts = owly_radio::native::Options {
++        tx_pae_fixrate: true,
++        peer_sta_iface: None,
++    };
++    let native =
++        Native::start_with(MONITOR, TAP, cfg, opts, peers_tx).expect("the driver starts with PAE");
++
++    let mut buf = vec![0u8; 4096];
++    let deadline = Instant::now() + Duration::from_secs(3);
++    let mut saw_pae_action = false;
++    while Instant::now() < deadline {
++        use std::os::fd::AsRawFd;
++        let mut from: nix::libc::sockaddr_ll = nix::libc::sockaddr_ll {
++            sll_family: 0,
++            sll_protocol: 0,
++            sll_ifindex: 0,
++            sll_hatype: 0,
++            sll_pkttype: 0,
++            sll_halen: 0,
++            sll_addr: [0; 8],
++        };
++        let mut from_len = std::mem::size_of::<nix::libc::sockaddr_ll>() as nix::libc::socklen_t;
++        #[allow(unsafe_code)]
++        // SAFETY: `buf`, `from`, and `from_len` are valid for the syscall.
++        let n = unsafe {
++            nix::libc::recvfrom(
++                tap_sock.as_raw_fd(),
++                buf.as_mut_ptr().cast(),
++                buf.len(),
++                0,
++                (&mut from as *mut nix::libc::sockaddr_ll).cast(),
++                &mut from_len,
++            )
++        };
++        if n > 0 {
++            let n = n as usize;
++            if from.sll_pkttype == nix::libc::PACKET_OUTGOING
++                && from.sll_protocol == 0x888eu16.to_be()
++                && radiotap::parse(&buf[..n]).is_some()
++            {
++                saw_pae_action = true;
++                break;
++            }
++        }
++        std::thread::sleep(Duration::from_millis(5));
++    }
++    native.stop();
++    assert!(
++        saw_pae_action,
++        "expected an outgoing radiotap frame tagged with ETH_P_PAE (0x888e)"
++    );
++}
+diff --git a/hardware/reports/owly-test-mt7921e-1796221056.json b/hardware/reports/owly-test-mt7921e-1796221056.json
+new file mode 100644
+index 0000000..5305451
+--- /dev/null
++++ b/hardware/reports/owly-test-mt7921e-1796221056.json
+@@ -0,0 +1,79 @@
++{
++  "owly": "0.4.3",
++  "time": 1796221056,
++  "kernel": "7.0.0-43-generic",
++  "os": "Ubuntu 26.04.1 LTS",
++  "machine": "Micro-Star International Co., Ltd. MS-7E12",
++  "driver": "mt7921e",
++  "device": "14c3:0616",
++  "status": "untested",
++  "mode": "exclusive",
++  "channel": 149,
++  "transfers": "owly",
++  "steps": [
++    {
++      "step": "probe",
++      "result": "pass",
++      "detail": "ready"
++    },
++    {
++      "step": "NetworkManager",
++      "result": "pass",
++      "detail": "leaves Owly's interfaces alone"
++    },
++    {
++      "step": "baseline",
++      "result": "pass",
++      "detail": "10/10 replies"
++    },
++    {
++      "step": "start",
++      "result": "pass",
++      "ms": 835
++    },
++    {
++      "step": "phone heard",
++      "result": "pass"
++    },
++    {
++      "step": "shown on the phone",
++      "result": "pass"
++    },
++    {
++      "step": "phone -> computer",
++      "result": "pass"
++    },
++    {
++      "step": "computer -> phone",
++      "result": "pass",
++      "ms": 7566
++    },
++    {
++      "step": "stop",
++      "result": "pass",
++      "ms": 4671
++    },
++    {
++      "step": "Wi-Fi after teardown",
++      "result": "pass",
++      "detail": "60/60 replies, longest gap 0 s"
++    }
++  ],
++  "wifi": {
++    "baseline": {
++      "sent": 10,
++      "received": 10,
++      "longest_gap_s": 0
++    },
++    "window": {
++      "sent": 0,
++      "received": 0,
++      "longest_gap_s": 0
++    },
++    "after": {
++      "sent": 60,
++      "received": 60,
++      "longest_gap_s": 0
++    }
++  }
++}

@@ -8,6 +8,9 @@ use std::process::ExitCode;
 use tracing_subscriber::EnvFilter;
 
 fn main() -> ExitCode {
+    let renderer = sherlock_ui::gpu::Choice::detect();
+    // SAFETY: first statements of `main`, no other thread exists yet.
+    unsafe { renderer.apply() };
     if std::env::args().nth(1).as_deref() == Some(share_agent::preview::ARGUMENT) {
         return match share_agent::preview::serve() {
             true => ExitCode::SUCCESS,
@@ -32,9 +35,6 @@ fn main() -> ExitCode {
             }
         };
     }
-    let renderer = sherlock_ui::gpu::Choice::detect();
-    // SAFETY: first statements of `main` past the decoder's, no other thread exists yet.
-    unsafe { renderer.apply() };
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
