@@ -284,6 +284,51 @@ mod tests {
         capture(&mut app, "sherlock-app-empty");
     }
 
+    /// Lot A-51: an ended stream of steps folds into one line (« 2 étapes »), which opens it;
+    /// live, each step shows.
+    #[test]
+    fn the_steps_fold_once_the_request_ended() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        for event in [
+            json!({"event": "request", "text": "Prépare tout pour lancer Steam"}),
+            json!({"event": "plan", "steps": [
+                {"title": "Vérifier les paquets", "description": "La liste des paquets.", "tool": "lister_paquets"},
+                {"title": "Installer Steam", "description": "steam et la pile 32 bits.", "tool": "installer_paquets"}]}),
+            json!({"event": "step", "id": "a", "tool": "lister_paquets", "summary": "{}", "state": "waiting", "plan": 0}),
+            json!({"event": "state", "id": "a", "state": "granted", "level": "lecture"}),
+            json!({"event": "state", "id": "a", "state": "done"}),
+            json!({"event": "step", "id": "b", "tool": "installer_paquets", "summary": "{}", "state": "waiting", "plan": 1}),
+            json!({"event": "state", "id": "b", "state": "granted", "level": "action"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "Vérifier les paquets"), "live, each step shows");
+        assert!(!found(&app, "2 étapes"));
+        for event in [
+            json!({"event": "state", "id": "b", "state": "done"}),
+            json!({"event": "answer", "text": "Steam est prêt."}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "2 étapes"), "ended, folded");
+        assert!(!found(&app, "Installer Steam"));
+        capture(&mut app, "sherlock-app-steps-folded");
+        let place = app
+            .thread
+            .parts
+            .iter()
+            .position(|p| matches!(p, sherlock_app::thread::Part::Steps(_)))
+            .unwrap();
+        let _ = app.update(Message::Fold(place));
+        assert!(
+            found(&app, "2 étapes") && found(&app, "Installer Steam"),
+            "opened"
+        );
+        let _ = app.update(Message::Fold(place));
+        assert!(!found(&app, "Installer Steam"), "folded again");
+    }
+
     #[test]
     fn a_request_runs_its_words_come_and_stop_shows() {
         let (mut app, _) = App::new(None, None);
