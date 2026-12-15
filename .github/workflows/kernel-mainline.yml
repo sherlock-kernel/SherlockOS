@@ -1,0 +1,102 @@
+# Every Monday, and by hand: our out-of-tree modules (NVIDIA's open modules and Broadcom's wl, at
+# the versions of distro/kernels/set) built against Linus's latest kernel, a release candidate
+# configured as Arch's `linux` (lot K-05, docs/kernels.md). It tells, weeks before Arch ships the
+# next kernel, whether our modules will build for it. Never a required check, never published: a
+# failure keeps ONE issue up to date, and the kernel set's own pull request stays the gate.
+name: Kernel mainline
+
+on:
+  schedule:
+    # Mondays at 07:13 UTC: Linus tags the release candidates on Sunday afternoons.
+    - cron: "13 7 * * 1"
+  workflow_dispatch:
+  # The job itself, when a pull request changes it; no issue is touched then.
+  pull_request:
+    paths:
+      - .github/watch/kernel-mainline.sh
+      - .github/workflows/kernel-mainline.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernel-mainline-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  modules:
+    name: modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.mainline.outputs.version }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # kernel.org's list of releases: the mainline one is the latest release candidate, or
+      # the latest release during the two weeks of a merge window.
+      - name: Linus's latest kernel
+        id: mainline
+        run: |
+          curl --fail --silent --show-error --location --retry 5 \
+            --user-agent "sherlockos-kernel-mainline (+https://github.com/sherlock-kernel/SherlockOS)" \
+            --output "$RUNNER_TEMP/releases.json" https://www.kernel.org/releases.json
+          python3 -I - "$RUNNER_TEMP/releases.json" >>"$GITHUB_OUTPUT" <<'EOF'
+          import json, sys
+          releases = json.load(open(sys.argv[1]))["releases"]
+          mainline = next(r for r in releases if r["moniker"] == "mainline")
+          print(f"version={mainline['version']}")
+          print(f"source={mainline['source']}")
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+      - name: Build the modules against it
+        env:
+          VERSION: ${{ steps.mainline.outputs.version }}
+          SOURCE: ${{ steps.mainline.outputs.source }}
+        run: distro/arch/container.sh .github/watch/kernel-mainline.sh "$VERSION" "$SOURCE"
+
+  # A scheduled or manual run that failed opens the issue, or updates the open one; a later run
+  # that passes says so in it. Closing it is the author's.
+  issue:
+    name: issue
+    needs: modules
+    if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESULT: ${{ needs.modules.result }}
+      VERSION: ${{ needs.modules.outputs.version }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # The title the author chose, in French, as the issue is read by the project.
+      # check-language: allow-next-line
+      TITLE: "Noyau mainline : nos modules ne se construisent plus"
+    steps:
+      - name: Open or update the issue
+        run: |
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" \
+            --json number,title --jq "map(select(.title == env.TITLE)) | .[0].number // empty")
+          if [[ "$RESULT" == success ]]; then
+            if [[ -n "$number" ]]; then
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" \
+                --body "Linux ${VERSION:-?}: NVIDIA's and Broadcom's modules of the set build again ($RUN, $(date -u +%F))."
+            fi
+            exit 0
+          fi
+          {
+            echo "Our out-of-tree modules at the versions of \`distro/kernels/set\` do not build against Linux ${VERSION:-(unknown)}, Linus's latest (workflow \`kernel-mainline\`, $(date -u +%F)): $RUN"
+            echo
+            echo "The job's log names the module and the error. Arch's next \`linux\` will break it in the same way unless NVIDIA, Broadcom's patches in Arch, or our recipe catch up first. Procedure: \`docs/kernels.md\`, « The next kernel »."
+          } >"$RUNNER_TEMP/body.md"
+          if [[ -n "$number" ]]; then
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+          fi
