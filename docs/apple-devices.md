@@ -62,15 +62,45 @@ escapes `&`, `<`, `>` and quotes for the notifications' bodies.
 **The lines** (`lines.rs`). A pipe is read line by line, 512 KiB a line at most (a request with
 its preview and fifty names fits); a longer line is dropped whole, never held in memory.
 
-The processes (`owly radio up`, `receive`, `browse`, `send`, started so that they die with the
-agent and stopped within a bound) come with lot AD-03b, tested against a fake `owly`.
+**The processes** (`process.rs`, lot AD-03b). `Owly::installed()` is `/usr/bin/owly`, or
+nothing: without the package nothing is offered. Every process is started with
+`PR_SET_PDEATHSIG` (SIGTERM, from a thread that lives as long as the agent, with the bar's check
+that the parent did not die before), in the C locale, from an argument array: a name, a folder
+or a device is one `--name=…`, `--dir=…`, `--to=…` argument, and files come after `--`, so that
+nothing from the network or from a file name reads as an option.
+
+| Call | Runs | Bound |
+| --- | --- | --- |
+| `doctor(limit)` | `owly doctor --json`, its report read even with a failing status | `limit` (`DOCTOR_LIMIT`, 10 s), then `Unable::Service` |
+| `radio(bound)` | `owly radio up --json --for SECONDS` | `owlyd` gives the radio back at `bound` |
+| `receive(folder, name)` | `owly receive --json --dir=… --name=…`, its input piped for the answers | none of its own: the radio's |
+| `browse(seconds)` | `owly browse --json --seconds N` | `seconds` |
+| `send(to, seconds, files)` | `owly send --seconds N --to=ID -- FILES` | `seconds` to find the device, then the radio's |
+
+`Running` reads the output on a thread of its own, line by line within `LINE_MAX`, into
+`Item::Event`, `Item::Malformed` (logged) and `Item::Ended`; `ready(limit)` waits for `ready`
+and fails as `Late` or `Ended`; `answer` writes a decision; `close_input` refuses what was not
+answered. `stop(bound)` closes the input, sends SIGTERM, waits `bound` at most, then SIGKILL,
+and reaps the process; it **never waits for the output to close**, which may stay open after
+`owly receive` ended. A `Running` dropped without `stop` is stopped the same way within 2 s: a
+radio is never left held by a forgotten value.
+
+`Sending` reads `owly send`, which has no JSON: `accepted` and `SENT / TOTAL bytes` from its error
+output (rewritten after `\r`), an indication only, and the outcome from its last line,
+`delivered`, `declined` or `failed: …`; no outcome is a failure.
 
 ## Tests
 
 `cargo test -p owly-session`: the reports of each mode and of each missing reason, the
 owner's table, unreadable reports; the documented events, a request cleaned and bounded, its
 preview, malformed lines; names with control and direction characters, paths in file names,
-markup; overlong lines.
+markup; overlong lines. Against a fake `owly` (`tests/fixtures/fake-owly`, a shell script that
+plays what each test wrote and logs what it was asked; no radio, no network): the report of
+each case, a `doctor` that hangs or is missing, the radio given back on `stop`, on a drop and
+**when the thread that started it ends** (`PR_SET_PDEATHSIG`), a radio that never gets ready,
+requests answered in order with malformed and unknown lines skipped, the end of the input
+refusing the rest, a receiver whose output stays open stopped in time, `browse`'s devices,
+`send`'s progress and each outcome, file names starting with `-`.
 
 ## What only a real card and an Apple device can confirm
 
