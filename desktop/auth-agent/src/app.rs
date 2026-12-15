@@ -12,6 +12,7 @@ use iced::{Alignment, Element, Event, Length, Subscription, Task, event};
 use iced_exwlshell::to_layer_message;
 use sherlock_ui::animated::reveal;
 use sherlock_ui::auth::{self as look, text as texts};
+use sherlock_ui::caps_lock::{self, CapsLock};
 use sherlock_ui::component as ui;
 use sherlock_ui::focus;
 use sherlock_ui::icon::Icon;
@@ -51,6 +52,8 @@ pub enum Message {
     Cancel,
     Details,
     Focus(focus::Direction),
+    /// Another key pressed or released: Caps Lock may have changed (lot D-80d).
+    Keys,
     Frame(Instant),
     Theme(color::Theme),
 }
@@ -420,6 +423,8 @@ pub enum Hint {
     Checking,
     Allowed,
     Said,
+    /// « Verr. Maj activé », while nothing else is to say (lot D-80d).
+    CapsLock,
 }
 
 /// The agent's interface: one question at a time, the others waiting.
@@ -445,6 +450,8 @@ pub struct Sheet {
     closing: Option<Fade>,
     origin: Instant,
     now: Duration,
+    /// Caps Lock followed in the compositor's file (lot D-80d); never on without it.
+    pub caps_lock: CapsLock,
 }
 
 impl Sheet {
@@ -462,6 +469,7 @@ impl Sheet {
             closing: None,
             origin: Instant::now(),
             now: Duration::ZERO,
+            caps_lock: CapsLock::default(),
         }
     }
 
@@ -565,6 +573,7 @@ impl Sheet {
                 // « Réduire les animations »: the sheet is there at once.
                 let from = if motion::still() { 1.0 } else { 0.0 };
                 self.opened = Animation::new(look::OPEN_SPRING, from, 1.0, now);
+                self.caps_lock.refresh();
                 return operation::focus(PASSWORD);
             }
             Message::Asker(cookie, asker) => {
@@ -618,6 +627,9 @@ impl Sheet {
                 }
             }
             Message::Focus(direction) => return focus::advance(direction),
+            Message::Keys => {
+                self.caps_lock.refresh();
+            }
             Message::Frame(at) => return self.frame(at),
             Message::Theme(theme) => color::set_active(theme),
             _ => {}
@@ -820,6 +832,12 @@ impl Sheet {
     }
 
     /// The card of `question`.
+    /// « Verr. Maj activé » under a password field while Caps Lock is on (lot D-80d).
+    fn caps_hint(&self, question: &Question) -> Option<(Hint, String)> {
+        (self.caps_lock.on() && !question.bluetooth())
+            .then(|| (Hint::CapsLock, caps_lock::ON.get().to_owned()))
+    }
+
     pub fn view_card<'a>(&'a self, question: &'a Question) -> Element<'a, Message> {
         let p = color::palette();
         let asking = question.phase == Phase::Asking;
@@ -941,7 +959,10 @@ impl Sheet {
             container(view_icon(question.asker.as_ref(), glyph)).center_x(Length::Fill),
             head,
             match shows {
-                true => column![ask, view_hint(question.hint())],
+                true => column![
+                    ask,
+                    view_hint(question.hint().or_else(|| self.caps_hint(question)))
+                ],
                 // Nothing to look at but the sentence and its caution.
                 false => column![view_hint(question.hint())],
             }
@@ -1033,6 +1054,7 @@ fn view_hint<'a>(hint: Option<(Hint, String)>) -> Element<'a, Message> {
     let glyph: Element<'a, Message> = match kind {
         Hint::Checking => ui::spinner(look::HINT_GLYPH),
         Hint::Allowed => ui::icon(Icon::Check, look::HINT_GLYPH, tint).into(),
+        Hint::CapsLock => ui::icon(Icon::CapsLock, look::HINT_GLYPH, tint).into(),
         Hint::Fingerprint => {
             let document = look::glyph(look::FINGERPRINT).into_bytes();
             svg(svg::Handle::from_memory(document))
@@ -1100,7 +1122,7 @@ pub fn view_warm_up<'a>() -> Element<'a, Message> {
 }
 
 /// Escape cancels and Tab moves the focus, whatever has it; Enter is the field's and the
-/// focused button's.
+/// focused button's. The other keys, pressed or released, read Caps Lock again (lot D-80d).
 pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
     let Event::Keyboard(event) = event else {
         return None;
@@ -1112,5 +1134,11 @@ pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
     {
         return Some(Message::Cancel);
     }
-    focus::tab(event).map(Message::Focus)
+    let key = matches!(
+        event,
+        keyboard::Event::KeyPressed { .. } | keyboard::Event::KeyReleased { .. }
+    );
+    focus::tab(event)
+        .map(Message::Focus)
+        .or(key.then_some(Message::Keys))
 }

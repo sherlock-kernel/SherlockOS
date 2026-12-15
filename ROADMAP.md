@@ -243,7 +243,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-80a | The lock keys: the LEDs of every keyboard follow Caps Lock, Num Lock and Scroll Lock (smithay lights none), those plugged in later and after a console switch included; a lock that changes shows in the media keys' pill, « Verr. Maj activé », « Verr. Num désactivé », never at the start of the session nor for a new keymap, which keeps the locks (`docs/media-keys.md`) | In review |
 | D-80b | Num Lock at the start of the session and on the login screen: on with a keypad on a computer that is not a laptop, off otherwise, the last state remembered; `numlock` in `keyboard.conf` | Planned |
 | D-80c | Control Room, keyboard page: « Verr. Num au démarrage : Automatique, Activé, Désactivé » | Planned |
-| D-80d | « Verr. Maj activé » under every password field: the login screen, the lock screen, the access sheet, the Wi-Fi password of the bar (a shared `sherlock-ui` hint) | Planned |
+| D-80d | « Verr. Maj activé » under every password field: the login screen, the lock screen, the access sheet, the Wi-Fi password of the bar (a shared `sherlock-ui` hint), read in `$XDG_RUNTIME_DIR/sherlockos-lock-keys` that the compositor writes (`docs/media-keys.md`) | In review |
 | - | GlobalShortcuts portal (push-to-talk for Wayland applications) | Planned |
 
 ### Evidence
