@@ -82,9 +82,8 @@ mod tests {
             .unwrap();
         bus.served.push(daemon.clone());
         let (sender, heard) = mpsc::channel();
+        // Subscribed to the clicks before `new` returns: no wait before the click.
         let mut notice = Desktop::new(bus.connect_blocking(), sender, "cancel");
-        // The listener has to be there before the click.
-        std::thread::sleep(Duration::from_millis(300));
         notice.show(10);
         {
             let got = got.lock().unwrap_or_else(PoisonError::into_inner);

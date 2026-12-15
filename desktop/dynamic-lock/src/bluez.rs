@@ -105,7 +105,12 @@ pub fn watch(
             .sender(bluetooth::SERVICE)?
             .build();
         let blocking = zbus::blocking::Connection::from(signals);
-        for message in MessageIterator::for_match_rule(rule, &blocking, Some(64))? {
+        let messages = MessageIterator::for_match_rule(rule, &blocking, Some(64))?;
+        // Subscribed: the first read may start, no signal after it is missed.
+        if poke.send(()).is_err() {
+            return Ok(());
+        }
+        for message in messages {
             let message = message?;
             let header = message.header();
             let mine = header.path().is_some_and(|p| {
@@ -140,7 +145,9 @@ pub fn watch(
     std::thread::spawn(move || read_on(bus, watched, phone_path, poked, sender));
 }
 
-/// Reads BlueZ at each poke and every `READ_EVERY`, and sends the phone when it changed.
+/// Reads BlueZ at each poke and every `READ_EVERY`, and sends the phone when it changed. The
+/// first read waits for the signals' subscription (its first poke): a signal BlueZ sends after
+/// that read is then always heard, even when the listener's thread starts late.
 fn read_on(
     bus: Connection,
     watched: Arc<Mutex<Option<Address>>>,
@@ -148,6 +155,9 @@ fn read_on(
     poked: Receiver<()>,
     sender: Sender<Seen>,
 ) {
+    if let Err(RecvTimeoutError::Disconnected) = poked.recv_timeout(READ_EVERY) {
+        return;
+    }
     let mut last: Option<(Address, Phone)> = None;
     loop {
         let address = *watched.lock().unwrap_or_else(PoisonError::into_inner);

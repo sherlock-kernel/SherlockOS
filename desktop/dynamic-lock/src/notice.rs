@@ -40,14 +40,25 @@ impl Desktop {
         let shown = Arc::new(AtomicU32::new(0));
         let listening = bus.clone();
         let mine = shown.clone();
+        // Subscribed here, before the first notification can show: its click is always heard.
+        let subscribe = || -> zbus::Result<MessageIterator> {
+            let rule = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .interface(SERVICE)?
+                .member("ActionInvoked")?
+                .build();
+            MessageIterator::for_match_rule(rule, &listening, Some(16))
+        };
+        let messages = match subscribe() {
+            Ok(messages) => messages,
+            Err(err) => {
+                tracing::warn!("dynamic-lock: the notifications' signals: {err}");
+                return Self { bus, shown };
+            }
+        };
         std::thread::spawn(move || {
             let listen = || -> zbus::Result<()> {
-                let rule = zbus::MatchRule::builder()
-                    .msg_type(zbus::message::Type::Signal)
-                    .interface(SERVICE)?
-                    .member("ActionInvoked")?
-                    .build();
-                for message in MessageIterator::for_match_rule(rule, &listening, Some(16))? {
+                for message in messages {
                     let message = message?;
                     let Ok((id, key)) = message.body().deserialize::<(u32, String)>() else {
                         continue;
