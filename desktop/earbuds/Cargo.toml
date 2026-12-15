@@ -1,0 +1,18 @@
+[package]
+name = "earbuds"
+description = "Wireless earbuds: the shared model, AirPods' protocol (AAP) and the session service (ADR 0073)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The model and the protocols (`model`, `aap`) use the standard library only: the frames are a
+# few bytes each, parsed by hand with bounds. The channel and its driver:
+[dependencies]
+# The L2CAP socket, poll(2): the version the workspace pins.
+libc = "=0.2.191"
+tracing = "=0.1.44"
+
+[lints]
+workspace = true

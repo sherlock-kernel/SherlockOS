@@ -311,6 +311,8 @@ fn entry(
     Entry {
         id,
         app: app.to_owned(),
+        icon_name: String::new(),
+        icon: None,
         summary: summary.to_owned(),
         body: body.to_owned(),
         actions: actions
@@ -330,6 +332,7 @@ fn board_history() -> History {
     History::Ready(vec![
         Group {
             app: String::from("Sherlock"),
+            icon: None,
             entries: vec![
                 entry(
                     5,
@@ -351,6 +354,7 @@ fn board_history() -> History {
         },
         Group {
             app: String::from("Conteneurs"),
+            icon: None,
             entries: vec![entry(
                 4,
                 "Conteneurs",
@@ -362,6 +366,7 @@ fn board_history() -> History {
         },
         Group {
             app: String::from("Mises à jour"),
+            icon: None,
             entries: vec![entry(
                 3,
                 "Mises à jour",
@@ -1032,6 +1037,7 @@ fn a_card_of_the_centre_opens_and_its_notifications_answer() {
         .collect();
     state.history = History::Ready(vec![Group {
         app: String::from("Courrier"),
+        icon: None,
         entries,
     }]);
     let size = panel_size(&state, Panel::Calendar);

@@ -1,0 +1,91 @@
+# Wireless earbuds
+
+Earbuds as on a Mac, AirPods first (ADR 0073): the battery of each earbud and of the case, the
+listening mode, wear detection that pauses and resumes the playback, « Connecter » when the case
+opens, and calls in listening quality. This page grows with the lots EB-02 to EB-08; the manual
+test plan for the reference laptop is at its end.
+
+## The library (`desktop/earbuds`, lot EB-02)
+
+Standard library only, no Bluetooth: bytes in, bytes out.
+
+**The shared model** (`earbuds::model`), what every family gives and what the bar and Control
+Room show:
+
+| Field | Meaning |
+| --- | --- |
+| `batteries` | `left`, `right`, `case`, or `single` for a headset: a level from 0 to 100 and whether it charges. A part out of reach is `None`, never a guess |
+| `modes` | The listening modes the device offers, among « Désactivé », « Réduction de bruit », « Transparence », « Adaptatif ». Empty until the device reported one |
+| `mode` | The mode the device last **confirmed**: a mode asked is shown only once the earbuds answer it |
+| `wear` | Where the primary and the secondary earbud are: in the ear, out, in the case |
+
+**AirPods' protocol** (`earbuds::aap`), from LibrePods' documentation (`THIRD_PARTY.md`). The
+computer opens L2CAP PSM `0x1001` and sends, in this order, each after the previous one's answer:
+
+| Frame | Bytes | Answer |
+| --- | --- | --- |
+| `HANDSHAKE` | `00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00` | `01 00 04 00 …` |
+| `CAPABILITIES` (opcode `0x4D`) | `04 00 04 00 4d 00 ff 00 00 00 00 00 00 00` | opcode `0x2B` |
+| `NOTIFICATIONS` (opcode `0x0F`) | `04 00 04 00 0f 00 ff ff ff ff` | the reports below |
+| `mode_frame` (opcode `0x09`, command `0x0D`) | `04 00 04 00 09 00 0d [mode] 00 00 00` | the same frame with the mode taken |
+| `KEYS_REQUEST` (opcode `0x30`) | `04 00 04 00 30 00 05 00` | opcode `0x31`, used by EB-07 |
+
+What the earbuds send and what is read of it:
+
+| Opcode | Content | Read as |
+| --- | --- | --- |
+| `0x04` battery | `[n] ([part] 01 [level] [charge] 01) × n`; part `01` headset, `02` right, `04` left, `08` case; charge `00` unknown, `01` charging, `02` not, `04` out of reach | The parts reported; out of reach is `None`. The first earbud listed is the primary |
+| `0x06` wear | `[primary] [secondary]`: `00` in the ear, `01` out, `02` in the case | `Wear` |
+| `0x09` command `0x0D` | `[mode]`: `01` off, `02` noise cancellation, `03` transparency, `04` adaptive | The current mode; the three first are then offered, « Adaptatif » too for AirPods Pro 2 (`0x2014`, `0x2024`, documented) or once reported |
+| `0x31` keys | `02`, then `01 00 10 ?` and 16 bytes (identity key), `04 00 10 ?` and 16 bytes (encryption key) | `Keys`, never printed |
+| others | device information, conversation awareness, the other commands | Ignored |
+
+**Bounds.** A frame above 1 KiB is refused whole. A frame shorter or longer than its fields, a
+battery count of 0 or above 4, a fixed byte that is not `01`, a level above 100, an unknown part,
+charge, placement or mode is `Malformed`, logged by the caller, and changes nothing: the state is
+never half updated. `Tracker::take` returns what changed (`Change`), so that the service publishes
+only on a change and sees each wear transition with the state before it.
+
+**Tests.** `src/model.rs` and `src/aap.rs`: LibrePods' battery example, a disconnected case, the
+mode frame, the products with « Adaptatif », the keys and a key frame cut by one byte.
+`tests/frames.rs` replays `fixtures/aap-session.txt`, a session written frame by frame from the
+documentation and the probe's notes (shapes documented, values made up): handshake, reports, a
+mode asked and confirmed, a mode changed from the stem, an earbud out and back, the primary
+swapping, the earbuds into the case; five malformed frames that must change nothing. Then every
+prefix of every frame, frames at and past the bound, a battery report announcing 255 parts, and
+20,000 frames of noise from a fixed seed: no panic, no level above 100.
+
+**Not tried for real.** The fixture is not a capture: the probe of 15 December 2026 read the
+same frames on the reference laptop, but its bytes were not kept. Only AirPods Pro `0x2027`
+were measured.
+
+## The channel and the conversation (lot EB-03a)
+
+**The channel** (`earbuds::link`): an L2CAP socket of sequential packets to PSM `0x1001`, opened
+as the user within 10 s (`link::l2cap`); one frame per packet; a packet above 1 KiB is dropped and
+reported with its real length (`MSG_TRUNC`), never read past the buffer. The tests use a pair of
+Unix sockets of the same kind (`Link::pair`).
+
+**The conversation** (`earbuds::driver::drive`), one thread per pair: `HANDSHAKE`; `CAPABILITIES`
+once it is answered; `NOTIFICATIONS` once the capabilities are (or after 1 s without); the request
+sent once more after 3 s without a battery report (LibrePods does the same after 2 s). No answer
+to the handshake within 3 s ends it (`Ended::Silent`). Each change of the `Tracker` is an
+`Update` (the state; a wear transition with the state before it; the keys); a listening mode asked
+is sent as its frame, never before the handshake. A refused frame is logged, the first eight only,
+and changes nothing. It ends when the other side closes, when it is told to stop, or on an error
+of the channel.
+
+**Tests.** `src/link.rs`: addresses written for the kernel; a frame through a socket pair; a packet
+too long dropped with its length; the other side closing. `src/driver.rs`: fake earbuds at the
+other end: the frames in order, the reports, wear transitions, a mode asked after a report and
+confirmed, garbage ignored; earbuds that leave; silent earbuds given up after 3 s.
+
+**Not tried for real.** This code did not open an L2CAP channel: the owner's probe opened the same
+channel with the same frames on the reference laptop.
+
+## Manual test plan (reference laptop)
+
+To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
+what must be seen.
+
+- EB-02, EB-03a: nothing to try by hand, no program of their own yet.

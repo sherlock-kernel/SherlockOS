@@ -386,6 +386,8 @@ pub enum Setting {
     Machine,
     Processor,
     Memory,
+    /// « Mémoire d'échange » (lot S-40): zram, then the swap file.
+    Swap,
     Graphics,
     Disk,
     UpdateStatus,
@@ -433,7 +435,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 142] = [
+    pub const ALL: [Self; 143] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -532,6 +534,7 @@ impl Setting {
         Self::Machine,
         Self::Processor,
         Self::Memory,
+        Self::Swap,
         Self::Graphics,
         Self::Disk,
         Self::UpdateStatus,
@@ -717,6 +720,7 @@ impl Setting {
             Self::Machine => (About, t::MACHINE.get(), t::MACHINE_WORDS.get()),
             Self::Processor => (About, t::PROCESSOR.get(), t::MACHINE_WORDS.get()),
             Self::Memory => (About, t::MEMORY_SIZE.get(), t::MACHINE_WORDS.get()),
+            Self::Swap => (About, t::SWAP.get(), t::SWAP_WORDS.get()),
             Self::Graphics => (About, t::GRAPHICS.get(), t::MACHINE_WORDS.get()),
             Self::Disk => (About, t::DISK.get(), t::MACHINE_WORDS.get()),
             Self::UpdateStatus => (Updates, t::UPDATE_STATUS.get(), t::UPDATES_WORDS.get()),

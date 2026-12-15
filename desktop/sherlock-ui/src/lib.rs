@@ -10,6 +10,7 @@
 //! that feature. The gallery lives in `examples/gallery`. See
 //! `docs/sherlock-ui.md`.
 
+pub mod access;
 pub mod app_icon;
 pub mod apps;
 pub mod ask;
@@ -27,6 +28,7 @@ pub mod cursor;
 pub mod decorations;
 pub mod dock;
 pub mod drag;
+pub mod dynamic_lock;
 pub mod evidence;
 pub mod games;
 pub mod games_compat;
