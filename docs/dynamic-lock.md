@@ -92,6 +92,21 @@ notification and the lock.
 Never counted: the session locked, the computer's Bluetooth off or missing, the phone
 disconnected from this computer by the user, the time around a sleep.
 
+## Control Room (lot DL-04)
+
+The « Verrouillage » page has a card « Verrouillage dynamique » (`pages/lock.rs`,
+`src/dynamic_lock.rs`). It shows:
+
+- the switch;
+- then, once the switch is on, the phone and « Sensibilité »;
+- one line for the service's state, said with the phone's name (« Pixel de Camille est à
+  proximité. »);
+- the phone's battery, when BlueZ gives one.
+
+Only paired devices that BlueZ classes as phones are offered. When no phone is paired, the card
+says « Aucun téléphone appairé. Appaire d'abord ton téléphone dans Bluetooth. » and shows
+« Ouvrir Bluetooth ».
+
 ## Tests
 
 - `tests/presence.rs`, with the clock moved by hand:
@@ -123,6 +138,12 @@ disconnected from this computer by the user, the time around a sleep.
 - `tests/status.rs`: the state read on a private bus, and a second service that stops.
 - The compositor's `the_dynamic_lock_starts_with_the_desktop_only`: started with the desktop
   and knowing the lock mark, not with the game mode.
+- Control Room's `the_dynamic_lock_takes_a_paired_phone` (lot DL-04):
+  - only paired phones are offered;
+  - the note and « Ouvrir Bluetooth » show when no phone is paired;
+  - the file is written;
+  - the state, the battery, and the silent service show;
+  - the captures `lock-dynamic-*`.
 
 ## Manual test (rule 9)
 
