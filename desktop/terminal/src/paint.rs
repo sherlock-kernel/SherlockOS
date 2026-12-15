@@ -248,8 +248,8 @@ pub fn block_element(c: char) -> Option<Block> {
 }
 
 /// Whether the runs of ASCII are shaped, for the font's ligatures (`->`, `=>`, `!=`) (lot
-/// T-12): off by default, the choice of the View menu and of the palette.
-static LIGATURES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// T-12): on by default (lot T-15), the choice of the View menu and of the palette.
+static LIGATURES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn set_ligatures(on: bool) {
     LIGATURES.store(on, std::sync::atomic::Ordering::Relaxed);
