@@ -1570,7 +1570,7 @@ fn capture(app: &App, name: &str) -> (::image::RgbImage, f32) {
 }
 
 /// `capture` in a window of `size`.
-fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::RgbImage, f32) {
+pub(crate) fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::RgbImage, f32) {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
         default_font: typography::UI,
