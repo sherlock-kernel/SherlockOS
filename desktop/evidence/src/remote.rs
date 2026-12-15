@@ -900,13 +900,121 @@ pub fn unmount(address: &Address) -> Result<(), Error> {
 
 /// The folder gvfs shows its mounts in: `$XDG_RUNTIME_DIR/gvfs`.
 pub fn fuse_root() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(root) = TEST_ROOT.with(|r| r.borrow().clone()) {
+        return Some(root);
+    }
     std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join("gvfs"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// gvfs's folder as this test thread sees it: a temporary folder (no environment changed
+    /// under the other tests).
+    static TEST_ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Makes `root` gvfs's folder for the tests of this thread.
+#[cfg(test)]
+pub fn set_test_root(root: &Path) {
+    TEST_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
 }
 
 /// Whether `path` is on a server mounted by gvfs: no inotify there, no trash, and each look at
 /// a file goes over the network.
 pub fn is_remote(path: &Path) -> bool {
     fuse_root().is_some_and(|root| path.starts_with(root))
+}
+
+/// The server a folder of gvfs's FUSE folder shows, from its name:
+/// `sftp:host=nas,port=2222,user=ada`, `ftp:host=…`, `dav:host=…,ssl=true`,
+/// `smb-share:server=nas,share=photos,user=ada`. None for what gvfs mounts that is no server.
+pub fn address_of_mount(name: &str) -> Option<Address> {
+    let (kind, spec) = name.split_once(':')?;
+    let mut keys = std::collections::HashMap::new();
+    for pair in spec.split(',') {
+        let (key, value) = pair.split_once('=')?;
+        keys.insert(key, decode(value));
+    }
+    let get = |key: &str| keys.get(key).cloned().unwrap_or_default();
+    let ssl = get("ssl") == "true";
+    let protocol = match kind {
+        "sftp" => Protocol::Sftp,
+        "ftp" if ssl => Protocol::Ftps,
+        "ftp" => Protocol::Ftp,
+        "ftps" => Protocol::Ftps,
+        "dav" if ssl => Protocol::Davs,
+        "dav" => Protocol::Dav,
+        "davs" => Protocol::Davs,
+        "smb-share" => Protocol::Smb,
+        _ => return None,
+    };
+    let host = if protocol == Protocol::Smb {
+        get("server")
+    } else {
+        get("host")
+    };
+    let mut address = Address::new(protocol, &host);
+    address.port = get("port").parse().ok();
+    address.user = get("user");
+    address.domain = get("domain");
+    if protocol == Protocol::Smb {
+        address.path = format!("/{}", get("share"));
+    }
+    address.check().ok()?;
+    Some(address)
+}
+
+/// The servers gvfs has mounted now, with their folders: those Evidence connected, and those
+/// another program did (Nautilus, a file chooser, an earlier Evidence).
+pub fn mounted() -> Vec<(Address, PathBuf)> {
+    let Some(root) = fuse_root() else {
+        return Vec::new();
+    };
+    let Ok(items) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(Address, PathBuf)> = items
+        .filter_map(Result::ok)
+        .filter_map(|item| {
+            let name = item.file_name();
+            address_of_mount(&name.to_string_lossy()).map(|a| (a, item.path()))
+        })
+        .collect();
+    found.sort_by_key(|(a, _)| a.display());
+    found
+}
+
+/// The folder of gvfs's FUSE folder that holds `path`, and the server it shows.
+pub fn mount_of(path: &Path) -> Option<(Address, PathBuf)> {
+    let root = fuse_root()?;
+    let name = path.strip_prefix(&root).ok()?.components().next()?;
+    let name = name.as_os_str().to_string_lossy();
+    address_of_mount(&name).map(|a| (a, root.join(name.as_ref())))
+}
+
+/// The folder of the server `path` is, from the server's root: `/srv/www`.
+pub fn server_path(address: &Address, mount: &Path, path: &Path) -> String {
+    let below = path.strip_prefix(mount).unwrap_or(Path::new(""));
+    let base = address.mount_path();
+    clean_path(&format!("{base}/{}", below.to_string_lossy()))
+}
+
+/// The command that opens a shell on the SSH server of `address`, in `folder`, for a terminal:
+/// `ssh -t -p 2222 -l ada -- nas 'cd -- '\''/srv'\'' && exec "$SHELL" -l'`.
+pub fn ssh_command(address: &Address, folder: &str) -> Vec<String> {
+    let mut command = vec!["ssh".to_owned(), "-t".to_owned()];
+    if let Some(port) = address.port.filter(|&p| p != 22) {
+        command.extend(["-p".to_owned(), port.to_string()]);
+    }
+    if !address.user.is_empty() {
+        command.extend(["-l".to_owned(), address.user.clone()]);
+    }
+    command.push("--".to_owned());
+    command.push(address.host.clone());
+    let quoted = format!("'{}'", folder.replace('\'', "'\\''"));
+    command.push(format!("cd -- {quoted} && exec \"$SHELL\" -l"));
+    command
 }
 
 #[cfg(test)]
@@ -1019,6 +1127,47 @@ mod tests {
             accepted: None,
         };
         assert!(!format!("{answers:?}").contains("secret"));
+    }
+
+    #[test]
+    fn gvfs_folders_name_their_servers() {
+        let a = address_of_mount("sftp:host=nas.local,port=2222,user=ada").expect("sftp");
+        assert_eq!(a.uri(), "sftp://ada@nas.local:2222/");
+        let a = address_of_mount("dav:host=127.0.0.1,port=8080,ssl=false,user=ada").expect("dav");
+        assert_eq!(a.protocol, Protocol::Dav);
+        let a = address_of_mount("dav:host=cloud.example.org,ssl=true,user=ada").expect("davs");
+        assert_eq!(a.uri(), "davs://ada@cloud.example.org/");
+        let a = address_of_mount("smb-share:server=nas,share=photos,user=ada").expect("smb");
+        assert_eq!(a.mount_uri(), "smb://ada@nas/photos/");
+        assert_eq!(
+            server_path(
+                &a,
+                Path::new("/run/gvfs/x"),
+                Path::new("/run/gvfs/x/2024/juin")
+            ),
+            "/photos/2024/juin"
+        );
+        assert_eq!(address_of_mount("mtp:host=Pixel"), None);
+        assert_eq!(address_of_mount("sftp:host=-oProxyCommand=x"), None);
+    }
+
+    #[test]
+    fn a_terminal_opens_ssh_in_the_folder() {
+        let a = parse("sftp://ada@nas:2222/");
+        assert_eq!(
+            ssh_command(&a, "/srv/l'été"),
+            [
+                "ssh",
+                "-t",
+                "-p",
+                "2222",
+                "-l",
+                "ada",
+                "--",
+                "nas",
+                "cd -- '/srv/l'\\''été' && exec \"$SHELL\" -l"
+            ]
+        );
     }
 
     #[test]

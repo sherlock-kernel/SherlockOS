@@ -345,3 +345,15 @@ evidence-server-identity-certificate = The certificate of { $server } can't be c
 evidence-server-identity-accept = Connect Anyway
 evidence-servers = Servers
 evidence-disconnect = Disconnect
+evidence-delete-for-good-question = Delete for good?
+evidence-delete-for-good-detail = { $count ->
+    [one] This server has no trash: the item will be deleted for good. This can't be undone.
+   *[other] This server has no trash: the { $count } items will be deleted for good. This can't be undone.
+}
+evidence-delete-for-good = Delete
+evidence-deleted = { $count ->
+    [one] Item deleted.
+   *[other] { $count } items deleted.
+}
+evidence-delete-for-good-menu = Delete for Good…
+evidence-taken-detail-server = Your choice applies to every item. This server has no trash: a replaced item is deleted for good.

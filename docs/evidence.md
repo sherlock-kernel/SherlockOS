@@ -519,6 +519,24 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   when it is not the protocol's own, user, domain), so that they share it; the next connection
   reads it first. gvfs, gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP) are dependencies of
   the package.
+- A server's folder (lot E-34) is browsed as a local one, through the folder gvfs shows it in:
+  listing, opening (the application opens the file by that path and saves it back the same
+  way: no copy of our own), copies and moves both ways with their progress and drag and drop,
+  rename, new folder, « Propriétés » and its permissions. What would cost a trip over the
+  network per item is not done there (`remote::is_remote`, every path under
+  `$XDG_RUNTIME_DIR/gvfs`): the item count of each subfolder, thumbnails, the git state; the
+  folder is not watched (gvfs's FUSE folder sends no inotify event), and is reread after each
+  operation of Evidence, or with F5. The path bar starts at the server, by its name
+  (`ada@nas:2222`), not at `/run/user/…/gvfs/sftp:host=…`, and so does the folder's name; the
+  name gvfs gives its folder is read back into an address (`remote::address_of_mount`), so a
+  server mounted by another program or an earlier Evidence is named too. A server has no
+  trash: Delete and « Supprimer définitivement… » (the menu's entry there) ask « Supprimer
+  définitivement ? » first, then delete for good (`ops::delete_for_good`, a link and never
+  what it points to), with no undo. « Remplacer », when a name is taken there, deletes the
+  item replaced for good, and the question says so. « Ouvrir un terminal ici » on an SFTP server opens Inquiry
+  with `ssh -t [-p port] [-l user] -- host` and a shell in the same folder on the server
+  (`remote::ssh_command`, the folder quoted for the remote shell); on the other servers, a
+  local shell in gvfs's folder.
 - Trash: deleting moves to the freedesktop trash (shared with Plasma, GNOME, `gio trash`).
   The trash view lists the original name, the deletion date read from the record, and the
   origin. Emptying asks first and deletes only what was listed when the question was asked.

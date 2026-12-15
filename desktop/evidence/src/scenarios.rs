@@ -4355,3 +4355,39 @@ fn the_server_sheet_reads_an_address_and_holds_the_keyboard() {
     bench.press(Named::Escape);
     assert!(bench.app.remote.sheet.is_none());
 }
+
+/// A server's folder (lot E-34), here a folder named as gvfs names an SFTP mount: its path bar
+/// starts at the server, by its name; deleting asks first, as a server has no trash, then
+/// deletes for good; Escape keeps the items.
+#[test]
+fn a_servers_folder_is_named_after_it_and_deletes_after_a_question() {
+    use crate::app::ServerMessage;
+    let mut bench = Bench::new("server-folder");
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let mount = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(mount.join("srv/www")).expect("folders");
+    fs::write(mount.join("srv/www/index.html"), "<p>").expect("write");
+    fs::write(mount.join("srv/www/old.html"), "<p>").expect("write");
+    bench.send(Message::Go(Location::Folder(mount.join("srv/www"))));
+    let crumbs: Vec<String> = bench.app.breadcrumb().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(crumbs, ["ada@nas.local:2222", "srv", "www"]);
+    assert_eq!(
+        bench.app.name_of(&Location::Folder(mount.clone())),
+        "ada@nas.local:2222"
+    );
+    bench.select("old.html");
+    bench.press(Named::Delete);
+    assert!(bench.app.remote.confirm_delete.is_some());
+    bench.press(Named::Escape);
+    assert!(bench.app.remote.confirm_delete.is_none());
+    assert!(mount.join("srv/www/old.html").exists());
+    bench.select("old.html");
+    bench.press(Named::Delete);
+    bench.send(Message::Server(ServerMessage::DeleteConfirm));
+    assert!(!mount.join("srv/www/old.html").exists());
+    assert!(mount.join("srv/www/index.html").exists());
+    // Nothing went to the local trash.
+    assert!(!bench.path("donnees/Trash/files/old.html").exists());
+    assert_eq!(bench.names(), ["index.html"]);
+}

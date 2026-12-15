@@ -190,6 +190,16 @@ pub mod evidence {
     }
     pub const SERVER_IDENTITY_ACCEPT: Tr = Tr("evidence-server-identity-accept");
     pub const SERVERS: Tr = Tr("evidence-servers");
+    /// Deleting on a server, which has no trash (lot E-34).
+    pub const DELETE_FOR_GOOD_QUESTION: Tr = Tr("evidence-delete-for-good-question");
+    pub fn delete_for_good_detail(count: usize) -> String {
+        crate::t!("evidence-delete-for-good-detail", count = count)
+    }
+    pub const DELETE_FOR_GOOD: Tr = Tr("evidence-delete-for-good");
+    pub const DELETE_FOR_GOOD_MENU: Tr = Tr("evidence-delete-for-good-menu");
+    pub fn deleted(count: usize) -> String {
+        crate::t!("evidence-deleted", count = count)
+    }
     pub const DISCONNECT: Tr = Tr("evidence-disconnect");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
@@ -555,6 +565,7 @@ pub mod evidence {
         }
     }
     pub const TAKEN_DETAIL: Tr = Tr("evidence-taken-detail");
+    pub const TAKEN_DETAIL_SERVER: Tr = Tr("evidence-taken-detail-server");
     pub const REPLACE: Tr = Tr("evidence-replace");
     pub const KEEP_BOTH: Tr = Tr("evidence-keep-both");
     pub const SKIP: Tr = Tr("evidence-skip");
