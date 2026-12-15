@@ -47,6 +47,7 @@ pub mod mode_switch;
 pub mod modules;
 pub mod motion;
 pub mod notifications;
+pub mod optical;
 pub mod osd;
 pub mod panels;
 pub mod pictograms;
@@ -96,5 +97,7 @@ pub mod raster;
 pub mod scroll;
 #[cfg(feature = "iced")]
 pub mod surface;
+#[cfg(feature = "layer-shell")]
+pub mod text_clipboard;
 #[cfg(feature = "iced")]
 pub mod theme;

@@ -136,7 +136,8 @@ Titles and subtitles of the results stay on one line, ending with « … » when
 ### Search
 
 Every key typed in the field searches again: the first one already filters. An empty query (or
-spaces only) shows no result, no section at all. A query is folded (lower case, accents removed: « É » is « e », « œ » is « oe ») and
+spaces only) shows no result, no section at all, but « Reprendre la conversation » while
+Sherlock's last conversation can be brought back (lot A-40, see Sherlock). A query is folded (lower case, accents removed: « É » is « e », « œ » is « oe ») and
 split into terms; every term must be found. Each term is scored where it fits best:
 
 | Where | Score |
@@ -311,7 +312,7 @@ grows to its height (560 at most, less on a short screen), the query is the firs
   number, title, description and tool, then the state of the call that took the step
   (« Prévue » before one does). The calls outside the plan come after it, as before.
 - **The field** « Ta demande » at the bottom: Enter asks the next request, once the one running
-  has ended. Escape comes back to the search, the conversation kept for the next opening.
+  has ended. Escape comes back to a new search, the conversation kept (see below).
 
 - **The journal** (lot A-19d, `journal.rs`; its reading is `sherlock_conversations::journal` since lot A-28e, shared with Sherlock's application), from the header's « Journal » button, as on the
   board: « Tout ce que Sherlock fait est noté ». The consent broker's journal
@@ -325,6 +326,26 @@ grows to its height (560 at most, less on a short screen), the query is the firs
   sherlockd to the proxy that writes the journal: « Cette
   conversation » shows the lines of that session, even when two conversations run at once
   (older lines, without one, by their time), « Tout » all of them; « Conversation » comes back.
+
+**Leaving and coming back** (lot A-40). The panel is never a mode the launcher stays in:
+
+- **Super, or Super + Space**, over the panel come back to a new search, its field empty and
+  focused; they do not close the launcher. Over a search they close it, as before. Escape does
+  the same as the shortcut over the panel.
+- **Every opening is a search**: hidden over the panel (a click beside, the dock, another
+  overlay), the launcher shows a search the next time, the journal closed. Only a click on
+  Sherlock's head in the bar or in the dock opens the panel, as it was left.
+- **« Reprendre la conversation »**: an empty search offers the panel's conversation, one row
+  in « Sherlock » with its last request (« Tab pour y revenir : « … » »). Tab on the empty field,
+  Enter or a click on the row bring it back as it was left, the request being written
+  included. It is offered while a request runs and for `launcher::RESUME_FOR` (30 minutes)
+  after the last answer; older, nothing is offered and the head's click opens a new one. The
+  application's history keeps every conversation (`docs/sherlock-app.md`).
+- **A question from the search is a new conversation**: Tab on a query, « Demander à
+  Sherlock », or an alert's « Sherlock peut s'en occuper » start one; the former stays in the
+  application's history. A request still running there goes on in the service, its consents in
+  the compositor's window; its events no longer reach the panel (the task that read them is
+  aborted). Follow-ups are asked in the panel's own field.
 
 **On the conversations' service** (lot A-28h, ADR 0058): the panel is a client of
 `sherlock-conversations --serve` (`docs/sherlock-conversations.md`), started when nobody answers
@@ -363,7 +384,10 @@ still running keeps running in the service, and its consents in the compositor's
 | Letters | Typed in the field, results filtered |
 | Down, Up | Next, previous result; they stop at both ends; they cancel a confirmation |
 | Enter | Runs the selected result (starts, opens, copies, runs the session command), then the launcher closes; « Redémarrer » and « Éteindre » want a second Enter |
-| Escape | Closes the launcher |
+| Tab | Hands the query to Sherlock in a new conversation; on an empty field, brings his last conversation back (lot A-40) |
+| Escape | Closes the launcher; over Sherlock's panel, comes back to a new search |
+| Super, Super + Space | Opens the launcher on a new search; closes it over a search; over Sherlock's panel, comes back to a new search (lot A-40) |
+| Super + S, the Copilot key, the assistant key | Opens Sherlock's panel, closes it when it shows; over a search being typed, hands the query to him in a new conversation (lot A-42) |
 
 Every opening fades the panel in from a scale of 0.96, around the middle of its top edge
 (`launcher::OPEN_SCALE`, `OPEN_SPRING`), and every closing, whatever its cause (Escape, a start,
@@ -457,7 +481,14 @@ them (`sherlockos-session`). The service:
   the update notifier ask it too (`docs/sherlock-everywhere.md`).
 - on `sherlock` (lot A-24c), opens Sherlock's panel the same way, its field as it was left: a
   click on Sherlock's head in the bar, or on Sherlock in the dock (lot D-21o). Asked again while
-  the panel shows Sherlock, it closes, as the shortcut does.
+  the panel shows Sherlock, it closes. A conversation older than `RESUME_FOR` is not shown
+  again: the panel opens on a new one (lot A-40).
+- `launcher --sherlock` sends `sherlock` the same way (lot A-42): the compositor starts it for
+  Super + S, the Copilot key and the assistant key. Over a search being typed, `sherlock` hands
+  the query to him in a new conversation, as Tab does. Without a service, it opens the launcher
+  as the shortcut does.
+- on `toggle` while Sherlock's panel shows, comes back to a new search instead of hiding (lot
+  A-40, see Sherlock).
 
 The compositor's shortcuts, **Super alone** (pressed then released with nothing in between) and **Super + Space** (Alt alone and Alt + Space in nested mode, where the host keeps
 Super), start `launcher`. Right after choosing its renderer (ADR 0018: a few files of
@@ -702,7 +733,11 @@ RUST_LOG=launcher=debug cargo run -p launcher
   says when the service is not there, then
   the plan and its states as injected events tell them (`launcher-sherlock`,
   `launcher-sherlock-1366`); `tests/sources.rs`: Enter on Sherlock's row opens it, Escape comes
-  back. Never the real sherlockd nor Claude Code.
+  back to an empty search that offers « Reprendre la conversation ». `tests/service.rs` (lot
+  A-40): the shortcut over the panel comes back to a new search instead of closing, Tab or
+  Enter on the row bring the conversation back with its draft, an opening after a hiding over
+  the panel is a search; a new question, an alert's request and an old conversation start a
+  new one, an old one is not offered. Never the real sherlockd nor Claude Code.
 - single instance: the lock taken, our own id never signalled, a stand-in launcher (a copy of
   the test program) closed by `SIGTERM`, the file emptied by a normal close and the lock free
   again, a live `sleep` and a dead id never signalled, a linked lock file refused, odd file
@@ -720,6 +755,21 @@ RUST_LOG=launcher=debug cargo run -p launcher
 `cargo test -p sherlock-ui launcher`: contrast of the texts on the panel, on the selected row
 and on Sherlock's row in both themes, of the glyphs on their tiles, the glyphs inside the grid,
 and the panel height with five sections.
+
+## Coming
+
+From the power user's audit of lot A-41 (`docs/design/launcher-sherlock-audit.md`), ranked by
+what they cost the user, each a lot of its own:
+
+- **A key for Sherlock** (A-42): Super + S, the Copilot key (Shift + Super + F23) and the
+  assistant key open Sherlock's panel at once; with a query typed, they hand it over.
+- **A launcher that learns** (A-45): what is chosen for a query ranks first the next time
+  (frecency, in a small file of the user's), recent applications on an empty query, and
+  Control Room's pages as « Réglages » results (« wifi », « fond d'écran »).
+- **Actions on a result** (A-46), Ctrl + K or →: open, reveal in Evidence, copy the path, open
+  with, ask Sherlock about it, run in a sandbox (with lot L-19's entry).
+- **More sources** (A-48): open windows, the clipboard history, emoji, units and currencies.
+- **Sherlock from a selection** (A-49): the Sherlock key with text selected offers it to him.
 
 ## Open questions
 

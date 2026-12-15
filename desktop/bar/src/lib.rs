@@ -71,8 +71,16 @@ pub fn settings() -> Settings {
 
 /// Runs the bar until the session ends.
 pub fn run() -> Result<(), iced_exwlshell::Error> {
-    // The bar has no text field: no need to start the clipboard thread.
-    iced_exwlshell::disable_clipboard();
+    // The Wi-Fi password field takes Ctrl+V and the middle button (lot Q-288): the text
+    // clipboard is served on the bar's own connection to the shell socket, as Control Room's
+    // on its connection, by a thread that sleeps while no one types.
+    let connection = shell_protocol::connect().ok();
+    if let Some(connection) = &connection {
+        sherlock_ui::text_clipboard::share(connection.clone());
+        iced_exwlshell::set_text_clipboard(sherlock_ui::text_clipboard::session);
+    } else {
+        iced_exwlshell::disable_clipboard();
+    }
     // The theme of the file before the first frame; the subscription follows it afterwards.
     if let Some(path) = appearance_config::path() {
         color::set_active(appearance_config::theme_now(&path));
@@ -95,7 +103,10 @@ pub fn run() -> Result<(), iced_exwlshell::Error> {
         .settings(settings())
         .wl_settings(ExWlSettings {
             // On the shell socket, the only one that offers anchored surfaces (lot D-46).
-            with_connection: Some(shell_protocol::connect.into()),
+            with_connection: Some(match connection {
+                Some(connection) => connection.into(),
+                None => shell_protocol::connect.into(),
+            }),
             layer_settings: layer_settings(),
             shell_broadcast: broadcast,
             ..ExWlSettings::default()

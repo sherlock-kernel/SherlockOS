@@ -388,6 +388,9 @@ pub struct Session {
     pub input: Option<(usize, usize)>,
     /// The shell's folder, as its last mark said.
     pub directory: Option<PathBuf>,
+    /// The block the keyboard went to (lot T-09): Ctrl+Shift+Up and Down move it, copying and
+    /// running again take it rather than the last one. `None`: the prompt.
+    pub chosen: Option<u64>,
     next: u64,
 }
 
@@ -404,6 +407,7 @@ impl Session {
             BlockEvent::Directory(path) => self.directory = Some(path),
             BlockEvent::Started { command, at, start } => {
                 self.input = None;
+                self.chosen = None;
                 self.running = Some(Running {
                     command,
                     directory: self.directory.clone(),
@@ -452,6 +456,34 @@ impl Session {
 
     pub fn block(&self, id: u64) -> Option<&Block> {
         self.blocks.iter().find(|b| b.id == id)
+    }
+
+    /// Moves the chosen block one command up (`up`) or down, past the last to the prompt; the
+    /// shell's welcome, which ran no command, is passed over. Returns the index of the block
+    /// chosen in `blocks`, `None` at the prompt.
+    pub fn choose(&mut self, up: bool) -> Option<usize> {
+        let commands: Vec<usize> = (0..self.blocks.len())
+            .filter(|&i| !self.blocks[i].command.is_empty())
+            .collect();
+        let now = self
+            .chosen
+            .and_then(|id| commands.iter().position(|&i| self.blocks[i].id == id));
+        let next = match (now, up) {
+            (None, true) => commands.len().checked_sub(1),
+            (None, false) => None,
+            (Some(at), true) => Some(at.saturating_sub(1)),
+            (Some(at), false) => Some(at + 1).filter(|&n| n < commands.len()),
+        };
+        let index = next.map(|n| commands[n]);
+        self.chosen = index.map(|i| self.blocks[i].id);
+        index
+    }
+
+    /// The chosen block, else the last that ran a command.
+    pub fn chosen_or_last(&self) -> Option<&Block> {
+        self.chosen
+            .and_then(|id| self.block(id))
+            .or_else(|| self.blocks.iter().rev().find(|b| !b.command.is_empty()))
     }
 
     /// The shell waits at its prompt: no command runs.
@@ -520,6 +552,52 @@ mod tests {
         assert_eq!(long.shown, look::FOLD_KEEP);
         assert!(fold(39, true, false).shown > long.shown);
         assert_eq!(fold(39, false, true).hidden, 0);
+    }
+
+    #[test]
+    fn the_keyboard_goes_from_command_to_command_then_back_to_the_prompt() {
+        let mut session = Session::default();
+        let now = Instant::now();
+        session.apply(BlockEvent::Intro(Captured::default()), None);
+        for command in ["ls", "cargo build"] {
+            session.apply(
+                BlockEvent::Started {
+                    command: command.into(),
+                    at: now,
+                    start: 0,
+                },
+                None,
+            );
+            session.apply(
+                BlockEvent::Finished {
+                    code: Some(0),
+                    output: Captured::default(),
+                    at: now,
+                },
+                None,
+            );
+        }
+        // Up from the prompt: the last command; up again: the first, and it stays there (the
+        // welcome is no command).
+        assert_eq!(session.choose(true), Some(2));
+        assert_eq!(session.chosen_or_last().unwrap().command, "cargo build");
+        assert_eq!(session.choose(true), Some(1));
+        assert_eq!(session.choose(true), Some(1));
+        assert_eq!(session.chosen_or_last().unwrap().command, "ls");
+        assert_eq!(session.choose(false), Some(2));
+        assert_eq!(session.choose(false), None);
+        assert_eq!(session.chosen, None);
+        // A command that starts takes the keyboard back to its prompt.
+        session.choose(true);
+        session.apply(
+            BlockEvent::Started {
+                command: "make".into(),
+                at: now,
+                start: 0,
+            },
+            None,
+        );
+        assert_eq!(session.chosen, None);
     }
 
     fn pane() -> Pane {

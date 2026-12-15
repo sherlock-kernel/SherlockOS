@@ -716,15 +716,36 @@ fn screen_items(
     animating |= crate::consent::push_items(&mut items, state, (output, view));
     // The projection chooser, Super + P (lot D-39).
     animating |= crate::projection::push_items(&mut items, state, (output, view), now);
+    // The screen as it was when the screenshot tool opened, frozen under it (lot D-78): only
+    // what stays in front of the tool is live; the rest is in the frozen frame.
+    let frozen = crate::screenshot_tool::frozen_frame(state, output, now);
+    let live = frozen.as_ref().is_none_or(|(_, alpha, _)| *alpha < 1.0);
     // The previews of the windows above a dock icon (lot D-50).
-    animating |= crate::dock_previews::push_items(&mut items, state, (output, view), now);
+    if live {
+        animating |= crate::dock_previews::push_items(&mut items, state, (output, view), now);
+    }
     // The area of a screenshot being chosen, then the on-screen display of the media keys, in
     // front of everything (lot D-35).
     // The rings of the clicks shown, in front of everything (lot C-01).
     animating |= crate::clicks::push_rings(&mut items, state, (output, view), now);
     // What a drag carries, under the pointer (lot D-29c).
-    animating |= crate::dnd::push_icon(&mut items, state, view, now);
+    if live {
+        animating |= crate::dnd::push_icon(&mut items, state, view, now);
+    }
     animating |= crate::screenshot_tool::push_items(&mut items, state, (output, view));
+    if let Some((texture, alpha, number)) = frozen {
+        items.push(Item::Snapshot {
+            key: Key::of(None, Part::CaptureFrozen(number)),
+            texture,
+            rect: view.frame,
+            alpha,
+        });
+        // Fading out with the tool, over the live screen.
+        animating |= alpha < 1.0;
+        if !live {
+            return (items, animating);
+        }
+    }
     animating |= crate::screenshot_thumbnail::push_item(&mut items, state, (output, view));
     animating |= osd::push_item(&mut items, state, (output, view));
     // The shell's menus closing (lot UI-06), in front of their anchored surfaces.
