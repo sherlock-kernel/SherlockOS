@@ -547,6 +547,31 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   server opens Inquiry with `ssh -t [-p port] [-l user] -- host` and a shell in the same folder on the server
   (`remote::ssh_command`, the folder quoted for the remote shell); on the other servers, a
   local shell in gvfs's folder.
+- Network names and the list (lot E-32). Before it, every WS-Discovery answer was listed by
+  its address, printers and computers that share nothing included: a large network filled the
+  section with bare addresses. Now:
+  - Who is listed: the machines that share files the way Evidence opens them, over SMB. An
+    `_smb._tcp` mDNS service says so; a WS-Discovery answer must be of type `pub:Computer`
+    (printers, scanners, televisions are not) and its port 445 must take a TCP connection
+    (0.7 s limit, all at once). A machine announced both ways is listed once. SFTP, WebDAV and
+    NFS servers are not listed: Evidence connects over SMB only.
+  - Its name, best first: the mDNS service name; the name mDNS gives its address (a
+    `_workstation._tcp` instance, an address record, a reverse question to 224.0.0.251, 0.8 s);
+    the computer name of its WS-Discovery metadata (a WS-Transfer `Get` to the `XAddrs` address,
+    only on the machine's own address, 1.5 s, 64 KiB at most: `<pub:Computer>PC-ADA/…`); its
+    NetBIOS name (a node status question on UDP 137, as `nmblookup -A`, 0.8 s); its reverse DNS
+    name (`getnameinfo`, 1.5 s, its first label). A way is only asked for the machines still
+    without a name; a name that only spells the address (« 10-169-128-135 ») is refused. Names
+    found are kept 30 minutes, a missing name 10 minutes, so the rounds every 2 minutes ask
+    nothing again. Everything runs on the network thread; the address is the name only when
+    nothing answers.
+  - The address shows on hover beside a name. The icon says what it is when the network does:
+    a computer (WS-Discovery, a `_device-info._tcp` model such as `MacBookPro`), a storage box
+    (`RackMac`, `Xserve`, `TimeCapsule`, Synology, QNAP), else the network icon.
+  - Order and size: named servers first, by name, then those known only by their address, in
+    address order. The section shows the first 5 and those connected; « Tous les appareils »,
+    with the count of the others, shows them all and folds them again. Six servers or fewer
+    are all shown.
 - Trash: deleting moves to the freedesktop trash (shared with Plasma, GNOME, `gio trash`).
   The trash view lists the original name, the deletion date read from the record, and the
   origin. Emptying asks first and deletes only what was listed when the question was asked.

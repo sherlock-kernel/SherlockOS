@@ -140,6 +140,8 @@ pub mod evidence {
     pub const NETWORK_CREDENTIALS: Tr = Tr("evidence-network-credentials");
     pub const NETWORK_TIMEOUT: Tr = Tr("evidence-network-timeout");
     pub const NETWORK_NO_FOLDER: Tr = Tr("evidence-network-no-folder");
+    /// Under the first servers of a large network: shows the others (lot E-32).
+    pub const NETWORK_ALL: Tr = Tr("evidence-network-all");
     pub fn network_failed(why: &str) -> String {
         crate::t!("evidence-network-failed", why = why)
     }

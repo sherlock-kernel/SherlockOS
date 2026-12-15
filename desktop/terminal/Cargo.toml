@@ -37,6 +37,11 @@ appearance-config = { path = "../appearance-config" }
 sherlock-conversations = { path = "../../sherlock/sherlock-conversations" }
 sherlock-app = { path = "../sherlock-app" }
 serde_json = "=1.0.154"
+# Drops and the text clipboard on the runtime's own Wayland connection (lot T-03), as Evidence
+# and Control Room (same versions).
+wayland-client = "=0.31.15"
+wayland-protocols = { version = "=0.32.13", features = ["client", "unstable"] }
+libc = "=0.2.191"
 # The menus in the bar (`com.canonical.dbusmenu`), as Evidence exports them (same version).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 tracing = "=0.1.44"
