@@ -59,6 +59,8 @@ pub enum Action {
     Session(Power),
     /// « Demander à Sherlock »: the query, for the panel « Demande à Sherlock » (lot A-19).
     Ask(String),
+    /// « Reprendre la conversation »: back to Sherlock's panel as it was left (lot A-40).
+    Resume,
     /// Shown, does nothing.
     Disabled,
 }

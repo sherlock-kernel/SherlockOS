@@ -111,6 +111,16 @@ pub fn init(
             None,
         )
     }));
+    // The screens and windows the screenshot tool freezes (lot D-78), the same way.
+    let (weak_backend, weak_scene) = (Rc::downgrade(&backend), Rc::downgrade(&scene));
+    let weak_textures = Rc::downgrade(&textures);
+    state.set_screenshot_freezer(Box::new(move |state, target| {
+        let (backend, scene) = (weak_backend.upgrade()?, weak_scene.upgrade()?);
+        let textures = weak_textures.upgrade()?;
+        let mut backend = backend.try_borrow_mut().ok()?;
+        let mut textures = textures.try_borrow_mut().ok()?;
+        crate::capture::texture(&scene, backend.renderer(), &mut textures, state, target)
+    }));
     // The host frame is drawn in full every time: the identities only matter to the real
     // session's damage trackers.
     let mut ids = Ids::default();

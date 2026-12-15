@@ -364,3 +364,24 @@ evidence-taken-detail-server = Ton choix s'applique à tous les éléments. Ce s
 evidence-not-connected = Déconnecté
 evidence-forget-server = Oublier ce serveur
 evidence-connect-sftp = Se connecter en SFTP…
+
+# The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
+evidence-pick-open-title = Ouvrir un fichier
+evidence-pick-open-many-title = Ouvrir des fichiers
+evidence-pick-folder-title = Choisir un dossier
+evidence-pick-save-title = Enregistrer le fichier
+evidence-pick-save-files-title = Choisir où enregistrer les fichiers
+evidence-pick-open = Ouvrir
+evidence-pick-choose = Choisir
+evidence-pick-save = Enregistrer
+evidence-pick-name = Nom :
+evidence-pick-name-placeholder = Nom du fichier
+evidence-pick-read-only = Ouvrir en lecture seule
+evidence-pick-filter = Type :
+evidence-pick-no-folder = Ce dossier n'existe pas.
+evidence-pick-replace-detail = Le fichier qui s'y trouve sera remplacé.
+evidence-pick-for = pour { $app }
+evidence-pick-files = { $count ->
+    [one] { $count } fichier à enregistrer
+   *[other] { $count } fichiers à enregistrer
+}

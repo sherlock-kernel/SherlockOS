@@ -32,6 +32,8 @@ launcher-confirm = Press Enter again to confirm
 launcher-home = Home folder
 launcher-ask = Ask Sherlock
 launcher-ask-line = Tab to send the search to Sherlock
+launcher-resume = Resume the conversation
+launcher-resume-line = Tab to go back to “{ $request }”
 
 ## The panel "Ask Sherlock"
 

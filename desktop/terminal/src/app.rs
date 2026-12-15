@@ -89,11 +89,17 @@ pub enum Message {
     MenuBar(crate::menubar::Event),
     /// Files or text dropped on the window (lot T-03).
     Dropped(crate::dnd::Drop),
+    /// The saved SSH hosts: their palette, form and key card (lot T-05).
+    Hosts(crate::hosts::HostMsg),
+    /// A notification of a long command clicked: its pane is shown (lot T-06).
+    ShowPane(PaneId),
 }
 
 /// What a block's buttons do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockAction {
+    /// A click on its header: the block becomes the chosen one (lot T-09).
+    Choose,
     Copy,
     Rerun,
     Fold,
@@ -110,6 +116,8 @@ pub enum PaletteMode {
     Commands,
     History,
     Ask,
+    /// The saved SSH hosts (lot T-05).
+    Hosts,
 }
 
 /// The overlay: its mode, what is typed, the entry chosen.
@@ -126,6 +134,10 @@ pub enum Entry {
     Action(Action, &'static str, Option<&'static str>),
     Recipe(String, Option<String>),
     History(String),
+    /// A saved host, and the two entries after them.
+    Host(Box<remote_hosts::Host>),
+    NewHost,
+    ImportHosts,
 }
 
 impl Entry {
@@ -134,6 +146,9 @@ impl Entry {
             Self::Action(_, label, _) => (*label).to_owned(),
             Self::Recipe(command, _) => look::palette_recipe(command),
             Self::History(command) => command.clone(),
+            Self::Host(host) => host.name.clone(),
+            Self::NewHost => crate::hosts::text::NEW.get().to_owned(),
+            Self::ImportHosts => crate::hosts::text::IMPORT.get().to_owned(),
         }
     }
 }
@@ -221,6 +236,10 @@ pub struct App {
     pub clock: Option<String>,
     /// Where each pane was drawn, for a drop (`place`).
     pub places: crate::place::Places,
+    /// The heights of the blocks at the last layout, for the keyboard's moves (lot T-09).
+    pub heights: crate::place::Heights,
+    /// The saved SSH hosts (lot T-05), read when first wanted.
+    pub hosts: crate::hosts::Hosts,
 }
 
 /// The id of the palette's field, for the focus.
@@ -262,6 +281,8 @@ impl App {
             clock: None,
             menubar: None,
             places: crate::place::Places::default(),
+            heights: crate::place::Heights::default(),
+            hosts: crate::hosts::Hosts::default(),
         }
     }
 
@@ -498,6 +519,12 @@ impl App {
             }
             Message::Pasted(None) => {}
             Message::Dropped(drop) => self.dropped(&drop),
+            Message::Hosts(message) => return self.hosts_update(message),
+            Message::ShowPane(id) => {
+                if self.panes.contains_key(&id) {
+                    self.focus_pane(id);
+                }
+            }
             Message::Menu(action) => {
                 self.menu = None;
                 return self.menu_action(action);
@@ -646,9 +673,60 @@ impl App {
             GridEvent::Shortcut(action) => return self.action(action),
             GridEvent::Selected(text) => return iced::clipboard::write_primary(text),
             GridEvent::Menu(at, link) => self.menu = Some(Menu { at, link }),
-            GridEvent::Open(url) => sherlock_app::outside::open_link(&url),
+            GridEvent::Open(url) => self.open_link(id, &url),
         }
         Task::none()
+    }
+
+    /// Opens a link of pane `id`: the web and mail with the browser, a `file://` of this
+    /// machine as `files` says (lot T-07).
+    fn open_link(&self, id: PaneId, url: &str) {
+        if !url.starts_with("file://") {
+            return sherlock_app::outside::open_link(url);
+        }
+        // Another machine's file, in a pane of ssh or of a container, is not ours.
+        let here = self.panes.get(&id).is_some_and(|p| p.inside.is_none());
+        if let Some(path) = here.then(|| crate::files::target(url)).flatten() {
+            crate::files::open(&path);
+        }
+    }
+
+    /// Moves the chosen block of pane `id` one command up or down (lot T-09), and scrolls its
+    /// list to show it at the top, or to its end for the prompt.
+    fn choose_block(&mut self, id: PaneId, up: bool) -> Task<Message> {
+        use crate::place::Spot;
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return Task::none();
+        };
+        if !pane.session.integrated {
+            return Task::none();
+        }
+        let index = pane.session.choose(up);
+        let offset = index.map_or(0.0, |index| {
+            let heights = self.heights.borrow();
+            let height = |spot| heights.get(&(id, spot)).copied().unwrap_or(0.0);
+            let mut list: Vec<f32> = pane
+                .session
+                .blocks
+                .iter()
+                .map(|b| height(Spot::Block(b.id)))
+                .collect();
+            if pane.session.running.is_some() {
+                list.push(height(Spot::Running));
+            }
+            crate::place::offset_for(
+                &list,
+                index,
+                look::BLOCK_GAP,
+                look::BLOCK_GAP,
+                height(Spot::Area),
+                look::BLOCK_GAP,
+            )
+        });
+        iced::widget::operation::scroll_to(
+            crate::view::blocks_id(id),
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+        )
     }
 
     fn action(&mut self, action: Action) -> Task<Message> {
@@ -666,6 +744,11 @@ impl App {
                     .focused()
                     .and_then(|p| p.term.lock().selection_to_string())
                     .or_else(|| self.selected.clone())
+                    // Nothing selected, a block chosen (lot T-09): its output.
+                    .or_else(|| {
+                        let session = &self.focused()?.session;
+                        Some(session.block(session.chosen?)?.output.text())
+                    })
                 {
                     return iced::clipboard::write(text);
                 }
@@ -756,27 +839,32 @@ impl App {
             Action::Palette => return self.open_palette(PaletteMode::Commands),
             Action::History => return self.open_palette(PaletteMode::History),
             Action::Ask => return self.open_palette(PaletteMode::Ask),
+            Action::Hosts => {
+                self.hosts.ensure_loaded();
+                return self.open_palette(PaletteMode::Hosts);
+            }
             Action::ToggleSidebar => {
                 self.sidebar = !self.sidebar;
                 self.sync_menubar();
             }
             Action::CopyOutput => {
-                let last = self.focused().and_then(|p| p.session.blocks.last());
-                if let Some(block) = last {
+                let block = self.focused().and_then(|p| p.session.chosen_or_last());
+                if let Some(block) = block {
                     return iced::clipboard::write(block.output.text());
                 }
             }
             Action::Rerun => {
-                let last = self.focused().and_then(|p| {
-                    p.session
-                        .blocks
-                        .iter()
-                        .rev()
-                        .find(|b| !b.command.is_empty())
-                        .map(|b| b.command.clone())
-                });
-                if let Some(command) = last {
+                let command = self
+                    .focused()
+                    .and_then(|p| p.session.chosen_or_last())
+                    .map(|b| b.command.clone());
+                if let Some(command) = command {
                     self.run_command(&command);
+                }
+            }
+            Action::PreviousBlock | Action::NextBlock => {
+                if let Some(id) = self.focused_id() {
+                    return self.choose_block(id, action == Action::PreviousBlock);
                 }
             }
         }
@@ -789,7 +877,9 @@ impl App {
             MenuAction::Paste => self.action(Action::Paste),
             MenuAction::SelectAll => self.action(Action::SelectAll),
             MenuAction::OpenLink(url) => {
-                sherlock_app::outside::open_link(&url);
+                if let Some(id) = self.focused_id() {
+                    self.open_link(id, &url);
+                }
                 Task::none()
             }
             MenuAction::CopyLink(url) => iced::clipboard::write(url),
@@ -986,19 +1076,30 @@ impl App {
             self.history.push(command);
         }
         let branch = pane.branch();
-        if let Some(block) = pane.session.apply(event, branch)
-            && let Some(code) = block.code
-            && let Some(help) = crate::help::first_word(&block.command, &block.output.text(), code)
-        {
-            self.help.insert((id, block.id), help);
+        let mut told = Task::none();
+        if let Some(block) = pane.session.apply(event, branch) {
+            // A long command ended while the window was elsewhere: a notification (lot T-06).
+            if crate::notify::worth(block, crate::dnd::focused()) {
+                let clicked = crate::notify::send(crate::notify::said(block), id);
+                told = Task::perform(async move { clicked.await.ok() }, |pane| match pane {
+                    Some(pane) => Message::ShowPane(pane),
+                    None => Message::Nothing,
+                });
+            }
+            if let Some(code) = block.code
+                && let Some(help) =
+                    crate::help::first_word(&block.command, &block.output.text(), code)
+            {
+                self.help.insert((id, block.id), help);
+            }
         }
         if !prompt {
-            return Task::none();
+            return told;
         }
         if let Some(command) = pane.pending.take() {
             pane.run(&command);
         }
-        self.refresh_context(id)
+        Task::batch([told, self.refresh_context(id)])
     }
 
     /// Reads what the folder of pane `id` holds, off the window's thread.
@@ -1016,10 +1117,17 @@ impl App {
         let Some(pane) = self.panes.get_mut(&id) else {
             return Task::none();
         };
+        if action == BlockAction::Choose {
+            // A second click on the chosen one gives the keyboard back to the prompt.
+            let chosen = &mut pane.session.chosen;
+            *chosen = (*chosen != Some(block)).then_some(block);
+            return Task::none();
+        }
         let Some(found) = pane.session.block_mut(block) else {
             return Task::none();
         };
         match action {
+            BlockAction::Choose => {}
             BlockAction::Fold => found.expanded = !found.expanded,
             BlockAction::Copy => {
                 let text = if found.command.is_empty() {
@@ -1129,6 +1237,11 @@ impl App {
             inside: Some(crate::pane::Inside::Container(name.to_owned())),
             read_back: false,
         };
+        self.open_tab(&launch);
+    }
+
+    /// A new tab running `launch`, made active.
+    pub fn open_tab(&mut self, launch: &Launch) {
         let Some(notes) = self.notes.clone() else {
             return;
         };
@@ -1136,9 +1249,9 @@ impl App {
         let cell = crate::grid::cell_size(self.font_size);
         let id = self.next;
         self.next += 1;
-        match Pane::spawn(id, &launch, size, cell, notes) {
+        match Pane::spawn(id, launch, size, cell, notes) {
             Ok(pane) => self.add_tab(pane),
-            Err(error) => tracing::warn!(%error, "no terminal in the container"),
+            Err(error) => tracing::warn!(%error, "no terminal for the new tab"),
         }
     }
 
@@ -1161,6 +1274,19 @@ impl App {
         let query = palette.query.to_lowercase();
         match palette.mode {
             PaletteMode::Ask => Vec::new(),
+            PaletteMode::Hosts => {
+                let mut entries: Vec<Entry> = self
+                    .hosts
+                    .store
+                    .ordered()
+                    .into_iter()
+                    .filter(|h| h.matches(&palette.query))
+                    .map(|h| Entry::Host(Box::new(h.clone())))
+                    .collect();
+                entries.push(Entry::NewHost);
+                entries.push(Entry::ImportHosts);
+                entries
+            }
             PaletteMode::History => self
                 .history
                 .search(&palette.query, 60)
@@ -1179,11 +1305,21 @@ impl App {
                 }
                 let actions = [
                     (
+                        Action::Hosts,
+                        crate::hosts::text::ACTION.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-hosts").get()),
+                    ),
+                    (
                         Action::Ask,
                         t::ACTION_ASK.get(),
                         Some(look::keys::ASK.get()),
                     ),
                     (Action::Rerun, t::ACTION_RERUN.get(), None),
+                    (
+                        Action::PreviousBlock,
+                        t::ACTION_PREVIOUS_BLOCK.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-previous-block").get()),
+                    ),
                     (Action::CopyOutput, t::ACTION_COPY_OUTPUT.get(), None),
                     (
                         Action::Explain,
@@ -1273,6 +1409,11 @@ impl App {
                 }
                 Task::none()
             }
+            Some(Entry::Host(host)) => {
+                self.hosts_update(crate::hosts::HostMsg::Connect(host.alias.clone()))
+            }
+            Some(Entry::NewHost) => self.hosts_update(crate::hosts::HostMsg::Edit(None)),
+            Some(Entry::ImportHosts) => self.hosts_update(crate::hosts::HostMsg::Import),
             None => Task::none(),
         }
     }
@@ -1371,6 +1512,18 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The host's form and key card close with Escape (lot T-05).
+        let host_keys = if self.hosts.editor.is_some() || self.hosts.prompt.is_some() {
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::Hosts(crate::hosts::HostMsg::CloseEditor)),
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
         let menubar = if crate::menubar::enabled() {
             Subscription::run_with(crate::menubar::Start(self.menubar_state()), |start| {
                 crate::menubar::events(start.0.clone())
@@ -1382,6 +1535,7 @@ impl App {
         Subscription::batch([
             menubar,
             palette_keys,
+            host_keys,
             notes,
             followed,
             appearance,
