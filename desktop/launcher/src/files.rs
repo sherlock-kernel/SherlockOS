@@ -202,6 +202,19 @@ pub const OPEN_WITH: usize = 3;
 /// Evidence, which shows a file in its folder, selected.
 pub const EVIDENCE: &str = "evidence";
 
+/// The sharing agent (ADR 0072): `--send -- FILE` asks it to send a file to an Apple device.
+pub const SHARE: &str = "/usr/lib/sherlockos/sherlockos-share";
+
+/// Whether the sharing agent says the card can: its file in `$XDG_RUNTIME_DIR`, read without
+/// waking it. Absent rather than greyed out.
+fn apple_offered() -> bool {
+    std::path::Path::new(SHARE).exists()
+        && std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .is_some_and(|dir| dir.join("sherlockos-share").join("available").exists())
+}
+
 /// What else a file offers (lot A-46): « Afficher dans Evidence », « Copier le chemin », each
 /// other application that opens its type, « Demander à Sherlock ».
 fn actions(catalog: &Catalog, entry: &Entry) -> Vec<Hit> {
@@ -229,6 +242,23 @@ fn actions(catalog: &Catalog, entry: &Entry) -> Vec<Hit> {
         Tile::Glyph(Glyph::Copy),
         Action::Copy(path),
     ));
+    // Files with Apple devices (lot AD-06): a file, once the sharing agent says the card can.
+    if !entry.is_dir && apple_offered() {
+        actions.push(row(
+            sherlock_ui::share::text::SEND_TO.get().to_owned(),
+            Tile::Glyph(Glyph::File),
+            Action::Start(Command {
+                program: SHARE.into(),
+                args: vec![
+                    "--send".into(),
+                    "--".into(),
+                    entry.path.clone().into_os_string(),
+                ],
+                dir: None,
+                app: None,
+            }),
+        ));
+    }
     let mime = catalog.mime.type_of(&entry.path, entry.is_dir);
     let default = catalog.default_for(&mime).map(|app| app.id.clone());
     let others = catalog
