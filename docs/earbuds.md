@@ -301,6 +301,46 @@ connects the paired device.
 here; no real case was heard; whether BlueZ updates `ManufacturerData` of a device the monitor
 found at each opening is not known; the -60 dBm threshold is a guess.
 
+## Other families: Google Fast Pair (lot EB-08)
+
+**What is read.** Earbuds that are not Apple's and speak Google Fast Pair (Pixel Buds, many
+Sony, JBL, Bose…) report their batteries over the **Message Stream**: RFCOMM on the service
+`df21fe2c-2515-4fdb-8886-f12c4d67927c`, opened by the computer. From Google's specification
+(read, not copied): each message is a group (1 byte), a code (1 byte), the length of its data
+(2 bytes, big-endian), the data; group `0x03` « Device information event », code `0x01` the
+model id (3 bytes), code `0x03` « Battery updated »: the left earbud, the right one, the case, a
+byte each, `0bSVVVVVVV` (S charging, V the level 0 to 100, `0x7F` unknown).
+`earbuds::fastpair::next` splits and reads them, bounded (64 bytes of data at most, refused from
+the header alone); every other message is skipped by its length.
+
+**How it opens.** The service registers an external profile with BlueZ
+(`org.bluez.ProfileManager1.RegisterProfile`, `/org/sherlockos/earbuds/fastpair`, the client
+role, `AutoConnect`): when earbuds offering the service connect, BlueZ opens the RFCOMM channel and
+hands it over (`NewConnection`). A thread per stream reads it (a timeout of 500 ms to look whether
+it must stop), and each change of the batteries goes on the session bus as an entry of the family
+`fast-pair`: the control centre and Control Room show its batteries like AirPods', without a
+listening mode. A device AAP already speaks to keeps AAP's entry. The stream's end, or a message
+out of step, removes the entry.
+
+**What is not done.** Fast Pair's pairing (its key-based pairing over GATT, account keys) is not
+done: pairing goes through BlueZ as for any device. Listening modes, wear detection and the case
+opening are AirPods' only: Fast Pair defines no common message for them.
+
+**Feasibility of other brands.** Sony, Bose, Jabra, Samsung and others have their own protocols
+for modes; none is documented publicly under a license that lets us implement it without reverse
+engineering, so they stay out (ADR 0073). Their batteries still show when they support BlueZ's
+battery (`Battery1`, HFP's indicator), in the existing Bluetooth line.
+
+**Tests.** `fastpair`: the specification's example (`0x0303000357417F`: left 87 %, right 65 %,
+case unknown), charging and above-100 levels, messages split whole across reads, too long or of
+the wrong size refused. `stream`: a socket pair standing for RFCOMM: the batteries reported once
+when they change, the end reported; a stream out of step given up. `tests/service.rs`: an entry of
+the `fast-pair` family published then removed.
+
+**Not tried for real.** No Fast Pair earbuds were used: whether BlueZ's `AutoConnect` opens the
+Message Stream of real earbuds on connection, and whether they send « Battery updated » without
+being asked, are not known.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
@@ -381,3 +421,11 @@ what must be seen.
   6. Put a pair in pairing mode (button on the back of the case) right next to the laptop:
      « Écouteurs prêts à être appairés », « Appairer » opens Control Room's Bluetooth page. Two
      metres away: nothing (note the distance where it stops, for the threshold).
+- EB-08, Fast Pair earbuds (Pixel Buds or any « Fast Pair » earbuds):
+  1. Pair and connect them in Control Room › Bluetooth. Within a few seconds `session.log` says
+     « Fast Pair's message stream opened ».
+  2. The control centre's Bluetooth panel and Control Room show their left, right and case
+     batteries; take an earbud out of the case and put it back: the case's charging changes.
+  3. `busctl --user call org.sherlockos.Earbuds /org/sherlockos/Earbuds org.sherlockos.Earbuds
+     Devices`: their entry, family `fast-pair`.
+  4. Disconnect them: the entry goes, the batteries disappear.
