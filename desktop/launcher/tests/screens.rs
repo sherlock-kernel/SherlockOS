@@ -37,6 +37,7 @@ impl Source for Long {
                 tile: Tile::Glyph(Glyph::File),
                 action: Action::Copy(String::from("rapport")),
                 app: None,
+                actions: Vec::new(),
             })
             .collect()
     }

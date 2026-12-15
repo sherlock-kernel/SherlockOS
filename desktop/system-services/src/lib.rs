@@ -17,6 +17,7 @@ pub mod backlight;
 pub mod battery;
 pub mod bluetooth;
 pub mod bus;
+pub mod conversation;
 pub mod journal;
 pub mod keyboard;
 pub mod machine;

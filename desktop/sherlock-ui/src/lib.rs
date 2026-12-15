@@ -13,6 +13,7 @@
 pub mod app_icon;
 pub mod apps;
 pub mod ask;
+pub mod auth;
 pub mod blur;
 pub mod categories;
 pub mod click;

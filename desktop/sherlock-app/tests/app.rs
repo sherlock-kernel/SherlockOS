@@ -144,6 +144,58 @@ mod tests {
         assert_eq!(app.composer, "Et la base\n?", "the draft never lost");
     }
 
+    /// Lot A-47: files dropped on the window are attached to the next request, each once;
+    /// text dropped is written at the end of the field; Up in the empty field brings the last
+    /// request back to change it, and moves in a field that holds words.
+    #[test]
+    fn drops_attach_files_write_text_and_up_brings_the_last_request_back() {
+        use iced::widget::text_editor::{Action, Edit, Motion};
+        use sherlock_app::dnd::Drop;
+        use sherlock_app::dropped::Dropped;
+        let (mut app, _) = App::new(None, None);
+        let drop = |dropped| {
+            Message::Dropped(Drop {
+                at: (10.0, 10.0),
+                dropped,
+            })
+        };
+        let files = Dropped::Paths(vec![
+            "/home/camille/Mes documents/plan.pdf".into(),
+            "/home/camille/notes.txt".into(),
+        ]);
+        let _ = app.update(drop(files.clone()));
+        let _ = app.update(drop(files));
+        assert_eq!(
+            app.attached,
+            [
+                "/home/camille/Mes documents/plan.pdf",
+                "/home/camille/notes.txt"
+            ]
+        );
+        let _ = app.update(Message::Compose("Résume".into()));
+        let _ = app.update(drop(Dropped::Text("ce passage".into())));
+        assert_eq!(app.composer, "Résume ce passage");
+
+        // Up: in a field with words, the cursor moves, nothing else.
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let _ = app.update(Message::Compose("brouillon".into()));
+        let _ = app.update(Message::Edit(Action::Move(Motion::Up)));
+        assert_eq!(app.composer, "brouillon");
+        // Without a request yet, the empty field stays empty.
+        let _ = app.update(Message::Compose(String::new()));
+        let _ = app.update(Message::Edit(Action::Move(Motion::Up)));
+        assert_eq!(app.composer, "");
+        let _ = app.update(Message::Event(
+            json!({"event": "request", "text": "Combien de place reste-t-il ?"}),
+        ));
+        let _ = app.update(Message::Event(json!({"event": "answer", "text": "12 Go."})));
+        let _ = app.update(Message::Edit(Action::Move(Motion::Up)));
+        assert_eq!(app.composer, "Combien de place reste-t-il ?");
+        // Written at its end, to finish it.
+        let _ = app.update(Message::Edit(Action::Edit(Edit::Insert('!'))));
+        assert_eq!(app.composer, "Combien de place reste-t-il ?!");
+    }
+
     /// Lot A-28g: a project made from its settings, chosen in the list (only its
     /// conversations shown), its memory's facts read and forgotten, a conversation moved in.
     #[test]
