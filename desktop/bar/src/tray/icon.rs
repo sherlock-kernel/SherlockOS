@@ -112,7 +112,7 @@ fn in_folder(folder: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// The drawing of the file `file`, found for the name `name`.
-fn drawing(file: &Path, name: &str) -> Option<Icon> {
+pub(crate) fn drawing(file: &Path, name: &str) -> Option<Icon> {
     let symbolic = name.ends_with("-symbolic")
         || file
             .file_stem()

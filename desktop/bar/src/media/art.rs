@@ -266,7 +266,8 @@ impl PartialEq for Picture {
 }
 
 /// Decodes `bytes` (PNG, JPEG or WebP) within `MAX_SIDE`, cuts the black bands of a
-/// letterboxed video, crops the square at its centre and reduces it to `SIDE`.
+/// letterboxed video, crops the square at its centre, reduces it to `SIDE` and rounds its
+/// corners.
 pub fn decode(bytes: &[u8]) -> Option<Picture> {
     let mut reader = ::image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
@@ -296,10 +297,43 @@ pub fn decode(bytes: &[u8]) -> Option<Picture> {
     } else {
         square
     };
+    let mut square = square;
+    round(&mut square, drawn as f32 * ROUNDING);
     Some(Picture {
         handle: image::Handle::from_rgba(drawn, drawn, square.into_raw()),
         side: drawn,
     })
+}
+
+/// The radius of the picture's corners, as a share of its side: the card's.
+pub const ROUNDING: f32 = sherlock_ui::panels::MEDIA_ART_RADIUS / sherlock_ui::panels::MEDIA_ART;
+
+/// Rounds the corners of `picture` to `radius` pixels, their edge smoothed: in the pixels
+/// themselves, so that every renderer draws them alike.
+fn round(picture: &mut ::image::RgbaImage, radius: f32) {
+    let (width, height) = picture.dimensions();
+    let reach = radius.ceil() as u32;
+    for y in 0..height.min(reach) {
+        for x in 0..width.min(reach) {
+            // The distance from the centre of the corner's arc, for each corner.
+            let dx = radius - (x as f32 + 0.5);
+            let dy = radius - (y as f32 + 0.5);
+            let outside = (dx * dx + dy * dy).sqrt() - radius;
+            let coverage = (0.5 - outside).clamp(0.0, 1.0);
+            if dx <= 0.0 || dy <= 0.0 || coverage >= 1.0 {
+                continue;
+            }
+            for (px, py) in [
+                (x, y),
+                (width - 1 - x, y),
+                (x, height - 1 - y),
+                (width - 1 - x, height - 1 - y),
+            ] {
+                let pixel = picture.get_pixel_mut(px, py);
+                pixel.0[3] = (f32::from(pixel.0[3]) * coverage).round() as u8;
+            }
+        }
+    }
 }
 
 /// The rows of `picture` between its black bands at the top and the bottom, a quarter of its
@@ -483,6 +517,13 @@ mod tests {
         assert_eq!(picture.side, SIDE);
         let small = decode(&png(40, 20, 0)).unwrap();
         assert_eq!(small.side, 20);
+        // Its corners rounded in its pixels, its middle whole.
+        let mut square = ::image::RgbaImage::from_pixel(48, 48, ::image::Rgba([9, 9, 9, 255]));
+        round(&mut square, 10.0);
+        assert_eq!(square.get_pixel(0, 0).0[3], 0);
+        assert_eq!(square.get_pixel(47, 47).0[3], 0);
+        assert_eq!(square.get_pixel(24, 0).0[3], 255);
+        assert_eq!(square.get_pixel(24, 24).0[3], 255);
         assert!(decode(b"not a picture").is_none());
         // Wider than the bound: refused by the decoder, never allocated.
         assert!(decode(&png(MAX_SIDE + 1, 1, 0)).is_none());
