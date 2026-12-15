@@ -251,11 +251,11 @@ fn number<T: std::str::FromStr>(text: &str) -> Result<T, Said> {
     text.parse().map_err(|_| Said::Usage)
 }
 
-/// `coupe`, `ouvert` (or `cut`, `open`), or the allow-list's domains.
+/// `cut` (or `none`), `open`, or the allow-list's domains.
 fn network(text: &str) -> Network {
     match text {
-        "coupe" | "coupé" | "cut" | "none" => Network::Cut,
-        "ouvert" | "open" => Network::Open,
+        "cut" | "none" => Network::Cut,
+        "open" => Network::Open,
         list => Network::Allow {
             domains: list
                 .split(',')

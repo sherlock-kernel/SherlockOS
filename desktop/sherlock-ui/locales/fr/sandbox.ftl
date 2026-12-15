@@ -68,7 +68,7 @@ sandbox-usage = Utilisation : sherlockos-sandbox <commande> …
     presets                     Les modèles prêts à l'emploi
     create <nom> [options]      Crée un bac à sable et le démarre
         --preset <id>  --image <image>  --cpus <n>  --memory <Mio>  --disk <Gio>
-        --network coupe|ouvert|<domaine>,<domaine>…  --folder <dossier>[:rw]
+        --network cut|open|<domaine>,<domaine>…  --folder <dossier>[:rw]
         --port <port>…  --persistent  --image-command
     run <nom> -- <commande>…    Lance une commande et rend son code
     shell <nom> [-- <commande>…]  Ouvre un terminal dans le bac à sable
