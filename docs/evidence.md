@@ -242,7 +242,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   end the button of the preview (lot E-08). The button, Ctrl+Alt+P (the Finder's Alt+Cmd+P)
   or « Aperçu » in the bar's menu hide the preview and show it again: it slides out to the right
   edge and back in 220 ms, the button lit while it shows. The choice is remembered in
-  `$XDG_CONFIG_HOME/evidence/settings` (`preview=on` or `off`), written whole to a temporary
+  `$XDG_CONFIG_HOME/evidence/settings` (`preview=on` or `off`, beside the tabs' choices of lot
+  E-37), written whole to a temporary
   file then renamed, off the interface thread, and read before the first frame.
 - Path bar (lot E-04, after Finder and Nautilus): a breadcrumb as wide as the toolbar allows;
   each segment opens its folder. A name wider than `CRUMB_MAX_WIDTH` keeps its start and its end
@@ -371,6 +372,40 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   closes it. Each tab keeps its folder, its history, its selection and its search; one listing
   is live, the active tab's, and switching reads the other folder again off the interface
   thread. At most 24 tabs.
+- Tabs found and complete (lot E-37), as in the Finder and Nautilus:
+  - In the bar's menus (lot D-36c): « Fichier » has « Nouvel onglet » (Ctrl+T), « Ouvrir dans
+    un nouvel onglet » and « Fermer l'onglet » (Ctrl+W, the window with the last tab);
+    « Présentation » has « Afficher la barre d'onglets », which becomes « Masquer la barre
+    d'onglets » once chosen; « Fenêtre » has « Onglet précédent » (Ctrl+Maj+Tab), « Onglet
+    suivant » (Ctrl+Tab), « Déplacer l'onglet vers une nouvelle fenêtre », « Rouvrir les
+    onglets au lancement » (a check mark) and « Fermer la fenêtre », now Ctrl+Maj+W as in the
+    Finder. Ctrl+Page Up and Ctrl+Page Down go from tab to tab too, as in Nautilus.
+  - « Afficher la barre d'onglets »: the bar shows with a single tab too. Off by default, as
+    in the Finder, and remembered in `$XDG_CONFIG_HOME/evidence/settings` (`tab_bar=on`).
+  - The bar ends with a « + » (« Nouvel onglet »), as the Finder's. No toolbar button: the
+    Finder has none by default, and its toolbar is already full.
+  - A right click on a tab: « Nouvel onglet », « Dupliquer l'onglet » (beside it, with its
+    history, shown), « Déplacer vers une nouvelle fenêtre » (another Evidence opens on its
+    folder and the tab leaves this window), « Fermer l'onglet », « Fermer les autres
+    onglets ». With one tab the last two of moving and closing the others are greyed.
+  - « Ouvrir dans un nouvel onglet » in the right-click menu of a folder (each folder
+    selected, the first shown), of a favourite, of « Disque système » and of the trash (their
+    right click opens a menu of « Ouvrir » and that entry), of a disk mounted and of a server
+    connected. The middle button on a place opens it in a tab behind, as on a folder of the
+    listing. Ctrl+click on a place opens it in a new tab; on a folder of the listing, Ctrl+click
+    still adds it to the selection, as in every file manager of Linux, so the Finder's
+    Cmd+double-click is Ctrl+double-click there.
+  - The tabs come back at launch (`session.rs`), as the Finder reopens its windows: started
+    without a folder (from the dock or the launcher), Evidence opens the tabs it had, the one
+    shown last shown again, and keeps its own as they change in `$XDG_CONFIG_HOME/evidence/tabs`
+    (`active=<n>`, then `folder\t<path>` or `trash` per tab), written atomically off the
+    interface thread when they change. A folder gone since (a disk unplugged, a server no longer
+    connected) is left out; a folder whose path holds a tab or a line break, or is not UTF-8, is
+    not kept. A window opened on a folder (by another application, or by « Déplacer vers une
+    nouvelle fenêtre ») never touches the file. « Rouvrir les onglets au lancement » in
+    « Fenêtre » turns it off (`restore_tabs=off` in the settings file); it is on by default.
+  - The folders of the servers (SFTP, FTP, WebDAV, SMB) are folders of their mount, so they
+    open in tabs as any other, and reopen at launch while the server is still connected.
 - Undo and redo (lot E-10, `undo`): Ctrl+Z undoes the last rename, move, move to the trash,
   new folder, copy or duplicate; Ctrl+Maj+Z (or Ctrl+Y) redoes it; both are in the bar's
   « Édition » menu, greyed when there is nothing to do. Each step undone gives the step that
@@ -781,6 +816,10 @@ field has the focus.
 | Ctrl+H | Show or hide hidden files |
 | Ctrl+A | Select all |
 | Ctrl+F | Search |
+| Ctrl+T | New tab on the folder shown |
+| Ctrl+W | Close the tab; the window with its last tab |
+| Ctrl+Shift+W | Close the window |
+| Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up | Next tab, previous tab |
 | F5, Ctrl+R | Reload |
 | Space | Show or hide the preview |
 | Letters, digits | Go to the first item whose name starts with what was typed (lot E-30): case and French accents aside, a space inside a name is part of it, the same letter again goes to the next item with it, a pause of a second starts a new name |
@@ -799,11 +838,11 @@ keeps its shortcuts and its right-click menu either way.
 
 | Menu | Entries |
 | --- | --- |
-| « Fichier » | « Nouveau dossier », « Ouvrir », « Terminal, dans ce dossier », « Renommer », « Dupliquer », « Copier le chemin », « Mettre à la corbeille », « Restaurer », « Vider la corbeille » |
+| « Fichier » | « Nouveau dossier », « Nouvel onglet », « Ouvrir », « Ouvrir dans un nouvel onglet », « Terminal, dans ce dossier », « Renommer », « Dupliquer », « Copier le chemin », « Mettre à la corbeille », « Restaurer », « Vider la corbeille », « Fermer l'onglet » |
 | « Édition » | « Couper », « Copier », « Coller », « Tout sélectionner » |
-| « Présentation » | « Fichiers cachés » and « Aperçu » (check marks), « Actualiser » |
+| « Présentation » | « Fichiers cachés » and « Aperçu » (check marks), « Afficher la barre d'onglets » or « Masquer la barre d'onglets », « Actualiser » |
 | « Aller » | « Précédent », « Suivant », « Dossier parent », the favourites of the sidebar, « Corbeille » |
-| « Fenêtre » | « Réduire », « Agrandir », « Fermer la fenêtre » |
+| « Fenêtre » | « Réduire », « Agrandir », « Onglet précédent », « Onglet suivant », « Déplacer l'onglet vers une nouvelle fenêtre » (the three with two tabs or more), « Rouvrir les onglets au lancement » (check mark), « Fermer la fenêtre » |
 
 Each entry runs what its shortcut or the right-click menu runs, and shows that shortcut.
 Entries are enabled as the right-click menu's are: « Copier » needs a selection, « Coller » and
@@ -1049,6 +1088,16 @@ or missing, ranked, and the lots that follow it.
 `just verify` runs them without a screen, on temporary folders. The trash, the XDG
 directories and `mimeapps.list` used by the tests are in the temporary folder, never the
 user's; no test calls the real UDisks.
+
+- `scenarios::tabs_are_found_in_the_menus_and_their_own` (lot E-37): the bar's menus open,
+  close and go through the tabs, and grey what one tab cannot do; « Afficher la barre
+  d'onglets » shows the bar with one tab; « Ouvrir dans un nouvel onglet » on a folder and on a
+  favourite; a tab's menu duplicates, moves to a new window (a stand-in program), closes the
+  others; Ctrl+click and the middle button on a place, Ctrl+double-click on a folder,
+  Ctrl+Page Down and Up. `scenarios::the_tabs_come_back_at_launch`: the tabs saved as they
+  change, reopened with the one shown, a folder removed meanwhile left out, the two settings
+  remembered. `session::tests`, `prefs::tests`, `menubar::tests::the_tabs_have_their_entries`
+  and `devices_mount_open_unmount_and_eject_through_their_source` (a disk in a new tab).
 
 - `scenarios::the_files_show_the_icon_of_their_type` (lot E-16b): a MIME database and a
   hicolor theme of the bench; a PDF, a text, a C source (through `text/plain` to
