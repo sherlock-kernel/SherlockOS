@@ -503,7 +503,7 @@ impl Sheet {
 
     /// The horizontal offset of the field while it shakes after a wrong password.
     pub fn shake(&self) -> f32 {
-        if motion::reduced() {
+        if motion::still() {
             return 0.0;
         }
         self.question
@@ -563,7 +563,7 @@ impl Sheet {
             Message::Surface(id) if Some(id) == self.surface => {
                 let now = self.clock();
                 // « Réduire les animations »: the sheet is there at once.
-                let from = if motion::reduced() { 1.0 } else { 0.0 };
+                let from = if motion::still() { 1.0 } else { 0.0 };
                 self.opened = Animation::new(look::OPEN_SPRING, from, 1.0, now);
                 return operation::focus(PASSWORD);
             }
@@ -722,7 +722,7 @@ impl Sheet {
             return Task::none();
         }
         drop(question.take_password());
-        if allowed && !motion::reduced() {
+        if allowed && !motion::still() {
             // Said, then gone (`frame`).
             question.phase = Phase::Allowed(now);
             return Task::none();
@@ -736,7 +736,7 @@ impl Sheet {
             return self.show(asked);
         }
         self.question = None;
-        if motion::reduced() {
+        if motion::still() {
             return self.remove();
         }
         let now = self.clock();

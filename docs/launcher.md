@@ -189,15 +189,19 @@ before Kate and Kitty, « kate » still gives Kate. Searching 500 applications t
 
 ## Sections
 
-The sources answer in this order, each under its title (`launcher::arrange`):
+The sources answer in this order, each under its title (`launcher::arrange`, then
+`launcher::session_sources` for the three that read the session, lot A-55):
 
 | Section | Source | When |
 | --- | --- | --- |
 | « Calculatrice » | `calc.rs` | The query is an expression with at least one operation |
 | « Applications » | `apps.rs` | As above |
+| « Fenêtres » | `open_windows.rs` | Every term starts a word of the window's title or its application's name, 3 at most (lot A-55) |
 | « Système » | `system.rs` | The query starts the command's name, or is one of its keywords in full |
 | « Réglages » | `settings.rs` | Control Room's pages, by their name and the words of the sentence under it, 2 at most (lot A-45) |
 | « Fichiers » | `files.rs` | Every term is inside the file's name |
+| « Presse-papiers » | `clips.rs` | Every term is inside an item of the clipboard's history or its application's name, 2 characters typed at least, 3 at most (lot A-55) |
+| « Émojis » | `emoji.rs` | Every term starts a word of the emoji's French name or of a keyword, 2 characters typed at least, 3 at most (lot A-55) |
 | « Système » | `system.rs` | The same section, here when the commands are found by a keyword only |
 | « Sherlock » | `ask.rs` | Always, last, when the query is not empty |
 
@@ -217,6 +221,29 @@ name holds the query: its section then comes after the files. A section gives 5 
 all (`launcher::MAX_RESULTS`) on the reference screen, fewer on a smaller one (see Surface,
 `launcher::fit`), which keeps it clear of the dock with every section (tested). Sherlock's row is reserved: the sources before it never
 take it (`Source::reserved`).
+
+**The session's sources** (lot A-55), as Spotlight, Raycast and GNOME's overview have them:
+
+- **« Fenêtres »**: the open windows, read by a thread of the process for as long as it lives
+  (`open_windows::Live::session`) from the dock's own sources (`dock::windows::source`: our
+  compositor's `sherlock_shell_v1`, else wlroots' list), so that a resident launcher knows them
+  as it opens. A window shows its title, its application's name and icon, found by
+  `mime_apps::identity` among the installed applications (its `app_id` without one); at the
+  same score, the one used last first. Enter brings it forward on its workspace, as a click on
+  the dock (`dock::windows::Auto`), and the launcher closes.
+- **« Presse-papiers »**: the compositor's clipboard history (lot D-42), read through
+  `sherlock_clipboard_history_v1` on the shell socket by a thread of its own (`clips.rs`: the
+  panel of Super + V depends on this crate, so its reader is not shared). An item shows its
+  first line, cut to 80 characters, and « Copié depuis Kate »; pinned first, then the newest,
+  as the panel. Enter puts it back on the clipboard (`paste` of the protocol, ADR 0030) for the
+  next Ctrl + V. What the compositor keeps out of the history (a password manager's copies, lot
+  D-42e) never reaches it.
+- **« Émojis »**: 1,906 emoji with their French names and keywords, Unicode's (CLDR), without
+  the skin tones, up to Emoji 16.0, the version the base's Noto Color Emoji draws
+  (`locales/fr/emoji.tsv`, written by `locales/make-emoji.py` from `emoji-test.txt` and CLDR's
+  annotations, Unicode License v3, `THIRD_PARTY.md`). « coeur » finds « Cœur rouge », « mdr »
+  the laughing faces. The emoji is the row's tile, drawn by the font; Enter copies it, as the
+  calculator copies its result.
 
 ### Calculator
 
@@ -739,6 +766,13 @@ RUST_LOG=launcher=debug cargo run -p launcher
   start starting nothing;
 - layout: the panel height for each state, the texts drawn, the surface's place, and three
   screenshots in `target/tmp`;
+- the session's sources (lot A-55): windows by title, by installed application and by `app_id`,
+  three at most (`open_windows.rs`); the clipboard's history by what an item holds or its
+  application, a long item cut, nothing under two characters (`clips.rs`); the emoji table
+  unique and without skin tones, « coeur rouge », « mdr », « fusee » found, nothing for a word's
+  middle (`emoji.rs`); `tests/session_sources.rs`: their sections among the others, Enter on a
+  window or an item handed to a recording `Desktop` (no real window nor clipboard), an emoji's
+  tile drawn by the font;
 - motion (`the_results_slide_into_place_and_the_panel_follows`): the first letter makes the
   panel grow from its empty height, partway after 60 ms, at its height and at rest after; an
   arrow slides the selection, then rest; fewer results shrink the panel gently, then rest;
@@ -828,7 +862,8 @@ what they cost the user, each a lot of its own:
   assistant key open Sherlock's panel at once; with a query typed, they hand it over.
 - **More actions** (after A-46): run in a sandbox (with lot L-19's entry), → as Alfred's when
   the cursor is at the end of the field.
-- **More sources** (A-48): open windows, the clipboard history, emoji, units and currencies.
+- **More sources**: currencies (units came with A-48; windows, the clipboard's history and
+  emoji with A-55).
 - **Sherlock from a selection** (A-49): the Sherlock key with text selected offers it to him.
 
 ## Open questions

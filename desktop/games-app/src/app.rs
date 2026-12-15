@@ -341,6 +341,8 @@ pub enum Message {
     Refreshed(Box<Quick>),
     Tick(Instant),
     Frame(Instant),
+    /// The theme of the appearance file changed (lot UX-03).
+    Theme(sherlock_ui::color::Theme),
     Press(Press),
     Key(Press),
     Activate(Target),
@@ -1420,6 +1422,7 @@ impl App {
                 }
                 return Task::batch([self.refresh(), self.probe(), toast, restart, settings]);
             }
+            Message::Theme(theme) => sherlock_ui::color::set_active(theme),
             Message::Frame(now) => {
                 self.motion.now = now;
                 if let Some(since) = self.hold
@@ -3138,6 +3141,12 @@ impl App {
             frames,
             keys,
             Subscription::run(pad::events).map(Message::Pad),
+            match appearance_config::path() {
+                Some(path) => {
+                    Subscription::run_with(path, crate::shell::appearance).map(Message::Theme)
+                }
+                None => Subscription::none(),
+            },
             if self.pads.search.is_some() {
                 Subscription::run(controllers::changes)
             } else {

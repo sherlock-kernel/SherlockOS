@@ -145,6 +145,41 @@ One JSON object per line: `{"event":"step","step":"write-system","index":3,"coun
 `{"event":"progress","step":"write-system","fraction":0.42}`, `{"event":"done"}`, or
 `{"event":"failed","step":"…","message":"…"}`. The window shows its own text for each step.
 
+A failure the window has its own sentence for also carries `"cause"` (lot UX-08,
+`run::Cause`): `small` (the disk, or the room beside the other system, is smaller than
+SherlockOS), `full`, `disk` (a read or a write answered with an error), `busy`, `gone`,
+`read-only`, `network`. The engine knows it from the system's error number, or from the line
+of the tool that failed (the tools run with `LC_ALL=C`, so the line is the C library's or
+curl's own whatever the session speaks), or from its own refusal. Any other failure has no
+`cause`.
+
+### A failure, as the window says it (lot UX-08)
+
+The window never shows a program's line as its sentence. Until this lot it did: « exit
+status: 126 » when the question of the password was closed, the last line of `sfdisk` or of
+`pacman` when a step failed. Now (`src/failure.rs`):
+
+| What happened | What is said (French) | The button |
+| --- | --- | --- |
+| The question of the password was closed (`pkexec` ends with 126) | « Tu as fermé la demande du mot de passe. Rien n'a été écrit sur le disque. » | « Réessayer » |
+| The authorization was not given (127) | « L'autorisation n'a pas été donnée. Rien n'a été écrit sur le disque. » | « Réessayer » |
+| The engine did not start; the password could not be hashed | Its sentence, and that nothing was written | « Réessayer » |
+| A step failed with a `cause` | The cause's sentence: what happened to the disk or the network, and what to do | « Redémarrer » |
+| A step failed otherwise | « L'installation s'est arrêtée à cette étape. », the step named above it | « Redémarrer » |
+| The engine ended without an event | « L'installation s'est arrêtée sans dire pourquoi. » | « Redémarrer » |
+| Windows could not be read (`probe`) | « Je n'ai pas pu lire Windows sur ce disque. », or the closed question's sentence | The choice made again |
+
+Under the sentence, « Détails » (`sherlock_ui::component::failure`) unfolds the line of the
+program that failed, in a code block: it is what a bug report needs, and stays out of the
+way otherwise. « Réessayer » is offered only when nothing started, so that a closed question
+does not cost a restart of the machine; Sherlock then says « Rien n'a commencé. On réessaie
+quand tu veux. » instead of his sorry line about the log.
+
+Tests: `tests/failures.rs` (the closed question said, its line folded then unfolded, asked
+again from the page; a step's cause; an unknown reason; the event read with or without its
+cause), `failure::tests` (126 and 127; a sentence for each failure in both languages, none
+with a line of a tool in it), `install_engine::run::tests` (the causes, the event's shape).
+
 ### The steps of an erased disk
 
 | Step | What it does | Destroys data |

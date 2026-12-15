@@ -339,7 +339,7 @@ impl State {
     fn apply_projection(&mut self, choice: Projection, quiet: bool) {
         let changes = self.projection_now() != Some(choice);
         self.close_projection();
-        if changes && !sherlock_ui::motion::reduced() {
+        if changes && !sherlock_ui::motion::still() {
             self.projection.transition = Some(self.now());
         }
         self.project(choice, quiet);
@@ -571,7 +571,7 @@ impl State {
         let second = self
             .projection_screens()
             .is_some_and(|(_, second)| second == *output);
-        if second && !sherlock_ui::motion::reduced() {
+        if second && !sherlock_ui::motion::still() {
             let now = self.now();
             self.projection.arrivals.retain(|(o, _)| o != output);
             self.projection.arrivals.push((output.clone(), now));
@@ -758,7 +758,7 @@ impl State {
 /// How far the panel has appeared (or still shows while it closes) at `now`, and where the
 /// highlight is between two cards. At once with reduced motion.
 fn motion(open: &Open, closing: Option<Duration>, now: Duration) -> (f64, f64) {
-    if sherlock_ui::motion::reduced() {
+    if sherlock_ui::motion::still() {
         return (if closing.is_some() { 0.0 } else { 1.0 }, 1.0);
     }
     let since = |at: Duration| now.saturating_sub(at).as_secs_f64();

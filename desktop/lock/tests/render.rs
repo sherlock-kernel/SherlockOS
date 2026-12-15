@@ -411,11 +411,11 @@ mod tests {
         assert_eq!(s.lock.form_moving(s.other), None, "arrived");
         assert_eq!(s.lock.password_len(), typed, "what was typed stays");
         // Reduced motion: it jumps.
-        sherlock_ui::motion::set_reduced(true);
+        sherlock_ui::motion::set_thread_still(Some(true));
         let _ = s.lock.update(Message::Here(s.primary));
         assert_eq!(s.lock.form_moving(s.other), None);
         assert_eq!(s.lock.primary(), Some(s.primary));
-        sherlock_ui::motion::set_reduced(false);
+        sherlock_ui::motion::set_thread_still(None);
     }
 
     #[test]
