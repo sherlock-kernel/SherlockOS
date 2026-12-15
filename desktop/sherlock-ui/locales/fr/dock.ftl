@@ -42,7 +42,7 @@ dock-not-started-missing = Son programme est introuvable. Réinstalle l’applic
 dock-not-started-exited = L’application s’est arrêtée dès son démarrage (code { $code }). Réessaie. Si cela recommence, son journal dit pourquoi.
 dock-not-started-killed = L’application a été arrêtée dès son démarrage. Réessaie dans un instant.
 dock-more-in-evidence = { $more } de plus dans Evidence
-dock-open-folder = Ouvrir « { $name } »
+dock-open-folder = Ouvrir « { $name } »
 dock-windows = { $count ->
     [one] { $count } fenêtre
    *[other] { $count } fenêtres

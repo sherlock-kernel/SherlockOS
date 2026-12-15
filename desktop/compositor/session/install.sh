@@ -11,6 +11,8 @@ applications=/usr/local/share/applications
 # this folder first in XDG_DATA_DIRS).
 data=/usr/local/share/sherlockos
 programs="compositor bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion sherlockos-auth notifications evidence sherlockos-lock control-room sherlockos-autostart sherlock-portal sherlockd sherlock-app sherlock-conversations sherlockos-games"
+# The dynamic lock's service (ADR 0074).
+programs="$programs sherlockos-dynamic-lock"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"

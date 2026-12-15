@@ -13,6 +13,7 @@
 pub mod admin;
 pub mod agent;
 pub mod audio;
+pub mod authority;
 pub mod backlight;
 pub mod battery;
 pub mod bluetooth;
@@ -30,6 +31,7 @@ pub mod notify;
 pub mod power;
 pub mod private_memory;
 pub mod prompter;
+pub mod saved_wifi;
 pub mod seats;
 pub mod secret;
 pub mod secret_exchange;
