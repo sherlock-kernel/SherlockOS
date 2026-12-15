@@ -383,7 +383,7 @@ Code and Docker.
 | A-41 | The launcher, Sherlock and his servers audited as a power user would, against Raycast, Spotlight, Alfred, the Copilot key, Claude Desktop and ChatGPT (`docs/design/launcher-sherlock-audit.md`) | Done |
 | A-42 | A key for Sherlock: Super + S, the Copilot key and the assistant key open his panel; with a query typed, they hand it over | Done |
 | A-43 | The user's MCP servers in `sherlockd`: `mcp.json` in Claude Desktop's shape, each server third-party and named after itself, switched on or off, a tool switched off; `sherlockd --mcp-check` (ADR 0070) | Done |
-| A-44 | Control Room's « Serveurs MCP » page: his servers and the user's, add, switch, per-tool switches, check with its state and log, import of Claude Desktop's file | Planned |
+| A-44 | Control Room's « Serveurs MCP »: the user's servers on Sherlock's page, switched, checked (tools and time, or why not), each tool on its switch, the server's log, added by a command line, removed, Claude Desktop's imported | Done |
 | A-45 | The launcher learns: frecency, recent applications on an empty query, Control Room's pages as « Réglages » results | Planned |
 | A-46 | Actions on a launcher result: reveal in Evidence, copy the path, open with, ask Sherlock about it | Planned |
 | A-47 | Sherlock's application takes drops and pasted images; Up edits the last request | Planned |

@@ -20,6 +20,7 @@ pub mod graphics;
 pub mod instance;
 pub mod keylight;
 pub(crate) mod lists;
+pub mod mcp;
 pub mod memory;
 pub mod modules;
 pub mod network;
