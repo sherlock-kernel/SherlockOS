@@ -201,6 +201,9 @@ pub mod evidence {
         crate::t!("evidence-deleted", count = count)
     }
     pub const DISCONNECT: Tr = Tr("evidence-disconnect");
+    /// A saved server not connected, and forgetting one (lot E-35).
+    pub const NOT_CONNECTED: Tr = Tr("evidence-not-connected");
+    pub const FORGET_SERVER: Tr = Tr("evidence-forget-server");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");

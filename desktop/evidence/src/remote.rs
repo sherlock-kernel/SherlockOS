@@ -985,6 +985,44 @@ pub fn mounted() -> Vec<(Address, PathBuf)> {
     found
 }
 
+/// How often the servers mounted are looked at again: gvfs says nothing when another program
+/// mounts or unmounts one.
+const MOUNTS_EVERY: Duration = Duration::from_secs(3);
+
+/// The servers gvfs has mounted, now and each time they change, from a thread of their own.
+pub fn mounts_stream() -> impl iced::futures::Stream<Item = Vec<(Address, PathBuf)>> {
+    use iced::futures::{SinkExt, StreamExt};
+    iced::stream::channel(
+        4,
+        |mut output: iced::futures::channel::mpsc::Sender<Vec<(Address, PathBuf)>>| async move {
+            let (sender, mut receiver) = iced::futures::channel::mpsc::unbounded();
+            let spawned = std::thread::Builder::new()
+                .name("evidence-mounts".into())
+                .spawn(move || {
+                    let mut last = None;
+                    loop {
+                        let now = mounted();
+                        if last.as_ref() != Some(&now) {
+                            if sender.unbounded_send(now.clone()).is_err() {
+                                break;
+                            }
+                            last = Some(now);
+                        }
+                        std::thread::sleep(MOUNTS_EVERY);
+                    }
+                });
+            if spawned.is_err() {
+                return;
+            }
+            while let Some(mounts) = receiver.next().await {
+                if output.send(mounts).await.is_err() {
+                    break;
+                }
+            }
+        },
+    )
+}
+
 /// The folder of gvfs's FUSE folder that holds `path`, and the server it shows.
 pub fn mount_of(path: &Path) -> Option<(Address, PathBuf)> {
     let root = fuse_root()?;

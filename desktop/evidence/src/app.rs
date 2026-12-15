@@ -941,7 +941,9 @@ impl App {
             app.tag_names = crate::tags::Names::read(&file);
             app.tag_names_file = Some(file);
             crate::tags::use_store(dirs.data_home.join("evidence").join("tags"));
-            app.remote.saved_file = Some(crate::saved_servers::path(&dirs.config_home));
+            let servers = crate::saved_servers::path(&dirs.config_home);
+            app.remote.saved = crate::saved_servers::read(&servers);
+            app.remote.saved_file = Some(servers);
         }
         let task = app.load(&[]);
         let devices = app.refresh_devices();
@@ -1029,8 +1031,15 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The servers gvfs has mounted, by whatever program (lot E-35).
+        let mounts = if self.config.watch_devices {
+            Subscription::run(crate::remote::mounts_stream)
+                .map(|mounts| Message::Server(ServerMessage::Mounts(mounts)))
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
-            closed, events, frames, folder, devices, appearance, menubar, network,
+            closed, events, frames, folder, devices, appearance, menubar, network, mounts,
         ])
     }
 

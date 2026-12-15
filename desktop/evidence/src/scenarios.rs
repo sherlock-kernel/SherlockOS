@@ -4391,3 +4391,52 @@ fn a_servers_folder_is_named_after_it_and_deletes_after_a_question() {
     assert!(!bench.path("donnees/Trash/files/old.html").exists());
     assert_eq!(bench.names(), ["index.html"]);
 }
+
+/// « Serveurs » (lot E-35): the servers saved with their state, those another program mounted;
+/// a click on one connected opens its folder; forgetting one takes it out of the list.
+#[test]
+fn saved_and_mounted_servers_show_with_their_state() {
+    use crate::app::ServerMessage;
+    use crate::remote::Address;
+    let mut bench = Bench::new("servers");
+    let parse = |text: &str| Address::parse(text).expect("an address").0;
+    let (nas, ftp) = (
+        parse("sftp://ada@nas.local/srv"),
+        parse("ftp://ftp.example.org/"),
+    );
+    bench.app.remote.saved = vec![nas.clone(), ftp.clone()];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,user=ada");
+    fs::create_dir_all(root.join("srv")).expect("folders");
+    let other = parse("davs://cloud.example.org/");
+    let other_root = gvfs.join("dav:host=cloud.example.org,ssl=true");
+    bench.send(Message::Server(ServerMessage::Mounts(vec![
+        (nas.server(), root.clone()),
+        (other.clone(), other_root),
+    ])));
+    let rows = bench.app.remote.rows();
+    let state: Vec<(String, bool, bool)> = rows
+        .iter()
+        .map(|r| (r.address.display(), r.saved, r.root.is_some()))
+        .collect();
+    assert_eq!(
+        state,
+        [
+            ("ada@nas.local".to_owned(), true, true),
+            ("ftp.example.org".to_owned(), true, false),
+            ("cloud.example.org".to_owned(), false, true),
+        ]
+    );
+    // Connected: a click opens the folder asked, without connecting again.
+    bench.send(Message::Server(ServerMessage::Go(nas.clone())));
+    assert_eq!(bench.app.location, Location::Folder(root.join("srv")));
+    assert_eq!(bench.app.server_shown(), Some(root));
+    // A sheet of a saved server offers to forget it.
+    bench.app.remote.sheet = Some(crate::app::ConnectSheet {
+        saved: true,
+        ..crate::app::ConnectSheet::from_address(&ftp)
+    });
+    bench.send(Message::Server(ServerMessage::Forget));
+    assert_eq!(bench.app.remote.saved, [nas]);
+}

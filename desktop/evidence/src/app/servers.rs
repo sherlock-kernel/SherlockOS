@@ -50,6 +50,8 @@ pub struct ConnectSheet {
     pub question: Option<Question>,
     /// A connection runs: the button waits.
     pub waiting: bool,
+    /// The server is one of those saved: the sheet offers to forget it (lot E-35).
+    pub saved: bool,
 }
 
 impl std::fmt::Debug for ConnectSheet {
@@ -153,10 +155,14 @@ pub enum ServerMessage {
     Cancel,
     /// A connection's outcome: the address asked, whether it was to be saved.
     Mounted(Address, Result<Mounted, remote::Error>),
-    /// A click on a server of « Serveurs »: its folder.
-    Go(usize),
+    /// A click on a server of « Serveurs »: its folder, connecting it first if needed.
+    Go(Address),
     /// Its eject button: disconnected.
-    Disconnect(usize),
+    Disconnect(Address),
+    /// « Oublier ce serveur » on the sheet of a saved server: out of the list and the keyring.
+    Forget,
+    /// The servers gvfs has mounted now (lot E-35), by whatever program.
+    Mounts(Vec<(Address, PathBuf)>),
     Disconnected(Address, Result<(), remote::Error>),
     /// « Supprimer » and « Annuler » on deleting a server's items for good.
     DeleteConfirm,
@@ -173,6 +179,50 @@ pub struct Servers {
     pub saved_file: Option<PathBuf>,
     /// Items of a server to delete for good, once the user says so (lot E-34).
     pub confirm_delete: Option<Vec<PathBuf>>,
+    /// The servers saved (lot E-35), in the order they were.
+    pub saved: Vec<Address>,
+}
+
+/// A server of the sidebar's « Serveurs »: saved, connected, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerRow {
+    pub address: Address,
+    pub saved: bool,
+    /// The folder that shows it, when it is connected.
+    pub root: Option<PathBuf>,
+}
+
+impl Servers {
+    /// The rows of « Serveurs »: the servers saved, with their state, then those connected
+    /// that are not saved.
+    pub fn rows(&self) -> Vec<ServerRow> {
+        let mut rows: Vec<ServerRow> = self
+            .saved
+            .iter()
+            .map(|address| ServerRow {
+                address: address.clone(),
+                saved: true,
+                root: self
+                    .connected
+                    .iter()
+                    .find(|c| c.address.same_server(address))
+                    .map(|c| c.root.clone()),
+            })
+            .collect();
+        for connected in &self.connected {
+            if !rows
+                .iter()
+                .any(|r| r.address.same_server(&connected.address))
+            {
+                rows.push(ServerRow {
+                    address: connected.address.clone(),
+                    saved: false,
+                    root: Some(connected.root.clone()),
+                });
+            }
+        }
+        rows
+    }
 }
 
 impl App {
@@ -198,12 +248,15 @@ impl App {
             ServerMessage::Mounted(address, result) => {
                 return self.server_connected(address, result);
             }
-            ServerMessage::Go(index) => {
-                if let Some(root) = self.remote.connected.get(index).map(|c| c.root.clone()) {
-                    return self.go(Location::Folder(root));
-                }
+            ServerMessage::Go(address) => return self.connect_address(address),
+            ServerMessage::Disconnect(address) => return self.disconnect(&address),
+            ServerMessage::Forget => return self.forget_server(),
+            ServerMessage::Mounts(mounts) => {
+                self.remote.connected = mounts
+                    .into_iter()
+                    .map(|(address, root)| Connected { address, root })
+                    .collect();
             }
-            ServerMessage::Disconnect(index) => return self.disconnect(index),
             ServerMessage::DeleteCancel => self.remote.confirm_delete = None,
             ServerMessage::DeleteConfirm => {
                 let Some(paths) = self.remote.confirm_delete.take() else {
@@ -236,7 +289,10 @@ impl App {
     pub(super) fn open_connect(&mut self, address: Option<&Address>) -> Task<Message> {
         self.close_menus_for_sheet();
         self.remote.sheet = Some(match address {
-            Some(address) => ConnectSheet::from_address(address),
+            Some(address) => ConnectSheet {
+                saved: self.remote.saved.iter().any(|s| s.same_server(address)),
+                ..ConnectSheet::from_address(address)
+            },
             None => ConnectSheet {
                 save: true,
                 ..ConnectSheet::default()
@@ -339,6 +395,35 @@ impl App {
         )
     }
 
+    /// Connects a saved server, or one of the network: the keyring's password, else the sheet.
+    pub(super) fn connect_address(&mut self, address: Address) -> Task<Message> {
+        if let Some(connected) = self
+            .remote
+            .connected
+            .iter()
+            .find(|c| c.address.same_server(&address))
+        {
+            let root = connected.root.clone();
+            let below = address.path.trim_start_matches('/');
+            let folder = root.join(below);
+            return self.go(Location::Folder(if folder.is_dir() {
+                folder
+            } else {
+                root
+            }));
+        }
+        self.busy += 1;
+        self.notice = Some(Notice {
+            text: texts::connecting(&address.display()),
+            error: false,
+        });
+        let asked = address.clone();
+        Task::perform(
+            async move { connect(&address, None, None, None) },
+            move |result| Message::Server(ServerMessage::Mounted(asked.clone(), result)),
+        )
+    }
+
     fn server_connected(
         &mut self,
         address: Address,
@@ -351,6 +436,13 @@ impl App {
         match result {
             Ok(mounted) => {
                 self.notice = None;
+                // Saved: in « Serveurs » from now on (lot E-35).
+                if self.remote.sheet.as_ref().is_some_and(|s| s.save)
+                    && self.remote.saved_file.is_some()
+                    && !self.remote.saved.iter().any(|s| s.same_server(&address))
+                {
+                    self.remote.saved.push(address.clone());
+                }
                 self.remote.sheet = None;
                 let server = address.server();
                 self.remote
@@ -395,8 +487,14 @@ impl App {
     }
 
     /// Disconnects a server, leaving its folder first.
-    fn disconnect(&mut self, index: usize) -> Task<Message> {
-        let Some(connected) = self.remote.connected.get(index).cloned() else {
+    fn disconnect(&mut self, address: &Address) -> Task<Message> {
+        let Some(connected) = self
+            .remote
+            .connected
+            .iter()
+            .find(|c| c.address.same_server(address))
+            .cloned()
+        else {
             return Task::none();
         };
         let leave = match &self.location {
@@ -415,15 +513,41 @@ impl App {
         Task::batch([leave, unmount])
     }
 
-    /// The connected server whose folder is shown, by its index.
-    pub(crate) fn server_shown(&self) -> Option<usize> {
+    /// Forgets the saved server of the sheet: out of the list, its password out of the keyring.
+    fn forget_server(&mut self) -> Task<Message> {
+        let Some(address) = self
+            .remote
+            .sheet
+            .take()
+            .and_then(|sheet| sheet.to_address().ok())
+        else {
+            return Task::none();
+        };
+        self.remote.saved.retain(|s| !s.same_server(&address));
+        let file = self.remote.saved_file.clone();
+        Task::perform(
+            async move {
+                // Without a configuration folder (the tests), nothing was kept anywhere.
+                let Some(file) = file else { return };
+                if let Err(error) = crate::saved_servers::remove(&file, &address) {
+                    tracing::warn!(%error, "the server is not forgotten");
+                }
+                crate::keyring::forget_password(&address);
+            },
+            |()| Message::Server(ServerMessage::Mounts(crate::remote::mounted())),
+        )
+    }
+
+    /// The folder of the server shown, if the location is on one.
+    pub(crate) fn server_shown(&self) -> Option<PathBuf> {
         let Location::Folder(dir) = &self.location else {
             return None;
         };
         self.remote
             .connected
             .iter()
-            .position(|c| dir.starts_with(&c.root))
+            .find(|c| dir.starts_with(&c.root))
+            .map(|c| c.root.clone())
     }
 }
 

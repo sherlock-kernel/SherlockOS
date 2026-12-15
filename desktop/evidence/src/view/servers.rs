@@ -156,8 +156,19 @@ impl App {
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);
         let connect = (!sheet.waiting).then_some(submit.clone());
+        // A saved server can be forgotten from its sheet (lot E-35).
+        let forget: Element<'a, Message> = if sheet.saved {
+            ui::secondary_button(
+                t::FORGET_SERVER.get(),
+                Some(Message::Server(ServerMessage::Forget)),
+            )
+            .into()
+        } else {
+            space::horizontal().width(0).into()
+        };
         card.push(save).push(
             row![
+                forget,
                 space::horizontal(),
                 ui::secondary_button(
                     t::CANCEL.get(),
@@ -195,35 +206,40 @@ impl App {
         opaque(container(panel).center(Length::Fill).style(theme::scrim))
     }
 
-    /// The sidebar's « Serveurs »: the servers connected by address, a click opens one, its
-    /// eject button disconnects it.
+    /// The sidebar's « Serveurs » (lots E-33, E-35): the servers saved and those connected,
+    /// each with its state. A click opens one, connecting it first; the eject button of one
+    /// connected disconnects it.
     pub(crate) fn servers_section<'a>(
         &'a self,
         mut nav: Column<'a, Message>,
     ) -> Column<'a, Message> {
-        if self.remote.connected.is_empty() {
+        let rows = self.remote.rows();
+        if rows.is_empty() {
             return nav;
         }
         nav = nav.push(ui::nav_section(t::SERVERS.get()));
         let shown = self.server_shown();
-        for (i, connected) in self.remote.connected.iter().enumerate() {
+        for row in rows {
+            let connected = row.root.is_some();
+            let active = connected && shown.is_some() && row.root == shown;
+            // Not connected: its state, in the place of the count.
+            let state = (!connected).then(|| t::NOT_CONNECTED.get().to_owned());
             let item = ui::nav_item_owned(
                 Icon::Network,
-                connected.address.display(),
-                None,
-                shown == Some(i),
-                Some(Message::Server(ServerMessage::Go(i))),
+                row.address.display(),
+                state,
+                active,
+                Some(Message::Server(ServerMessage::Go(row.address.clone()))),
             );
-            let line: Element<'_, Message> = row![
-                container(item).width(Length::Fill),
-                ui::icon_button(
+            let mut line = row![container(item).width(Length::Fill)].align_y(Alignment::Center);
+            if connected {
+                line = line.push(ui::icon_button(
                     Icon::Eject,
                     t::DISCONNECT.get(),
-                    Some(Message::Server(ServerMessage::Disconnect(i))),
-                ),
-            ]
-            .align_y(Alignment::Center)
-            .into();
+                    Some(Message::Server(ServerMessage::Disconnect(row.address))),
+                ));
+            }
+            let line: Element<'_, Message> = line.into();
             nav = nav.push(line);
         }
         nav

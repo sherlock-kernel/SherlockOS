@@ -360,3 +360,5 @@ evidence-deleted = { $count ->
 }
 evidence-delete-for-good-menu = Supprimer définitivement…
 evidence-taken-detail-server = Ton choix s'applique à tous les éléments. Ce serveur n'a pas de corbeille : un élément remplacé est supprimé définitivement.
+evidence-not-connected = Déconnecté
+evidence-forget-server = Oublier ce serveur
