@@ -220,9 +220,9 @@ a prompter already running, and `gcr-prompter` stays installed with its service 
 `sherlockos-auth` runs, in the game mode (where Games is the agent) or if it stops, the bus
 starts GNOME's dialog as before. A session without a session bus serves no prompter.
 
-Not in this lot: the keyring still does not open with the session, so its password is asked at
-the first secret of each session, now by the sheet. Opening it at login is lot UX-04b, which
-changes greetd's PAM service and waits for a test on a real machine.
+Not in this lot: the keyring opening with the session, which changes greetd's PAM service
+and is lot UX-04b. Where the keyring does not open at the login, its password is asked at the
+first secret of the session, now by the sheet.
 
 ## In the session
 
