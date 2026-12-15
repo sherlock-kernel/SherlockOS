@@ -131,7 +131,11 @@ fn command(engine: &Engine, args: &[String]) -> Result<ExitCode, Said> {
         "export" => {
             let file = rest.get(1).ok_or(Said::Usage)?;
             engine.export(name()?, &PathBuf::from(file))?;
-            out(&t!("sandbox-exported", name = name()?, file = file.as_str()));
+            out(&t!(
+                "sandbox-exported",
+                name = name()?,
+                file = file.as_str()
+            ));
         }
         "import" => {
             let made = engine.import(&PathBuf::from(name()?))?;

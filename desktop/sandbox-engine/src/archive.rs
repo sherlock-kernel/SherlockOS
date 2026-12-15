@@ -149,10 +149,15 @@ mod tests {
         assert_eq!(unhex("7b2"), None);
         assert_eq!(unhex("zz"), None);
         assert_eq!(
-            loaded("Getting image source signatures\nLoaded image: localhost/sherlockos-sandbox/site:export\n"),
+            loaded(
+                "Getting image source signatures\nLoaded image: localhost/sherlockos-sandbox/site:export\n"
+            ),
             Some("localhost/sherlockos-sandbox/site:export")
         );
-        assert_eq!(loaded("Loaded image(s): localhost/x:export"), Some("localhost/x:export"));
+        assert_eq!(
+            loaded("Loaded image(s): localhost/x:export"),
+            Some("localhost/x:export")
+        );
         assert_eq!(loaded("nothing"), None);
         let taken = vec!["site".to_owned(), "site-2".to_owned()];
         assert_eq!(free_name("site", &taken), "site-3");

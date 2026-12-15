@@ -43,7 +43,7 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     }
     let engine = Engine::system();
     assert_eq!(engine.readiness(), Readiness::Ready(Isolation::MicroVm));
-    for name in ["it-cut", "it-allow", "it-port"] {
+    for name in ["it-cut", "it-cut-2", "it-allow", "it-port"] {
         let _ = engine.remove(name);
     }
 
@@ -104,6 +104,16 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     std::fs::create_dir_all(&out).unwrap();
     let taken = engine.take("it-cut", "/root/mark", &out).unwrap();
     assert_eq!(std::fs::read_to_string(&taken).unwrap(), "gardé\n");
+
+    // Exported to a file and made again from it (lot L-29): its disk came along.
+    let file = out.join("it-cut.sandbox.tar");
+    engine.export("it-cut", &file).unwrap();
+    assert!(std::fs::metadata(&file).unwrap().len() > 1 << 20);
+    let _ = engine.remove("it-cut-2");
+    let imported = engine.import(&file).unwrap();
+    assert_eq!(imported.spec.name, "it-cut-2");
+    assert_eq!(sh(&engine, "it-cut-2", "cat /root/mark").0, "gardé\n");
+    engine.remove("it-cut-2").unwrap();
     let _ = std::fs::remove_dir_all(&out);
 
     // Frozen and thawed, where Podman has cgroups.

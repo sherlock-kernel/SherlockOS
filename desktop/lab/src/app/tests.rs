@@ -1552,7 +1552,9 @@ fn a_sandbox_is_exported_to_the_downloads_and_an_export_imported() {
         ui.into_messages().collect::<Vec<_>>()[..],
         [Message::Sandbox(Bac::Import)]
     ));
-    let _ = app.update(bac(Bac::ImportChosen(Ok(Some(home.join("site.sandbox.tar"))))));
+    let _ = app.update(bac(Bac::ImportChosen(Ok(Some(
+        home.join("site.sandbox.tar"),
+    )))));
     assert!(app.sandboxes.importing);
     assert!(shows(&app, "Importation du bac à sable…"));
     let _ = app.update(bac(Bac::Imported(Ok("site-2".into()))));
@@ -1651,7 +1653,8 @@ fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
-    let mut ui = simulator(&app);
+    // A tall window: the variables are under the sizes and the network.
+    let mut ui = Simulator::with_size(settings(), (1280.0, 1400.0), app.view());
     ui.click("Ajouter une variable").unwrap();
     for message in ui.into_messages() {
         let _ = app.update(message);

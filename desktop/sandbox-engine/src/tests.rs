@@ -166,7 +166,10 @@ fn a_sandbox_is_exported_to_a_file_and_made_again_from_it() {
         )
     );
     assert!(file.exists());
-    assert!(fake.calls().contains(&"rmi|localhost/sherlockos-sandbox/site:export".to_owned()));
+    assert!(
+        fake.calls()
+            .contains(&"rmi|localhost/sherlockos-sandbox/site:export".to_owned())
+    );
 
     // Imported where « site » exists: « site-2 », from the image loaded, its folder kept.
     fake.clear();
@@ -181,24 +184,30 @@ fn a_sandbox_is_exported_to_a_file_and_made_again_from_it() {
     std::fs::write(fake.dir.join("image-present"), "").unwrap();
     let imported = fake.engine.import(&file).unwrap();
     assert_eq!(imported.spec.name, "site-2");
-    assert_eq!(
-        fake.call("load|"),
-        format!("load|-i|{}", file.display())
-    );
+    assert_eq!(fake.call("load|"), format!("load|-i|{}", file.display()));
     assert!(fake.calls().contains(
         &"tag|localhost/sherlockos-sandbox/site:export|localhost/sherlockos-sandbox/site-2:origin"
             .to_owned()
     ));
     let create = fake.call("create|");
-    assert!(create.contains("localhost/sherlockos-sandbox/site-2:origin|agent"), "{create}");
-    assert!(create.contains(":/projet:rw"), "the folder is this account's: kept");
+    assert!(
+        create.contains("localhost/sherlockos-sandbox/site-2:origin|agent"),
+        "{create}"
+    );
+    assert!(
+        create.contains(":/projet:rw"),
+        "the folder is this account's: kept"
+    );
 
     // A file that is no export: said, nothing made.
     fake.clear();
     std::fs::write(fake.dir.join("export-label"), "<no value>").unwrap();
     assert_eq!(fake.engine.import(&file).err(), Some(Failure::NotExport));
     assert!(!fake.calls().iter().any(|c| c.starts_with("create|")));
-    assert!(fake.calls().contains(&"rmi|localhost/sherlockos-sandbox/site:export".to_owned()));
+    assert!(
+        fake.calls()
+            .contains(&"rmi|localhost/sherlockos-sandbox/site:export".to_owned())
+    );
 }
 
 /// A real guest on the loopback, as the sandbox's VM would run it.
