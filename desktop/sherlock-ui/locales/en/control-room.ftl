@@ -582,11 +582,9 @@ cr-memory-size-help = Available memory.
 cr-gigabytes = { $count } GB
 cr-gigabytes-decimal = { $size } GB
 cr-swap = Memory swap
-cr-swap-part = { $place ->
-    [zram] { $size } compressed in memory.
-    [file] { $size } in a file on the disk.
-   *[partition] { $size } on a disk partition.
-}
+cr-swap-zram = { $size } compressed in memory.
+cr-swap-file = { $size } in a file on the disk.
+cr-swap-partition = { $size } on a disk partition.
 cr-swap-none = None
 cr-swap-none-help = No compressed memory and no swap file.
 cr-graphics = Graphics card

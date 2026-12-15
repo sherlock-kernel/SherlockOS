@@ -582,11 +582,9 @@ cr-memory-size-help = Mémoire vive disponible.
 cr-gigabytes = { $count } Go
 cr-gigabytes-decimal = { $size } Go
 cr-swap = Mémoire d'échange
-cr-swap-part = { $place ->
-    [zram] { $size } compressés en mémoire.
-    [file] { $size } dans un fichier sur le disque.
-   *[partition] { $size } sur une partition du disque.
-}
+cr-swap-zram = { $size } compressés en mémoire.
+cr-swap-file = { $size } dans un fichier sur le disque.
+cr-swap-partition = { $size } sur une partition du disque.
 cr-swap-none = Aucune
 cr-swap-none-help = Ni mémoire compressée, ni fichier d'échange.
 cr-graphics = Carte graphique

@@ -935,12 +935,11 @@ pub mod texts {
 
     /// « 8 Go compressés en mémoire. », « 8 Go dans un fichier sur le disque. »
     pub fn swap_part(place: SwapPlace, size: &str) -> String {
-        let place = match place {
-            SwapPlace::Zram => "zram",
-            SwapPlace::File => "file",
-            SwapPlace::Partition => "partition",
-        };
-        crate::t!("cr-swap-part", place = place, size = size)
+        match place {
+            SwapPlace::Zram => crate::t!("cr-swap-zram", size = size),
+            SwapPlace::File => crate::t!("cr-swap-file", size = size),
+            SwapPlace::Partition => crate::t!("cr-swap-partition", size = size),
+        }
     }
 
     /// « 1,5 Go », « 8 Go »: a size in tenths of GiB, its tenth said when it is not 0.
