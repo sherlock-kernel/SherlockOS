@@ -304,7 +304,7 @@ from, with « Serveurs ».
   entered, a file fetched) and Backspace (up); Escape, or a click in the terminal, gives the
   keyboard back. Ctrl + Shift + O again then hides it.
 - **Fetching and sending.** A file clicked goes to the downloads folder (`XDG_DOWNLOAD_DIR`,
-  else the French or English downloads folder of the home). Files and folders dropped on the panel go to the folder
+  else `~/Downloads`). Files and folders dropped on the panel go to the folder
   shown (`put -pR`). « Nouveau dossier » asks for its name in the panel. The foot of the panel
   says what is running, then what was done or why it failed.
 - **The terminal there.** « Aller ici dans le terminal » writes `cd -- '<folder>'` on the tab's
