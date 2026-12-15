@@ -602,7 +602,7 @@ impl Lock {
             Message::Here(id) => {
                 if self.primary != Some(id) && self.surfaces.contains(&id) {
                     if let Some(old) = self.primary {
-                        let reduced = sherlock_ui::motion::reduced();
+                        let reduced = sherlock_ui::motion::still();
                         self.moving = crate::moving::Move::begin(
                             self.moving,
                             old,

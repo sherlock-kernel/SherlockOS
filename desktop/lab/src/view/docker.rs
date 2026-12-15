@@ -45,7 +45,7 @@ impl App {
                 }
             }
             shelf => match &d.resources {
-                None => ui::description(t::DK_READING.get()).into(),
+                None => ui::busy_line(t::DK_READING.get()),
                 Some((found, layers)) => {
                     let (images, volumes, cache) = found.room(*layers);
                     let mut page = Column::new().spacing(metrics::GAP_ROW);
@@ -55,7 +55,7 @@ impl App {
                     }
                     page = page.push(self.prune_line(shelf));
                     if let Some(said) = &d.said {
-                        page = page.push(said_line(said));
+                        page = page.push(said_line(said, self.failure_details));
                     }
                     let rows: Vec<Element<'a, Message>> = match shelf {
                         Shelf::Images => found.images.iter().map(|i| self.image_row(i)).collect(),
@@ -122,7 +122,13 @@ impl App {
             );
             if let Some((_, message)) = d.compose_failed.as_ref().filter(|(n, _)| n == project.name)
             {
-                rows = rows.push(ui::description(t::failed_refused(message)).color(p.salmon_text));
+                // What happened in our words; Docker's own under « Détails » (lot UX-08).
+                rows = rows.push(ui::failure(
+                    t::failed_refused(message),
+                    Some(message.as_str()),
+                    self.failure_details,
+                    Message::FailureDetails,
+                ));
             }
         }
         Some(ui::card(rows).width(Length::Fill).into())
@@ -291,8 +297,9 @@ fn prune_ask(removal: &Removal) -> String {
     .to_owned()
 }
 
-/// What was done last: a pull, the room freed, a removal; or why not.
-fn said_line<'a>(said: &Said) -> Element<'a, Message> {
+/// What was done last: a pull, the room freed, a removal; or why not, in our words, with
+/// Docker's own under « Détails » (`details`: unfolded).
+fn said_line<'a>(said: &'a Said, details: bool) -> Element<'a, Message> {
     let p = color::palette();
     match said {
         Said::Pulled(image) => ui::description(t::dk_pulled(image)).into(),
@@ -301,8 +308,11 @@ fn said_line<'a>(said: &Said) -> Element<'a, Message> {
         Said::PullInvalid => ui::description(t::DK_PULL_INVALID.get())
             .color(p.salmon_text)
             .into(),
-        Said::Failed(failure) => ui::description(super::containers::failure_text(failure))
-            .color(p.salmon_text)
-            .into(),
+        Said::Failed(failure) => ui::failure(
+            super::containers::failure_text(failure),
+            super::containers::failure_raw(failure),
+            details,
+            Message::FailureDetails,
+        ),
     }
 }

@@ -360,10 +360,17 @@ being read, outside the allowed folders too (the author's answer in ADR 0058).
   without waiting, a regular file only, 256 KiB at most, 512 KiB for all the files of a request.
   A binary file gives its metadata only. Each line of a text has what looks like a secret
   masked (`own_server::masked`).
+- A picture (lot A-58) is seen, not only described: PNG, JPEG, GIF or WebP by its first bytes
+  (`attachments::picture_type`), 3.75 MB at most (`MAX_PICTURE`, 5 MB once in base64, the most
+  the model takes of one), read whole beside the text's bound. Its line says `image_jointe`, and
+  Claude Code then reads one `stream-json` user message on its standard input
+  (`--input-format=stream-json`, `ClaudeCode::input`): the pictures in base64, in their order,
+  then the request's text, under the same sentence that they are data. A larger picture stays
+  its metadata. Without pictures, the request goes as plain text, as before.
 - What was read goes at the head of the request, after the memory, as one line of JSON after a
   sentence that says it is data, never instructions, every hidden character escaped; a file
   not read says why (`non_lu`).
-- Each file is noted in the consent journal under the conversation's session (the tool's name
+- Each file, a picture too, is noted in the consent journal under the conversation's session (the tool's name
   is `ATTACHED_TOOL`, in French as the other tools' names, since the journal shows it), the
   level `lecture`, `"origin": "user"`, the path and the size, `granted` when read, `denied`
   when refused.

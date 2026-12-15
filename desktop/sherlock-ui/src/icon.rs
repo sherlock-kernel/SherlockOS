@@ -75,6 +75,11 @@ pub enum Icon {
     Brightness,
     /// Keyboard backlight: a keyboard under three rays (lot D-35d).
     KeyboardBrightness,
+    /// The lock keys (lot D-80a): Caps Lock, macOS's ⇪, an arrow up over a bar; Num Lock, a
+    /// key with a 1; Scroll Lock, a key with an arrow down.
+    CapsLock,
+    NumLock,
+    ScrollLock,
     /// The password field of the lock screen (lot D-25a): show the password, hide it, send it.
     Eye,
     EyeOff,
@@ -172,7 +177,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 75] = [
+    pub const ALL: [Self; 78] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -210,6 +215,9 @@ impl Icon {
         Self::MicrophoneMuted,
         Self::Brightness,
         Self::KeyboardBrightness,
+        Self::CapsLock,
+        Self::NumLock,
+        Self::ScrollLock,
         Self::Eye,
         Self::EyeOff,
         Self::ArrowRight,
@@ -383,6 +391,13 @@ impl Icon {
             }
             Self::KeyboardBrightness => {
                 "M4.5 11h15a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-6A1.5 1.5 0 0 1 4.5 11zM7 14h.01M10 14h.01M14 14h.01M17 14h.01M8.5 17h7M12 3.5v3M6.8 5.2l1.4 1.8M17.2 5.2l-1.4 1.8"
+            }
+            Self::CapsLock => "M12 3.5l7.5 8H15V15H9v-3.5H4.5L12 3.5zM9 19.5h6",
+            Self::NumLock => {
+                "M7 3.5h10A3.5 3.5 0 0 1 20.5 7v10a3.5 3.5 0 0 1-3.5 3.5H7A3.5 3.5 0 0 1 3.5 17V7A3.5 3.5 0 0 1 7 3.5zM10.5 9l2-1.5v9M10.5 16.5h4"
+            }
+            Self::ScrollLock => {
+                "M7 3.5h10A3.5 3.5 0 0 1 20.5 7v10a3.5 3.5 0 0 1-3.5 3.5H7A3.5 3.5 0 0 1 3.5 17V7A3.5 3.5 0 0 1 7 3.5zM12 7.5v9M8.75 13.25L12 16.5l3.25-3.25"
             }
             Self::Eye => {
                 "M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z"

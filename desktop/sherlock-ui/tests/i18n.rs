@@ -220,8 +220,42 @@ fn missing_keys() {
     }
 }
 
-/// The French texts of the game mode follow `docs/writing-style.md` (lot Q-216): a non-breaking
-/// space before `: ; ? ! %` and inside « », no word the style bans, a plural where a count shows.
+/// Every French text keeps its punctuation on its line (`docs/writing-style.md`, lot UX-15): a
+/// non-breaking space before `: ; ? ! %` and inside « », in every file of `locales/fr`. A plain
+/// space there lets a line end on « Oublier ce réseau » and the next one start with « ? ».
+#[test]
+fn every_french_text_keeps_its_punctuation_on_its_line() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("locales/fr");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&root)
+        .expect("the folder is readable")
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.extension().is_some_and(|e| e == "ftl"))
+        .collect();
+    files.sort();
+    assert!(files.len() >= 30, "every file is read: {}", files.len());
+    let mut problems = Vec::new();
+    for path in files {
+        let text = std::fs::read_to_string(&path).expect("the file is readable");
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
+        for (number, line) in text.lines().enumerate() {
+            if line.starts_with('#') {
+                continue;
+            }
+            for mark in [" :", " ;", " ?", " !", " %", "« ", " »"] {
+                if line.contains(mark) {
+                    problems.push(format!(
+                        "{file}:{}: a plain space in `{mark}`, write U+00A0",
+                        number + 1
+                    ));
+                }
+            }
+        }
+    }
+    assert_eq!(problems, Vec::<String>::new());
+}
+
+/// The French texts of the game mode follow `docs/writing-style.md` (lot Q-216): no word the
+/// style bans, a plural where a count shows. Their spaces: the test above, as every file's.
 #[test]
 fn the_game_mode_french_texts_follow_the_writing_style() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("locales/fr");
@@ -244,11 +278,6 @@ fn the_game_mode_french_texts_follow_the_writing_style() {
                 continue;
             }
             let at = format!("{file}:{}", number + 1);
-            for mark in [" :", " ;", " ?", " !", " %", "« ", " »"] {
-                if line.contains(mark) {
-                    problems.push(format!("{at}: ASCII space in `{mark}`"));
-                }
-            }
             for word in banned {
                 if line.contains(word) {
                     problems.push(format!("{at}: `{word}`"));

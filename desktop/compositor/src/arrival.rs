@@ -60,6 +60,10 @@ pub struct Arrival {
 /// When the `index`-th window from the front starts to reappear, after the reveal: one after
 /// another, the last ones together, so that all is done within 800 ms.
 pub fn reappear_delay(index: usize) -> Duration {
+    if sherlock_ui::motion::still() {
+        // Nothing may move: every window is there at once, none after another.
+        return Duration::ZERO;
+    }
     let index = u32::try_from(index).unwrap_or(u32::MAX);
     REAPPEAR_STAGGER.saturating_mul(index).min(REAPPEAR_LAST)
 }
@@ -67,7 +71,7 @@ pub fn reappear_delay(index: usize) -> Duration {
 /// The zoom of the wallpaper at `now`, the desktop revealed at `start`: from
 /// `ARRIVAL_ZOOM_FROM` to 1. `None` once at its size.
 pub fn zoom(start: Duration, now: Duration) -> Option<f64> {
-    if now >= start + ARRIVAL_ZOOM {
+    if now >= start + ARRIVAL_ZOOM || sherlock_ui::motion::still() {
         return None;
     }
     let t = now.saturating_sub(start).as_secs_f32() / ARRIVAL_ZOOM.as_secs_f32();

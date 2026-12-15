@@ -15,6 +15,7 @@ use smithay::{
     },
     input::{
         Seat, SeatHandler, SeatState,
+        keyboard::LedState,
         pointer::{CursorImageStatus, GrabStartData},
     },
     output::Output,
@@ -732,6 +733,12 @@ impl SeatHandler for State {
         if matches!(focused, Some(KeyboardFocus::X11(_))) {
             self.x11_focused();
         }
+    }
+
+    /// xkb's Caps Lock, Num Lock or Scroll Lock changed: the keyboards' LEDs follow (lot
+    /// D-80a, `lock_keys.rs`).
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, leds: LedState) {
+        self.leds_changed(leds);
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
