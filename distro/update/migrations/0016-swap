@@ -39,7 +39,9 @@ else
 	systemctl daemon-reload
 	if [ -n "$zram_on" ]; then
 		echo "zram: on already ($zram_on)"
-	elif systemctl start systemd-zram-setup@zram0.service; then
+	# The swap unit zram-generator writes: it starts the device's set-up, then turns the swap on.
+	# The set-up alone (systemd-zram-setup@zram0.service) leaves it off until the next start.
+	elif systemctl start dev-zram0.swap; then
 		echo "zram: on, $(swapon --show=NAME,SIZE --noheadings | awk '$1 == "/dev/zram0" { print $2 }')"
 	else
 		echo "zram: not started now; it starts with the system"

@@ -18,9 +18,9 @@ not() {
 }
 
 # The stand-ins: the top of the file system is $FAKE_TOP, linked where it is mounted; swapon
-# lists $FAKE_ACTIVE; systemctl says active the units of $FAKE_UNITS, and starting zram0 adds it
-# to the swaps on (FAKE_ZRAM_FAIL=1: it fails). The real sherlockos-swapfile, with df saying
-# 200 GiB free and findmnt saying @swap once /swap is mounted.
+# lists $FAKE_ACTIVE; systemctl says active the units of $FAKE_UNITS, and starting zram0's swap
+# unit adds it to the swaps on (FAKE_ZRAM_FAIL=1: it fails). The real sherlockos-swapfile, with
+# df saying 200 GiB free and findmnt saying @swap once /swap is mounted.
 install -d "$work/bin"
 stub() {
     printf '#!/bin/sh\n%s\n' "$2" >"$work/bin/$1"
@@ -49,7 +49,7 @@ echo "$3" >>"$FAKE_STATE/active"'
     stub systemctl 'echo "systemctl $*" >>"$FAKE_CALLS"
 case "$1" in
 is-active) case " $FAKE_UNITS " in *" $3 "*) exit 0 ;; esac; exit 3 ;;
-start) [ "$2" = systemd-zram-setup@zram0.service ] || exit 0
+start) [ "$2" = dev-zram0.swap ] || exit 0
     [ "${FAKE_ZRAM_FAIL:-0}" = 0 ] || exit 1
     echo /dev/zram0 >>"$FAKE_STATE/active" ;;
 esac'
@@ -93,9 +93,9 @@ mount_line='UUID=0f0e0d0c-0b0a-4908-8706-050403020100 /swap btrfs rw,noatime,com
 system updated
 run
 check "status 0" test "$code" == 0
-check "zram started now" grep -qx 'systemctl start systemd-zram-setup@zram0.service' "$FAKE_CALLS"
+check "zram started now" grep -qx 'systemctl start dev-zram0.swap' "$FAKE_CALLS"
 check "  after the generator ran again" test "$(grep -n 'daemon-reload' "$FAKE_CALLS" | head -n 1 | cut -d: -f1)" -lt \
-    "$(grep -n 'start systemd-zram-setup' "$FAKE_CALLS" | cut -d: -f1)"
+    "$(grep -n 'start dev-zram0.swap' "$FAKE_CALLS" | cut -d: -f1)"
 check "  and said, with its size" grep -qx 'zram: on, 1.5G' "$work/out"
 check "the kernel's settings read again" grep -qx 'systemctl restart systemd-sysctl.service' "$FAKE_CALLS"
 check "@swap made at the top" test -d "$FAKE_TOP/@swap"
@@ -144,7 +144,7 @@ echo /dev/zram0 >"$FAKE_STATE/active"
 run
 check "another tool's zram: ours kept off" test -f "$root/etc/systemd/zram-generator.conf"
 check "  by a file that names no device" not grep -q '^\[' "$root/etc/systemd/zram-generator.conf"
-check "  zram not started by us" not grep -q 'systemctl start systemd-zram' "$FAKE_CALLS"
+check "  zram not started by us" not grep -q 'systemctl start dev-zram0' "$FAKE_CALLS"
 check "  the swap file made all the same" grep -qx "$swap_line" "$root/etc/fstab"
 
 # A swap partition of the user's: @swap made, no swap file.
@@ -155,7 +155,7 @@ run
 check "a swap partition: status 0" test "$code" == 0
 check "  @swap on /swap all the same, as a new installation" grep -qx "$mount_line" "$root/etc/fstab"
 check "  no swap file" not grep -q swapfile "$root/etc/fstab"
-check "  zram beside it" grep -qx 'systemctl start systemd-zram-setup@zram0.service' "$FAKE_CALLS"
+check "  zram beside it" grep -qx 'systemctl start dev-zram0.swap' "$FAKE_CALLS"
 
 # sherlockos-swapfile failing: never the update's failure.
 system swapfile-fails
@@ -170,11 +170,11 @@ system other
 sed -i '/@log/d' "$root/etc/fstab"
 run
 check "without @log: status 0" test "$code" == 0
-check "  zram on" grep -qx 'systemctl start systemd-zram-setup@zram0.service' "$FAKE_CALLS"
+check "  zram on" grep -qx 'systemctl start dev-zram0.swap' "$FAKE_CALLS"
 check "  nothing added to fstab" cmp -s "$root/etc/fstab" <(grep -v '@log' "$work/other.fstab")
 check "  said" grep -q "not SherlockOS's layout, zram only" "$work/out"
 system ext4
 FAKE_FSTYPE=ext4 run
 check "a root that is not btrfs: fstab unchanged" cmp -s "$root/etc/fstab" "$work/ext4.fstab"
-check "  zram on" grep -qx 'systemctl start systemd-zram-setup@zram0.service' "$FAKE_CALLS"
+check "  zram on" grep -qx 'systemctl start dev-zram0.swap' "$FAKE_CALLS"
 checks_end

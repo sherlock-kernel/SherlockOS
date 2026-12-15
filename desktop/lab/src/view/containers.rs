@@ -100,7 +100,6 @@ impl App {
         actions: Element<'a, Message>,
         narrow: bool,
     ) -> Element<'a, Message> {
-        let p = color::palette();
         let (names, state) = (names.into(), state.into());
         let line: Element<'a, Message> = match narrow {
             false => row![names, state, actions]
@@ -125,9 +124,15 @@ impl App {
             .filter(|(id, _)| *id == c.id)
             .map(|(_, f)| f);
         match failure {
+            // What happened in our words; Docker's own, for who asks (lot UX-08).
             Some(failure) => column![
                 line,
-                ui::description(failure_text(failure)).color(p.salmon_text)
+                ui::failure(
+                    failure_text(failure),
+                    failure_raw(failure),
+                    self.failure_details,
+                    Message::FailureDetails,
+                )
             ]
             .padding(iced::Padding::ZERO.bottom(metrics::GAP_ICON))
             .into(),
@@ -253,6 +258,14 @@ pub(super) fn state_line<'a>(tint: Color, said: String) -> Element<'a, Message> 
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center)
         .into()
+}
+
+/// Docker's own words for a failure, when it gave some: for « Détails ».
+pub(super) fn failure_raw(failure: &Failure) -> Option<&str> {
+    match failure {
+        Failure::Refused(message) => Some(message),
+        Failure::Gone | Failure::Silent => None,
+    }
 }
 
 /// What the Lab says of a failure.
