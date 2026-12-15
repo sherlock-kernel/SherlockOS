@@ -222,5 +222,6 @@ terminal-color-grey = Grey
 
 # A long command ended while the window was elsewhere (lot T-06).
 terminal-done-ok = Command finished
+terminal-program-notify = Terminal
 terminal-done-failed = Command failed
 terminal-done-show = Show
