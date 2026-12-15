@@ -251,7 +251,7 @@ first line (80 characters at most) and its status as its block says it (« réus
 brings Inquiry forward, and the window shows the tab and the pane of the command. Whether the
 window has the keyboard comes from the compositor (`wl_keyboard` enter and leave, on the thread
 of the drops). The blocks give the command and its time: a shell without our integration (`ssh`
-to another machine, another shell) sends none. Nothing but the command line goes to the
+to another machine, another shell) sends none by itself (but see below). Nothing but the command line goes to the
 notification service of the session.
 
 **Through `ssh`, and from any program (lot T-06b).** A program may ask for a notification
