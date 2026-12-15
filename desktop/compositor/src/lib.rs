@@ -942,6 +942,7 @@ impl State {
         self.end_closings();
         self.end_popup_closings();
         self.end_clicks();
+        self.end_screenshot_tool();
         self.refresh_curtain();
         self.refresh_screencast();
         self.end_drag_return();
