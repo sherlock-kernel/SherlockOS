@@ -260,6 +260,30 @@ fn subscription(&self) -> Subscription<Message> {
 // in update: Message::Focus(direction) => return focus::advance(direction),
 ```
 
+Since lot UX-09:
+
+- `focus::advance_seen(direction)` moves the focus, then scrolls what took it into view
+  (`focus::reveal`, an operation: every scroller around the focused component is scrolled
+  just enough for it to show whole, its ring included, the innermost first; nothing moves
+  when it shows already). Without it, Tab in a page longer than its window puts the focus on
+  a component nobody sees. The installer has had its own since its lot (`installer::keys`).
+- `Focusable::on_arrow(..)` gives the arrow keys to a component among its like, while it
+  has the focus. `focus::grid_step(arrow, index, count, columns)` says where an arrow leads
+  in a grid whose cells follow one another in the focus order (one column: a list): so many
+  steps of the focus, forward or back, and nothing at an edge, so that the focus never
+  leaves the grid for whatever stands beside it. `focus::advance_by(direction, steps)`
+  runs it, and scrolls. Supplies' cards and tiles do.
+- `focus::Stops` is an operation that lists what Tab reaches, in its order: where each stop
+  is laid, whether it shows in the scrollers around it, and which has the focus.
+- `probe::Probe` (feature `probe`, for `[dev-dependencies]` only: it brings `iced_test`) is
+  a window without a screen for the tests of a program at the keyboard:
+  `Probe::new(app.view(), size)`, then `stops`, `tab`, `focus`, `reveal`, `press`, and two
+  sweeps: `by_keyboard` presses Enter on every stop, `by_pointer` clicks every few pixels of
+  the window. A program can be used without a pointer when everything the second sends,
+  the first sends too: `everything_the_pointer_presses_the_keyboard_presses_too` in
+  Supplies and in the Lab. The sweep sees what sends a message on a click; a dropdown, which
+  opens a menu without one, is not seen (the rest of UX-09).
+
 ### Icons
 
 An icon is an SVG path on the 24 grid (`icon::Icon::path`). The shared frame (1.7 stroke,
