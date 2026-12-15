@@ -140,6 +140,7 @@ pub fn preset(id: &str) -> (String, String) {
         ),
         "node" => (t!("sandbox-preset-node"), t!("sandbox-preset-node-line")),
         "rust" => (t!("sandbox-preset-rust"), t!("sandbox-preset-rust-line")),
+        "go" => (t!("sandbox-preset-go"), t!("sandbox-preset-go-line")),
         "agent" => (t!("sandbox-preset-agent"), t!("sandbox-preset-agent-line")),
         "browser" => (
             t!("sandbox-preset-browser"),

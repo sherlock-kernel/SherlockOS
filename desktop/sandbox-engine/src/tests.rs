@@ -818,7 +818,7 @@ fn the_presets_images_are_prepared_ahead_once_per_version() {
     );
     assert_eq!(
         ids(engine.to_prepare(&[], true)),
-        ["linux", "python", "node", "rust", "agent", "browser"]
+        ["linux", "python", "node", "rust", "go", "agent", "browser"]
     );
     // Prepared: the pull's progress read from Podman's bars, its version kept for the presets
     // of its image.

@@ -469,6 +469,11 @@ pub mod text {
     pub const TEMPLATE_NODE: Tr = Tr("lab-template-node");
     pub const TEMPLATE_NODE_LINE: Tr = Tr("lab-template-node-line");
     pub const TEMPLATE_NODE_FOLDER: Tr = Tr("lab-template-node-folder");
+    pub const TEMPLATE_GO: Tr = Tr("lab-template-go");
+    pub const TEMPLATE_GO_LINE: Tr = Tr("lab-template-go-line");
+    pub const TEMPLATE_GO_FOLDER: Tr = Tr("lab-template-go-folder");
+    /// « Ouvrir dans un bac à sable »: a project made, in a sandbox of its language (L-26).
+    pub const OPEN_SANDBOX: Tr = Tr("lab-open-sandbox");
     pub const TEMPLATE_WEB: Tr = Tr("lab-template-web");
     pub const TEMPLATE_WEB_LINE: Tr = Tr("lab-template-web-line");
     pub const TEMPLATE_WEB_FOLDER: Tr = Tr("lab-template-web-folder");

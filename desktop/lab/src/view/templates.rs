@@ -172,6 +172,12 @@ impl App {
                 t::OPEN_FOLDER.get(),
                 Some(Message::OpenProject(Opener::Folder))
             ),
+            ui::secondary_button(
+                t::OPEN_SANDBOX.get(),
+                (crate::templates::sandbox_preset(made.template).is_some()
+                    && self.sandboxes.ready())
+                .then_some(Message::OpenProject(Opener::Sandbox))
+            ),
             ui::secondary_button(t::CLOSE.get(), Some(Message::CloseMade)),
         ]
         .spacing(metrics::GAP_ICON)
@@ -189,7 +195,7 @@ impl App {
         .spacing(metrics::GAP_ICON);
         if let Some(opener) = projects.open_failed {
             let said = match opener {
-                Opener::Terminal => t::SHELL_FAILED,
+                Opener::Terminal | Opener::Sandbox => t::SHELL_FAILED,
                 Opener::Folder => t::FOLDER_FAILED,
             };
             lines = lines.push(ui::description(said).color(p.salmon_text));
