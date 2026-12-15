@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The user's MCP servers (lot A-43, ADR 0070): their file, shared with Control Room.
+sherlock-mcp = { path = "../sherlock-mcp" }
 # Errors with context in the binary (main.rs); the library has typed errors.
 anyhow = "=1.0.105"
 # JSON-RPC messages of the MCP protocol. serde version already in Cargo.lock.
