@@ -41,6 +41,8 @@ sandbox-frozen = Bac à sable « { $name } » figé.
 sandbox-thawed = Bac à sable « { $name } » repris.
 sandbox-snapshot-taken = Instantané { $tag } pris.
 sandbox-restored = Bac à sable « { $name } » restauré depuis { $tag }.
+sandbox-open-hint = Le fichier est dans /suspect, le réseau est coupé. Tape exit ou ferme ce terminal pour tout effacer.
+sandbox-quick-hint = Ce bac à sable est jetable. Tape exit ou ferme ce terminal pour l'effacer.
 sandbox-copied = Fichier copié dans { $path }.
 sandbox-none = Aucun bac à sable. Crée-en un avec « sherlockos-sandbox create <nom> ».
 sandbox-no-snapshot = Aucun instantané.
@@ -75,6 +77,8 @@ sandbox-usage = Utilisation : sherlockos-sandbox <commande> …
     start|stop|freeze|thaw|rm <nom>
     snapshot <nom> [note]   snapshots <nom>   restore <nom> <instantané>
     clone <nom> <nouveau nom> [instantané]
+    open <fichier>              Examine un fichier dans un bac à sable jetable
+    quick <modèle>              Un bac à sable jetable du modèle, effacé à la sortie
     copy <nom> <fichier>        Copie un fichier dans /suspect
     ports <nom>                 Les ports publiés et leur adresse
 

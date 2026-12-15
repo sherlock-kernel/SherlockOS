@@ -70,6 +70,7 @@ impl Colors {
             // The dock's glass, translucent over the blur behind it, not the menus' navy (lot
             // D-72), over its backing (lot UI-16).
             panel: palette.dock_tint(),
+            // The dock's one soft line around its glass (lot UI-17).
             border: palette.dock_border,
             hover: palette.hover,
             selected: palette.accent,

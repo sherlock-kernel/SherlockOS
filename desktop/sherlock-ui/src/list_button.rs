@@ -65,7 +65,9 @@ where
     .height(metrics::BUTTON_HEIGHT)
     .style(theme::list_field);
     let field = hoverable(field, color::palette().hover, metrics::BUTTON_RADIUS);
-    Element::new(Bounded {
+    let steps = picks.clone();
+    let count = steps.len();
+    let bounded = Element::new(Bounded {
         content: field.into(),
         open: Box::new(move |field| {
             on_open(List {
@@ -76,7 +78,16 @@ where
                 width,
             })
         }),
-    })
+    });
+    // A stop of Tab (lot UX-09): Enter and Space open the list where the field is, the
+    // arrows change the choice in place, as `component::dropdown`.
+    crate::focus::Focusable::stop(bounded, metrics::BUTTON_RADIUS)
+        .press_through()
+        .on_arrow(move |arrow| {
+            let to = crate::component::choice_step(index, count, arrow)?;
+            steps.get(to).cloned()
+        })
+        .into()
 }
 
 /// `content`, telling where it is when pressed.
