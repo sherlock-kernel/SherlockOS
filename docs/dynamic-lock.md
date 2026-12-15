@@ -3,7 +3,7 @@
 The session locks by itself when the user walks away with his phone (ADR 0074). The phone's
 presence never unlocks: the password is asked as for any lock.
 
-This page grows with the lots DL-02 to DL-05; until DL-03 is merged, nothing runs.
+This page grows with the lots DL-02 to DL-05; until DL-03b is merged, nothing runs.
 
 ## The setting
 
@@ -28,6 +28,28 @@ golden range) or `high` (−10 dB). A wrong line is left out and logged, the res
   `leaving`).
 - `locker` (lot DL-02): logind's `LockSession` on `$XDG_SESSION_ID`, or on the caller's own
   session without one. Nothing else of logind is called.
+- `radio` (lot DL-03a): the link and the signal, as an ordinary user, with no helper.
+  - `Channel` is an L2CAP channel to the phone's SDP (PSM 1). Its security level is « medium »,
+    so the kernel authenticates the link with the bond's key. It connects no profile, so calls
+    and music stay on the phone.
+  - `signal` sends HCI « Read RSSI » on a raw HCI socket bound to the adapter. It takes the
+    connection's handle from `HCIGETCONNINFO` and reads the answer through a filter on that one
+    command. The kernel's `hci_sec_filter` lets a user send this command.
+  - The channel's errors are sorted by the kernel's errors: `EACCES` and `EBADE` mean the bond
+    was forgotten; `ENETDOWN` and `ENODEV` mean no adapter; anything else means away.
+- `bluez` (lot DL-03a): the adapter and the phone, read with `system_services::bluetooth` at
+  each of BlueZ's signals and every 5 s. Also `Device1.Disconnected`'s reason:
+  - `Local` while the service held its channel is the user's « Déconnecter »;
+  - `Authentication` is a forgotten bond;
+  - `Suspend` is the sleep;
+  - the rest means away.
+- `notice` (lot DL-03a): the urgent notification (`urgency` 2) with « Annuler » (action
+  `cancel`). Only a click on its own notification counts; it is withdrawn with
+  `CloseNotification`.
+- `service` (lot DL-03a): the setting, BlueZ, the channel, the lock mark, the sleep and
+  « Annuler » become the presence machine's events. It runs the locker and the notifier, and
+  logs the signal whenever it moves by 3 dB (`dynamic-lock: signal -12 dB`). Another phone
+  chosen starts everything again.
 
 ## What the user sees
 
@@ -44,10 +66,25 @@ golden range) or `high` (−10 dB). A wrong line is left out and logged, the res
 | Armed | the phone was near since the setting was turned on, since the last unlock and since « Annuler » |
 | Away | the link lost and not back for 20 s; or, at « Moyenne » and « Haute », every signal read for 20 s at or below the threshold |
 | Notification | at once once away, for 10 s; the phone near again or « Annuler » withdraw it |
-| Lock | at the end of the 10 s, through logind (`Session.Lock`), then unarmed until the phone is near again |
+| Lock | at the end of the 10 s, through logind (`LockSession`), then unarmed until the phone is near again |
 
 Never counted: the session locked, the computer's Bluetooth off or missing, the phone
 disconnected from this computer by the user, the time around a sleep.
+
+## Control Room (lot DL-04)
+
+The « Verrouillage » page has a card « Verrouillage dynamique » (`pages/lock.rs`,
+`src/dynamic_lock.rs`). It shows:
+
+- the switch;
+- then, once the switch is on, the phone and « Sensibilité »;
+- one line for the service's state, said with the phone's name (« Pixel de Camille est à
+  proximité. »);
+- the phone's battery, when BlueZ gives one.
+
+Only paired devices that BlueZ classes as phones are offered. When no phone is paired, the card
+says « Aucun téléphone appairé. Appaire d'abord ton téléphone dans Bluetooth. » and shows
+« Ouvrir Bluetooth ».
 
 ## Tests
 
@@ -66,6 +103,23 @@ disconnected from this computer by the user, the time around a sleep.
   - the error without logind;
   - the unlocking methods served but never called;
   - a scan of `src/` for anything that could unlock.
+- `tests/bluez.rs`, against a fake BlueZ on a private bus: the adapter and the phone read, the
+  phone connected and gone, the reasons of `Disconnected`.
+- `tests/notice.rs`, against a fake notification daemon: urgent, « Annuler » clicked on this
+  notification only, the withdrawal.
+- `tests/service.rs`, with a fake locker and notifier:
+  - the phone gone, then the notification, then the lock;
+  - « Annuler »;
+  - a forgotten bond;
+  - another phone chosen;
+  - the session locked.
+- `radio`'s unit tests: the HCI command and its answers, built and read by hand.
+- Control Room's `the_dynamic_lock_takes_a_paired_phone` (lot DL-04):
+  - only paired phones are offered;
+  - the note and « Ouvrir Bluetooth » show when no phone is paired;
+  - the file is written;
+  - the state, the battery, and the silent service show;
+  - the captures `lock-dynamic-*`.
 
 ## Manual test (rule 9)
 

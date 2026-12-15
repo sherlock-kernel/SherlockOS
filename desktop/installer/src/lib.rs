@@ -9,6 +9,7 @@
 //! - `app`: the window.
 
 pub mod app;
+pub mod failure;
 pub mod keys;
 pub mod model;
 pub mod network;

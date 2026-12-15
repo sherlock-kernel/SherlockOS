@@ -59,9 +59,65 @@ prefix of every frame, frames at and past the bound, a battery report announcing
 same frames on the reference laptop, but its bytes were not kept. Only AirPods Pro `0x2027`
 were measured.
 
+## The channel and the conversation (lot EB-03a)
+
+**The channel** (`earbuds::link`): an L2CAP socket of sequential packets to PSM `0x1001`, opened
+as the user within 10 s (`link::l2cap`); one frame per packet; a packet above 1 KiB is dropped and
+reported with its real length (`MSG_TRUNC`), never read past the buffer. The tests use a pair of
+Unix sockets of the same kind (`Link::pair`).
+
+**The conversation** (`earbuds::driver::drive`), one thread per pair: `HANDSHAKE`; `CAPABILITIES`
+once it is answered; `NOTIFICATIONS` once the capabilities are (or after 1 s without); the request
+sent once more after 3 s without a battery report (LibrePods does the same after 2 s). No answer
+to the handshake within 3 s ends it (`Ended::Silent`). Each change of the `Tracker` is an
+`Update` (the state; a wear transition with the state before it; the keys); a listening mode asked
+is sent as its frame, never before the handshake. A refused frame is logged, the first eight only,
+and changes nothing. It ends when the other side closes, when it is told to stop, or on an error
+of the channel.
+
+**Tests.** `src/link.rs`: addresses written for the kernel; a frame through a socket pair; a packet
+too long dropped with its length; the other side closing. `src/driver.rs`: fake earbuds at the
+other end: the frames in order, the reports, wear transitions, a mode asked after a report and
+confirmed, garbage ignored; earbuds that leave; silent earbuds given up after 3 s.
+
+**Not tried for real.** This code did not open an L2CAP channel: the owner's probe opened the same
+channel with the same frames on the reference laptop.
+
+## Which devices, and what is published (lot EB-03b)
+
+**Which devices** (`earbuds::bluez::candidates`, from BlueZ's `GetManagedObjects`): connected,
+paired, Apple's by its own word (`Modalias` `bluetooth:v004C…` or Apple's `ManufacturerData`, lot
+Q-284) **and** listing AAP's service (`74ec2172-0bad-4d01-8f77-997b2be0722a`). Another maker
+listing the same UUID is not trusted with it.
+
+**Tried again, never in a loop** (`bluez::Supervisor`): a channel that fails or ends while its
+device is still a candidate is opened again after 2, 4, 8 then 16 s; after the fourth failure,
+not before the device leaves the candidates and comes back. A channel that answered the handshake
+starts the count again. A device no longer a candidate has its channel closed.
+
+**On the session bus**, `org.sherlockos.Earbuds` at `/org/sherlockos/Earbuds` (`earbuds::bus`):
+
+| Member | Signature | What |
+| --- | --- | --- |
+| `Devices()` | `a(ssa(syb)ass(ss))` | One `Entry` per pair: its BlueZ path, its family (`apple`), the batteries known (`left`, `right`, `case`, `single`; level; charging), the modes offered, the current mode, where the primary and secondary earbuds are (`in-ear`, `out`, `in-case`) |
+| `SetMode(s device, s mode)` | | A mode among those the entry offers (`off`, `noise-cancellation`, `transparency`, `adaptive`), sent to that device's driver; refused otherwise. The entry changes once the earbuds confirm |
+| `Changed()` | signal | At every change of an entry |
+
+A reader (`bus::devices`, `bus::changes`) reads an entry with the same bounds as the frames
+(`Entry::state`: a level above 100, an unknown part, mode or placement is left out), gets no
+earbuds when the service does not run, and hears it start and stop (`NameOwnerChanged`).
+
+**Tests.** `src/bluez.rs`: the candidates among four devices (connected AirPods; not connected;
+another maker with AAP's UUID; an Apple keyboard); the retries at 2, 4, 8, 16 s, then none until
+the device comes back, the count started again by a handshake, a running channel closed when its
+device goes. `src/bus.rs`: an entry there and back, and one whose fields do not fit.
+`tests/bus.rs`: the interface on its own `dbus-daemon`: no service, no earbuds; its arrival heard;
+the entry read; a mode offered reaching its device's driver; a mode not offered, an unknown device,
+a device gone, refused with nothing sent.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
 what must be seen.
 
-- EB-02: nothing to try by hand, the library has no program of its own.
+- EB-02, EB-03a, EB-03b: nothing to try by hand, no program of their own yet.

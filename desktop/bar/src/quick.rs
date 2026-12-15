@@ -1451,11 +1451,29 @@ impl Quick {
         let body: Element<'_, Message> = match wifi {
             _ if self.apple.wifi_cut => notice(share::WIFI_CUT.get()),
             Some(wifi) if wifi.enabled => {
-                let mut rows: Vec<Element<'_, Message>> =
-                    wifi.networks.iter().map(|n| self.network_row(n)).collect();
-                if wifi.networks.is_empty() {
-                    rows.push(ui::description(words::NO_NETWORK.get()).into());
+                // The one in use first, on its own; then the networks already joined once
+                // (« Réseaux connus »), then the others, the strongest first, and the form
+                // of a hidden one at their end.
+                let mut rows: Vec<Element<'_, Message>> = wifi
+                    .connected()
+                    .map(|n| self.network_row(n))
+                    .into_iter()
+                    .collect();
+                let known: Vec<&Network> = wifi.known().collect();
+                if !known.is_empty() {
+                    rows.push(section(words::KNOWN_NETWORKS.get()));
+                    rows.extend(known.into_iter().map(|n| self.network_row(n)));
                 }
+                rows.push(section(words::OTHER_NETWORKS.get()));
+                let others: Vec<&Network> = wifi.others().collect();
+                if others.is_empty() {
+                    rows.push(
+                        container(ui::description(words::NO_NETWORK.get()))
+                            .padding(Padding::from([0.0, metrics::MENU_ITEM_PADDING]))
+                            .into(),
+                    );
+                }
+                rows.extend(others.into_iter().map(|n| self.network_row(n)));
                 rows.push(self.other_network());
                 scroll(Column::with_children(rows).spacing(metrics::GAP_TIGHT))
                     .height(Length::Fill)
@@ -1645,6 +1663,18 @@ pub const SOUND_PAGE: &str = "sound";
 pub const BLUETOOTH_PAGE: &str = "bluetooth";
 
 /// « Réglages … » at the bottom of a page: Control Room on `page`.
+/// The label of a group of networks, in line with the names under it.
+fn section<'a>(label: &str) -> Element<'a, Message> {
+    container(ui::section_label(label))
+        .padding(Padding {
+            top: metrics::GAP_TIGHT * 2.0,
+            bottom: 0.0,
+            left: metrics::MENU_ITEM_PADDING,
+            right: metrics::MENU_ITEM_PADDING,
+        })
+        .into()
+}
+
 fn settings_link<'a>(label: &'a str, page: Option<&'static str>) -> Element<'a, Message> {
     let open = Some(Message::OpenSettings(page));
     column![
