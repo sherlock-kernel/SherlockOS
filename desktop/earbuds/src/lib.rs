@@ -16,6 +16,8 @@
 //!   a driver per candidate, their state published.
 //! - Wear detection (lot EB-05a): `wear` decides when the playback pauses and resumes,
 //!   `playback` finds the players whose sound goes to the earbuds and acts through MPRIS.
+//! - `microphone`, the microphone in calls (lot EB-06): WirePlumber's switch to the call
+//!   profile, off at run time while the computer has a microphone of its own.
 //!
 //! `model` and `aap` touch no Bluetooth: bytes in, bytes out, tested on recorded frames.
 
@@ -24,6 +26,7 @@ pub mod bluez;
 pub mod bus;
 pub mod driver;
 pub mod link;
+pub mod microphone;
 pub mod model;
 pub mod playback;
 pub mod service;
