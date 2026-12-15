@@ -447,10 +447,32 @@ fn an_action_goes_to_docker_once_and_its_refusal_is_said() {
         db.clone(),
         Err(Failure::Refused("port is already allocated".into())),
     ));
+    // Lot UX-08: what happened in our words, not Docker's line, which « Détails » unfolds.
     assert!(shows(
         &app,
-        "Docker a refusé\u{a0}: port is already allocated"
+        "Un autre programme utilise déjà un port de ce conteneur. Arrête-le, puis réessaie."
     ));
+    assert!(!shows(&app, "port is already allocated"));
+    let unfold: Vec<Message> = {
+        let mut ui = simulator(&app);
+        ui.click("Détails")
+            .expect("« Détails » is under the sentence");
+        ui.into_messages().collect()
+    };
+    assert!(
+        matches!(unfold[..], [Message::FailureDetails]),
+        "{unfold:?}"
+    );
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "port is already allocated"));
+    assert!(shows(&app, "Masquer les détails"));
+    // A refusal the Lab has no sentence for: a plain one, the line still under « Détails ».
+    let _ = app.update(Message::Acted(
+        db.clone(),
+        Err(Failure::Refused("OCI runtime create failed".into())),
+    ));
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "OCI runtime create failed"), "folded again");
     let _ = app.update(Message::Acted(db, Err(Failure::Gone)));
     assert!(shows(&app, "Ce conteneur n'existe plus."));
 
@@ -672,7 +694,12 @@ fn images_are_a_shelf_removed_pruned_and_pulled() {
         Removal::Cache,
         Err(Failure::Refused("builder busy".into())),
     )));
-    assert!(shows(&app, "Docker a refusé\u{a0}: builder busy"));
+    // Lot UX-08: a plain sentence, Docker's own words under « Détails ».
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "builder busy"));
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "builder busy"));
+    let _ = app.update(Message::FailureDetails);
 
     // A pull: a name Docker could not take is said at once; one that it can, pulled.
     let _ = app.update(dock(Dock::PullName("Python 3".into())));
@@ -862,7 +889,12 @@ fn a_compose_project_is_stopped_and_started_again() {
         "shop".into(),
         Err("no such service: db".into()),
     )));
-    assert!(shows(&app, "Docker a refusé\u{a0}: no such service: db"));
+    // Lot UX-08: a plain sentence, Docker's own words under « Détails ».
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "no such service: db"));
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "no such service: db"));
+    let _ = app.update(Message::FailureDetails);
     // A name Compose could not have given is never run.
     assert!(super::docker::compose_run(&app.docker.docker, "-rm", &compose, true).is_err());
     let _ = std::fs::remove_dir_all(&dir);

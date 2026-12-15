@@ -283,6 +283,11 @@ pub mod texts {
     // The beacons a scan heard, left out of the list (lot Q-284).
     pub const BEACONS_APPLE: Tr = Tr("cr-beacons-apple");
 
+    /// « Oublier Maison ? … », before a saved network is forgotten.
+    pub fn forget_network_question(name: &str) -> String {
+        crate::t!("cr-forget-network-question", name = name)
+    }
+
     /// What a failed Bluetooth action says: `trouble`, one of the `BT_…` texts, with the name of
     /// the device.
     pub fn bluetooth_trouble(trouble: Tr, name: &str) -> String {
@@ -343,6 +348,12 @@ pub mod texts {
 
     // « Sherlock » (lot A-23b): its memory, which the user reads, changes and erases.
     pub const MEMORY: Tr = Tr("cr-memory");
+    /// The actions Sherlock runs without asking (lot A-59).
+    pub const ALLOWED: Tr = Tr("cr-allowed");
+    pub const ALLOWED_ABOUT: Tr = Tr("cr-allowed-about");
+    pub const ALLOWED_EMPTY: Tr = Tr("cr-allowed-empty");
+    pub const ALLOWED_REVOKE: Tr = Tr("cr-allowed-revoke");
+    pub const ALLOWED_PROBLEM: Tr = Tr("cr-allowed-problem");
     pub const MEMORY_ABOUT: Tr = Tr("cr-memory-about");
     pub const MEMORY_EMPTY: Tr = Tr("cr-memory-empty");
     pub const MEMORY_LOADING: Tr = Tr("cr-memory-loading");
@@ -520,6 +531,26 @@ pub mod texts {
     pub const NETWORK_UNAVAILABLE: Tr = Tr("cr-network-unavailable");
     pub const NO_WIFI: Tr = Tr("cr-no-wifi");
     pub const NO_NETWORK: Tr = Tr("cr-no-network");
+    // The saved networks apart from the others, and each one managed (lot UX-30).
+    pub const KNOWN_NETWORKS: Tr = Tr("cr-known-networks");
+    pub const OTHER_NETWORKS: Tr = Tr("cr-other-networks");
+    pub const SAVED_NETWORKS: Tr = Tr("cr-saved-networks");
+    pub const SAVED_NETWORKS_HELP: Tr = Tr("cr-saved-networks-help");
+    pub const NO_SAVED_NETWORK: Tr = Tr("cr-no-saved-network");
+    pub const IN_RANGE: Tr = Tr("cr-in-range");
+    pub const OUT_OF_RANGE: Tr = Tr("cr-out-of-range");
+    pub const AUTO_JOIN: Tr = Tr("cr-auto-join");
+    pub const AUTO_JOIN_HELP: Tr = Tr("cr-auto-join-help");
+    pub const METERED: Tr = Tr("cr-metered");
+    pub const METERED_HELP: Tr = Tr("cr-metered-help");
+    pub const WIFI_PASSWORD: Tr = Tr("cr-wifi-password");
+    pub const WIFI_PASSWORD_HELP: Tr = Tr("cr-wifi-password-help");
+    pub const SHOW_PASSWORD: Tr = Tr("cr-show-password");
+    pub const HIDE_PASSWORD: Tr = Tr("cr-hide-password");
+    pub const NO_PASSWORD_KEPT: Tr = Tr("cr-no-password-kept");
+    pub const PASSWORD_NOT_SHOWN: Tr = Tr("cr-password-not-shown");
+    pub const FORGET_NETWORK: Tr = Tr("cr-forget-network");
+    pub const SAVED_FAILED: Tr = Tr("cr-saved-failed");
     pub const CONNECTED: Tr = Tr("cr-connected");
     pub const OPEN_NETWORK: Tr = Tr("cr-open-network");
     pub const PROTECTED_NETWORK: Tr = Tr("cr-protected-network");
