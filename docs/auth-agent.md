@@ -121,6 +121,56 @@ NetworkManager to connect; a plugin that needs its own dialog (OpenConnect's web
 served; and a saved Wi-Fi network whose password changed still fails when NetworkManager tries
 alone, until it is chosen in the bar (lot UX-05b).
 
+## A device that asks to pair (lot UX-06)
+
+The same program is BlueZ's default agent for the session
+(`system_services::bluetooth_agent`, served at `/org/sherlockos/auth/bluetooth`, capability
+`KeyboardDisplay`). The bar serves an agent of its own for each pairing it starts, and for
+nothing else: a pairing started by the device (a keyboard that asks to pair, a phone that
+sends its code) and a service of a paired device that asks to connect had nobody to ask, and
+BlueZ refused them.
+
+![A device that asks to pair, its code to check](../desktop/visual-check/references/auth-sheet-bluetooth-dark.png)
+![A code the device asks for, in the light theme](../desktop/visual-check/references/auth-sheet-bluetooth-code-light.png)
+
+No password is typed. The sheet shows the Bluetooth rune, the name the device gives itself
+(on one line, without hidden characters, bounded; its address is under « Détails »), and:
+
+| BlueZ asks | The sheet shows | Buttons |
+| --- | --- | --- |
+| `RequestConfirmation` | The code both sides show, in two halves | « Refuser », « Confirmer » |
+| `RequestPasskey`, `RequestPinCode` | A code drawn here (`/dev/urandom`), to type on the device | « Refuser », « Confirmer » |
+| `DisplayPasskey`, `DisplayPinCode` | The code the device asks to be typed on it | « Fermer » alone |
+| `AuthorizeService`, for a paired device | What the service is for (sound, keyboard or mouse, files, a shared connection, contacts and messages), its UUID under « Détails » | « Refuser », « Autoriser » |
+
+Under the code, « N'accepte que si cette demande vient de toi. »: the question comes without
+having been asked for. So:
+
+- **Only a click accepts**, and not at once: « Confirmer » comes alive 0.6 s after the
+  question shows (`bluetooth::ARMING`, the consent window's delay), so that a click meant for
+  what was under the sheet accepts nothing. There is no field, so Enter alone does nothing;
+  Escape refuses.
+- **A pairing without a code is refused, always** (`RequestAuthorization`): there is nothing
+  the user could check, and the bar's agent refuses it too.
+- **A service of a device that is not paired is refused** without a question, as before.
+- **A device refused is refused for a minute** without a question (`REFUSED_FOR`): one that
+  insists cannot hold the screen.
+- **A caller that is not BlueZ is rejected** (the unique name that owns `org.bluez` now).
+- A question waits behind the one shown, like any other, and BlueZ's `Cancel` (the device
+  gave up, its time passed) closes it.
+
+A device accepted is trusted once BlueZ says it is paired, as the bar does for the devices it
+pairs: its services then connect without a question each. A service allowed for a paired
+device that is not trusted is allowed that time only. A code shown leaves when the device is
+paired, when BlueZ cancels, at « Fermer », or after a minute.
+
+The pairings the bar, Control Room and Games start are unchanged: BlueZ asks the agent of the
+program that called `Pair` before the default one, and theirs still answers in their panel.
+
+When the agent cannot register (BlueZ refuses it, or refuses to make it the default one),
+nothing of it stays on the bus: BlueZ is as without a default agent. BlueZ that starts after
+the session, or again, is registered with then.
+
 ## In the session
 
 `sherlockos-session` starts `sherlockos-auth`, next to it, before any other agent installed
@@ -150,6 +200,15 @@ before, only when pacman lists it as a dependency nothing requires any more and
   without NetworkManager or refused by it, nothing is left on the bus; NetworkManager started
   again is registered with again. In `auth-agent/tests/sheet.rs`: the question's words, its
   button and its details, and the capture `auth-sheet-network-dark`.
+- `system-services/tests/bluetooth_agent.rs`: the Bluetooth agent against a stand-in for BlueZ
+  on a private bus, with fictitious devices: it is registered as the default agent; a code to
+  confirm, to type or shown is a question and its answer goes back; the device accepted is
+  trusted once paired, not before; a pairing without a code, a service of a device that is
+  not paired, a service that is not a UUID, another program of the bus and a device refused a
+  moment ago get no question; `Cancel` takes the question back; refused by BlueZ, nothing is
+  left on the bus; BlueZ that starts later or again is registered with. In
+  `auth-agent/tests/sheet.rs`: the code, the words, the delay before a click accepts, the
+  services' sentences, and the captures `auth-sheet-bluetooth-*`.
 - `system-services/tests/agent.rs`: the agent against a stand-in for polkit on a private bus
   and a stand-in for the helper: what PAM says reaches the interface, the password is sent when
   asked, a finger alone is enough, a cancelled conversation stops its helper.

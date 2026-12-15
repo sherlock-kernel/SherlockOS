@@ -74,6 +74,16 @@ pub fn questions() -> BoxStream<'static, Message> {
                         stream::empty().boxed()
                     }
                 };
+                // The same for BlueZ's default agent (lot UX-06): a device that asks to pair,
+                // a service to allow. BlueZ that starts later is registered with then.
+                let bluetooth = match system_services::bluetooth_agent::serve(&bus).await {
+                    Ok(bluetooth) => bluetooth.boxed(),
+                    Err(problem) => {
+                        tracing::info!(%problem, "no Bluetooth agent: its questions are not asked");
+                        stream::empty().boxed()
+                    }
+                };
+                let network = stream::select(network, bluetooth);
                 // The connection lives as long as the questions do.
                 stream::select(events, network)
                     .map(move |event| {

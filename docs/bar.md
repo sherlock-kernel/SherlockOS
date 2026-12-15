@@ -1033,7 +1033,10 @@ them.
   `/dev/urandom`), or a code it shows (`DisplayPinCode`, `DisplayPasskey`), with « Confirmer »
   and « Annuler ». Nothing is answered by itself: the agent waits for the click.
   `RequestAuthorization` and `AuthorizeService` are refused, always; a « Just Works » pairing
-  started by `Pair` does not ask.
+  started by `Pair` does not ask. What a device starts itself (it asks to pair, or a service
+  of a paired device asks to connect) is not this agent's: since lot UX-06 the session's
+  default agent asks it in the password sheet (`docs/auth-agent.md`). BlueZ asks the agent of
+  the program that called `Pair` first, so the bar's pairings stay in its panel.
 - **Closing the panel during a pairing** stops it at once: the iced task of the pairing is
   aborted, its stream dropped, and a guard cancels the pairing (`CancelPairing`, while `Pair`
   has not answered) and unregisters the agent, on the connection's own executor. Only the end
