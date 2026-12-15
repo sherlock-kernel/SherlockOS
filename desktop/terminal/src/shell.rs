@@ -32,6 +32,13 @@ fn window() -> IcedXdgWindowSettings {
 
 /// Runs the window until its last tab closes.
 pub fn run(launch: Launch) -> Result<(), iced_exwlshell::Error> {
+    // One Wayland connection for the whole program (lot T-03), as Evidence's: the runtime's,
+    // which the drops and the text clipboard use too, on a queue of their own (`dnd`).
+    let connection = wayland_client::Connection::connect_to_env().ok();
+    if let Some(connection) = &connection {
+        crate::dnd::share(connection.clone());
+        iced_exwlshell::set_text_clipboard(|| Box::new(crate::dnd::SessionText));
+    }
     let boot = move || {
         let client = sherlock_app::conversations::client();
         let mut app = App::new(launch.clone(), client);
@@ -54,6 +61,7 @@ pub fn run(launch: Launch) -> Result<(), iced_exwlshell::Error> {
                 start_mode: StartMode::Background,
                 ..LayerShellSettings::default()
             },
+            with_connection: connection.map(Into::into),
             gestures: true,
             ..ExWlSettings::default()
         })
