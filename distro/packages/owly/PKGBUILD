@@ -12,7 +12,9 @@
 #   0003  the MT7921 14c3:7961 marked tested, from the owner's measurements
 # Upstream's files are installed as they are, by upstream's own packaging/install.sh: the unit
 # with its sandbox and its two capabilities, the D-Bus policy and activation file, the polkit
-# action, NetworkManager's unmanaged interfaces and udev's link file for awdl0.
+# action, NetworkManager's unmanaged interfaces and udev's link file for awdl0 (both match only
+# Owly's own interfaces). Ours: a polkit rule that lends the radio to the active local session
+# only. Nothing is enabled: D-Bus starts owlyd when the session asks.
 
 pkgname=owly
 _commit=b611c3024924cf9fa20a048dfeaaafd3ce1e39c2
@@ -33,11 +35,13 @@ install=owly.install
 source=("$pkgname-$_commit.tar.gz::https://github.com/t4t5/owly/archive/$_commit.tar.gz"
         0001-upstream-pr-149-mt7921e-hidden-ap.patch
         0002-the-requests-preview-in-json.patch
-        0003-the-mt7921-14c3-7961-tested.patch)
+        0003-the-mt7921-14c3-7961-tested.patch
+        50-sherlockos-owly.rules)
 sha256sums=('88b4fd9ec53ef4724df7806a6400543052ed25ff304fe063143395da15b0575e'
             '7c32b796c50da6bbaba3ddda91d655533b00b6ceb98342c664f04823066ce228'
             '60f3f1dcf28015a284a87b4bdc4ec9b954cb1b03a29d8946acf823b1700e8e74'
-            'b41c35c459541aca66d5baa8608ffad1d462f54fdbd0a62f4b82cfbfb6bc0ff4')
+            'b41c35c459541aca66d5baa8608ffad1d462f54fdbd0a62f4b82cfbfb6bc0ff4'
+            'c4dc7db07fb0d3269a30c676103e162f11f100508e5cecdc4ec5c0d602ac6a6f')
 
 prepare() {
   cd "$pkgname-$_commit"
@@ -66,7 +70,13 @@ check() {
 
 package() {
   cd "$pkgname-$_commit"
-  DESTDIR="$pkgdir" TARGET="$PWD/target" packaging/install.sh owly
+  DESTDIR="$pkgdir" TARGET="$PWD/target" sh packaging/install.sh owly
+  # Ours: the radio for the active local session only, never with a password from elsewhere.
+  install -Dm644 "$srcdir/50-sherlockos-owly.rules" \
+    "$pkgdir/usr/share/polkit-1/rules.d/50-sherlockos-owly.rules"
+  # owlyd is started by D-Bus when called, never at boot: its unit's [Install] section is not
+  # acted on by the package, and nothing here enables it.
+  [[ ! -e "$pkgdir/etc/systemd/system/multi-user.target.wants/owlyd.service" ]]
   # What a session must find, or the agent would offer a feature that cannot start.
   local file
   for file in usr/bin/owly usr/lib/owly/owlyd usr/lib/systemd/system/owlyd.service \
