@@ -263,6 +263,10 @@ on the desktop, is still to be checked on the reference laptop.
 | E-30 | Type-ahead: typing a name on the list goes to the item, case and accents aside, the same letter again to the next | In review |
 | E-31 | « Propriétés »'s captures held still: fixed dates, place and owner, no tolerance | Done (#1080) |
 | E-32 | « Réseau » by names: mDNS, WS-Discovery metadata, NetBIOS, reverse DNS, kept a while; only machines that share over SMB; the first 5, the others behind « Tous les appareils »; the address on hover, an icon by kind | Done (#1085) |
+| E-33 | Servers by address through gvfs (ADR 0069): « Se connecter à un serveur… » (Ctrl+K) for SFTP, FTP, FTPS, WebDAV and SMB, by address or by fields; the server's identity asked; the password in the keyring; « Serveurs » in the sidebar with disconnect | In review |
+| E-34 | Remote folders browsed as local ones: deleting for good after a question, rereading after each operation, no thumbnails, counts or git over the network, « Ouvrir un terminal ici » with ssh | Planned |
+| E-35 | Saved servers in « Serveurs » with their state, SSH hosts shared with Inquiry (`remote-hosts`), « Se connecter » on the network's machines | Planned |
+| E-36 | Tests against throwaway local servers (SFTP, FTP, WebDAV) with gvfs in the CI | Planned |
 | E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
@@ -390,7 +394,7 @@ Code and Docker.
 | A-48 | More launcher sources: windows, clipboard history, emoji, units | Planned |
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
 | A-50 | Sherlock's application, a new look (1/4): it follows the appearance file (light, dark, automatic, faded; the Accessibility settings live); a round « Envoyer » / « Arrêter » button; icon buttons under an answer (copy, regenerate) and for the journal; « Nouvelle conversation » a quiet row; a request without an edge; a conversation opened rises as a page (`motion::Appear::PAGE`) | Done |
-| A-51 | Sherlock's application (2/4): the tool calls as folding cards, the consent waiting shown in place and the consent window brought forward | Planned |
+| A-51 | Sherlock's application (2/4): an ended stream of steps folds into one line (« 3 étapes », a check or a cross) that opens it; live, each step shows, the consent waiting in amber in place (the consent window stays the compositor's, ADR 0058) | Done |
 | A-52 | Sherlock's application (3/4): the list's rows with their actions on hover and a right click (pin, rename, delete), the search's matches highlighted | Planned |
 | A-53 | Sherlock's application (4/4): a settings panel, the model and the effort of Claude Code (`sherlockd` passes `--model`) | Planned |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
@@ -481,8 +485,8 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | L-14b | Project templates with a database: Spring Boot and PostgreSQL, Node.js and PostgreSQL (`compose.yaml`, `Makefile`) | Done (#1008) |
 | L-15 | Inquiry, the terminal: segmented prompt, command blocks, project recipes, Sherlock's help on errors; a standard display test suite passes (esctest2, run by the CI: L-15b) | Done: the prompt, the blocks and Sherlock's help with T-02 (#820); L-15a, the recipes of pnpm, Yarn, Bun, Deno and Cargo (#1005); L-15b, esctest2 run by the CI against the emulation (#1007); L-15c, Cargo workspace members, `pyproject.toml` (uv, Poetry, PDM, Hatch, Poe), Composer, `deno.jsonc` and scripts in file order (#1006) |
 | L-16 | Sandboxes in microVMs: the options surveyed (Docker Sandboxes, krun, Firecracker, Cloud Hypervisor, Kata, gVisor), rootless Podman with `krun` chosen, the sandbox model, one service for the Lab and Sherlock (ADR 0069, superseding ADR 0010) | Done (#1091) |
-| L-17 | The sandbox engine: `sandbox-engine`, `sherlockos-sandbox create/run/shell/stop/start/freeze/snapshot/restore/clone/rm/ls`, the guest program (commands and terminals in the VM), the network cut, open or by allow-list through a proxy, one folder, ports, the fallback without KVM said; a real microVM booted by the CI (`docs/sandboxes.md`) | In review |
-| L-18 | The Lab's « Bacs à sable » on the engine: « Nouveau bac à sable » in one click with presets (« Linux vierge », « Python », « Node », « Rust », « Agent IA », « Navigateur jetable », « Tester un fichier suspect »), the advanced panel (resources, network, folder, ports), CPU and memory live, the snapshots' timeline, the shell in Inquiry | Planned |
+| L-17 | The sandbox engine: `sandbox-engine`, `sherlockos-sandbox create/run/shell/stop/start/freeze/snapshot/restore/clone/rm/ls`, the guest program (commands and terminals in the VM), the network cut, open or by allow-list through a proxy, one folder, ports, the fallback without KVM said; a real microVM booted by the CI (`docs/sandboxes.md`) | Done (#1099) |
+| L-18 | The Lab's « Bacs à sable » on the engine: « Nouveau bac à sable » in one click with presets (« Linux vierge », « Python », « Node », « Rust », « Agent IA », « Navigateur jetable », « Tester un fichier suspect »), the advanced panel (resources, network, folder, ports), CPU and memory live, the snapshots' timeline, the shell in Inquiry; the agents' installs, « Ouvrir dans le navigateur » | In review |
 | L-19 | Sandboxes across the desktop: « Ouvrir dans un bac à sable » in Evidence, « Lancer dans un bac à sable » in the launcher, Sherlock's sandbox tools on the engine when it is there | Planned |
 | L-20 | The Lab's containers: images (pull, prune, disk used), volumes, networks, Compose projects with up and down, each container's CPU and memory | Planned |
 | Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
@@ -504,6 +508,8 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-07b | Inquiry and files: an Alt+drop of a folder (or a file's) runs `cd` to it at an empty prompt; a click on a folder's pill opens it in Evidence; with Ctrl held the links of finished blocks show and open (addresses, OSC 8, the paths an output names such as `src/main.rs:12:5`, only when they exist) | Done |
 | T-13 | Inquiry speaks kitty's keyboard protocol to the programs that ask for it (Neovim, Helix, Kakoune, fish 4): Esc, Ctrl+I and Shift+Enter told apart, repeats and releases, alternate keys, every key as a code with its text | Done |
 | T-12 | Inquiry's fonts: the Powerline separators (U+E0B0 to U+E0BF) drawn on the cells, the fallback to the session's fonts (`noto-fonts-cjk` optional for CJK), and JetBrains Mono's ligatures as a choice of the View menu and the palette, kept in `inquiry.conf` | Done |
+| T-11 | Inquiry shows pictures: kitty's graphics protocol (`kitten icat`, timg, chafa, yazi, Neovim's image plugins), PNG, RGB and RGBA sent in chunks or from a file, shown at the cursor or over the cells asked for, scrolled and kept in the blocks with the text, answered when the program asks | Done |
+| T-10 | A command asked in words: with the choice made (« Affichage » menu), `# some words` then Enter at the prompt asks Sherlock for one command, shown on a card above the prompt and typed on the line only on « Insérer », never run by him | Done |
 
 ## Store
 

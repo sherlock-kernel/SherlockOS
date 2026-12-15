@@ -1,6 +1,7 @@
 //! The desktop's folder chooser (xdg-desktop-portal's `FileChooser`, its GTK backend in
-//! SherlockOS), as « Ajouter un jeu » asks it for a file (lot G-10): one folder, the answer
-//! listened to before the question is asked.
+//! SherlockOS), as « Ajouter un jeu » asks it for a file (lot G-10): one folder, or one file
+//! (« Tester un fichier suspect », lot L-18), the answer listened to before the question is
+//! asked.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,6 +18,15 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 /// Asks the portal for one folder, titled `title`, opened on `start`; `None` when the user
 /// cancels.
 pub async fn folder(title: String, start: PathBuf) -> Result<Option<PathBuf>, String> {
+    ask(title, start, true).await
+}
+
+/// Asks the portal for one file, as `folder` does.
+pub async fn file(title: String, start: PathBuf) -> Result<Option<PathBuf>, String> {
+    ask(title, start, false).await
+}
+
+async fn ask(title: String, start: PathBuf, directory: bool) -> Result<Option<PathBuf>, String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let failed = |e: zbus::Error| e.to_string();
     let bus = zbus::Connection::session().await.map_err(failed)?;
@@ -46,7 +56,7 @@ pub async fn folder(title: String, start: PathBuf) -> Result<Option<PathBuf>, St
     let mut options: HashMap<&str, Value<'_>> = HashMap::new();
     options.insert("handle_token", Value::from(token.as_str()));
     options.insert("modal", Value::from(true));
-    options.insert("directory", Value::from(true));
+    options.insert("directory", Value::from(directory));
     options.insert("current_folder", Value::from(start));
     bus.call_method(
         Some(PORTAL),

@@ -89,6 +89,8 @@ pub enum Message {
     Dropped(crate::dnd::Drop),
     /// The theme of the appearance file, at start and on each change (lot A-50).
     Theme(sherlock_ui::color::Theme),
+    /// An ended stream of steps opened or folded again, by its place (lot A-51).
+    Fold(usize),
 }
 
 /// What a key of the window does (lot A-36).
@@ -404,6 +406,11 @@ impl App {
                     return Task::none();
                 }
                 return self.call(move |c| c.rename(&id, &title), Message::Renamed);
+            }
+            Message::Fold(place) => {
+                if !self.thread.unfolded.remove(&place) {
+                    self.thread.unfolded.insert(place);
+                }
             }
             Message::Pin => {
                 let Some(summary) = self.open_summary() else {

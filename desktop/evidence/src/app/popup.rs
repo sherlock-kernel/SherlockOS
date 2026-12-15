@@ -363,6 +363,7 @@ impl App {
     /// Every sheet and dialog closes, as with « Annuler ».
     fn close_sheets(&mut self) {
         self.login = None;
+        self.remote.sheet = None;
         self.confirm_empty = false;
         self.pending_paste = None;
         self.ask_password = None;
