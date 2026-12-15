@@ -87,3 +87,19 @@ auth-bluetooth-close = Fermer
 auth-bluetooth-detail-device = Appareil
 auth-bluetooth-detail-address = Adresse
 auth-bluetooth-detail-service = Service
+
+## The keyring's prompter (lot UX-04): what the keyring and GnuPG ask. The title and the
+## sentence are the caller's; these fill what it leaves empty.
+auth-keyring-title = Mot de passe demandé
+auth-keyring-title-new = Nouveau mot de passe
+auth-keyring-title-confirm = Confirmation demandée
+auth-keyring-needed = Un programme de la session attend ta réponse.
+auth-keyring-needed-by = « { $program } » attend ta réponse.
+auth-keyring-field-new = Nouveau mot de passe
+auth-keyring-field-again = Encore une fois
+auth-keyring-different = Les deux mots de passe ne sont pas les mêmes.
+auth-keyring-wrong = Le mot de passe a été refusé. Réessaie.
+auth-keyring-unlock = Déverrouiller
+auth-keyring-continue = Continuer
+auth-keyring-detail-caller = Demandé par
+auth-keyring-detail-title = Sujet

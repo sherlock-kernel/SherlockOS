@@ -28,8 +28,10 @@ pub mod network;
 pub mod network_agent;
 pub mod notify;
 pub mod power;
+pub mod prompter;
 pub mod seats;
 pub mod secret;
+pub mod secret_exchange;
 pub mod time;
 pub mod watch;
 
