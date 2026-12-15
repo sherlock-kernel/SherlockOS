@@ -359,6 +359,9 @@ keep "$0/sherlockos-apps" --resident &
 # Sherlock in a small bubble on the screen (lot A-24d): with companion = off in sherlock.conf it
 # shows nothing, and comes back when Control Room turns it on again.
 [ -x "$0/sherlockos-companion" ] && keep "$0/sherlockos-companion" &
+# The dynamic lock (ADR 0074): locks the session when the phone moves away, never unlocks it. Off
+# until chosen in Control Room. A second one finds the first and stops.
+[ -x "$0/sherlockos-dynamic-lock" ] && keep "$0/sherlockos-dynamic-lock" &
 # The watchers of Sherlock (lot A-22): a disk almost full, a failed service, a worn battery, each
 # a notification whose action opens the panel of Sherlock with a request written in it. No
 # apostrophe in these comments: this part of the script is quoted.

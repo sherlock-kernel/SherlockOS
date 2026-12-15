@@ -708,6 +708,15 @@ impl App {
             .spacing(look::SHERLOCK_GAP)
             .align_y(Alignment::Center)
             .into(),
+            // The first `#` request (lot T-15): what is sent where, before anything is.
+            Help::Explained => row![
+                container(words(t::WORDS_FIRST.get().to_owned())).width(Length::Fill),
+                action(t::WORDS_ASK.get(), true, BlockAction::RunFix),
+                action(t::WORDS_OFF.get(), false, BlockAction::TurnOff),
+            ]
+            .spacing(look::SHERLOCK_GAP)
+            .align_y(Alignment::Center)
+            .into(),
             Help::Asking => row![words(t::SHERLOCK_ASKING.get().to_owned())]
                 .align_y(Alignment::Center)
                 .into(),
@@ -838,6 +847,8 @@ impl App {
             _ => None,
         };
         let has_ghost = ghost.is_some();
+        // An empty prompt says how to ask Sherlock (lot T-15), as long as it is on.
+        let hint = self.words && matches!(&typed, Some((t, true)) if t.is_empty());
         // `# some words`: Enter asks Sherlock for a command, when the user chose it (lot T-10).
         let words = self.words
             && typed
@@ -869,6 +880,13 @@ impl App {
                 )
                 .padding([vertical, horizontal])
                 .style(look::chip),
+            );
+        } else if hint {
+            input = input.push(
+                text(t::WORDS_HINT.get())
+                    .font(typography::UI)
+                    .size(typography::BADGE_SIZE)
+                    .color(p.text_tertiary),
             );
         }
         container(column![segments, input].spacing(look::PROMPT_GAP))

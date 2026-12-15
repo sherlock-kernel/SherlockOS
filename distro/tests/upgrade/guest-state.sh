@@ -25,6 +25,10 @@ state cmdline </etc/kernel/cmdline
     printf '%s\n' "${HOOKS[*]}") | state hooks
 grep -v '^#' /etc/os-release | state os-release
 state migration 2>/dev/null </var/lib/sherlockos/migration
+# greetd's PAM service, which the migration 0016-login-keyring changes (lot UX-04b): the
+# updated system logs in through the lines of a new installation, where the user's journey
+# types the password on the login screen (distro/tests/journey).
+grep -v '^#' /etc/pam.d/greetd | grep . | tr -s ' \t' ' ' | state pam-greetd
 # GRUB on the EFI partition: its files, whether its modules are those of the grub package
 # installed, and its menu.
 (cd /efi && find . -type f ! -name grubenv ! -name 'grub-btrfs.cfg' | sort) | state esp-file

@@ -1372,6 +1372,14 @@ its Documents' link come from `Source::details`, read with the library.
   pixels, at 1280 by 720 and 1920 by 1080.
 - **Loading**: until the library is read once, placeholders of the hero, the panel and a line of
   covers breathe between two opacities.
+- **The theme and the Accessibility settings** (lot UX-03): the interface follows the
+  appearance file as the desktop's programs do (`shell::appearance`, `shell::apply_appearance`
+  before the first frame). Until then it read neither: dark whatever the session, and moving
+  whatever Control Room said. When nothing may move (« Réduire les animations », « Effets
+  visuels : Aucun »), the cover is at its size, a screen and a panel are in place, the
+  background is the next game's, the grid is where the focus is, the placeholders keep one
+  opacity, and no frame is asked for (`motion.rs`, test
+  `when_nothing_may_move_everything_is_at_its_end`).
 - **Pictures** are cropped to the box they fill, with their corners rounded, by the interface
   itself (`picture.rs`): the renderers neither crop nor round a picture.
 - **Size**: the board's sizes, scaled with the screen (at 1920 by 1080, 1.2: read from a sofa),
