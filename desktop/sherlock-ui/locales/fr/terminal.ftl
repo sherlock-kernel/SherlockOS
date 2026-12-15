@@ -134,6 +134,7 @@ terminal-action-rerun = Relancer la commande du bloc
 terminal-action-previous-block = Bloc précédent
 terminal-action-next-block = Bloc suivant
 terminal-key-previous-block = Ctrl+Maj+↑ / ↓
+terminal-ligatures = Ligatures de la police
 terminal-action-ask = Demander à Sherlock
 terminal-action-history = Rechercher dans l'historique
 terminal-action-zoom-in = Agrandir le texte

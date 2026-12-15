@@ -16,6 +16,11 @@ fn main() -> ExitCode {
         .init();
     tracing::info!(?renderer, "renderer");
     sherlock_ui::i18n::init();
+    // The theme of the appearance file before the first frame; the subscription follows it
+    // afterwards (lot A-50): no dark frame in a light session.
+    if let Some(path) = appearance_config::path() {
+        sherlock_ui::color::set_active(appearance_config::theme_now(&path));
+    }
     let Some(asked) = Asked::from_args(std::env::args().skip(1)) else {
         tracing::error!("usage: sherlock-app [--new | --open <conversation>]");
         return ExitCode::FAILURE;

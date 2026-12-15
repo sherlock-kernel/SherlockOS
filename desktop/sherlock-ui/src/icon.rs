@@ -131,6 +131,14 @@ pub enum Icon {
     /// A fan, three blades around their hub: Control Room's « Ventilateurs » page (lot Q-275),
     /// which had borrowed the restart arrow, as round as the Updates page's.
     Fan,
+    /// A new tab: Evidence's tab bar (lot E-37), the plus of Inquiry's.
+    Plus,
+    /// Sherlock's application (lot A-50): two sheets, one over the other, « Copier »; an arrow
+    /// up, « Envoyer »; a square, « Arrêter »; a pen on a sheet, « Nouvelle conversation ».
+    Copy,
+    ArrowUp,
+    Stop,
+    Compose,
 }
 
 /// The sides, in pixels, of the reductions of the picture icons: twice the small, the usual
@@ -164,7 +172,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 70] = [
+    pub const ALL: [Self; 75] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -235,6 +243,11 @@ impl Icon {
         Self::Star,
         Self::Gauge,
         Self::Fan,
+        Self::Plus,
+        Self::Copy,
+        Self::ArrowUp,
+        Self::Stop,
+        Self::Compose,
     ];
 
     /// The name of a picture icon, that of its source `icons/interface/<name>.png`; `None` for
@@ -298,6 +311,7 @@ impl Icon {
             Self::Check => "M5 12.5l4.5 4.5L19 7.5",
             Self::Search => "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13zM15.3 15.3L20 20",
             Self::Close => "M6 6l12 12M18 6L6 18",
+            Self::Plus => "M12 5v14M5 12h14",
             Self::Network => {
                 "M3 9.5a13 13 0 0 1 18 0M6.2 13a8.5 8.5 0 0 1 11.6 0M9.4 16.4a4 4 0 0 1 5.2 0M12 19.5h.01"
             }
@@ -402,6 +416,16 @@ impl Icon {
                 "M4.5 7h15A1.5 1.5 0 0 1 21 8.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5v-8A1.5 1.5 0 0 1 4.5 7zM7 10h.01M10 10h.01M14 10h.01M17 10h.01M7 12.5h.01M17 12.5h.01M8.5 15h7"
             }
             Self::Inspector => "M4 5h16v14H4zM14 5v14",
+            Self::Copy => {
+                "M10 9h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM15 9V6a1 1 0 0 0-1-1H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h3"
+            }
+            Self::ArrowUp => "M12 19V5M6 11l6-6 6 6",
+            Self::Stop => {
+                "M8.5 7h7A1.5 1.5 0 0 1 17 8.5v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 15.5v-7A1.5 1.5 0 0 1 8.5 7z"
+            }
+            Self::Compose => {
+                "M12 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6M17.5 4.5a1.8 1.8 0 0 1 2.5 2.5l-7.5 7.5-3 .5.5-3z"
+            }
             // The Reglages and Panels boards'.
             Self::Star => "M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.6l-5 2.6.9-5.6-4-3.9 5.6-.8z",
             Self::Gauge => "M4.5 17a7.5 7.5 0 1 1 15 0M12 17l3.5-4.5",

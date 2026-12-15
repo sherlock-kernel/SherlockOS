@@ -273,6 +273,7 @@ impl Source for Calculator {
             tile: Tile::Glyph(Glyph::Calculator),
             app: None,
             action: Action::Copy(result),
+            actions: Vec::new(),
         }]
     }
 }

@@ -130,6 +130,7 @@ terminal-action-rerun = Run the block's command again
 terminal-action-previous-block = Previous block
 terminal-action-next-block = Next block
 terminal-key-previous-block = Ctrl+Shift+↑ / ↓
+terminal-ligatures = Font ligatures
 terminal-action-ask = Ask Sherlock
 terminal-action-history = Search the history
 terminal-action-zoom-in = Larger text

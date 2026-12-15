@@ -1,0 +1,184 @@
+//! What the engine says, in the session's language (`sandbox.ftl`): its failures, its
+//! isolation, its presets. The Lab and Sherlock say the same.
+
+use sherlock_ui::t;
+
+use crate::engine::{Fallback, Isolation, Readiness, State};
+use crate::places::Refusal;
+use crate::podman::Failure;
+use crate::spec::{Invalid, Network};
+
+/// A failure, as a sentence that says what to do.
+pub fn failure(failure: &Failure, user: &str) -> String {
+    match failure {
+        Failure::PodmanMissing => t!("sandbox-no-podman"),
+        Failure::GuestMissing => t!("sandbox-no-guest"),
+        Failure::NoSubuid => t!("sandbox-no-subuid", user = user),
+        Failure::NotFound(name) => t!("sandbox-not-found", name = name.as_str()),
+        Failure::Exists(name) => t!("sandbox-exists", name = name.as_str()),
+        Failure::Invalid(invalid) => self::invalid(*invalid),
+        Failure::Folder(refusal) => folder(refusal),
+        Failure::State => t!("sandbox-not-running"),
+        Failure::Refused(message) => t!("sandbox-podman-refused", message = message.as_str()),
+        Failure::TimedOut => t!("sandbox-podman-timeout"),
+        Failure::Guest(message) => t!("sandbox-guest-silent", message = message.as_str()),
+        Failure::Io(message) => t!("sandbox-io", message = message.as_str()),
+    }
+}
+
+pub fn invalid(invalid: Invalid) -> String {
+    match invalid {
+        Invalid::Name => t!("sandbox-invalid-name"),
+        Invalid::Image => t!("sandbox-invalid-image"),
+        Invalid::Cpus => t!("sandbox-invalid-cpus"),
+        Invalid::Memory => t!("sandbox-invalid-memory"),
+        Invalid::Disk => t!("sandbox-invalid-disk"),
+        Invalid::Ports => t!("sandbox-invalid-ports"),
+        Invalid::Domains => t!("sandbox-invalid-domains"),
+    }
+}
+
+pub fn folder(refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::Missing => t!("sandbox-folder-missing"),
+        Refusal::Home => t!("sandbox-folder-home"),
+        Refusal::Secrets(place) => {
+            t!(
+                "sandbox-folder-secrets",
+                place = place.display().to_string()
+            )
+        }
+        Refusal::System => t!("sandbox-folder-system"),
+    }
+}
+
+/// « microVM » or « conteneur ».
+pub fn isolation(isolation: Isolation) -> String {
+    match isolation {
+        Isolation::MicroVm => t!("sandbox-isolation-microvm"),
+        Isolation::Container(_) => t!("sandbox-isolation-container"),
+    }
+}
+
+/// What the machine offers, in a sentence: the microVMs, or the reduced isolation and why.
+pub fn readiness(readiness: Readiness, user: &str) -> String {
+    match readiness {
+        Readiness::Ready(Isolation::MicroVm) => t!("sandbox-ready-microvm"),
+        Readiness::Ready(Isolation::Container(fallback)) => self::fallback(fallback),
+        Readiness::NoPodman => failure(&Failure::PodmanMissing, user),
+        Readiness::NoGuest => failure(&Failure::GuestMissing, user),
+        Readiness::NoSubuid => failure(&Failure::NoSubuid, user),
+    }
+}
+
+pub fn fallback(fallback: Fallback) -> String {
+    match fallback {
+        Fallback::NoKvm => t!("sandbox-fallback-nokvm"),
+        Fallback::NoKrun => t!("sandbox-fallback-nokrun"),
+    }
+}
+
+pub fn state(state: State) -> String {
+    match state {
+        State::Running => t!("sandbox-state-running"),
+        State::Frozen => t!("sandbox-state-frozen"),
+        State::Stopped => t!("sandbox-state-stopped"),
+        State::Created => t!("sandbox-state-created"),
+        State::Other => t!("sandbox-state-other"),
+    }
+}
+
+pub fn network(network: &Network) -> String {
+    match network {
+        Network::Cut => t!("sandbox-network-cut"),
+        Network::Open => t!("sandbox-network-open"),
+        Network::Allow { domains } => t!("sandbox-network-allow", count = domains.len()),
+    }
+}
+
+/// A preset's name and line.
+pub fn preset(id: &str) -> (String, String) {
+    match id {
+        "linux" => (t!("sandbox-preset-linux"), t!("sandbox-preset-linux-line")),
+        "python" => (
+            t!("sandbox-preset-python"),
+            t!("sandbox-preset-python-line"),
+        ),
+        "node" => (t!("sandbox-preset-node"), t!("sandbox-preset-node-line")),
+        "rust" => (t!("sandbox-preset-rust"), t!("sandbox-preset-rust-line")),
+        "agent" => (t!("sandbox-preset-agent"), t!("sandbox-preset-agent-line")),
+        "browser" => (
+            t!("sandbox-preset-browser"),
+            t!("sandbox-preset-browser-line"),
+        ),
+        "suspect" => (
+            t!("sandbox-preset-suspect"),
+            t!("sandbox-preset-suspect-line"),
+        ),
+        other => (other.to_owned(), String::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sherlock_ui::i18n::{Language, set_thread_language};
+
+    #[test]
+    fn every_failure_and_preset_is_said_in_both_languages() {
+        let failures = [
+            Failure::PodmanMissing,
+            Failure::GuestMissing,
+            Failure::NoSubuid,
+            Failure::NotFound("a".into()),
+            Failure::Exists("a".into()),
+            Failure::Invalid(Invalid::Name),
+            Failure::Folder(Refusal::Secrets("/home/ana/.ssh".into())),
+            Failure::State,
+            Failure::Refused("x".into()),
+            Failure::TimedOut,
+            Failure::Guest("x".into()),
+            Failure::Io("x".into()),
+        ];
+        for language in [Language::French, Language::English] {
+            set_thread_language(Some(language));
+            for f in &failures {
+                let said = failure(f, "ana");
+                assert!(!said.starts_with("sandbox-"), "{said}");
+                // Podman's own message and a file's error end as they end.
+                if !matches!(f, Failure::Refused(_) | Failure::Io(_)) {
+                    assert!(said.ends_with(['.', '»', '"']), "{said}");
+                }
+            }
+            for p in &crate::PRESETS {
+                let (name, line) = preset(p.id);
+                assert!(
+                    !name.starts_with("sandbox-") && line.ends_with('.'),
+                    "{name}"
+                );
+            }
+            assert!(
+                !network(&Network::Allow {
+                    domains: vec!["a".into()]
+                })
+                .starts_with("sandbox-")
+            );
+        }
+        set_thread_language(Some(Language::French));
+        assert_eq!(
+            failure(
+                &Failure::Folder(Refusal::Secrets("/home/ana/.ssh".into())),
+                "ana"
+            ),
+            "Ce dossier contient des secrets (/home/ana/.ssh). Choisis le dossier d'un projet."
+        );
+        assert_eq!(
+            network(&Network::Allow {
+                domains: vec!["a".into(), "b".into()]
+            }),
+            "liste autorisée (2 domaines)"
+        );
+        assert!(failure(&Failure::NoSubuid, "ana").contains("--add-subgids 100000-165535 ana"));
+        set_thread_language(None);
+    }
+}

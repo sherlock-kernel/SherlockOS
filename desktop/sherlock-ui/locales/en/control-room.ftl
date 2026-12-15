@@ -70,7 +70,7 @@ cr-default-apps = Default applications
 cr-default-apps-about = The application that opens for each type of file or link.
 cr-sherlock = Sherlock
 cr-ask-sherlock = Ask Sherlock
-cr-sherlock-about = Sherlock's alerts, presence and memory.
+cr-sherlock-about = Sherlock's alerts, presence, memory and MCP servers.
 cr-presences = Presences
 cr-presence-panel = In its panel
 cr-presence-panel-help = Animated Sherlock at the top of the conversation panel.
@@ -110,6 +110,48 @@ cr-memory-length = One non-empty sentence of 180 characters or fewer.
 cr-memory-hidden = One line, without hidden characters.
 cr-memory-mark = No “-”, “#”, “*” or “>” at the start.
 cr-memory-not-written = Couldn't save Sherlock's memory. Try again in a moment.
+
+cr-mcp = MCP servers
+cr-mcp-about = Tools of other programs, added for Sherlock. Each call of their tools asks for your consent, and each server starts with each request.
+cr-mcp-ours = His own tools: windows, files, containers, packages, services, system, memory, notifications, sandboxes, settings, games and clipboard.
+cr-mcp-empty = No server added. Add yours, or import Claude Desktop's.
+cr-mcp-loading = Reading the servers…
+cr-mcp-add = Add a server
+cr-mcp-import = Import from Claude Desktop
+cr-mcp-open-file = Open the file
+cr-mcp-check = Check
+cr-mcp-checking = Checking…
+cr-mcp-tools-show = Tools
+cr-mcp-tools-hide = Hide
+cr-mcp-remove = Remove
+cr-mcp-remove-sure = Remove?
+cr-mcp-checked = { $count ->
+    [one] { $count } tool, checked in { $seconds } s
+   *[other] { $count } tools, checked in { $seconds } s
+}
+cr-mcp-failed = Does not start: { $error }
+cr-mcp-url = Remote server, not supported yet: { $url }
+cr-mcp-invalid-name = Invalid name: letters, digits, “-” or “_”, 32 characters at most.
+cr-mcp-reserved = This name is one of Sherlock's own servers.
+cr-mcp-invalid = Neither a readable command nor an address.
+cr-mcp-too-many = 32 servers at most.
+cr-mcp-name = Name
+cr-mcp-command = Command
+cr-mcp-env = Variables
+cr-mcp-env-placeholder = NAME=value, separated by spaces
+cr-mcp-save = Add
+cr-mcp-bad-command = A command and its arguments, separated by spaces, in quotes if they hold some.
+cr-mcp-bad-env = Variables as NAME=value, separated by spaces.
+cr-mcp-imported = { $count ->
+    [0] Nothing to import: its servers are already here.
+    [one] { $count } server imported, to check before using it.
+   *[other] { $count } servers imported, to check before using them.
+}
+cr-mcp-not-written = Couldn't save the servers. Try again in a moment.
+cr-mcp-unreadable = The servers' file can't be read: { $error }
+cr-mcp-log = What it wrote
+cr-mcp-log-empty = Nothing written.
+cr-mcp-tools-empty = No tools.
 cr-displays = Displays
 cr-displays-about = Resolution, size and position of each display.
 cr-arrangement = Arrangement
