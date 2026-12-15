@@ -42,8 +42,9 @@ Two ways were possible for SFTP, FTP, FTPS and WebDAV:
    the key's fingerprint and only « Se connecter quand même » goes on, by answering the same
    question word for word. Hosts and users that `ssh` would read as options (`-oProxyCommand=…`)
    are refused before anything runs.
-3. **gvfs, gvfs-smb and openssh are dependencies of `sherlockos-evidence`**: until now E-07 only
-   worked when something else had installed gvfs. FUSE comes with gvfs (`fuse3`).
+3. **gvfs, gvfs-dnssd, gvfs-smb and openssh are dependencies of `sherlockos-evidence`**: until
+   now E-07 only worked when something else had installed gvfs. Arch puts WebDAV's backend in
+   gvfs-dnssd and SMB's in gvfs-smb. FUSE comes with gvfs (`fuse3`).
 4. **Passwords go to the Secret Service keyring** under the schema gvfs and Nautilus use
    (`org.gnome.keyring.NetworkPassword`: protocol, server, port when it is not the protocol's,
    user, domain), so that the three share them. Never in a file, a log, an address or a message.

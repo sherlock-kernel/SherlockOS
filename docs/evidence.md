@@ -517,8 +517,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   (`saved_servers`, one address per line), and the password in the Secret Service keyring under
   gvfs's and Nautilus's schema (`org.gnome.keyring.NetworkPassword`: protocol, server, port
   when it is not the protocol's own, user, domain), so that they share it; the next connection
-  reads it first. gvfs, gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP) are dependencies of
-  the package.
+  reads it first. gvfs, gvfs-dnssd (WebDAV), gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP)
+  are dependencies of the package.
 - A server's folder (lot E-34) is browsed as a local one, through the folder gvfs shows it in:
   listing, opening (the application opens the file by that path and saves it back the same
   way: no copy of our own), copies and moves both ways with their progress and drag and drop,
@@ -533,8 +533,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   trash: Delete and « Supprimer définitivement… » (the menu's entry there) ask « Supprimer
   définitivement ? » first, then delete for good (`ops::delete_for_good`, a link and never
   what it points to), with no undo. « Remplacer », when a name is taken there, deletes the
-  item replaced for good, and the question says so. « Ouvrir un terminal ici » on an SFTP server opens Inquiry
-  with `ssh -t [-p port] [-l user] -- host` and a shell in the same folder on the server
+  item replaced for good, and the question says so. « Ouvrir un terminal ici » on an SFTP
+  server opens Inquiry with `ssh -t [-p port] [-l user] -- host` and a shell in the same folder on the server
   (`remote::ssh_command`, the folder quoted for the remote shell); on the other servers, a
   local shell in gvfs's folder.
 - Trash: deleting moves to the freedesktop trash (shared with Plasma, GNOME, `gio trash`).
