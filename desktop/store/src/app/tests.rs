@@ -420,6 +420,61 @@ fn the_window_speaks_english_too() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
+/// A page that takes the place of another arrives as every page of the desktop (lot UX-02,
+/// `motion::Appear::PAGE`): it rises into place while it fades in, frames coming until it is
+/// there. The same section asked again does not arrive again; a sheet opened or closed does.
+#[test]
+fn a_page_arrives_and_only_when_it_changes() {
+    use sherlock_ui::motion::{self, Appear, Pose};
+    use std::time::Duration;
+    motion::set_thread_still(Some(false));
+    let system = fixture::system("page-motion");
+    let mut app = loaded(&system);
+    // The first page is there with the window.
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.animating());
+
+    let _ = app.update(Message::Open(Section::Installed));
+    let first = app.page_pose();
+    assert_eq!((first.opacity, first.offset), (0.0, Appear::PAGE.rise));
+    assert!(app.animating(), "frames while it arrives");
+    // What it holds is there from the first frame, to be read and clicked.
+    assert!(shows(&app, "Installées"));
+    let start = app.now;
+    let _ = app.update(Message::Frame(start + Appear::PAGE.enter / 2));
+    let half = app.page_pose();
+    assert!(half.opacity > 0.5 && half.opacity < 1.0, "{half:?}");
+    assert!(half.offset > 0.0 && half.offset < Appear::PAGE.rise);
+    let _ = app.update(Message::Frame(start + Appear::PAGE.enter));
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.animating(), "no frame once it is in place");
+
+    // The same section again: nothing moves.
+    let _ = app.update(Message::Open(Section::Installed));
+    assert_eq!(app.page_pose(), Pose::REST);
+    // A sheet takes the page's place, and gives it back.
+    let id = app.shelf.as_ref().unwrap().get(0).unwrap().id().to_owned();
+    let _ = app.update(Message::OpenSheet(id));
+    assert!(app.sheet.is_some());
+    assert_eq!(app.page_pose().opacity, 0.0);
+    let _ = app.update(Message::Frame(app.now + Duration::from_secs(1)));
+    assert_eq!(app.page_pose(), Pose::REST);
+    let _ = app.update(Message::CloseSheet);
+    assert_eq!(app.page_pose().opacity, 0.0);
+    // Closing what is not open moves nothing.
+    let _ = app.update(Message::Frame(app.now + Duration::from_secs(1)));
+    let _ = app.update(Message::CloseSheet);
+    assert_eq!(app.page_pose(), Pose::REST);
+
+    // « Réduire les animations »: the page is there at once, and no frame is asked.
+    motion::set_thread_still(Some(true));
+    let _ = app.update(Message::Open(Section::Discover));
+    assert_eq!(app.page_pose(), Pose::REST);
+    let _ = app.update(Message::Frame(app.now));
+    assert!(!app.animating());
+    motion::set_thread_still(None);
+}
+
 #[test]
 fn a_card_opens_its_sheet_arch_first_and_back_closes_it() {
     let system = fixture::system("sheet");

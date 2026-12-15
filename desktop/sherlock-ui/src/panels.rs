@@ -289,22 +289,16 @@ impl Colors {
     }
 }
 
-/// The shake of a refused password, as on the lock screen (same length and swings): its
-/// horizontal offset `elapsed` after the refusal, three swings of `FIELD_SHAKE` that die out,
-/// then 0.
+/// The shake of a refused password in a panel or a sheet: the desktop's one shake
+/// (`motion::shake`, as on the lock screen) at `FIELD_SHAKE`. Its horizontal offset `elapsed`
+/// after the refusal; 0 once over, and always under « Réduire les animations ».
 pub fn shake(elapsed: std::time::Duration) -> f32 {
-    use crate::lock::screen::{SHAKE, SHAKES};
-    let p = elapsed.as_secs_f32() / SHAKE.as_secs_f32();
-    if p < 1.0 {
-        FIELD_SHAKE * (p * SHAKES * std::f32::consts::TAU).sin() * (1.0 - p)
-    } else {
-        0.0
-    }
+    crate::motion::shake(elapsed, FIELD_SHAKE)
 }
 
 /// The widest swing of a shaking password field of a panel: less than the inset of a menu
 /// entry, which it borrows on each side.
-pub const FIELD_SHAKE: f32 = 8.0;
+pub const FIELD_SHAKE: f32 = crate::motion::SHAKE_FIELD;
 
 /// Panel texts, translated (`locales/<lang>/panel.ftl`, lot I-02b).
 pub mod text {

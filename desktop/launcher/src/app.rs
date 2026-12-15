@@ -783,6 +783,15 @@ impl Launcher {
             Message::Service(Request::Sherlock) if self.shown() && self.sherlock => {
                 return self.close();
             }
+            // Sherlock's key over a search being typed: the query goes to him, as Tab does
+            // (lot A-42).
+            Message::Service(Request::Sherlock)
+                if self.shown() && !self.query.trim().is_empty() =>
+            {
+                let query = self.query.trim().to_owned();
+                self.new_conversation();
+                return self.open_sherlock(&query);
+            }
             Message::Service(Request::Sherlock) => {
                 let shown = if self.shown() {
                     Task::none()
