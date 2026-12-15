@@ -851,6 +851,51 @@ impl SwitchState {
     }
 }
 
+/// What a toggle is drawn with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SwitchColors {
+    pub track: Color,
+    pub knob: Color,
+    /// Around the track; transparent when there is none.
+    pub edge: Color,
+}
+
+/// The colors of a toggle of `p`: `lit` from off (0) to on (1), `hover` and `press` from 0
+/// to 1.
+///
+/// Off, the track's veil does not show on a light background (1.3 to 1): the palette gives
+/// it an edge there (`control_edge_rest`, lot UX-10), which leaves as the green comes. On,
+/// the green is the palette's `accent_control`: the scarf's reads at 2 to 1 on white, and
+/// its light knob at 1.9 to 1 on it.
+pub fn switch_colors(
+    p: &color::Palette,
+    enabled: bool,
+    lit: f32,
+    hover: f32,
+    press: f32,
+) -> SwitchColors {
+    if !enabled {
+        return SwitchColors {
+            track: p.disabled,
+            knob: p.text_tertiary,
+            edge: color::TRANSPARENT,
+        };
+    }
+    let off = p.toggle_off.lerp(p.toggle_off_hover, hover);
+    let on = p
+        .accent_control
+        .lerp(p.accent_control_hover, hover)
+        .lerp(p.accent_control_pressed, press);
+    SwitchColors {
+        track: off.lerp(on, lit),
+        knob: p.text_secondary.lerp(p.deepest, lit),
+        edge: Color {
+            a: p.control_edge_rest.a * (1.0 - lit),
+            ..p.control_edge_rest
+        },
+    }
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Switch {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<SwitchState>()
@@ -947,19 +992,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Switch {
         };
         let enabled = self.enabled && self.forced != Some(Status::Disabled);
         let lit = state.lit(now);
-        let (track, knob) = if enabled {
-            let off = p.toggle_off.lerp(p.toggle_off_hover, hover);
-            let on = p
-                .accent
-                .lerp(p.accent_hover, hover)
-                .lerp(p.accent_pressed, press);
-            (off.lerp(on, lit), p.text_secondary.lerp(p.deepest, lit))
-        } else {
-            (p.disabled, p.text_tertiary)
-        };
+        let SwitchColors { track, knob, edge } = switch_colors(p, enabled, lit, hover, press);
         let bounds = layout.bounds();
         let radius = bounds.height / 2.0;
         veil(renderer, bounds, radius, track);
+        if edge.a > 0.0 {
+            let ring = iced::advanced::renderer::Quad {
+                bounds,
+                border: iced::border::rounded(radius)
+                    .width(metrics::BORDER_WIDTH)
+                    .color(iced::Color::from(edge)),
+                ..iced::advanced::renderer::Quad::default()
+            };
+            iced::advanced::Renderer::fill_quad(
+                renderer,
+                ring,
+                iced::Background::Color(iced::Color::TRANSPARENT),
+            );
+        }
         let inset = metrics::TOGGLE_INSET;
         let side = bounds.height - 2.0 * inset;
         let stretch = metrics::TOGGLE_KNOB_STRETCH * press;
