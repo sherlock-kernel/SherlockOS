@@ -38,6 +38,9 @@ mod tests {
     const SHIFT: u32 = 42 + 8;
     const ESCAPE: u32 = 1 + 8;
     const ENTER: u32 = 28 + 8;
+    const CTRL: u32 = 29 + 8;
+    const C: u32 = 46 + 8;
+    const TAB: u32 = 15 + 8;
     const BTN_LEFT: u32 = 0x110;
 
     /// A renderer on Mesa's software device, if there is one.
@@ -317,10 +320,90 @@ mod tests {
         assert_eq!(image.dimensions(), (200, 150));
     }
 
+    #[test]
+    fn ctrl_c_in_the_tool_copies_without_writing_a_file() {
+        let Some(renderer) = renderer_or_skip() else {
+            return;
+        };
+        let mut h = Harness::start("copy", renderer);
+        let open = |h: &mut Harness| {
+            h.key(SHIFT, KeyState::Pressed);
+            h.key(PRINT, KeyState::Pressed);
+            h.key(PRINT, KeyState::Released);
+            h.key(SHIFT, KeyState::Released);
+            assert!(h.state.picking_area());
+        };
+        let ctrl_c = |h: &mut Harness| {
+            h.key(CTRL, KeyState::Pressed);
+            h.key(C, KeyState::Pressed);
+            h.key(C, KeyState::Released);
+            h.key(CTRL, KeyState::Released);
+        };
+        // An area drawn from (100, 100) to (300, 250), then Ctrl + C (lot D-76).
+        open(&mut h);
+        h.state.pointer_motion((100.0, 100.0).into(), 2);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 3);
+        h.state.pointer_motion((300.0, 250.0).into(), 4);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 5);
+        ctrl_c(&mut h);
+        assert!(!h.state.picking_area());
+        h.run_until("the notification", |h| !h.sent.lock().unwrap().is_empty());
+        h.run_until("the clipboard", |h| h.clipboard().is_some());
+        let png = h.clipboard().unwrap();
+        let image = image::load_from_memory(&png).unwrap();
+        assert_eq!((image.width(), image.height()), (200, 150));
+        let (_, summary, _) = h.sent.lock().unwrap()[0].clone();
+        assert_eq!(summary, sherlock_ui::screenshot_tool::COPIED.get());
+        assert!(h.shots().is_empty(), "{:?}", h.shots());
+        // Its thumbnail shows; a click on it has no file to open, and it goes.
+        std::thread::sleep(sherlock_ui::screenshot_tool::ENTER + Duration::from_millis(50));
+        let thumb = h.state.thumbnail_rect().unwrap();
+        let middle = thumb.loc + thumb.size.downscale(2.0).to_point();
+        h.state.pointer_motion(middle, 6);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 7);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 8);
+        assert!(h.state.thumbnail_rect().is_none());
+        // The whole screen, by Tab to « Écran entier », then Ctrl + C.
+        let to_screen = |h: &mut Harness| {
+            for _ in 0..2 {
+                h.key(TAB, KeyState::Pressed);
+                h.key(TAB, KeyState::Released);
+            }
+            assert_eq!(
+                h.state.screenshot_options().mode,
+                sherlock_ui::screenshot_tool::Mode::Screen
+            );
+        };
+        open(&mut h);
+        to_screen(&mut h);
+        ctrl_c(&mut h);
+        assert!(!h.state.picking_area());
+        h.run_until("the second notification", |h| {
+            h.sent.lock().unwrap().len() == 2
+        });
+        h.run_until("the screen in the clipboard", |h| {
+            h.clipboard()
+                .and_then(|png| image::load_from_memory(&png).ok())
+                .is_some_and(|i| (i.width(), i.height()) == (800, 600))
+        });
+        assert!(h.shots().is_empty(), "{:?}", h.shots());
+        // Enter still saves the file.
+        open(&mut h);
+        to_screen(&mut h);
+        h.key(ENTER, KeyState::Pressed);
+        h.key(ENTER, KeyState::Released);
+        h.run_until("the third notification", |h| {
+            h.sent.lock().unwrap().len() == 3
+        });
+        assert_eq!(h.shots().len(), 1);
+        let (_, summary, _) = h.sent.lock().unwrap()[2].clone();
+        assert_eq!(summary, sherlock_ui::screenshot::SAVED.get());
+    }
+
     /// The tool drawn for real over the desktop of a screen of `size` pixels at `scale`, at
     /// `stage`: « area », an area drawn from a third to two thirds of the screen; « menu », the
     /// same with the options menu open; « drawing », the area being drawn, with the loupe and
-    /// its size. The image of the screen, as the renderer shows it, before the tool opens and
+    /// its size; « keys », the pointer over « Capturer », its keys in a tooltip (lot D-76). The image of the screen, as the renderer shows it, before the tool opens and
     /// with it.
     fn board(
         size: (i32, i32),
@@ -368,6 +451,11 @@ mod tests {
             state.pointer_button(BTN_LEFT, ButtonState::Pressed, 6);
             state.pointer_button(BTN_LEFT, ButtonState::Released, 7);
         }
+        if stage == "keys" {
+            let button = state.screenshot_control(Control::Capture).unwrap();
+            let center = button.loc + button.size.downscale(2.0).to_point();
+            state.pointer_motion(center, 5);
+        }
         // Past the time of the entry.
         std::thread::sleep(Duration::from_millis(400));
         Some((before, draw(&mut state)?))
@@ -385,6 +473,8 @@ mod tests {
             ((1920, 1080), 1.0, "drawing"),
             ((1366, 768), 1.0, "menu"),
             ((1366, 768), 1.0, "drawing"),
+            ((1920, 1080), 1.0, "keys"),
+            ((640, 480), 1.0, "keys"),
             ((2560, 1600), 2.0, "area"),
             ((1920, 1200), 1.5, "menu"),
         ] {

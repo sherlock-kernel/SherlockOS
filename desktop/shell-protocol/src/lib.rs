@@ -61,6 +61,44 @@ pub fn connect() -> Result<wayland_client::Connection, wayland_client::ConnectEr
     }
 }
 
+/// The interface of the anchored surfaces, offered on the shell socket only (lot D-46).
+pub const LAYER_SHELL: &str = "zwlr_layer_shell_v1";
+
+/// Which of `names` the compositor at the other end of `connection` does not offer, after one
+/// round trip of its registry. A program of the shell checks this before its toolkit asks for a
+/// global that is not there, which iced_exwlshell answers with a panic (lot Q-287).
+#[cfg(feature = "client")]
+pub fn missing_globals<'a>(
+    connection: &wayland_client::Connection,
+    names: &[&'a str],
+) -> Result<Vec<&'a str>, wayland_client::globals::GlobalError> {
+    use wayland_client::{
+        globals::{GlobalListContents, registry_queue_init},
+        protocol::wl_registry::{self, WlRegistry},
+    };
+
+    struct Listed;
+    impl wayland_client::Dispatch<WlRegistry, GlobalListContents> for Listed {
+        fn event(
+            _: &mut Self,
+            _: &WlRegistry,
+            _: wl_registry::Event,
+            _: &GlobalListContents,
+            _: &wayland_client::Connection,
+            _: &wayland_client::QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    let (globals, _queue) = registry_queue_init::<Listed>(connection)?;
+    let offered = globals.contents().clone_list();
+    Ok(names
+        .iter()
+        .copied()
+        .filter(|name| !offered.iter().any(|global| global.interface == *name))
+        .collect())
+}
+
 // The macros read the XML at build time, which cargo does not track: including it here makes a
 // change of the protocol rebuild the bindings.
 const _: &str = include_str!("../protocol/sherlock-shell-v1.xml");

@@ -1,6 +1,8 @@
 //! The « Réseau » section of the sidebar (lot E-07): a click on a server mounts it through
 //! gvfs (`smb`) off the interface thread and opens its folder; its eject button unmounts it.
+//! On a large network it shows a few servers, the others behind « Tous les appareils » (E-32).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use iced::Task;
@@ -28,7 +30,32 @@ pub enum Field {
     Domain,
     Password,
 }
+use crate::network::Server;
 use crate::smb;
+
+/// Servers the « Réseau » section shows before « Tous les appareils » (lot E-32).
+pub(crate) const SHOWN_SERVERS: usize = 5;
+
+/// The servers the « Réseau » section shows, in the order found (`network::sort`), and how
+/// many « Tous les appareils » hides: the first `SHOWN_SERVERS`, and those connected wherever
+/// they stand; all of them when `all`, or when a single one would be hidden.
+pub(crate) fn shown_servers<'a>(
+    servers: &'a [Server],
+    mounted: &HashMap<String, PathBuf>,
+    all: bool,
+) -> (Vec<&'a Server>, usize) {
+    if all || servers.len() <= SHOWN_SERVERS + 1 {
+        return (servers.iter().collect(), 0);
+    }
+    let shown: Vec<&Server> = servers
+        .iter()
+        .enumerate()
+        .filter(|(i, s)| *i < SHOWN_SERVERS || mounted.contains_key(&s.host))
+        .map(|(_, s)| s)
+        .collect();
+    let hidden = servers.len() - shown.len();
+    (shown, hidden)
+}
 
 impl App {
     /// The server of this host, among those found.
@@ -208,5 +235,45 @@ impl App {
             Err(error) => (error.to_string(), true),
         };
         self.notice = Some(Notice { text, error });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn servers(count: usize) -> Vec<Server> {
+        (0..count)
+            .map(|i| Server {
+                name: format!("pc-{i:02}"),
+                host: format!("10.0.0.{i}"),
+                ..Server::default()
+            })
+            .collect()
+    }
+
+    fn names(shown: &[&Server]) -> Vec<String> {
+        shown.iter().map(|s| s.name.clone()).collect()
+    }
+
+    /// Lot E-32: a large network shows a few servers and the count of the others; a connected
+    /// one stays shown; « Tous les appareils » shows them all.
+    #[test]
+    fn a_large_network_shows_a_few_servers() {
+        let none = HashMap::new();
+        let few = servers(SHOWN_SERVERS + 1);
+        assert_eq!(shown_servers(&few, &none, false), (few.iter().collect(), 0));
+        let many = servers(16);
+        let (shown, hidden) = shown_servers(&many, &none, false);
+        assert_eq!(names(&shown), ["pc-00", "pc-01", "pc-02", "pc-03", "pc-04"]);
+        assert_eq!(hidden, 11);
+        let mounted = HashMap::from([("10.0.0.12".to_owned(), PathBuf::from("/run/gvfs/x"))]);
+        let (shown, hidden) = shown_servers(&many, &mounted, false);
+        assert_eq!(shown.len(), SHOWN_SERVERS + 1);
+        assert_eq!(shown.last().map(|s| s.name.as_str()), Some("pc-12"));
+        assert_eq!(hidden, 10);
+        let (shown, hidden) = shown_servers(&many, &mounted, true);
+        assert_eq!((shown.len(), hidden), (16, 0));
+        assert_eq!(shown_servers(&[], &none, false), (Vec::new(), 0));
     }
 }
