@@ -95,3 +95,15 @@ sherlock-app-model-haiku-line = The fastest, for simple questions.
 sherlock-app-more-settings = Open in Control Room
 sherlock-app-more-settings-line = Sherlock's alerts, presences, memory and MCP servers.
 sherlock-app-no-settings = Sherlock's setting could not be saved.
+
+# The layout of lot SH-02: the list folded, the context panel and its sections.
+sherlock-app-hide-list = Hide the conversations
+sherlock-app-panel = Context
+sherlock-app-show-panel = Show the context
+sherlock-app-hide-panel = Hide the context
+sherlock-app-panel-project = Project
+sherlock-app-panel-plan = Plan
+sherlock-app-panel-no-plan = Sherlock announces his plan before acting. It will show here and follow each step.
+sherlock-app-panel-files = Attached files
+sherlock-app-panel-no-files = No file attached. Drag a file onto the window to attach it.
+sherlock-app-plan-progress = { $done } of { $count }

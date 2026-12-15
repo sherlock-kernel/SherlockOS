@@ -74,8 +74,12 @@ pub enum Message {
     Frame(std::time::Instant),
     /// The window's new size: below `FOLD_WIDTH` the list folds away (lot A-36).
     Resized(iced::Size),
-    /// The list shown or hidden on a narrow window.
+    /// The list shown or hidden: over the conversation on a narrow window, folded away on a
+    /// wide one (lot SH-02, Ctrl + B).
     Sidebar,
+    /// The context panel shown or hidden (lot SH-02, Ctrl + Maj + P): the conversation's project,
+    /// its plan, its files and the journal.
+    Panel,
     /// The keys of the window (lot A-36).
     Key(Shortcut),
     /// A suggestion of the welcome put in the field; the notice under the field closed; a
@@ -127,6 +131,16 @@ pub enum Shortcut {
     CopyLast,
 }
 
+/// Whether the context panel shows, and how (lot SH-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelPlace {
+    Hidden,
+    /// Beside the conversation, which narrows.
+    Beside,
+    /// Over the conversation, on a veil: the window is too narrow for both.
+    Over,
+}
+
 /// The application.
 pub struct App {
     client: Option<Client>,
@@ -171,6 +185,9 @@ pub struct App {
     /// (lot A-36).
     pub width: f32,
     pub sidebar: bool,
+    /// The list folded away on a wide window (lot SH-02), and the context panel shown.
+    pub collapsed: bool,
+    pub panel: bool,
     /// The theme of the appearance file, faded from one to the other (lot A-50).
     theme: sherlock_ui::color::ThemeFade,
     /// The row of the list under the pointer, and the one whose actions a right click holds
@@ -232,6 +249,8 @@ impl App {
             opened: None,
             width: sherlock_ui::sherlock_app::WINDOW.0,
             sidebar: false,
+            collapsed: false,
+            panel: false,
             theme: sherlock_ui::color::ThemeFade::default(),
             hovered: None,
             menu: None,
@@ -515,7 +534,10 @@ impl App {
             }
             // The list shown stays so when the window widens then narrows again.
             Message::Resized(size) => self.width = size.width,
-            Message::Sidebar => self.sidebar = !self.sidebar,
+            Message::Sidebar => match self.narrow() {
+                true => self.sidebar = !self.sidebar,
+                false => self.collapsed = !self.collapsed,
+            },
             Message::Key(key) => return self.shortcut(key),
             Message::Suggest(text) => {
                 let _ = self.update(Message::Compose(text));
@@ -530,12 +552,9 @@ impl App {
             Message::Instance(Asked::Attach(path)) => self.attach(&path),
             Message::Dropped(drop) => return self.dropped(drop.dropped),
             Message::Project(edit) => return self.edit(edit),
-            Message::Journal => {
-                if self.journal.take().is_none() {
-                    self.journal = Some(Vec::new());
-                    return self.read_journal();
-                }
-            }
+            // The journal is a section of the context panel (lot SH-02): asking for it shows
+            // the panel, or hides it.
+            Message::Journal | Message::Panel => return self.toggle_panel(),
             Message::JournalRead(entries) => {
                 if self.journal.is_some() {
                     self.journal = Some(entries);
@@ -595,6 +614,45 @@ impl App {
         self.width < sherlock_ui::sherlock_app::FOLD_WIDTH
     }
 
+    /// Whether the list stands beside the conversation: a wide window where it is not folded
+    /// (lot SH-02).
+    pub fn list_beside(&self) -> bool {
+        !self.narrow() && !self.collapsed
+    }
+
+    /// Where the context panel is (lot SH-02): beside the conversation while the column keeps
+    /// `MIN_COLUMN`, over it otherwise; only with a conversation open.
+    pub fn panel_place(&self) -> PanelPlace {
+        use sherlock_ui::sherlock_app::{MIN_COLUMN, PANEL_WIDTH, SIDEBAR_WIDTH};
+        if !self.panel || self.open.is_none() || self.prefs || self.settings.is_some() {
+            return PanelPlace::Hidden;
+        }
+        let list = match self.list_beside() {
+            true => SIDEBAR_WIDTH,
+            false => 0.0,
+        };
+        match self.width - list - PANEL_WIDTH >= MIN_COLUMN {
+            true => PanelPlace::Beside,
+            false => PanelPlace::Over,
+        }
+    }
+
+    /// Shows the context panel and reads the journal it holds, or hides it.
+    fn toggle_panel(&mut self) -> Task<Message> {
+        if self.close_panel() {
+            return Task::none();
+        }
+        self.panel = true;
+        self.journal = Some(Vec::new());
+        self.read_journal()
+    }
+
+    /// Hides the context panel; whether it was shown.
+    fn close_panel(&mut self) -> bool {
+        self.journal = None;
+        std::mem::take(&mut self.panel)
+    }
+
     /// A key of the window (lot A-36).
     fn shortcut(&mut self, key: Shortcut) -> Task<Message> {
         match key {
@@ -604,7 +662,7 @@ impl App {
                     || self.menu.take().is_some()
                     || self.renaming.take().is_some()
                     || std::mem::take(&mut self.confirm_delete)
-                    || self.journal.take().is_some()
+                    || (self.panel_place() == PanelPlace::Over && self.close_panel())
                     || (self.narrow() && std::mem::take(&mut self.sidebar));
                 match !closed && self.thread.running {
                     true => self.update(Message::Stop),
@@ -741,7 +799,7 @@ impl App {
 }
 
 /// What `key` with `modifiers` does in the window, if anything (lot A-36): Ctrl + N, Ctrl + K
-/// or F, Ctrl + L, Ctrl + Maj + C, « Échap ».
+/// or F, Ctrl + L, Ctrl + Maj + C, « Échap »; Ctrl + B and Ctrl + Maj + P (lot SH-02).
 pub fn shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Message> {
     use keyboard::key::Named;
     if *key == keyboard::Key::Named(Named::Escape) {
@@ -755,6 +813,8 @@ pub fn shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<M
     };
     match (c.to_lowercase().as_str(), modifiers.shift()) {
         ("n", false) => Some(Message::New),
+        ("b", false) => Some(Message::Sidebar),
+        ("p", true) => Some(Message::Panel),
         ("k" | "f", false) => Some(Message::Key(Shortcut::Search)),
         ("l", false) => Some(Message::Key(Shortcut::Field)),
         ("c", true) => Some(Message::Key(Shortcut::CopyLast)),
