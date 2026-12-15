@@ -718,7 +718,7 @@ pub(super) fn capture(app: &App, name: &str, size: (f32, f32)) {
 /// The captures of each page, in both themes, on a 1920 × 1080 screen and in a small window.
 #[test]
 fn captures_of_the_store() {
-    sherlock_ui::motion::set_reduced(true);
+    sherlock_ui::motion::set_thread_still(Some(true));
     let system = fixture::system("captures");
     let mut pages: Vec<(&str, App)> = vec![("loading", loading(&system))];
     let mut discover = loaded(&system);

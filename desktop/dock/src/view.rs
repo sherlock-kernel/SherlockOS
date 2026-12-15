@@ -96,13 +96,20 @@ impl Dock {
             }
             // One dot per window of the application, three at most (lot D-48); they fade in
             // and out with the application's first and last window.
-            let shown = track.dot.value(now) * opacity;
+            // Nothing may move: an icon that would bounce shows its dot instead, in the
+            // accent color, from the click on (lot UX-03).
+            let waits = sherlock_ui::motion::still() && self.waits(index, now);
+            let shown = if waits {
+                opacity
+            } else {
+                track.dot.value(now) * opacity
+            };
             if shown > 0.0 {
                 for dot in layout.dots(index, track.dots) {
                     let mark = container(space())
                         .width(dot.width)
                         .height(dot.height)
-                        .style(dock::dot(track.dot_active, shown));
+                        .style(dock::dot(track.dot_active || waits, shown));
                     layers.push(place(mark, dot.x, dot.y));
                 }
             }

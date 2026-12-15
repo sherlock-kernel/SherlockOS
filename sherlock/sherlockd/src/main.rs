@@ -677,6 +677,8 @@ fn ask(input: &sherlockd::shell::Input) -> anyhow::Result<()> {
                 },
             );
             claude.with_attachments(sherlockd::attachments::as_data(&read));
+            // The pictures among them, seen by the model after the request (A-58).
+            claude.with_pictures(sherlockd::attachments::pictures(&read));
         }
         for (request, answer) in &input.history {
             claude.remember(request, answer);
