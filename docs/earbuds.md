@@ -59,9 +59,33 @@ prefix of every frame, frames at and past the bound, a battery report announcing
 same frames on the reference laptop, but its bytes were not kept. Only AirPods Pro `0x2027`
 were measured.
 
+## The channel and the conversation (lot EB-03a)
+
+**The channel** (`earbuds::link`): an L2CAP socket of sequential packets to PSM `0x1001`, opened
+as the user within 10 s (`link::l2cap`); one frame per packet; a packet above 1 KiB is dropped and
+reported with its real length (`MSG_TRUNC`), never read past the buffer. The tests use a pair of
+Unix sockets of the same kind (`Link::pair`).
+
+**The conversation** (`earbuds::driver::drive`), one thread per pair: `HANDSHAKE`; `CAPABILITIES`
+once it is answered; `NOTIFICATIONS` once the capabilities are (or after 1 s without); the request
+sent once more after 3 s without a battery report (LibrePods does the same after 2 s). No answer
+to the handshake within 3 s ends it (`Ended::Silent`). Each change of the `Tracker` is an
+`Update` (the state; a wear transition with the state before it; the keys); a listening mode asked
+is sent as its frame, never before the handshake. A refused frame is logged, the first eight only,
+and changes nothing. It ends when the other side closes, when it is told to stop, or on an error
+of the channel.
+
+**Tests.** `src/link.rs`: addresses written for the kernel; a frame through a socket pair; a packet
+too long dropped with its length; the other side closing. `src/driver.rs`: fake earbuds at the
+other end: the frames in order, the reports, wear transitions, a mode asked after a report and
+confirmed, garbage ignored; earbuds that leave; silent earbuds given up after 3 s.
+
+**Not tried for real.** This code did not open an L2CAP channel: the owner's probe opened the same
+channel with the same frames on the reference laptop.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
 what must be seen.
 
-- EB-02: nothing to try by hand, the library has no program of its own.
+- EB-02, EB-03a: nothing to try by hand, no program of their own yet.

@@ -1214,6 +1214,10 @@ dependencies = [
 [[package]]
 name = "earbuds"
 version = "2027.0.0"
+dependencies = [
+ "libc",
+ "tracing",
+]
 
 [[package]]
 name = "encoding_rs"

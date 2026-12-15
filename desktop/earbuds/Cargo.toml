@@ -7,8 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Standard library only: the frames are a few bytes each, parsed by hand with bounds.
+# The model and the protocols (`model`, `aap`) use the standard library only: the frames are a
+# few bytes each, parsed by hand with bounds. The channel and its driver:
 [dependencies]
+# The L2CAP socket, poll(2): the version the workspace pins.
+libc = "=0.2.191"
+tracing = "=0.1.44"
 
 [lints]
 workspace = true
