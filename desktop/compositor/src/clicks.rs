@@ -82,12 +82,14 @@ fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
-/// Scale and opacity of a ring `elapsed` after its click, `None` once it is gone.
+/// Scale and opacity of a ring `elapsed` after its click, `None` once it is gone. The ring and
+/// the pointer's sink are a mark the user asked for, the click itself made visible: they are
+/// drawn even when nothing else may move (lot UX-03).
 pub fn ring(elapsed: Duration) -> Option<(f32, f32)> {
     if elapsed >= ui::CLICK_RING {
         return None;
     }
-    let fade = Fade::eased(0.0, 1.0, Duration::ZERO, ui::CLICK_RING, Ease::OutCubic);
+    let fade = Fade::eased(0.0, 1.0, Duration::ZERO, ui::CLICK_RING, Ease::OutCubic).always();
     let p = fade.value(elapsed);
     let (from, to) = ui::CLICK_RING_SCALE;
     Some((from + (to - from) * p, ui::CLICK_RING_OPACITY * (1.0 - p)))
