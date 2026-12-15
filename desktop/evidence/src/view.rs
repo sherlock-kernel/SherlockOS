@@ -598,16 +598,21 @@ impl App {
             );
         }
         nav = self.tags_section(nav);
+        // The list scrolls over the whole glass, its padding inside, its foot fading into the
+        // glass (lot Q-290): `sherlock_ui::glass::sidebar_list`, as Control Room's.
         let (top, side, bottom) = metrics::SIDEBAR_PADDING;
-        let sidebar = container(scroll(nav).height(Length::Fill))
-            .width(metrics::SIDEBAR_WIDTH)
-            .height(Length::Fill)
-            .padding(Padding {
+        let list = sherlock_ui::glass::sidebar_list(
+            nav,
+            Padding {
                 top,
                 right: side,
                 bottom,
                 left: side,
-            })
+            },
+        );
+        let sidebar = container(list)
+            .width(metrics::SIDEBAR_WIDTH)
+            .height(Length::Fill)
             .style(theme::sidebar_glass);
         // Its region asks the compositor for the blur behind it (lot UI-12):
         // `sherlock_ui::glass::sidebar_beside` lays it as glass.
