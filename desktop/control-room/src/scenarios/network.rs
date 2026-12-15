@@ -71,11 +71,12 @@ fn page(name: &str) -> (TempDir, App) {
     (tmp, app)
 }
 
+/// Where `text` is laid out on the page, shown or kept for a scroll.
 fn top(ui: &mut Simulator<'_, Message>, text: &str) -> f32 {
     let found = ui
         .find(text)
         .unwrap_or_else(|_| panic!("{text} is missing"));
-    found.visible_bounds().expect("shown").y
+    found.bounds().y
 }
 
 #[test]
@@ -279,10 +280,12 @@ fn captures_of_the_saved_networks() {
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         let _theme = in_theme(which);
         let (_tmp, mut app) = page("network-captures");
-        let phone = String::from("/c/Téléphone de Camille");
-        let _ = app.update(Message::Network(Change::Open(phone.clone())));
-        let shown =
-            Change::PasswordRead(phone, Ok(Some(Secret::new(String::from("vacances-2026")))));
+        // The office's network, out of reach and first of the list, opened on its settings
+        // with its password shown.
+        let office = String::from("/c/Bureau");
+        let _ = app.update(Message::Network(Change::Open(office.clone())));
+        let password = Secret::new(String::from("vacances-2026"));
+        let shown = Change::PasswordRead(office, Ok(Some(password)));
         let _ = app.update(Message::Network(shown));
         app.settle();
         for &(size, size_name) in &SIZES {
