@@ -2449,6 +2449,8 @@ dependencies = [
  "iced",
  "iced_exwlshell",
  "iced_test",
+ "sandbox-engine",
+ "serde_json",
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
