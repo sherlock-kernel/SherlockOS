@@ -2703,3 +2703,96 @@ fn the_aur_section_shows_the_changes_and_asks_before_building() {
     assert_eq!(aur::progress(&paths, &stage), Stage::Done);
     assert_eq!(crate::search::search("mainteneur")[0].setting, Setting::Aur);
 }
+
+/// The window drawn at `scale` over a background of `under`, as the compositor would over the
+/// desktop: RGBA rows from the top, `size` in points.
+fn over(app: &App, size: (f32, f32), scale: f32, under: iced::Color) -> image::RgbaImage {
+    use iced::advanced::renderer::{Headless, Style};
+    use iced::mouse;
+    use iced_test::core::theme::Base;
+    use iced_test::core::{Event, clipboard, time, window};
+    use iced_test::runtime::{UserInterface, user_interface};
+    // The simulator loads the fonts of the settings, once for the process.
+    let _ = simulator(app, size);
+    let mut renderer = iced_test::futures::futures::executor::block_on(
+        <iced_test::renderer::Renderer as Headless>::new(
+            typography::UI,
+            Pixels(typography::UI_SIZE),
+            std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+        ),
+    )
+    .expect("renderer");
+    let mut ui = UserInterface::build(
+        app.view(),
+        iced::Size::new(size.0, size.1),
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[Event::Window(window::Event::RedrawRequested(
+            time::Instant::now(),
+        ))],
+        mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    let theme = theme::window_theme();
+    let base = theme.base();
+    ui.draw(
+        &mut renderer,
+        &theme,
+        &Style {
+            text_color: base.text_color,
+        },
+        mouse::Cursor::Unavailable,
+    );
+    let physical = iced::Size::new(
+        (size.0 * scale).round() as u32,
+        (size.1 * scale).round() as u32,
+    );
+    let rgba = renderer.screenshot(physical, scale, under);
+    image::RgbaImage::from_raw(physical.width, physical.height, rgba).expect("capture")
+}
+
+/// The pixels right of the glass sidebar through which the desktop shows: those that change
+/// when the window is drawn over black, then over white.
+fn desktop_through(app: &App, size: (f32, f32), scale: f32) -> Vec<(u32, u32, u8)> {
+    let black = over(app, size, scale, iced::Color::BLACK);
+    let white = over(app, size, scale, iced::Color::WHITE);
+    let edge = (cr::SIDEBAR_WIDTH * scale).ceil() as u32;
+    let mut through = Vec::new();
+    for (x, y, b) in black.enumerate_pixels() {
+        if x < edge {
+            continue;
+        }
+        let w = white.get_pixel(x, y);
+        let moved = (0..3).map(|i| w[i].abs_diff(b[i])).max().unwrap_or(0);
+        if moved > 2 {
+            through.push((x, y, moved));
+        }
+    }
+    through
+}
+
+/// Between the glass sidebar and the page, the desktop showed through a column of the window
+/// (lot Q-289, as Evidence's in lot E-22): the line between them lay on the transparent surface.
+/// Right of the glass, no pixel lets the desktop through, at 100, 125, 150 and 200 %, in both
+/// themes.
+#[test]
+fn no_desktop_shows_between_the_sidebar_and_the_page() {
+    for which in [Theme::Light, Theme::Dark] {
+        let _theme = in_theme(which);
+        let (_tmp, app) = bench("seam", Vec::new());
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let through = desktop_through(&app, (1100.0, 700.0), scale);
+            assert!(
+                through.is_empty(),
+                "{which:?} at {scale}: the desktop shows through {} pixels, first {:?}",
+                through.len(),
+                &through[..through.len().min(8)]
+            );
+        }
+    }
+}

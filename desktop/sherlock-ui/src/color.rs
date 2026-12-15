@@ -555,6 +555,10 @@ pub struct Palette {
     pub glass: Color,
     pub menu_glass: Color,
     pub dock_glass: Color,
+    /// Laid under the dock's glass (lot UI-16): a darker veil that keeps the dock apart from a
+    /// white window or wallpaper behind it, where the blur only averages white into white. In
+    /// the dark theme it is the desktop's own color: over the desktop, the dock is the board's.
+    pub dock_backing: Color,
     pub top_bar_glass: Color,
     pub border: Color,
     pub menu_border: Color,
@@ -564,6 +568,9 @@ pub struct Palette {
     pub chip_hover: Color,
     pub top_bar_button_open: Color,
     pub dock_border: Color,
+    /// Dark hairline just outside the dock's glass (lot UI-16), its edge on a light background;
+    /// the dock's own border, lighter in the dark theme, runs just inside it.
+    pub dock_rim: Color,
     pub secondary_border: Color,
     pub divider: Color,
     pub field: Color,
@@ -657,6 +664,7 @@ impl Palette {
         glass: GLASS,
         menu_glass: MENU_GLASS,
         dock_glass: DOCK_GLASS,
+        dock_backing: Color { a: 0.6, ..DESKTOP },
         top_bar_glass: TOP_BAR_GLASS,
         border: BORDER,
         menu_border: MENU_BORDER,
@@ -666,6 +674,7 @@ impl Palette {
         chip_hover: CHIP_HOVER,
         top_bar_button_open: TOP_BAR_BUTTON_OPEN,
         dock_border: DOCK_BORDER,
+        dock_rim: Color::rgba(3, 8, 18, 0.5),
         secondary_border: SECONDARY_BORDER,
         divider: DIVIDER,
         field: FIELD,
@@ -743,6 +752,7 @@ impl Palette {
         glass: white(0.82),
         menu_glass: white(0.97),
         dock_glass: white(0.62),
+        dock_backing: navy(0.16),
         top_bar_glass: white(0.78),
         border: navy(0.10),
         menu_border: navy(0.14),
@@ -752,6 +762,7 @@ impl Palette {
         chip_hover: navy(0.12),
         top_bar_button_open: navy(0.14),
         dock_border: navy(0.16),
+        dock_rim: navy(0.2),
         secondary_border: navy(0.16),
         divider: navy(0.07),
         field: navy(0.07),
@@ -809,6 +820,11 @@ impl Palette {
         dock_separator: navy(0.16),
     };
 
+    /// The dock's glass as it is laid: its tint over its backing (lot UI-16).
+    pub fn dock_tint(&self) -> Color {
+        self.dock_glass.over(self.dock_backing)
+    }
+
     /// The palette at `step` of a fade from dark (0) to light (`MIX_STEPS`).
     pub fn at_step(step: u8) -> &'static Self {
         static STEPS: OnceLock<Vec<Palette>> = OnceLock::new();
@@ -831,7 +847,7 @@ impl Palette {
         Self {
             glass: solid(self.glass),
             menu_glass: solid(self.menu_glass),
-            dock_glass: solid(self.dock_glass),
+            dock_glass: solid(self.dock_tint()),
             top_bar_glass: solid(self.top_bar_glass),
             ..*self
         }
@@ -852,6 +868,7 @@ impl Palette {
             card_border: firm(self.card_border),
             top_bar_border: firm(self.top_bar_border),
             dock_border: firm(self.dock_border),
+            dock_rim: firm(self.dock_rim),
             secondary_border: firm(self.secondary_border),
             divider: firm(self.divider),
             text_secondary: self.text_primary,
@@ -904,6 +921,7 @@ impl Palette {
             glass,
             menu_glass,
             dock_glass,
+            dock_backing,
             top_bar_glass,
             border,
             menu_border,
@@ -913,6 +931,7 @@ impl Palette {
             chip_hover,
             top_bar_button_open,
             dock_border,
+            dock_rim,
             secondary_border,
             divider,
             field,
@@ -1017,7 +1036,7 @@ mod tests {
                 }
             }
             // The dock's glass, opaque in software, keeps its tint over the desktop.
-            assert_eq!(opaque.dock_glass, p.dock_glass.over(p.desktop));
+            assert_eq!(opaque.dock_glass, p.dock_tint().over(p.desktop));
         }
         assert!(failures.is_empty(), "{failures:#?}");
     }

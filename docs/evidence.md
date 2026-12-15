@@ -67,7 +67,9 @@ its glass asks the compositor for the blur behind it (`ext_background_effect_v1`
 every popup over its shadow (the right-click menu and its submenu, the menu of « … », the
 completion list) and the tooltips' popups, over their rounded shape; and the sidebar, glass of
 the palette (`theme::sidebar_glass`) over the desktop blurred behind the window, as the
-Finder's: the window's body is painted around it, not under it. With « Réduire la
+Finder's: the window's body is painted around it, not under it, in one piece right of it
+under the line and the listing (`sherlock_ui::glass::sidebar_window`, lots E-22 and Q-289; test
+`no_desktop_shows_between_the_sidebar_and_the_listing`, at 100, 125, 150 and 200 %). With « Réduire la
 transparence », without alpha (software rendering) or on a chip too slow, the glass is opaque or
 the compositor lays its veil, as everywhere. The sheets and dialogs (connection, « Aller
 au dossier », copy conflicts, emptying the trash, « Autre application… », Quick Look) are, on
