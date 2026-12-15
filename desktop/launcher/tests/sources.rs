@@ -261,7 +261,10 @@ mod tests {
 
         let sources = launcher::arrange(learnt(), Files::ready(home.0.clone(), catalog()), Ask);
         let mut next = Launcher::new(sources, Arc::new(|_: &Command, _: Option<&str>| Ok(1)))
-            .with_conversations(None);
+            .with_conversations(None)
+            .idle();
+        // Lot A-54: the first opening shows them, before anything is typed.
+        assert_eq!(sections(&next), [texts::RECENT.get()]);
         let _ = next.update(Message::Query(String::new()));
         assert_eq!(sections(&next), [texts::RECENT.get()]);
         assert_eq!(titles(&next), ["KWrite"]);

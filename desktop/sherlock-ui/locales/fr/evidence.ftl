@@ -374,6 +374,9 @@ evidence-deleted = { $count ->
 }
 evidence-delete-for-good-menu = Supprimer définitivement…
 evidence-taken-detail-server = Ton choix s'applique à tous les éléments. Ce serveur n'a pas de corbeille : un élément remplacé est supprimé définitivement.
+evidence-not-connected = Déconnecté
+evidence-forget-server = Oublier ce serveur
+evidence-connect-sftp = Se connecter en SFTP…
 
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Ouvrir un fichier
