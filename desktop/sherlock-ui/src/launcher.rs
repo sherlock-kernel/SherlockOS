@@ -3,6 +3,8 @@
 //! `docs/design/planches/Panneaux.dc.html`, and of its light version.
 
 use crate::color::{self, Color, Palette};
+use crate::control_room::texts as cr;
+use crate::i18n::Tr;
 
 // Geometry, in logical pixels.
 
@@ -188,10 +190,13 @@ impl Colors {
         tile_glyph: color::CREAM,
     };
 
-    /// The light board: white glass, night blue veils at the same opacity.
+    /// The light board: white glass, night blue veils at the same opacity. The border is
+    /// firmer (lot UI-16): the launcher and the clipboard panel have no room for a shadow on
+    /// their surface, and at the board's 0.12 their white glass lost its edge over a white
+    /// window (1.25 to 1); at 0.2 it reads at 1.5 to 1.
     pub const LIGHT: Self = Self {
         panel: Color::rgba(255, 255, 255, 0.96),
-        border: Color::rgba(20, 35, 59, 0.12),
+        border: Color::rgba(20, 35, 59, 0.2),
         divider: Color::rgba(20, 35, 59, 0.08),
         key: Color::rgba(20, 35, 59, 0.10),
         key_row: Color::rgba(20, 35, 59, 0.12),
@@ -232,6 +237,9 @@ pub mod text {
     pub const SYSTEM: Tr = Tr("launcher-system");
     pub const FILES: Tr = Tr("launcher-files");
     pub const SHERLOCK: Tr = Tr("launcher-sherlock");
+    /// Control Room's pages (lot A-45), and the applications started last, on an empty query.
+    pub const SETTINGS: Tr = Tr("launcher-settings");
+    pub const RECENT: Tr = Tr("launcher-recent");
 
     /// The calculator's line, then the line once the result is copied.
     pub const COPY: Tr = Tr("launcher-copy");
@@ -288,10 +296,12 @@ pub enum Glyph {
     Gamepad,
     File,
     Folder,
+    /// Two sliders: a page of Control Room (lot A-45).
+    Settings,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Calculator,
         Self::Lock,
         Self::LogOut,
@@ -300,6 +310,7 @@ impl Glyph {
         Self::Gamepad,
         Self::File,
         Self::Folder,
+        Self::Settings,
     ];
 
     /// Path on the 24 grid.
@@ -316,6 +327,7 @@ impl Glyph {
             Self::Gamepad => crate::icon::Icon::Gamepad.path(),
             Self::File => crate::icon::Icon::Document.path(),
             Self::Folder => crate::icon::Icon::Folder.path(),
+            Self::Settings => crate::icon::Icon::Arrange.path(),
         }
     }
 
@@ -324,7 +336,12 @@ impl Glyph {
     pub const fn is_system(self) -> bool {
         matches!(
             self,
-            Self::Lock | Self::LogOut | Self::Reboot | Self::PowerOff | Self::Gamepad
+            Self::Lock
+                | Self::LogOut
+                | Self::Reboot
+                | Self::PowerOff
+                | Self::Gamepad
+                | Self::Settings
         )
     }
 
@@ -340,6 +357,42 @@ impl Glyph {
         )
     }
 }
+
+/// Control Room's pages as the launcher finds them (lot A-45), in its sidebar's order:
+/// `control-room --page <id>`, the page's name, the sentence under it. Control Room checks
+/// its own `Page` against it.
+pub const CONTROL_ROOM_PAGES: [(&str, Tr, Tr); 26] = [
+    ("network", cr::NETWORK, cr::NETWORK_ABOUT),
+    ("bluetooth", cr::BLUETOOTH, cr::BLUETOOTH_ABOUT),
+    ("displays", cr::DISPLAYS, cr::DISPLAYS_ABOUT),
+    ("sound", cr::SOUND, cr::SOUND_ABOUT),
+    ("appearance", cr::APPEARANCE, cr::APPEARANCE_ABOUT),
+    ("dock", cr::DOCK, cr::DOCK_ABOUT),
+    ("bar", cr::BAR, cr::BAR_ABOUT),
+    ("keyboard", cr::KEYBOARD, cr::KEYBOARD_ABOUT),
+    ("keyboard-light", cr::KEYLIGHT, cr::KEYLIGHT_ABOUT),
+    ("touchpad", cr::TOUCHPAD, cr::TOUCHPAD_ABOUT),
+    ("language", cr::LANGUAGE_PAGE, cr::LANGUAGE_PAGE_ABOUT),
+    ("accessibility", cr::ACCESSIBILITY, cr::ACCESSIBILITY_ABOUT),
+    ("users", cr::USERS, cr::USERS_ABOUT),
+    ("lock", cr::LOCK, cr::LOCK_ABOUT),
+    ("security", cr::SECURITY, cr::SECURITY_ABOUT),
+    ("clipboard", cr::CLIPBOARD, cr::CLIPBOARD_ABOUT),
+    (
+        "recommendations",
+        cr::RECOMMENDATIONS,
+        cr::RECOMMENDATIONS_ABOUT,
+    ),
+    ("energy", cr::ENERGY, cr::ENERGY_ABOUT),
+    ("fans", cr::FANS, cr::FANS_ABOUT),
+    ("updates", cr::UPDATES, cr::UPDATES_ABOUT),
+    ("modules", cr::MODULES, cr::MODULES_ABOUT),
+    ("apps", cr::DEFAULT_APPS, cr::DEFAULT_APPS_ABOUT),
+    ("graphics", cr::GRAPHICS_PAGE, cr::GRAPHICS_PAGE_ABOUT),
+    ("containers", cr::CONTAINERS, cr::CONTAINERS_ABOUT),
+    ("sherlock", cr::SHERLOCK, cr::SHERLOCK_ABOUT),
+    ("about", cr::ABOUT, cr::ABOUT_ABOUT),
+];
 
 impl Colors {
     /// Tile behind a glyph, and the glyph's color.

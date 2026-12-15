@@ -34,12 +34,7 @@ impl PathEdit {
     /// How far the field is pushed sideways at `now`: three swings that die out.
     pub fn shake_offset(&self, now: std::time::Duration) -> f32 {
         let Some(at) = self.shake else { return 0.0 };
-        let p = now.saturating_sub(at).as_secs_f32() / more::PATH_SHAKE.as_secs_f32();
-        if p >= 1.0 {
-            return 0.0;
-        }
-        let swing = (p * more::PATH_SHAKES * std::f32::consts::TAU).sin();
-        more::PATH_SHAKE_AMPLITUDE * swing * (1.0 - p)
+        sherlock_ui::motion::shake(now.saturating_sub(at), more::PATH_SHAKE_AMPLITUDE)
     }
 }
 

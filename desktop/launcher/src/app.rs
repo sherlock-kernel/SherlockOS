@@ -272,6 +272,8 @@ pub struct Launcher {
     /// The events of the request running reach the panel through this task: a new
     /// conversation drops it, and the request goes on in the service (lot A-40).
     asking: Option<iced::task::Handle>,
+    /// Where the applications started are kept (lot A-45); none in the tests unless given.
+    recents_path: Option<std::path::PathBuf>,
 }
 
 impl Launcher {
@@ -321,7 +323,14 @@ impl Launcher {
             sherlock_content: None,
             journal_path: crate::journal::path(),
             asking: None,
+            recents_path: None,
         }
+    }
+
+    /// Keeps the applications started in `path` (lot A-45): the session's file, or a test's.
+    pub fn with_recents(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.recents_path = path;
+        self
     }
 
     /// Reads the journal at `path` instead of the user's (the tests).
@@ -783,6 +792,15 @@ impl Launcher {
             Message::Service(Request::Sherlock) if self.shown() && self.sherlock => {
                 return self.close();
             }
+            // Sherlock's key over a search being typed: the query goes to him, as Tab does
+            // (lot A-42).
+            Message::Service(Request::Sherlock)
+                if self.shown() && !self.query.trim().is_empty() =>
+            {
+                let query = self.query.trim().to_owned();
+                self.new_conversation();
+                return self.open_sherlock(&query);
+            }
             Message::Service(Request::Sherlock) => {
                 let shown = if self.shown() {
                     Task::none()
@@ -868,7 +886,7 @@ impl Launcher {
             self.fit().results,
         );
         if self.sections.is_empty() && self.query.trim().is_empty() {
-            self.sections = self.resume_section();
+            self.sections = self.idle_sections();
         }
         self.armed = None;
         self.copied = None;
@@ -916,7 +934,7 @@ impl Launcher {
         self.journal = None;
         self.journal_all = false;
         self.sherlock_content = None;
-        self.sections = self.resume_section();
+        self.sections = self.idle_sections();
         self.selected = 0;
         self.armed = None;
         self.copied = None;
@@ -1074,11 +1092,17 @@ impl Launcher {
         if self.closing {
             return Task::none();
         }
-        let Some(action) = self.hits().nth(index).map(|h| h.action.clone()) else {
+        let Some(hit) = self.hits().nth(index) else {
             return Task::none();
         };
+        let (action, app) = (hit.action.clone(), hit.app.clone());
         match action {
-            Action::Start(command) => self.start(&command),
+            Action::Start(command) => {
+                if let Some(app) = app {
+                    self.learn(app);
+                }
+                self.start(&command)
+            }
             Action::Ask(request) => {
                 self.new_conversation();
                 self.open_sherlock(&request)
@@ -1099,6 +1123,26 @@ impl Launcher {
             },
             Action::Session(power) => self.run_session(power),
             Action::Disabled => Task::none(),
+        }
+    }
+
+    /// Application `app` started from here: kept in the recents' file, off the interface's
+    /// thread (lot A-45).
+    fn learn(&self, app: String) {
+        let Some(path) = self.recents_path.clone() else {
+            return;
+        };
+        let spawned = std::thread::Builder::new()
+            .name("launcher-recents".into())
+            .spawn(move || {
+                let mut recents = crate::recents::Recents::read(&path);
+                recents.record(&app, crate::recents::now());
+                if let Err(error) = recents.write(&path) {
+                    tracing::warn!(%error, "cannot write the launcher's recents");
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "cannot write the launcher's recents");
         }
     }
 
@@ -1266,8 +1310,17 @@ impl Launcher {
         })
     }
 
-    /// The section of an empty search: « Reprendre la conversation » while there is one to
-    /// bring back, nothing otherwise.
+    /// The sections of an empty search: « Reprendre la conversation » while there is one to
+    /// bring back, then the applications started last (lot A-45), as many as the panel holds.
+    fn idle_sections(&mut self) -> Vec<Section> {
+        let mut sections = self.resume_section();
+        let taken: usize = sections.iter().map(|s| s.hits.len()).sum();
+        let room = self.fit().results.saturating_sub(taken);
+        sections.extend(source::recent(&self.sources, room));
+        sections
+    }
+
+    /// « Reprendre la conversation » while there is one to bring back, nothing otherwise.
     fn resume_section(&mut self) -> Vec<Section> {
         if !self.resumable() {
             return Vec::new();

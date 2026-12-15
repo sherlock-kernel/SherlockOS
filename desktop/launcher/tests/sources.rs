@@ -182,6 +182,7 @@ mod tests {
             [
                 texts::APPLICATIONS.get(),
                 texts::SYSTEM.get(),
+                texts::SETTINGS.get(),
                 texts::FILES.get(),
                 texts::SHERLOCK.get()
             ]
@@ -223,6 +224,55 @@ mod tests {
             Some(&Action::Resume)
         );
         assert_eq!(launcher.height(), look::panel_height(1, 1));
+    }
+
+    /// Lot A-45: an application started from the launcher is kept; the next launcher shows it
+    /// on an empty query under « Récents », and ranks it first among matches as good. A
+    /// better match still comes first. Control Room's pages are found under « Réglages ».
+    #[test]
+    fn the_launcher_learns_the_applications_started_and_finds_the_settings() {
+        let home = home();
+        let recents = home.0.join("state").join(launcher::recents::FILE);
+        let (launcher, _) = launcher_on(&home.0, Clipboard::Toolkit);
+        let mut launcher = launcher.with_recents(Some(recents.clone()));
+        let _ = launcher.update(Message::Query("kwri".into()));
+        assert_eq!(titles(&launcher)[0], "KWrite");
+        enter(&mut launcher);
+        // Written by a thread of its own.
+        let read = || launcher::recents::Recents::read(&recents);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while read().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(read().latest().collect::<Vec<_>>(), ["org.kde.kwrite"]);
+
+        let now = launcher::recents::now();
+        let learnt = || apps().with_recents(read(), now);
+        let firsts = |apps: &Apps, query: &str| -> Vec<String> {
+            apps.search(&Query::new(query), 3)
+                .into_iter()
+                .map(|hit| hit.title)
+                .collect()
+        };
+        assert!(!firsts(&apps(), "k").contains(&"KWrite".to_owned()));
+        assert_eq!(firsts(&learnt(), "k"), ["KWrite", "Kate", "Kitty"]);
+        // « kate » is Kate's exact name: it stays first.
+        assert_eq!(firsts(&learnt(), "kate")[0], "Kate");
+
+        let sources = launcher::arrange(learnt(), Files::ready(home.0.clone(), catalog()), Ask);
+        let mut next = Launcher::new(sources, Arc::new(|_: &Command, _: Option<&str>| Ok(1)))
+            .with_conversations(None);
+        let _ = next.update(Message::Query(String::new()));
+        assert_eq!(sections(&next), [texts::RECENT.get()]);
+        assert_eq!(titles(&next), ["KWrite"]);
+        assert_eq!(
+            next.hits().next().and_then(|h| h.app.as_deref()),
+            Some("org.kde.kwrite")
+        );
+
+        let _ = next.update(Message::Query("bluetooth".into()));
+        assert_eq!(sections(&next)[0], texts::SETTINGS.get());
+        assert_eq!(titles(&next)[0], "Bluetooth");
     }
 
     /// An empty query shows nothing at all while there is no conversation to bring back.

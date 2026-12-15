@@ -63,6 +63,10 @@ pub enum Action {
     Rerun,
     /// Ctrl + Shift + H: the saved SSH hosts (lot T-05).
     Hosts,
+    /// Ctrl + Shift + Up and Down: the block of the command before, or after, down to the
+    /// prompt (lot T-09).
+    PreviousBlock,
+    NextBlock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +96,8 @@ pub fn shortcut(key: &Key, physical: Physical, modifiers: Modifiers) -> Option<A
             (Named::ArrowLeft, true, false, true) => Some(Action::Focus(Direction::Left)),
             (Named::ArrowRight, true, false, true) => Some(Action::Focus(Direction::Right)),
             (Named::ArrowUp, true, false, true) => Some(Action::Focus(Direction::Up)),
+            (Named::ArrowUp, true, true, false) => Some(Action::PreviousBlock),
+            (Named::ArrowDown, true, true, false) => Some(Action::NextBlock),
             (Named::ArrowDown, true, false, true) => Some(Action::Focus(Direction::Down)),
             _ => None,
         };

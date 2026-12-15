@@ -34,6 +34,11 @@ fn main() -> std::process::ExitCode {
     }
     // Its menus go to the bar of the session (lot D-36c).
     evidence::menubar::enable();
+    // Started without a folder, from the dock or the launcher, it reopens the tabs of last time
+    // and keeps its own for the next launch (lot E-37).
+    if std::env::args_os().nth(1).is_none() {
+        evidence::session::enable();
+    }
     if shell::on_wayland() {
         return match shell::run(|| startup::timed("configuration read", Config::from_env)) {
             Ok(()) => std::process::ExitCode::SUCCESS,
