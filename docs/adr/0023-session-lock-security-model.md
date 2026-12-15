@@ -262,7 +262,7 @@ Not made non-dumpable, on purpose:
   running program of the user again (`gdb -p`, `strace -p`, `py-spy`), except to the four above.
 - An update fixes installed systems with no step from the user: the package's new file is
   applied by pacman's hook of systemd (`25-systemd-sysctl.hook`) during the update, and the
-  migration `0017-ptrace-scope` applies it again and removes the copy of a development install
+  migration `0018-ptrace-scope` applies it again and removes the copy of a development install
   in `/etc/sysctl.d` (`docs/updates.md`).
 - The four programs cannot be read by the user (`ldd`, `strings`, copying them): their sources
   are public, the package can be read by root.

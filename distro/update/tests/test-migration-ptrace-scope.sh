@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the migration 0017-ptrace-scope on a throwaway folder standing for /, systemd-sysctl stood
+# Tests the migration 0018-ptrace-scope on a throwaway folder standing for /, systemd-sysctl stood
 # in for: the copy of a development install removed from /etc/sysctl.d, a file the user wrote
 # kept, the setting applied by its prefix only, run twice without harm, a failing systemd-sysctl
 # said, never an error. `just test-update`, and the `scripts` job of the CI.
@@ -8,7 +8,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=distro/packages/tests/fake-repo.sh
 . "$here/../../packages/tests/fake-repo.sh"
-migration="$here/../migrations/0017-ptrace-scope"
+migration="$here/../migrations/0018-ptrace-scope"
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
 export SHERLOCKOS_ROOT="$root" FAKE_LOG="$root/calls"
