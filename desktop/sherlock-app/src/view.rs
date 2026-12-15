@@ -216,7 +216,16 @@ impl App {
             list = list.push(self.projects_section());
         }
         let list = sherlock_ui::scroll::scroll(list).height(Length::Fill);
-        let side = column![new, search, list]
+        // Sherlock's settings at the foot of the list (lot A-53).
+        let settings: Element<'_, Message> = ui::nav_item(
+            sherlock_ui::icon::Icon::Arrange,
+            t::SETTINGS.get(),
+            None,
+            self.prefs,
+            Some(Message::Settings),
+        )
+        .into();
+        let side = column![new, search, list, settings]
             .spacing(metrics::GAP_TIGHT)
             .padding(look::SIDEBAR_PADDING);
         let rule = container(Space::new())
@@ -344,6 +353,13 @@ impl App {
 
     /// The conversation open, or the welcome, and the field; or a project's settings.
     fn conversation(&self) -> Element<'_, Message> {
+        if self.prefs {
+            return container(self.preferences())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(look::thread)
+                .into();
+        }
         if let Some(settings) = &self.settings {
             return container(self.project_settings(settings))
                 .width(Length::Fill)
@@ -1135,6 +1151,50 @@ impl App {
 }
 
 impl App {
+    /// Sherlock's settings (lot A-53): the model of Claude Code, each with what it is for, the
+    /// one chosen marked; then the way to the rest of his settings in Control Room.
+    fn preferences(&self) -> Element<'_, Message> {
+        use desktop_config::sherlock::Model;
+        let mut form = column![
+            text(t::SETTINGS_TITLE.get())
+                .font(typography::TITLE)
+                .size(look::WELCOME_SIZE),
+            ui::section_label(t::MODEL.get()),
+            ui::description(t::MODEL_LINE.get()),
+        ]
+        .spacing(metrics::GAP_TIGHT);
+        let mut models = Column::new().spacing(metrics::GAP_TIGHT);
+        for (model, (name, line)) in Model::ALL.into_iter().zip(t::MODELS) {
+            models = models.push(
+                row![
+                    ui::radio(name.get(), self.model == model, Some(Message::Model(model))),
+                    ui::description(line.get()),
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            );
+        }
+        form = form.push(ui::card(models).width(Length::Fill));
+        form = form.push(Space::new().height(metrics::GAP_TIGHT));
+        form = form.push(
+            row![
+                ui::description(t::MORE_SETTINGS_LINE.get()).width(Length::Fill),
+                ui::secondary_button(
+                    t::MORE_SETTINGS.get(),
+                    Some(Message::Fix(crate::outside::Fix::Settings))
+                ),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center),
+        );
+        let form = container(form)
+            .max_width(look::SETTINGS_MAX_WIDTH)
+            .padding(look::THREAD_PADDING);
+        sherlock_ui::scroll::scroll(container(form).center_x(Length::Fill))
+            .height(Length::Fill)
+            .into()
+    }
+
     /// The journal (lot A-28e), as in the launcher's panel: « Tout ce que Sherlock fait est
     /// noté », « Cette conversation » or « Tout », then each decision, the newest first, with
     /// its time.

@@ -325,7 +325,7 @@ mod tests {
             "Le VPN «\u{a0}Bureau\u{a0}» demande son mot de passe pour se connecter."
         );
         assert_eq!(shown.hint(), None);
-        assert_eq!(shown.answer_label(), "Se connecter");
+        assert_eq!(shown.answer_label(), Some("Se connecter"));
         assert_eq!(
             shown.detail_lines(),
             [
@@ -400,6 +400,161 @@ mod tests {
         assert_eq!(look::network::ENTERPRISE, agent::ACTION_ENTERPRISE);
         assert_eq!(look::network::VPN, agent::ACTION_VPN);
         assert_eq!(look::network::OTHER, agent::ACTION_OTHER);
+    }
+
+    /// A question of the Bluetooth agent about the fictitious device « Clavier de test ».
+    fn bluetooth(
+        action: &str,
+        code: Option<&str>,
+        service: Option<&str>,
+    ) -> (Asked, Receiver<Option<Secret>>) {
+        use system_services::bluetooth_agent as agent;
+        let (mut asked, answer) = Asked::new("bluetooth-0", action, "", "dorian", false);
+        let details = [
+            (agent::DETAIL_DEVICE, Some("Clavier de test")),
+            (agent::DETAIL_ADDRESS, Some("AA:BB:CC:00:00:01")),
+            (agent::DETAIL_CODE, code),
+            (agent::DETAIL_SERVICE, service),
+        ];
+        for (key, value) in details {
+            if let Some(value) = value {
+                asked.details.insert(key.to_owned(), value.to_owned());
+            }
+        }
+        (asked, answer)
+    }
+
+    /// Lot UX-06: a device that asks to pair is a question of the same sheet, with its code
+    /// and no password. It comes without having been asked for: nothing accepts it but a
+    /// click, and not at once.
+    #[test]
+    fn a_device_that_asks_to_pair_shows_its_code_and_waits_for_a_click() {
+        use system_services::bluetooth_agent as agent;
+        let mut sheet = sheet();
+        let (asked, mut answer) = bluetooth(agent::ACTION_CONFIRM, Some("004271"), None);
+        // Shown at the fifth second of the sheet's clock.
+        let start = Duration::from_secs(5);
+        sheet.at(start);
+        show(&mut sheet, asked);
+        let shown = sheet.question.as_ref().unwrap();
+        assert_eq!(shown.title(), "Appairage Bluetooth");
+        assert_eq!(
+            shown.needed(),
+            "«\u{a0}Clavier de test\u{a0}» demande à s'appairer. Vérifie qu'il affiche le même code."
+        );
+        assert_eq!(shown.code().as_deref(), Some("004 271"));
+        assert_eq!(shown.answer_label(), Some("Confirmer"));
+        assert_eq!(shown.cancel_label(), "Refuser");
+        let (kind, line) = shown.hint().unwrap();
+        assert_eq!(kind, Hint::Said);
+        assert_eq!(line, "N'accepte que si cette demande vient de toi.");
+        assert_eq!(
+            shown.detail_lines(),
+            [
+                ("Appareil", "Clavier de test".to_owned()),
+                ("Adresse", "AA:BB:CC:00:00:01".to_owned()),
+            ]
+        );
+        {
+            let mut ui =
+                Simulator::with_size(launcher::settings(), (1280.0, 720.0), sheet.view_sheet());
+            assert!(ui.find("004 271").is_ok() && ui.find("Confirmer").is_ok());
+            // No password field, no eye.
+            assert!(ui.find("Mot de passe").is_err());
+            assert!(ui.find("Autoriser").is_err() && ui.find("Annuler").is_err());
+        }
+        // Just shown: a click on « Confirmer » does nothing yet, whatever sends it; Enter in
+        // a field cannot, there is none.
+        assert!(!shown.armed(start) && !shown.ready(start));
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(answered(&mut answer), None);
+        assert_eq!(sheet.question.as_ref().unwrap().phase, Phase::Asking);
+        {
+            let mut ui =
+                Simulator::with_size(launcher::settings(), (1280.0, 720.0), sheet.view_sheet());
+            let _ = ui.click("Confirmer");
+            assert!(
+                ui.into_messages().next().is_none(),
+                "the button is not alive yet"
+            );
+        }
+        // Past the delay, the click accepts: an empty answer, no password.
+        let later = start + look::bluetooth::ARMING;
+        sheet.at(later);
+        assert!(sheet.question.as_ref().unwrap().ready(later));
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(answered(&mut answer), Some(Some(String::new())));
+
+        // « Refuser », or Escape, refuses at once.
+        let mut sheet = self::sheet();
+        let (asked, mut answer) = bluetooth(agent::ACTION_TYPE, Some("123456"), None);
+        show(&mut sheet, asked);
+        assert_eq!(
+            sheet.question.as_ref().unwrap().needed(),
+            "«\u{a0}Clavier de test\u{a0}» demande à s'appairer. Saisis ce code sur l'appareil, puis confirme."
+        );
+        let _ = sheet.update(Message::Cancel);
+        assert_eq!(answered(&mut answer), Some(None));
+
+        // A code the device asks for: shown, with « Fermer » alone.
+        let mut sheet = self::sheet();
+        let (asked, _answer) = bluetooth(agent::ACTION_SHOW, Some("4071"), None);
+        show(&mut sheet, asked);
+        sheet.at(Duration::from_secs(9));
+        let shown = sheet.question.as_ref().unwrap();
+        assert_eq!(shown.code().as_deref(), Some("4071"));
+        assert_eq!(shown.answer_label(), None);
+        assert_eq!(shown.cancel_label(), "Fermer");
+        assert_eq!(shown.hint(), None);
+        assert!(!shown.ready(Duration::from_secs(9)), "nothing to accept");
+        // The agent's « Done » (the device is paired) closes it.
+        let _ = sheet.update(Message::Polkit(Event::Done("bluetooth-0".into(), false)));
+        assert!(sheet.question.is_none());
+        // The kit's names of the actions are the agent's.
+        assert_eq!(look::bluetooth::CONFIRM, agent::ACTION_CONFIRM);
+        assert_eq!(look::bluetooth::TYPE, agent::ACTION_TYPE);
+        assert_eq!(look::bluetooth::SHOW, agent::ACTION_SHOW);
+        assert_eq!(look::bluetooth::SERVICE, agent::ACTION_SERVICE);
+    }
+
+    #[test]
+    fn a_service_that_asks_to_connect_is_said_by_what_it_is_for() {
+        use system_services::bluetooth_agent as agent;
+        for (uuid, needed) in [
+            (
+                "0000110b-0000-1000-8000-00805f9b34fb",
+                "«\u{a0}Clavier de test\u{a0}» demande à se connecter pour le son.",
+            ),
+            (
+                "00001124-0000-1000-8000-00805f9b34fb",
+                "«\u{a0}Clavier de test\u{a0}» demande à se connecter comme clavier ou souris.",
+            ),
+            (
+                "00001105-0000-1000-8000-00805f9b34fb",
+                "«\u{a0}Clavier de test\u{a0}» demande à échanger des fichiers.",
+            ),
+            (
+                "0000112f-0000-1000-8000-00805f9b34fb",
+                "«\u{a0}Clavier de test\u{a0}» demande l'accès aux contacts et aux messages.",
+            ),
+            (
+                "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+                "«\u{a0}Clavier de test\u{a0}» demande à utiliser un service Bluetooth.",
+            ),
+        ] {
+            let mut sheet = sheet();
+            let (asked, _answer) = bluetooth(agent::ACTION_SERVICE, None, Some(uuid));
+            show(&mut sheet, asked);
+            let shown = sheet.question.as_ref().unwrap();
+            assert_eq!(shown.title(), "Connexion Bluetooth");
+            assert_eq!(shown.needed(), needed);
+            assert_eq!(shown.code(), None);
+            assert_eq!(shown.answer_label(), Some("Autoriser"));
+            assert_eq!(
+                shown.detail_lines().last().unwrap(),
+                &("Service", uuid.to_owned())
+            );
+        }
     }
 
     /// A question of polkit asked again as its first is not said wrong: only its second try
@@ -661,7 +816,9 @@ mod tests {
 
     /// The sheet as it shows: `auth-sheet-dark`, `auth-sheet-light`, a wrong password with
     /// the details unfolded (`auth-sheet-wrong-dark`), a VPN's password refused once
-    /// (`auth-sheet-network-dark`), the fingerprint reader without a known
+    /// (`auth-sheet-network-dark`), a device that asks to pair and a code it asks for
+    /// (`auth-sheet-bluetooth-dark`, `auth-sheet-bluetooth-code-light`), the fingerprint
+    /// reader without a known
     /// application (`auth-sheet-fingerprint-light`, and `auth-sheet-opaque-light` on a surface
     /// without alpha), and in English (`auth-sheet-english-dark`).
     #[test]
@@ -753,6 +910,30 @@ mod tests {
                 "auth-sheet-network-dark",
                 &sheet,
                 color::Theme::Dark,
+                Language::French,
+            );
+        }
+        // A keyboard that asks to pair (lot UX-06): its code to check, then one it asks for.
+        {
+            use system_services::bluetooth_agent as agent;
+            let mut sheet = self::sheet();
+            let (asked, _answer) = bluetooth(agent::ACTION_CONFIRM, Some("004271"), None);
+            show(&mut sheet, asked);
+            sheet.at(Duration::from_secs(9));
+            capture(
+                "auth-sheet-bluetooth-dark",
+                &sheet,
+                color::Theme::Dark,
+                Language::French,
+            );
+            let mut sheet = self::sheet();
+            let (asked, _answer) = bluetooth(agent::ACTION_SHOW, Some("4071"), None);
+            show(&mut sheet, asked);
+            sheet.at(Duration::from_secs(9));
+            capture(
+                "auth-sheet-bluetooth-code-light",
+                &sheet,
+                color::Theme::Light,
                 Language::French,
             );
         }

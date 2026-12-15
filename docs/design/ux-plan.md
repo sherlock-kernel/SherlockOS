@@ -31,14 +31,15 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 | UX-05 | A VPN's, a wired enterprise network's or a mobile connection's password is asked by our sheet (`sherlockos-auth` is NetworkManager's secret agent, `docs/auth-agent.md`); Wi-Fi secrets stay with the panels, which already ask them again when refused; a saved Wi-Fi network that fails alone and a list of the VPNs are UX-05b |
+| UX-06 | A device that asks to pair, and a service of a paired device that asks to connect, are asked by our sheet (`sherlockos-auth` is BlueZ's default agent, `docs/auth-agent.md`): the code, « Confirmer » alive after a delay, a pairing without a code still refused; the bar's own pairings stay in its panel |
 | UX-09b | Supplies and the Lab can be used without a pointer: every card, tile, row and link of Supplies is a stop of Tab, the arrows move in the grid, the focus is scrolled into view; the Lab takes Tab and Escape. A test clicks all over each window and holds that the keyboard reaches the same. Left of UX-09: the kit's dropdown, slider and list button (UX-09c), the consent's hold (UX-09d) |
 | UX-09c | Sliders, dropdowns and list buttons take the keyboard in every program: Tab stops on them, the arrows change them. A dropdown changes in place and does not open at the keyboard (iced's menu reads no key): a menu of our own is left to do. Left of UX-09: the consent's hold (UX-09d) |
 | UX-09d | Not written, waits for the owner: a destructive tool of Sherlock granted by Enter held 1.5 s. ADR 0031 decided that Enter does not grant it; a held key changes that guard against the model, so it is an amendment to decide, not a detail of the keyboard. To check first: no tool of Sherlock may press or hold a key while the window is shown |
 | UX-10 | In the light theme, what shows a control and its state reads at 3 to 1 at least (WCAG 1.4.11): an edge around a field, an empty check box and the track of a toggle that is off; a deeper green for a toggle that is on, a slider and a progress bar. « Augmenter le contraste » strengthens these edges in both themes. Tested (`every_control_is_seen_at_3_to_1`). Left to the author: the same four edges in the dark theme, which stay as the boards draw them without that setting |
 | UX-03a | « Réduire les animations » and « Effets visuels : Aucun » stop every spring and fade of the kit (`Animation`, `Fade`), so every program that follows the appearance file, and the whole compositor: snap, workspaces, Mission Control, on-screen display, arrival, curtain. The movements written by hand in the programs, and the five programs that do not read the setting, are UX-03b |
 
-Still as the audit says: the keyring's, the Bluetooth's and the portals' questions (UX-04,
-UX-06, UX-07), « Réduire les animations » in the programs that never read it (UX-03b), and
+Still as the audit says: the keyring's and the portals' questions (UX-04, UX-07), « Réduire
+les animations » in the programs that never read it (UX-03b), and
 everything from UX-08 on.
 
 ## Summary
