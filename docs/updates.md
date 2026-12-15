@@ -128,6 +128,13 @@ terminal. The migration `0014-kitty` removes it from a system installed before, 
 `pacman -Qdtq` lists it (installed as a dependency, required by nothing now that the update dropped
 the dependency): a kitty installed explicitly, or needed by another package, stays. It never fails.
 
+The polkit agent (lot UX-01): the password is asked by the session's own sheet (`sherlockos-auth`,
+in `sherlockos-shell`; `docs/auth-agent.md`), and `sherlockos-base` no longer depends on
+`polkit-kde-agent`. The migration `0015-polkit-agent` removes it from a system installed before,
+on the same terms as kitty (only when `pacman -Qdtq` lists it), and only when `sherlockos-auth` is
+installed: a session is never left without an agent. The session already open keeps KDE's agent
+until it ends; the next one starts ours. It never fails.
+
 Until the first index is read, `/etc/pacman.d/sherlockos-mirrors` points at the folder `0`, made
 by the build: `sherlockos` without a server (no release is known when the disk is built: it is
 published after its test), `arch` at the date of `distro/arch/snapshot` the disk was built from.

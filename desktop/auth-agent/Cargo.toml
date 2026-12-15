@@ -1,0 +1,51 @@
+[package]
+name = "auth-agent"
+description = "The password sheet of the desktop session: SherlockOS's polkit agent (lot UX-01)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-auth"
+path = "src/main.rs"
+
+[dependencies]
+# The same as the bar and the dock (docs/bar.md).
+iced = { version = "=0.14.0", default-features = false, features = [
+    "advanced",
+    "tiny-skia",
+    "svg",
+    "web-colors",
+    "crisp",
+    "thread-pool",
+    "wayland",
+] }
+iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
+# Its theme following, its settings (workspace crate).
+launcher = { path = "../launcher" }
+shell-protocol = { path = "../shell-protocol", features = ["client"] }
+# `layer-shell`: its glass asks the compositor for the blur behind it.
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# polkit's agent and its helper (workspace crate), on the system bus.
+system-services = { path = "../system-services" }
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The application that asks: its desktop entry from its process, its icon (workspace crates).
+mime-apps = { path = "../mime-apps" }
+icon-theme = { path = "../icon-theme" }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+[dev-dependencies]
+iced_test = "=0.14.0"
+# The end-to-end test: the real program against the compositor without a screen, as Control
+# Room's (lot CR-01). Same versions.
+compositor = { path = "../compositor" }
+smithay = { version = "=0.7.0", default-features = false }
+
+[lints]
+workspace = true
