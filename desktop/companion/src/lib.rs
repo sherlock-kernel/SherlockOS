@@ -79,6 +79,9 @@ pub enum Message {
     Hovered(bool),
     /// Its button: `companion = off`.
     Hide,
+    /// The theme of the appearance file changed (lot UX-03): following the file also applies
+    /// « Réduire les animations » to the process, which the companion read at start only.
+    Theme(color::Theme),
 }
 
 /// The companion.
@@ -152,6 +155,10 @@ impl Companion {
                     hide_in(path);
                 }
                 self.show(false)
+            }
+            Message::Theme(theme) => {
+                color::set_active(theme);
+                Task::none()
             }
             _ => Task::none(),
         }
@@ -241,7 +248,7 @@ impl Companion {
     }
 
     pub fn view(&self, _id: Id) -> Element<'_, Message> {
-        let reduced = sherlock_ui::motion::reduced();
+        let reduced = sherlock_ui::motion::still();
         let mascot = Sherlock3d::new(self.model.clone())
             .mood(mood(self.state))
             .follow_pointer(!reduced)
@@ -280,7 +287,11 @@ impl Companion {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let files = (self.files.state.clone(), self.files.settings.clone());
-        Subscription::run_with(files, follow).map(|(state, shown)| Message::Follow(state, shown))
+        Subscription::batch([
+            Subscription::run_with(files, follow)
+                .map(|(state, shown)| Message::Follow(state, shown)),
+            Subscription::run(launcher::appearance).map(Message::Theme),
+        ])
     }
 }
 

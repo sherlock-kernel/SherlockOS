@@ -34,6 +34,11 @@ pub const SETTINGS: &str = "control-room";
 pub const SHOW: &str = "--show";
 pub const HIDE: &str = "--hide";
 
+/// Sherlock's application, found the same way: the screenshot thumbnail's button hands it the
+/// image (lot A-49), as Evidence's « Ouvrir avec » does, under its desktop file's id.
+pub const SHERLOCK_APP: &str = "sherlock-app";
+const SHERLOCK_APP_ID: &str = "sherlock-app.desktop";
+
 /// The clipboard history panel (lot D-42), found the same way, started by Super + V.
 pub const CLIPBOARD: &str = "sherlockos-clipboard";
 
@@ -81,6 +86,26 @@ impl State {
         self.launcher_program = Some(program);
     }
 
+    /// Replaces Sherlock's application, started without a scope of its own (the tests).
+    pub fn set_sherlock_app_program(&mut self, program: PathBuf) {
+        self.sherlock_app_program = Some(program);
+    }
+
+    /// Opens Sherlock's application with `path` attached to the next request (lot A-49).
+    pub(crate) fn attach_to_sherlock(&mut self, path: &Path) {
+        let Some(path) = path.to_str() else {
+            tracing::warn!("a screenshot whose name is not UTF-8 is not handed to Sherlock");
+            return;
+        };
+        match self.sherlock_app_program.clone() {
+            Some(program) => self.start_shell_program(program, &["--attach", path], None),
+            None => {
+                let program = program_named(SHERLOCK_APP, |key| std::env::var_os(key));
+                self.start_shell_program(program, &["--attach", path], Some(SHERLOCK_APP_ID));
+            }
+        }
+    }
+
     /// Replaces the program Super + comma starts (the tests).
     pub fn set_settings_program(&mut self, program: PathBuf) {
         self.settings_program = Some(program);
@@ -95,9 +120,17 @@ impl State {
         self.start_shell_program(program, &[], None);
     }
 
+    /// Sherlock's key (lot A-42): over text just selected, a request about it in his panel
+    /// (lot A-49, `selection_ask.rs`); otherwise his panel, or closes it.
+    pub(crate) fn start_sherlock(&mut self) {
+        if !self.ask_about_selection() {
+            self.start_sherlock_panel();
+        }
+    }
+
     /// Opens Sherlock's panel in the launcher, or closes it (lot A-42): `launcher --sherlock`,
     /// which hands the press to the launcher's service.
-    pub(crate) fn start_sherlock(&mut self) {
+    pub(crate) fn start_sherlock_panel(&mut self) {
         let program = self
             .launcher_program
             .clone()

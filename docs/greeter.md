@@ -34,6 +34,9 @@ Sherlock's moods, the machine buttons and the pieces of the view from the `lock`
 - **The screen of the pointer** (the main one at start: lot G-04) also shows, from the top (going to
   another screen, the form fades out and fades in there, rising, as on the lock screen, with
   `lock::moving`, lot Q-62; the compositor gives the keyboard to that screen's surface, lot Q-61):
+  - (the login screen reads no appearance file: nobody is logged in, and `greeter`, its
+    user, cannot read a home. It is dark, and « Réduire les animations » does not reach
+    it. A machine-wide copy of the setting is an open question of `docs/design/ux-plan.md`.)
   - Sherlock in 3D in his bubble, **the only avatar** (lot D-24d, as on macOS), which follows
     the theme as on the lock screen (lot D-25d; his still picture in software or without the
     model). The bubble and the name are the lock screen's own pieces (`lock::view::bubble`,
@@ -228,6 +231,97 @@ does not show: `systemctl disable greetd.service`, `systemctl enable sddm.servic
 installed only when it was downloaded; without the build, nothing is printed. The build of
 `CARGO_TARGET_DIR` is the one installed; a program older than one of its sources, or built from
 another checkout, is refused.
+
+## The keyring opens at the login (lot UX-04b)
+
+The password typed on the login screen opens the user's « login » keyring: the first secret of
+a session (a Wi-Fi password kept by an application, a share of Evidence, a host of Inquiry) is
+read without a question. Before, nothing unlocked the keyring, and its password was asked at
+the first secret of each session.
+
+greetd runs PAM with the service `/etc/pam.d/greetd`, a file of Arch's `greetd` package. Two
+lines are added to it, each under a comment that names the program that wrote it:
+
+```
+auth       include      system-local-login
+# sherlockos-login-keyring: the keyring opens with the password typed (optional; …)
+-auth      optional     pam_gnome_keyring.so
+account    include      system-local-login
+session    include      system-local-login
+# sherlockos-login-keyring: the keyring is started with the session (optional; …)
+-session   optional     pam_gnome_keyring.so auto_start
+```
+
+- **Optional, both.** Whatever `pam_gnome_keyring` answers, PAM goes on: a keyring that has
+  another password (it then asks at the first secret, as before), no keyring yet (the first
+  login makes it, with the password typed), a session opened without a password (greetd's
+  `initial_session`: the daemon starts, the keyring stays locked). The `-` in front makes PAM
+  skip the line without a word where the module is not installed.
+- **Last of their kind.** The auth line comes after the password was checked, the session line
+  after `pam_systemd` made the runtime folder the daemon puts its socket in. The session then
+  finds the daemon running: its `gnome-keyring-daemon --start --components=secrets`
+  (`docs/compositor.md`) hands it the session's bus instead of starting another.
+- **The disk's password is another one.** An encrypted disk is opened before greetd starts;
+  these lines know nothing of it, and the login that follows is the same.
+- **Not the password line.** `pam_gnome_keyring` can also follow a password that changes,
+  from a `password` line. greetd changes no password, so its service has none to take. The
+  line belongs in `/etc/pam.d/passwd` (a file of the `shadow` package), which Control Room
+  goes through when a user changes their own password (`passwd`); an administrator who sets
+  another account's goes through AccountsService, where no module sees the old password.
+  That file is not touched by this lot: after a password change the keyring keeps the
+  password of before, stays locked at the login and asks for it at the first secret, as it
+  did before this lot (lot UX-04c, to do).
+- **The login screen's own session** goes through the same service (greetd has no
+  `greetd-greeter` service on Arch): a keyring daemon starts for the user `greeter` too, with
+  nothing to open, and leaves by itself two minutes later, no session having claimed it.
+
+`/usr/lib/sherlockos/sherlockos-login-keyring` (package `sherlockos-greeter`) writes them:
+
+| Command | What it does |
+| --- | --- |
+| `sherlockos-login-keyring apply` | Adds the two lines, each after the last line of its kind. Run again, changes nothing |
+| `sherlockos-login-keyring remove` | Takes out each comment of its own and the line under it, when that line is still the module's |
+| `sherlockos-login-keyring status` | `applied`, `by-hand` (the file names the module without this program), `absent`, `no-service` |
+
+It touches nothing else of the file, so what an administrator changed there stays. It leaves
+the file as it is, and says so, when the file names `pam_gnome_keyring` already (set by hand),
+has no `auth` or no `session` line (a layout it does not know), or when the module or greetd's
+service is missing. The new file is written beside and renamed over the old one, with its
+owner and mode, and only if it has exactly the lines expected more (or less). The install
+recipe runs `apply` in a new system (`distro/disk/sherlockos-install-recipe`); the migration
+`0016-login-keyring` runs it on a system installed before (`docs/updates.md`). pacman keeps
+the file as changed: `greetd` lists it in its `backup`, so an update of greetd that changes
+its own file leaves a `.pacnew` beside ours.
+
+### If the login breaks
+
+These lines cannot refuse a login by themselves, but if a login fails after the update that
+brought them:
+
+1. **From a console.** Ctrl + Alt + F3 on the login screen, log in there (the console uses
+   another PAM service, `login`, which is not changed), then
+   `sudo /usr/lib/sherlockos/sherlockos-login-keyring remove`. By hand: `sudoedit
+   /etc/pam.d/greetd` and delete the two lines that hold `pam_gnome_keyring.so` (the comments
+   above them name `sherlockos-login-keyring`). PAM reads the file at each login: nothing to
+   restart. Back on the login screen with Ctrl + Alt + F1.
+2. **From a snapshot.** In the boot menu, « Instantanés », the snapshot taken before the
+   update (`docs/disk.md`): its `/etc/pam.d/greetd` is the one of before. Logged in there,
+   `sudo snapper rollback` keeps that system, or the file is repaired in the installed one
+   as above after a normal start.
+
+`apply` puts the lines back.
+
+Tested by `distro/packages/sherlockos/greeter/tests/test-login-keyring.sh` (`just
+test-update`) on a fake root: the two lines in their places in Arch's file and nothing else
+changed; run again, nothing; removed, the file of before byte for byte; an administrator's own
+lines kept in their order, and a line of ours he rewrote left to him; a file that names the
+module, a file without a session line, a system without the module or without greetd, left as
+they are; the mode kept; the migration, with and without the program. In a virtual machine,
+the user's journey (`docs/user-journey.md`) types the password on the login screen of a new
+installation: the session opens, PAM has no complaint about greetd's service in the journal,
+and the « login » keyring is there and unlocked. The upgrade test compares the lines of
+`/etc/pam.d/greetd` of an updated system with those of a new installation
+(`distro/tests/upgrade/guest-state.sh`). Not tried on a real machine yet.
 
 ## Switching user without closing the session (ADR 0056)
 

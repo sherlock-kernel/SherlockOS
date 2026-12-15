@@ -12,6 +12,7 @@ use iced::{Alignment, Element, Event, Length, Subscription, Task, event};
 use iced_exwlshell::to_layer_message;
 use sherlock_ui::animated::reveal;
 use sherlock_ui::auth::{self as look, text as texts};
+use sherlock_ui::caps_lock::{self, CapsLock};
 use sherlock_ui::component as ui;
 use sherlock_ui::focus;
 use sherlock_ui::icon::Icon;
@@ -19,7 +20,10 @@ use sherlock_ui::motion::{self, Animation, Ease, Fade};
 use sherlock_ui::surface::{Elevation, shadowed};
 use sherlock_ui::{color, metrics, typography};
 use system_services::agent::{Asked, Event as Polkit, Said};
+use system_services::bluetooth_agent;
 use system_services::conversation::about_fingerprint;
+use system_services::network_agent;
+use system_services::prompter;
 use system_services::secret::Secret;
 
 use crate::who::{Apps, Asker};
@@ -39,11 +43,17 @@ pub enum Message {
     /// The application that asks the question `cookie`, found off the interface's thread.
     Asker(String, Option<Asker>),
     Typed(String),
+    /// The new password typed a second time (lot UX-04).
+    TypedAgain(String),
+    /// The box beside the question, ticked or not (lot UX-04).
+    Choice(bool),
     Reveal,
     Submit,
     Cancel,
     Details,
     Focus(focus::Direction),
+    /// Another key pressed or released: Caps Lock may have changed (lot D-80d).
+    Keys,
     Frame(Instant),
     Theme(color::Theme),
 }
@@ -77,6 +87,8 @@ pub struct Question {
     /// The application that asks, once found.
     pub asker: Option<Asker>,
     pub password: String,
+    /// A new password typed a second time (the keyring's, lot UX-04).
+    pub again: String,
     /// The password shows in clear.
     pub reveal: bool,
     pub phase: Phase,
@@ -89,21 +101,29 @@ pub struct Question {
     pub details: bool,
     /// When the field started shaking.
     shaken: Option<Duration>,
+    /// When the question was shown, on the sheet's clock.
+    since: Duration,
 }
 
 impl Question {
-    fn new(asked: Asked) -> Self {
+    fn new(asked: Asked, since: Duration) -> Self {
+        // A question of NetworkManager, or of the keyring, comes once the secret given before
+        // was refused.
+        let wrong =
+            asked.again && (look::network::is(&asked.action) || look::keyring::is(&asked.action));
         Self {
             asked,
             asker: None,
             password: String::new(),
+            again: String::new(),
             reveal: false,
             phase: Phase::Asking,
-            wrong: false,
+            wrong,
             reader: Reader::None,
             said: None,
             details: false,
             shaken: None,
+            since,
         }
     }
 
@@ -112,6 +132,19 @@ impl Question {
     pub fn title(&self) -> String {
         let details = &self.asked.details;
         let detail = |key: &str| details.get(key).map_or("", String::as_str);
+        let ours = look::network::title(&self.asked.action)
+            .or_else(|| look::bluetooth::title(&self.asked.action));
+        if let Some(title) = ours {
+            return title.get().to_owned();
+        }
+        if self.keyring() {
+            // The caller's own words: its message, else its window's title, else ours.
+            let said = [self.asked.message.as_str(), detail(prompter::DETAIL_TITLE)];
+            return match said.iter().find(|said| !said.trim().is_empty()) {
+                Some(said) => said.trim().to_owned(),
+                None => look::keyring::title(&self.asked.action).get().to_owned(),
+            };
+        }
         if self.asked.action == "org.freedesktop.systemd1.manage-units"
             && let Some(sentence) = look::unit_action(detail("unit"), detail("verb"))
         {
@@ -130,6 +163,35 @@ impl Question {
 
     /// The sentence under the title: who needs the password.
     pub fn needed(&self) -> String {
+        if self.bluetooth() {
+            let detail = |key: &str| self.asked.details.get(key).map_or("", String::as_str);
+            return look::bluetooth::needed(
+                &self.asked.action,
+                detail(bluetooth_agent::DETAIL_DEVICE),
+                detail(bluetooth_agent::DETAIL_SERVICE),
+            );
+        }
+        if self.keyring() {
+            let detail = |key: &str| self.asked.details.get(key).map_or("", String::as_str);
+            let said = detail(prompter::DETAIL_DESCRIPTION);
+            return match said.is_empty() {
+                true => look::keyring::needed(detail(prompter::DETAIL_CALLER)),
+                false => said.to_owned(),
+            };
+        }
+        if self.network() {
+            // What the VPN's plugin says itself, when it does; else our sentence.
+            let said = self.asked.message.trim();
+            if !said.is_empty() {
+                return said.to_owned();
+            }
+            let detail = |key: &str| self.asked.details.get(key).map_or("", String::as_str);
+            return look::network::needed(
+                &self.asked.action,
+                detail(network_agent::DETAIL_NETWORK),
+                detail(network_agent::DETAIL_SECRET),
+            );
+        }
         match &self.asker {
             Some(asker) => texts::needed_by(&asker.name),
             None => texts::NEEDED.get().to_owned(),
@@ -144,8 +206,30 @@ impl Question {
         if self.phase == Phase::Checking {
             return Some((Hint::Checking, texts::CHECKING.get().to_owned()));
         }
+        if self.keyring() {
+            // A new password typed twice: said while the two differ.
+            if !self.again.is_empty() && self.again != self.password {
+                return Some((Hint::Problem, look::keyring::DIFFERENT.get().to_owned()));
+            }
+            if self.wrong && self.password.is_empty() {
+                // Why, in the caller's words when it has some.
+                let said = self.asked.details.get(prompter::DETAIL_WARNING);
+                let line = said.map_or_else(|| look::keyring::WRONG.get().to_owned(), Clone::clone);
+                return Some((Hint::Problem, line));
+            }
+            return None;
+        }
         if self.wrong && self.password.is_empty() {
-            return Some((Hint::Problem, texts::WRONG.get().to_owned()));
+            let line = match self.network() {
+                true => look::network::WRONG,
+                false => texts::WRONG,
+            };
+            return Some((Hint::Problem, line.get().to_owned()));
+        }
+        // A request nobody here may have started: said, under what it asks.
+        if self.bluetooth() {
+            let asks = look::bluetooth::accept(&self.asked.action).is_some();
+            return asks.then(|| (Hint::Said, look::bluetooth::CAUTION.get().to_owned()));
         }
         match self.reader {
             Reader::Failed => Some((Hint::Problem, texts::FINGERPRINT_FAILED.get().to_owned())),
@@ -158,6 +242,57 @@ impl Question {
     pub fn detail_lines(&self) -> Vec<(&'static str, String)> {
         let mut lines = Vec::new();
         let details = &self.asked.details;
+        if self.bluetooth() {
+            let labels = [
+                (
+                    bluetooth_agent::DETAIL_DEVICE,
+                    look::bluetooth::DETAIL_DEVICE,
+                ),
+                (
+                    bluetooth_agent::DETAIL_ADDRESS,
+                    look::bluetooth::DETAIL_ADDRESS,
+                ),
+                (
+                    bluetooth_agent::DETAIL_SERVICE,
+                    look::bluetooth::DETAIL_SERVICE,
+                ),
+            ];
+            for (key, label) in labels {
+                if let Some(value) = details.get(key).filter(|value| !value.is_empty()) {
+                    lines.push((label.get(), value.clone()));
+                }
+            }
+            return lines;
+        }
+        if self.keyring() {
+            let labels = [
+                (prompter::DETAIL_CALLER, look::keyring::DETAIL_CALLER),
+                (prompter::DETAIL_TITLE, look::keyring::DETAIL_TITLE),
+            ];
+            let title = self.title();
+            for (key, label) in labels {
+                let value = details.get(key).filter(|value| !value.is_empty());
+                if let Some(value) = value.filter(|value| **value != title) {
+                    lines.push((label.get(), value.clone()));
+                }
+            }
+            return lines;
+        }
+        if self.network() {
+            let labels = [
+                (
+                    network_agent::DETAIL_NETWORK,
+                    look::network::DETAIL_CONNECTION,
+                ),
+                (network_agent::DETAIL_SECRET, look::network::DETAIL_SECRET),
+            ];
+            for (key, label) in labels {
+                if let Some(value) = details.get(key).filter(|value| !value.is_empty()) {
+                    lines.push((label.get(), value.clone()));
+                }
+            }
+            return lines;
+        }
         if let Some(command) = details
             .get("command_line")
             .or_else(|| details.get("program"))
@@ -175,8 +310,107 @@ impl Question {
         lines
     }
 
-    /// The password, taken out of the field and wiped with it.
+    /// A secret NetworkManager asks (lot UX-05), not a password polkit asks.
+    pub fn network(&self) -> bool {
+        look::network::is(&self.asked.action)
+    }
+
+    /// A question of the keyring's prompter (lot UX-04): the keyring's password, GnuPG's
+    /// passphrase, a new password, a yes or a no.
+    pub fn keyring(&self) -> bool {
+        look::keyring::is(&self.asked.action)
+    }
+
+    /// A new password, typed twice.
+    pub fn new_password(&self) -> bool {
+        self.asked.action == look::keyring::NEW
+    }
+
+    /// A question a click answers, without anything typed: a Bluetooth question, a yes or a
+    /// no of the keyring.
+    pub fn typed(&self) -> bool {
+        !self.bluetooth() && self.asked.action != look::keyring::CONFIRM
+    }
+
+    /// A question of the Bluetooth agent (lot UX-06): a code to look at and a click, no
+    /// password.
+    pub fn bluetooth(&self) -> bool {
+        look::bluetooth::is(&self.asked.action)
+    }
+
+    /// The code a Bluetooth question shows, as it reads.
+    pub fn code(&self) -> Option<String> {
+        let code = self.asked.details.get(bluetooth_agent::DETAIL_CODE)?;
+        self.bluetooth().then(|| look::bluetooth::spaced(code))
+    }
+
+    /// Whether a click may answer at `now`. A password is typed first, which takes its
+    /// time; a Bluetooth question comes by itself, and a click meant for what was under it
+    /// must not accept: it waits `ARMING`.
+    pub fn armed(&self, now: Duration) -> bool {
+        let seen = now.saturating_sub(self.since);
+        match self.typed() {
+            true => true,
+            false if self.bluetooth() => seen >= look::bluetooth::ARMING,
+            false => seen >= look::keyring::ARMING,
+        }
+    }
+
+    /// Whether there is something to send at `now`: a password typed, or a Bluetooth
+    /// question that can be accepted.
+    pub fn ready(&self, now: Duration) -> bool {
+        if self.phase != Phase::Asking {
+            return false;
+        }
+        if self.bluetooth() {
+            return look::bluetooth::accept(&self.asked.action).is_some() && self.armed(now);
+        }
+        match self.asked.action.as_str() {
+            look::keyring::CONFIRM => self.armed(now),
+            // Twice the same; an empty one is an answer (a keyring left without encryption:
+            // the keyring asks to confirm it).
+            look::keyring::NEW => self.again == self.password,
+            _ => !self.password.is_empty(),
+        }
+    }
+
+    /// The button that answers: « Autoriser », « Se connecter » for a network, « Confirmer »
+    /// for a pairing; none for a code that is only shown.
+    pub fn answer_label(&self) -> Option<&str> {
+        if self.bluetooth() {
+            return look::bluetooth::accept(&self.asked.action).map(|label| label.get());
+        }
+        if self.keyring() {
+            // The caller's label (« Déverrouiller »), else ours.
+            let said = self.asked.details.get(prompter::DETAIL_CONTINUE);
+            return Some(said.map_or_else(
+                || look::keyring::accept(&self.asked.action).get(),
+                String::as_str,
+            ));
+        }
+        Some(match self.network() {
+            true => look::network::CONNECT.get(),
+            false => texts::ALLOW.get(),
+        })
+    }
+
+    /// The button that gives up: « Annuler »; « Refuser » or « Fermer » for a Bluetooth
+    /// question.
+    pub fn cancel_label(&self) -> &str {
+        if let Some(said) = self.asked.details.get(prompter::DETAIL_CANCEL)
+            && self.keyring()
+        {
+            return said;
+        }
+        match self.bluetooth() {
+            true => look::bluetooth::refuse(&self.asked.action).get(),
+            false => texts::CANCEL.get(),
+        }
+    }
+
+    /// The password, taken out of the field and wiped with it; its second typing wiped too.
     fn take_password(&mut self) -> Secret {
+        drop(Secret::new(std::mem::take(&mut self.again)));
         Secret::new(std::mem::take(&mut self.password))
     }
 }
@@ -189,6 +423,8 @@ pub enum Hint {
     Checking,
     Allowed,
     Said,
+    /// « Verr. Maj activé », while nothing else is to say (lot D-80d).
+    CapsLock,
 }
 
 /// The agent's interface: one question at a time, the others waiting.
@@ -214,6 +450,8 @@ pub struct Sheet {
     closing: Option<Fade>,
     origin: Instant,
     now: Duration,
+    /// Caps Lock followed in the compositor's file (lot D-80d); never on without it.
+    pub caps_lock: CapsLock,
 }
 
 impl Sheet {
@@ -231,6 +469,7 @@ impl Sheet {
             closing: None,
             origin: Instant::now(),
             now: Duration::ZERO,
+            caps_lock: CapsLock::default(),
         }
     }
 
@@ -272,7 +511,7 @@ impl Sheet {
 
     /// The horizontal offset of the field while it shakes after a wrong password.
     pub fn shake(&self) -> f32 {
-        if motion::reduced() {
+        if motion::still() {
             return 0.0;
         }
         self.question
@@ -290,6 +529,8 @@ impl Sheet {
         if self.surface.is_none() {
             return false;
         }
+        // A Bluetooth question's answer comes alive after a moment: drawn again then.
+        let arming = self.question.as_ref().is_some_and(|q| !q.armed(self.now));
         let shaking = self.question.as_ref().is_some_and(|q| {
             q.shaken
                 .is_some_and(|at| self.now.saturating_sub(at) < sherlock_ui::lock::screen::SHAKE)
@@ -299,6 +540,7 @@ impl Sheet {
             .as_ref()
             .is_some_and(|q| matches!(q.phase, Phase::Allowed(_)));
         shaking
+            || arming
             || allowed
             || self.closing.is_some()
             || !self.opened.is_done(self.now, look::PRECISION)
@@ -329,8 +571,9 @@ impl Sheet {
             Message::Surface(id) if Some(id) == self.surface => {
                 let now = self.clock();
                 // « Réduire les animations »: the sheet is there at once.
-                let from = if motion::reduced() { 1.0 } else { 0.0 };
+                let from = if motion::still() { 1.0 } else { 0.0 };
                 self.opened = Animation::new(look::OPEN_SPRING, from, 1.0, now);
+                self.caps_lock.refresh();
                 return operation::focus(PASSWORD);
             }
             Message::Asker(cookie, asker) => {
@@ -345,6 +588,21 @@ impl Sheet {
                     && question.phase == Phase::Asking
                 {
                     question.password = password;
+                }
+            }
+            Message::TypedAgain(password) => {
+                if let Some(question) = &mut self.question
+                    && question.phase == Phase::Asking
+                {
+                    question.again = password;
+                }
+            }
+            Message::Choice(chosen) => {
+                if let Some(question) = &mut self.question
+                    && question.phase == Phase::Asking
+                    && let Some(choice) = &question.asked.choice
+                {
+                    choice.set(chosen);
                 }
             }
             Message::Reveal => {
@@ -369,6 +627,9 @@ impl Sheet {
                 }
             }
             Message::Focus(direction) => return focus::advance(direction),
+            Message::Keys => {
+                self.caps_lock.refresh();
+            }
             Message::Frame(at) => return self.frame(at),
             Message::Theme(theme) => color::set_active(theme),
             _ => {}
@@ -376,11 +637,11 @@ impl Sheet {
         Task::none()
     }
 
-    /// Sends the password typed.
+    /// Sends the password typed, or the acceptance of a Bluetooth question.
     fn submit(&mut self) {
+        let now = self.clock();
         if let Some(question) = &mut self.question
-            && question.phase == Phase::Asking
-            && !question.password.is_empty()
+            && question.ready(now)
         {
             let password = question.take_password();
             question.phase = Phase::Checking;
@@ -442,7 +703,8 @@ impl Sheet {
     fn show(&mut self, asked: Asked) -> Task<Message> {
         tracing::info!(action = asked.action, "a password asked");
         let (cookie, subject, apps) = (asked.cookie.clone(), asked.subject, self.apps);
-        self.question = Some(Question::new(asked));
+        let now = self.clock();
+        self.question = Some(Question::new(asked, now));
         self.closing = None;
         // The application that asks: read from `/proc` and the desktop entries, on the pool.
         let asker = Task::perform(
@@ -472,7 +734,7 @@ impl Sheet {
             return Task::none();
         }
         drop(question.take_password());
-        if allowed && !motion::reduced() {
+        if allowed && !motion::still() {
             // Said, then gone (`frame`).
             question.phase = Phase::Allowed(now);
             return Task::none();
@@ -486,7 +748,7 @@ impl Sheet {
             return self.show(asked);
         }
         self.question = None;
-        if motion::reduced() {
+        if motion::still() {
             return self.remove();
         }
         let now = self.clock();
@@ -570,6 +832,12 @@ impl Sheet {
     }
 
     /// The card of `question`.
+    /// « Verr. Maj activé » under a password field while Caps Lock is on (lot D-80d).
+    fn caps_hint(&self, question: &Question) -> Option<(Hint, String)> {
+        (self.caps_lock.on() && !question.bluetooth())
+            .then(|| (Hint::CapsLock, caps_lock::ON.get().to_owned()))
+    }
+
     pub fn view_card<'a>(&'a self, question: &'a Question) -> Element<'a, Message> {
         let p = color::palette();
         let asking = question.phase == Phase::Asking;
@@ -597,7 +865,11 @@ impl Sheet {
             );
         }
         let typed: Option<fn(String) -> Message> = asking.then_some(Message::Typed);
-        let field = ui::text_field(texts::PASSWORD.get(), &question.password, typed)
+        let placeholder = match question.new_password() {
+            true => look::keyring::FIELD_NEW,
+            false => texts::PASSWORD,
+        };
+        let field = ui::text_field(placeholder.get(), &question.password, typed)
             .id(PASSWORD)
             .secure(!question.reveal)
             .on_submit(Message::Submit)
@@ -609,11 +881,40 @@ impl Sheet {
         };
         let eye = ui::icon_button(eye, label, asking.then_some(Message::Reveal));
         let dx = self.shake();
-        let ask = row![field, eye]
-            .spacing(metrics::GAP_INLINE / 2.0)
-            .align_y(Alignment::Center);
-        let ask = reveal(ask).offset(dx, 0.0);
-        let ready = (asking && !question.password.is_empty()).then_some(Message::Submit);
+        let ask: Element<'a, Message> = match question.bluetooth() {
+            // No password: the code, when there is one.
+            true => view_code(question.code()),
+            false => {
+                let ask = row![field, eye]
+                    .spacing(metrics::GAP_INLINE / 2.0)
+                    .align_y(Alignment::Center);
+                let mut ask = column![ask].spacing(metrics::GAP_TIGHT * 3.0);
+                if question.new_password() {
+                    // Typed again, under the first and as wide as it.
+                    let typed: Option<fn(String) -> Message> =
+                        asking.then_some(Message::TypedAgain);
+                    let again = look::keyring::FIELD_AGAIN.get();
+                    let again = ui::text_field(again, &question.again, typed)
+                        .secure(!question.reveal)
+                        .on_submit(Message::Submit)
+                        .width(Length::Fill);
+                    let beside = Space::new().width(metrics::ICON_BUTTON);
+                    ask = ask.push(row![again, beside].spacing(metrics::GAP_INLINE / 2.0));
+                }
+                reveal(ask).offset(dx, 0.0).into()
+            }
+        };
+        // The box to tick beside the answer (« Déverrouiller à chaque connexion »).
+        let choice = question.asked.choice.as_ref().map(|choice| {
+            let toggled: Option<fn(bool) -> Message> = asking.then_some(Message::Choice);
+            row![
+                ui::toggle(choice.chosen(), toggled),
+                ui::body(choice.label.clone()).width(Length::Fill),
+            ]
+            .spacing(metrics::GAP_INLINE)
+            .align_y(Alignment::Center)
+        });
+        let ready = question.ready(self.now).then_some(Message::Submit);
         let cancel = (!matches!(question.phase, Phase::Allowed(_))).then_some(Message::Cancel);
         let chevron = if question.details {
             Icon::ChevronDown
@@ -636,20 +937,41 @@ impl Sheet {
         .style(sherlock_ui::theme::icon_button);
         let details =
             focus::Focusable::new(details, Some(Message::Details), metrics::ICON_BUTTON_RADIUS);
-        let buttons = row![
+        let mut buttons = row![
             details,
             Space::new().width(Length::Fill),
-            ui::secondary_button(texts::CANCEL.get(), cancel),
-            ui::primary_button(texts::ALLOW.get(), ready),
+            ui::secondary_button(question.cancel_label(), cancel),
         ]
         .spacing(metrics::BUTTON_STACK_GAP)
         .align_y(Alignment::Center);
+        if let Some(label) = question.answer_label() {
+            buttons = buttons.push(ui::primary_button(label, ready));
+        }
+        let glyph = match question.bluetooth() {
+            true => Icon::Bluetooth,
+            false => Icon::Lock,
+        };
+        let shows = match question.bluetooth() {
+            true => question.code().is_some(),
+            false => question.typed(),
+        };
         let mut content = column![
-            container(view_icon(question.asker.as_ref())).center_x(Length::Fill),
+            container(view_icon(question.asker.as_ref(), glyph)).center_x(Length::Fill),
             head,
-            column![ask, view_hint(question.hint())].spacing(metrics::GAP_TIGHT * 3.0),
+            match shows {
+                true => column![
+                    ask,
+                    view_hint(question.hint().or_else(|| self.caps_hint(question)))
+                ],
+                // Nothing to look at but the sentence and its caution.
+                false => column![view_hint(question.hint())],
+            }
+            .spacing(metrics::GAP_TIGHT * 3.0),
         ]
         .spacing(look::GAP);
+        if let Some(choice) = choice {
+            content = content.push(choice);
+        }
         if question.details {
             content = content.push(view_details(question.detail_lines()));
         }
@@ -664,8 +986,31 @@ impl Sheet {
     }
 }
 
-/// The application's icon with a small lock on its corner, or a lock alone in a disc.
-fn view_icon<'a>(asker: Option<&Asker>) -> Element<'a, Message> {
+/// The code of a Bluetooth question, large enough to be compared at a glance; nothing when
+/// the question has none (a service).
+fn view_code<'a>(code: Option<String>) -> Element<'a, Message> {
+    let p = color::palette();
+    let Some(code) = code else {
+        return Space::new().into();
+    };
+    container(
+        text(code)
+            .font(typography::CODE_MEDIUM)
+            .size(look::bluetooth::CODE_SIZE),
+    )
+    .center_x(Length::Fill)
+    .padding(look::bluetooth::CODE_PADDING)
+    .style(move |_: &iced::Theme| container::Style {
+        background: Some(iced::Background::Color(p.field.into())),
+        border: iced::border::rounded(look::DETAILS_RADIUS),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// The glyph of what is asked (a lock, the Bluetooth rune), or the application's icon with
+/// the glyph on its corner.
+fn view_icon<'a>(asker: Option<&Asker>, glyph: Icon) -> Element<'a, Message> {
     let p = color::palette();
     let disc = |side: f32, fill: color::Color| {
         move |_: &iced::Theme| container::Style {
@@ -675,13 +1020,13 @@ fn view_icon<'a>(asker: Option<&Asker>) -> Element<'a, Message> {
         }
     };
     let Some(icon) = asker.and_then(|asker| asker.icon.as_deref()) else {
-        return container(ui::icon(Icon::Lock, look::LOCK_GLYPH, p.accent_text))
+        return container(ui::icon(glyph, look::LOCK_GLYPH, p.accent_text))
             .center(look::ICON)
             .style(disc(look::ICON, p.field))
             .into();
     };
     let picture = sherlock_ui::raster::app_icon(&svg::Handle::from_path(icon), look::ICON);
-    let badge = container(ui::icon(Icon::Lock, look::BADGE_GLYPH, p.accent_text))
+    let badge = container(ui::icon(glyph, look::BADGE_GLYPH, p.accent_text))
         .center(look::BADGE)
         .style(disc(look::BADGE, p.card));
     stack![
@@ -709,6 +1054,7 @@ fn view_hint<'a>(hint: Option<(Hint, String)>) -> Element<'a, Message> {
     let glyph: Element<'a, Message> = match kind {
         Hint::Checking => ui::spinner(look::HINT_GLYPH),
         Hint::Allowed => ui::icon(Icon::Check, look::HINT_GLYPH, tint).into(),
+        Hint::CapsLock => ui::icon(Icon::CapsLock, look::HINT_GLYPH, tint).into(),
         Hint::Fingerprint => {
             let document = look::glyph(look::FINGERPRINT).into_bytes();
             svg(svg::Handle::from_memory(document))
@@ -776,7 +1122,7 @@ pub fn view_warm_up<'a>() -> Element<'a, Message> {
 }
 
 /// Escape cancels and Tab moves the focus, whatever has it; Enter is the field's and the
-/// focused button's.
+/// focused button's. The other keys, pressed or released, read Caps Lock again (lot D-80d).
 pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
     let Event::Keyboard(event) = event else {
         return None;
@@ -788,5 +1134,11 @@ pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
     {
         return Some(Message::Cancel);
     }
-    focus::tab(event).map(Message::Focus)
+    let key = matches!(
+        event,
+        keyboard::Event::KeyPressed { .. } | keyboard::Event::KeyReleased { .. }
+    );
+    focus::tab(event)
+        .map(Message::Focus)
+        .or(key.then_some(Message::Keys))
 }

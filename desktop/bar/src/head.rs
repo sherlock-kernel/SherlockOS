@@ -66,7 +66,7 @@ impl Head {
 
     /// Frames are needed: shown, and breathing.
     pub fn running(&self) -> bool {
-        self.shown && self.dot().moving(sherlock_ui::motion::reduced())
+        self.shown && self.dot().moving(sherlock_ui::motion::still())
     }
 }
 

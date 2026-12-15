@@ -10,11 +10,13 @@
 //! that feature. The gallery lives in `examples/gallery`. See
 //! `docs/sherlock-ui.md`.
 
+pub mod access;
 pub mod app_icon;
 pub mod apps;
 pub mod ask;
 pub mod auth;
 pub mod blur;
+pub mod caps_lock;
 pub mod categories;
 pub mod click;
 pub mod clipboard;
@@ -28,6 +30,7 @@ pub mod decorations;
 pub mod dock;
 pub mod drag;
 pub mod earbuds;
+pub mod dynamic_lock;
 pub mod evidence;
 pub mod games;
 pub mod games_compat;
@@ -55,6 +58,7 @@ pub mod panels;
 pub mod pictograms;
 pub mod presence;
 pub mod projection;
+pub mod said;
 pub mod screen_off;
 pub mod screen_share;
 pub mod screenshot;

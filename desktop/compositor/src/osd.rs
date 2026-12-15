@@ -126,6 +126,8 @@ impl Shown {
 pub struct Osd {
     shown: Option<Shown>,
     hide: Option<smithay::reexports::calloop::RegistrationToken>,
+    /// How many times something was shown (the tests).
+    shows: u32,
 }
 
 fn fraction(level: &Level) -> f64 {
@@ -159,6 +161,7 @@ impl Osd {
         output: Option<Output>,
         now: Duration,
     ) {
+        self.shows += 1;
         let to = fraction(&level);
         let presence = self.shown.as_ref().map_or(0.0, |s| s.presence.value(now));
         let enter = Fade::eased(
@@ -186,6 +189,9 @@ impl Osd {
                 });
             }
         }
+        // The stretch goes and comes back: when nothing may move there is none, the gauge
+        // at its end says it (lot UX-03).
+        let against = against.filter(|_| !sherlock_ui::motion::still());
         if let (Some(shown), Some(edge)) = (&mut self.shown, against) {
             shown.push(edge, now);
         }
@@ -308,6 +314,11 @@ impl State {
     /// What the on-screen display shows, while it is on screen.
     pub fn osd_level(&self) -> Option<Level> {
         self.osd.level()
+    }
+
+    /// How many times the on-screen display was asked to show something (the tests).
+    pub fn osd_shows(&self) -> u32 {
+        self.osd.shows
     }
 
     /// How far it is stretched now (`Osd::stretch`).
@@ -481,13 +492,17 @@ pub fn draw(look: &Look) -> Option<Pixmap> {
             let to = (start + look.fill as f32 - thickness).max(start);
             line(&mut pixmap, (start, to, middle), thickness, fill);
         }
-    } else if let Some(font) = font() {
-        let text = if look.muted {
-            ui::MICROPHONE_OFF.get()
-        } else {
-            ui::MICROPHONE_ON.get()
-        };
-        raster::title(&mut pixmap, font, text, (left, wf, middle), s, colors.icon);
+    } else if let (Some(font), Some(words)) = (font(), look.kind.words(look.muted)) {
+        // « Micro coupé », « Verr. Maj activé »: within the padding of the pill.
+        let end = wf - ui::PADDING * s;
+        raster::title(
+            &mut pixmap,
+            font,
+            words.get(),
+            (left, end, middle),
+            s,
+            colors.icon,
+        );
     }
     Some(pixmap)
 }

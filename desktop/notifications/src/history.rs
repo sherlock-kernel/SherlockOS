@@ -15,9 +15,11 @@ use crate::model::{Notification, Urgency};
 pub const PATH: &str = "/org/sherlockos/Notifications";
 pub const INTERFACE: &str = "org.sherlockos.Notifications.History";
 
-/// One notification of the history, as `List` sends it (`(usssa(ss)bxb)`): id, application,
-/// title, body as plain text, actions as key and label, whether it is still open, the time it
-/// came in seconds since 1970, whether it is critical.
+/// One notification of the history, as `List` sends it (`(usssa(ss)bxbs)`): id, application
+/// (empty when unknown), title, body as plain text, actions as key and label, whether it is
+/// still open, the time it came in seconds since 1970, whether it is critical, the icon of its
+/// application (the `Icon` of its desktop file, a theme name or a path; empty without one).
+/// The application and its icon are the ones the daemon found (lot Q-292).
 pub type Entry = (
     u32,
     String,
@@ -27,6 +29,7 @@ pub type Entry = (
     bool,
     i64,
     bool,
+    String,
 );
 
 /// The history entry of `note`.
@@ -38,13 +41,14 @@ pub fn entry(note: &Notification, open: bool) -> Entry {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
     (
         note.id,
-        note.app_name.clone(),
+        note.origin.name.clone(),
         note.summary.clone(),
         body,
         note.actions.clone(),
         open,
         received,
         note.urgency == Urgency::Critical,
+        note.origin.icon_name.clone().unwrap_or_default(),
     )
 }
 
