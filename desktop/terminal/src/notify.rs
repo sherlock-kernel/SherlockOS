@@ -55,6 +55,25 @@ pub fn said(block: &Block) -> Said {
     }
 }
 
+/// The least time between two notifications a pane's programs ask for.
+pub const PROGRAM_GAP: Duration = Duration::from_secs(3);
+
+/// What a program's notification says: its title, else the terminal's name for it.
+pub fn from_program(title: String, body: String) -> Said {
+    let title = if title.is_empty() {
+        sherlock_ui::i18n::Tr("terminal-program-notify")
+            .get()
+            .to_owned()
+    } else {
+        title
+    };
+    Said {
+        title,
+        body,
+        failed: false,
+    }
+}
+
 /// Sends `said` off the window's thread; the receiver gets the pane when the notification is
 /// clicked, and is dropped when it closes otherwise.
 pub fn send(said: Said, pane: PaneId) -> oneshot::Receiver<PaneId> {
