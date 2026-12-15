@@ -18,6 +18,10 @@ async-io = "=2.6.0"
 file-chooser = { path = "../file-chooser" }
 # The theme of the appearance file, read once by the picker (workspace crate).
 appearance-config = { path = "../appearance-config" }
+# The application chooser (lot UX-07c): the names of the applications the portal lists, from their
+# desktop entries, and their icons' files (workspace crates).
+mime-apps = { path = "../mime-apps" }
+icon-theme = { path = "../icon-theme" }
 # The picker's window, as the launcher draws it, with the thumbnails as pixels (docs/bar.md).
 iced = { version = "=0.14.0", default-features = false, features = [
     "advanced",
