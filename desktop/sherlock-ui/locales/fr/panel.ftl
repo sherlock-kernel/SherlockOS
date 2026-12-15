@@ -119,7 +119,7 @@ panel-until = Jusqu’à { $time }
 panel-security-none = Aucune
 panel-security-wpa2 = WPA2
 panel-security-wpa3 = WPA3
-panel-forget-network-question = Oublier { $name } ? Tu devras saisir à nouveau son mot de passe.
+panel-forget-network-question = Oublier { $name } ? Tu devras saisir à nouveau son mot de passe.
 panel-profile-saver = Économie
 panel-profile-balanced = Équilibré
 panel-profile-performance = Performance
@@ -130,9 +130,9 @@ panel-battery-plugged = { $value } · branchée
 panel-minutes = { $minutes } min
 panel-hours = { $hours } h
 panel-hours-minutes = { $hours } h { $minutes }
-panel-confirm-code = { $name } affiche-t-il ce code ?
+panel-confirm-code = { $name } affiche-t-il ce code ?
 panel-type-code = Tape ce code sur { $name }, puis Entrée.
-panel-forget-question = Oublier { $name } ? Tu devras l'appairer à nouveau.
+panel-forget-question = Oublier { $name } ? Tu devras l'appairer à nouveau.
 panel-devices = { $count ->
     [one] { $count } appareil
    *[other] { $count } appareils

@@ -169,9 +169,11 @@ impl State {
         }
     }
 
-    /// A device was plugged in: a touchpad takes the setting.
+    /// A device was plugged in: a touchpad takes the setting, a keyboard the LEDs.
     pub(crate) fn input_device_added(&mut self, mut device: input::Device) {
         tracing::info!(name = device.name(), "input device");
+        // A keyboard lights the lock keys' LEDs (lot D-80a).
+        self.keyboard_added(&device);
         if is_touchpad(&device) {
             apply(&mut device, &self.touchpad.config);
             self.touchpad.devices.push(device);
@@ -179,6 +181,7 @@ impl State {
     }
 
     pub(crate) fn input_device_removed(&mut self, device: &input::Device) {
+        self.keyboard_removed(device);
         self.touchpad.devices.retain(|d| d != device);
     }
 }
