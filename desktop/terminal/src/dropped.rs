@@ -208,9 +208,55 @@ pub fn save_png(folder: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     Err(std::io::Error::other("no free name"))
 }
 
+/// Where an Alt+drop goes (lot T-07b): the one folder dropped, or the folder of the one file.
+/// `None`: text, or more than one path.
+pub fn cd_target(dropped: &Dropped) -> Option<PathBuf> {
+    let Dropped::Paths(paths) = dropped else {
+        return None;
+    };
+    let [path] = paths.as_slice() else {
+        return None;
+    };
+    if path.is_dir() {
+        Some(path.clone())
+    } else {
+        path.parent().map(Path::to_path_buf)
+    }
+}
+
+/// The command an Alt+drop runs: `cd -- <folder>`, quoted as a drop types it.
+pub fn cd_command(folder: &Path) -> String {
+    format!("cd -- {}", quoted(folder))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_alt_drop_goes_to_the_folder_dropped_or_to_the_file_s() {
+        let home = std::env::temp_dir().join(format!("inquiry-cd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("Mes projets")).unwrap();
+        std::fs::write(home.join("Mes projets/notes.txt"), "x").unwrap();
+        let one = |p: PathBuf| Dropped::Paths(vec![p]);
+        assert_eq!(
+            cd_target(&one(home.join("Mes projets"))),
+            Some(home.join("Mes projets"))
+        );
+        assert_eq!(
+            cd_target(&one(home.join("Mes projets/notes.txt"))),
+            Some(home.join("Mes projets"))
+        );
+        let two = Dropped::Paths(vec![home.clone(), home.join("Mes projets")]);
+        assert_eq!(cd_target(&two), None);
+        assert_eq!(cd_target(&Dropped::Text("ls".into())), None);
+        assert_eq!(
+            cd_command(&home.join("Mes projets")),
+            format!("cd -- '{}/Mes projets'", home.display())
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     fn types(list: &[&str]) -> Vec<String> {
         list.iter().map(|t| (*t).to_owned()).collect()

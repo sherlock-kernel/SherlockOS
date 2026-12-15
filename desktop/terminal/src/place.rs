@@ -1,6 +1,10 @@
 //! Where each pane is drawn in the window (lot T-03): a drop lands in the pane under the
 //! pointer, and a drag over the window is not seen by iced (the pointer leaves the window for
 //! the drag). The wrapper draws its content as it is and notes its bounds.
+//!
+//! It also notes the heights of the blocks of a pane and of their scroll area (lot T-09): the
+//! keyboard moves from block to block, and the area scrolls to the one chosen. A height is
+//! noted at layout, where every block is measured, drawn or not.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,6 +18,26 @@ use crate::pane::PaneId;
 /// The panes' places at the last frame, in logical pixels of the window.
 pub type Places = RefCell<HashMap<PaneId, Rectangle>>;
 
+/// What a height is of, in a pane's list of blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Spot {
+    /// A finished block, by its id.
+    Block(u64),
+    /// The running command's block.
+    Running,
+    /// The scroll area itself: what is seen of the list.
+    Area,
+}
+
+/// The heights of the last layout, in logical pixels.
+pub type Heights = RefCell<HashMap<(PaneId, Spot), f32>>;
+
+/// What the wrapper notes.
+enum Record<'a> {
+    Bounds(PaneId, &'a Places),
+    Height((PaneId, Spot), &'a Heights),
+}
+
 /// The pane of `places` that holds `at`.
 pub fn pane_at(places: &Places, at: iced::Point) -> Option<PaneId> {
     places
@@ -25,8 +49,7 @@ pub fn pane_at(places: &Places, at: iced::Point) -> Option<PaneId> {
 
 /// `content`, its bounds noted in `places` under `id` at each frame.
 pub struct Placed<'a, Message, Theme, Renderer> {
-    id: PaneId,
-    places: &'a Places,
+    record: Record<'a>,
     content: Element<'a, Message, Theme, Renderer>,
 }
 
@@ -37,8 +60,20 @@ impl<'a, Message, Theme, Renderer> Placed<'a, Message, Theme, Renderer> {
         content: impl Into<Element<'a, Message, Theme, Renderer>>,
     ) -> Self {
         Self {
-            id,
-            places,
+            record: Record::Bounds(id, places),
+            content: content.into(),
+        }
+    }
+
+    /// `content`, its height noted in `heights` under `(pane, spot)` at each layout.
+    pub fn height(
+        pane: PaneId,
+        spot: Spot,
+        heights: &'a Heights,
+        content: impl Into<Element<'a, Message, Theme, Renderer>>,
+    ) -> Self {
+        Self {
+            record: Record::Height((pane, spot), heights),
             content: content.into(),
         }
     }
@@ -71,9 +106,14 @@ where
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.content
+        let node = self
+            .content
             .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+            .layout(&mut tree.children[0], renderer, limits);
+        if let Record::Height(key, heights) = &self.record {
+            heights.borrow_mut().insert(*key, node.size().height);
+        }
+        node
     }
 
     fn draw(
@@ -86,7 +126,9 @@ where
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.places.borrow_mut().insert(self.id, layout.bounds());
+        if let Record::Bounds(id, places) = &self.record {
+            places.borrow_mut().insert(*id, layout.bounds());
+        }
         self.content.as_widget().draw(
             &tree.children[0],
             renderer,
@@ -177,5 +219,42 @@ where
 {
     fn from(placed: Placed<'a, Message, Theme, Renderer>) -> Self {
         Element::new(placed)
+    }
+}
+
+/// Where the list of blocks scrolls to show the block `index` of `heights` at the top of its
+/// area, `margin` above it: the distance from the end of the list, as the area keeps it (it
+/// is anchored at the bottom). `heights` are the blocks' and the running one's, in order,
+/// `gap` between them, `bottom` after the last. 0: the end of the list.
+pub fn offset_for(
+    heights: &[f32],
+    index: usize,
+    gap: f32,
+    bottom: f32,
+    area: f32,
+    margin: f32,
+) -> f32 {
+    let Some(below) = heights.get(index..) else {
+        return 0.0;
+    };
+    let below: f32 = below.iter().sum::<f32>() + gap * (below.len() as f32 - 1.0) + bottom;
+    (below - area + margin).max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offset_for;
+
+    #[test]
+    fn the_chosen_block_comes_to_the_top_of_the_area() {
+        // Three blocks of 100, 300 and 50, 10 between them and after: an area of 200.
+        let heights = [100.0, 300.0, 50.0];
+        // The first: 100 + 300 + 50, 2 gaps and 10 at the end below its top (480); 200 of it
+        // seen, 10 above it.
+        assert_eq!(offset_for(&heights, 0, 10.0, 10.0, 200.0, 10.0), 290.0);
+        assert_eq!(offset_for(&heights, 1, 10.0, 10.0, 200.0, 10.0), 180.0);
+        // The last one is seen at the end already.
+        assert_eq!(offset_for(&heights, 2, 10.0, 10.0, 200.0, 10.0), 0.0);
+        assert_eq!(offset_for(&heights, 3, 10.0, 10.0, 200.0, 10.0), 0.0);
     }
 }

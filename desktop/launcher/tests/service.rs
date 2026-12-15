@@ -67,7 +67,9 @@ mod tests {
             (vec![Box::new(apps()) as Box<dyn Source>], walked)
         });
         let (_, receiver) = mpsc::unbounded();
+        // Never the session's conversations' service: a question asked here would reach it.
         let launcher = Launcher::new(vec![Box::new(apps())], spawn)
+            .with_conversations(None)
             .resident(Inbox::from_receiver(receiver), reload);
         (launcher, reloads)
     }
@@ -157,6 +159,106 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The resume row's title, when the panel shows it.
+    fn resume_row(launcher: &Launcher) -> Option<String> {
+        launcher
+            .hits()
+            .find(|h| h.action == launcher::source::Action::Resume)
+            .map(|h| h.title.clone())
+    }
+
+    /// Lot A-40: Super or Super + Space over Sherlock's panel come back to an empty search,
+    /// its field focused, instead of closing; the conversation is one key away, and never shows
+    /// again by itself at an opening.
+    #[test]
+    fn the_shortcut_over_sherlock_s_panel_comes_back_to_a_new_search() {
+        let (mut launcher, _) = resident();
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        let _ = launcher.update(Message::Query("disque plein".into()));
+        let _ = launcher.update(Message::Key(app::Key::Tab));
+        assert!(launcher.sherlock, "Tab hands the search to Sherlock");
+        assert_eq!(launcher.conversation.exchanges.len(), 1);
+        assert_eq!(launcher.conversation.exchanges[0].request, "disque plein");
+        let _ = launcher.update(Message::Request("et ensuite".into()));
+        // The shortcut: a new search, shown, empty; the conversation kept.
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        assert!(launcher.shown() && !launcher.closing, "not closed");
+        assert!(!launcher.sherlock);
+        assert_eq!(launcher.query, "");
+        assert_eq!(
+            resume_row(&launcher).as_deref(),
+            Some(look::text::RESUME.get())
+        );
+        let line = launcher.hits().next().and_then(|h| h.subtitle.clone());
+        assert!(
+            line.is_some_and(|l| l.contains("disque plein")),
+            "its last request"
+        );
+        // Tab on the empty search brings it back as it was left, the draft included.
+        let _ = launcher.update(Message::Key(app::Key::Tab));
+        assert!(launcher.sherlock);
+        assert_eq!(launcher.conversation.exchanges.len(), 1);
+        assert_eq!(launcher.request, "et ensuite");
+        // Escape comes back to the same new search; Enter on the row brings it back too.
+        let _ = launcher.update(Message::Key(app::Key::Escape));
+        assert!(!launcher.sherlock && launcher.shown());
+        assert_eq!(launcher.query, "");
+        let _ = launcher.update(Message::Key(app::Key::Enter));
+        assert!(launcher.sherlock && launcher.shown());
+        // Hidden over the panel (a click beside, the dock), shown again: a search.
+        let _ = launcher.update(Message::Service(Request::Hide));
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        assert!(launcher.shown() && !launcher.sherlock);
+        assert_eq!(launcher.query, "");
+        assert!(launcher.journal.is_none());
+        assert!(resume_row(&launcher).is_some());
+        // On a search, the shortcut still closes.
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        assert!(launcher.closing);
+    }
+
+    /// Lot A-40: a question from the search is a new conversation; the old one stays in the
+    /// application's history. A conversation older than `RESUME_FOR` is not offered again.
+    #[test]
+    fn a_new_question_starts_a_new_conversation_and_an_old_one_is_not_offered() {
+        let (mut launcher, _) = resident();
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        let _ = launcher.update(Message::Query("première".into()));
+        let _ = launcher.update(Message::Key(app::Key::Tab));
+        let _ = launcher.update(Message::Request("brouillon".into()));
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        let _ = launcher.update(Message::Query("seconde".into()));
+        let _ = launcher.update(Message::Key(app::Key::Tab));
+        let requests: Vec<_> = launcher
+            .conversation
+            .exchanges
+            .iter()
+            .map(|e| e.request.as_str())
+            .collect();
+        assert_eq!(requests, ["seconde"]);
+        assert_eq!(launcher.request, "", "the draft went with its conversation");
+        // An alert's request is a conversation of its own too.
+        let _ = launcher.update(Message::Service(Request::Ask("Fais de la place".into())));
+        assert!(launcher.conversation.exchanges.is_empty());
+        assert_eq!(launcher.request, "Fais de la place");
+        // Half an hour later, nothing to resume: Tab does nothing, no row shows.
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        let _ = launcher.update(Message::Query("plus tard".into()));
+        let _ = launcher.update(Message::Key(app::Key::Tab));
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        assert!(resume_row(&launcher).is_some());
+        let later = Instant::now() + look::RESUME_FOR + Duration::from_secs(1);
+        let _ = launcher.update(Message::Frame(later));
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        assert!(launcher.shown() && resume_row(&launcher).is_none());
+        let _ = launcher.update(Message::Key(app::Key::Tab));
+        assert!(!launcher.sherlock);
+        // A click on Sherlock's head then opens a new conversation, not the old one.
+        let _ = launcher.update(Message::Service(Request::Sherlock));
+        assert!(launcher.sherlock && launcher.conversation.exchanges.is_empty());
+    }
+
     #[test]
     fn escape_and_a_start_hide_a_resident_launcher_without_ending_it() {
         let (mut launcher, _) = resident();
@@ -221,13 +323,52 @@ mod tests {
 
     /// Spawns the launcher binary as a second press would, with `dir` as its runtime folder only.
     fn press(dir: &Path) -> std::process::Child {
+        press_with(dir, &[])
+    }
+
+    /// The program the compositor starts, with `args`.
+    fn press_with(dir: &Path, args: &[&str]) -> std::process::Child {
         Process::new(env!("CARGO_BIN_EXE_launcher"))
+            .args(args)
             .env_clear()
             .env("XDG_RUNTIME_DIR", dir)
             .env("PATH", "/usr/bin:/bin")
             .stderr(std::process::Stdio::null())
             .spawn()
             .expect("launcher started")
+    }
+
+    /// Lot A-42: Super + S and the Copilot key start `launcher --sherlock`, which hands the
+    /// service `sherlock`: his panel opens on an empty field, a second press closes it, and
+    /// over a search being typed the query goes to him in a new conversation.
+    #[test]
+    fn sherlock_s_key_opens_his_panel_and_hands_him_the_search() {
+        let dir = TempDir::new("sherlock-key");
+        let service = service::listen(&dir.0, service::LAUNCHER)
+            .expect("listen")
+            .expect("first");
+        let mut requests = service.spawn().expect("thread").stream();
+        let mut child = press_with(&dir.0, &["--sherlock"]);
+        assert_eq!(block_on(requests.next()), Some(Request::Sherlock));
+        assert!(child.wait().expect("ended").success());
+        let (mut launcher, _) = resident();
+        let _ = launcher.update(Message::Service(Request::Sherlock));
+        assert!(launcher.shown() && launcher.sherlock);
+        assert_eq!(launcher.request, "");
+        let _ = launcher.update(Message::Service(Request::Sherlock));
+        assert!(launcher.closing, "a second press closes it");
+        // Over a search being typed: the query goes to him.
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        let _ = launcher.update(Message::Query("pourquoi le wifi coupe".into()));
+        let _ = launcher.update(Message::Service(Request::Sherlock));
+        assert!(launcher.sherlock);
+        let asked: Vec<_> = launcher
+            .conversation
+            .exchanges
+            .iter()
+            .map(|e| e.request.as_str())
+            .collect();
+        assert_eq!(asked, ["pourquoi le wifi coupe"]);
     }
 
     #[test]

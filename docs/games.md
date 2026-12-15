@@ -1872,10 +1872,11 @@ over the game mode, the output moved to a television's HDMI, the restart.
 
 ## The password polkit asks for, in the game mode (lot J-60)
 
-KDE's polkit dialog needs a keyboard and a pointer, and shows behind a game. In the game mode the
+The desktop's password sheet (`sherlockos-auth`, lot UX-01, `docs/auth-agent.md`; KDE's dialog
+before it) needs a keyboard and a pointer. In the game mode the
 Games interface started by the session (`--session`) is the session's polkit agent itself
-(`system_services::agent`, `src/app/polkit.rs`, `src/view/auth.rs`); the session no longer starts
-KDE's there (`sherlockos-session`). It registers with polkit for its logind session
+(`system_services::agent`, `src/app/polkit.rs`, `src/view/auth.rs`); the session does not start
+the desktop's there (`sherlockos-session`). It registers with polkit for its logind session
 (`XDG_SESSION_ID`, subject `unix-session`); when another agent holds the session already, it
 leaves it to that one and says so in the journal. A question shows as a page of its own over the
 interface: « Mot de passe demandé », polkit's message (in the session's language when the action
@@ -1891,8 +1892,8 @@ Tests: `system-services/tests/agent.rs` (against a fake polkit on a private bus 
 helper: registered for the session, a second agent refused, a wrong password asked again, the
 right one accepted, cancelled by the user and by polkit, the helper never run then),
 `polkit_s_password_is_typed_with_the_controller` (`app/tests.rs`),
-`the_game_mode_starts_only_the_games_interface` (`compositor/tests/session.rs`: KDE's agent not
-started in the game mode). Captures: `captures_of_polkit_s_password`, `games-polkit-<theme>-<size>`
+`the_game_mode_starts_only_the_games_interface` (`compositor/tests/session.rs`: the desktop's
+agent not started in the game mode). Captures: `captures_of_polkit_s_password`, `games-polkit-<theme>-<size>`
 and `games-polkit-again-<theme>-<size>` (over a game). **Not verified on a machine**: a real
 polkit asking (`pkexec`, an update, NetworkManager's system connection), PAM's answer.
 

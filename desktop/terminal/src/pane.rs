@@ -186,6 +186,8 @@ impl EventListener for Listener {
 pub enum Inside {
     Container(String),
     Sandbox(String),
+    /// A saved host, through ssh (lot T-05).
+    Remote(crate::remote::Remote),
 }
 
 /// What to run in a new pane.
@@ -232,6 +234,8 @@ fn config() -> term::Config {
     term::Config {
         scrolling_history: look::SCROLLBACK,
         osc52: term::Osc52::OnlyCopy,
+        // The kitty keyboard protocol, for the programs that ask for it (lot T-13).
+        kitty_keyboard: true,
         ..term::Config::default()
     }
 }
@@ -315,6 +319,10 @@ impl Pane {
             }
             None => None,
         };
+        // ssh's helper, when the keyring holds the host's secret (`remote`).
+        if let Some(Inside::Remote(remote)) = &launch.inside {
+            env.extend(remote.env.iter().cloned());
+        }
         let options = tty::Options {
             shell,
             working_directory: launch.directory.clone().filter(|d| d.is_dir()),

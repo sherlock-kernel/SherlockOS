@@ -196,7 +196,105 @@ offers.
 - **Bounded.** 32 MiB at most, each piece awaited 5 s, read off the protocol's thread; 10,000
   files.
 
-## Keyboard
+## Saved hosts (lot T-05)
+
+![The saved hosts, Ctrl+Shift+H](terminal/terminal-hosts.png)
+
+A connection manager in the manner of Termius, on OpenSSH. The hosts are those of
+`desktop/remote-hosts` (`docs/remote-hosts.md`), which Evidence's SFTP reads too.
+
+- **Quick connect.** Ctrl+Shift+H (or « Se connecter à un hôte » in the palette) lists the
+  hosts: favourites first, then the most recent, then by name; each with its color and its
+  address, filtered by name, address or tag as typed. Enter opens a new tab running
+  `ssh <alias>`, named after the host, its dot and line in the host's color. « Modifier » on a
+  row opens its form; « Nouvel hôte… » and « Importer depuis ~/.ssh » end the list.
+- **The form.** Name, address, user, port, login (agent and keys, a key, a password), the key's
+  file, a host to go through (`ProxyJump`), tags, the tabs' color, « En tête de liste ». A value
+  OpenSSH would read as more than one word is refused, said under the form. Saving writes the
+  file and `~/.ssh/sherlockos-hosts`, included once from `~/.ssh/config` (hand-written entries
+  are never changed). A host imported from `~/.ssh/config` keeps its address and login there:
+  only its name, tags, color and place are Inquiry's.
+- **Secrets.** The password or the key's passphrase typed in the form goes to the session's
+  keyring (`org.sherlockos.RemoteHost`), never in a file. When the keyring holds it, ssh asks
+  Inquiry for it (`SSH_ASKPASS` is Inquiry itself, run with `INQUIRY_ASKPASS_HOST`,
+  `SSH_ASKPASS_REQUIRE=force`): the helper answers a password or a passphrase question only,
+  never a host key's nor a second factor's. Without it, ssh asks in the tab, as usual.
+- **Keys in one click.** « Générer une clé » makes `~/.ssh/id_ed25519_<alias>` with the
+  passphrase typed in the form (on a pseudo-terminal, never on a command line); « Copier la
+  clé publique »; « Installer sur le serveur » saves the host and opens a tab running
+  `ssh-copy-id -i <key>.pub <alias>`, where the server's password is asked once.
+- **Host keys said plainly.** Before connecting, the server's keys are read (`ssh-keyscan`) and
+  compared with `known_hosts` (hashed names too). Known: the tab opens with
+  `StrictHostKeyChecking=yes`. New: a card « Première connexion à … » shows the SHA256
+  fingerprints, « Faire confiance et se connecter » writes them. Changed: a salmon warning
+  « Attention : la clé de … a changé », what it may mean, the new fingerprints, and « Remplacer
+  la clé et se connecter » (the old key goes with `ssh-keygen -R`, kept in `known_hosts.old`).
+  Escape or « Annuler » sends nothing. Behind a jump host, or unreachable from here, ssh checks
+  the key itself, in the tab.
+
+![A changed key, before anything is sent](terminal/terminal-host-changed.png)
+
+## A long command's end (lot T-06)
+
+A command of 10 s or more that ends while Inquiry has not the keyboard (another window, another
+workspace) sends a notification: « Commande terminée » or « Commande en échec », the command's
+first line (80 characters at most) and its status as its block says it (« réussi en 3 min
+05 s », « code 101, après 42 s »). It goes through the desktop's shared sender
+(`system_services::notify::send_clickable`, lot Q-286), with `desktop-entry` `inquiry`: a click
+brings Inquiry forward, and the window shows the tab and the pane of the command. Whether the
+window has the keyboard comes from the compositor (`wl_keyboard` enter and leave, on the thread
+of the drops). The blocks give the command and its time: a shell without our integration (`ssh`
+to another machine, another shell) sends none. Nothing but the command line goes to the
+notification service of the session.
+
+## Files of the grid (lot T-07)
+
+Ctrl+click on a `file://` link (as on a web link) opens it on this machine: a folder in the
+session's file manager (Evidence), a document in its application, through `xdg-open` in a scope
+of its own. What would run (an executable, a `.desktop`, a `.sh`, an AppImage) is never started:
+its folder opens instead. Another host's address, a file that is not there, or a link in a pane
+of ssh, of a container or of a sandbox open nothing (their files are not this machine's).
+
+## Folders, drops and the paths an output names (lot T-07b)
+
+- **Alt+drop.** A folder dropped with Alt held (the compositor then chooses « ask », lot E-26;
+  Inquiry offers it besides the copy) goes there: at a prompt with nothing typed, Inquiry runs
+  `cd -- '<folder>'`; a file takes its folder. Several paths, text, a program running or a
+  line already typed: the paths are typed as an ordinary drop. The « ask » is answered as a copy
+  before the drop ends, as the protocol wants.
+- **The folder's pill.** A click on the folder of the prompt or of a block opens it in the file
+  manager (`xdg-open`, as the links). Not in a pane of ssh, of a container or of a sandbox.
+- **Links of finished blocks.** A block's output is a copy of the grid's rows, which the grid's
+  search does not reach: `row_links` finds the links there, with Ctrl held, on the line they wrap
+  into. First a link a program marked (OSC 8), then an address written out, then a path the
+  output names (`src/main.rs:12:5`, `~/notes.txt`, `/etc/hosts`), read from the block's folder
+  and only when something is there; its line and column are underlined but not used. A click
+  opens it under the rules of T-07: never a program, never another machine's file.
+
+## Links a program marks (lot T-08)
+
+A program can make its text a link without showing the address (OSC 8): `ls --hyperlink`,
+GCC's diagnostics, `systemctl`, `git` with `color.ui`. Inquiry reads them as any link: with
+Ctrl held, the pointer over the text underlines all of it (across a wrapped line too), and a
+click opens the address the program gave, under the same rules (the web and mail with the
+browser, this machine's files as in T-07). Such a link wins over an address written out under
+it. The address itself is never shown on screen; the right-click menu copies it.
+
+## From block to block (lot T-09)
+
+Ctrl+Shift+Up chooses the block of the last command, then the one before, and so on up to the
+first (the shell's welcome, which ran nothing, is passed over); Ctrl+Shift+Down goes back down,
+and past the last block to the prompt. A click on a block's header chooses it too, a second
+click gives the keyboard back to the prompt; a command that starts does as well. The chosen
+block has a thicker edge in the accent (salmon when it failed), and its list scrolls to show it
+at the top: the heights of the blocks are noted at each layout (`place::Spot`), and the offset
+is counted from the end of the list, where it is anchored (`place::offset_for`).
+
+What acts on « the last block » takes the chosen one instead: « Copier la sortie du bloc »,
+« Relancer la commande du bloc » (palette, menu bar), and Ctrl+Shift+C when nothing is
+selected, which copies its output without the command (the block's own « Copier » button keeps
+the command line). The keys go to the window only: the shell never sees Ctrl+Shift+Up/Down.
+
 
 The window's shortcuts never reach the shell; every other key is sent as xterm encodes it: the
 cursor keys in normal or application mode, with modifiers (`ESC [1;5A`), F1 to F12, Ctrl + a
@@ -225,10 +323,30 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+K / Ctrl+R (at the prompt) | Command palette / history |
 | Ctrl+Shift+S | Ask Sherlock |
 | Ctrl+Shift+B | Project sidebar |
+| Ctrl+Shift+H | Saved SSH hosts |
+| Ctrl+Shift+Up / Down | The block of the command before / after, down to the prompt |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
 | Alt+1 … Alt+9 | Tab 1 … 9 |
 | Ctrl+Alt+arrows | The pane beside |
+
+## The kitty keyboard protocol (lot T-13)
+
+A program that asks for it (`CSI > flags u`: Neovim, Helix, Kakoune, fish 4) gets its keys
+without the ambiguities of the legacy bytes: Esc apart from Alt, Ctrl+I apart from Tab,
+Shift+Enter and Ctrl+Enter, the releases. The stack of flags of each screen, its query
+(`CSI ? u`) and its pop are alacritty's (`kitty_keyboard`); `src/kitty.rs` encodes the keys:
+
+| Flag | What the program gets |
+| --- | --- |
+| 1, disambiguate | Esc, and the keys held with Ctrl, Alt or Super, as `CSI code ; mods u`; Enter, Tab and Backspace too with a modifier; text alone stays text |
+| 2, event types | The repeats (`:2`) and the releases (`:3`) of what is encoded |
+| 4, alternate keys | The shifted key after the code (`CSI 97:65 ; 2 u`) |
+| 8, all keys as codes | Every key, its text and the modifiers alone included |
+| 16, associated text | With 8, the text a key writes, as its code points |
+
+The cursor and function keys keep their legacy letters and numbers (`CSI 1 ; 5 A`, `CSI 15 ~`),
+as kitty sends them. Without the protocol, nothing changes.
 
 ## Sherlock: « Expliquer la dernière erreur »
 
@@ -293,6 +411,17 @@ quadrants, shades) are drawn, not taken from the font, each cell snapped to whol
 two neighbours share their edge exactly: no seam, no doubled line (lot T-02). Bold and italic are
 JetBrains Mono's own faces, bundled with the program (`typography::CODE_FACES`). Bold draws the first eight colors in their bright version, as xterm. The cursor
 is a green block, hollow in a pane without the keyboard; it never blinks (identity rules).
+
+**Fonts, Powerline and ligatures (lot T-12).** The Powerline separators (U+E0B0 to U+E0BF:
+the arrows, the halves of circles, the slopes, solid and thin) are drawn on their cell, row by
+row of pixels, like the box drawing: they meet the segment beside them exactly, whatever the font
+(`paint::powerline`). What JetBrains Mono lacks comes from the session's fonts through the
+renderer's fallback; Chinese, Japanese and Korean need `noto-fonts-cjk`, an optional dependency
+of the package (not in the image: without it, those characters show as boxes). JetBrains Mono's
+ligatures (`->`, `=>`, `!=`, `>=`) are a choice: « Ligatures de la police » in the « Affichage »
+menu and the palette, off at first, kept in `$XDG_CONFIG_HOME/sherlockos/inquiry.conf`
+(`ligatures = true`); with it, the runs of ASCII are shaped too, and a ligature spans the cells
+of its characters.
 
 Tabs and widths (lot Q-281). The engine moves a TAB to the next stop (every 8 columns; HTS, TBC,
 CHT and CBT set, clear and cross them) and keeps the `\t` in the cell where it started, for the
@@ -388,7 +517,7 @@ just before its last byte (CAN), then done by Inquiry.
 
 ## Tests
 
-`cargo test -p terminal`: the keys and shortcuts, the paste, the drops (the types chosen, `text/uri-list` decoded, the paths quoted, two real panes where a drop types its paths in the one under the pointer), the mouse reports, the colors, the
+`cargo test -p terminal`: the keys and shortcuts, the paste, the saved hosts (their palette's order, the form written for Inquiry and OpenSSH, a wrong value said, the import, a changed key's card, a host's tab named and colored, ssh's command and its helper), the drops (the types chosen, `text/uri-list` decoded, the paths quoted, two real panes where a drop types its paths in the one under the pointer), the mouse reports, the colors, the
 links, the command line, the last command and its masking, the marks (split across reads,
 other sequences left alone), the blocks a session makes, the folding, Sherlock's first words and
 the command of his answer, the recipes (justfile, Makefile, package.json and its package
@@ -408,6 +537,29 @@ The sequences Inquiry handles itself (`sequences.rs`), and esctest2 against the 
 and the engine (`tests/conformance.rs`, above).
 Five captures are visual references (`desktop/visual-check/references/terminal-*.png`), `ls`'s tabs among them.
 
+## Coming
+
+Audit of December 2026 against Ghostty, WezTerm, Kitty and Warp. Inquiry already has what they
+share (tabs, splits, search, links, true color, the other screen, mouse reports, OSC 52, a theme
+that follows the desktop's), and what most do not: command blocks with their status, the
+project's recipes, Sherlock under a failed command. What follows makes it better than an
+ordinary terminal, by lots:
+
+| Lot | What | State |
+| --- | --- | --- |
+| T-03 | Drops: files as quoted paths, text as text, in the pane under the pointer | Done |
+| T-04, T-05 | Saved SSH hosts as Termius: quick connect, colored tabs, keys in one click, secrets in the keyring, host keys said plainly; the store shared with Evidence | Done |
+| T-06 | A long command's end told when the window is elsewhere; a click shows its tab | Done |
+| T-07 | Ctrl+click on a `file://` link opens this machine's file or folder | Done |
+| T-07b | Files: Alt+drop goes to a folder with `cd`; a click on a folder's pill opens it in Evidence; the links of finished blocks (addresses, OSC 8, the paths an output names such as `src/main.rs:12:5`) open on Ctrl+click | Done |
+| T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Done |
+| T-09 | Between commands: Ctrl+Shift+Up/Down go from block to block, a click on a header chooses one; copying its output and running it again take it | Done |
+| T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
+| T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |
+| T-12 | Fonts: Powerline separators drawn on the cells, the fallback for what JetBrains Mono lacks, ligatures as a choice that lasts | Done |
+| T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
+| T-14 | Drops from Flatpak applications through the document portal's key | Planned |
+
 ## Not yet
 
 - A block's output keeps the width it was written at: after a narrower resize its rows are cut,
@@ -415,8 +567,8 @@ Five captures are visual references (`desktop/visual-check/references/terminal-*
 - The board writes the typed line at 14 pixels; it is the grid's 12.5 here (same cells as the
   output). The app's name stays « Inquiry » where the board says « Terminal ».
 - zsh and fish integration is tested by its scripts only when the shells are installed (the CI
-  has bash). The diagonals `╱╲╳` and Powerline glyphs come from the font.
-- The kitty keyboard protocol, the input method's preedit (compose works), images, ligatures.
+  has bash). The diagonals `╱╲╳` come from the font.
+- The input method's preedit (compose works), images.
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).

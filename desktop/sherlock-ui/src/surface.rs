@@ -124,6 +124,73 @@ fn is_gpu(renderer: &Renderer) -> bool {
     matches!(renderer, iced_renderer::fallback::Renderer::Primary(_))
 }
 
+/// The lift of glass at `bounds`, rounded by `radius`, off what is behind it at `opacity` (lot
+/// UI-16): a
+/// hairline of the theme's `dock_rim` just outside the shape, and a soft shadow around it, all
+/// of it past the bounds, so that the translucent glass shows nothing of it. On the GPU the
+/// shadow is blurred and stops at the shape (the quad's own coverage hides it); in software,
+/// whose shadow would fill the shape too, rings laid outward from the rim (`dock::SHADOW_RINGS`).
+pub fn lift(renderer: &mut Renderer, theme: &Theme, bounds: Rectangle, radius: f32, opacity: f32) {
+    let palette = crate::theme::palette(theme);
+    let faded = |c: Color| Color {
+        a: c.a * opacity,
+        ..c
+    };
+    let grown = |by: f32| Rectangle {
+        x: bounds.x - by,
+        y: bounds.y - by,
+        width: bounds.width + 2.0 * by,
+        height: bounds.height + 2.0 * by,
+    };
+    let ring = |renderer: &mut Renderer, from: f32, width: f32, color: Color| {
+        let quad = Quad {
+            bounds: grown(from + width),
+            border: border::width(width)
+                .color(color)
+                .rounded(radius + from + width),
+            ..Quad::default()
+        };
+        iced::advanced::Renderer::fill_quad(
+            renderer,
+            quad,
+            Background::Color(iced::Color::TRANSPARENT),
+        );
+    };
+    if is_gpu(renderer) {
+        let quad = Quad {
+            bounds,
+            border: border::rounded(radius),
+            shadow: Shadow {
+                color: faded(palette.shadow).into(),
+                offset: Vector::new(0.0, crate::dock::SHADOW_OFFSET),
+                blur_radius: crate::dock::SHADOW_BLUR,
+            },
+            ..Quad::default()
+        };
+        iced::advanced::Renderer::fill_quad(
+            renderer,
+            quad,
+            Background::Color(iced::Color::TRANSPARENT),
+        );
+    } else {
+        let mut from = metrics::BORDER_WIDTH;
+        for (width, alpha) in crate::dock::SHADOW_RINGS {
+            let color = Color {
+                a: alpha * palette.shadow_base.a,
+                ..palette.shadow_base
+            };
+            ring(renderer, from, width, faded(color));
+            from += width;
+        }
+    }
+    ring(
+        renderer,
+        0.0,
+        metrics::BORDER_WIDTH,
+        faded(palette.dock_rim),
+    );
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Shadowed<'_, Message> {
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]

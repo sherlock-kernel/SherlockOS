@@ -288,6 +288,27 @@ mod tests {
     }
 
     #[test]
+    fn a_link_a_program_marks_opens_its_address_from_its_text() {
+        // OSC 8 (lot T-08), as `ls --hyperlink` writes it: the address is not on screen.
+        let pane = fed(
+            1,
+            "voir \x1b]8;id=a;file:///home/lea/notes.txt\x1b\\notes.txt\x1b]8;;\x1b\\ et \
+             \x1b]8;;https://example.org/rapport\x07le rapport\x1b]8;;\x07.\r\n",
+        );
+        let term = pane.term.lock();
+        let mut links = terminal::urls::Links::default();
+        let at = |column| Point::new(Line(0), Column(column));
+        let notes = links.at(&*term, at(7)).unwrap();
+        assert_eq!(notes.url, "file:///home/lea/notes.txt");
+        assert_eq!(notes.range, at(5)..=at(13));
+        let report = links.at(&*term, at(20)).unwrap();
+        assert_eq!(report.url, "https://example.org/rapport");
+        assert_eq!(report.range, at(18)..=at(27));
+        assert_eq!(links.at(&*term, at(15)), None);
+        assert_eq!(links.at(&*term, at(28)), None);
+    }
+
+    #[test]
     fn sherlock_s_panel_shows_his_answer_in_steps() {
         let mut app = app_with(SESSION);
         settle(&mut app);
@@ -445,7 +466,11 @@ mod tests {
             PathBuf::from("/home/lea/Mes captures/l'écran.png"),
         ]);
         let at = (right.x + right.width / 2.0, right.y + right.height / 2.0);
-        let _ = app.update(Message::Dropped(Drop { at, dropped }));
+        let _ = app.update(Message::Dropped(Drop {
+            at,
+            dropped,
+            asked: false,
+        }));
         assert_eq!(app.tabs[0].panes.get(app.tabs[0].focus), Some(&2));
         app.panes[&2].write(b"\r".to_vec());
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -882,6 +907,65 @@ mod tests {
         app
     }
 
+    #[test]
+    fn the_keyboard_goes_from_block_to_block_and_takes_the_one_chosen() {
+        use terminal::place::Spot;
+        let mut app = board_app();
+        settle_at(&mut app, BOARD);
+        let chosen = |app: &App| {
+            let session = &app.panes[&1].session;
+            session
+                .chosen
+                .and_then(|id| session.block(id))
+                .map(|b| b.command.clone())
+        };
+        // Every block measured at layout, and the area that shows them.
+        {
+            let heights = app.heights.borrow();
+            let blocks = &app.panes[&1].session.blocks;
+            assert!(
+                blocks
+                    .iter()
+                    .all(|b| heights[&(1, Spot::Block(b.id))] > 20.0)
+            );
+            assert!(heights[&(1, Spot::Area)] > 100.0);
+        }
+        let _ = app.update(Message::Action(Action::PreviousBlock));
+        assert_eq!(
+            chosen(&app).as_deref(),
+            Some("cargo run -p compositeur -- --session")
+        );
+        let _ = app.update(Message::Action(Action::PreviousBlock));
+        assert_eq!(chosen(&app).as_deref(), Some("just verifier"));
+        capture_at(&app, "terminal-block-chosen", BOARD);
+        // Copying the output and running again take the chosen block, not the last.
+        let block = app.panes[&1].session.chosen_or_last().unwrap();
+        assert!(block.output.text().contains("tout passe"));
+        let _ = app.update(Message::Action(Action::NextBlock));
+        let _ = app.update(Message::Action(Action::NextBlock));
+        assert_eq!(chosen(&app), None);
+        // A click on a header chooses its block; a second gives the keyboard back.
+        let first = app.panes[&1].session.blocks[0].id;
+        let _ = app.update(Message::Block(1, first, BlockAction::Choose));
+        assert_eq!(chosen(&app).as_deref(), Some("just verifier"));
+        let _ = app.update(Message::Block(1, first, BlockAction::Choose));
+        assert_eq!(chosen(&app), None);
+    }
+
+    #[test]
+    fn powerline_separators_are_drawn_on_the_cells() {
+        // A prompt of Starship or Powerlevel10k: arrows, halves of circles, slopes.
+        let mut app = app_with(concat!(
+            "\x1b[30;42m ~/projets \x1b[32;44m\u{e0b0}\x1b[30;44m main \x1b[34;49m\u{e0b0}\x1b[0m",
+            " \u{e0b1} \u{e0b3} ",
+            "\x1b[35m\u{e0b6}\x1b[30;45m 12:04 \x1b[35;49m\u{e0b4}\x1b[0m ",
+            "\x1b[33m\u{e0b8}\u{e0ba}\u{e0bc}\u{e0be}\x1b[0m\r\n",
+            "a -> b != c => d\r\n",
+        ));
+        settle(&mut app);
+        capture(&app, "terminal-powerline");
+    }
+
     fn settle_at(app: &mut App, size: (f32, f32)) {
         let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
         ui.point_at(iced::Point::new(1.0, 1.0));
@@ -1246,5 +1330,203 @@ mod tests {
         assert_eq!(code, Some(1));
         assert_eq!(text, "bonjour");
         pane.write(b"exit\r".to_vec());
+    }
+
+    /// A scratch home for the saved hosts: their file and `~/.ssh`.
+    fn hosts_home(name: &str) -> (PathBuf, terminal::hosts::Hosts) {
+        let dir = std::env::temp_dir().join(format!("inquiry-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let hosts = terminal::hosts::Hosts::at(
+            dir.join("config/sherlockos/remote-hosts.json"),
+            dir.join(".ssh"),
+        );
+        (dir, hosts)
+    }
+
+    fn saved(alias: &str, name: &str, color: Option<remote_hosts::Color>) -> remote_hosts::Host {
+        let mut host = remote_hosts::Host::new(&format!("{alias}.example.org"));
+        host.alias = alias.into();
+        host.name = name.into();
+        host.user = Some("lea".into());
+        host.color = color;
+        host
+    }
+
+    /// Lot T-05: Ctrl + Shift + H lists the saved hosts, favourites then the most recent,
+    /// each with its color and its address; then « Nouvel hôte… » and the import.
+    #[test]
+    fn the_hosts_palette_lists_favourites_then_recent_hosts() {
+        use terminal::app::{Entry, PaletteMode};
+        let mut app = app_with("$ ");
+        let (dir, mut hosts) = hosts_home("palette");
+        let mut nas = saved(
+            "nas",
+            "Serveur de la maison",
+            Some(remote_hosts::Color::Amber),
+        );
+        nas.favourite = true;
+        let mut vps = saved(
+            "vps",
+            "VPS de production",
+            Some(remote_hosts::Color::Salmon),
+        );
+        vps.last_used = Some(20);
+        let pi = saved("pi", "Raspberry Pi", None);
+        for host in [pi, vps, nas] {
+            hosts.store.upsert(host, None, &[]).unwrap();
+        }
+        app.hosts = hosts;
+        let _ = app.update(Message::Action(Action::Hosts));
+        assert_eq!(
+            app.palette.as_ref().map(|p| p.mode),
+            Some(PaletteMode::Hosts)
+        );
+        let order: Vec<String> = app.palette_entries().iter().map(Entry::label).collect();
+        assert_eq!(
+            order,
+            [
+                "Serveur de la maison",
+                "VPS de production",
+                "Raspberry Pi",
+                "Nouvel hôte…",
+                "Importer depuis ~/.ssh"
+            ]
+        );
+        assert!(found(&app, "lea@vps.example.org"));
+        capture(&app, "terminal-hosts");
+        // A query filters by name, address or tag.
+        let _ = app.update(Message::PaletteInput("prod".into()));
+        assert_eq!(app.palette_entries()[0].label(), "VPS de production");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The form adds a host: written in the file and for OpenSSH, `~/.ssh/config` including
+    /// it once; a second host of the same name gets its own alias.
+    #[test]
+    fn the_form_saves_a_host_for_inquiry_and_openssh() {
+        use terminal::hosts::{Field, HostMsg};
+        let mut app = app_with("$ ");
+        let (dir, hosts) = hosts_home("form");
+        app.hosts = hosts;
+        std::fs::create_dir_all(dir.join(".ssh")).unwrap();
+        std::fs::write(
+            dir.join(".ssh/config"),
+            "Host perso\n    HostName 203.0.113.7\n",
+        )
+        .unwrap();
+        let _ = app.update(Message::Hosts(HostMsg::Edit(None)));
+        for (field, value) in [
+            (Field::Name, "Serveur de la maison"),
+            (Field::Hostname, "nas.local"),
+            (Field::User, "lea"),
+            (Field::Port, "2222"),
+            (Field::Tags, "maison"),
+        ] {
+            let _ = app.update(Message::Hosts(HostMsg::Field(field, value.into())));
+        }
+        let _ = app.update(Message::Hosts(HostMsg::Color(Some(
+            remote_hosts::Color::Blue,
+        ))));
+        let _ = app.update(Message::Hosts(HostMsg::Auth(remote_hosts::Auth::Password)));
+        assert!(found(&app, "Mot de passe"));
+        capture(&app, "terminal-host-editor");
+        let _ = app.update(Message::Hosts(HostMsg::Save));
+        assert!(app.hosts.editor.is_none());
+        let host = app.hosts.store.get("serveur-de-la-maison").unwrap().clone();
+        assert_eq!(host.port, Some(2222));
+        assert_eq!(host.color, Some(remote_hosts::Color::Blue));
+        let file =
+            std::fs::read_to_string(dir.join("config/sherlockos/remote-hosts.json")).unwrap();
+        assert!(file.contains("\"hostname\": \"nas.local\""), "{file}");
+        let managed = std::fs::read_to_string(dir.join(".ssh/sherlockos-hosts")).unwrap();
+        assert!(
+            managed.contains("Host serveur-de-la-maison\n    HostName nas.local\n    Port 2222\n")
+        );
+        let config = std::fs::read_to_string(dir.join(".ssh/config")).unwrap();
+        assert!(
+            config.ends_with("Host perso\n    HostName 203.0.113.7\n"),
+            "{config}"
+        );
+        assert_eq!(config.matches("Include sherlockos-hosts").count(), 1);
+        // A wrong value is said, not saved; the same name gets another alias.
+        let _ = app.update(Message::Hosts(HostMsg::Edit(None)));
+        let _ = app.update(Message::Hosts(HostMsg::Field(
+            Field::Name,
+            "Serveur de la maison".into(),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Field(
+            Field::Hostname,
+            "a b".into(),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Save));
+        assert!(app.hosts.editor.as_ref().is_some_and(|e| e.error.is_some()));
+        let _ = app.update(Message::Hosts(HostMsg::Field(
+            Field::Hostname,
+            "nas2.local".into(),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Save));
+        assert!(app.hosts.store.get("serveur-de-la-maison-2").is_some());
+        // Importing gives the host written by hand.
+        let _ = app.update(Message::Hosts(HostMsg::Import));
+        assert!(app.hosts.store.get("perso").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A changed key is said loudly, with its fingerprint, before anything is sent.
+    #[test]
+    fn a_changed_host_key_is_shown_before_connecting() {
+        use terminal::hosts::{HostMsg, KeyPrompt};
+        let mut app = app_with("$ ");
+        let (dir, mut hosts) = hosts_home("key");
+        let host = saved("nas", "Serveur de la maison", None);
+        hosts.store.upsert(host.clone(), None, &[]).unwrap();
+        app.hosts = hosts;
+        let key = remote_hosts::known_hosts::Key {
+            kind: "ssh-ed25519".into(),
+            blob: "AAAA".into(),
+            fingerprint: "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".into(),
+        };
+        let verdict = remote_hosts::known_hosts::Verdict::Changed(vec![key.clone()]);
+        let _ = app.update(Message::Hosts(HostMsg::Checked(
+            "nas".into(),
+            verdict,
+            false,
+        )));
+        assert_eq!(
+            app.hosts.prompt,
+            Some(KeyPrompt {
+                host,
+                keys: vec![key],
+                changed: true,
+                secret: false
+            })
+        );
+        assert!(found(
+            &app,
+            "Attention\u{a0}: la clé de lea@nas.example.org a changé"
+        ));
+        assert!(found(&app, "Remplacer la clé et se connecter"));
+        capture(&app, "terminal-host-changed");
+        let _ = app.update(Message::Hosts(HostMsg::CancelPrompt));
+        assert!(app.hosts.prompt.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A tab connected to a host is named after it, its dot and line in its color.
+    #[test]
+    fn a_hosts_tab_is_named_and_colored_after_it() {
+        let mut app = app_with("$ ");
+        let host = saved(
+            "nas",
+            "Serveur de la maison",
+            Some(remote_hosts::Color::Amber),
+        );
+        let launch = terminal::remote::launch(&host, true, None);
+        let mut pane = fed(2, "lea@nas:~$ ");
+        pane.inside = launch.inside;
+        app.add_tab(pane);
+        assert_eq!(app.pane_name(&app.panes[&2]), "Serveur de la maison");
+        assert!(found(&app, "Serveur de la maison"));
+        capture(&app, "terminal-host-tab");
     }
 }
