@@ -2,7 +2,9 @@
 
 Lot T-04. `desktop/remote-hosts`, a library crate without iced: the one list of SSH hosts of
 SherlockOS. Inquiry connects to them (lot T-05, `docs/terminal.md`); Evidence's SFTP reads the
-same list. A program that needs the hosts depends on the crate; a program in another language
+same list and saves its SFTP servers in it (lot E-35, `desktop/evidence/src/ssh_hosts.rs`): an
+SFTP server saved in Evidence is a host Inquiry lists, under an alias made of its address
+(`ada-nas.local`), its password under that alias. A program that needs the hosts depends on the crate; a program in another language
 reads the file below, which is the contract.
 
 ## The file

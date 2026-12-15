@@ -34,6 +34,7 @@ pub mod saved_servers;
 pub mod selection;
 pub mod shell;
 pub mod smb;
+pub mod ssh_hosts;
 pub mod startup;
 pub mod tags;
 pub mod thumbs;

@@ -4408,24 +4408,33 @@ fn saved_and_mounted_servers_show_with_their_state() {
         parse("ftp://ftp.example.org/"),
     );
     bench.app.remote.saved = vec![nas.clone(), ftp.clone()];
+    // An SSH host saved in Inquiry, mounted by its machine's address.
+    bench.app.remote.ssh = vec![crate::ssh_hosts::SshHost {
+        address: parse("sftp://pi/"),
+        target: parse("sftp://pi@pi.local:2222/"),
+        name: "Raspberry".into(),
+    }];
     let gvfs = bench.path("run/gvfs");
     crate::remote::set_test_root(&gvfs);
     let root = gvfs.join("sftp:host=nas.local,user=ada");
     fs::create_dir_all(root.join("srv")).expect("folders");
+    let pi_root = gvfs.join("sftp:host=pi.local,port=2222,user=pi");
     let other = parse("davs://cloud.example.org/");
     let other_root = gvfs.join("dav:host=cloud.example.org,ssl=true");
     bench.send(Message::Server(ServerMessage::Mounts(vec![
         (nas.server(), root.clone()),
         (other.clone(), other_root),
+        (parse("sftp://pi@pi.local:2222/"), pi_root),
     ])));
     let rows = bench.app.remote.rows();
     let state: Vec<(String, bool, bool)> = rows
         .iter()
-        .map(|r| (r.address.display(), r.saved, r.root.is_some()))
+        .map(|r| (r.name.clone(), r.saved, r.connected.is_some()))
         .collect();
     assert_eq!(
         state,
         [
+            ("Raspberry".to_owned(), true, true),
             ("ada@nas.local".to_owned(), true, true),
             ("ftp.example.org".to_owned(), true, false),
             ("cloud.example.org".to_owned(), false, true),

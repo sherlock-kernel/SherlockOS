@@ -10,8 +10,8 @@ use sherlock_ui::theme;
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{
-    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, Message, ServerField,
-    ServerMessage,
+    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, Location, Message,
+    ServerField, ServerMessage,
 };
 use crate::remote::Protocol;
 
@@ -220,23 +220,24 @@ impl App {
         nav = nav.push(ui::nav_section(t::SERVERS.get()));
         let shown = self.server_shown();
         for row in rows {
-            let connected = row.root.is_some();
-            let active = connected && shown.is_some() && row.root == shown;
+            let root = row.connected.as_ref().map(|c| c.root.clone());
+            let active = root.is_some() && root == shown;
             // Not connected: its state, in the place of the count.
-            let state = (!connected).then(|| t::NOT_CONNECTED.get().to_owned());
-            let item = ui::nav_item_owned(
-                Icon::Network,
-                row.address.display(),
-                state,
-                active,
-                Some(Message::Server(ServerMessage::Go(row.address.clone()))),
-            );
+            let state = root.is_none().then(|| t::NOT_CONNECTED.get().to_owned());
+            // Connected: its folder; otherwise it connects first.
+            let open = match &root {
+                Some(root) => Message::Go(Location::Folder(root.clone())),
+                None => Message::Server(ServerMessage::Go(row.address.clone())),
+            };
+            let item = ui::nav_item_owned(Icon::Network, row.name, state, active, Some(open));
             let mut line = row![container(item).width(Length::Fill)].align_y(Alignment::Center);
-            if connected {
+            if let Some(connected) = row.connected {
                 line = line.push(ui::icon_button(
                     Icon::Eject,
                     t::DISCONNECT.get(),
-                    Some(Message::Server(ServerMessage::Disconnect(row.address))),
+                    Some(Message::Server(ServerMessage::Disconnect(
+                        connected.address,
+                    ))),
                 ));
             }
             let line: Element<'_, Message> = line.into();

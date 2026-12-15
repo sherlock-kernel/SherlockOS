@@ -952,6 +952,10 @@ impl App {
             let servers = crate::saved_servers::path(&dirs.config_home);
             app.remote.saved = crate::saved_servers::read(&servers);
             app.remote.saved_file = Some(servers);
+            // The SFTP servers saved are the desktop's SSH hosts, shared with Inquiry.
+            let places = crate::ssh_hosts::Places::new(&dirs.config_home, &app.config.home);
+            app.remote.ssh = crate::ssh_hosts::read(&places);
+            app.remote.ssh_places = Some(places);
         }
         let task = app.load(&[]);
         let devices = app.refresh_devices();
@@ -1046,8 +1050,17 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The SSH hosts, which Inquiry may change meanwhile (lot E-35).
+        let ssh_hosts = match (&self.remote.ssh_places, self.config.watch_devices) {
+            (Some(places), true) => {
+                Subscription::run_with(places.clone(), crate::ssh_hosts::stream)
+                    .map(|hosts| Message::Server(ServerMessage::SshHosts(hosts)))
+            }
+            _ => Subscription::none(),
+        };
         Subscription::batch([
             closed, events, frames, folder, devices, appearance, menubar, network, mounts,
+            ssh_hosts,
         ])
     }
 
