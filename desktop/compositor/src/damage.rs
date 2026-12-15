@@ -70,6 +70,9 @@ pub enum Part {
     CaptureThumbnail,
     CaptureThumbnailShadow,
     CaptureLoupe,
+    /// A screen as it was when the screenshot tool opened, frozen under it (lot D-78), by the
+    /// number of the freeze: a new one is a new picture.
+    CaptureFrozen(u64),
     /// The ring of a click shown (lot C-01), by its number.
     Click(u64),
     /// The background of a locked screen, and the pills of the rescue screen, by their index

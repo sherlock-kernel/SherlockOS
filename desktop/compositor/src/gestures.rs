@@ -302,8 +302,8 @@ impl State {
             return;
         }
         // Locked: no gesture acts, nor reaches a client (lot D-25a). Nor on the login screen
-        // (`greeter.rs`).
-        if self.is_locked() || self.greeter {
+        // (`greeter.rs`), nor under the screenshot tool (lot D-78).
+        if self.is_locked() || self.greeter || self.picking_area() {
             return;
         }
         match event {

@@ -596,6 +596,7 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for State {
                 match target {
                     Target::Screen(output) => tracing::info!(screen = output.name(), "capture"),
                     Target::Window(_) => tracing::info!("window capture"),
+                    Target::Frozen { .. } => {}
                 }
                 state.screencast.sessions.push(Session {
                     resource,
