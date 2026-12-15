@@ -84,6 +84,12 @@ impl Kind {
 pub enum Target {
     Screen(Output),
     Window(Window),
+    /// A picture the screenshot tool froze on the GPU when it opened (lot D-78), read back in
+    /// `region` of its pixels only, or whole without one: nothing is drawn again.
+    Frozen {
+        texture: GlesTexture,
+        region: Option<Rectangle<i32, Physical>>,
+    },
 }
 
 /// An image, straight RGBA, rows from the top.
@@ -120,6 +126,11 @@ impl Image {
 /// for it (lot D-28c).
 pub type Capturer = Box<dyn FnMut(&mut State, &Target, bool) -> Option<Image>>;
 
+/// Draws a target into a texture kept on the GPU, nothing read back: the screens and the
+/// windows the screenshot tool freezes when it opens (lot D-78). Given by the backend, as the
+/// `Capturer`, which reads them back (`Target::Frozen`).
+pub type Freezer = Box<dyn FnMut(&mut State, &Target) -> Option<GlesTexture>>;
+
 /// Where the screenshots go and how they are confirmed. The tests give folders and a bus of
 /// their own.
 #[derive(Debug, Clone, Default)]
@@ -147,6 +158,7 @@ struct Job {
 pub struct Capture {
     jobs: Option<mpsc::Sender<Job>>,
     capturer: Option<Capturer>,
+    freezer: Option<Freezer>,
     /// The screenshot tool, open or going (lot D-35e), its choices, and the image its timer
     /// waits for.
     pub(crate) tool: Option<Tool>,
@@ -157,6 +169,9 @@ pub struct Capture {
     pub(crate) thumbnail: Option<crate::screenshot_thumbnail::Thumbnail>,
     pub(crate) thumbnail_outputs: std::collections::VecDeque<Option<Output>>,
     pub(crate) dragged: Option<(Arc<[u8]>, Option<PathBuf>)>,
+    /// The buttons pressed for the tool: their release goes to no client either, even once
+    /// the tool is gone (lot D-78).
+    pub(crate) swallowed: Vec<u32>,
     serial: u64,
     /// Pastes of a screenshot being written.
     pastes: Rc<Cell<usize>>,
@@ -429,6 +444,20 @@ impl State {
         self.capture.capturer = Some(capturer);
     }
 
+    /// How the backend draws the screens and windows the screenshot tool freezes (lot D-78).
+    pub fn set_screenshot_freezer(&mut self, freezer: Freezer) {
+        self.capture.freezer = Some(freezer);
+    }
+
+    /// `target` drawn into a texture by the backend's freezer; `None` without one (tests
+    /// without a renderer: the tool then takes the live screen, as before lot D-78).
+    pub(crate) fn freeze_target(&mut self, target: &Target) -> Option<GlesTexture> {
+        let mut freezer = self.capture.freezer.take()?;
+        let texture = freezer(self, target);
+        self.capture.freezer = Some(freezer);
+        texture
+    }
+
     /// Draws `target` with the backend's capturer, for screen sharing (lot D-28b), the cursor
     /// over it if `cursor` (lot D-28c). `None` without a renderer.
     pub(crate) fn draw_capture(&mut self, target: &Target, cursor: bool) -> Option<Image> {
@@ -495,46 +524,81 @@ impl State {
         let output = match target {
             Target::Screen(output) => Some(output.clone()),
             Target::Window(window) => self.window_output(window),
+            Target::Frozen { .. } => self.pointer_output(),
         };
-        let scale = output
-            .as_ref()
-            .map_or(1.0, |o| o.current_scale().fractional_scale());
         // The cursor, where it is on that screen, when it is asked for (lot D-35e).
         if let (Target::Screen(output), Some(image), true) = (target, &mut image, options.cursor)
-            && let (Some(screen), Some(pointer)) =
-                (self.space.output_geometry(output), self.seat.get_pointer())
+            && let Some(pointer) = self.seat.get_pointer()
         {
-            let at = (pointer.current_location() - screen.loc.to_f64()).to_physical(scale);
-            let light = self.theme() == sherlock_ui::color::Theme::Light;
-            crate::picture::stamp_cursor(image, (at.x, at.y), scale, light);
+            self.stamp_cursor(image, output, pointer.current_location(), None);
         }
         let image = match (image, crop) {
             (Some(image), Some(rect)) => image.crop(rect),
             (image, _) => image,
         };
-        match (image, &self.capture.jobs) {
-            (Some(image), Some(jobs)) => {
-                self.capture.serial += 1;
-                let job = Job {
-                    image,
-                    destination,
-                    folder: options.folder,
-                    shadow: (shadow && matches!(target, Target::Window(_))).then_some(scale),
-                    scale,
-                    border: sherlock_ui::color::palette().border,
-                    serial: self.capture.serial,
-                };
-                if jobs.send(job).is_ok() {
-                    self.capture.thumbnail_outputs.push_back(output);
-                }
+        match image {
+            Some(image) => {
+                let window = shadow && matches!(target, Target::Window(_));
+                self.hand_over(image, output, options, destination, window);
             }
-            (None, _) => tracing::warn!("screenshot: nothing drawn"),
-            _ => {}
+            None => tracing::warn!("screenshot: nothing drawn"),
+        }
+    }
+
+    /// Draws the arrow over `image`, a picture of `output` from `origin` (its top left corner
+    /// in the screen's pixels, the whole screen without one), with its point at `pointer`.
+    pub(crate) fn stamp_cursor(
+        &self,
+        image: &mut Image,
+        output: &Output,
+        pointer: smithay::utils::Point<f64, smithay::utils::Logical>,
+        origin: Option<smithay::utils::Point<i32, Physical>>,
+    ) {
+        let Some(screen) = self.space.output_geometry(output) else {
+            return;
+        };
+        let scale = output.current_scale().fractional_scale();
+        let at = (pointer - screen.loc.to_f64()).to_physical(scale);
+        let origin = origin.unwrap_or_default().to_f64();
+        let light = self.theme() == sherlock_ui::color::Theme::Light;
+        let at = (at.x - origin.x, at.y - origin.y);
+        crate::picture::stamp_cursor(image, at, scale, light);
+    }
+
+    /// Hands `image`, a picture of `output`, to the worker with the choices of `options`,
+    /// saved or only copied as `destination` says; a `window` taken alone gets its shadow.
+    pub(crate) fn hand_over(
+        &mut self,
+        image: Image,
+        output: Option<Output>,
+        options: &Options,
+        destination: Destination,
+        window: bool,
+    ) {
+        let Some(jobs) = &self.capture.jobs else {
+            return;
+        };
+        let scale = output
+            .as_ref()
+            .map_or(1.0, |o| o.current_scale().fractional_scale());
+        self.capture.serial += 1;
+        let job = Job {
+            image,
+            destination,
+            folder: options.folder,
+            shadow: window.then_some(scale),
+            scale,
+            border: sherlock_ui::color::palette().border,
+            serial: self.capture.serial,
+        };
+        if jobs.send(job).is_ok() {
+            self.capture.thumbnail_outputs.push_back(output);
         }
     }
 
     /// The console is left: the tool and its timer go, at once.
     pub(crate) fn cancel_area(&mut self) {
+        self.capture.swallowed.clear();
         let open = self.capture.tool.take().is_some() | self.capture.pending.take().is_some();
         if open {
             self.queue_redraw();
@@ -607,16 +671,36 @@ impl State {
 }
 
 /// Reads `texture` back: straight RGBA, rows from the top.
-fn read(renderer: &mut GlesRenderer, mut texture: GlesTexture) -> Option<Image> {
+fn read(renderer: &mut GlesRenderer, texture: GlesTexture) -> Option<Image> {
+    read_region(renderer, texture, None)
+}
+
+/// Reads `region` of `texture` back (in its pixels, rows from the top; the whole of it
+/// without one), cut to the texture: straight RGBA, rows from the top. Only those pixels
+/// cross from the GPU (lot D-78).
+fn read_region(
+    renderer: &mut GlesRenderer,
+    mut texture: GlesTexture,
+    region: Option<Rectangle<i32, Physical>>,
+) -> Option<Image> {
     let size = texture.size();
+    let whole = Rectangle::<i32, Physical>::from_size((size.w, size.h).into());
+    let region = match region {
+        Some(region) => region.intersection(whole)?,
+        None => whole,
+    };
     let target = renderer.bind(&mut texture).ok()?;
-    let region = Rectangle::from_size(size);
+    // GL counts the rows from the bottom: the region upside down.
+    let rows = Rectangle::new(
+        (region.loc.x, size.h - region.loc.y - region.size.h).into(),
+        (region.size.w, region.size.h).into(),
+    );
     let mapping = renderer
-        .copy_framebuffer(&target, region, Fourcc::Abgr8888)
+        .copy_framebuffer(&target, rows, Fourcc::Abgr8888)
         .ok()?;
     drop(target);
     let mut rgba = renderer.map_texture(&mapping).ok()?.to_vec();
-    let (w, h) = (size.w as usize, size.h as usize);
+    let (w, h) = (region.size.w as usize, region.size.h as usize);
     // GL reads the rows from the bottom up.
     if !mapping.flipped() {
         rgba = rgba.chunks(w * 4).rev().flatten().copied().collect();
@@ -649,6 +733,10 @@ pub fn target_size(state: &State, target: &Target) -> Option<Size<i32, Physical>
             let (_, _, size) = window_anim::snapshot_place(state, window)?;
             (!size.is_empty()).then_some(size)
         }
+        Target::Frozen { texture, region } => {
+            let size = texture.size();
+            Some(region.map_or((size.w, size.h).into(), |r| r.size))
+        }
     }
 }
 
@@ -669,6 +757,10 @@ pub fn image(
             let now = state.now();
             screen_texture(scene, renderer, textures, state, output, now)?
         }
+        // Already drawn: only what is taken is read back.
+        Target::Frozen { texture, region } => {
+            return read_region(renderer, texture.clone(), *region);
+        }
     };
     if let Some(cursors) = cursors
         && let Err(err) = draw_cursor(renderer, &mut texture, cursors, state, target)
@@ -676,6 +768,25 @@ pub fn image(
         tracing::warn!("screen share: drawing the cursor: {err}");
     }
     read(renderer, texture)
+}
+
+/// Draws `target` into a texture kept on the GPU: a screen as it shows now, a window as at
+/// rest. The backends call it from their screenshot `Freezer` (lot D-78).
+pub fn texture(
+    scene: &Scene,
+    renderer: &mut GlesRenderer,
+    textures: &mut wallpaper::Textures,
+    state: &mut State,
+    target: &Target,
+) -> Option<GlesTexture> {
+    match target {
+        Target::Screen(output) => {
+            let now = state.now();
+            screen_texture(scene, renderer, textures, state, output, now)
+        }
+        Target::Window(window) => window_anim::snapshot(scene, renderer, state, window),
+        Target::Frozen { texture, .. } => Some(texture.clone()),
+    }
 }
 
 /// The screen `output` as it is drawn at `now`, counted from the start of the compositor: a
@@ -748,6 +859,7 @@ fn draw_cursor(
         Target::Window(window) => window_anim::snapshot_place(state, window)
             .filter(|(whole, _, _)| whole.to_f64().contains(pointer))
             .map(|(whole, scale, _)| ((pointer - whole.loc.to_f64()).to_physical(scale), scale)),
+        Target::Frozen { .. } => None,
     };
     let Some((at, scale)) = place else {
         return Ok(());
