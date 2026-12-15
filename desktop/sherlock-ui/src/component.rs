@@ -1202,6 +1202,36 @@ fn choice<'a, Message: Clone + 'a>(
     control
 }
 
+/// What an arrow key moves a slider by, out of 100.
+pub const SLIDER_STEP: u8 = 5;
+
+/// Where `arrow` takes a slider at `value`: right and up raise it, left and down lower it,
+/// by `SLIDER_STEP`, between 0 and 100.
+pub fn slider_step(value: u8, arrow: crate::focus::Arrow) -> u8 {
+    use crate::focus::Arrow;
+    match arrow {
+        Arrow::Right | Arrow::Up => value.saturating_add(SLIDER_STEP).min(100),
+        Arrow::Left | Arrow::Down => value.saturating_sub(SLIDER_STEP),
+    }
+}
+
+/// Where `arrow` takes a choice at `index` among `count`: down and right to the next, up and
+/// left to the one before, nothing at the ends. For a dropdown that has the focus (lot
+/// UX-09): its choice changes in place, as a closed list does on most desktops.
+pub fn choice_step(
+    index: Option<usize>,
+    count: usize,
+    arrow: crate::focus::Arrow,
+) -> Option<usize> {
+    use crate::focus::Arrow;
+    match (arrow, index) {
+        (Arrow::Down | Arrow::Right, None) if count > 0 => Some(0),
+        (Arrow::Down | Arrow::Right, Some(i)) if i + 1 < count => Some(i + 1),
+        (Arrow::Up | Arrow::Left, Some(i)) if i > 0 => Some(i - 1),
+        _ => None,
+    }
+}
+
 /// A slider from 0 to 100, green up to its value (the Panels board's). Without `on_change`, a
 /// faded rail that does nothing, the forbidden sign over it.
 pub fn slider<'a, Message: Clone + 'a>(
@@ -1223,10 +1253,19 @@ pub fn held_slider<'a, Message: Clone + 'a>(
             let slider = iced::widget::slider(0..=100u8, value, on_change)
                 .style(theme::slider)
                 .width(Length::Fill);
-            match on_release {
+            let slider: Element<'a, Message> = match on_release.clone() {
                 Some(message) => slider.on_release(message).into(),
                 None => slider.into(),
-            }
+            };
+            // A stop of Tab (lot UX-09): the arrows move it by `SLIDER_STEP`, and tell the
+            // owner it is let go after each step, as the pointer does.
+            Focusable::stop(slider, metrics::BUTTON_RADIUS)
+                .on_arrow(move |arrow| {
+                    let to = slider_step(value, arrow);
+                    (to != value).then(|| on_change(to))
+                })
+                .after_arrow(on_release)
+                .into()
         }
         None => {
             let rail = container(space())
@@ -1339,14 +1378,27 @@ where
 {
     let line = typography::UI_SIZE * typography::LINE_HEIGHT;
     let vertical = (metrics::BUTTON_HEIGHT - line) / 2.0;
-    iced::widget::pick_list(choices, chosen, on_choose)
+    let on_choose = std::rc::Rc::new(on_choose);
+    let index = chosen
+        .as_ref()
+        .and_then(|c| choices.iter().position(|choice| choice == c));
+    let all = choices.clone();
+    let choose = on_choose.clone();
+    let list = iced::widget::pick_list(choices, chosen, move |choice| on_choose(choice))
         .font(typography::UI)
         .text_size(typography::UI_SIZE)
         .text_line_height(text::LineHeight::Relative(typography::LINE_HEIGHT))
         .padding([vertical, metrics::BUTTON_PADDING])
         .width(width)
         .style(theme::dropdown)
-        .menu_style(theme::dropdown_menu)
+        .menu_style(theme::dropdown_menu);
+    // A stop of Tab (lot UX-09): the arrows change the choice in place. iced's list opens
+    // with the pointer only, and its menu reads no key.
+    Focusable::stop(list, metrics::BUTTON_RADIUS)
+        .on_arrow(move |arrow| {
+            let to = choice_step(index, all.len(), arrow)?;
+            all.get(to).cloned().map(|choice| choose(choice))
+        })
         .into()
 }
 
