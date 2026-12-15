@@ -355,6 +355,62 @@ pub mod texts {
     pub const MEMORY_HIDDEN: Tr = Tr("cr-memory-hidden");
     pub const MEMORY_MARK: Tr = Tr("cr-memory-mark");
     pub const MEMORY_NOT_WRITTEN: Tr = Tr("cr-memory-not-written");
+
+    // « Sherlock » (lot A-44): the user's MCP servers (ADR 0070).
+    pub const MCP: Tr = Tr("cr-mcp");
+    pub const MCP_ABOUT: Tr = Tr("cr-mcp-about");
+    pub const MCP_OURS: Tr = Tr("cr-mcp-ours");
+    pub const MCP_EMPTY: Tr = Tr("cr-mcp-empty");
+    pub const MCP_LOADING: Tr = Tr("cr-mcp-loading");
+    pub const MCP_ADD: Tr = Tr("cr-mcp-add");
+    pub const MCP_IMPORT: Tr = Tr("cr-mcp-import");
+    pub const MCP_OPEN_FILE: Tr = Tr("cr-mcp-open-file");
+    pub const MCP_CHECK: Tr = Tr("cr-mcp-check");
+    pub const MCP_CHECKING: Tr = Tr("cr-mcp-checking");
+    pub const MCP_TOOLS_SHOW: Tr = Tr("cr-mcp-tools-show");
+    pub const MCP_TOOLS_HIDE: Tr = Tr("cr-mcp-tools-hide");
+    pub const MCP_REMOVE: Tr = Tr("cr-mcp-remove");
+    pub const MCP_REMOVE_SURE: Tr = Tr("cr-mcp-remove-sure");
+    pub const MCP_INVALID_NAME: Tr = Tr("cr-mcp-invalid-name");
+    pub const MCP_RESERVED: Tr = Tr("cr-mcp-reserved");
+    pub const MCP_INVALID: Tr = Tr("cr-mcp-invalid");
+    pub const MCP_TOO_MANY: Tr = Tr("cr-mcp-too-many");
+    pub const MCP_NAME: Tr = Tr("cr-mcp-name");
+    pub const MCP_COMMAND: Tr = Tr("cr-mcp-command");
+    pub const MCP_ENV: Tr = Tr("cr-mcp-env");
+    pub const MCP_ENV_PLACEHOLDER: Tr = Tr("cr-mcp-env-placeholder");
+    pub const MCP_SAVE: Tr = Tr("cr-mcp-save");
+    pub const MCP_BAD_COMMAND: Tr = Tr("cr-mcp-bad-command");
+    pub const MCP_BAD_ENV: Tr = Tr("cr-mcp-bad-env");
+    pub const MCP_NOT_WRITTEN: Tr = Tr("cr-mcp-not-written");
+    pub const MCP_LOG: Tr = Tr("cr-mcp-log");
+    pub const MCP_LOG_EMPTY: Tr = Tr("cr-mcp-log-empty");
+    pub const MCP_TOOLS_EMPTY: Tr = Tr("cr-mcp-tools-empty");
+
+    /// A server checked (lot A-44): how many tools, in how long.
+    pub fn mcp_checked(count: usize, seconds: &str) -> String {
+        crate::t!("cr-mcp-checked", count = count, seconds = seconds)
+    }
+
+    /// A server that did not start, and why.
+    pub fn mcp_failed(error: &str) -> String {
+        crate::t!("cr-mcp-failed", error = error)
+    }
+
+    /// A remote server, kept and not started.
+    pub fn mcp_url(url: &str) -> String {
+        crate::t!("cr-mcp-url", url = url)
+    }
+
+    /// What « Importer de Claude Desktop » took.
+    pub fn mcp_imported(count: usize) -> String {
+        crate::t!("cr-mcp-imported", count = count)
+    }
+
+    /// The file cannot be read.
+    pub fn mcp_unreadable(error: &str) -> String {
+        crate::t!("cr-mcp-unreadable", error = error)
+    }
     pub const ALERT_DISK: Tr = Tr("cr-alert-disk");
     pub const ALERT_DISK_HELP: Tr = Tr("cr-alert-disk-help");
     pub const ALERT_DISK_PERCENT: Tr = Tr("cr-alert-disk-percent");
