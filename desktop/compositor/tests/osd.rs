@@ -8,6 +8,8 @@
 //! - `osd-enter-leave.png`: the pill coming, then going, in 6 steps.
 //! - `osd-screen-<width>x<height>@<scale>.png`: the pill on four screens, above a dock of the
 //!   default size.
+//! - `osd-lock-keys-<theme>-tiny-skia.png`: the pills of Caps Lock and Num Lock, on and off, in
+//!   both themes (lot D-80a), references of the visual check.
 
 // Test module: clippy allows unwrap and expect there, as in unit tests.
 #[cfg(test)]
@@ -171,6 +173,40 @@ mod tests {
         let frames = frames(&osd, &times);
         let path = board("osd-enter-leave.png", &frames, &[]);
         eprintln!("{}", path.display());
+    }
+
+    /// Lot D-80a: the pills of the lock keys, on and off, in both themes, as references of the
+    /// visual check (`osd-lock-keys-dark`, `osd-lock-keys-light`).
+    #[test]
+    fn the_lock_keys_pills_in_both_themes() {
+        let levels = [
+            compositor::lock_keys::level(Kind::CapsLock, true),
+            compositor::lock_keys::level(Kind::CapsLock, false),
+            compositor::lock_keys::level(Kind::NumLock, true),
+            compositor::lock_keys::level(Kind::NumLock, false),
+        ];
+        for (theme, name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+            sherlock_ui::color::set_active(theme);
+            let frames: Vec<Frame> = levels
+                .iter()
+                .map(|level| {
+                    let mut osd = Osd::default();
+                    osd.show(*level, None, None, ms(0));
+                    frames(&osd, &[1000]).remove(0)
+                })
+                .collect();
+            let palette = theme.palette();
+            let (w, h) = (CELL.0 * frames.len() as f64, CELL.1);
+            let s = BOARD_SCALE;
+            let mut pixmap = Pixmap::new((w * s) as u32, (h * s) as u32).unwrap();
+            fill(&mut pixmap, (0.0, 0.0, w * s, h * s), palette.desktop);
+            for (i, frame) in frames.iter().enumerate() {
+                put(&mut pixmap, frame, s, (CELL.0 * i as f64, 0.0));
+            }
+            let path = save(&pixmap, &format!("osd-lock-keys-{name}-tiny-skia.png"));
+            eprintln!("{}", path.display());
+        }
+        sherlock_ui::color::set_active(Theme::Dark);
     }
 
     #[test]

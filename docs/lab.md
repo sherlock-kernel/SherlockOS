@@ -67,22 +67,27 @@ the read every 3 s. Each row holds:
 | Name | The container's name in the code font, its image and its Compose project under it |
 | State | A dot and the state: « En marche depuis 3 h » (green: when it started, asked of Docker with `GET /containers/{id}/json` for the running ones only, said in its largest whole unit), « En pause », « Redémarrage » (amber), « Arrêté », « Créé » (grey) |
 | Ports | As `docker ps` writes them: `3000→3000/tcp` when published on the host, `9229/tcp` when only exposed; a port Docker lists for IPv4 and IPv6 once |
-| Actions | « Terminal », « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal », « Détails » and « Supprimer » always (lot L-27). While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
+| Actions | « Terminal », « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal », « Inspecter » and « Supprimer » always (lot L-27). While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
 
 Under 820 px of list, the actions go under the name and the state. Docker's refusal of an action
-is said under its row: « Ce conteneur n'existe plus. » (404), « Docker a refusé : <its own
-message> » (its first line, in English, bounded), « Docker n'a pas répondu à temps. » (the
+is said under its row: « Ce conteneur n'existe plus. » (404), what Docker's own message
+means in our words (lot UX-08, `sherlock_ui::said::docker`: a port taken, a name taken, an
+image that cannot be found, no room left, a container that still runs, an account without
+access, the network; « Docker a refusé cette action. » for anything else), with its message
+(its first line, in English, bounded) folded under « Détails » (`component::failure`, which
+the keyboard reaches; the same under a Compose project and under the shelf of images,
+volumes and networks), « Docker n'a pas répondu à temps. » (the
 socket silent, 40 s at most for an action; a stop or a restart gives the container 10 s before
 Docker kills it).
 
 **A container's terminal, details and removal (lot L-27).** « Terminal » opens Inquiry on
 `docker exec -it <id>` with its bash, else its sh (`-e`, in a process group of its own, as a
 sandbox's terminal); « Le terminal n'a pas pu s'ouvrir. » under its row when Inquiry did not
-start. « Détails » reads `GET /containers/{id}/json` (`docker-engine/src/inspect.rs`) and shows
+start. « Inspecter » reads `GET /containers/{id}/json` (`docker-engine/src/inspect.rs`) and shows
 under its row its image, entrypoint and command, when it was made, its exit code once stopped,
 its restart policy said in words, its mounts (a volume's name or the folder, where it is seen,
 writable or not), its networks and its variables' **names only**: their values, often a
-password, are never read into the Lab. « Détails » again, or Escape, closes them. « Supprimer »
+password, are never read into the Lab. « Inspecter » again, or Escape, closes them. « Supprimer »
 asks first on its row (« Supprimer le conteneur shop-db-1 ? Ses volumes sont gardés. »,
 « Annuler » or Escape), then `DELETE /containers/{id}?force=true`, stopped first when it runs,
 its volumes kept (`v` is not given).

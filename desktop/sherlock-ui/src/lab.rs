@@ -227,6 +227,7 @@ pub mod text {
     pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
     pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
     /// A container's terminal, details and removal (lot L-27).
+    pub const CT_INSPECT: Tr = Tr("lab-ct-inspect");
     pub const CT_DETAILS_READING: Tr = Tr("lab-ct-details-reading");
     pub const CT_IMAGE: Tr = Tr("lab-ct-image");
     pub const CT_COMMAND: Tr = Tr("lab-ct-command");
@@ -588,9 +589,22 @@ pub mod text {
         crate::t!("lab-running-since", duration = duration)
     }
 
-    /// Docker's own words for a refusal.
+    /// What is said of a refusal of Docker, from its own words (lot UX-08): a sentence of
+    /// ours for what they mean, a plain one otherwise. Its words are for « Détails ».
     pub fn failed_refused(message: &str) -> String {
-        crate::t!("lab-failed-refused", message = message)
+        use crate::said::Docker;
+        Tr(match crate::said::docker(message) {
+            Some(Docker::PortTaken) => "lab-failed-port",
+            Some(Docker::NameTaken) => "lab-failed-name",
+            Some(Docker::NoImage) => "lab-failed-image",
+            Some(Docker::Full) => "lab-failed-full",
+            Some(Docker::Running) => "lab-failed-running",
+            Some(Docker::Denied) => "lab-failed-denied",
+            Some(Docker::Network) => "lab-failed-network",
+            None => "lab-failed-refused",
+        })
+        .get()
+        .to_owned()
     }
 
     pub fn logs_title(name: &str) -> String {
