@@ -491,6 +491,8 @@ pub enum Message {
     Network(NetworkChange),
     /// Sherlock's memory on its page (lot A-23b).
     Memory(crate::memory::Change),
+    /// The user's MCP servers on Sherlock's page (lot A-44).
+    Mcp(crate::mcp::Change),
     /// Another `control-room` asked for a page: this window shows it.
     Show(Page),
     /// Text typed in the field where the keyboard is tried.
@@ -665,6 +667,8 @@ pub struct App {
     pub(crate) network: Net,
     /// Sherlock's memory, read when its page opens (lot A-23b).
     pub(crate) memory: crate::memory::Memory,
+    /// The user's MCP servers, read when Sherlock's page opens (lot A-44).
+    pub(crate) mcp: crate::mcp::Mcp,
     /// The window opened on Wayland (`shell`), else none: iced's only window (lot CR-01).
     pub(crate) main: Option<window::Id>,
     /// The launcher's service, where « Demander à Sherlock » goes (lot A-32).
@@ -757,6 +761,7 @@ impl App {
             displays: Displays::new(crate::pages::displays::has_nvidia()),
             network: Net::default(),
             memory: crate::memory::Memory::at(sherlock_memory::default_path()),
+            mcp: crate::mcp::Mcp::of_session(),
             zones: zone_choices(
                 std::path::Path::new(system_services::time::ZONES),
                 std::path::Path::new(system_services::time::ZONEINFO),
@@ -1132,6 +1137,7 @@ impl App {
                     .map(Message::Recommendations);
             }
             Message::Memory(change) => return self.memory.update(change),
+            Message::Mcp(change) => return self.mcp.update(change),
             Message::Search(query) => {
                 // A page hidden (no lit device) holds nothing to find.
                 let mut hits = search::search(&query);
@@ -1434,7 +1440,7 @@ impl App {
             // to it (lot A-23b).
             if page == Page::Sherlock {
                 self.sidebar.show(now, false);
-                return self.memory.read();
+                return Task::batch([self.memory.read(), self.mcp.read()]);
             }
             // The system and the machine, read as the page opens (lot D-26e).
             if page == Page::About {

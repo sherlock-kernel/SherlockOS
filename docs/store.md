@@ -363,6 +363,13 @@ The grid takes as many columns as the page holds cards 250 wide, four at most. W
 loads, the page says « Chargement du catalogue… »; without any catalog, « Aucune application à
 afficher » and where the catalogs come from. Every text is in `store.ftl` (French and English).
 
+The keyboard (lot UX-09a, the first part of UX-09): Escape goes back one thing at a time, the
+plan asked under « Installer » or « Retirer » first (as « Annuler »), then the sheet (as
+« Retour »), then the search; Ctrl + F gives the keyboard to the search field; Tab and
+Shift + Tab move the focus between the controls that take it (`app::key`, test
+`escape_goes_back_and_ctrl_f_goes_to_the_search`). Still to do in UX-09: every card and button
+a stop of Tab, the arrows in the grid.
+
 A page that takes the place of another arrives as every page of the desktop (lot UX-02,
 `motion::Appear::PAGE`, `docs/sherlock-ui.md`): it rises 12 px into place while it fades in, in
 250 ms. A section, a sheet opened and a sheet closed do; the same section asked again and a

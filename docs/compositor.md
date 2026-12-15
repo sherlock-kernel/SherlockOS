@@ -2998,8 +2998,10 @@ session started from SDDM while Plasma runs on another console, which takes the 
 What a desktop needs besides its own programs, started by `sherlockos-session` when it is
 installed. Each choice is written in the session log (`~/.local/state/sherlockos/session.log`).
 
-- **Polkit agent.** The window that asks for the password when an action needs one (mounting a
-  disk, a setting of the system). The script starts the first one installed, in this order:
+- **Polkit agent.** What asks for the password when an action needs one (mounting a
+  disk, a setting of the system). The script starts SherlockOS's own, the password sheet
+  (`sherlockos-auth`, next to the script; lot UX-01, `docs/auth-agent.md`); where it is not
+  installed (the session tried on another system), the first one installed, in this order:
   `polkit-kde-authentication-agent-1` (`/usr/lib/x86_64-linux-gnu/libexec/` on Debian, or
   `/usr/libexec/`), `polkit-gnome-authentication-agent-1` (`/usr/lib/policykit-1-gnome/` or
   `/usr/libexec/`), then `lxpolkit` from `PATH`. It starts with the shell programs, once the
@@ -3048,7 +3050,8 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
 
 Debian packages to install for all of it (the author installs them; `just install-session`
 prints the line for those missing): `xdg-desktop-portal`, `xdg-desktop-portal-gtk`,
-`gnome-keyring`, `polkit-kde-agent-1` (or `policykit-1-gnome`, or `lxpolkit`).
+`gnome-keyring`, and `policykit-1` for the password sheet (`just install-session` installs
+`sherlockos-auth` with the other programs).
 
 The script is tested with fake programs under `env -i` (`tests/session.rs`): XWayland given by
 default and left out with `SHERLOCKOS_XWAYLAND=0`, the keyring started and its variables exported,
