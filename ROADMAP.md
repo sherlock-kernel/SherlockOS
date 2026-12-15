@@ -571,7 +571,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-02 | The motion system: role tokens, `shake`, `Appear` and `stagger` helpers; one shake instead of four; windows open and close at once under « Réduire les animations »; Supplies' pages | Done |
 | UX-03 | Reduced motion everywhere: springs and fades settle at once, the compositor's slides, the programs that never read the setting | Planned |
 | UX-04 | The keyring opens with the session; what is still asked (another keyring, a GPG passphrase) in our sheet | Planned |
-| UX-05 | A NetworkManager secret agent in our sheet: VPN, 802.1X, a Wi-Fi password that changed | Planned |
+| UX-05 | A NetworkManager secret agent in our sheet: the password of a VPN, of a wired 802.1X network or of a mobile connection is asked by `sherlockos-auth`, only for NetworkManager, only when the user asked to connect; Wi-Fi secrets stay with the panels that join networks; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |
+| UX-05b | A saved Wi-Fi network whose password changed says so when NetworkManager fails alone (a notification that opens the bar's field), and the VPNs are listed where the networks are | Planned |
 | UX-06 | The Bluetooth agent lives with the session: pairings started by the device, services to authorize | Planned |
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
 | UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
