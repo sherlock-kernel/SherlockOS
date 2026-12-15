@@ -751,6 +751,21 @@ RUST_LOG=launcher=debug cargo run -p launcher
 and on Sherlock's row in both themes, of the glyphs on their tiles, the glyphs inside the grid,
 and the panel height with five sections.
 
+## Coming
+
+From the power user's audit of lot A-41 (`docs/design/launcher-sherlock-audit.md`), ranked by
+what they cost the user, each a lot of its own:
+
+- **A key for Sherlock** (A-42): Super + S, the Copilot key (Shift + Super + F23) and the
+  assistant key open Sherlock's panel at once; with a query typed, they hand it over.
+- **A launcher that learns** (A-45): what is chosen for a query ranks first the next time
+  (frecency, in a small file of the user's), recent applications on an empty query, and
+  Control Room's pages as « Réglages » results (« wifi », « fond d'écran »).
+- **Actions on a result** (A-46), Ctrl + K or →: open, reveal in Evidence, copy the path, open
+  with, ask Sherlock about it, run in a sandbox (with lot L-19's entry).
+- **More sources** (A-48): open windows, the clipboard history, emoji, units and currencies.
+- **Sherlock from a selection** (A-49): the Sherlock key with text selected offers it to him.
+
 ## Open questions
 
 - **Icons.** `desktop/icon-theme` (D-22b, `docs/icon-theme.md`) is the shared lookup; the dock
