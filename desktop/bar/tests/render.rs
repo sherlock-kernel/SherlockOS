@@ -311,6 +311,8 @@ fn entry(
     Entry {
         id,
         app: app.to_owned(),
+        icon_name: String::new(),
+        icon: None,
         summary: summary.to_owned(),
         body: body.to_owned(),
         actions: actions
@@ -330,6 +332,7 @@ fn board_history() -> History {
     History::Ready(vec![
         Group {
             app: String::from("Sherlock"),
+            icon: None,
             entries: vec![
                 entry(
                     5,
@@ -351,6 +354,7 @@ fn board_history() -> History {
         },
         Group {
             app: String::from("Conteneurs"),
+            icon: None,
             entries: vec![entry(
                 4,
                 "Conteneurs",
@@ -362,6 +366,7 @@ fn board_history() -> History {
         },
         Group {
             app: String::from("Mises à jour"),
+            icon: None,
             entries: vec![entry(
                 3,
                 "Mises à jour",
@@ -508,6 +513,24 @@ fn the_panels_render_in_both_themes() {
             state.quick.refused = Some((String::from("Voisin"), Outcome::WrongPassword));
             let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
             assert_written(capture(ui, &format!("wifi-wrong-password{suffix}")));
+            // Caps Lock on (lot D-80d): « Verr. Maj activé » under the field.
+            state.quick.refused = None;
+            let file = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("bar-caps-lock{suffix}"));
+            std::fs::write(&file, "caps\n").unwrap();
+            state.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::at(Some(file.clone()));
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            assert_written(capture(ui, &format!("wifi-caps-lock{suffix}")));
+            let says = |state: &Bar| {
+                let mut ui =
+                    Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+                ui.find(sherlock_ui::caps_lock::ON.get()).is_ok()
+            };
+            assert!(says(&state));
+            std::fs::write(&file, "").unwrap();
+            let _ = state.update(Message::Quick(quick::Message::Keys));
+            assert!(!says(&state), "off at a key");
+            state.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::default();
             // « Autre réseau… » open, its password shown.
             state.quick.refused = None;
             state.quick.joining = None;
@@ -534,6 +557,232 @@ fn the_panels_render_in_both_themes() {
             // Selectors still find the whole name.
             assert!(ui.find(long).is_ok());
             assert_written(capture(ui, &format!("control-centre-long-name{suffix}")));
+        });
+    }
+}
+
+/// A picture for a track: a warm gradient, as an album cover.
+fn cover() -> bar::media::art::Picture {
+    let picture = image::RgbaImage::from_fn(256, 256, |x, y| {
+        let (x, y) = (x as f32 / 255.0, y as f32 / 255.0);
+        image::Rgba([
+            (60.0 + 180.0 * x) as u8,
+            (40.0 + 90.0 * y) as u8,
+            (120.0 - 60.0 * x * y) as u8,
+            255,
+        ])
+    });
+    let mut bytes = Vec::new();
+    let written = picture.write_to(
+        &mut std::io::Cursor::new(&mut bytes),
+        image::ImageFormat::Png,
+    );
+    assert!(written.is_ok(), "{written:?}");
+    let Some(cover) = bar::media::art::decode(&bytes) else {
+        panic!("the cover is not decoded");
+    };
+    cover
+}
+
+/// Two players: a music application playing a track with its picture, 1:42 into it, and a
+/// browser's tab paused on a video.
+fn media(state: &mut Bar, with_art: bool) {
+    use bar::media::{Changes, Event, Status, Track};
+    let now = Instant::now();
+    let music = Changes {
+        identity: Some(String::from("Lecteur de musique")),
+        status: Some(Status::Playing),
+        track: Some(Track {
+            id: Some(String::from("/track/1")),
+            title: String::from("Clair de lune"),
+            artists: vec![String::from("Claude Debussy")],
+            album: String::from("Suite bergamasque"),
+            art: Some(String::from("file:///covers/clair-de-lune.png")),
+            length: Some(Duration::from_secs(303)),
+            ..Track::default()
+        }),
+        rate: Some(1.0),
+        position: Some(Duration::from_secs(102)),
+        can_play: Some(true),
+        can_pause: Some(true),
+        can_next: Some(true),
+        can_previous: Some(true),
+        can_seek: Some(true),
+        can_control: Some(true),
+        can_raise: Some(true),
+        ..Changes::default()
+    };
+    let video = Changes {
+        identity: Some(String::from("Firefox")),
+        status: Some(Status::Paused),
+        track: Some(Track {
+            title: String::from("Construire un système en Rust, épisode 12"),
+            url: Some(String::from("https://www.youtube.com/watch?v=x")),
+            length: Some(Duration::from_secs(1520)),
+            ..Track::default()
+        }),
+        can_play: Some(true),
+        can_control: Some(true),
+        ..Changes::default()
+    };
+    let players = &mut state.media.players;
+    players.apply(
+        Event::Appeared(
+            String::from("org.mpris.MediaPlayer2.firefox.instance_1_2"),
+            video,
+        ),
+        now,
+    );
+    players.apply(
+        Event::Appeared(String::from("org.mpris.MediaPlayer2.musique"), music),
+        now,
+    );
+    state.media.now = now;
+    if with_art {
+        state.media.art.done(
+            String::from("file:///covers/clair-de-lune.png"),
+            Some(cover()),
+        );
+    }
+}
+
+/// « En cours de lecture » in the panel of the clock (D-79), in each theme: `calendar-media`
+/// (a track playing with its picture, a second player paused), `calendar-media-video` (the
+/// browser's tab chosen: the site under its title, the application's initial without a
+/// picture), `calendar-no-player` (no player: no card), then their `-light` versions.
+#[test]
+fn the_media_card_renders_in_both_themes() {
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            state.panel_margins = panel::margins(false);
+            state.month = Some(Month {
+                year: 2026,
+                month: 11,
+            });
+            state.history = board_history();
+            panel::reserve_media(false);
+            let size = panel_size(&state, Panel::Calendar);
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+            assert_written(capture(ui, &format!("calendar-no-player{suffix}")));
+
+            media(&mut state, true);
+            panel::reserve_media(true);
+            let size = panel_size(&state, Panel::Calendar);
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+            for line in [
+                "Clair de lune",
+                "Claude Debussy",
+                "Lecteur de musique",
+                "1:42",
+                "5:03",
+            ] {
+                assert!(ui.find(line).is_ok(), "{line}");
+            }
+            assert_written(capture(ui, &format!("calendar-media{suffix}")));
+
+            state
+                .media
+                .players
+                .pick("org.mpris.MediaPlayer2.firefox.instance_1_2");
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+            assert!(ui.find("youtube.com").is_ok());
+            assert_written(capture(ui, &format!("calendar-media-video{suffix}")));
+            panel::reserve_media(false);
+        });
+    }
+}
+
+/// Lot UX-30: the networks already joined once are apart from the others. The one in use on
+/// top, « Réseaux connus » (the saved ones around, though weaker than a stranger), « Autres
+/// réseaux » by signal, « Autre réseau… » after them, « Réglages Wi-Fi… » at the bottom. A
+/// saved network that is not around is not in the list. `wifi-sections`, in each theme.
+#[test]
+fn the_saved_networks_are_apart_from_the_others() {
+    let network = |ssid: &str, strength, security, saved, active| WifiNetwork {
+        ssid: ssid.to_owned(),
+        strength,
+        security,
+        active,
+        saved,
+        path: format!("/ap/{ssid}"),
+    };
+    let around = || {
+        bar::system::network::arranged(vec![
+            network("Gare SNCF", 92, Security::Open, false, false),
+            network("Bureau", 35, Security::Psk, true, false),
+            network("Maison", 80, Security::Psk, true, true),
+            network("Livebox-4F2A", 55, Security::Psk, false, false),
+            network("Atelier", 60, Security::Sae, true, false),
+        ])
+    };
+    let wifi = |networks| {
+        quick::Message::Wifi(Load::Ready(Wifi {
+            enabled: true,
+            hardware_off: false,
+            device: Some(String::from("/dev/1")),
+            networks,
+        }))
+    };
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            state.panel_margins = panel::margins(false);
+            board_quick(&mut state);
+            let size = panel_size(&state, Panel::Control);
+            let _ = state.quick.update(wifi(around()));
+            let _ = state.quick.update(quick::Message::ShowNetworks(true));
+            state.quick.tick(state.quick.now + Duration::from_secs(5));
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            // Where each is laid out, whether the list shows it or keeps it for a scroll.
+            let mut top = |text: &str| {
+                let found = ui
+                    .find(text)
+                    .unwrap_or_else(|_| panic!("{text} is missing"));
+                found.bounds().y
+            };
+            // The list, from top to bottom, each under the one before.
+            let order = [
+                "Maison",
+                "RÉSEAUX CONNUS",
+                "Atelier",
+                "Bureau",
+                "AUTRES RÉSEAUX",
+                "Gare SNCF",
+                "Livebox-4F2A",
+                "Autre réseau…",
+            ];
+            let tops: Vec<f32> = order.iter().map(|text| top(text)).collect();
+            assert!(
+                tops.windows(2).all(|pair| pair[0] < pair[1]),
+                "{order:?} at {tops:?}"
+            );
+            // « Réglages Wi-Fi… » is under the list, on the screen whatever the list holds.
+            let settings = ui.find("Réglages Wi-Fi…").expect("the settings' entry");
+            let settings = settings.visible_bounds().expect("always shown").y;
+            assert!(settings > tops[0], "{settings} under {}", tops[0]);
+            assert_written(capture(ui, &format!("wifi-sections{suffix}")));
+
+            // Nothing saved around but the one in use: no « Réseaux connus », and the others.
+            let _ = state.quick.update(wifi(bar::system::network::arranged(vec![
+                network("Maison", 80, Security::Psk, true, true),
+                network("Gare SNCF", 92, Security::Open, false, false),
+            ])));
+            {
+                let mut ui =
+                    Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+                assert!(ui.find("RÉSEAUX CONNUS").is_err());
+                assert!(ui.find("AUTRES RÉSEAUX").is_ok() && ui.find("Gare SNCF").is_ok());
+            }
+            // Nobody around: the others' label, « Aucun réseau trouvé. », and the hidden one.
+            let _ = state.quick.update(wifi(Vec::new()));
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            assert!(ui.find("AUTRES RÉSEAUX").is_ok());
+            assert!(ui.find("Aucun réseau trouvé.").is_ok() && ui.find("Autre réseau…").is_ok());
         });
     }
 }
@@ -898,6 +1147,7 @@ fn a_card_of_the_centre_opens_and_its_notifications_answer() {
         .collect();
     state.history = History::Ready(vec![Group {
         app: String::from("Courrier"),
+        icon: None,
         entries,
     }]);
     let size = panel_size(&state, Panel::Calendar);

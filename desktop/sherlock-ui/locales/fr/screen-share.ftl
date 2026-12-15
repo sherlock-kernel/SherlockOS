@@ -1,7 +1,7 @@
 # The texts of the screen sharing chooser, drawn by the portal, and of its indicator in the bar
 # (lot I-10).
 
-screen-share-title = Que veux-tu partager avec { $app } ?
+screen-share-title = Que veux-tu partager avec { $app } ?
 # When the application gives no name.
 screen-share-some-app = cette application
 screen-share-screens = Écran

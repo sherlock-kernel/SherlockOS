@@ -340,7 +340,7 @@ mod tests {
         assert!(app.panel.is_none());
         assert_eq!(
             app.notice.as_deref(),
-            Some("Rien à expliquer : lance d'abord une commande.")
+            Some("Rien à expliquer\u{a0}: lance d'abord une commande.")
         );
     }
 
@@ -1072,9 +1072,9 @@ mod tests {
             "RECETTES DU PROJET",
             "just verifier",
             "Ouvrir un terminal dedans",
-            "bac à sable : essai-smithay",
+            "bac à sable\u{a0}: essai-smithay",
             "api-spring",
-            "Ctrl+K : palette de commandes",
+            "Ctrl+K\u{a0}: palette de commandes",
             "21:46",
         ] {
             assert!(found(&app, text) || found_at(&app, text, BOARD), "{text}");
@@ -1195,12 +1195,20 @@ mod tests {
             1,
             "\r\x1b[K# trouve les plus gros fichiers d'ici".as_bytes(),
         );
-        // Off until chosen: nothing is asked.
+        // Without Sherlock's service (none in the tests), off: nothing is asked.
+        app.apply_prefs(terminal::prefs::Prefs::default());
+        assert!(!app.words);
         let _ = app.update(Message::Action(Action::Words));
         assert_eq!(app.help.get(&(1, PROMPT)), None);
         let _ = app.update(Message::Action(Action::ToggleWords));
         assert!(app.words);
+        // The first time, a card says what is sent where; nothing is asked before « Demander ».
         let _ = app.update(Message::Action(Action::Words));
+        assert_eq!(app.help.get(&(1, PROMPT)), Some(&Help::Explained));
+        assert!(found_at(&app, look::text::WORDS_FIRST.get(), BOARD));
+        capture_at(&app, "terminal-words-first", BOARD);
+        let _ = app.update(Message::Block(1, PROMPT, BlockAction::RunFix));
+        assert_eq!(app.prefs.words_explained, Some(true));
         assert_eq!(app.help.get(&(1, PROMPT)), Some(&Help::Asking));
         let id = sherlock_conversations::Id::new().unwrap();
         let _ = app.update(Message::Asked(Ok(id)));
@@ -1217,6 +1225,28 @@ mod tests {
         assert!(found_at(&app, look::text::SHERLOCK_INSERT.get(), BOARD));
         capture_at(&app, "terminal-words", BOARD);
         let _ = app.update(Message::Block(1, PROMPT, BlockAction::RunFix));
+        assert_eq!(app.help.get(&(1, PROMPT)), None);
+    }
+
+    #[test]
+    fn the_empty_prompt_says_how_to_ask_and_the_card_turns_the_requests_off() {
+        use terminal::help::{Help, PROMPT};
+        let mut app = board_app();
+        let _ = app.update(Message::Action(Action::ToggleWords));
+        assert!(app.words);
+        marked(&mut app, 1, b"\r\x1b[K");
+        assert!(found_at(&app, look::text::WORDS_HINT.get(), BOARD));
+        capture_at(&app, "terminal-words-hint", BOARD);
+        marked(&mut app, 1, "# liste les ports ouverts".as_bytes());
+        assert!(!found_at(&app, look::text::WORDS_HINT.get(), BOARD));
+        let _ = app.update(Message::Action(Action::Words));
+        assert_eq!(app.help.get(&(1, PROMPT)), Some(&Help::Explained));
+        // « Désactiver »: off, kept as the user's choice, the card away, nothing asked.
+        let _ = app.update(Message::Block(1, PROMPT, BlockAction::TurnOff));
+        assert!(!app.words);
+        assert_eq!(app.prefs.words, Some(false));
+        assert_eq!(app.help.get(&(1, PROMPT)), None);
+        let _ = app.update(Message::Action(Action::Words));
         assert_eq!(app.help.get(&(1, PROMPT)), None);
     }
 

@@ -22,7 +22,10 @@ mood follows Sherlock's single state (`sherlock-state`, see `docs/sherlockd.md`)
 | `failure` | sorry, then rests |
 
 His eyes and head follow the pointer (lot M-01). Under « Réduire les animations » nothing
-moves: the frame shown stays (`paused`), the eyes and the head stay still.
+moves: the frame shown stays (`paused`), the eyes and the head stay still. The companion
+follows the appearance file while it shows (lot UX-03, `launcher::appearance`): the theme
+and that setting are taken when they change, not only at its start
+(`tests/appearance.rs`).
 
 ![At rest](../desktop/companion/screenshots/companion-rest.png)
 ![The pointer over it, its button](../desktop/companion/screenshots/companion-hovered.png)

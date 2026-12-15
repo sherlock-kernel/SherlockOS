@@ -19,6 +19,7 @@ use iced::{
 };
 use iced_exwlshell::to_exwlshell_message;
 use sherlock_3d::Model;
+use sherlock_ui::caps_lock::{self, CapsLock};
 use sherlock_ui::color::{self, Color};
 use sherlock_ui::component;
 use sherlock_ui::focus::Focusable;
@@ -124,6 +125,8 @@ pub enum Message {
     /// A click on that surface: it may bring the form, and the field keeps the keyboard.
     Pressed(window::Id),
     Typed(Secret),
+    /// A key released: Caps Lock may have gone off (lot D-80d).
+    KeyReleased,
     Submit,
     Checked(Result<(), AuthError>),
     /// The eye: shows or hides the password.
@@ -272,6 +275,8 @@ pub struct Lock {
     admin_check: Option<Arc<dyn Admin>>,
     /// The administrator's password asked, other sessions being open.
     admin: Option<admin::Form>,
+    /// « Verr. Maj activé » under the pill while Caps Lock is on (lot D-80d).
+    caps_lock: CapsLock,
 }
 
 impl Lock {
@@ -321,6 +326,7 @@ impl Lock {
             switch_notice: None,
             admin_check: None,
             admin: None,
+            caps_lock: CapsLock::default(),
         }
         .with_form()
     }
@@ -343,6 +349,12 @@ impl Lock {
         if !name.is_empty() {
             self.shown = name.to_owned();
         }
+        self
+    }
+
+    /// Caps Lock followed in the compositor's file (lot D-80d); never on without it.
+    pub fn with_caps_lock(mut self, caps_lock: CapsLock) -> Self {
+        self.caps_lock = caps_lock;
         self
     }
 
@@ -602,7 +614,7 @@ impl Lock {
             Message::Here(id) => {
                 if self.primary != Some(id) && self.surfaces.contains(&id) {
                     if let Some(old) = self.primary {
-                        let reduced = sherlock_ui::motion::reduced();
+                        let reduced = sherlock_ui::motion::still();
                         self.moving = crate::moving::Move::begin(
                             self.moving,
                             old,
@@ -615,7 +627,14 @@ impl Lock {
                     return self.focus_field();
                 }
             }
-            Message::Input(id, input) => return self.input(id, input),
+            Message::Input(id, input) => {
+                // A key may be Caps Lock; the form showing reads it too.
+                self.caps_lock.refresh();
+                return self.input(id, input);
+            }
+            Message::KeyReleased => {
+                self.caps_lock.refresh();
+            }
             Message::Pressed(id) => {
                 let task = self.input(id, Input::Pointer);
                 if self.form.shown() && matches!(self.phase, Phase::Typing | Phase::Refused(..)) {
@@ -1244,7 +1263,8 @@ impl Lock {
         Focusable::new(pressed, Some(message), ui::FIELD_BUTTON / 2.0).into()
     }
 
-    /// The line under the pill: why the password was refused.
+    /// The line under the pill: why the password was refused, else « Verr. Maj activé » while
+    /// Caps Lock is on (lot D-80d).
     fn hint(&self, colors: &Colors) -> Element<'_, Message> {
         let words = match self.phase {
             Phase::Refused(_, Refusal::Wrong) => ui::WRONG.get(),
@@ -1257,6 +1277,12 @@ impl Lock {
                 _ => "",
             },
         };
+        if words.is_empty() && self.caps_lock.on() {
+            return container(caps_lock::hint(ui::HINT_SIZE, colors.secondary))
+                .height(ui::HINT_SIZE * typography::LINE_HEIGHT)
+                .align_y(Alignment::Center)
+                .into();
+        }
         text(words)
             .size(ui::HINT_SIZE)
             .height(ui::HINT_SIZE * typography::LINE_HEIGHT)
@@ -1372,6 +1398,8 @@ fn on_event(event: Event, _status: iced::event::Status, id: window::Id) -> Optio
             let text = text.map(|t| Secret::new(t.to_string()));
             Some(Message::Input(id, Input::Key { key, text }))
         }
+        // Caps Lock goes off at its release (lot D-80d).
+        Event::Keyboard(keyboard::Event::KeyReleased { .. }) => Some(Message::KeyReleased),
         _ => None,
     }
 }

@@ -13,6 +13,7 @@ SherlockOS starts without shipping them. Each keeps its own license.
 | JetBrains Mono, by The JetBrains Mono Project Authors | `desktop/sherlock-ui/fonts/JetBrainsMono-Regular.ttf` | SIL Open Font License 1.1 | Text: `desktop/sherlock-ui/fonts/JetBrainsMono-OFL.txt`. Built in |
 | Space Grotesk, by The Space Grotesk Project Authors | `desktop/sherlock-ui/fonts/SpaceGrotesk-Variable.ttf` | SIL Open Font License 1.1 | Text: `desktop/sherlock-ui/fonts/SpaceGrotesk-OFL.txt`. Built in |
 | The `gtk_shell1` protocol, by the GTK authors | `desktop/shell-protocol/protocol/gtk-shell.xml` | LGPL-2.1-or-later, as GTK | Copied unchanged from GTK (`gdk/wayland/protocol/gtk-shell.xml`, commit b3d08d3e). Read at build time to generate the compositor's side of the protocol (lot D-36e) |
+| Emoji names and keywords in French, from Unicode's CLDR (annotations and derived annotations) and `emoji-test.txt` (Emoji 18.0, kept up to 16.0) | `desktop/launcher/locales/fr/emoji.tsv` | Unicode License v3 | Written by `desktop/launcher/locales/make-emoji.py`; built into the launcher with `include_str!` for its « Émojis » section (lot A-55). The license is permissive (MIT-like) and compatible with the GPL |
 
 The OFL allows bundling the fonts with GPL software, as long as the fonts are not sold on their
 own and keep their license text, which sits beside each of them.
@@ -58,7 +59,7 @@ pane, and nothing of it is copied into this repository or the system.
 
 ## Rust crates
 
-The programs are built from about 480 crates of crates.io, pinned in `Cargo.lock`. All of them
+The programs are built from about 490 crates of crates.io, pinned in `Cargo.lock`. All of them
 are under permissive licenses compatible with GPL-3.0-or-later:
 
 | License (as declared) | Crates |
@@ -84,7 +85,7 @@ The main ones:
 | `calloop`, `drm`, `gbm`, `input`, `libseat`, `xkbcommon`, `wayland-protocols` | Real session: event loop, KMS, input, seats, keymaps | MIT |
 | `tokio`, `tracing`, `serde`, `serde_json` | Runtime, logs, data | MIT, or MIT OR Apache-2.0 |
 | `quick-xml`, `flate2` | The store's AppStream catalogs: XML read as a stream, gzip | MIT; MIT OR Apache-2.0 |
-| `aes` 0.8 (with `cipher`, `inout`) | AES-128 of the earbuds' case opening: a private address resolved with the pair's key (ADR 0073) | MIT OR Apache-2.0 |
+| `crypto-bigint`, `hkdf`, `aes`, `cbc` | The secret exchange of the keyring's prompter (RustCrypto); `aes` also resolves the private address of the earbuds' case opening with the pair's key (ADR 0073) | MIT OR Apache-2.0 |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
 reason the project is under GPL-3.0-or-later. To list every crate with its license:
@@ -108,6 +109,8 @@ Linked dynamically or started as separate programs, never copied into this repos
 | Xwayland | X11 applications | MIT |
 | greetd (lots D-24, in review) | Login screen daemon, spoken to over its socket | GPL-3.0 |
 | gnome-keyring, polkit agents, xdg-desktop-portal | Session services, when installed | Their own free licenses |
+| Owly (`owly`, `owlyd`), by T4T5 | AWDL and AirDrop in user space: the radio service and the command the sharing agent drives (ADR 0072). Packaged from upstream's sources with three patches (`distro/packages/owly`), started as separate programs | MIT |
+| hostapd | The hidden access point of Owly's exclusive mode on cards with no ad-hoc mode | BSD-3-Clause |
 | Claude Code | The model behind Sherlock: started by `sherlockd` with the user's own installation and subscription | Proprietary, Anthropic's terms. Never shipped nor modified by SherlockOS |
 
 The packages of the future system image (`distro/`) are built from upstream sources and keep
