@@ -4441,6 +4441,7 @@ dependencies = [
  "sherlock-app",
  "sherlock-conversations",
  "sherlock-ui",
+ "system-services",
  "tracing",
  "tracing-subscriber",
  "wayland-client",

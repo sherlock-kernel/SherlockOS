@@ -64,6 +64,15 @@ enum Command {
 
 /// The thread's commands, once started.
 static LINK: Mutex<Option<mpsc::Sender<Command>>> = Mutex::new(None);
+/// Whether a surface of the window has the keyboard (lot T-06: a long command's end is told
+/// when it has not). True until the compositor says otherwise.
+static FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the window has the keyboard.
+pub fn focused() -> bool {
+    FOCUSED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The drops, handed to the window's subscription once.
 static DROPS: Mutex<Option<stream::UnboundedReceiver<Drop>>> = Mutex::new(None);
 
@@ -496,7 +505,13 @@ impl Dispatch<WlKeyboard, ()> for Worker {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_keyboard::Event::Enter { serial, .. } => worker.keyed = Some(serial),
+            wl_keyboard::Event::Enter { serial, .. } => {
+                worker.keyed = Some(serial);
+                FOCUSED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                FOCUSED.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
             wl_keyboard::Event::Key { serial, .. } => {
                 worker.keyed = Some(serial);
                 worker.input = Some(serial);
