@@ -208,7 +208,16 @@ impl Preset {
     fn words(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
             Self::Wined3d => (&["PROTON_USE_WINED3D=1"], &[]),
-            Self::NoSync => (&["PROTON_NO_ESYNC=1", "PROTON_NO_FSYNC=1"], &[]),
+            // NTSYNC first (lot K-02): Proton 11 and GE-Proton use it before fsync whenever
+            // /dev/ntsync is there, so turning off esync and fsync alone left it on.
+            Self::NoSync => (
+                &[
+                    "PROTON_NO_NTSYNC=1",
+                    "PROTON_NO_ESYNC=1",
+                    "PROTON_NO_FSYNC=1",
+                ],
+                &[],
+            ),
             Self::Dx11 => (&[], &["-dx11"]),
             Self::Offload => (
                 &[
@@ -1245,7 +1254,7 @@ mod tests {
         );
         assert_eq!(
             with_preset("gamemoderun %command%", Preset::NoSync),
-            "gamemoderun PROTON_NO_ESYNC=1 PROTON_NO_FSYNC=1 %command%"
+            "gamemoderun PROTON_NO_NTSYNC=1 PROTON_NO_ESYNC=1 PROTON_NO_FSYNC=1 %command%"
         );
     }
 
@@ -1317,6 +1326,7 @@ mod tests {
         let undo = make(&source, &id, &Fix::LaunchOptions(Preset::NoSync), &places).unwrap();
         assert_eq!(undo, Some(Undo::Options("-novid".into())));
         assert!(launch_options(&config, 2001).is_some_and(|o| o.contains("PROTON_NO_ESYNC=1")));
+        assert!(launch_options(&config, 2001).is_some_and(|o| o.contains("PROTON_NO_NTSYNC=1")));
         super::undo(&source, &id, &undo.unwrap(), &places).unwrap();
         assert_eq!(launch_options(&config, 2001).as_deref(), Some("-novid"));
         assert!(
