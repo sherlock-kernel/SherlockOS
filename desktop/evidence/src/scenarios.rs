@@ -892,6 +892,27 @@ fn open_with_lists_installed_applications_and_remembers_a_default() {
     bench.press(Named::Escape);
     assert!(!bench.app.always);
 
+    // « Ouvrir dans un bac à sable » (lot L-19): offered for one file once the sandboxes'
+    // command is installed.
+    let sandbox = |app: &App| {
+        app.submenu_items(crate::app::Sub::OpenWith)
+            .iter()
+            .any(|item| {
+                matches!(
+                    item,
+                    crate::app::MenuItem::Action {
+                        command: crate::app::Command::OpenInSandbox,
+                        ..
+                    }
+                )
+            })
+    };
+    bench.select("notes.txt");
+    assert!(!sandbox(&bench.app), "not installed");
+    bench.app.sandbox_command = bench.tmp.path().join("sherlockos-sandbox");
+    fs::write(&bench.app.sandbox_command, "").expect("write");
+    assert!(sandbox(&bench.app));
+
     // « Autre application… » opens the chooser of every application; Escape closes it.
     bench.select("notes.txt");
     bench.key(Key::Named(Named::F10), Modifiers::SHIFT);

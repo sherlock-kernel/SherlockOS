@@ -36,6 +36,20 @@ sherlockos-sandbox rm trial
 sherlockos-sandbox ls
 ```
 
+Two commands make a throwaway sandbox and leave it when its shell ends (lot L-19):
+
+- `sherlockos-sandbox quick <preset>`: a sandbox of the preset under a free name (`python`,
+  `python-2`…), a shell in it; the browser's page opened for « Navigateur jetable ». The
+  launcher's « Bac à sable » entry runs `quick linux` in Inquiry, its actions `python`, `node`,
+  `rust` and `browser` (`desktop/sandbox-engine/sandbox.desktop`).
+- `sherlockos-sandbox open <file>`: the preset « Tester un fichier suspect » (network cut, 1 CPU,
+  1 GiB), the file copied to `/suspect`, the shell there. Evidence's « Ouvrir avec » offers it
+  as « Ouvrir dans un bac à sable » for one file, once the command is installed: Inquiry opens
+  with its tab named after the file.
+
+Closing the terminal hangs the shell up; the command ignores the hangup itself so that it still
+throws the sandbox away.
+
 `create` takes `--preset`, `--image`, `--cpus`, `--memory <MiB>`, `--disk <GiB>`,
 `--network cut|open|<domain>,<domain>…`, `--folder <path>[:rw]`, `--port <port>` (repeated),
 `--persistent` or `--throwaway`, `--image-command` (run the image's own command, as the browser
@@ -156,8 +170,11 @@ docker run --rm --privileged --device /dev/kvm -v /tmp/out:/out:ro \
 
 ## Not yet
 
-- Evidence's and the launcher's entries and Sherlock's tools (L-19): Sherlock still uses
-  bubblewrap (ADR 0061). The Lab's « Bacs à sable » uses the engine since L-18 (`docs/lab.md`).
+- Sherlock's sandbox tools still run under bubblewrap (ADR 0061): moving `creer_bac` and the
+  others to the engine is left for a later lot, with their consent levels unchanged. The Lab
+  (L-18), Evidence, the launcher and the CLI (L-19) use the engine.
+- A sandbox's badge on windows: a sandbox shows no window of its own (no graphical application
+  runs in the VM). Its terminal is Inquiry's tab tinted as a sandbox's, named after it.
 - Graphical applications in the VM: only the web page of an image that serves one (the
   « Navigateur jetable » preset, noVNC on port 5800). ADR 0069 says why.
 - The GPU in the VM: out of scope.

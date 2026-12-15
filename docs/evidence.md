@@ -322,7 +322,9 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   in the consent window (`docs/sherlock-everywhere.md`).
 - Context menu as on the design board. « Ouvrir avec » lists the installed applications that open the
   file's type (from their `.desktop` files, with their icon, the default first and checked),
-  then « Terminal, dans ce dossier », « Autre application… » (a chooser of every application, with
+  then « Terminal, dans ce dossier », « Ouvrir dans un bac à sable » for one file when the sandboxes'
+  command is installed (lot L-19, `docs/sandboxes.md`: the file in a throwaway microVM with its
+  network cut, in Inquiry), « Autre application… » (a chooser of every application, with
   a search), and the switch "Toujours ouvrir ce type ainsi". With the switch on, the chosen
   application becomes the default in `~/.config/mimeapps.list` (and in `kde-mimeapps.list`
   when that file already names a default for the type); opening a file then uses the default

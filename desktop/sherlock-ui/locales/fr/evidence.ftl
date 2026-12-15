@@ -116,6 +116,7 @@ evidence-ask-convert = Convertir…
 evidence-ask-duplicates = Trouver les doublons
 evidence-default-app = Application par défaut
 evidence-terminal-here = Terminal, dans ce dossier
+evidence-open-in-sandbox = Ouvrir dans un bac à sable
 evidence-other-app = Autre application…
 evidence-always-short = Toujours ouvrir ce type ainsi
 evidence-always = Toujours ouvrir ce type de fichier avec cette application
