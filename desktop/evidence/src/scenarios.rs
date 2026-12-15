@@ -2573,7 +2573,8 @@ fn typing_a_name_goes_to_the_item() {
 
 /// Lot E-29: Ctrl+I opens « Propriétés » on the item selected; its permissions change on the
 /// disk at once; a folder's size is counted; Escape closes it. Captures of the sheet, dark and
-/// light, at 1366 × 768 and 720 × 460: `target/tmp/evidence-properties-{dark,light}-{1366,720}`.
+/// light, at 1366 × 768 and 720 × 460: `target/tmp/evidence-properties-{dark,light}-{1366,720}`,
+/// their dates, place and owner fixed (lot E-31).
 #[test]
 fn properties_show_an_item_and_change_its_permissions() {
     use crate::properties::{Access, Who};
@@ -2582,6 +2583,15 @@ fn properties_show_an_item_and_change_its_permissions() {
     let file = bench.path("projet/a.txt");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("chmod");
     let mode = |path: &Path| fs::metadata(path).expect("mode").permissions().mode() & 0o777;
+    // The captures hold still (lot E-31): the items' dates are a fixed day of another year, so
+    // that the listing does not say « aujourd'hui » with the time of the run.
+    let fixed = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_741_000_000);
+    for item in ["projet/a.txt", "projet/src"] {
+        fs::File::open(bench.path(item))
+            .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(fixed)))
+            .expect("dates");
+    }
+    bench.press(Named::F5);
 
     bench.select("a.txt");
     bench.ctrl("i");
@@ -2596,6 +2606,14 @@ fn properties_show_an_item_and_change_its_permissions() {
         Some(0o750),
         "the sheet shows the disk"
     );
+    // What the disk and the machine cannot hold still: the creation date (no call sets it),
+    // the bench's folder (named after the test's process) and the user running the test.
+    if let Some(sheet) = bench.app.properties.as_mut() {
+        sheet.info.created = Some(fixed);
+        sheet.info.path = PathBuf::from("/home/enqueteur/projet/a.txt");
+        sheet.info.owner = "enqueteur".into();
+        sheet.info.group = "enqueteur".into();
+    }
     for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         let _theme = crate::testing::in_theme(which);
         for size in [(1366.0, 768.0), (720.0, 460.0)] {

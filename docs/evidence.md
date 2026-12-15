@@ -688,6 +688,10 @@ is not the user's shows its permissions without letting them change. Escape, Ent
 « Fermer » close it. The facts and permissions scroll on a small window. Not undone by
 Ctrl+Z.
 
+The sheet's captures (`evidence-properties-*`) hold still (lot E-31): the items' modified
+dates are a fixed day of 2025, and the creation date, the bench's folder (named after the
+test's process) and the owner are set in the test, so that the references take no tolerance.
+
 ## Keyboard
 
 Everything works from the keyboard. Arrow keys and shortcuts act on the list unless a text
