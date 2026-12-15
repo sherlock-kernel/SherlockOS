@@ -53,6 +53,7 @@ same opacity. The launcher reads the theme of the appearance file (`appearance-c
 | `source.rs` | The `Source` trait, `Query`, `Hit`, `Tile`, `Action`, `Command`, `Power`, sections |
 | `apps.rs` | The installed applications and their icons, a `Source` |
 | `calc.rs` | The calculator: tokens, parser, writing a result, a `Source` |
+| `units.rs` | Conversions (lot A-48): « 5 km en mi », « 72 f to c », « 3,5 go en mo »: a number, its unit, a word for « into » in French or English or an arrow, the unit wanted; lengths, masses, volumes, data (decimal and binary), times, speeds and temperatures; the result to four significant digits under « Conversion », copied on Enter as the calculator's. Units of different kinds give nothing |
 | `system.rs` | The session commands, the `Session` trait and `Systemd`, a `Source` |
 | `files.rs` | The walk of the personal folder in the background, a `Source` |
 | `ask.rs` | « Demander à Sherlock », a `Source` |
@@ -188,15 +189,19 @@ before Kate and Kitty, « kate » still gives Kate. Searching 500 applications t
 
 ## Sections
 
-The sources answer in this order, each under its title (`launcher::arrange`):
+The sources answer in this order, each under its title (`launcher::arrange`, then
+`launcher::session_sources` for the three that read the session, lot A-55):
 
 | Section | Source | When |
 | --- | --- | --- |
 | « Calculatrice » | `calc.rs` | The query is an expression with at least one operation |
 | « Applications » | `apps.rs` | As above |
+| « Fenêtres » | `open_windows.rs` | Every term starts a word of the window's title or its application's name, 3 at most (lot A-55) |
 | « Système » | `system.rs` | The query starts the command's name, or is one of its keywords in full |
 | « Réglages » | `settings.rs` | Control Room's pages, by their name and the words of the sentence under it, 2 at most (lot A-45) |
 | « Fichiers » | `files.rs` | Every term is inside the file's name |
+| « Presse-papiers » | `clips.rs` | Every term is inside an item of the clipboard's history or its application's name, 2 characters typed at least, 3 at most (lot A-55) |
+| « Émojis » | `emoji.rs` | Every term starts a word of the emoji's French name or of a keyword, 2 characters typed at least, 3 at most (lot A-55) |
 | « Système » | `system.rs` | The same section, here when the commands are found by a keyword only |
 | « Sherlock » | `ask.rs` | Always, last, when the query is not empty |
 
@@ -216,6 +221,29 @@ name holds the query: its section then comes after the files. A section gives 5 
 all (`launcher::MAX_RESULTS`) on the reference screen, fewer on a smaller one (see Surface,
 `launcher::fit`), which keeps it clear of the dock with every section (tested). Sherlock's row is reserved: the sources before it never
 take it (`Source::reserved`).
+
+**The session's sources** (lot A-55), as Spotlight, Raycast and GNOME's overview have them:
+
+- **« Fenêtres »**: the open windows, read by a thread of the process for as long as it lives
+  (`open_windows::Live::session`) from the dock's own sources (`dock::windows::source`: our
+  compositor's `sherlock_shell_v1`, else wlroots' list), so that a resident launcher knows them
+  as it opens. A window shows its title, its application's name and icon, found by
+  `mime_apps::identity` among the installed applications (its `app_id` without one); at the
+  same score, the one used last first. Enter brings it forward on its workspace, as a click on
+  the dock (`dock::windows::Auto`), and the launcher closes.
+- **« Presse-papiers »**: the compositor's clipboard history (lot D-42), read through
+  `sherlock_clipboard_history_v1` on the shell socket by a thread of its own (`clips.rs`: the
+  panel of Super + V depends on this crate, so its reader is not shared). An item shows its
+  first line, cut to 80 characters, and « Copié depuis Kate »; pinned first, then the newest,
+  as the panel. Enter puts it back on the clipboard (`paste` of the protocol, ADR 0030) for the
+  next Ctrl + V. What the compositor keeps out of the history (a password manager's copies, lot
+  D-42e) never reaches it.
+- **« Émojis »**: 1,906 emoji with their French names and keywords, Unicode's (CLDR), without
+  the skin tones, up to Emoji 16.0, the version the base's Noto Color Emoji draws
+  (`locales/fr/emoji.tsv`, written by `locales/make-emoji.py` from `emoji-test.txt` and CLDR's
+  annotations, Unicode License v3, `THIRD_PARTY.md`). « coeur » finds « Cœur rouge », « mdr »
+  the laughing faces. The emoji is the row's tile, drawn by the font; Enter copies it, as the
+  calculator copies its result.
 
 ### Calculator
 
@@ -410,24 +438,33 @@ still running keeps running in the service, and its consents in the compositor's
 | Ctrl + K | The selected result's actions, or back from them (lot A-46) |
 | Escape | Closes the launcher; over Sherlock's panel, comes back to a new search |
 | Super, Super + Space | Opens the launcher on a new search; closes it over a search; over Sherlock's panel, comes back to a new search (lot A-40) |
-| Super + S, the Copilot key, the assistant key | Opens Sherlock's panel, closes it when it shows; over a search being typed, hands the query to him in a new conversation (lot A-42) |
+| Super + S, the Copilot key, the assistant key | Opens Sherlock's panel, closes it when it shows; over a search being typed, hands the query to him in a new conversation (lot A-42); over text just selected in the window that has the keyboard, writes « Explique-moi ce texte : « … » » in his field, to read, change and send (lot A-49) |
 
 Every opening fades the panel in from a scale of 0.96, around the middle of its top edge
 (`launcher::OPEN_SCALE`, `OPEN_SPRING`), and every closing, whatever its cause (Escape, a start,
 a click beside, the shortcut again, the applications view opening), fades it out the same way
 before the surface goes. Frames are asked for only while it moves.
 
-The results move too (lot P-02d), on one spring without overshoot (`launcher::LIST_SPRING`,
-`motion::LIST_SPRING`, ratio 0.97, settled in about 250 ms), so that a row never passes its place
-nor the panel its height:
+The results move too (lots P-02d, A-56), and nothing ever travels across something else:
 
 | What | How |
 | --- | --- |
-| A result still there after a key | Slides from where it is drawn to its new place: nothing jumps when the results reorder |
-| A new result, a new section label | Fades in over 160 ms (`APPEAR`, `motion::LIST_APPEAR`) while it comes down 8 pixels to its place (`APPEAR_OFFSET`) |
-| A result gone | Leaves at once: the rows that stay slide over its place |
-| The panel | Its height follows the rows, growing or shrinking, its content cut to it |
-| The selection | A veil under the rows (`launcher::selection`) that slides from one row to the next, with the arrows and when the results move |
+| A result still at its place after a key | Stays as it is: no blink, no move |
+| A new result, a new section label, or one whose place changed | Arrives in its own slot as every row of the desktop does (`motion::Appear::ROW`: fades in over 160 ms while it rises 8 pixels into place), the next ones 30 ms after each other (`motion::stagger`); nothing it draws leaves its slot (`reveal(..).clip_margin(0.0)`) |
+| A result gone | Leaves at once |
+| The panel | Its height follows the rows on `launcher::LIST_SPRING` (`motion::spring::FIRM`, ratio 0.97, never past its height), its content cut to it |
+| The selection | A veil under the rows (`launcher::selection`). The arrows slide it from one row to the next on `motion::spring::BRISK`, the spring of what follows the selection; « Ctrl K » and « Entrée » show on the row as it reaches it. When the results change it is under the selected row at once, and arrives with it when that row arrives: it never slides over arriving rows nor shows on an empty slot |
+
+A row is one motion: its tile, its words, its keys and the veil under it take one opacity and one
+rise, computed once per frame (`Launcher::drawn`, `Launcher::veil`). A view is built inside
+`color::with_opacity` of its fade and drawn by `animated::reveal` at the same opacity, as in the
+applications view and the dock: a color taken when the view is built (a title, an icon's
+opacity, `raster`'s images) and one taken when it is drawn (a style) fade together. Lot A-56
+fixed the launcher, which did not: its titles, its application icons and its glyphs showed whole
+while their row faded in and while the panel faded out, and the rows that slid to a new place
+crossed the others, the pointer's hover (found by iced in a row's final slot) sliding with them.
+With « Réduire les animations » everything is at its end at once: the panel opens and closes,
+the rows and the veil are in place.
 
 Each item of the list is known by its section and its title (and its rank among the results of
 the same title), so a result is followed from one query to the next. An opening starts at rest:
@@ -459,7 +496,7 @@ to the results as they were, selection included; typing searches again. The sele
 
 The other results (calculator, system, settings, Sherlock) have none: Ctrl + K leaves them. The
 actions are rows as any other (`Hit::actions`, filled by their source; the dock's added by the
-launcher), so the keys, the slides and the panel's height are the results'.
+launcher), so the keys, the arrivals and the panel's height are the results'.
 
 ![The actions of an application](../desktop/launcher/screenshots/launcher-menu.png)
 
@@ -520,6 +557,13 @@ them (`sherlockos-session`). The service:
   Super + S, the Copilot key and the assistant key. Over a search being typed, `sherlock` hands
   the query to him in a new conversation, as Tab does. Without a service, it opens the launcher
   as the shortcut does.
+- Over text just selected (lot A-49), the compositor sends `ask` instead: the primary selection
+  of the window that has the keyboard, made in the last two minutes
+  (`compositor::selection_ask::FRESH`), on one line and cut to fit
+  (`sherlock_ui::ask::selection`), in « Explique-moi ce texte : « … » ». Nothing is sent to
+  Sherlock by itself. A selection a password manager marks secret is never read, and the text
+  never goes on a command line. Without such a selection, or without the service, the key
+  does what it did before.
 - on `toggle` while Sherlock's panel shows, comes back to a new search instead of hiding (lot
   A-40, see Sherlock).
 
@@ -729,12 +773,29 @@ RUST_LOG=launcher=debug cargo run -p launcher
   start starting nothing;
 - layout: the panel height for each state, the texts drawn, the surface's place, and three
   screenshots in `target/tmp`;
+- the session's sources (lot A-55): windows by title, by installed application and by `app_id`,
+  three at most (`open_windows.rs`); the clipboard's history by what an item holds or its
+  application, a long item cut, nothing under two characters (`clips.rs`); the emoji table
+  unique and without skin tones, « coeur rouge », « mdr », « fusee » found, nothing for a word's
+  middle (`emoji.rs`); `tests/session_sources.rs`: their sections among the others, Enter on a
+  window or an item handed to a recording `Desktop` (no real window nor clipboard), an emoji's
+  tile drawn by the font;
 - motion (`the_results_slide_into_place_and_the_panel_follows`): the first letter makes the
   panel grow from its empty height, partway after 60 ms, at its height and at rest after; an
   arrow slides the selection, then rest; fewer results shrink the panel gently, then rest;
 - the board of the typing (`the_typing_board`, ignored, slow: `cargo test -p launcher --test
   launcher -- --ignored board`): the opening, then « e », « ed » and an arrow down, frames 0,
   40, 80 and 240 ms after, in both themes, in `target/tmp/launcher-board.png`;
+- motion, frame by frame (`tests/motion.rs`, lot A-56): fifteen transitions (typing, a section
+  appearing above, the arrows, the actions and back, nothing found, the empty search) stepped at
+  16 frames from 0 to 600 ms: the slots never overlap, nothing is drawn further than a row's rise
+  from its slot, the veil is under the selected row or on its way from the last one, and arrives
+  with its row; a row still at its place stays, the others arrive in turn; half-way through
+  their arrival nothing of the rows stands out more than their opacity allows, nor of the panel
+  as it closes (pixels); with reduced motion nothing is ever mid-way. Its board (ignored:
+  `cargo test -p launcher --test motion -- --ignored board`) draws each transition, Sherlock's
+  panel and the closing at 0, 16, 33, 66, 100 and 200 ms, in both themes, in
+  `target/tmp/launcher-motion.png`;
 - sources (`tests/sources.rs`): the order of the sections (applications, system, settings,
   files, Sherlock last; the calculator first), an empty query showing nothing; an application
   started kept in a temporary recents' file, then shown alone under « Récents » on an empty query
@@ -808,8 +869,8 @@ what they cost the user, each a lot of its own:
   assistant key open Sherlock's panel at once; with a query typed, they hand it over.
 - **More actions** (after A-46): run in a sandbox (with lot L-19's entry), → as Alfred's when
   the cursor is at the end of the field.
-- **More sources** (A-48): open windows, the clipboard history, emoji, units and currencies.
-- **Sherlock from a selection** (A-49): the Sherlock key with text selected offers it to him.
+- **More sources**: currencies (units came with A-48; windows, the clipboard's history and
+  emoji with A-55).
 
 ## Open questions
 

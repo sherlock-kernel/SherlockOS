@@ -173,6 +173,32 @@ keeps its veil without breathing. What is built on the helpers honours the setti
 line of its own. `motion::set_thread_still` chooses it for one thread, for the tests, the
 setting being one switch for the process.
 
+Since lot UX-03 the two types everything else is built on read it too: an `Animation` (a
+spring) and a `Fade` are **at their target at every instant** when nothing may move, done
+from the start, and turned towards another target they are there at once. A window snapped, a
+panel unfolding, a toggle's knob, a page of Control Room, a notification: each is in its last
+frame, with no line of its own. Three rules for what is written beside them:
+
+| Case | What to write |
+| --- | --- |
+| A movement timed by hand (a share of a duration, an `Ease`) | `motion::share(elapsed, length)` and `motion::eased(ease, t)`, never `Ease::apply` alone: both are at the end when nothing may move |
+| A movement that goes and comes back (a stretch, a step back, a bounce) | Not started at all when `motion::still()`: at its target it would jump out and back |
+| A fade that is the message itself and moves nothing (the ring of a click, the mark on the setting a search found) | `Fade::always()`: it runs whatever the setting, or it would never be seen |
+
+A question asked of the setting is `motion::still()`, never `motion::reduced()` alone, which
+forgets « Effets visuels : Aucun ».
+
+What still turns or runs when nothing may move, on purpose: a spinner and a progress bar (they
+are the progress itself), what follows the hand (a drag, a scroll, a swipe held), and the
+`Fade::always` marks. What says something by moving says it another way: a wrong password by
+its sentence (no shake), an application that starts by its dot in the dock (no bounce).
+
+A program honours the setting only if it follows the appearance file
+(`appearance_config::follow_themes`, which applies the Accessibility settings to the process
+each time they change). Since lots A-50 and UX-03b every program of the desktop does, Sherlock's
+application, the game mode and the companion included; the screen-share picker reads it when
+it opens. The login screen cannot: nobody is logged in.
+
 ### Other tokens
 
 | Token | Value | Use |
@@ -323,6 +349,22 @@ like the lines. Their `path` is empty: the compositor's drawings, which stroke p
 them. `component::warning(line)` is a warning: the triangle and the line, both in the theme's
 `salmon_text` (darker on the light theme, for its contrast), for the installer's and the
 settings' warnings.
+
+`component::failure(sentence, raw, open, toggle)` is a failure said in our words (lot UX-08):
+the sentence in `salmon_text`, then « Détails » (`common-details`, « Masquer les détails »
+once unfolded), a quiet toggle the keyboard reaches, which unfolds the line of the program
+that failed in an inset block of the code font. Without a line there is no toggle. The rule
+it carries: a program's own line (« exit status: 126 », the last line of `gio` or of
+`docker`) is never the sentence shown, and is never thrown away either. The caller keeps
+`open`. Used by the installer (`docs/installer.md`) and by the Lab's containers.
+
+`said` (lot UX-08) names what the line of a tool means, for the programs that say it in
+their words: `said::network` (gvfs's `gio mount`), `said::archive` (`bsdtar`), `said::system`
+(the number of an `io::Error`), `said::docker` (the daemon). Each returns one of a few causes
+or nothing, from the stable words of the line, lowercased; the caller has a sentence for
+each cause and a plain one for nothing. Tested on real lines, and
+`no_sentence_carries_the_line_of_the_tool` holds that no sentence made from a line contains
+any of it, in either language.
 
 **The sixth lot** (lot E-20d): six more pictures of the author, reduced and tinted the same way:
 `Icon::Update` (a circular arrow closing downwards: « Mises à jour » in Control Room's sidebar
@@ -869,6 +911,7 @@ lacked, and what UI-01 did:
 | Badge | `badge`, three tones | Nothing | Unchanged |
 | Progress bar | None (boards Demarrage, InstalleurInstallation) | All | `progress_bar`: the Demarrage board's 5 px rail, fill following its value on a spring |
 | Loading indicator | None | All | `spinner`: a green arc turning once every 900 ms (`motion::SPIN`), the only control drawing while still |
+| Loading line | None | All | `busy_line`: the spinner and what is under way, on one line; what a page shows while it reads, in place of a bare « Chargement… » (lot UX-13). Control Room, the Lab and Supplies |
 | Text | `body`, clipped by its container | « … » | `ellipsis` (UI-01a) |
 
 Each one in its states, dark then light (`tests/gallery.rs`, `each_component_renders_in_both_themes`):
@@ -1149,7 +1192,7 @@ which behaves like macOS Sequoia with « Afficher les barres de défilement : au
 | Limits | The wheel and the touchpad pulled past the start or the end stretch the content like a rubber band (`rubber`, the curve of macOS with `ELASTICITY` 0.55); it springs back (`BOUNCE_SPRING`, no overshoot) once they rest for `RELEASE` (80 ms). Meanwhile the knob shrinks against its end, down to a dot. |
 | Touchpad | The fingers hold the stretch while they stay down, however slowly they push, and it springs back when they lift (`axis_stop`), `HELD` (600 ms) after their last move at most (lot Q-84). A quick lift glides on, slowing down (`GLIDE_DECAY` 0.33 s, from `MIN_GLIDE` 150 px/s); fingers down again, a click or a key stop it. A glide that meets a limit bounces off it, a little past and back, with half its speed (`BOUNCE_SHARE`, at most `MAX_BOUNCE_SPEED`). |
 | Fits | Nothing shows, the wheel is left to whatever holds the area, and nothing stretches. |
-| Reduce motion | `motion::set_reduced(true)` makes the scroller appear and vanish without fading or widening, and turns the stretch off. |
+| Reduce motion | `motion::still()` makes the scroller appear and vanish without fading or widening, and turns the stretch off. |
 
 How it is built: `Scroll` wraps an iced `Scrollable` whose own scrollbar is hidden
 (`Scrollbar::hidden()`: zero wide and floating, so it takes no room and catches no click). iced
@@ -1178,7 +1221,8 @@ bar's tray grid use it too: no vertical area keeps iced's own scrollable.
 
 "Reduce motion" is « Réduire les animations » of Control Room's Accessibility page (lot
 D-26p). The switch is `motion::set_reduced`, one per process, off by default; a program that
-follows the appearance file (`appearance_config`) has it set at start-up and on change.
+follows the appearance file (`appearance_config`) has it set at start-up and on change. What
+reads it is `motion::still()` (see "Motion").
 
 The touchpad (lot Q-84): the programs that scroll (Evidence, Control Room, Apps, the launcher)
 turn on `ExWlSettings::gestures`, so that iced_exwlshell tells the source of each scroll and the

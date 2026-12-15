@@ -343,7 +343,17 @@ pub fn draw(layout: &ConsentLayout, colors: &Colors, look: Look) -> Option<Pixma
     let held_allow = look
         .held
         .and_then(|(c, r)| (c == Choice::Allow).then_some(r));
-    for (choice, rect_f, label, bg, fg) in [
+    // « Toujours autoriser » (lot A-59) looks like « Refuser »: only « Autoriser » stands out.
+    let always = layout.always.map(|rect| {
+        (
+            Choice::Always,
+            rect,
+            &layout.always_label,
+            colors.deny,
+            colors.deny_text,
+        )
+    });
+    for (choice, rect_f, label, bg, fg) in always.into_iter().chain([
         (
             Choice::Deny,
             layout.deny,
@@ -362,7 +372,7 @@ pub fn draw(layout: &ConsentLayout, colors: &Colors, look: Look) -> Option<Pixma
             },
             colors.on_button,
         ),
-    ] {
+    ]) {
         let (x, y) = local(rect_f.loc.x, rect_f.loc.y);
         let (bw, bh) = (rect_f.size.w as f32 * s, rect_f.size.h as f32 * s);
         let bg = if look.hovered == Some(choice) {

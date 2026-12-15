@@ -97,6 +97,9 @@ pub enum Message {
     /// A row's actions held open by a right click, and one of them chosen.
     RowMenu(String),
     Row(String, RowAction),
+    /// The settings shown or hidden, and the model chosen there (lot A-53).
+    Settings,
+    Model(desktop_config::sherlock::Model),
 }
 
 /// What a row of the list does to its conversation (lot A-52).
@@ -174,6 +177,11 @@ pub struct App {
     /// open (lot A-52), by the conversation's id.
     pub hovered: Option<String>,
     pub menu: Option<String>,
+    /// Sherlock's settings, while they are shown in place of the conversation; the model
+    /// chosen there, and the file that keeps it (lot A-53).
+    pub prefs: bool,
+    pub model: desktop_config::sherlock::Model,
+    pub config_path: Option<std::path::PathBuf>,
 }
 
 /// The service's word for a failure.
@@ -227,7 +235,16 @@ impl App {
             theme: sherlock_ui::color::ThemeFade::default(),
             hovered: None,
             menu: None,
+            prefs: false,
+            model: desktop_config::sherlock::Model::default(),
+            config_path: desktop_config::sherlock::config_file(|key| std::env::var_os(key)),
         };
+        app.model = app
+            .config_path
+            .as_deref()
+            .and_then(|path| desktop_config::sherlock::Config::read(path).ok())
+            .unwrap_or_default()
+            .model;
         let opened = match asked {
             Some(Asked::Open(id)) => app.update(Message::Open(id)),
             Some(Asked::Attach(path)) => app.update(Message::Instance(Asked::Attach(path))),
@@ -291,6 +308,7 @@ impl App {
             Message::Listed(Err(why)) => self.notice = Some(notice(&why)),
             Message::Open(id) => {
                 self.settings = None;
+                self.prefs = false;
                 if self.open.as_ref() != Some(&id) {
                     self.renaming = None;
                     self.confirm_delete = false;
@@ -308,6 +326,7 @@ impl App {
             }
             Message::New => {
                 self.settings = None;
+                self.prefs = false;
                 self.attached.clear();
                 self.renaming = None;
                 self.confirm_delete = false;
@@ -429,6 +448,14 @@ impl App {
                     return Task::none();
                 }
                 return self.call(move |c| c.rename(&id, &title), Message::Renamed);
+            }
+            Message::Settings => {
+                self.prefs = !self.prefs;
+                self.sidebar = false;
+            }
+            Message::Model(model) => {
+                self.model = model;
+                self.write_model(model);
             }
             Message::Hover(id) => self.hovered = Some(id),
             Message::Unhover(id) => {
@@ -573,7 +600,8 @@ impl App {
         match key {
             Shortcut::Escape => {
                 // One thing at a time, the one over the others first.
-                let closed = self.menu.take().is_some()
+                let closed = std::mem::take(&mut self.prefs)
+                    || self.menu.take().is_some()
                     || self.renaming.take().is_some()
                     || std::mem::take(&mut self.confirm_delete)
                     || self.journal.take().is_some()
@@ -839,5 +867,26 @@ impl App {
             .chain(self.hits.iter().flatten().map(|(s, _)| s))
             .find(|s| s.id == id)
             .is_some_and(|s| s.pinned)
+    }
+}
+
+impl App {
+    /// The model kept in Sherlock's settings file (lot A-53): only that line changes, the
+    /// rest as Control Room wrote it. `sherlockd` reads it at the next request.
+    fn write_model(&mut self, model: desktop_config::sherlock::Model) {
+        let Some(path) = self.config_path.clone() else {
+            return;
+        };
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let (mut config, _) = desktop_config::sherlock::Config::parse_lenient(&text);
+        config.model = model;
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, config.write_into(&text)));
+        if let Err(error) = written {
+            tracing::warn!(%error, "cannot write Sherlock's settings");
+            self.notice = Some(t::NO_SETTINGS);
+        }
     }
 }

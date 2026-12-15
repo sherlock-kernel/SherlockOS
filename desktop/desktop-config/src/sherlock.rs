@@ -12,6 +12,8 @@
 //! bar = on
 //! # His outfit by the date: the seasons and the feasts of the year (lot M-02).
 //! seasons = on
+//! # The model Claude Code answers with (lot A-53): default, opus, sonnet or haiku.
+//! model = default
 //! ```
 
 use std::{
@@ -40,6 +42,49 @@ pub struct Config {
     pub bar: bool,
     /// The mascot dressed for the season or the feast of the day (lot M-02).
     pub seasons: bool,
+    /// The model Claude Code answers with (lot A-53); `sherlockd` reads it at each request.
+    pub model: Model,
+}
+
+/// The model of Claude Code's answers (lot A-53): its own choice, or one of its families by
+/// the alias Claude Code knows (`--model opus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Model {
+    /// Claude Code's own choice: no `--model`.
+    #[default]
+    Default,
+    Opus,
+    Sonnet,
+    Haiku,
+}
+
+impl Model {
+    pub const ALL: [Self; 4] = [Self::Default, Self::Opus, Self::Sonnet, Self::Haiku];
+
+    /// Its word in the file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Opus => "opus",
+            Self::Sonnet => "sonnet",
+            Self::Haiku => "haiku",
+        }
+    }
+
+    /// The alias handed to Claude Code's `--model`; none for its own choice.
+    pub fn alias(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            model => Some(model.key()),
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|m| m.key() == value)
+            .ok_or_else(|| format!("expected default, opus, sonnet or haiku, not {value:?}"))
+    }
 }
 
 impl Default for Config {
@@ -50,6 +95,7 @@ impl Default for Config {
             companion: false,
             bar: true,
             seasons: true,
+            model: Model::Default,
         }
     }
 }
@@ -77,6 +123,7 @@ impl Config {
                 "companion" => switch(value).map(|on| config.companion = on),
                 "bar" => switch(value).map(|on| config.bar = on),
                 "seasons" => switch(value).map(|on| config.seasons = on),
+                "model" => Model::parse(value).map(|model| config.model = model),
                 key => Err(format!("unknown key {key:?}")),
             });
             if let Err(reason) = taken {
@@ -107,6 +154,7 @@ impl Config {
                 ("companion", word(c.companion)),
                 ("bar", word(c.bar)),
                 ("seasons", word(c.seasons)),
+                ("model", c.model.key().to_owned()),
             ]
         };
         crate::conf::update(text, &values(self), &values(&read))
@@ -148,5 +196,27 @@ mod tests {
         assert!(!plain.seasons && plain.panel);
         let written = Config::default().write_into("seasons = off\n");
         assert_eq!(written, "seasons = on\n");
+    }
+
+    /// Lot A-53: the model, read leniently and written alone.
+    #[test]
+    fn the_model_is_read_and_written() {
+        let (config, problems) = Config::parse_lenient("model = opus\n");
+        assert!(problems.is_empty());
+        assert_eq!(config.model, Model::Opus);
+        assert_eq!(config.model.alias(), Some("opus"));
+        assert_eq!(Model::Default.alias(), None);
+        let (config, problems) = Config::parse_lenient("model = gpt\n");
+        assert_eq!((config.model, problems.len()), (Model::Default, 1));
+        let text = "# mine\npanel = on\n";
+        let haiku = Config {
+            model: Model::Haiku,
+            ..Config::default()
+        };
+        assert_eq!(
+            haiku.write_into(text),
+            "# mine\npanel = on\nmodel = haiku\n"
+        );
+        assert_eq!(Config::default().write_into(text), text, "nothing changed");
     }
 }

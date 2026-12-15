@@ -60,6 +60,10 @@ wayland-protocols = { version = "=0.32.13", features = ["client", "staging"] }
 # and features the notification daemon and Evidence pin (blocking API, its own small executor,
 # no tokio).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The picture of a track in « En cours de lecture » (lot D-79): PNG, JPEG and WebP, the formats
+# players and YouTube's thumbnails come in; also lays the bar and its menus on the desktop for
+# the captures of the global menu. The version the compositor pins.
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 thiserror = "=2.0.21"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
@@ -78,9 +82,6 @@ notifications = { path = "../notifications" }
 # A fake compositor for the shell protocols test: the server side that smithay already pulls.
 shell-protocol = { path = "../shell-protocol", features = ["client", "server"] }
 wayland-server = "=0.31.14"
-# Lays the bar and its menus on the desktop for the captures of the global menu: the version
-# and features the compositor pins.
-image = { version = "=0.25.10", default-features = false, features = ["png"] }
 wayland-protocols = { version = "=0.32.13", features = ["client", "server", "staging"] }
 
 [lints]

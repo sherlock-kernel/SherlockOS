@@ -98,6 +98,11 @@ border) slides in at the bottom right corner of the screen of the image, and fad
 
 - A click opens the file with `xdg-open`, and the thumbnail goes. After Ctrl + C there is no
   file: the click opens nothing, and the thumbnail goes.
+- Sherlock's button (lot A-49), his logo in a disc of 28 logical pixels in the thumbnail's top
+  left corner (smaller on a thin image, `screenshot_tool::thumbnail_ask`), opens his
+  application with the file attached to the next request (`sherlock-app --attach`, as
+  Evidence's « Ouvrir avec » does), and the thumbnail goes. After Ctrl + C there is no file:
+  no button; the image is in the clipboard, which his application takes pasted (lot A-58).
 - A drag to the right moves it, resisting as a rubber band to the left; let go past 35 % of its
   width, it slides out of the screen; short of it, it springs back.
 - A drag in any other direction carries the image into the application under the pointer: a

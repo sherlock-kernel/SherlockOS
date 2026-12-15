@@ -60,7 +60,7 @@ mod tests {
     /// at rest (« Réduire les animations »). The theme is the process's: one capture at a time.
     fn capture(app: &mut App, name: &str) {
         let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        sherlock_ui::motion::set_reduced(true);
+        sherlock_ui::motion::set_thread_still(Some(true));
         for (theme_name, theme, size) in [
             ("dark-wide", sherlock_ui::color::Theme::Dark, look::WINDOW),
             ("light-narrow", sherlock_ui::color::Theme::Light, NARROW),
@@ -282,6 +282,34 @@ mod tests {
         let _ = app.update(Message::Compose(String::new()));
         assert!(found(&app, "Nouvelle conversation"));
         capture(&mut app, "sherlock-app-empty");
+    }
+
+    /// Lot A-53: Sherlock's settings show in place of the conversation; the model chosen is
+    /// written alone in Sherlock's file, the rest kept; « Échap » closes them.
+    #[test]
+    fn the_model_chosen_in_the_settings_is_written_in_sherlock_s_file() {
+        use desktop_config::sherlock::Model;
+        use sherlock_app::app::Shortcut;
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("app-settings");
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("sherlockos/sherlock.conf");
+        let (mut app, _) = App::new(None, None);
+        app.config_path = Some(path.clone());
+        app.model = Model::Default;
+        let _ = app.update(Message::Settings);
+        assert!(found(&app, "Réglages de Sherlock") && found(&app, "Sonnet"));
+        capture(&mut app, "sherlock-app-settings");
+        let _ = app.update(Message::Model(Model::Haiku));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "model = haiku\n");
+        std::fs::write(&path, "# mine\nbar = off\nmodel = haiku\n").unwrap();
+        let _ = app.update(Message::Model(Model::Opus));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# mine\nbar = off\nmodel = opus\n"
+        );
+        assert_eq!(app.model, Model::Opus);
+        let _ = app.update(Message::Key(Shortcut::Escape));
+        assert!(!app.prefs && found(&app, "Demande à Sherlock"));
     }
 
     /// Lot A-52: a row's actions show under the pointer or held by a right click (« Échap »
@@ -704,15 +732,15 @@ mod tests {
             "TOUTES LES ACTIONS DE SHERLOCK SONT ENREGISTRÉES."
         ));
         // What was done, in the consent window's words (lot A-35), not the tools' names.
-        assert!(found(&app, "Lecture : Lire ~/notes.txt"));
+        assert!(found(&app, "Lecture\u{a0}: Lire ~/notes.txt"));
         assert!(found(
             &app,
             "Redémarrer le conteneur front-next, avec ton accord"
         ));
-        assert!(!found(&app, "vider_corbeille : refusé"));
+        assert!(!found(&app, "vider_corbeille\u{a0}: refusé"));
         capture(&mut app, "sherlock-app-journal");
         let _ = app.update(Message::JournalAll(true));
-        assert!(found(&app, "vider_corbeille : refusé"));
+        assert!(found(&app, "vider_corbeille\u{a0}: refusé"));
         // Shown again, the conversation comes back.
         let _ = app.update(Message::Journal);
         assert!(app.journal.is_none());

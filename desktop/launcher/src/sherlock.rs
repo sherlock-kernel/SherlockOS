@@ -94,7 +94,7 @@ fn timed(exchange: &Exchange) {
 /// How far a part that came at `born` has appeared at `now`, from 0 to 1.
 pub fn shown(born: Duration, now: Duration) -> f32 {
     let t = now.saturating_sub(born).as_secs_f32() / tokens::APPEAR.as_secs_f32();
-    sherlock_ui::motion::Ease::OutCubic.apply(t.clamp(0.0, 1.0))
+    sherlock_ui::motion::eased(sherlock_ui::motion::Ease::OutCubic, t)
 }
 
 /// The conversation: the exchanges, the last one running or not.
@@ -376,9 +376,9 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
                 .mood(panel_mood(published, conversation.mood(now)))
                 // He follows the pointer over the panel's surface (lot M-01).
                 .follow_pointer(true)
-                .head_follows(!sherlock_ui::motion::reduced())
+                .head_follows(!sherlock_ui::motion::still())
                 // « Réduire les animations »: he holds still, as the companion does.
-                .paused(sherlock_ui::motion::reduced())
+                .paused(sherlock_ui::motion::still())
                 // Each of his frames draws the whole panel: fewer while nothing happens.
                 .pace(pace(panel_mood(published, conversation.mood(now))))
                 .width(tokens::BUBBLE)
@@ -423,25 +423,28 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
             .wrapping(text::Wrapping::WordOrGlyph)
     };
     // Each part fades in and rises as it comes (lot A-19c).
-    let appear = |element: iced::Element<'a, M>, born: Duration| -> iced::Element<'a, M> {
-        let t = shown(born, now);
-        sherlock_ui::animated::reveal(element)
-            .opacity(t)
-            .offset(0.0, tokens::APPEAR_OFFSET * (1.0 - t))
-            .into()
-    };
+    // Built faded, so that its words, colored when built, fade with the rest (lot A-56).
+    let appear =
+        |born: Duration, build: &dyn Fn() -> iced::Element<'a, M>| -> iced::Element<'a, M> {
+            let t = shown(born, now);
+            sherlock_ui::animated::reveal(color::with_opacity(t, build))
+                .opacity(t)
+                .offset(0.0, tokens::APPEAR_OFFSET * (1.0 - t))
+                .into()
+        };
     let mut body = column![].spacing(tokens::GAP).padding(tokens::PADDING);
     if conversation.exchanges.is_empty() {
         body = body.push(words(tokens::text::EMPTY.get(), p.text_secondary));
     }
     for exchange in &conversation.exchanges {
-        let asked = container(words(&exchange.request, p.text_primary))
-            .padding(tokens::STEP_PADDING)
-            .style(look::request);
-        let asked = container(asked).align_right(Length::Fill);
-        body = body.push(appear(asked.into(), exchange.born));
+        body = body.push(appear(exchange.born, &|| {
+            let asked = container(words(&exchange.request, p.text_primary))
+                .padding(tokens::STEP_PADDING)
+                .style(look::request);
+            container(asked).align_right(Length::Fill).into()
+        }));
         for (said, born) in exchange.texts.iter().zip(&exchange.texts_at) {
-            body = body.push(appear(words(said, p.text_primary).into(), *born));
+            body = body.push(appear(*born, &|| words(said, p.text_primary).into()));
         }
         // The plan and the calls, one line each, as in the application (lot A-31).
         if !exchange.steps.is_empty() {
@@ -451,16 +454,19 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
         // The answer as compact Markdown, as far as it typed in (lot A-31c).
         if exchange.answer.is_some() {
             let at = exchange.answer_at.unwrap_or(ended);
-            let said = sherlock_ui::sherlock::markdown::view(exchange.answer_md.items(), true);
-            body = body.push(appear(said, at));
+            body = body.push(appear(at, &|| {
+                sherlock_ui::sherlock::markdown::view(exchange.answer_md.items(), true)
+            }));
         }
         if let Some(failure) = &exchange.failure {
-            body = body.push(appear(words(failure, p.text_secondary).into(), ended));
+            body = body.push(appear(ended, &|| words(failure, p.text_secondary).into()));
         }
         // The words as they are written (lot P-03), else that he thinks.
         if exchange.running() && !exchange.writing.is_empty() {
             let at = exchange.writing_at.unwrap_or(now);
-            body = body.push(appear(words(&exchange.writing, p.text_primary).into(), at));
+            body = body.push(appear(at, &|| {
+                words(&exchange.writing, p.text_primary).into()
+            }));
         } else if exchange.running() && !exchange.steps.busy(now) {
             // A step that runs says it already.
             let thinking = row![
@@ -539,7 +545,8 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
     let ask = row![
         iced::widget::svg(iced::widget::svg::Handle::from_memory(head.as_bytes()))
             .width(look::SEARCH_ICON)
-            .height(look::SEARCH_ICON),
+            .height(look::SEARCH_ICON)
+            .opacity(color::opacity()),
         input,
         Space::new().width(0),
     ]
@@ -673,6 +680,20 @@ fn repeated_texts(texts: &[String], answer: &str) -> usize {
 mod tests {
     use super::*;
     use sherlock_3d::Mood;
+
+    /// Lot UX-03: a part of the conversation is whole from its first instant when nothing
+    /// may move.
+    #[test]
+    fn when_nothing_may_move_a_part_is_shown_at_once() {
+        let born = Duration::from_secs(3);
+        sherlock_ui::motion::set_thread_still(Some(false));
+        assert!(shown(born, born + Duration::from_millis(20)) < 1.0);
+        sherlock_ui::motion::set_thread_still(Some(true));
+        for after in [0, 1, 20, 200] {
+            assert_eq!(shown(born, born + Duration::from_millis(after)), 1.0);
+        }
+        sherlock_ui::motion::set_thread_still(None);
+    }
 
     fn running(request: &str) -> Conversation {
         let mut conversation = Conversation::default();
