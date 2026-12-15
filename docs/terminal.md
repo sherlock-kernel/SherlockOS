@@ -412,6 +412,17 @@ two neighbours share their edge exactly: no seam, no doubled line (lot T-02). Bo
 JetBrains Mono's own faces, bundled with the program (`typography::CODE_FACES`). Bold draws the first eight colors in their bright version, as xterm. The cursor
 is a green block, hollow in a pane without the keyboard; it never blinks (identity rules).
 
+**Fonts, Powerline and ligatures (lot T-12).** The Powerline separators (U+E0B0 to U+E0BF:
+the arrows, the halves of circles, the slopes, solid and thin) are drawn on their cell, row by
+row of pixels, like the box drawing: they meet the segment beside them exactly, whatever the font
+(`paint::powerline`). What JetBrains Mono lacks comes from the session's fonts through the
+renderer's fallback; Chinese, Japanese and Korean need `noto-fonts-cjk`, an optional dependency
+of the package (not in the image: without it, those characters show as boxes). JetBrains Mono's
+ligatures (`->`, `=>`, `!=`, `>=`) are a choice: « Ligatures de la police » in the « Affichage »
+menu and the palette, off at first, kept in `$XDG_CONFIG_HOME/sherlockos/inquiry.conf`
+(`ligatures = true`); with it, the runs of ASCII are shaped too, and a ligature spans the cells
+of its characters.
+
 Tabs and widths (lot Q-281). The engine moves a TAB to the next stop (every 8 columns; HTS, TBC,
 CHT and CBT set, clear and cross them) and keeps the `\t` in the cell where it started, for the
 copy: it is drawn as room, never as a glyph, so `ls`'s columns stand on their stops. A copy
@@ -424,6 +435,30 @@ blocks, copies of the grid, reflow with it when the window is resized.
 The reading thread (`reader.rs`, after alacritty's own loop) changes the grid under a lock and tells the window through a channel, one
 wake-up waiting at most: a flood of output costs a frame, not a message per read. The answers the
 programs ask for (cursor position, colors, size) are written back on the reading thread.
+
+## Pictures (lot T-11)
+
+Inquiry shows the pictures of kitty's graphics protocol, which `kitten icat`, `timg`,
+`chafa -f kitty`, yazi, ranger and Neovim's image plugins send (`graphics.rs`):
+
+- **Read.** The commands are APCs (`ESC _ G … ESC \`) that alacritty's parser drops; the reading
+  thread finds them in the bytes, across reads, as it finds the shell's marks, and applies them
+  under the grid's lock. Data sent directly in chunks (`t=d`, `m=1`), or read from a file
+  (`t=f`), or from a temporary one that is then removed (`t=t`, in the temporary folder, named
+  with `tty-graphics-protocol`). PNG (`f=100`), RGBA (`f=32`) and RGB (`f=24`) with their size.
+  Not shared memory, not zlib: the error is said.
+- **Shown.** Transmit (`a=t`), transmit and show (`a=T`), show again (`a=p`), query (`a=q`),
+  delete (`a=d`). At the cursor, at its own size or over the `c` × `r` cells asked for; the
+  cursor goes past it (not with `C=1`). Each row of the picture marks its first cell with a link
+  of Inquiry's own (`inquiry-image:<placement>:<row>`, never opened, never underlined): the
+  picture scrolls, goes into the history and into the block's output with the text, and goes
+  away where text overwrites it or the screen is cleared.
+- **Answered.** `OK` or the error to a command that names its image (`i`), unless `q` asks for
+  silence: how a program learns that Inquiry shows pictures.
+- **Bounded.** 320 MiB of pictures (4096 at most), the oldest dropped first; 100 MiB a command;
+  10,000 pixels a side. A picture's pixels are taken as the window's logical pixels.
+- **Not yet.** Sixel, kitty's Unicode placeholders (`U=1`), animation frames, placements
+  relative to another one, z-index under the text.
 
 ## Colors
 
@@ -544,8 +579,8 @@ ordinary terminal, by lots:
 | T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Done |
 | T-09 | Between commands: Ctrl+Shift+Up/Down go from block to block, a click on a header chooses one; copying its output and running it again take it | Done |
 | T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
-| T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |
-| T-12 | Fonts: a fallback chain for the scripts JetBrains Mono lacks (CJK, symbols), Powerline glyphs drawn, ligatures behind a setting (off: the runs stay unshaped) | Planned |
+| T-11 | Pictures in the terminal: kitty's graphics protocol (PNG, RGB and RGBA, chunks, files, placement, queries, deletion); sixel later | Done |
+| T-12 | Fonts: Powerline separators drawn on the cells, the fallback for what JetBrains Mono lacks, ligatures as a choice that lasts | Done |
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Planned |
 
@@ -556,8 +591,8 @@ ordinary terminal, by lots:
 - The board writes the typed line at 14 pixels; it is the grid's 12.5 here (same cells as the
   output). The app's name stays « Inquiry » where the board says « Terminal ».
 - zsh and fish integration is tested by its scripts only when the shells are installed (the CI
-  has bash). The diagonals `╱╲╳` and Powerline glyphs come from the font.
-- The input method's preedit (compose works), images, ligatures.
+  has bash). The diagonals `╱╲╳` come from the font.
+- The input method's preedit (compose works). Sixel pictures.
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).

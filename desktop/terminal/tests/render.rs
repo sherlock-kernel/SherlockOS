@@ -952,6 +952,87 @@ mod tests {
         assert_eq!(chosen(&app), None);
     }
 
+    #[test]
+    fn powerline_separators_are_drawn_on_the_cells() {
+        // A prompt of Starship or Powerlevel10k: arrows, halves of circles, slopes.
+        let mut app = app_with(concat!(
+            "\x1b[30;42m ~/projets \x1b[32;44m\u{e0b0}\x1b[30;44m main \x1b[34;49m\u{e0b0}\x1b[0m",
+            " \u{e0b1} \u{e0b3} ",
+            "\x1b[35m\u{e0b6}\x1b[30;45m 12:04 \x1b[35;49m\u{e0b4}\x1b[0m ",
+            "\x1b[33m\u{e0b8}\u{e0ba}\u{e0bc}\u{e0be}\x1b[0m\r\n",
+            "a -> b != c => d\r\n",
+        ));
+        settle(&mut app);
+        capture(&app, "terminal-powerline");
+    }
+
+    fn base64(data: &[u8]) -> String {
+        const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in data.chunks(3) {
+            let n =
+                chunk.iter().fold(0u32, |n, &b| (n << 8) | u32::from(b)) << (8 * (3 - chunk.len()));
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(char::from(ABC[((n >> (18 - 6 * i)) & 63) as usize]));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_picture_shows_where_a_program_puts_it() {
+        // A PNG as `kitten icat` sends it: in chunks of 4096, then the text goes on below.
+        let picture = image::RgbaImage::from_fn(160, 90, |x, y| {
+            image::Rgba([(x * 255 / 160) as u8, (y * 255 / 90) as u8, 200, 255])
+        });
+        let mut png = Vec::new();
+        picture
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let data = base64(&png);
+        let mut bytes = b"$ icat degrade.png\r\n".to_vec();
+        let chunks: Vec<&[u8]> = data.as_bytes().chunks(4096).collect();
+        for (i, chunk) in chunks.iter().enumerate() {
+            let more = u8::from(i + 1 < chunks.len());
+            let keys = if i == 0 {
+                format!("a=T,f=100,q=2,m={more}")
+            } else {
+                format!("m={more}")
+            };
+            bytes.extend_from_slice(format!("\x1b_G{keys};").as_bytes());
+            bytes.extend_from_slice(chunk);
+            bytes.extend_from_slice(b"\x1b\\");
+        }
+        bytes.extend_from_slice(b"\r\n$ ");
+        let mut app = App::new(Launch::default(), None);
+        let cell = cell_size(look::FONT_SIZE);
+        let pane = Pane::detached(
+            1,
+            GridSize {
+                columns: 110,
+                lines: 30,
+            },
+            cell,
+        );
+        pane.feed_marked(&bytes);
+        let placements = pane.images().lock().unwrap().placements.len();
+        assert_eq!(placements, 1);
+        let cursor = pane.term.lock().grid().cursor.point;
+        let rows = (90.0 / cell.1).ceil() as i32;
+        assert_eq!(
+            cursor.line.0,
+            rows + 1,
+            "the text goes on under the picture"
+        );
+        app.add_tab(pane);
+        settle(&mut app);
+        capture(&app, "terminal-picture");
+    }
+
     fn settle_at(app: &mut App, size: (f32, f32)) {
         let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
         ui.point_at(iced::Point::new(1.0, 1.0));

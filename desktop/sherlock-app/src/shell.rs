@@ -1,11 +1,14 @@
 //! The application on Wayland: an `xdg_toplevel` window made by `iced_exwlshell`, as Control
 //! Room's (lot CR-01). It draws its own title bar.
 
+use std::path::PathBuf;
+
 use iced::Task;
 use iced::futures::channel::mpsc::{self, UnboundedReceiver};
 use iced_exwlshell::actions::IcedXdgWindowSettings;
 use iced_exwlshell::reexport::PixelSize;
 use iced_exwlshell::settings::{ExWlSettings, LayerShellSettings, StartMode};
+use sherlock_ui::color::Theme;
 use sherlock_ui::sherlock_app as look;
 use sherlock_ui::theme;
 
@@ -28,7 +31,6 @@ fn window() -> IcedXdgWindowSettings {
 
 /// Runs the application until its window closes.
 pub fn run(asked: Asked) -> Result<(), iced_exwlshell::Error> {
-    apply_appearance();
     // One Wayland connection for the whole program (lot A-47), as Inquiry's: the runtime's,
     // which the drops and the text clipboard use too, on a queue of their own (`dnd`).
     let connection = wayland_client::Connection::connect_to_env().ok();
@@ -67,28 +69,21 @@ fn namespace() -> String {
     APP_ID.to_owned()
 }
 
-/// The themes of the appearance file at `path`, live (`appearance_config::follow_themes`, lot
-/// UX-03). Following it also applies the Accessibility settings to the process, among them
-/// « Réduire les animations »: until this lot the program read neither.
-pub fn appearance(path: &std::path::PathBuf) -> UnboundedReceiver<sherlock_ui::color::Theme> {
+/// The themes of the appearance file at `path`, the first at once, then each change (lot
+/// A-50): light, dark or automatic, as every application. The Accessibility settings of the file
+/// (« Réduire les animations », « Augmenter le contraste »…) are applied to the process by
+/// `appearance_config::follow` before the theme that follows them.
+#[expect(
+    clippy::ptr_arg,
+    reason = "`Subscription::run_with` hands its data by reference: a `PathBuf`"
+)]
+pub fn appearance(path: &PathBuf) -> UnboundedReceiver<Theme> {
     let (sender, receiver) = mpsc::unbounded();
-    let path = std::path::Path::new(path).to_owned();
-    let follow =
-        appearance_config::follow_themes(path, move |theme| sender.unbounded_send(theme).is_ok());
+    let follow = appearance_config::follow_themes(path.clone(), move |theme| {
+        sender.unbounded_send(theme).is_ok()
+    });
     if let Err(error) = follow {
-        tracing::warn!(%error, "the appearance file will not be followed");
+        tracing::warn!(%error, "Sherlock will not follow the appearance file");
     }
     receiver
-}
-
-/// The theme and the Accessibility settings of the appearance file, before the first frame:
-/// a light session never shows a dark frame at start, and nothing moves that should not.
-pub fn apply_appearance() {
-    let Some(path) = appearance_config::path() else {
-        return;
-    };
-    if let Ok((config, _)) = appearance_config::AppearanceConfig::load(&path) {
-        config.accessibility.apply();
-    }
-    sherlock_ui::color::set_active(appearance_config::theme_now(&path));
 }

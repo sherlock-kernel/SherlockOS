@@ -30,7 +30,7 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 | UX-03a | « Réduire les animations » and « Effets visuels : Aucun » stop every spring and fade of the kit (`Animation`, `Fade`), so every program that follows the appearance file, and the whole compositor: snap, workspaces, Mission Control, on-screen display, arrival, curtain. The movements written by hand in the programs, and the five programs that do not read the setting, are UX-03b |
-| UX-03b | The rest of UX-03: Sherlock's application, the game mode and the companion follow the appearance file (theme and Accessibility settings), the screen-share picker reads it when it opens; the movements written by hand are still too (the dock's bounce, whose dot says an application starts, and its smoke; the game mode's tweens; the lock screen's fades; the launcher's and Control Room's rows). The login screen is left: it has no user's file to read |
+| UX-03b | The rest of UX-03: the game mode and the companion follow the appearance file (theme and Accessibility settings; Sherlock's application does since lot A-50), the screen-share picker reads it when it opens; the movements written by hand are still too (the dock's bounce, whose dot says an application starts, and its smoke; the game mode's tweens; the lock screen's fades; the launcher's and Control Room's rows). The login screen is left: it has no user's file to read |
 
 Still as the audit says: the keyring's, the network's, the Bluetooth's and the portals'
 questions (UX-04 to UX-07), and everything from UX-08 on. Open after UX-03: the login screen
@@ -88,7 +88,7 @@ Linux desktops. What is missing is not taste, it is **coverage and one grammar**
 | Supplies (the store) | `desktop/store` | Ours | None of its own; no keyboard handling at all |
 | Lab | `desktop/lab` | Ours | None of its own; no keyboard handling at all |
 | Games, game mode | `desktop/games-app` | Ours, its own tween engine | Screens, panels, shelves, skeletons; sheets and the toast pop |
-| Sherlock's application | `desktop/sherlock-app` | Ours, always dark | Parts fade in; reads no appearance file |
+| Sherlock's application | `desktop/sherlock-app` | Ours, follows the appearance file since lot A-50 | Parts fade in; a conversation opened rises as a page (`Appear::PAGE`); the Accessibility settings read live |
 | Installer | `desktop/installer` | Ours, dark on purpose | Pages slide |
 | Boot menu, splash, disk password | `distro/packages/sherlockos/boot-theme`, `plymouth` | Ours (lots S-19, S-20, S-31d) | The splash's bar |
 | GTK and Qt applications | `desktop/toolkit-theme` | Our colors on their widgets; their fonts, icons and metrics | Theirs |
