@@ -210,6 +210,13 @@ pub mod text {
     pub const SBX_SENDING: Tr = Tr("lab-sbx-sending");
     pub const SBX_DOWNLOADING: Tr = Tr("lab-sbx-downloading");
     pub const SBX_FOLDER_ENTRY: Tr = Tr("lab-sbx-folder-entry");
+    /// A sandbox's journal and its copy (lot L-25).
+    pub const SBX_TAB_LOGS: Tr = Tr("lab-sbx-tab-logs");
+    pub const SBX_LOGS_READING: Tr = Tr("lab-sbx-logs-reading");
+    pub const SBX_LOGS_EMPTY: Tr = Tr("lab-sbx-logs-empty");
+    pub const SBX_LOGS_LINE: Tr = Tr("lab-sbx-logs-line");
+    pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
+    pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
 
     /// « Et 120 de plus, non affichés. »: a folder's entries past those shown.
     pub fn sbx_files_more(count: usize) -> String {

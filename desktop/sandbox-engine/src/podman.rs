@@ -60,6 +60,15 @@ impl Podman {
 
     /// Runs `podman <args>` and gives its standard output.
     pub fn run<S: AsRef<str>>(&self, args: &[S], timeout: Duration) -> Result<String, Failure> {
+        self.output(args, timeout).map(|(text, _)| text)
+    }
+
+    /// `run`, its standard error given too (`podman logs` writes a container's there).
+    pub fn output<S: AsRef<str>>(
+        &self,
+        args: &[S],
+        timeout: Duration,
+    ) -> Result<(String, String), Failure> {
         let mut command = Command::new(&self.program);
         command
             .args(args.iter().map(AsRef::as_ref))
@@ -104,7 +113,7 @@ impl Podman {
         let error = err.join().unwrap_or_default();
         trace(args, begun.elapsed());
         match status.success() {
-            true => Ok(text),
+            true => Ok((text, error)),
             false => Err(Failure::Refused(first_line(&error))),
         }
     }

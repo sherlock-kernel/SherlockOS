@@ -31,6 +31,9 @@ case "$1" in
   inspect) echo '/user.slice/test.scope' ;;
   pull) printf 'Copying blob 15bd0a17d3ab [==>---] 1.0MiB / 4.0MiB | 9 MiB/s\r\n'
         printf '\033[1ACopying blob 15bd0a17d3ab done   |\r\n' ;;
+  logs) [ "$2" = --timestamps ] || exit 0
+        printf '2026-12-15T22:01:02.100000000+01:00 serveur prêt\n2026-12-15T22:01:04.000000000+01:00 GET /\n'
+        printf '2026-12-15T22:01:03.000000000+01:00 avertissement\n' >&2 ;;
   create) for a in "$@"; do case "$a" in sbx-*) touch "$FAKE/exists-$a"; break;; esac; done ;;
 esac
 exit 0
@@ -679,6 +682,30 @@ fn a_sandbox_s_files_are_listed_put_and_taken() {
         format!("cp|--|sbx-labo:/projet/notes.txt|{}", taken.display())
     );
     assert!(fake.engine.take("labo", "/projet/..", &shown).is_err());
+}
+
+#[test]
+fn a_sandbox_s_journal_is_its_output_and_errors_in_order() {
+    let fake = Fake::new("logs");
+    fake.lists(&spec("web"), "running", 4242);
+    let lines = fake.engine.logs("web", 2).unwrap();
+    let shown: Vec<(&str, &str, bool)> = lines
+        .iter()
+        .map(|l| (l.at.as_str(), l.text.as_str(), l.error))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("22:01:03", "avertissement", true),
+            ("22:01:04", "GET /", false)
+        ],
+        "the last two, errors among them"
+    );
+    assert_eq!(fake.call("logs"), "logs|--timestamps|--tail|2|sbx-web");
+    assert!(matches!(
+        fake.engine.logs("absent", 2),
+        Err(Failure::NotFound(_))
+    ));
 }
 
 #[test]

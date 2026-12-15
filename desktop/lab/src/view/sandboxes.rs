@@ -396,8 +396,11 @@ impl App {
                 }
             }
         }
-        if !page {
-            buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())));
+        match page {
+            true => buttons = buttons.push(press(t::SBX_DUPLICATE.get(), act(Act::Duplicate))),
+            false => {
+                buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())))
+            }
         }
         buttons
             .push(ui::danger_button(
@@ -559,6 +562,7 @@ pub(super) fn acting(act: Act) -> &'static str {
         Act::Clone => t::SBX_CLONING.get(),
         Act::Restart => t::SBX_RESTARTING.get(),
         Act::Change => t::SBX_APPLYING.get(),
+        Act::Duplicate => t::SBX_DUPLICATING.get(),
     }
 }
 
