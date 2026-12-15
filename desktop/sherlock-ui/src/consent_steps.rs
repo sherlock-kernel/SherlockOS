@@ -568,7 +568,7 @@ mod tests {
         );
         assert_eq!(
             project.plain(),
-            "Retenir pour ce projet : « Utilise pnpm. »"
+            "Retenir pour ce projet\u{a0}: « Utilise pnpm. »"
         );
         let general = describe(
             "retenir",
@@ -576,10 +576,10 @@ mod tests {
         );
         assert_eq!(
             general.plain(),
-            "Retenir pour toutes les conversations : « Utilise pnpm. »"
+            "Retenir pour toutes les conversations\u{a0}: « Utilise pnpm. »"
         );
         let outside = describe("retenir", r#"{"phrase": "Utilise pnpm."}"#);
-        assert_eq!(outside.plain(), "Retenir : « Utilise pnpm. »");
+        assert_eq!(outside.plain(), "Retenir\u{a0}: « Utilise pnpm. »");
         assert_eq!(summary(1, 0), "Une étape");
         assert_eq!(summary(1, 1), "Une étape, irréversible");
         assert_eq!(summary(4, 1), "4 étapes, dont une irréversible");

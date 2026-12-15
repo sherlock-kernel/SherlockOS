@@ -30,3 +30,6 @@ dynamic-lock-state-disconnected = Tu as déconnecté { $phone } de cet ordinateu
 dynamic-lock-state-stopped = Le service du verrouillage dynamique ne répond pas. Ferme ta session, puis rouvre-la.
 dynamic-lock-battery = Batterie du téléphone : { $percent } %
 dynamic-lock-words = verrouillage dynamique téléphone portable bluetooth éloigné proximité absence
+
+# Bluetooth page (lot DL-05).
+dynamic-lock-watched = Verrouillage dynamique
