@@ -60,6 +60,43 @@ pub enum Fallback {
     NoKrun,
 }
 
+/// Why `/dev/kvm` cannot be opened, for what to do (lot L-25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KvmCause {
+    /// It is there, but closed to the account.
+    Closed,
+    /// The processor offers virtualisation (`vmx`, `svm`), but no `/dev/kvm`: turned off in
+    /// the firmware, or its module not loaded.
+    Firmware,
+    /// The processor says no virtualisation: turned off in the firmware, an old processor, or
+    /// SherlockOS in a virtual machine without nested virtualisation.
+    NoCpu,
+}
+
+/// The cause, from `/proc/cpuinfo`'s text and whether `/dev/kvm` exists.
+pub fn kvm_cause(cpuinfo: &str, device: bool) -> KvmCause {
+    if device {
+        return KvmCause::Closed;
+    }
+    let virt = cpuinfo
+        .lines()
+        .filter(|line| line.starts_with("flags"))
+        .any(|line| line.split_whitespace().any(|f| f == "vmx" || f == "svm"));
+    match virt {
+        true => KvmCause::Firmware,
+        false => KvmCause::NoCpu,
+    }
+}
+
+/// This machine's cause, read once.
+pub fn kvm_cause_here() -> KvmCause {
+    static CAUSE: std::sync::OnceLock<KvmCause> = std::sync::OnceLock::new();
+    *CAUSE.get_or_init(|| {
+        let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        kvm_cause(&cpuinfo, Path::new("/dev/kvm").exists())
+    })
+}
+
 impl Isolation {
     pub fn label(self) -> &'static str {
         match self {

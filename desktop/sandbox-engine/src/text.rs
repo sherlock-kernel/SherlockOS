@@ -94,6 +94,24 @@ pub fn fallback(fallback: Fallback) -> String {
     }
 }
 
+/// What to do for a real microVM, after `fallback`: nothing to add without `krun` (its text
+/// says it), the firmware's switch or the group without KVM.
+pub fn fallback_advice(fallback: Fallback) -> Option<String> {
+    match fallback {
+        Fallback::NoKrun => None,
+        Fallback::NoKvm => Some(kvm_advice(crate::engine::kvm_cause_here())),
+    }
+}
+
+pub fn kvm_advice(cause: crate::engine::KvmCause) -> String {
+    use crate::engine::KvmCause;
+    match cause {
+        KvmCause::Closed => t!("sandbox-kvm-closed"),
+        KvmCause::Firmware => t!("sandbox-kvm-firmware"),
+        KvmCause::NoCpu => t!("sandbox-kvm-nocpu"),
+    }
+}
+
 pub fn state(state: State) -> String {
     match state {
         State::Running => t!("sandbox-state-running"),

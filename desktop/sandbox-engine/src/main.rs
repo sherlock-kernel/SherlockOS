@@ -348,6 +348,9 @@ fn made_said(made: &sandbox_engine::Sandbox) {
     ));
     if let sandbox_engine::Isolation::Container(fallback) = made.isolation {
         err(&text::fallback(fallback));
+        if let Some(advice) = text::fallback_advice(fallback) {
+            err(&advice);
+        }
     }
     for (inside, host) in &made.ports {
         if *inside != engine::GUEST_PORT {

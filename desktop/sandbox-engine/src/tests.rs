@@ -142,6 +142,28 @@ fn spec(name: &str) -> Spec {
 }
 
 #[test]
+fn without_kvm_the_way_to_a_microvm_is_said() {
+    use crate::engine::{KvmCause, kvm_cause};
+    let intel = "processor\t: 0\nflags\t\t: fpu vme vmx sse2\n";
+    let amd = "flags\t\t: fpu svm sse2\n";
+    let none = "flags\t\t: fpu sse2 hypervisor\n";
+    assert_eq!(kvm_cause(intel, true), KvmCause::Closed);
+    assert_eq!(kvm_cause(intel, false), KvmCause::Firmware);
+    assert_eq!(kvm_cause(amd, false), KvmCause::Firmware);
+    assert_eq!(kvm_cause(none, false), KvmCause::NoCpu);
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let said = crate::text::kvm_advice(KvmCause::Firmware);
+    assert!(
+        said.contains("Intel VT-x (ou AMD SVM)") && said.contains("redémarre"),
+        "{said}"
+    );
+    assert!(crate::text::kvm_advice(KvmCause::NoCpu).contains("virtualisation imbriquée"));
+    assert!(crate::text::kvm_advice(KvmCause::Closed).contains("groupe kvm"));
+    assert_eq!(crate::text::fallback_advice(Fallback::NoKrun), None);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
+#[test]
 fn the_machine_says_how_sandboxes_are_isolated() {
     let fake = Fake::new("readiness");
     let mut engine = fake.engine.clone();

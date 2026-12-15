@@ -30,10 +30,13 @@ impl App {
             None => return ui::description(t::SBX_READING.get()).into(),
             Some(Readiness::Ready(Isolation::MicroVm)) => {}
             Some(Readiness::Ready(Isolation::Container(fallback))) => {
-                content = content.push(
-                    ui::card(ui::warning(sandbox_engine::text::fallback(fallback)))
-                        .width(Length::Fill),
-                );
+                // What to do for a real microVM under it: the firmware's switch, the group.
+                let mut said = column![ui::warning(sandbox_engine::text::fallback(fallback))]
+                    .spacing(metrics::GAP_TIGHT);
+                if let Some(advice) = sandbox_engine::text::fallback_advice(fallback) {
+                    said = said.push(ui::description(advice).size(typography::SMALL_SIZE));
+                }
+                content = content.push(ui::card(said).width(Length::Fill));
             }
             Some(other) => {
                 return super::notice(
