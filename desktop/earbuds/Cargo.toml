@@ -7,8 +7,19 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Standard library only: the frames are a few bytes each, parsed by hand with bounds.
+# The model and the protocols (`model`, `aap`) use the standard library only: the frames are a
+# few bytes each, parsed by hand with bounds. The channel and its driver:
 [dependencies]
+# The L2CAP socket, poll(2): the version the workspace pins.
+libc = "=0.2.191"
+tracing = "=0.1.44"
+# BlueZ on the system bus, the entries on the session bus: the version and features
+# system-services pins (blocking API, its own small executor, no tokio).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The entries on the bus (`Entry`), as zvariant's types: the version the workspace pins.
+serde = { version = "=1.0.229", features = ["derive"] }
+# The stream of the service's signals: the version system-services pins.
+futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
 
 [lints]
 workspace = true

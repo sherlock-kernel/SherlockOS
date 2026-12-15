@@ -123,6 +123,7 @@ pub const SOURCES: &[(Language, &str, &str)] = domains![
     "auth",
     "access",
     "share",
+    "dynamic-lock",
 ];
 
 /// The language chosen, 0 until read from the session.
