@@ -1,0 +1,123 @@
+# remote-hosts: the saved SSH hosts
+
+Lot T-04. `desktop/remote-hosts`, a library crate without iced: the one list of SSH hosts of
+SherlockOS. Inquiry connects to them (lot T-05, `docs/terminal.md`); Evidence's SFTP reads the
+same list. A program that needs the hosts depends on the crate; a program in another language
+reads the file below, which is the contract.
+
+## The file
+
+`$XDG_CONFIG_HOME/sherlockos/remote-hosts.json` (`~/.config/sherlockos/remote-hosts.json`),
+mode 0600, written atomically (`mime_apps::file`), read with a bound of 4 MiB.
+
+```json
+{
+  "version": 1,
+  "hosts": [
+    {
+      "alias": "nas",
+      "name": "Serveur de la maison",
+      "hostname": "nas.local",
+      "port": 2222,
+      "user": "lea",
+      "auth": "key",
+      "identity_file": "/home/lea/.ssh/id_ed25519_nas",
+      "jump": "bastion",
+      "tags": ["maison"],
+      "color": "amber",
+      "favourite": true,
+      "last_used": 1765800000,
+      "origin": "saved"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `alias` | The name OpenSSH knows: `ssh nas`, `sftp nas`. Unique; letters, digits, `.`, `_`, `-` |
+| `name` | The name shown |
+| `hostname`, `port`, `user` | The machine; `port` and `user` may be absent (22, the local user) |
+| `auth` | `default` (the agent and the default keys, then a password asked), `key` (`identity_file`), `password` |
+| `identity_file` | Absolute or `~/…` |
+| `jump` | `ProxyJump`: another alias, or `user@host:port` |
+| `tags`, `color` | Groups, and the color of the host's tabs: `green`, `amber`, `salmon`, `blue`, `violet`, `grey` |
+| `favourite`, `last_used` | The order hosts are offered in: favourites, then the most recent (seconds since 1970), then by name |
+| `origin` | `saved` (written for OpenSSH by SherlockOS), `ssh-config` (written by hand in `~/.ssh/config`, imported) |
+
+Unknown fields are ignored; a file of a newer `version` is refused, never written over. A host
+whose values could not be written safely for OpenSSH (below) is left out when read.
+
+## With OpenSSH
+
+- **Saved hosts** are written in `~/.ssh/sherlockos-hosts` (0600), one `Host` block each
+  (`HostName`, `Port`, `User`, `IdentityFile` with `IdentitiesOnly yes`, `ProxyJump`). Only
+  SherlockOS writes this file; it says so at its top.
+- **`~/.ssh/config`** gets one line at its top, once: `Include sherlockos-hosts` (an `Include`
+  under a `Host` line would apply to that host only). Nothing else in it is ever changed; a
+  config that cannot be read is not written. `~/.ssh` is created 0700 when missing.
+- **Hand-written hosts are never clobbered.** A saved host may not take an alias written by hand
+  (`ssh_config::taken_aliases`, `Store::upsert` refuses it), so the order of the two files never
+  changes what a hand-written entry does. Imported ones (`origin: ssh-config`) are connected to
+  by their alias and never written again.
+- **No injection.** Every value is one OpenSSH word: no space, quote, `#`, backslash, control
+  character, nor a leading `-` (`Host::check`): a line end in a host name would otherwise write
+  a `ProxyCommand` into the user's configuration.
+- **Import** (`ssh_config::import`): the `Host` aliases of `~/.ssh/config` without patterns
+  (`*`, `?`, `!`; `Match` blocks left out), with their `HostName`, `Port`, `User`,
+  `IdentityFile`, `ProxyJump` (OpenSSH's first value wins); then the machines of
+  `~/.ssh/known_hosts` written in clear (hashed names, `|1|…`, say nothing), `[host]:port`
+  included. `Store::import` adds only what is not there by alias, or by machine and port.
+
+## Secrets
+
+Passwords and key passphrases go into the Secret Service keyring (GNOME Keyring in the session),
+never in a file nor on a command line (`keyring`): schema `org.sherlockos.RemoteHost`,
+attributes `alias` and `kind` (`password` or `passphrase`). Without a keyring, or with a locked
+one, nothing is kept and ssh asks in the terminal.
+
+## Host keys
+
+`known_hosts::check(hostname, port, file)` reads the server's keys with `ssh-keyscan` and
+compares them with what `known_hosts` holds for it (`ssh-keygen -F`, hashed names too):
+`Known`, `New(keys)` with their `SHA256:` fingerprints, `Changed(keys)` (someone may stand
+between, or the server was reinstalled), or `Unknown` (unreachable, behind a jump host: ssh
+asks itself). `known_hosts::trust` writes the keys the user saw, after `ssh-keygen -R` for a
+changed one (which keeps `known_hosts.old`).
+
+## Keys
+
+`keygen::generate(path, comment, passphrase)` makes an ed25519 key with `ssh-keygen`, never
+over a file; its passphrase is typed on a pseudo-terminal, as a person would (`-N` would show it
+in `/proc` to every program of the machine). `keygen::free_path` names it
+`~/.ssh/id_ed25519_<alias>`; `keygen::public_key` reads the line to copy;
+`keygen::copy_id_command` is the `ssh-copy-id` that installs it on the server, run in a terminal
+where it asks the password once.
+
+## API
+
+```rust
+use remote_hosts::{Store, Host, ssh_config, known_hosts, keyring, keygen};
+
+let path = Store::default_path()?;          // ~/.config/sherlockos/remote-hosts.json
+let mut store = Store::load(&path)?;        // empty when absent
+for host in store.ordered() { /* host.alias, host.name, host.address() */ }
+let ssh = ssh_config::ssh_dir()?;
+store.upsert(host, None, &ssh_config::taken_aliases(&ssh))?;
+store.save(&path)?;
+ssh_config::install(&ssh, &store)?;         // ~/.ssh/sherlockos-hosts and the Include
+let password = keyring::find("nas", keyring::Kind::Password);
+```
+
+Everything that runs a program, reads the network or the session bus (`known_hosts`,
+`keyring`, `keygen`) waits: never on an interface thread.
+
+## Tests
+
+`cargo test -p remote-hosts`: values that would inject an option refused, the file read back as
+written and kept 0600, a newer version refused, aliases written by hand or saved refused, the
+order of favourites and recent hosts, the import of a config with patterns, `Match` and several
+aliases a line and of `known_hosts` (hashed names and markers left out), the managed file, the
+`Include` added once at the top of a config that stays as it was; with OpenSSH installed, a key
+made with a passphrase typed on a pseudo-terminal (it opens it, the empty one does not), a key
+trusted then found again (`ssh-keygen -F`) and replaced as changed.

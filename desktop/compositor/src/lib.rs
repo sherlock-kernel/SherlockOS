@@ -311,6 +311,8 @@ pub struct State {
     settings_program: Option<PathBuf>,
     /// The program of F4 and of the four finger pinch, if not the usual one (`launcher.rs`).
     applications_program: Option<PathBuf>,
+    /// The program of Super + V, if not the clipboard panel (`launcher.rs`).
+    clipboard_program: Option<PathBuf>,
     /// XWayland source in the loop, to stop it.
     xwayland: Option<RegistrationToken>,
     /// Listening Wayland socket in the loop, removed by `shutdown`.
@@ -549,6 +551,7 @@ impl State {
             launcher_program: None,
             settings_program: None,
             applications_program: None,
+            clipboard_program: None,
             xwayland: None,
             listener: None,
             shell: shell::Shell::new(&dh),

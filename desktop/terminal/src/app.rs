@@ -87,6 +87,8 @@ pub enum Message {
     ClosePalette,
     /// The menus in the bar: served, or an entry clicked.
     MenuBar(crate::menubar::Event),
+    /// Files or text dropped on the window (lot T-03).
+    Dropped(crate::dnd::Drop),
 }
 
 /// What a block's buttons do.
@@ -217,6 +219,8 @@ pub struct App {
     menubar: Option<crate::menubar::MenuBar>,
     /// The time the prompt shows, fixed: for the captures. The machine's otherwise.
     pub clock: Option<String>,
+    /// Where each pane was drawn, for a drop (`place`).
+    pub places: crate::place::Places,
 }
 
 /// The id of the palette's field, for the focus.
@@ -257,6 +261,7 @@ impl App {
             help: HashMap::new(),
             clock: None,
             menubar: None,
+            places: crate::place::Places::default(),
         }
     }
 
@@ -434,6 +439,28 @@ impl App {
         self.after_focus_change();
     }
 
+    /// A drop: typed in the pane of the active tab under the pointer (else the one with the
+    /// keyboard), which takes the keyboard. Files as their quoted paths, text as it is; between
+    /// the brackets of a paste when the program asked for them (`Pane::paste`).
+    fn dropped(&mut self, drop: &crate::dnd::Drop) {
+        let at = iced::Point::new(drop.at.0, drop.at.1);
+        let shown: Vec<PaneId> = self
+            .tabs
+            .get(self.active)
+            .map(|tab| tab.panes.iter().map(|(_, id)| *id).collect())
+            .unwrap_or_default();
+        let target = crate::place::pane_at(&self.places, at)
+            .filter(|id| shown.contains(id))
+            .or_else(|| self.focused_id());
+        let Some(id) = target else {
+            return;
+        };
+        self.focus_pane(id);
+        if let Some(pane) = self.panes.get(&id) {
+            pane.paste(&crate::dropped::typed(&drop.dropped));
+        }
+    }
+
     /// The search and the menu belong to the pane that had the keyboard.
     fn after_focus_change(&mut self) {
         if let Some(search) = &mut self.search {
@@ -470,6 +497,7 @@ impl App {
                 }
             }
             Message::Pasted(None) => {}
+            Message::Dropped(drop) => self.dropped(&drop),
             Message::Menu(action) => {
                 self.menu = None;
                 return self.menu_action(action);
@@ -1358,6 +1386,7 @@ impl App {
             followed,
             appearance,
             frames,
+            Subscription::run(crate::dnd::drops).map(Message::Dropped),
             window::close_events().map(Message::WindowClosed),
             window::resize_events().map(|(_, size)| Message::WindowSize(size)),
         ])

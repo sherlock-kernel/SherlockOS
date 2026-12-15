@@ -12,7 +12,9 @@ use std::time::Duration;
 use sherlock_ui::{
     color::{self, Color},
     motion::{Animation, Fade, GEOMETRY_PRECISION},
-    screenshot_tool::{self as ui, Bar, Control, Entry, Grip, Handle, Menu, Mode, Options, Rect},
+    screenshot_tool::{
+        self as ui, Bar, Control, Destination, Entry, Grip, Handle, Menu, Mode, Options, Rect,
+    },
 };
 use smithay::{
     desktop::{Window, layer_map_for_output},
@@ -87,6 +89,8 @@ pub(crate) struct Pending {
     pub(crate) crop: Option<Rectangle<i32, Physical>>,
     pub(crate) output: Output,
     pub(crate) at: Duration,
+    /// Saved and copied (Enter, « Capturer »), or only copied (Ctrl + C).
+    pub(crate) destination: Destination,
 }
 
 fn rect(r: Rectangle<f64, Logical>) -> Rect {
@@ -243,15 +247,19 @@ impl State {
         found.map(|(_, r)| logical(r))
     }
 
-    /// A key while the tool is open; every key stays with it.
-    pub(crate) fn tool_key(&mut self, sym: Keysym, pressed: bool) {
+    /// A key while the tool is open; every key stays with it. `ctrl`: Control is held.
+    pub(crate) fn tool_key(&mut self, sym: Keysym, ctrl: bool, pressed: bool) {
         let Some(tool) = &mut self.capture.tool else {
             return;
         };
         match (sym, pressed) {
             (Keysym::Escape, true) if tool.menu => tool.menu = false,
             (Keysym::Escape, true) => self.close_screenshot_tool(),
-            (Keysym::Return | Keysym::KP_Enter, true) => self.confirm_screenshot(),
+            (Keysym::Return | Keysym::KP_Enter, true) => {
+                self.confirm_screenshot(Destination::SaveAndCopy);
+            }
+            // Ctrl + C: into the clipboard only, no file (lot D-76).
+            (Keysym::c | Keysym::C, true) if ctrl => self.confirm_screenshot(Destination::CopyOnly),
             (Keysym::Tab, true) => {
                 let next = match self.capture.options.mode {
                     Mode::Area => Mode::Window,
@@ -405,7 +413,9 @@ impl State {
                             });
                         }
                         // A click on a window or a screen takes it at once.
-                        Mode::Window | Mode::Screen => self.confirm_screenshot(),
+                        Mode::Window | Mode::Screen => {
+                            self.confirm_screenshot(Destination::SaveAndCopy);
+                        }
                     }
                 }
             }
@@ -466,14 +476,14 @@ impl State {
                 }
             }
             Control::Cancel => self.close_screenshot_tool(),
-            Control::Capture => self.confirm_screenshot(),
+            Control::Capture => self.confirm_screenshot(Destination::SaveAndCopy),
             Control::Timer => {}
         }
     }
 
     /// Enter, « Capturer », or a click in window or screen mode: the image is taken, now or
-    /// once the timer is done.
-    fn confirm_screenshot(&mut self) {
+    /// once the timer is done, saved and copied; Ctrl + C: only copied (`destination`).
+    fn confirm_screenshot(&mut self, destination: Destination) {
         let options = self.capture.options;
         let Some(tool) = &self.capture.tool else {
             return;
@@ -518,7 +528,7 @@ impl State {
             }
             self.loop_handle.insert_idle(move |state| {
                 let shadow = matches!(target, Target::Window(_));
-                state.take_with(&target, crop, &options, shadow);
+                state.take_with(&target, crop, &options, destination, shadow);
                 state.capture.tool = None;
                 state.queue_redraw();
             });
@@ -530,6 +540,7 @@ impl State {
                 crop,
                 output,
                 at,
+                destination,
             });
             self.tick_countdown();
         }
@@ -547,7 +558,8 @@ impl State {
             if let Some(pending) = self.capture.pending.take() {
                 let options = self.capture.options;
                 let shadow = matches!(pending.target, Target::Window(_));
-                self.take_with(&pending.target, pending.crop, &options, shadow);
+                let destination = pending.destination;
+                self.take_with(&pending.target, pending.crop, &options, destination, shadow);
             }
             self.queue_redraw();
             return;
@@ -753,6 +765,21 @@ pub fn push_items(items: &mut Vec<Item>, state: &State, (output, view): (&Output
             1.0,
             (mc.label, mc.label_text),
         );
+    }
+    // Over « Capturer », its keys: Enter saves, Ctrl + C only copies (lot D-76).
+    if let Some((Over::Control(Control::Capture), since)) = over
+        && tool.enabled(Control::Capture, &options)
+        && let Some(button) = bar.rect_of(Control::Capture)
+    {
+        let text = ui::KEYS.get();
+        let r = ui::hint(&button, k, f64::from(label_width(text)), &bounds).moved((0.0, rise));
+        let mc = sherlock_ui::mission_control::Colors::of(color::palette());
+        let alpha = paint.alpha;
+        let t = hover(since, now);
+        moving |= t < 1.0;
+        paint.alpha = alpha * t;
+        paint.label(&r, text, k, (mc.label, mc.label_text));
+        paint.alpha = alpha;
     }
     // The options menu, above its button.
     if let Some(menu) = tool.menu(&bar, &bounds) {
