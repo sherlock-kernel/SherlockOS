@@ -1,6 +1,6 @@
 [package]
 name = "portal"
-description = "Portal backend of the session: screen sharing through PipeWire, with our picker"
+description = "Portal backend of the session: screen sharing through PipeWire, and the file dialogs through Evidence"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,8 @@ path = "src/main.rs"
 # Runs the reaper of ended shares on the main thread, on zbus's reactor: the version zbus
 # already pulls.
 async-io = "=2.6.0"
+# What the file picker, Evidence, is asked and answers (lot D-75, workspace crate).
+file-chooser = { path = "../file-chooser" }
 # The theme of the appearance file, read once by the picker (workspace crate).
 appearance-config = { path = "../appearance-config" }
 # The picker's window, as the launcher draws it, with the thumbnails as pixels (docs/bar.md).

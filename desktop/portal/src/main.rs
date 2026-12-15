@@ -1,5 +1,6 @@
 //! `sherlock-portal`: the portal backend on the session bus, started by the bus when
-//! `xdg-desktop-portal` needs it; `sherlock-portal --pick` is its picker (`picker.rs`).
+//! `xdg-desktop-portal` needs it; `sherlock-portal --pick` is its screen picker (`picker.rs`),
+//! `evidence --choose` its file picker (`files.rs`).
 
 use std::{
     collections::HashMap,
@@ -7,7 +8,7 @@ use std::{
 };
 
 use portal::{
-    BUS_NAME, OBJECT_PATH, picker,
+    BUS_NAME, OBJECT_PATH, files, picker,
     screencast::{SHARES_PATH, ScreenCast, Shares, reap},
 };
 use tracing_subscriber::EnvFilter;
@@ -55,6 +56,8 @@ fn serve() -> zbus::Result<()> {
     let bus = zbus::blocking::connection::Builder::session()?
         .name(BUS_NAME)?
         .serve_at(OBJECT_PATH, screencast)?
+        // The open and save dialogs, Evidence's picker (lot D-75).
+        .serve_at(OBJECT_PATH, files::FileChooser::new(files::evidence()))?
         .serve_at(
             SHARES_PATH,
             Shares {

@@ -140,10 +140,10 @@ package_sherlockos-shell() {
   optdepends=(
     'sherlockos-evidence: the file manager'
     'sherlockos-control-room: the settings'
-    'sherlockos-portal: screen sharing'
+    'sherlockos-portal: screen sharing and the open and save dialogs'
     'sherlockos-wallpapers: the wallpapers of the collection'
     'sherlockd: Sherlock, from the launcher and his application'
-    'xdg-desktop-portal-gtk: the file chooser and the other portals'
+    'xdg-desktop-portal-gtk: the other portals, and the file chooser when Evidence cannot start'
     'gnome-keyring: the secrets of the applications'
     'polkit-kde-agent: the password asked by administration actions'
   )
@@ -231,9 +231,11 @@ package_sherlockos-control-room() {
 }
 
 package_sherlockos-portal() {
-  pkgdesc='Screen sharing portal of SherlockOS'
+  pkgdesc='Screen sharing and open and save dialogs portal of SherlockOS'
+  # The open and save dialogs are Evidence's (`evidence --choose`, lot D-75); GTK's backend
+  # takes the call when Evidence cannot start.
   depends=(libgcc glibc xdg-desktop-portal libpipewire wayland libxkbcommon vulkan-icd-loader
-    mesa)
+    mesa sherlockos-evidence xdg-desktop-portal-gtk)
   cd "sherlockos-$pkgver"
   _install_programs sherlock-portal
   install -Dm644 desktop/portal/session/sherlockos.portal \

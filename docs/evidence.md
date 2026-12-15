@@ -753,7 +753,10 @@ application's window when the portal gives one (`wayland:<handle>`, xdg-foreign)
 Tests: `src/pick_scenarios.rs` (open through filters and choices, several files, a folder, a
 save that asks before replacing, several files saved, cancelled, where it opens) and the
 captures `evidence-picker-{open,save,replace}-{dark,light}`; `desktop/file-chooser` (the
-request and the answer read back, the globs, the URIs, the free names).
+request and the answer read back, the globs, the URIs, the free names); `tests/picker.rs` (the
+real `evidence --choose` against the compositor: a file chosen with the keyboard, the window
+closed by the compositor). The picker writes `shown` once its window is up and ends the
+process as soon as it has answered.
 
 ![The picker, opening a picture](../desktop/evidence/screenshots/picker-open-dark.png)
 
