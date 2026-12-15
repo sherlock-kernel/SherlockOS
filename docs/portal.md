@@ -75,6 +75,11 @@ sources chosen on its standard output, nothing to cancel. Its window covers the 
 layer-shell overlay with the keyboard: a veil, and in the middle a glass panel. Its glass asks the
 compositor for the blur behind it (lot UI-12).
 
+The picker takes the theme and the Accessibility settings of the appearance file when it
+opens (`chooser::apply_theme`; the settings since lot UX-03: under « Réduire les
+animations » its panel is there at once). It lives for one question, so it does not follow
+the file.
+
 The picker opens its window on the compositor's shell socket (`shell_protocol::connect`), the
 only one that offers `zwlr_layer_shell_v1` (lot D-46, ADR 0021), as the bar and the launcher do:
 the portal, started by the bus, and so the picker keep the session's `WAYLAND_DISPLAY`, the
