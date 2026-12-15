@@ -746,7 +746,6 @@ dependencies = [
  "iced_runtime",
  "iced_test",
  "image",
- "libc",
  "mime-apps",
  "rustix 1.1.6",
  "serde_json",
@@ -3926,12 +3925,14 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_test",
+ "libc",
  "resvg",
  "serde_json",
  "shell-protocol",
  "tracing",
  "unic-langid",
  "wayland-client",
+ "wayland-protocols",
  "wgpu",
 ]
 

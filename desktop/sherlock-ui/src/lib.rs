@@ -96,5 +96,7 @@ pub mod raster;
 pub mod scroll;
 #[cfg(feature = "iced")]
 pub mod surface;
+#[cfg(feature = "layer-shell")]
+pub mod text_clipboard;
 #[cfg(feature = "iced")]
 pub mod theme;
