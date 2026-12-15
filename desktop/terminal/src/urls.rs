@@ -1,7 +1,7 @@
 //! The links of the grid: those a program marks (OSC 8, lot T-08: `ls --hyperlink`, GCC,
 //! systemd), then the addresses written out, found under the pointer on the line it wraps
-//! into, without the punctuation that ends a sentence. The web and mail open (`sherlock_app::outside`), and this
-//! machine's files (`files`, lot T-07).
+//! into, without the punctuation that ends a sentence. The web and mail open
+//! (`sherlock_app::outside`), and this machine's files (`files`, lot T-07).
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Direction, Point};
