@@ -46,6 +46,9 @@ pub const KEYBOARD_VERSION: u32 = 7;
 /// `sherlock_shell_manager_v1` version with the menu bars of GTK applications (lot D-36e): the
 /// compositor tells GTK to hide them from its windows while a bar of this version is bound.
 pub const GTK_MENU_VERSION: u32 = 8;
+/// `sherlock_shell_manager_v1` version that gives the process of each window (`identity`),
+/// for the card « En cours de lecture » to bring its player's window forward (lot D-79g).
+pub const IDENTITY_VERSION: u32 = 11;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ShellError {
@@ -82,6 +85,41 @@ pub fn connect() -> Result<Connection, ShellError> {
 /// The workspaces of the last settled batch, by id, for `Switcher`.
 type Handles = Arc<Mutex<Vec<(String, ExtWorkspaceHandleV1)>>>;
 
+/// The windows of the last settled batch, for `Switcher::raise`.
+type Windows = Arc<Mutex<Vec<Known>>>;
+
+/// A window the bar may bring forward: its process, its `app_id`, its object.
+#[derive(Clone)]
+struct Known {
+    pid: u32,
+    app_id: String,
+    handle: SherlockShellToplevelV1,
+}
+
+/// Which of `windows` (their process and `app_id`) is the one of the process `pid`, else of
+/// the application `app_id`: the first, as the compositor told them.
+fn pick<'a>(
+    windows: impl IntoIterator<Item = (u32, &'a str)> + Clone,
+    pid: Option<u32>,
+    app_id: Option<&str>,
+) -> Option<usize> {
+    let by_pid = pid.filter(|pid| *pid != 0).and_then(|pid| {
+        windows
+            .clone()
+            .into_iter()
+            .position(|(known, _)| known == pid)
+    });
+    let app_id = app_id
+        .map(|id| id.trim().trim_end_matches(".desktop"))
+        .filter(|id| !id.is_empty());
+    by_pid.or_else(|| {
+        let app_id = app_id?;
+        windows
+            .into_iter()
+            .position(|(_, known)| known.eq_ignore_ascii_case(app_id))
+    })
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -106,7 +144,7 @@ impl Shell {
             }
         }
         let manager = globals.bind(&handle, 1..=1, ())?;
-        let shell: SherlockShellManagerV1 = globals.bind(&handle, 1..=GTK_MENU_VERSION, ())?;
+        let shell: SherlockShellManagerV1 = globals.bind(&handle, 1..=IDENTITY_VERSION, ())?;
         queue.roundtrip(&mut objects)?;
         // The first batches are read right away: `wait` waits for the next ones.
         objects.changed = false;
@@ -115,6 +153,7 @@ impl Shell {
             manager,
             shell,
             handles: Arc::clone(&objects.handles),
+            windows: Arc::clone(&objects.known),
         };
         Ok(Self {
             queue,
@@ -155,9 +194,40 @@ pub struct Switcher {
     manager: ExtWorkspaceManagerV1,
     shell: SherlockShellManagerV1,
     handles: Handles,
+    windows: Windows,
 }
 
 impl Switcher {
+    /// Brings forward the window of the process `pid`, else one of the application `app_id`
+    /// (a desktop entry's id, compared with the windows' `app_id`). `false` when no window is
+    /// theirs, or for a lost connection.
+    pub fn raise(&self, pid: Option<u32>, app_id: Option<&str>) -> bool {
+        let windows = lock(&self.windows);
+        let keys = windows.iter().map(|w| (w.pid, w.app_id.as_str()));
+        let Some(index) = pick(keys, pid, app_id) else {
+            return false;
+        };
+        windows[index].handle.activate();
+        match self.connection.flush() {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!(%error, "cannot bring a window forward");
+                false
+            }
+        }
+    }
+
+    /// A window of the process `pid` or of the application `app_id` is there.
+    pub fn can_raise(&self, pid: Option<u32>, app_id: Option<&str>) -> bool {
+        let windows = lock(&self.windows);
+        pick(
+            windows.iter().map(|w| (w.pid, w.app_id.as_str())),
+            pid,
+            app_id,
+        )
+        .is_some()
+    }
+
     /// Asks for the workspace `id`. `false` for an unknown id or a lost connection.
     pub fn activate(&self, id: &str) -> bool {
         let handles = lock(&self.handles);
@@ -243,6 +313,21 @@ pub fn switch_to(id: &str) {
         Some(_) => tracing::warn!(id, "no such workspace"),
         None => tracing::warn!(id, "not connected to the compositor's workspaces"),
     }
+}
+
+/// Brings forward the window of the process `pid`, else of the application `app_id`, through
+/// the bar's connection. `false` when the compositor knows no such window.
+pub fn raise(pid: Option<u32>, app_id: Option<&str>) -> bool {
+    lock(&SWITCHER)
+        .as_ref()
+        .is_some_and(|switcher| switcher.raise(pid, app_id))
+}
+
+/// The compositor knows a window of the process `pid` or of the application `app_id`.
+pub fn can_raise(pid: Option<u32>, app_id: Option<&str>) -> bool {
+    lock(&SWITCHER)
+        .as_ref()
+        .is_some_and(|switcher| switcher.can_raise(pid, app_id))
 }
 
 /// Asks the compositor for the keyboard layout `index` (lot I-02e).
@@ -361,6 +446,8 @@ struct Objects {
     settled_groups: Vec<Group>,
     /// Settled by `ext-workspace-v1`, for `Switcher`.
     handles: Handles,
+    /// Settled by `sherlock_shell_v1`, for `Switcher`.
+    known: Windows,
     /// Settled by `sherlock_shell_v1`.
     settled_windows: Vec<Settled>,
     settled_covered: BTreeSet<String>,
@@ -394,6 +481,8 @@ struct Window {
     menu: Option<AppMenu>,
     /// Its GTK menu bar (lot D-36e).
     gtk_menu: Option<AppMenu>,
+    /// The process of its client (`identity`, version 11), 0 when unknown.
+    pid: u32,
 }
 
 /// A window of a settled batch.
@@ -470,6 +559,15 @@ impl Objects {
                     // A window with both is a Qt one through GTK's protocol: never seen.
                     menu: w.menu.clone().or_else(|| w.gtk_menu.clone()),
                 }
+            })
+            .collect();
+        *lock(&self.known) = self
+            .windows
+            .iter()
+            .map(|w| Known {
+                pid: w.pid,
+                app_id: w.app_id.trim().to_owned(),
+                handle: w.handle.clone(),
             })
             .collect();
         self.settled_covered = self.covered.clone();
@@ -674,6 +772,7 @@ impl Dispatch<SherlockShellManagerV1, ()> for Objects {
                 activated: false,
                 menu: None,
                 gtk_menu: None,
+                pid: 0,
             }),
             shell::Event::Output { name, state: flags } => {
                 let maximized = holds(&flags, shell::OutputState::Maximized as u32);
@@ -742,6 +841,7 @@ impl Dispatch<SherlockShellToplevelV1, ()> for Objects {
                     }),
                 });
             }
+            toplevel::Event::Identity { pid, .. } => window.pid = pid,
             toplevel::Event::State { state: flags } => {
                 window.activated = holds(&flags, toplevel::State::Activated as u32);
             }
@@ -754,6 +854,22 @@ impl Dispatch<SherlockShellToplevelV1, ()> for Objects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_to_raise_is_the_process_s_then_the_application_s() {
+        let windows = [(10, "org.gnome.Nautilus"), (42, "firefox"), (42, "firefox")];
+        let keys = || windows.iter().map(|(pid, id)| (*pid, *id));
+        // Its process first: a browser's player is the process of its windows.
+        assert_eq!(pick(keys(), Some(42), Some("other")), Some(1));
+        // Else its desktop entry, with or without `.desktop`, as an `app_id`: a Flatpak's
+        // player speaks through the bus proxy, another process.
+        assert_eq!(pick(keys(), Some(7), Some("Firefox.desktop")), Some(1));
+        assert_eq!(pick(keys(), None, Some("org.gnome.Nautilus")), Some(0));
+        // A process the compositor does not know (0) never matches.
+        assert_eq!(pick([(0, "a")], Some(0), None), None);
+        assert_eq!(pick(keys(), Some(7), Some("")), None);
+        assert_eq!(pick(keys(), None, None), None);
+    }
 
     #[test]
     fn a_state_array_is_read_in_the_machine_order() {
