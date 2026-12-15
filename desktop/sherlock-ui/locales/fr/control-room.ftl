@@ -70,7 +70,7 @@ cr-default-apps = Applications par défaut
 cr-default-apps-about = Application qui s'ouvre pour chaque type de fichier ou de lien.
 cr-sherlock = Sherlock
 cr-ask-sherlock = Demander à Sherlock
-cr-sherlock-about = Alertes, présence et mémoire de Sherlock.
+cr-sherlock-about = Alertes, présence, mémoire et serveurs MCP de Sherlock.
 cr-presences = Présences
 cr-presence-panel = Dans son panneau
 cr-presence-panel-help = Sherlock animé en haut du panneau de conversation.
@@ -110,6 +110,48 @@ cr-memory-length = Une phrase non vide de 180 caractères au maximum.
 cr-memory-hidden = Une seule ligne, sans caractère invisible.
 cr-memory-mark = Pas de « - », « # », « * » ni « > » au début.
 cr-memory-not-written = Impossible d'enregistrer la mémoire de Sherlock. Réessaie dans un instant.
+
+cr-mcp = Serveurs MCP
+cr-mcp-about = Les outils d'autres programmes, ajoutés pour Sherlock. Chaque appel de leurs outils te demande ton accord, et chaque serveur démarre à chaque demande.
+cr-mcp-ours = Ses propres outils : fenêtres, fichiers, conteneurs, paquets, services, système, mémoire, notifications, bacs à sable, réglages, jeux et presse-papiers.
+cr-mcp-empty = Aucun serveur ajouté. Ajoute le tien, ou importe ceux de Claude Desktop.
+cr-mcp-loading = Lecture des serveurs…
+cr-mcp-add = Ajouter un serveur
+cr-mcp-import = Importer de Claude Desktop
+cr-mcp-open-file = Ouvrir le fichier
+cr-mcp-check = Vérifier
+cr-mcp-checking = Vérification…
+cr-mcp-tools-show = Outils
+cr-mcp-tools-hide = Masquer
+cr-mcp-remove = Retirer
+cr-mcp-remove-sure = Retirer ?
+cr-mcp-checked = { $count ->
+    [one] { $count } outil, vérifié en { $seconds } s
+   *[other] { $count } outils, vérifiés en { $seconds } s
+}
+cr-mcp-failed = Ne démarre pas : { $error }
+cr-mcp-url = Serveur distant, pas encore pris en charge : { $url }
+cr-mcp-invalid-name = Nom invalide : des lettres, des chiffres, « - » ou « _ », 32 caractères au maximum.
+cr-mcp-reserved = Ce nom est celui d'un des serveurs de Sherlock.
+cr-mcp-invalid = Ni commande ni adresse lisibles.
+cr-mcp-too-many = 32 serveurs au maximum.
+cr-mcp-name = Nom
+cr-mcp-command = Commande
+cr-mcp-env = Variables
+cr-mcp-env-placeholder = NOM=valeur, séparées par des espaces
+cr-mcp-save = Ajouter
+cr-mcp-bad-command = Une commande et ses arguments, séparés par des espaces, entre guillemets s'ils en contiennent.
+cr-mcp-bad-env = Des variables NOM=valeur, séparées par des espaces.
+cr-mcp-imported = { $count ->
+    [0] Rien à importer : ses serveurs sont déjà là.
+    [one] { $count } serveur importé, à vérifier avant de l'utiliser.
+   *[other] { $count } serveurs importés, à vérifier avant de les utiliser.
+}
+cr-mcp-not-written = Impossible d'enregistrer les serveurs. Réessaie dans un instant.
+cr-mcp-unreadable = Le fichier des serveurs est illisible : { $error }
+cr-mcp-log = Ce qu'il a écrit
+cr-mcp-log-empty = Rien d'écrit.
+cr-mcp-tools-empty = Aucun outil.
 cr-displays = Écrans
 cr-displays-about = Résolution, taille et position de chaque écran.
 cr-arrangement = Disposition des écrans

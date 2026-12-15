@@ -149,6 +149,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Sherlock », « Présences » | Where Sherlock shows itself (lot A-24c): in its panel, the companion on the screen, its head in the bar, each on or off; « Tenues de saison », his outfit by the date (lot M-02) | `$XDG_CONFIG_HOME/sherlockos/sherlock.conf` (`panel`, `companion`, `bar`, `seasons`) | « the launcher as its panel opens », « the companion », « the bar within 250 ms », « the outfit when the model is read next » |
 | « Sherlock » | Its alerts (lot A-22): disk almost full and its threshold (5 to 25 % free), failed service, worn battery and its threshold (50 to 80 % of its capacity), updates waiting, each on or off | `$XDG_CONFIG_HOME/sherlockos/alerts.conf` (`disk`, `disk-percent`, `units`, `battery`, `battery-percent`, `updates`) | « `sherlockd --watch` », « at its next round (A-22) » |
 | « Sherlock », « Mémoire » | Sherlock's memory (lot A-23b): each fact read, changed in place (`sherlock_memory::sentence`'s rules: one line, 180 bytes, nothing hidden, no Markdown mark at its start, the reason shown otherwise) or forgotten, and « Tout oublier », pressed twice; read again each time the page opens, read and written off the interface thread; each change made on the file as it is when written, by the fact's text, so that a fact Sherlock kept meanwhile stays (lot A-23c) | `$XDG_STATE_HOME/sherlock/memoire.md` (`sherlock-memory`) | « sherlockd's memory server (A-23) » |
+| « Sherlock », « Serveurs MCP » | The user's MCP servers (lot A-44, ADR 0070): each with its command line or why it is left out (a wrong name, one of Sherlock's own, neither command nor address; a remote one kept and not started), switched on or off; « Vérifier » runs `sherlockd --mcp-check` on a thread of its own and says how many tools, in how long, or why it does not start, then shows each tool on its switch and the end of the server's log (`$XDG_STATE_HOME/sherlock/mcp/<name>.log`); « Retirer », pressed twice; « Ajouter un serveur »: a name, a command line split as a shell would without expanding anything, `NAME=value` variables, checked at once once added; « Importer de Claude Desktop » when its file is there, taking only the names not here yet; « Ouvrir le fichier ». Read again each time the page opens, read and written off the interface thread, each change made on the file as it is when written | `$XDG_CONFIG_HOME/sherlock/mcp.json` (`sherlock-mcp`), `$XDG_CONFIG_HOME/Claude/claude_desktop_config.json` read only | « sherlockd's MCP clients (A-43) » |
 | « Mises à jour » | The mode of the automatic updates (« Installer », « Me prévenir », « Jamais »), their time (half-hour steps) and the least battery they install on (lot D-26k3) | `/etc/sherlockos/update.conf` (`mode`, `time`, `min_battery`), through `pkexec sherlockos-update-settings` | « `sherlockos-update` (S-19) » |
 | « Applications par défaut » | Browser, mail, text editor, terminal, files, images, video, music; « Afficher les jeux et lanceurs sur le Bureau » (issue #944) | `$XDG_CONFIG_HOME/mimeapps.list`; the terminal in `xdg-terminals.list`; the games in `sherlockos/games.conf` | « Every program that opens a file or a link » |
 
@@ -863,6 +864,7 @@ fades out over `SPOTLIGHT`. Escape empties the field. Ctrl+F puts the keyboard i
 | `about` | What « À propos » will show (lot D-26e): `os-release` (version, name of the major, build, home), the model (DMI, the maker's name as people say it, firmware placeholders left out), the processor and its logical cores, the memory in GiB rounded up, the graphics cards named by hwdata's `pci.ids` (a dependency of the package), the kernel, the system disk (`statvfs`, through rustix); the default browser launched on the release notes and waited for | no |
 | `updates` | What « Mises à jour » shows and changes (lots D-26g, D-26k1 to D-26k6): `update.conf` read with the rules of `sherlockos-update` (a value out of bounds is its default), its state (`result`, `available`, `restart`, `snapshot`, `checked` as UTC), one setting changed with `pkexec sherlockos-update-settings key=value` (126 and 127, polkit's refusal, told apart from a failure), « Rechercher » and « Installer maintenant » as `systemctl start --no-block` of `sherlockos-update-check.service` and `sherlockos-update-now.service`, « Redémarrer » as `systemctl reboot`; a restart asked from another boot left out; what a waiting update waits for; the step of a run under way, while its process runs; the plan, ours told from Arch's, the advisories it fixes and the firmware offered; the history, from pacman's log; the drivers, the firmware's installation and Flatpak's applications | yes (`View::update`) |
 | `users` | What « Utilisateurs » shows and changes (lot D-26r): the accounts of AccountsService and their pictures, the forms, the calls with polkit's flag, the portal's file chooser, the picture prepared, `openssl passwd -6` and `passwd` driven question by question | yes (`Users::update`) |
+| `mcp` | « Serveurs MCP » (lot A-44): `mcp.json` read and changed through `sherlock-mcp` off the interface thread, each change on the file as it is; a command line split into words, `NAME=value` variables; `sherlockd --mcp-check` on a thread and its line read; a log's end | yes (`Mcp::update`) |
 | `app` | State, messages, saving, animations | yes |
 | `view` | Window, title bar, sidebar, page and its transition, cards and rows | yes |
 | `pages` | One module per page | yes |
@@ -881,6 +883,11 @@ configuration:
 
 - every setting changed, written, then read back by the libraries of the programs, and found in
   the words each program reads;
+- « Serveurs MCP » (lot A-44, `mcp::tests`): a command line split as a shell would, quotes and
+  backslashes, nothing expanded, an open quote refused; each change on the file as it is, a
+  server added by hand meanwhile kept, Claude Desktop's import taken once; the form's problems
+  (a reserved name, an open quote, a variable without `=`) and « Retirer » asked twice; a check's
+  line and its tools opened; `sherlockd --mcp-check`'s line read from a stand-in;
 - an unknown key, a wrong line and the comments stay; a file that cannot be read, or is not
   text, is never written and its settings are disabled; a 0600 file stays 0600 and a dangling
   link stays a link; an application pinned in the dock while Control Room is open stays pinned;
@@ -1007,6 +1014,8 @@ got no answer:
 
 ![Bluetooth, beacons](control-room/bluetooth-beacons-wide-dark.png)
 ![Bluetooth, narrow, light](control-room/bluetooth-narrow-light.png)
+
+« Serveurs MCP » (lot A-44), on a window 2600 high since it is the page's last card: `control-room-sherlock-mcp-tall-<theme>` and the form with its problem, `control-room-sherlock-mcp-form-tall`, in CI's screenshots-diff artifact (`scenarios::captures_of_the_mcp_servers`).
 
 Search: the part of each name that matched, in green:
 

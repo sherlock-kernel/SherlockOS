@@ -19,6 +19,21 @@ installed system) is said from the code, and marked as such.
 Arc and Raycast, from their public behaviour as of late 2026. Nothing of theirs is copied; section
 « Compared with the best » says what each sets as the expectation and what would be ours.
 
+## Progress
+
+The audit below is the state of 15 December 2026, before any lot. Done since, each in its own
+pull request (`ROADMAP.md` keeps the state of every lot):
+
+| Lot | What changed |
+| --- | --- |
+| UX-01 | The administrator's password is asked by our sheet (`sherlockos-auth`, `docs/auth-agent.md`), no longer by KDE's dialog |
+| UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
+| UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
+
+Still as the audit says: the keyring's, the network's, the Bluetooth's and the portals'
+questions (UX-04 to UX-07), « Réduire les animations » in the rest of the compositor, the shell
+and the applications (UX-03), and everything from UX-08 on.
+
 ## Summary
 
 The desktop already has a real design system and a real motion engine. The colors, the glass, the

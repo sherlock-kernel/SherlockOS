@@ -96,6 +96,8 @@ impl App {
                 }
                 Task::none()
             }
+            // What PAM says on the way: the desktop's agent shows it (lot UX-01), not this one.
+            Event::Said(..) => Task::none(),
         }
     }
 
