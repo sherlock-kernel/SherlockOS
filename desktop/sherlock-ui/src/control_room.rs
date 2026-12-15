@@ -926,6 +926,11 @@ pub mod texts {
     pub const PROCESSOR: Tr = Tr("cr-processor");
     pub const MEMORY_SIZE: Tr = Tr("cr-memory-size");
     pub const MEMORY_SIZE_HELP: Tr = Tr("cr-memory-size-help");
+    // « Mémoire d'échange » (lot S-40).
+    pub const SWAP: Tr = Tr("cr-swap");
+    pub const SWAP_NONE: Tr = Tr("cr-swap-none");
+    pub const SWAP_NONE_HELP: Tr = Tr("cr-swap-none-help");
+    pub const SWAP_WORDS: Tr = Tr("cr-swap-words");
     pub const GRAPHICS: Tr = Tr("cr-graphics");
     pub const GRAPHICS_HELP: Tr = Tr("cr-graphics-help");
     pub const DISK: Tr = Tr("cr-disk");
@@ -945,6 +950,33 @@ pub mod texts {
     /// « 16 Go »: memory, in GiB.
     pub fn gigabytes(count: u64) -> String {
         crate::t!("cr-gigabytes", count = count)
+    }
+
+    /// Where memory swaps to (lot S-40): compressed in memory itself (zram), a file on the disk,
+    /// a partition of the disk.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SwapPlace {
+        Zram,
+        File,
+        Partition,
+    }
+
+    /// « 8 Go compressés en mémoire. », « 8 Go dans un fichier sur le disque. »
+    pub fn swap_part(place: SwapPlace, size: &str) -> String {
+        match place {
+            SwapPlace::Zram => crate::t!("cr-swap-zram", size = size),
+            SwapPlace::File => crate::t!("cr-swap-file", size = size),
+            SwapPlace::Partition => crate::t!("cr-swap-partition", size = size),
+        }
+    }
+
+    /// « 1,5 Go », « 8 Go »: a size in tenths of GiB, its tenth said when it is not 0.
+    pub fn gigabyte_tenths(tenths: u64) -> String {
+        if tenths.is_multiple_of(10) {
+            return gigabytes(tenths / 10);
+        }
+        let size = crate::i18n::Region::current().number(tenths as f64 / 10.0, 1);
+        crate::t!("cr-gigabytes-decimal", size = size)
     }
 
     /// « 230 Go libres. »
@@ -1864,6 +1896,17 @@ mod tests {
         assert_eq!(
             texts::reverting_in(15),
             "Retour aux réglages précédents dans 15 s."
+        );
+        // « Mémoire d'échange » (lot S-40).
+        assert_eq!(texts::gigabyte_tenths(15), "1,5 Go");
+        assert_eq!(texts::gigabyte_tenths(80), "8 Go");
+        assert_eq!(
+            texts::swap_part(texts::SwapPlace::Zram, "1,5 Go"),
+            "1,5 Go compressés en mémoire."
+        );
+        assert_eq!(
+            texts::swap_part(texts::SwapPlace::File, "8 Go"),
+            "8 Go dans un fichier sur le disque."
         );
     }
 

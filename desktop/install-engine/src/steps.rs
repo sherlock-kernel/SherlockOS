@@ -884,6 +884,10 @@ pub fn vconsole(current: &str, keymap: &str) -> String {
     out
 }
 
+/// The program of `sherlockos-base` that makes the swap file of `/swap` (lot S-40, ADR 0071),
+/// run in the installed system.
+pub const SWAPFILE_PROGRAM: &str = "/usr/lib/sherlockos/sherlockos-swapfile";
+
 /// Where NetworkManager keeps its connections, on the key and in the installed system.
 pub const NETWORK_CONNECTIONS: &str = "/etc/NetworkManager/system-connections";
 

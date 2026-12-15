@@ -402,6 +402,184 @@ mod tests {
         assert_eq!(look::network::OTHER, agent::ACTION_OTHER);
     }
 
+    /// A question of the keyring's prompter, as `gnome-keyring-daemon` words the unlocking of
+    /// a keyring.
+    fn keyring(action: &str, again: bool) -> (Asked, Receiver<Option<Secret>>) {
+        use system_services::agent::Choice;
+        use system_services::prompter;
+        let message = "Déverrouiller le trousseau de connexion";
+        let (mut asked, answer) = Asked::new("keyring-0", action, message, "dorian", again);
+        let details = [
+            (prompter::DETAIL_TITLE, "Déverrouiller le trousseau"),
+            (
+                prompter::DETAIL_DESCRIPTION,
+                "Le trousseau de connexion n'a pas été déverrouillé à l'ouverture de la session.",
+            ),
+            (prompter::DETAIL_CALLER, "gnome-keyring-daemon"),
+        ];
+        for (key, value) in details {
+            asked.details.insert(key.to_owned(), value.to_owned());
+        }
+        if again {
+            let warning = "Le mot de passe de déverrouillage est incorrect";
+            asked
+                .details
+                .insert(prompter::DETAIL_WARNING.to_owned(), warning.to_owned());
+        }
+        if action == prompter::ACTION_PASSWORD {
+            let label = "Déverrouiller ce trousseau à chaque connexion";
+            asked.choice = Some(Choice::new(label, false));
+        }
+        (asked, answer)
+    }
+
+    /// Lot UX-04: what the keyring asks through gcr's prompter is a question of the same
+    /// sheet, in the keyring's own words, with its box to tick. Until then GNOME's dialog
+    /// asked it.
+    #[test]
+    fn the_keyring_s_password_is_asked_in_its_words_with_its_box() {
+        use system_services::prompter;
+        // The kit names the questions as the prompter does.
+        assert_eq!(look::keyring::PASSWORD, prompter::ACTION_PASSWORD);
+        assert_eq!(look::keyring::NEW, prompter::ACTION_NEW);
+        assert_eq!(look::keyring::CONFIRM, prompter::ACTION_CONFIRM);
+        let mut sheet = sheet();
+        let (asked, mut answer) = keyring(prompter::ACTION_PASSWORD, false);
+        let choice = asked.choice.clone().unwrap();
+        show(&mut sheet, asked);
+        let shown = sheet.question.as_ref().unwrap();
+        assert_eq!(shown.title(), "Déverrouiller le trousseau de connexion");
+        assert_eq!(
+            shown.needed(),
+            "Le trousseau de connexion n'a pas été déverrouillé à l'ouverture de la session."
+        );
+        assert_eq!(shown.hint(), None);
+        assert_eq!(shown.answer_label(), Some("Déverrouiller"));
+        assert_eq!(shown.cancel_label(), "Annuler");
+        assert_eq!(
+            shown.detail_lines(),
+            [
+                ("Demandé par", "gnome-keyring-daemon".to_owned()),
+                ("Sujet", "Déverrouiller le trousseau".to_owned())
+            ]
+        );
+        {
+            let mut ui =
+                Simulator::with_size(launcher::settings(), (1280.0, 720.0), sheet.view_sheet());
+            assert!(ui.find("Déverrouiller").is_ok() && ui.find("Autoriser").is_err());
+            assert!(
+                ui.find("Déverrouiller ce trousseau à chaque connexion")
+                    .is_ok()
+            );
+            // Not the administrator's password: no account is named.
+            assert!(ui.find("Pour le compte\u{a0}: dorian").is_err());
+        }
+        // Nothing typed: nothing to send. The box ticked, a password typed: both go back.
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(answered(&mut answer), None);
+        let _ = sheet.update(Message::Choice(true));
+        let _ = sheet.update(Message::Typed("not-a-real-password".into()));
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(
+            answered(&mut answer),
+            Some(Some("not-a-real-password".into()))
+        );
+        assert!(choice.chosen());
+        // Refused by the keyring: the same question again, said in the keyring's words.
+        let (asked, _answer) = keyring(prompter::ACTION_PASSWORD, true);
+        let _ = sheet.update(Message::Polkit(Event::Asked(asked)));
+        let shown = sheet.question.as_ref().unwrap();
+        assert_eq!(
+            shown.hint(),
+            Some((
+                Hint::Problem,
+                "Le mot de passe de déverrouillage est incorrect".to_owned()
+            ))
+        );
+        assert!(shown.password.is_empty());
+        // The prompt stopped: the sheet leaves, without « Autorisé » (nobody knows here
+        // whether the password was right).
+        let _ = sheet.update(Message::Polkit(Event::Done("keyring-0".into(), false)));
+        assert!(sheet.question.is_none());
+
+        // A caller that says nothing: our words, and the program by its name.
+        let mut sheet = self::sheet();
+        let (mut asked, _answer) = Asked::new("keyring-1", look::keyring::PASSWORD, "", "", false);
+        asked
+            .details
+            .insert(prompter::DETAIL_CALLER.to_owned(), "pinentry-gnome3".into());
+        asked
+            .details
+            .insert(prompter::DETAIL_CANCEL.to_owned(), "Plus tard".into());
+        show(&mut sheet, asked);
+        let shown = sheet.question.as_ref().unwrap();
+        assert_eq!(shown.title(), "Mot de passe demandé");
+        assert_eq!(
+            shown.needed(),
+            "«\u{a0}pinentry-gnome3\u{a0}» attend ta réponse."
+        );
+        assert_eq!(shown.cancel_label(), "Plus tard");
+    }
+
+    /// A new password is typed twice, and sent once the two are the same; a yes or a no has
+    /// no field, and a click accepts it only once it was seen.
+    #[test]
+    fn a_new_password_is_typed_twice_and_a_yes_waits_to_be_seen() {
+        use system_services::prompter;
+        let mut sheet = sheet();
+        let (asked, mut answer) = keyring(prompter::ACTION_NEW, false);
+        show(&mut sheet, asked);
+        assert_eq!(
+            sheet.question.as_ref().unwrap().answer_label(),
+            Some("Continuer")
+        );
+        {
+            let mut ui =
+                Simulator::with_size(launcher::settings(), (1280.0, 720.0), sheet.view_sheet());
+            assert!(ui.find("Nouveau mot de passe").is_ok());
+            assert!(ui.find("Encore une fois").is_ok());
+        }
+        let _ = sheet.update(Message::Typed("not-a-real-password".into()));
+        let _ = sheet.update(Message::TypedAgain("not-a-real".into()));
+        assert_eq!(
+            sheet.question.as_ref().unwrap().hint(),
+            Some((
+                Hint::Problem,
+                "Les deux mots de passe ne sont pas les mêmes.".to_owned()
+            ))
+        );
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(answered(&mut answer), None, "two different passwords");
+        let _ = sheet.update(Message::TypedAgain("not-a-real-password".into()));
+        assert_eq!(sheet.question.as_ref().unwrap().hint(), None);
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(
+            answered(&mut answer),
+            Some(Some("not-a-real-password".into()))
+        );
+        let question = sheet.question.as_ref().unwrap();
+        assert!(question.password.is_empty() && question.again.is_empty());
+
+        // A yes or a no: no field; a click at once accepts nothing.
+        let mut sheet = self::sheet();
+        let start = Duration::from_secs(3);
+        sheet.at(start);
+        let (asked, mut answer) = keyring(prompter::ACTION_CONFIRM, false);
+        show(&mut sheet, asked);
+        sheet.at(start + Duration::from_millis(100));
+        {
+            let mut ui =
+                Simulator::with_size(launcher::settings(), (1280.0, 720.0), sheet.view_sheet());
+            assert!(ui.find("Mot de passe").is_err(), "no field");
+            assert!(ui.find("Continuer").is_ok());
+        }
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(answered(&mut answer), None, "not seen yet");
+        sheet.at(start + look::keyring::ARMING);
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(answered(&mut answer), Some(Some(String::new())));
+    }
+
     /// A question of the Bluetooth agent about the fictitious device « Clavier de test ».
     fn bluetooth(
         action: &str,
@@ -817,8 +995,9 @@ mod tests {
     /// The sheet as it shows: `auth-sheet-dark`, `auth-sheet-light`, a wrong password with
     /// the details unfolded (`auth-sheet-wrong-dark`), a VPN's password refused once
     /// (`auth-sheet-network-dark`), a device that asks to pair and a code it asks for
-    /// (`auth-sheet-bluetooth-dark`, `auth-sheet-bluetooth-code-light`), the fingerprint
-    /// reader without a known
+    /// (`auth-sheet-bluetooth-dark`, `auth-sheet-bluetooth-code-light`), the keyring's
+    /// password with its box and a new password (`auth-sheet-keyring-dark`,
+    /// `auth-sheet-keyring-new-light`), the fingerprint reader without a known
     /// application (`auth-sheet-fingerprint-light`, and `auth-sheet-opaque-light` on a surface
     /// without alpha), and in English (`auth-sheet-english-dark`).
     #[test]
@@ -910,6 +1089,34 @@ mod tests {
                 "auth-sheet-network-dark",
                 &sheet,
                 color::Theme::Dark,
+                Language::French,
+            );
+        }
+        // The keyring's password, refused once, its box ticked; then a new keyring's (lot
+        // UX-04).
+        {
+            use system_services::prompter;
+            let mut sheet = self::sheet();
+            let (asked, _answer) = keyring(prompter::ACTION_PASSWORD, true);
+            show(&mut sheet, asked);
+            let _ = sheet.update(Message::Choice(true));
+            capture(
+                "auth-sheet-keyring-dark",
+                &sheet,
+                color::Theme::Dark,
+                Language::French,
+            );
+            let mut sheet = self::sheet();
+            let (mut asked, _answer) = keyring(prompter::ACTION_NEW, false);
+            asked.message = "Choisis le mot de passe du nouveau trousseau".into();
+            asked.details.remove(prompter::DETAIL_DESCRIPTION);
+            show(&mut sheet, asked);
+            let _ = sheet.update(Message::Typed("not-a-real-password".into()));
+            let _ = sheet.update(Message::TypedAgain("not-a-real".into()));
+            capture(
+                "auth-sheet-keyring-new-light",
+                &sheet,
+                color::Theme::Light,
                 Language::French,
             );
         }

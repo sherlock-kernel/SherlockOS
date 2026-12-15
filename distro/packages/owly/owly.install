@@ -1,0 +1,25 @@
+# After upstream's packaging/arch/owly/owly.install (MIT), without its messages: nothing here asks
+# the user to run a command (ADR 0072).
+
+post_install() {
+  # NetworkManager reads conf.d at its start or on a reload: keep Owly's interfaces unmanaged now.
+  # `reload conf` touches no connection.
+  if systemctl is-active --quiet NetworkManager 2>/dev/null; then
+    nmcli general reload conf >/dev/null 2>&1 || true
+  fi
+}
+
+post_upgrade() {
+  post_install
+  # A running owlyd keeps the old binary until its next start: restart it only when it lends the
+  # radio to nobody, so an update never ends a window the user opened.
+  if [ "$(busctl get-property io.github.t4t5.Owly /io/github/t4t5/Owly \
+      io.github.t4t5.Owly.Radio1 State 2>/dev/null)" = 's "idle"' ]; then
+    systemctl try-restart owlyd.service 2>/dev/null || true
+  fi
+}
+
+pre_remove() {
+  # Stopping owlyd gives the Wi-Fi back if it lends the radio.
+  systemctl stop owlyd.service 2>/dev/null || true
+}
