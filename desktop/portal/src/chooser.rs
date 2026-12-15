@@ -548,13 +548,16 @@ pub fn run(request: Request) -> Result<(), Error> {
     Ok(())
 }
 
-/// Makes the theme of the appearance file the active one, as the launcher does.
+/// Makes the theme of the appearance file the active one, as the launcher does, and applies
+/// its Accessibility settings (lot UX-03): the picker lives for one question, so what the
+/// file says when it opens is what it keeps.
 pub(crate) fn apply_theme() {
     let Some(path) = appearance_config::path() else {
         return;
     };
     match appearance_config::AppearanceConfig::load(&path) {
         Ok((config, _)) => {
+            config.accessibility.apply();
             let now = appearance_config::TimeOfDay::at(appearance_config::epoch_now());
             if let Ok(now) = now {
                 color::set_active(config.theme_at(now).0);
