@@ -57,7 +57,12 @@ adapter that can present, iced falls back to tiny-skia by itself.
 before it, and no `#[tokio::main]` or similar attribute on that `main`.
 
 A command the program starts goes through `gpu::for_child(&mut command)`, which gives it back
-the environment the program was started with, unset variables included.
+the environment the program was started with, unset variables included. The choice is the
+program's own (lot Q-294, ADR 0018's amendment): `apply` writes the values before in
+`SHERLOCKOS_SHELL_GPU`, undoes a choice it inherited from another shell program first, and
+`for_child` removes the mark; a program that draws nothing (`sherlockos-gpu-run`) gives back what
+the mark says. `gpu::child_environment()` is the same list for a spawn that is not a `Command`
+(Inquiry's pseudo-terminal).
 
 Every program of the workspace that draws with iced must do this: sherlock-ui compiles iced with
 wgpu, and Cargo enables it for all of them. The test `tests/renderer_choice.rs` walks the
@@ -684,6 +689,19 @@ looked at. A pixel-exact comparison would fail the CI at the slightest rendering
   drop the salmon to 4.39:1 on the lightest desktop disc). The gallery shows the destructive
   button, the toolbar button, the destructive menu entry and the navigation entries, and its
   snapshot is now 2,400 pixels high.
+
+## Additions of Q-294 (the renderer choice stays the program's)
+
+- **`gpu::MARKER`** (`SHERLOCKOS_SHELL_GPU`), **`gpu::PINNED`**, **`encode`** and **`decode`**:
+  the values before the choice; a mark that names anything else than a variable of the choice,
+  or is malformed, gives nothing back.
+- **`gpu::child_environment()`**: what `for_child` gives, from `apply`'s record or from the mark.
+- **`gpu::children_test`** (hidden): for the tests without harness of the programs that start
+  others: a process given the reference laptop's choice, a program that writes down its
+  environment, and the check that none of the shell's variables reached it.
+- Tests: the mark's round trip and refusals; `tests/gpu_apply.rs` starts itself again without
+  `for_child`, as a second shell program, which undoes the first choice and gives the user's
+  environment to what it starts. It no longer depends on what the shell running it inherited.
 
 ## Additions of D-02 (GPU rendering)
 
