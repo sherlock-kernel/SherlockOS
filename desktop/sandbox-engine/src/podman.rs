@@ -154,19 +154,20 @@ impl Podman {
         let mut bars = Bars::default();
         let mut said = (0, 0);
         let mut last_words = String::new();
+        let mut take = |line: &str| {
+            let line = plain(line);
+            bars.read(&line);
+            if line.starts_with("Error") {
+                last_words = line;
+            }
+            if bars.sum() != said {
+                said = bars.sum();
+                progress(said.0, said.1);
+            }
+        };
         let status = loop {
             match read.recv_timeout(Duration::from_millis(50)) {
-                Ok(line) => {
-                    let line = plain(&line);
-                    bars.read(&line);
-                    if line.starts_with("Error") {
-                        last_words = line;
-                    }
-                    if bars.sum() != said {
-                        said = bars.sum();
-                        progress(said.0, said.1);
-                    }
-                }
+                Ok(line) => take(&line),
                 Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(pause(begun)),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
@@ -181,12 +182,10 @@ impl Podman {
                 Err(e) => return Err(io(e)),
             }
         };
+        // What Podman wrote as it ended: its last bars too.
         let _ = reader.join();
         for line in read.try_iter() {
-            let line = plain(&line);
-            if line.starts_with("Error") {
-                last_words = line;
-            }
+            take(&line);
         }
         trace(&["pull", image], begun.elapsed());
         match status.success() {
