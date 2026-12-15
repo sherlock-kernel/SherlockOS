@@ -531,7 +531,7 @@ impl Quick {
             || self.lit.iter().any(|lit| lit.running(self.now))
             || self
                 .shaken
-                .is_some_and(|at| self.now.saturating_sub(at) < sherlock_ui::lock::screen::SHAKE)
+                .is_some_and(|at| sherlock_ui::motion::shaking(self.now.saturating_sub(at)))
     }
 
     pub fn tick(&mut self, now: Duration) {
@@ -1502,9 +1502,9 @@ impl Quick {
         let ask = row![field, eye, ui::primary_button(words::JOIN.get(), ready)]
             .spacing(metrics::GAP_INLINE / 2.0)
             .align_y(Alignment::Center);
-        let dx = self
-            .shaken
-            .map_or(0.0, |at| panels::shake(self.now.saturating_sub(at)));
+        let dx = self.shaken.map_or(0.0, |at| {
+            sherlock_ui::motion::shake(self.now.saturating_sub(at), panels::FIELD_SHAKE)
+        });
         let mut lines = column![ask].spacing(metrics::GAP_TIGHT * 2.0);
         if self
             .refused

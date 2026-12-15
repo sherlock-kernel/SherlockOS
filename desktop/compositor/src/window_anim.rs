@@ -156,9 +156,10 @@ impl State {
         self.queue_redraw();
     }
 
-    /// The window opens at once, without its animation: fullscreen, or animations off.
+    /// The window opens at once, without its animation: fullscreen, or animations off
+    /// (`window_animations`: the switch, « Réduire les animations », « Effets visuels : Aucun »).
     pub(crate) fn opens_at_once(&self, window: &Window) -> bool {
-        self.window_anims.off || Arrangement::of(window).fullscreen
+        !self.window_animations() || Arrangement::of(window).fullscreen
     }
 
     /// `window` goes away: its client destroyed it, or unmapped it (X11). Keeps its last image
@@ -166,7 +167,7 @@ impl State {
     pub(crate) fn start_closing(&mut self, window: &Window) {
         // Its buttons stop moving, and the pointer forgets them (lot C-01).
         self.forget_decoration(window);
-        let animated = !self.window_anims.off
+        let animated = self.window_animations()
             && !is_override_redirect(window)
             && crate::window_data(window).shown.get()
             && self.is_visible(window)

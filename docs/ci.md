@@ -421,7 +421,7 @@ The first references, 23 pictures (2.9 MB), cover what is used every day and hol
 | Program | References |
 | --- | --- |
 | Bar (`desktop/bar/tests/render.rs`) | `bar`, `bar-light`, `bar-attached`, `sherlock-menu`, `sherlock-menu-light`, `control-centre`, `control-centre-light`, `calendar` |
-| Dock (`desktop/dock/tests/render.rs`) | `dock-rest`, `dock-rest-light`, `dock-hover`, `dock-open`, `dock-menu` |
+| Dock (`desktop/dock/tests/render.rs`) | `dock-rest`, `dock-rest-light`, `dock-hover`, `dock-open`, `dock-menu`; since lot UI-16, `dock-on-white-dark`, `dock-on-white-light`, `dock-on-black-dark`, `dock-on-black-light` |
 | Launcher (`desktop/launcher/tests/screens.rs`) | `launcher-screen-1366x768`, `launcher-screen-1920x1080` |
 | Control Room (`desktop/control-room/src/scenarios.rs`) | `control-room-sound-wide-dark`, `control-room-bluetooth-wide-dark`, `control-room-keyboard-narrow-dark`, `control-room-touchpad-wide-dark`, `control-room-sherlock-wide-light` |
 | Evidence (`desktop/evidence/src/scenarios.rs`) | `evidence`, `evidence-light`, `evidence-menu-selection-dark` |
