@@ -549,7 +549,7 @@ pub fn run(request: Request) -> Result<(), Error> {
 }
 
 /// Makes the theme of the appearance file the active one, as the launcher does.
-fn apply_theme() {
+pub(crate) fn apply_theme() {
     let Some(path) = appearance_config::path() else {
         return;
     };

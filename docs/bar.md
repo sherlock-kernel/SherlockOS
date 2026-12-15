@@ -411,7 +411,8 @@ menus are Kate 25.04's, as it exports them.
   all levels together), 8 levels of submenus, 256 characters of a label, and 4 key combinations
   of 4 keys of 32 characters in a shortcut; the rest is left out. The notification centre keeps
   of `List` the daemon's own bounds (`history::MAX_ENTRIES`, 100 notifications; the application
-  name, title, body and labels cut to the daemon's lengths; 32 actions with keys of 256 bytes),
+  name, title, body and labels cut to the daemon's lengths; 32 actions with keys of 256 bytes;
+  an icon name or path of 4096 bytes, an icon file read by its path of 4 MiB),
   since a program that takes the daemon's name after it could send more.
 - **A menu.** An `xdg_popup` of the bar under its button, 6 below the bar, like the Sherlock
   menu: the menu glass, entries of 30, separators, the shortcut on the right in tertiary text
@@ -784,8 +785,9 @@ a warning. A test places both panels at 1440 and 1920, in software and on the GP
 
 ### Notification centre
 
-The history of the notification daemon, newest first, a card per application (tile with its
-initial, name, time), its three newest notifications in it and « N autres notifications » under
+The history of the notification daemon, newest first, a card per application (the icon of the
+application the daemon found, else a tile with its initial; its name, « Application » when the
+daemon found none, lot Q-292; time), its three newest notifications in it and « N autres notifications » under
 them. A card of one notification looks like the board's; a card of several puts each time on
 the right of its title. The time is the hour on the day it came, the short date before. A
 notification still open keeps its buttons (three at most, the first one primary, `default`
@@ -911,7 +913,7 @@ refused.
 
 **Wi-Fi.** A click on the tile switches the Wi-Fi; its line is the network it is on. The
 chevron on its right (« Réseaux Wi-Fi ») opens the list of networks after asking for a scan: one
-line per name (the access point in use, else the strongest), twelve at most, read again when
+line per name (the access point in use, else the strongest), read again when
 the scan's results come (`PropertiesChanged` of the device's Wi-Fi interface, `AccessPointAdded`,
 `AccessPointRemoved`), the arcs of its signal on the left (`icon::wifi_level`), a padlock on a
 protected one, a check on the one in use. An open or saved network is joined at once. A new
@@ -923,6 +925,19 @@ say « Ce réseau se rejoint depuis les Réglages. », with « Ouvrir les Régla
 (lot D-26n). « Autre réseau… », at the end of the list,
 joins a hidden network by its name (32 bytes at most), its protection and its password
 (`802-11-wireless.hidden`, any access point).
+
+**The networks already joined once are apart** (lot UX-30). The list has three parts, in the
+order of `network::arranged`: the network in use, on its own at the top; « Réseaux connus »,
+the networks around that NetworkManager has a connection saved for (a Wi-Fi profile of that
+name), which a click joins without a password; « Autres réseaux », the ones never joined, the
+strongest first, with « Autre réseau… » at their end; then « Réglages Wi-Fi… » at the bottom
+of the panel. « Réseaux connus » is left out when none is around; a saved network that is
+out of reach is not in the list (Control Room lists every saved one). The list keeps twelve
+lines at most, but a saved network around is never the one cut: the weakest of the others
+are. `the_saved_networks_are_apart_from_the_others` reads the order on the page, and writes
+`wifi-sections` in each theme.
+
+![The Wi-Fi list in its parts](../desktop/visual-check/references/wifi-sections.png)
 
 **Enhanced Open and captive portals** (lot Q-282). The security of a network comes from the
 key managements of its access point (`WpaFlags | RsnFlags`, `NM80211ApSecurityFlags` of
@@ -1033,7 +1048,10 @@ them.
   `/dev/urandom`), or a code it shows (`DisplayPinCode`, `DisplayPasskey`), with « Confirmer »
   and « Annuler ». Nothing is answered by itself: the agent waits for the click.
   `RequestAuthorization` and `AuthorizeService` are refused, always; a « Just Works » pairing
-  started by `Pair` does not ask.
+  started by `Pair` does not ask. What a device starts itself (it asks to pair, or a service
+  of a paired device asks to connect) is not this agent's: since lot UX-06 the session's
+  default agent asks it in the password sheet (`docs/auth-agent.md`). BlueZ asks the agent of
+  the program that called `Pair` first, so the bar's pairings stay in its panel.
 - **Closing the panel during a pairing** stops it at once: the iced task of the pairing is
   aborted, its stream dropped, and a guard cancels the pairing (`CancelPairing`, while `Pair`
   has not answered) and unregisters the agent, on the connection's own executor. Only the end

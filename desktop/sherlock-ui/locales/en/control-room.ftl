@@ -580,12 +580,20 @@ cr-cores = { $count ->
 cr-memory-size = Memory
 cr-memory-size-help = Available memory.
 cr-gigabytes = { $count } GB
+cr-gigabytes-decimal = { $size } GB
+cr-swap = Memory swap
+cr-swap-zram = { $size } compressed in memory.
+cr-swap-file = { $size } in a file on the disk.
+cr-swap-partition = { $size } on a disk partition.
+cr-swap-none = None
+cr-swap-none-help = No compressed memory and no swap file.
 cr-graphics = Graphics card
 cr-graphics-help = Draws the desktop and games.
 cr-disk = System disk
 cr-free-room = { $size } free.
 cr-version-words = version build kernel linux update notes release codename sherlockos
 cr-machine-words = computer hardware model processor cpu memory ram graphics card gpu disk storage
+cr-swap-words = memory swap zram compressed swap file pagefile ram
 
 # "Updates" (lot D-26k).
 cr-updates = Updates

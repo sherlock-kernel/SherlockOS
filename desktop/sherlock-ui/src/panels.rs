@@ -415,6 +415,9 @@ pub mod text {
     pub const JOIN: Tr = Tr("panel-join");
     pub const WIFI_OFF_LINE: Tr = Tr("panel-wifi-off-line");
     pub const NO_NETWORK: Tr = Tr("panel-no-network");
+    // The networks already joined once, apart from the others (lot UX-30).
+    pub const KNOWN_NETWORKS: Tr = Tr("panel-known-networks");
+    pub const OTHER_NETWORKS: Tr = Tr("panel-other-networks");
     pub const ENTERPRISE: Tr = Tr("panel-enterprise");
     pub const OPEN_SETTINGS: Tr = Tr("panel-open-settings");
     // A join that ends badly, a forgotten network, a hidden one (D-20e).
