@@ -1,7 +1,7 @@
 //! The Lab (lot L-10): its sizes, styles and texts. The Labo board
 //! (`docs/design/planches/Labo.dc.html`, `LaboClair.dc.html`) draws it: the sections on the
 //! left over the card of Docker's engine, the section open on the right under its title. Only
-//! the sections that do something are shown: « Bacs à sable » (lot L-12), « Conteneurs » (lot
+//! the sections that do something are shown: « Bacs à sable » (lots L-12, L-18), « Conteneurs » (lot
 //! L-11), « Modèles de projet » (lot L-14), « Outils » (lot L-13). See `docs/lab.md`.
 
 use crate::i18n::Tr;
@@ -27,15 +27,21 @@ pub const ROW_GAP: f32 = 2.0;
 pub const STATE_WIDTH: f32 = 220.0;
 /// Narrower than this, the list puts a container's actions under its name and state.
 pub const NARROW_LIST: f32 = 820.0;
-/// A sandbox's row is wider: its actions take more room.
-pub const NARROW_SANDBOXES: f32 = 960.0;
 /// Narrower than this, a template's buttons go under its texts.
 pub const NARROW_TEMPLATES: f32 = 760.0;
 /// A template's icon.
 pub const TEMPLATE_ICON: f32 = 20.0;
-/// The form of a new sandbox: the name's field, the image's menu.
+/// The form of a new sandbox (lot L-18): the name's field; a preset's tile; the labels of
+/// the advanced panel and its menus; the timeline's rail.
 pub const NAME_FIELD_WIDTH: f32 = 280.0;
-pub const BASE_MENU_WIDTH: f32 = 220.0;
+pub const PRESET_WIDTH: f32 = 216.0;
+pub const PRESET_HEIGHT: f32 = 96.0;
+pub const FIELD_LABEL_WIDTH: f32 = 130.0;
+pub const SIZE_MENU_WIDTH: f32 = 120.0;
+pub const NETWORK_MENU_WIDTH: f32 = 180.0;
+pub const RAIL_WIDTH: f32 = 12.0;
+/// A sandbox's state, network and usage, on the right of its card.
+pub const FACTS_WIDTH: f32 = 300.0;
 /// Narrower than this, a tool's buttons go under its texts.
 pub const NARROW_TOOLS: f32 = 700.0;
 /// The field of a version, and the install's output: its height and the lines kept.
@@ -91,29 +97,134 @@ pub mod text {
     pub const LOGS_EMPTY: Tr = Tr("lab-logs-empty");
     pub const BACK: Tr = Tr("lab-back");
     pub const FOLLOW: Tr = Tr("lab-follow");
-    /// The sandboxes (lot L-12): the list, the form that makes one, their actions.
+    /// The sandboxes (lot L-18, ADR 0069): the engine's state, the form and its presets, a
+    /// sandbox's card and actions, its timeline.
     pub const SANDBOXES: Tr = Tr("lab-sandboxes");
     pub const SANDBOXES_LINE: Tr = Tr("lab-sandboxes-line");
     pub const NEW_SANDBOX: Tr = Tr("lab-new-sandbox");
     pub const NO_SANDBOX: Tr = Tr("lab-no-sandbox");
-    pub const SANDBOX_NAME: Tr = Tr("lab-sandbox-name");
-    pub const SANDBOX_NAME_RULE: Tr = Tr("lab-sandbox-name-rule");
-    pub const SANDBOX_NAME_TAKEN: Tr = Tr("lab-sandbox-name-taken");
-    pub const SANDBOX_SEALED: Tr = Tr("lab-sandbox-sealed");
     pub const CREATE: Tr = Tr("lab-create");
     pub const CREATING: Tr = Tr("lab-creating");
     pub const CANCEL: Tr = Tr("lab-cancel");
-    pub const SANDBOX_FROZEN: Tr = Tr("lab-sandbox-frozen");
     pub const NETWORK_CUT: Tr = Tr("lab-network-cut");
     pub const NETWORK_OPEN: Tr = Tr("lab-network-open");
     pub const TERMINAL: Tr = Tr("lab-terminal");
     pub const FREEZE: Tr = Tr("lab-freeze");
     pub const THAW: Tr = Tr("lab-thaw");
-    pub const LAUNCH: Tr = Tr("lab-launch");
-    pub const CUT_NETWORK: Tr = Tr("lab-cut-network");
-    pub const OPEN_NETWORK: Tr = Tr("lab-open-network");
-    pub const THROW_AWAY: Tr = Tr("lab-throw-away");
     pub const SHELL_FAILED: Tr = Tr("lab-shell-failed");
+    pub const SBX_READING: Tr = Tr("lab-sbx-reading");
+    pub const SBX_UNAVAILABLE: Tr = Tr("lab-sbx-unavailable");
+    pub const SBX_PRESETS: Tr = Tr("lab-sbx-presets");
+    pub const SBX_NAME: Tr = Tr("lab-sbx-name");
+    pub const SBX_CREATE: Tr = Tr("lab-sbx-create");
+    pub const SBX_FORM_LINE: Tr = Tr("lab-sbx-form-line");
+    pub const SBX_CREATING_LINE: Tr = Tr("lab-sbx-creating-line");
+    pub const SBX_ADVANCED: Tr = Tr("lab-sbx-advanced");
+    pub const SBX_CPUS: Tr = Tr("lab-sbx-cpus");
+    pub const SBX_MEMORY: Tr = Tr("lab-sbx-memory");
+    pub const SBX_DISK: Tr = Tr("lab-sbx-disk");
+    pub const SBX_NETWORK: Tr = Tr("lab-sbx-network");
+    pub const SBX_NETWORK_CUT: Tr = Tr("lab-sbx-network-cut");
+    pub const SBX_NETWORK_OPEN: Tr = Tr("lab-sbx-network-open");
+    pub const SBX_NETWORK_ALLOW: Tr = Tr("lab-sbx-network-allow");
+    pub const SBX_NETWORK_LISTED: Tr = Tr("lab-sbx-network-listed");
+    pub const SBX_DOMAINS: Tr = Tr("lab-sbx-domains");
+    pub const SBX_PORTS_LABEL: Tr = Tr("lab-sbx-ports-label");
+    pub const SBX_PORTS: Tr = Tr("lab-sbx-ports");
+    pub const SBX_PERSISTENT: Tr = Tr("lab-sbx-persistent");
+    pub const SBX_FOLDER: Tr = Tr("lab-sbx-folder");
+    pub const SBX_NO_FOLDER: Tr = Tr("lab-sbx-no-folder");
+    pub const SBX_CHOOSE_FOLDER: Tr = Tr("lab-sbx-choose-folder");
+    pub const SBX_REMOVE_FOLDER: Tr = Tr("lab-sbx-remove-folder");
+    pub const SBX_WRITABLE: Tr = Tr("lab-sbx-writable");
+    pub const SBX_FILE: Tr = Tr("lab-sbx-file");
+    pub const SBX_NO_FILE: Tr = Tr("lab-sbx-no-file");
+    pub const SBX_CHOOSE_FILE: Tr = Tr("lab-sbx-choose-file");
+    pub const SBX_FILE_NEEDED: Tr = Tr("lab-sbx-file-needed");
+    pub const SBX_MICROVM: Tr = Tr("lab-sbx-microvm");
+    pub const SBX_CONTAINER: Tr = Tr("lab-sbx-container");
+    pub const SBX_THROWAWAY: Tr = Tr("lab-sbx-throwaway");
+    pub const SBX_KEPT: Tr = Tr("lab-sbx-kept");
+    pub const SBX_BROWSE: Tr = Tr("lab-sbx-browse");
+    pub const SBX_DISK_FULL: Tr = Tr("lab-sbx-disk-full");
+    pub const SBX_START: Tr = Tr("lab-sbx-start");
+    pub const SBX_STOP: Tr = Tr("lab-sbx-stop");
+    pub const SBX_SNAPSHOTS: Tr = Tr("lab-sbx-snapshots");
+    pub const SBX_REMOVE: Tr = Tr("lab-sbx-remove");
+    pub const SBX_NOTE: Tr = Tr("lab-sbx-note");
+    pub const SBX_TAKE: Tr = Tr("lab-sbx-take");
+    pub const SBX_SNAPSHOTS_READING: Tr = Tr("lab-sbx-snapshots-reading");
+    pub const SBX_NO_SNAPSHOT: Tr = Tr("lab-sbx-no-snapshot");
+    pub const SBX_NO_NOTE: Tr = Tr("lab-sbx-no-note");
+    pub const SBX_RESTORE: Tr = Tr("lab-sbx-restore");
+    pub const SBX_CLONE: Tr = Tr("lab-sbx-clone");
+    /// « 512 Mio », « 2 Gio », « 1,5 Gio »: a size in mebibytes, as a VM's memory is given.
+    pub fn size_mib(mib: u64) -> String {
+        let region = crate::i18n::Region::current();
+        match mib {
+            ..1024 => crate::t!("lab-sbx-mib", size = region.number(mib as f64, 0)),
+            _ => {
+                let tenths = (mib * 10 + 512) / 1024;
+                let digits = usize::from(!tenths.is_multiple_of(10));
+                crate::t!(
+                    "lab-sbx-gib",
+                    size = region.number(tenths as f64 / 10.0, digits)
+                )
+            }
+        }
+    }
+
+    /// « Processeur 12 % · mémoire 340 Mio sur 2 Gio »: a running sandbox's usage, the
+    /// processor once read twice; `memory` and `total` in bytes.
+    pub fn sbx_usage(cpu: Option<f32>, memory: u64, total: u64) -> String {
+        let memory = size_mib(memory >> 20);
+        let total = size_mib(total >> 20);
+        match cpu {
+            Some(cpu) => {
+                let cpu = crate::i18n::Region::current().number(f64::from(cpu.round()), 0);
+                crate::t!("lab-sbx-usage", cpu = cpu, memory = memory, total = total)
+            }
+            None => crate::t!("lab-sbx-usage-memory", memory = memory, total = total),
+        }
+    }
+
+    /// « Réseau limité à 10 domaines ».
+    pub fn sbx_network_domains(count: usize) -> String {
+        crate::t!("lab-sbx-network-domains", count = count)
+    }
+
+    /// A sandbox's folder, read only or writable.
+    pub fn sbx_folder(folder: &str, writable: bool) -> String {
+        match writable {
+            true => crate::t!("lab-sbx-folder-rw", folder = folder),
+            false => crate::t!("lab-sbx-folder-ro", folder = folder),
+        }
+    }
+
+    pub fn sbx_folder_inside(inside: &str) -> String {
+        crate::t!("lab-sbx-folder-inside", inside = inside)
+    }
+
+    pub fn sbx_file_inside(inside: &str) -> String {
+        crate::t!("lab-sbx-file-inside", inside = inside)
+    }
+
+    /// The confirmation before a sandbox is deleted.
+    pub fn sbx_remove_ask(name: &str) -> String {
+        crate::t!("lab-sbx-remove-ask", name = name)
+    }
+
+    /// « Il y a 3 min · 48 Mo »: a snapshot's age, in its largest whole unit, and its size.
+    pub fn sbx_taken(seconds: i64, size: u64) -> String {
+        let seconds = seconds.max(0);
+        let age = match seconds {
+            ..60 => crate::t!("lab-seconds", count = seconds),
+            60..3600 => crate::t!("lab-minutes", count = seconds / 60),
+            3600..86_400 => crate::t!("lab-hours", count = seconds / 3600),
+            _ => crate::t!("lab-days", count = seconds / 86_400),
+        };
+        crate::t!("lab-sbx-taken", age = age, size = crate::texts::size(size))
+    }
     /// The project templates (lot L-14): the catalog, the form of a project, the project made.
     pub const TEMPLATES: Tr = Tr("lab-templates");
     pub const TEMPLATES_LINE: Tr = Tr("lab-templates-line");
@@ -203,11 +314,6 @@ pub mod text {
 
     pub fn logs_line(count: usize) -> String {
         crate::t!("lab-logs-line", count = count)
-    }
-
-    /// The confirmation before a sandbox is thrown away.
-    pub fn throw_away_ask(name: &str) -> String {
-        crate::t!("lab-throw-away-ask", name = name)
     }
 
     /// « Conteneur de dev : rust:1 ».

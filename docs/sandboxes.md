@@ -156,8 +156,8 @@ docker run --rm --privileged --device /dev/kvm -v /tmp/out:/out:ro \
 
 ## Not yet
 
-- The Lab's view (L-18), Evidence's and the launcher's entries and Sherlock's tools (L-19): the
-  engine is there, the surfaces still use Docker (`docs/lab.md`) and bubblewrap (ADR 0061).
+- Evidence's and the launcher's entries and Sherlock's tools (L-19): Sherlock still uses
+  bubblewrap (ADR 0061). The Lab's « Bacs à sable » uses the engine since L-18 (`docs/lab.md`).
 - Graphical applications in the VM: only the web page of an image that serves one (the
   « Navigateur jetable » preset, noVNC on port 5800). ADR 0069 says why.
 - The GPU in the VM: out of scope.
