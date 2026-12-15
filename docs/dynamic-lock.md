@@ -71,6 +71,21 @@ golden range) or `high` (−10 dB). A wrong line is left out and logged, the res
 Never counted: the session locked, the computer's Bluetooth off or missing, the phone
 disconnected from this computer by the user, the time around a sleep.
 
+## Control Room (lot DL-04)
+
+The « Verrouillage » page has a card « Verrouillage dynamique » (`pages/lock.rs`,
+`src/dynamic_lock.rs`). It shows:
+
+- the switch;
+- then, once the switch is on, the phone and « Sensibilité »;
+- one line for the service's state, said with the phone's name (« Pixel de Camille est à
+  proximité. »);
+- the phone's battery, when BlueZ gives one.
+
+Only paired devices that BlueZ classes as phones are offered. When no phone is paired, the card
+says « Aucun téléphone appairé. Appaire d'abord ton téléphone dans Bluetooth. » and shows
+« Ouvrir Bluetooth ».
+
 ## Tests
 
 - `tests/presence.rs`, with the clock moved by hand:
@@ -99,6 +114,12 @@ disconnected from this computer by the user, the time around a sleep.
   - another phone chosen;
   - the session locked.
 - `radio`'s unit tests: the HCI command and its answers, built and read by hand.
+- Control Room's `the_dynamic_lock_takes_a_paired_phone` (lot DL-04):
+  - only paired phones are offered;
+  - the note and « Ouvrir Bluetooth » show when no phone is paired;
+  - the file is written;
+  - the state, the battery, and the silent service show;
+  - the captures `lock-dynamic-*`.
 
 ## Manual test (rule 9)
 
