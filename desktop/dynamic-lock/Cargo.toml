@@ -14,7 +14,13 @@ desktop-config = { path = "../desktop-config" }
 # (blocking API, its own small executor, no tokio).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 thiserror = "=2.0.21"
+# The L2CAP channel and the raw HCI socket, poll(2): the version the workspace pins.
+libc = "=0.2.191"
 tracing = "=0.1.44"
+# BlueZ read and watched on the system bus (workspace crate).
+system-services = { path = "../system-services" }
+# The notification's texts (workspace crate), without iced.
+sherlock-ui = { path = "../sherlock-ui", default-features = false }
 
 [lints]
 workspace = true
