@@ -87,6 +87,7 @@ ln -sfn "$work/linux" "/usr/lib/modules/$release/build"
 nvidia="${set[nvidia]%-*}"
 wl="${set[broadcom_wl]%-*}"
 failed=()
+install -d "$work/dkms"
 for module in "nvidia/$nvidia" "broadcom-wl/$wl"; do
     printf '::group::dkms build %s for %s\n' "$module" "$release"
     result=built
@@ -95,7 +96,8 @@ for module in "nvidia/$nvidia" "broadcom-wl/$wl"; do
     # dkms keeps the module's own build log beside its tree.
     find "$work/dkms/${module%%/*}" -name make.log -exec cat {} + 2>/dev/null || true
     printf '::endgroup::\n'
-    built="$(find "$work/dkms/${module%%/*}" -path "*/$release/*" -name '*.ko*' 2>/dev/null | wc -l)"
+    built="$({ find "$work/dkms/${module%%/*}" -path "*/$release/*" -name '*.ko*' 2>/dev/null || true; } |
+        wc -l)"
     [[ "$built" -gt 0 ]] || result=failed
     printf 'kernel-mainline: %s against Linux %s: %s, %s modules\n' "$module" "$version" "$result" "$built"
     [[ "$result" == built ]] || failed+=("$module")
