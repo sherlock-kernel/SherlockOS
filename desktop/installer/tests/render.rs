@@ -401,7 +401,8 @@ mod tests {
         snapshot(&installer, (1366.0, 768.0), "disk-fr-dark-1366x768");
         let _ = installer.update(Message::Engine(Event::Failed {
             step: Step::Partition,
-            message: "sfdisk".into(),
+            message: "`sfdisk /dev/nvme0n1` failed: exit status: 1".into(),
+            cause: None,
         }));
         installer.show(Page::Installing);
         snapshot(&installer, (1366.0, 768.0), "failed-fr-dark-1366x768");

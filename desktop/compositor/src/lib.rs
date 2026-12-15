@@ -47,6 +47,7 @@ mod layer;
 pub mod layout;
 pub mod light;
 pub mod lock;
+pub mod lock_keys;
 pub mod log_sync;
 pub mod media_keys;
 pub mod mesa;
@@ -252,6 +253,8 @@ pub struct State {
     _pointer_lock: pointer_lock::PointerLock,
     /// Touchpad setting and the touchpads it applies to (lot D-31).
     touchpad: touchpad::Touchpad,
+    /// The keyboards whose LEDs follow the lock keys (lot D-80a).
+    lock_keys: lock_keys::LockKeys,
     /// Keyboard layout and repeat of `keyboard.conf` (lot D-26c).
     keyboard_setting: keyboard::KeyboardSetting,
     /// While the keyboard goes to an X11 window that takes it by `SetInputFocus`: the window
@@ -524,6 +527,7 @@ impl State {
             gestures: gestures::Gestures::new(&dh),
             _pointer_lock: pointer_lock::PointerLock::new(&dh),
             touchpad: touchpad::Touchpad::default(),
+            lock_keys: lock_keys::LockKeys::default(),
             keyboard_setting: keyboard::KeyboardSetting::default(),
             x11_handover: false,
             clicks: clicks::Clicks::default(),

@@ -479,6 +479,8 @@ pub fn init(
     // login screen has no session to lock (`greeter.rs`): its inactivity only turns the screens
     // off, after the veil.
     state.watch_idle(&event_loop.handle(), desktop_config::lock::config_file(var))?;
+    // The tools Sherlock may run without asking, read at each request (lot A-59).
+    state.set_consent_allowed_file(desktop_config::consent::config_file(var));
     // What is copied, for Super + V, and its setting (lot D-42).
     state.watch_clipboard_settings(
         &event_loop.handle(),
@@ -1402,6 +1404,9 @@ impl Backend {
         if self.libinput.resume().is_err() {
             tracing::warn!("libinput did not resume");
         }
+        // The keyboards it kept take the lock keys' LEDs again; those it gives back take them as
+        // they come (lot D-80a).
+        state.relight_keyboards();
         if let Err(err) = self.device.activate(false) {
             tracing::warn!("DRM: {err}");
         }

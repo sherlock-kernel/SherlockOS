@@ -1061,6 +1061,36 @@ created readable by its owner only (it names files); past 2 MiB (`log_file::MAX`
 `evidence.log.old` and starts again, at a start as along the way. A panic is logged there before
 its usual message. To follow a drag: `tail -f ~/.local/state/sherlockos/evidence.log`.
 
+
+### What a failure says (lot UX-08)
+
+The status bar never shows the line of a tool. Until this lot it did: « Impossible de se
+connecter : gio: smb://nas/: Failed to mount Windows share: No route to host », « Cette
+archive ne peut pas être lue : Unrecognized archive format », « Le système a refusé
+l'opération : Input/output error (os error 5) ». Now the three sentences are made from what
+the line means (`sherlock_ui::said`, in `texts::evidence::network_failed`,
+`archive_unreadable` and `system_error`):
+
+| The line says | What Evidence says |
+| --- | --- |
+| No route to host, host down, network unreachable | « Ce serveur est injoignable. Vérifie qu'il est allumé et sur le même réseau. » |
+| Connection refused | « Ce serveur refuse la connexion : ce type de partage n'y est peut-être pas activé. » |
+| A name that does not resolve | « Aucun serveur ne porte ce nom. Vérifie l'adresse. » |
+| Timed out | « Le serveur ne répond pas. Vérifie ta connexion, puis réessaie. » |
+| Permission denied on a share | « Ce serveur refuse l'accès à ce dossier. » |
+| No such share | « Ce dossier partagé n'existe pas sur le serveur. » |
+| No backend for the address | « Ce type de serveur n'est pas pris en charge sur cet ordinateur. » |
+| An unknown, damaged or unsupported archive | Its sentence each; a full disk and a closed folder as for a copy |
+| An error number of the system: 5, 16 and 26, 36, 39, 27, 95, a server or disk gone | The disk answered with an error; used by another program; the name too long; the folder not empty; the file too big for the disk; the disk does not allow it; the disk or the server no longer answers |
+| Anything else | « La connexion au serveur a échoué. », « Cette archive ne peut pas être lue. », « L'opération a échoué. » |
+
+The line is written to the journal where the sentence is made (`said::keep`: « the line of
+a failure said in our words », with `line=`): the status
+bar has one line and no room for « Détails », which the Lab and the installer have.
+`smb.rs` now runs `gio` with `LC_ALL=C.UTF-8`, as `remote.rs` does: in a French session
+gvfs answered in French, and neither the words that mean « the server wants a password »
+nor the rules above knew its lines.
+
 ## Performance
 
 `evidence --measure <folder> [--maximized]` opens the folder, scrolls the list continuously

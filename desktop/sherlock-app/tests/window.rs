@@ -60,7 +60,7 @@ mod tests {
     /// at rest (« Réduire les animations »). The theme is the process's: one capture at a time.
     fn capture(app: &mut App, name: &str) {
         let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        sherlock_ui::motion::set_reduced(true);
+        sherlock_ui::motion::set_thread_still(Some(true));
         for (theme_name, theme, size) in [
             ("dark-wide", sherlock_ui::color::Theme::Dark, look::WINDOW),
             ("light-narrow", sherlock_ui::color::Theme::Light, NARROW),
@@ -874,15 +874,15 @@ mod tests {
             "Toutes les actions de Sherlock sont enregistrées."
         ));
         // What was done, in the consent window's words (lot A-35), not the tools' names.
-        assert!(found(&app, "Lecture : Lire ~/notes.txt"));
+        assert!(found(&app, "Lecture\u{a0}: Lire ~/notes.txt"));
         assert!(found(
             &app,
             "Redémarrer le conteneur front-next, avec ton accord"
         ));
-        assert!(!found(&app, "vider_corbeille : refusé"));
+        assert!(!found(&app, "vider_corbeille\u{a0}: refusé"));
         capture(&mut app, "sherlock-app-journal");
         let _ = app.update(Message::JournalAll(true));
-        assert!(found(&app, "vider_corbeille : refusé"));
+        assert!(found(&app, "vider_corbeille\u{a0}: refusé"));
         // Shown again, the conversation comes back.
         let _ = app.update(Message::Journal);
         assert!(app.journal.is_none());
