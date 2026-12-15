@@ -171,6 +171,55 @@ When the agent cannot register (BlueZ refuses it, or refuses to make it the defa
 nothing of it stays on the bus: BlueZ is as without a default agent. BlueZ that starts after
 the session, or again, is registered with then.
 
+## The keyring's password, and GnuPG's (lot UX-04)
+
+`gnome-keyring-daemon` asks for the password of a keyring that did not open with the session,
+for the password of a new one, and for a yes or a no, through gcr's prompter: the name
+`org.gnome.keyring.SystemPrompter` on the session bus, which the bus gave to `gcr-prompter`,
+GNOME's dialog. GnuPG's `pinentry` asks the same way (`/usr/bin/pinentry` picks
+`pinentry-gnome3` in this session, which draws nothing itself and calls the prompter), and so
+does anything else built on gcr. `sherlockos-auth` now serves that name
+(`system_services::prompter`), and the question shows on the sheet.
+
+![The keyring's password, refused once](../desktop/visual-check/references/auth-sheet-keyring-dark.png)
+![A new keyring's password](../desktop/visual-check/references/auth-sheet-keyring-new-light.png)
+
+- **The words are the caller's**: its message as the title, its description under it, its
+  labels on the buttons (« Déverrouiller »), in the session's language already. Each is
+  cleaned (no hidden character, no mnemonic mark) and bounded. What it leaves empty is ours
+  (« Mot de passe demandé », « Continuer »). Anyone on the session bus may call the
+  prompter, as with gcr's own: the details name the program that asks, by the name of its
+  executable read from the kernel.
+- **A password**: the field, and the caller's box when it has one (« Déverrouiller ce
+  trousseau à chaque connexion »), a switch whose state goes back with the answer.
+- **A password refused** is the same question again (one prompt keeps one place on the sheet):
+  the field empties and shakes, and the line under it says why in the caller's words.
+- **A new password** is typed twice; « Continuer » sends it once the two are the same, and
+  the line says so while they differ. An empty one is an answer: the keyring then asks whether
+  to store without encryption.
+- **A yes or a no** has no field, and a click accepts it 0.6 s after it shows at the earliest.
+- **The sheet leaves without « Autorisé »** when the prompt stops: nobody knows here whether
+  the password was right, the caller does.
+
+The password goes back under gcr's secret exchange (`system_services::secret_exchange`,
+`sx-aes-1`): a Diffie-Hellman agreement on IKE's 1536-bit group, HKDF with SHA-256, AES-128 in
+CBC, so that it never crosses the bus in clear. The arithmetic and the ciphers are RustCrypto's
+crates. One detail is gcr's own: the shared value is hashed as its number is written, without
+the zero byte it starts with one time in 256; padded, as other protocols do, gcr reads nothing
+that time. It was found by sending thousands of passphrases through the real clients.
+
+One prompt shows at a time, the others wait for their turn (16 at most); a program that leaves
+the bus frees its turn and takes its question off the sheet.
+
+**Nothing changes when the sheet is not there.** The name is asked for without taking it from
+a prompter already running, and `gcr-prompter` stays installed with its service file: before
+`sherlockos-auth` runs, in the game mode (where Games is the agent) or if it stops, the bus
+starts GNOME's dialog as before. A session without a session bus serves no prompter.
+
+Not in this lot: the keyring still does not open with the session, so its password is asked at
+the first secret of each session, now by the sheet. Opening it at login is lot UX-04b, which
+changes greetd's PAM service and waits for a test on a real machine.
+
 ## In the session
 
 `sherlockos-session` starts `sherlockos-auth`, next to it, before any other agent installed
@@ -186,6 +235,18 @@ before, only when pacman lists it as a dependency nothing requires any more and
 
 ## Tests
 
+- `system-services/src/secret_exchange.rs`: two sides agree and the secret crosses sealed, a
+  fresh IV each time; nothing is sealed before the key; a public value that gives the key away
+  (0, 1, the prime less one) is refused; the key and the sealing are those computed by Python
+  and OpenSSL for the same values, on a shared value that starts with a zero byte.
+- `system-services/tests/prompter.rs`: the prompter on a private session bus with a stand-in
+  for the keyring: a password goes back sealed with the box as ticked, never in clear; asked
+  again it is the same question; a new password and a yes are their own questions; one prompt
+  at a time, and a program that leaves frees the turn; what is not a prompt's turn is refused;
+  a prompter already there keeps the name until it leaves. And gcr's own side, where it is
+  installed: the real `pinentry-gnome3` (gcr 3) and a `Gcr.SystemPrompt` of gcr 4 opened from
+  Python each give back what was typed. `PROMPTER_PINENTRY_TIMES=3000` repeats them that many
+  times, which is how the zero byte was found.
 - `auth-agent/tests/sheet.rs`: the surface, a password typed and sent, a wrong one (said,
   shaken, asked again), Escape, a question taken back, « Autorisé. » then the sheet leaving,
   reduced motion, the fingerprint reader and its failure, a second question waiting, the

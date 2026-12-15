@@ -58,7 +58,7 @@ pane, and nothing of it is copied into this repository or the system.
 
 ## Rust crates
 
-The programs are built from about 480 crates of crates.io, pinned in `Cargo.lock`. All of them
+The programs are built from about 490 crates of crates.io, pinned in `Cargo.lock`. All of them
 are under permissive licenses compatible with GPL-3.0-or-later:
 
 | License (as declared) | Crates |
@@ -84,6 +84,7 @@ The main ones:
 | `calloop`, `drm`, `gbm`, `input`, `libseat`, `xkbcommon`, `wayland-protocols` | Real session: event loop, KMS, input, seats, keymaps | MIT |
 | `tokio`, `tracing`, `serde`, `serde_json` | Runtime, logs, data | MIT, or MIT OR Apache-2.0 |
 | `quick-xml`, `flate2` | The store's AppStream catalogs: XML read as a stream, gzip | MIT; MIT OR Apache-2.0 |
+| `crypto-bigint`, `hkdf`, `aes`, `cbc` | The secret exchange of the keyring's prompter (RustCrypto) | MIT OR Apache-2.0 |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
 reason the project is under GPL-3.0-or-later. To list every crate with its license:
