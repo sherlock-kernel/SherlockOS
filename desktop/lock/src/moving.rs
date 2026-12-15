@@ -51,7 +51,7 @@ impl Move {
             return None;
         }
         let t = now.saturating_sub(self.at).as_secs_f32() / FORM_MOVE.as_secs_f32();
-        let eased = Ease::OutCubic.apply(t.clamp(0.0, 1.0));
+        let eased = sherlock_ui::motion::eased(Ease::OutCubic, t);
         if id == self.to {
             Some(self.to_start + (1.0 - self.to_start) * eased)
         } else if id == self.from {

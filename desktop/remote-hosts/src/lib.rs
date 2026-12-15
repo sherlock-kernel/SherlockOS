@@ -8,6 +8,9 @@
 //!   `known_hosts` read for the import.
 //! - [`known_hosts`]: a host's key checked before connecting: new, known, or changed.
 //! - [`keyring`]: passwords and passphrases in the Secret Service keyring, never in a file.
+//! - [`vault`]: what the store keeps beside the hosts since its version 2 (lot T-16):
+//!   identities, port forwarding rules, snippets, history, bookmarks, protocols, systems.
+//! - [`probe`]: whether a host answers, and the system its SSH banner names.
 //! - [`keygen`]: an ed25519 key made with `ssh-keygen`, its passphrase typed on a
 //!   pseudo-terminal (never on a command line).
 //!
@@ -16,7 +19,10 @@
 pub mod keygen;
 pub mod keyring;
 pub mod known_hosts;
+pub mod probe;
 pub mod ssh_config;
 pub mod store;
+pub mod vault;
 
 pub use store::{Auth, Color, Host, Origin, Store};
+pub use vault::{Bookmark, EnvVar, Forward, ForwardKind, Identity, Os, Protocol, Snippet, Visit};

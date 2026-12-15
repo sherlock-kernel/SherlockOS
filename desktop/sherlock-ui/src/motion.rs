@@ -58,7 +58,9 @@ impl Spring {
     }
 }
 
-/// A value driven by a spring towards its target.
+/// A value driven by a spring towards its target. When nothing may move (`still`: « Réduire
+/// les animations », « Effets visuels : Aucun »), it is at its target at once (lot UX-03):
+/// what is built on it honours the setting without a line of its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Animation {
     spring: Spring,
@@ -96,6 +98,9 @@ impl Animation {
     }
 
     fn solve(&self, now: Duration) -> (f64, f64) {
+        if still() {
+            return (self.to, 0.0);
+        }
         let t = now.saturating_sub(self.start).as_secs_f64();
         let (offset, speed) = self.spring.solve(self.from - self.to, self.velocity, t);
         (self.to + offset, speed)
@@ -159,7 +164,8 @@ impl Ease {
 }
 
 /// Fade of a value, most often an opacity, over a fixed duration, with a brisk start and a
-/// gentle arrival (`Ease::OutCubic`), or on the curve given to `eased`.
+/// gentle arrival (`Ease::OutCubic`), or on the curve given to `eased`. When nothing may move
+/// (`still`), it is at its target at once (lot UX-03), unless it is `always` one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fade {
     from: f32,
@@ -167,6 +173,8 @@ pub struct Fade {
     start: Duration,
     duration: Duration,
     ease: Ease,
+    /// Runs even when nothing may move.
+    always: bool,
 }
 
 impl Fade {
@@ -182,12 +190,26 @@ impl Fade {
             start,
             duration,
             ease,
+            always: false,
         }
+    }
+
+    /// The fade runs even when nothing may move: for the few that are the message itself and
+    /// move nothing, as a mark that shows where something is, then goes. Without it, the mark
+    /// would never be seen.
+    pub fn always(mut self) -> Self {
+        self.always = true;
+        self
+    }
+
+    /// Whether the fade is cut short: nothing may move, and it is not an `always` one.
+    fn cut(&self) -> bool {
+        !self.always && still()
     }
 
     /// Progress from 0 to 1.
     fn progress(&self, now: Duration) -> f32 {
-        if self.duration.is_zero() {
+        if self.duration.is_zero() || self.cut() {
             return 1.0;
         }
         let t = now.saturating_sub(self.start).as_secs_f32() / self.duration.as_secs_f32();
@@ -205,7 +227,7 @@ impl Fade {
     }
 
     pub fn is_done(&self, now: Duration) -> bool {
-        now >= self.start + self.duration
+        self.cut() || now >= self.start + self.duration
     }
 
     /// Restarts from the value at `now` towards `to`. The duration is that of the full run,
@@ -215,7 +237,10 @@ impl Fade {
         let from = self.value(now);
         let span = (self.to - self.from).abs().max(f32::EPSILON);
         let share = ((to - from).abs() / span).clamp(0.0, 1.0);
-        *self = Self::eased(from, to, now, full.mul_f32(share), self.ease);
+        *self = Self {
+            always: self.always,
+            ..Self::eased(from, to, now, full.mul_f32(share), self.ease)
+        };
     }
 }
 
@@ -419,9 +444,9 @@ pub fn effects() -> Effects {
     Effects::ALL[usize::from(value).min(Effects::ALL.len() - 1)]
 }
 
-/// `duration`, or nothing while "Reduce motion" is on.
+/// `duration`, or nothing when nothing may move (`still`).
 pub fn unless_reduced(duration: Duration) -> Duration {
-    if reduced() { Duration::ZERO } else { duration }
+    if still() { Duration::ZERO } else { duration }
 }
 
 thread_local! {
@@ -441,6 +466,30 @@ pub fn still() -> bool {
     STILL
         .with(std::cell::Cell::get)
         .unwrap_or_else(|| reduced() || effects() == Effects::None)
+}
+
+/// The share of the way done by a timed movement written by hand, at the share `t` of its time
+/// on the curve `ease`: all of it when nothing may move (lot UX-03). A movement that is not an
+/// `Animation` nor a `Fade` takes its progress here, never from `Ease::apply` alone.
+pub fn eased(ease: Ease, t: f32) -> f32 {
+    eased_when(ease, t, still())
+}
+
+fn eased_when(ease: Ease, t: f32, still: bool) -> f32 {
+    if still { 1.0 } else { ease.apply(t) }
+}
+
+/// The share of its time a movement written by hand has run, `elapsed` out of `length`, from 0
+/// to 1: all of it when nothing may move, or when it has no length.
+pub fn share(elapsed: Duration, length: Duration) -> f32 {
+    share_when(elapsed, length, still())
+}
+
+fn share_when(elapsed: Duration, length: Duration, still: bool) -> f32 {
+    if still || length.is_zero() {
+        return 1.0;
+    }
+    (elapsed.as_secs_f32() / length.as_secs_f32()).clamp(0.0, 1.0)
 }
 
 /// The durations of the interface, by what they are for (lot UX-02, `docs/design/ux-plan.md`).
@@ -675,6 +724,52 @@ mod tests {
     use super::*;
 
     const ALL: [Spring; 4] = [SNAP_SPRING, OPEN_SPRING, PREVIEW_SPRING, TOGGLE_SPRING];
+
+    /// Lot UX-03: when nothing may move, a spring and a fade are at their target at every
+    /// instant, a fade that is the message itself runs all the same, and the movements
+    /// written by hand are over.
+    #[test]
+    fn when_nothing_may_move_springs_and_fades_are_at_their_target() {
+        let instants = [0, 1, 16, 50, 120, 400];
+        set_thread_still(Some(false));
+        let spring = Animation::new(SNAP_SPRING, 10.0, 200.0, Duration::ZERO);
+        let fade = Fade::new(0.0, 1.0, Duration::ZERO, FADE);
+        assert!(spring.value(ms(16)) < 100.0 && !spring.is_done(ms(16), 0.5));
+        assert!(fade.value(ms(16)) < 1.0 && !fade.is_done(ms(16)));
+        assert!(eased(Ease::OutCubic, 0.2) < 1.0);
+        assert!(share(ms(50), ms(200)) < 1.0);
+
+        set_thread_still(Some(true));
+        for t in instants {
+            assert_eq!(spring.value(ms(t)), 200.0, "at {t} ms");
+            assert!(spring.is_done(ms(t), 0.001));
+            assert_eq!(fade.value(ms(t)), 1.0, "at {t} ms");
+            assert!(fade.is_done(ms(t)));
+            assert_eq!(eased(Ease::InCubic, t as f32 / 400.0), 1.0);
+            assert_eq!(share(ms(t), ms(400)), 1.0);
+        }
+        // Turned towards another target, it is there too, and it left from the first one.
+        let mut turned = spring;
+        turned.retarget(ms(16), -40.0);
+        assert_eq!(turned.value(ms(16)), -40.0);
+        let mut back = fade;
+        back.retarget(ms(16), 0.0, FADE);
+        assert_eq!(back.value(ms(16)), 0.0);
+        // The one that is the message: it runs, and stays so when it is turned.
+        let mark = Fade::new(1.0, 0.0, Duration::ZERO, ms(400)).always();
+        assert!(mark.value(ms(100)) > 0.0 && !mark.is_done(ms(100)));
+        let mut again = mark;
+        again.retarget(ms(100), 1.0, ms(400));
+        assert!(again.value(ms(110)) < 1.0);
+        assert_eq!(unless_reduced(FADE), Duration::ZERO);
+
+        // The setting off again: the same spring moves again, from where it says.
+        set_thread_still(Some(false));
+        assert!(spring.value(ms(16)) < 100.0);
+        assert_eq!(unless_reduced(FADE), FADE);
+        assert_eq!(share(ms(50), Duration::ZERO), 1.0);
+        set_thread_still(None);
+    }
 
     #[test]
     fn the_roles_keep_their_order() {
