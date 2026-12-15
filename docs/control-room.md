@@ -824,7 +824,10 @@ The field on top of the sidebar finds a setting by its name, its page or the wor
 for it (`texts::*_WORDS`), without case nor accents. Every word typed must be found. Names that
 start with the query come first. The part of the name that matched is drawn in green. Enter or a
 click opens the page of the setting, and the setting is lit with the selection's blue, which
-fades out over `SPOTLIGHT`. Escape empties the field. Ctrl+F puts the keyboard in it.
+fades out over `SPOTLIGHT` (a `Fade::always`: it is the answer and moves nothing, so it shows
+under « Réduire les animations » too, when the page is there at once and the results do not
+come one after the other; lot UX-03, test
+`when_nothing_may_move_a_page_is_there_at_once_and_the_found_setting_is_still_lit`). Escape empties the field. Ctrl+F puts the keyboard in it.
 
 ## Motion and sizes
 

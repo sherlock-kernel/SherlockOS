@@ -88,6 +88,8 @@ pub enum Message {
     Fix(crate::outside::Fix),
     /// Something dropped on the window (lot A-47): files attached, text written in the field.
     Dropped(crate::dnd::Drop),
+    /// The theme of the appearance file changed (lot UX-03).
+    Theme(sherlock_ui::color::Theme),
 }
 
 /// What a key of the window does (lot A-36).
@@ -438,6 +440,7 @@ impl App {
             }
             // The list shown stays so when the window widens then narrows again.
             Message::Resized(size) => self.width = size.width,
+            Message::Theme(theme) => sherlock_ui::color::set_active(theme),
             Message::Sidebar => self.sidebar = !self.sidebar,
             Message::Key(key) => return self.shortcut(key),
             Message::Suggest(text) => {
@@ -631,7 +634,8 @@ impl App {
         });
         // Frames only while something comes in.
         let now = clock();
-        let opening = self.opened.is_some_and(|at| now < at + steps::APPEAR);
+        let opening =
+            self.opened.is_some_and(|at| now < at + steps::APPEAR) && !sherlock_ui::motion::still();
         let frames = match opening || self.thread.moving(now) {
             true => window::frames().map(Message::Frame),
             false => Subscription::none(),
@@ -644,6 +648,12 @@ impl App {
             Subscription::run(crate::dnd::drops).map(Message::Dropped),
             window::resize_events().map(|(_, size)| Message::Resized(size)),
             window::close_events().map(Message::WindowClosed),
+            match appearance_config::path() {
+                Some(path) => {
+                    Subscription::run_with(path, crate::shell::appearance).map(Message::Theme)
+                }
+                None => Subscription::none(),
+            },
         ])
     }
 }

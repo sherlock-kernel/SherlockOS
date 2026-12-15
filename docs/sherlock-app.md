@@ -142,6 +142,11 @@ store kept shows at once. The window asks for frames only while something comes 
 (`window::frames`); « Réduire les animations » shows everything at once. The composer is raised
 above the conversation by a menu's shadow.
 
+The window follows the appearance file (lot UX-03): its theme, before the first frame
+(`shell::apply_appearance`) and when it changes (`shell::appearance`, `Message::Theme`), and
+the Accessibility settings with it. Until then it read neither, and « Réduire les
+animations » above was true in the tests only (`tests/appearance.rs`).
+
 ## From the launcher (lots A-28h, A-31)
 
 The launcher's panel « Demande à Sherlock » is a client of the same service (`docs/launcher.md`,

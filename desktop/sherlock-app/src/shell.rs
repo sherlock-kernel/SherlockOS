@@ -2,6 +2,7 @@
 //! Room's (lot CR-01). It draws its own title bar.
 
 use iced::Task;
+use iced::futures::channel::mpsc::{self, UnboundedReceiver};
 use iced_exwlshell::actions::IcedXdgWindowSettings;
 use iced_exwlshell::reexport::PixelSize;
 use iced_exwlshell::settings::{ExWlSettings, LayerShellSettings, StartMode};
@@ -27,6 +28,7 @@ fn window() -> IcedXdgWindowSettings {
 
 /// Runs the application until its window closes.
 pub fn run(asked: Asked) -> Result<(), iced_exwlshell::Error> {
+    apply_appearance();
     // One Wayland connection for the whole program (lot A-47), as Inquiry's: the runtime's,
     // which the drops and the text clipboard use too, on a queue of their own (`dnd`).
     let connection = wayland_client::Connection::connect_to_env().ok();
@@ -63,4 +65,30 @@ pub fn run(asked: Asked) -> Result<(), iced_exwlshell::Error> {
 
 fn namespace() -> String {
     APP_ID.to_owned()
+}
+
+/// The themes of the appearance file at `path`, live (`appearance_config::follow_themes`, lot
+/// UX-03). Following it also applies the Accessibility settings to the process, among them
+/// « Réduire les animations »: until this lot the program read neither.
+pub fn appearance(path: &std::path::PathBuf) -> UnboundedReceiver<sherlock_ui::color::Theme> {
+    let (sender, receiver) = mpsc::unbounded();
+    let path = std::path::Path::new(path).to_owned();
+    let follow =
+        appearance_config::follow_themes(path, move |theme| sender.unbounded_send(theme).is_ok());
+    if let Err(error) = follow {
+        tracing::warn!(%error, "the appearance file will not be followed");
+    }
+    receiver
+}
+
+/// The theme and the Accessibility settings of the appearance file, before the first frame:
+/// a light session never shows a dark frame at start, and nothing moves that should not.
+pub fn apply_appearance() {
+    let Some(path) = appearance_config::path() else {
+        return;
+    };
+    if let Ok((config, _)) = appearance_config::AppearanceConfig::load(&path) {
+        config.accessibility.apply();
+    }
+    sherlock_ui::color::set_active(appearance_config::theme_now(&path));
 }

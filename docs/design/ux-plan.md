@@ -30,10 +30,13 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 | UX-03a | « Réduire les animations » and « Effets visuels : Aucun » stop every spring and fade of the kit (`Animation`, `Fade`), so every program that follows the appearance file, and the whole compositor: snap, workspaces, Mission Control, on-screen display, arrival, curtain. The movements written by hand in the programs, and the five programs that do not read the setting, are UX-03b |
+| UX-03b | The rest of UX-03: Sherlock's application, the game mode and the companion follow the appearance file (theme and Accessibility settings), the screen-share picker reads it when it opens; the movements written by hand are still too (the dock's bounce, whose dot says an application starts, and its smoke; the game mode's tweens; the lock screen's fades; the launcher's and Control Room's rows). The login screen is left: it has no user's file to read |
 
 Still as the audit says: the keyring's, the network's, the Bluetooth's and the portals'
-questions (UX-04 to UX-07), « Réduire les animations » in the programs that never read it
-(UX-03b), and everything from UX-08 on.
+questions (UX-04 to UX-07), and everything from UX-08 on. Open after UX-03: the login screen
+reads no appearance file (nobody is logged in), so it stays dark and moving; a machine-wide
+copy of the Accessibility settings, written with the administrator's rights, would be a lot
+of its own.
 
 ## Summary
 

@@ -1648,7 +1648,7 @@ impl Launcher {
             shift = place.top.value(self.now) as f32 - top;
             if let Some(born) = place.born {
                 let t = self.now.saturating_sub(born).as_secs_f32() / look::APPEAR.as_secs_f32();
-                let shown = Ease::OutCubic.apply(t.clamp(0.0, 1.0));
+                let shown = sherlock_ui::motion::eased(Ease::OutCubic, t);
                 opacity = shown;
                 shift -= look::APPEAR_OFFSET * (1.0 - shown);
             }
