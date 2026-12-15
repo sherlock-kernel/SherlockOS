@@ -13,8 +13,8 @@
 # initramfs, before the disk's password, pacman reads our repository and the update service
 # answers; the base is installed and the transition's package gone; scx_lavd starts and stops;
 # the everyday programs, Flathub, and with the module Office its programs and the printing socket
-# are there; Docker runs a container without network on cgroups v2, for the administrators too; the
-# login screen is up (docs/boot-tests.md, docs/image.md, docs/disk.md, docs/kernels.md,
+# are there; Docker runs a container without network on cgroups v2, for the administrators too;
+# zram is on, and the swap file fstab lists; the login screen is up (docs/boot-tests.md, docs/image.md, docs/disk.md, docs/kernels.md,
 # docs/game-scheduler.md, docs/hardware.md, docs/boot-theme.md, docs/splash.md, docs/updates.md,
 # docs/containers.md).
 serial=/dev/ttyS0
@@ -530,6 +530,24 @@ else
 	[ "$storage" = " /var/lib/docker tmpfs /var/lib/containerd tmpfs" ] || containers=0
 fi
 [ "$containers" = 1 ] || ok=0
+
+# Memory swap (lot S-40, ADR 0071), on a system with sherlockos-base's zram settings: zram0 on at
+# zram-generator's priority, 100; the swap file of /swap at priority 10 when fstab lists it (the
+# installer makes it on a disk with 64 GiB free); the kernel tuned for zram.
+if [ -f /usr/lib/systemd/zram-generator.conf ]; then
+	swaps=$(swapon --show=NAME,TYPE,SIZE,PRIO --noheadings 2>&1 | tr -s ' ' | tr '\n' ';' | sed 's/;$//')
+	swappiness=$(cat /proc/sys/vm/swappiness 2>&1)
+	printf 'sherlockos: swap %s; swappiness %s\n' "${swaps:-none}" "$swappiness" >"$serial"
+	swap_on() {
+		swapon --show=NAME,PRIO --noheadings | awk -v name="$1" -v prio="$2" \
+			'$1 == name && $2 == prio { found = 1 } END { exit !found }'
+	}
+	swap_on /dev/zram0 100 || ok=0
+	if awk '$1 == "/swap/swapfile" && $3 == "swap" { found = 1 } END { exit !found }' /etc/fstab; then
+		swap_on /swap/swapfile 10 || ok=0
+	fi
+	[ "$swappiness" = 180 ] || ok=0
+fi
 
 # Every application of the menu starts (Q-105): the program its desktop entry runs is found in
 # the PATH the session has, or by its full path. Control Room's entry ran a program that was not
