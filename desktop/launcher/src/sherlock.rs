@@ -376,9 +376,9 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
                 .mood(panel_mood(published, conversation.mood(now)))
                 // He follows the pointer over the panel's surface (lot M-01).
                 .follow_pointer(true)
-                .head_follows(!sherlock_ui::motion::reduced())
+                .head_follows(!sherlock_ui::motion::still())
                 // « Réduire les animations »: he holds still, as the companion does.
-                .paused(sherlock_ui::motion::reduced())
+                .paused(sherlock_ui::motion::still())
                 // Each of his frames draws the whole panel: fewer while nothing happens.
                 .pace(pace(panel_mood(published, conversation.mood(now))))
                 .width(tokens::BUBBLE)

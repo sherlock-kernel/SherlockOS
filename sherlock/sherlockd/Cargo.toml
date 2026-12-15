@@ -79,6 +79,9 @@ rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_r
 # version reqwest uses, so that its check and ours are one.
 # check-language: allow-next-line: the crate's own name
 rustls-platform-verifier = "=0.7.1"
+# The pictures attached to a request, given to Claude Code in base64 (lot A-58): the version
+# the workspace already builds.
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 # Prints logs on standard error, level set by RUST_LOG.
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",

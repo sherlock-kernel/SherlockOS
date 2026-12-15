@@ -569,7 +569,7 @@ impl View {
     /// les animations ».
     fn present(&mut self, to: f64) {
         let now = self.clock();
-        if motion::reduced() {
+        if motion::still() {
             self.presence = opening(to, to, now);
         } else {
             self.presence.retarget(now, to);

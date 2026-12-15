@@ -6,6 +6,10 @@
 //!
 //! The setting is one switch for the whole process (`sherlock_ui::motion`): this test has a
 //! file, and so a process, of its own.
+//!
+//! Lot UX-03 adds the rest of what the compositor moves: the workspaces, Mission Control, the
+//! on-screen display, the arrival of the desktop. That test chooses for its thread only
+//! (`motion::set_thread_still`), so the two do not disturb each other.
 
 // Test module: clippy allows unwrap and expect there, as in unit tests.
 #[cfg(test)]
@@ -270,6 +274,93 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         file.set_len(size).unwrap();
         file
+    }
+
+    /// Lot UX-03: with « Réduire les animations » the workspaces do not slide, Mission
+    /// Control is open or closed and never in between, the on-screen display does not
+    /// stretch, and the desktop arrives whole. Each is seen moving first, so that the test
+    /// would notice a state that never animates.
+    #[test]
+    fn with_reduced_motion_nothing_of_the_desktop_slides_nor_scales() {
+        use compositor::arrival::{self, Part};
+        use compositor::osd::{Edge, Level};
+        use sherlock_ui::osd::Kind;
+        let level = Level {
+            kind: Kind::Volume,
+            percent: 100,
+            muted: false,
+        };
+        let mut h = Harness::start();
+        h.state.set_workspace_count(3);
+        let _window = h.show();
+        std::thread::sleep(motion::WINDOW_OPEN * 2);
+        h.turn();
+
+        // Every effect: each of them is mid-way a moment after it starts.
+        motion::set_thread_still(Some(false));
+        h.state.activate_workspace_by(1);
+        let now = h.state.now() + Duration::from_millis(30);
+        assert!(h.state.workspaces_sliding(now));
+        let view = h.state.workspace_view(now);
+        assert!(view > 0.0 && view < 1.0, "sliding: {view}");
+        h.state.activate_workspace_by(-1);
+        h.state.toggle_overview();
+        let now = h.state.now() + Duration::from_millis(30);
+        assert!(h.state.overview_open() && h.state.overview_animating(now));
+        let open = h.state.overview_progress(now);
+        assert!(open > 0.0 && open < 1.0, "opening: {open}");
+        h.state.toggle_overview();
+        h.state.show_osd(level, Some(Edge::High));
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(h.state.osd_stretch() > 0.0, "the pill stretches");
+        let start = Duration::from_secs(5);
+        let soon = start + Duration::from_millis(60);
+        assert!(arrival::zoom(start, soon).is_some_and(|zoom| zoom > 1.0));
+        assert!(arrival::progress(Part::Bar, start, soon).is_some_and(|p| p < 1.0));
+        assert!(arrival::reappear_delay(3) > Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(900));
+        h.turn();
+
+        // « Réduire les animations »: at every instant, each is where it goes.
+        motion::set_thread_still(Some(true));
+        let instants = [0, 1, 16, 50, 200].map(Duration::from_millis);
+        h.state.activate_workspace_by(1);
+        for after in instants {
+            let now = h.state.now() + after;
+            assert!(!h.state.workspaces_sliding(now), "{after:?}");
+            assert_eq!(h.state.workspace_view(now), 1.0, "{after:?}");
+        }
+        h.state.toggle_overview();
+        for after in instants {
+            let now = h.state.now() + after;
+            assert!(!h.state.overview_animating(now), "{after:?}");
+            assert_eq!(h.state.overview_progress(now), 1.0, "{after:?}");
+        }
+        h.state.toggle_overview();
+        for after in instants {
+            let now = h.state.now() + after;
+            assert!(!h.state.overview_animating(now), "{after:?}");
+            assert_eq!(h.state.overview_progress(now), 0.0, "{after:?}");
+        }
+        h.state.show_osd(level, Some(Edge::High));
+        assert_eq!(h.state.osd_level(), Some(level));
+        assert_eq!(h.state.osd_stretch(), 0.0, "the gauge at its end says it");
+        for after in instants {
+            assert_eq!(arrival::zoom(start, start + after), None);
+            let bar = arrival::progress(Part::Bar, start, start + after);
+            let dock = arrival::progress(Part::Dock, start, start + after);
+            assert!(bar.is_none_or(|p| p == 1.0), "{bar:?}");
+            assert!(dock.is_none_or(|p| p == 1.0), "{dock:?}");
+        }
+        assert_eq!(arrival::reappear_delay(3), Duration::ZERO);
+        // The rings of the clicks are a mark the user asked for: they are still drawn.
+        assert!(
+            compositor::clicks::ring(Duration::from_millis(50)).is_some_and(|(s, o)| {
+                s > compositor::clicks::ring(Duration::ZERO).unwrap().0 && o > 0.0
+            })
+        );
+        motion::set_thread_still(None);
+        h.state.shutdown();
     }
 
     #[test]
