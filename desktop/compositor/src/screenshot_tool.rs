@@ -949,7 +949,7 @@ impl Painter<'_> {
 /// How far a hover begun at `since` has come at `now`, from 0 to 1.
 fn hover(since: Duration, now: Duration) -> f32 {
     let t = now.saturating_sub(since).as_secs_f32() / ui::HOVER.as_secs_f32();
-    sherlock_ui::motion::Ease::OutCubic.apply(t)
+    sherlock_ui::motion::eased(sherlock_ui::motion::Ease::OutCubic, t)
 }
 
 /// The tool on `output`, in front of everything, and whether it moves.
