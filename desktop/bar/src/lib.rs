@@ -3,6 +3,7 @@
 //! `docs/bar.md`.
 
 pub mod app;
+pub mod apple;
 pub mod bus;
 pub mod calendar;
 pub mod dbusmenu;

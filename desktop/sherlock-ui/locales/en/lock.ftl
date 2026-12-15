@@ -11,7 +11,6 @@ lock-wrong = Wrong password
 lock-too-many = Too many attempts. Wait before trying again.
 lock-unavailable = Couldn't check the password. Try again.
 lock-busy = Verification in progress. Try again in a moment.
-lock-caps-lock = Caps Lock is on
 lock-sleep = Sleep
 lock-reboot = Restart
 lock-power-off = Shut down

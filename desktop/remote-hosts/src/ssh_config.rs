@@ -31,10 +31,13 @@ pub fn managed_text(store: &Store) -> String {
          # Changes made here are replaced: edit the hosts in Inquiry, or write your own in\n\
          # ~/.ssh/config.\n",
     );
+    // Only SSH hosts: Evidence's other servers are not OpenSSH's. A host's identity gives it
+    // the user and key it has none of (lot T-16).
     for host in store
         .hosts
         .iter()
-        .filter(|h| h.origin == Origin::Saved && h.check().is_ok())
+        .filter(|h| h.origin == Origin::Saved && h.protocol.has_shell() && h.check().is_ok())
+        .map(|h| store.resolved(h))
     {
         out.push_str(&format!("\nHost {}\n", host.alias));
         out.push_str(&format!("    HostName {}\n", host.hostname));
@@ -50,6 +53,12 @@ pub fn managed_text(store: &Store) -> String {
         }
         if let Some(jump) = &host.jump {
             out.push_str(&format!("    ProxyJump {jump}\n"));
+        }
+        if host.agent_forwarding {
+            out.push_str("    ForwardAgent yes\n");
+        }
+        for var in &host.env {
+            out.push_str(&format!("    SetEnv {}={}\n", var.name, var.value));
         }
     }
     out
@@ -263,6 +272,40 @@ Host interne
 Match host *.corp
     User other
 ";
+
+    #[test]
+    fn identities_agent_and_variables_are_written_and_other_protocols_are_not() {
+        let mut store = Store::default();
+        store
+            .upsert_identity(
+                crate::Identity {
+                    id: "travail".into(),
+                    name: "Travail".into(),
+                    user: Some("lea".into()),
+                    key_file: Some("~/.ssh/id_ed25519_travail".into()),
+                },
+                None,
+            )
+            .unwrap();
+        let mut vps = Host::new("vps.example.org");
+        vps.alias = "vps".into();
+        vps.identity = Some("travail".into());
+        vps.agent_forwarding = true;
+        vps.env = vec![crate::EnvVar {
+            name: "LANG".into(),
+            value: "fr_FR.UTF-8".into(),
+        }];
+        let mut share = Host::new("files.example.org");
+        share.alias = "files".into();
+        share.protocol = crate::Protocol::Webdavs;
+        store.hosts.extend([vps, share]);
+        let text = managed_text(&store);
+        assert!(text.contains("    User lea\n"));
+        assert!(text.contains("    IdentityFile \"~/.ssh/id_ed25519_travail\"\n"));
+        assert!(text.contains("    ForwardAgent yes\n"));
+        assert!(text.contains("    SetEnv LANG=fr_FR.UTF-8\n"));
+        assert!(!text.contains("files"));
+    }
 
     #[test]
     fn the_hand_written_hosts_are_read_without_patterns() {
