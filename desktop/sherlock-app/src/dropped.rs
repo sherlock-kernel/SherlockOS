@@ -41,6 +41,16 @@ pub fn chosen(types: &[String]) -> Option<&'static str> {
         .find(|wanted| types.iter().any(|t| t == wanted))
 }
 
+/// The type a paste is read in among `types` (lot A-58): a picture first, since an
+/// application that copies one offers its address or its markup beside it; then files; then
+/// text. `None`: nothing to paste.
+pub fn pasted(types: &[String]) -> Option<&'static str> {
+    std::iter::once(PNG)
+        .chain(std::iter::once(URI_LIST))
+        .chain(TEXTS)
+        .find(|wanted| types.iter().any(|t| t == wanted))
+}
+
 /// The bytes of `mime` as what they mean: a `text/uri-list`'s local files (its other
 /// addresses as text, one a line), or the text. A picture is saved by the reader, not here.
 pub fn read(mime: &str, bytes: &[u8]) -> Option<Dropped> {
@@ -154,6 +164,26 @@ mod tests {
 
     fn types(list: &[&str]) -> Vec<String> {
         list.iter().map(|t| (*t).to_owned()).collect()
+    }
+
+    /// A paste (lot A-58): a picture before its address or its markup, files before their
+    /// paths as text, text alone as text.
+    #[test]
+    fn a_paste_takes_a_picture_first_then_files_then_text() {
+        // A browser's « Copier l'image »: the picture, its markup, its address.
+        let browser = types(&["text/html", "image/png", "text/uri-list"]);
+        assert_eq!(pasted(&browser), Some(PNG));
+        let evidence = types(&[
+            "x-special/gnome-copied-files",
+            "text/uri-list",
+            "text/plain;charset=utf-8",
+        ]);
+        assert_eq!(pasted(&evidence), Some(URI_LIST));
+        assert_eq!(
+            pasted(&types(&["UTF8_STRING", "text/plain"])),
+            Some("UTF8_STRING")
+        );
+        assert_eq!(pasted(&types(&["text/html", "image/jpeg"])), None);
     }
 
     #[test]

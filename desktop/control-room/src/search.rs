@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use sherlock_ui::control_room::texts as t;
 use sherlock_ui::dock::text as dock;
+use sherlock_ui::dynamic_lock as dl;
 use sherlock_ui::icon::Icon;
 
 use crate::apps::Kind;
@@ -369,6 +370,9 @@ pub enum Setting {
     InputVolume,
     LockAfter,
     LockWarning,
+    DynamicLock,
+    DynamicLockPhone,
+    DynamicLockSensitivity,
     Bluetooth,
     ClipboardHistory,
     ClipboardKeep,
@@ -445,7 +449,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 147] = [
+    pub const ALL: [Self; 150] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -515,6 +519,9 @@ impl Setting {
         Self::InputVolume,
         Self::LockAfter,
         Self::LockWarning,
+        Self::DynamicLock,
+        Self::DynamicLockPhone,
+        Self::DynamicLockSensitivity,
         Self::Bluetooth,
         Self::ClipboardHistory,
         Self::ClipboardKeep,
@@ -680,6 +687,9 @@ impl Setting {
             Self::InputVolume => (Sound, t::INPUT_VOLUME.get(), t::MICROPHONE_WORDS.get()),
             Self::LockAfter => (Lock, t::LOCK_AFTER.get(), t::LOCK_WORDS.get()),
             Self::LockWarning => (Lock, t::LOCK_WARNING.get(), t::LOCK_WORDS.get()),
+            Self::DynamicLock => (Lock, dl::SWITCH.get(), dl::WORDS.get()),
+            Self::DynamicLockPhone => (Lock, dl::PHONE.get(), dl::WORDS.get()),
+            Self::DynamicLockSensitivity => (Lock, dl::SENSITIVITY.get(), dl::WORDS.get()),
             Self::Bluetooth => (
                 Bluetooth,
                 t::BLUETOOTH_SWITCH.get(),
@@ -878,7 +888,12 @@ impl Setting {
                 Self::Keyboards => File::Keyboard,
                 _ => return None,
             },
-            Page::Lock => File::Lock,
+            Page::Lock => match self {
+                Self::DynamicLock | Self::DynamicLockPhone | Self::DynamicLockSensitivity => {
+                    File::DynamicLock
+                }
+                _ => File::Lock,
+            },
             Page::Energy => match self {
                 Self::ScreenOff => File::Power,
                 _ => return None,

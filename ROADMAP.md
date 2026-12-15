@@ -172,7 +172,9 @@ on the desktop, is still to be checked on the reference laptop.
 | D-79a | « En cours de lecture » in the clock's panel: the MPRIS players of the session, the one shown, its track and its position counted from its rate (`docs/bar.md`) | Done (#1154) |
 | D-79b | « En cours de lecture »: the players followed on the session bus without polling (`NameOwnerChanged`, `PropertiesChanged`, `Seeked`), and what the card asks of them | Done (#1157) |
 | D-79c | « En cours de lecture »: the picture of a track from a file, HTTPS (YouTube's thumbnail) or a `data:` address, off the interface thread, bounded in bytes and time, cut square, kept | Done (#1159) |
-| D-79d | « En cours de lecture »: its room in the clock's panel, the notification centre giving it up first; its glyphs (play, pause, previous, next) and words; the picture's corners rounded in its pixels | In review (#1164) |
+| D-79d | « En cours de lecture »: its room in the clock's panel, the notification centre giving it up first; its glyphs (play, pause, previous, next) and words; the picture's corners rounded in its pixels | Done (#1164) |
+| D-79e | « En cours de lecture »: the card's state in the bar, the player shown, its picture and the application's icon asked for while the panel is open, what its buttons ask as the player allows, the time that moves, how it arrives and leaves | Done (#1166) |
+| D-79f | « En cours de lecture »: the card under the calendar, its picture or the application's icon, its title and artist or site, previous, play or pause and next as the player allows, the progress that seeks, a dot per player, a click that raises the player; it arrives and leaves with the motion of a row | In review (#1168) |
 
 ### Dock
 
@@ -238,6 +240,10 @@ on the desktop, is still to be checked on the reference laptop.
 | - | Text input method and accent input beyond dead keys | Open question |
 | J-16 | Key forwarding to XWayland applications: Discord's push to talk over a game, `x11-keys` never/safe/all (ADR 0064, proposed) | Done (#995) |
 | J-16b | Control Room: « Touches en arrière-plan » on the keyboard page sets `x11-keys` (stacked on J-16) | Done (#1004) |
+| D-80a | The lock keys: the LEDs of every keyboard follow Caps Lock, Num Lock and Scroll Lock (smithay lights none), those plugged in later and after a console switch included; a lock that changes shows in the media keys' pill, « Verr. Maj activé », « Verr. Num désactivé », never at the start of the session nor for a new keymap, which keeps the locks (`docs/media-keys.md`) | In review |
+| D-80b | Num Lock at the start of the session and on the login screen: on with a keypad on a computer that is not a laptop, off otherwise, the last state remembered; `numlock` in `keyboard.conf` | Planned |
+| D-80c | Control Room, keyboard page: « Verr. Num au démarrage : Automatique, Activé, Désactivé » | Planned |
+| D-80d | « Verr. Maj activé » under every password field: the login screen, the lock screen, the access sheet, the Wi-Fi password of the bar (a shared `sherlock-ui` hint) | Planned |
 | - | GlobalShortcuts portal (push-to-talk for Wayland applications) | Planned |
 
 ### Evidence
@@ -402,6 +408,7 @@ Code and Docker.
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
 | A-55 | More launcher sources: the windows open, the clipboard's history, emoji | Planned |
 | A-56 | The launcher's motion audited frame by frame and fixed: a row's tile, words, keys and veil fade and rise as one; no row travels across another, a new or moved one arrives in its slot (`motion::Appear::ROW`, `stagger`); the veil is under its row, slides only with the arrows (`spring::BRISK`); the panel fades out whole; Sherlock's panel's words fade in; reduced motion honoured | Done |
+| A-58 | A picture pasted in Sherlock's application (Ctrl+V) attached as a dropped one, copied files too; pictures seen by Sherlock: PNG, JPEG, GIF, WebP up to 3.75 MB given to Claude Code as images (`--input-format=stream-json`) after the request's text, under the attached files' rules and journal | Done |
 | A-50 | Sherlock's application, a new look (1/4): it follows the appearance file (light, dark, automatic, faded; the Accessibility settings live); a round « Envoyer » / « Arrêter » button; icon buttons under an answer (copy, regenerate) and for the journal; « Nouvelle conversation » a quiet row; a request without an edge; a conversation opened rises as a page (`motion::Appear::PAGE`) | Done |
 | A-51 | Sherlock's application (2/4): an ended stream of steps folds into one line (« 3 étapes », a check or a cross) that opens it; live, each step shows, the consent waiting in amber in place (the consent window stays the compositor's, ADR 0058) | Done |
 | A-52 | Sherlock's application (3/4): the list's rows with their actions under the pointer or held by a right click (the star, the pen, the bin; « Échap » closes them), the words a search found in the accent in a row's title and line | Done |
@@ -581,7 +588,10 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | --- | --- | --- |
 | EB-01 | ADR 0073: a session service, one interface and a family per protocol, the microphone policy, the case opening, Fast Pair's feasibility | Done (#1151) |
 | EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames (`docs/earbuds.md`) | Done (#1152) |
-| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | Planned |
+| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | In progress (EB-03a, EB-03b, EB-03c) |
+| EB-03a | The channel (L2CAP, bounded reads) and the conversation with one pair on a thread, tested against fake earbuds on a socket pair | Done (#1160) |
+| EB-03b | Which devices get a channel and when one is tried again; the entries on the session bus and their readers | Done (#1161) |
+| EB-03c | The service's loop, the program, the session and the package | Planned |
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
@@ -617,13 +627,17 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-01 | SherlockOS's polkit agent for the desktop session, in place of KDE's: the application that asks, the action in a plain sentence, the fingerprint reader, a shake on a wrong password; migration for installed systems | Done |
 | UX-02 | The motion system: role tokens, `shake`, `Appear` and `stagger` helpers; one shake instead of four; windows open and close at once under « Réduire les animations »; Supplies' pages | Done |
 | UX-03 | Reduced motion everywhere: springs and fades settle at once, the compositor's slides, the programs that never read the setting | Planned |
+| UX-03a | Reduced motion, the first part of UX-03: the kit's `Animation` and `Fade` are at their target at once when nothing may move (`motion::still`), with `Fade::always` for a fade that is the message and `motion::eased`, `motion::share` for a movement timed by hand; the whole compositor follows (snap, workspaces, Mission Control, on-screen display, arrival, curtain) | Done |
 | UX-04 | What the keyring and GnuPG ask (a keyring's password, a new one, a GPG passphrase) is asked by our sheet: `sherlockos-auth` serves gcr's prompter, and `pinentry-gnome3` asks through it (`docs/auth-agent.md`) | Done |
+| UX-04b | The keyring opens at the login, a part of UX-04: two `optional` lines of `pam_gnome_keyring` in greetd's PAM service, written by `sherlockos-login-keyring` (`apply`, `remove`, `status`; nothing else of the file touched, a file set by hand or of another layout left as it is), by the install recipe on a new system and by the migration `0016-login-keyring` on one installed before. The user's journey logs in on the login screen and finds the « login » keyring unlocked; the upgrade test compares the service's lines with a new installation's. What to do if a login breaks: `docs/greeter.md`. Not tried on a real machine yet | Done |
+| UX-04c | The keyring follows a password that changes: an `optional` `password` line of `pam_gnome_keyring` in `/etc/pam.d/passwd` (the `shadow` package's file, which Control Room goes through for the user's own password), and what to do for an account's password set by an administrator through AccountsService. Today the keyring keeps the password of before and asks for it at the first secret | Planned |
 | UX-05 | A NetworkManager secret agent in our sheet: the password of a VPN, of a wired 802.1X network or of a mobile connection is asked by `sherlockos-auth`, only for NetworkManager, only when the user asked to connect; Wi-Fi secrets stay with the panels that join networks; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |
 | UX-05b | A saved Wi-Fi network whose password changed says so when NetworkManager fails alone (a notification that opens the bar's field), and the VPNs are listed where the networks are | Planned |
 | UX-06 | The Bluetooth agent lives with the session: `sherlockos-auth` is BlueZ's default agent, and a pairing started by the device (its code to check, to type or shown) and a service of a paired device are asked in the sheet; only a click accepts, after a delay; a pairing without a code stays refused; the bar's own pairings are unchanged; when the agent cannot register the session is as before (`docs/auth-agent.md`) | Done |
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | In progress (UX-07a) |
 | UX-07a | The access sheet, a first part of UX-07: what an application is allowed (the microphone, the camera, the speakers, the position) is asked by `sherlock-portal --ask` in our words, no longer by a GTK dialog; only a click allows, after a delay; GTK's backend takes the question when the sheet cannot show (`docs/portal.md`) | Done |
-| UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
+| UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | In progress (UX-08a) |
+| UX-08a | Errors in our words, a first part of UX-08: the kit's `component::failure` (the sentence, the tool's line under « Détails »); the installer says a closed password question, a refused authorization, and a step's failure by its cause (the engine's `failed` event carries it), and offers « Réessayer » when nothing started | Done |
 | UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | In progress (UX-09a, UX-09b, UX-09c) |
 | UX-09a | Supplies' keyboard, a first part of UX-09: Escape goes back one thing at a time (the plan asked, the sheet, the search), Ctrl + F goes to the search field, Tab and Shift + Tab move the focus | Done |
 | UX-09b | Supplies and the Lab without a pointer: Supplies' cards, tiles, rows and link are stops of Tab, the arrows go from card to card, what takes the focus is scrolled into view; the Lab reads Tab, Shift + Tab and Escape (it read no key). In the kit: `focus::advance_seen`, `reveal`, `on_arrow`, `grid_step`, `Stops`, and `probe` for the tests (a click every few pixels against Enter on every stop) | Done |
@@ -642,6 +656,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-20 | GTK and Qt applications: our font, icons, accent, contrast and animation settings | Planned |
 | UX-21 to UX-24 | Polish: the sound set, micro-interactions, materials and hairlines, icons | Planned |
 | UX-25 to UX-29 | What would make it ours: motion with an origin, the case in the bar, the lens, the action panel, undo instead of confirm | Planned |
+| UX-30 | The saved Wi-Fi networks apart from the others, in the bar's list and in Control Room, where every saved one is listed and managed (forgotten, joined automatically or not, metered, its password shown) | In progress (UX-30a) |
+| UX-30a | The bar's Wi-Fi list in its parts, a first part of UX-30: the network in use, « Réseaux connus » (the saved ones around), « Autres réseaux » by signal with « Autre réseau… », then « Réglages Wi-Fi… »; a saved network around is never the one cut from a long list (`network::arranged`) | Done |
 
 ## Dynamic lock
 
@@ -652,9 +668,10 @@ presence never unlocks.
 | ID | Item | State |
 | --- | --- | --- |
 | DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | Done (#1163) |
-| DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | In review (#1172) |
-| DL-03 | `sherlockos-dynamic-lock`: the L2CAP link and the signal, BlueZ's reasons, the lock mark, sleep, the notification, the state on the session bus; tested on a private bus with a fake BlueZ and a fake logind | Planned |
-| DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Planned |
+| DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Done (#1172) |
+| DL-03a | The service's parts: the L2CAP link and the signal over HCI, BlueZ's view and reasons, the notification with « Annuler », the service joining them; tested on a private bus with a fake BlueZ, a fake notification daemon and a fake locker | Done (#1180) |
+| DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | Planned |
+| DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | In review (#1194) |
 | DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Planned |
 
 ## Beyond the first beta

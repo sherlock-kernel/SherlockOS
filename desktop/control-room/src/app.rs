@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use appearance_config::{Mode, TimeOfDay};
+use desktop_config::dynamic_lock::{Address, Sensitivity};
 use desktop_config::keyboard as keyboard_config;
 use desktop_config::touchpad::{self, Click, SwipeDown};
 use dock_config::{AutoHide, Position};
@@ -416,6 +417,12 @@ pub enum Change {
     X11Keys(keyboard_config::X11Keys),
     LockAfter(Delay),
     LockWarning(Warning),
+    /// « Verrouiller quand mon téléphone s'éloigne » (lot DL-04), with the phone to take when
+    /// none is chosen yet (the first paired one, filled in as the change is made).
+    DynamicLock(bool, Option<Address>),
+    /// The phone of the dynamic lock.
+    Phone(Address),
+    Sensitivity(Sensitivity),
     /// After how long the screens go off (« Énergie », lot D-32).
     ScreenOff(Delay),
     ClipboardHistory(bool),
@@ -501,6 +508,9 @@ pub enum Message {
     AppWritten(Kind, bool),
     /// The Bluetooth page: BlueZ read, an action asked or ended (lot D-26o).
     Bluetooth(crate::bluetooth::Msg),
+    /// The dynamic lock on the « Verrouillage » page: the phones and the service's state read
+    /// (lot DL-04).
+    DynamicLock(crate::dynamic_lock::Msg),
     /// The « Énergie » page: the battery, the backlight and the profiles read, a change asked
     /// or done (lot D-32).
     Energy(crate::energy::Msg),
@@ -618,6 +628,8 @@ pub struct App {
     pub(crate) sound: Sound,
     /// The Bluetooth page's view of BlueZ (lot D-26o).
     pub(crate) bluetooth: crate::bluetooth::State,
+    /// The phones and the dynamic lock's state, while the « Verrouillage » page is open.
+    pub(crate) dynamic_lock: crate::dynamic_lock::State,
     /// The battery, the backlight and the energy profiles (lot D-32).
     pub(crate) energy: crate::energy::Energy,
     /// The lit keyboards and other devices found: the page shows only when there are some (lot
@@ -737,6 +749,7 @@ impl App {
             installed: None,
             sound: Sound::Loading,
             bluetooth: crate::bluetooth::State::default(),
+            dynamic_lock: crate::dynamic_lock::State::default(),
             energy: crate::energy::Energy::default(),
             keylight: crate::keylight::KeyLight::default(),
             fans: crate::fans::Fans::default(),
@@ -785,6 +798,7 @@ impl App {
         let mut app = app;
         let bluetooth = match app.page {
             Page::Bluetooth => app.bluetooth.open().map(Message::Bluetooth),
+            Page::Lock => app.dynamic_lock.open().map(Message::DynamicLock),
             _ => Task::none(),
         };
         let network = match app.page == Page::Network {
@@ -996,6 +1010,8 @@ impl App {
         };
         let bluetooth = if self.page == Page::Bluetooth {
             Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth)
+        } else if self.page == Page::Lock {
+            Subscription::run(crate::dynamic_lock::follow).map(Message::DynamicLock)
         } else {
             Subscription::none()
         };
@@ -1076,7 +1092,16 @@ impl App {
             (true, false) => self.bluetooth.close(),
             _ => Task::none(),
         };
-        Task::batch([task, follow.map(Message::Bluetooth)])
+        // The « Verrouillage » page reads the phones and the dynamic lock's state (lot DL-04).
+        let lock = match before != Page::Lock && self.page == Page::Lock {
+            true => self.dynamic_lock.open(),
+            false => Task::none(),
+        };
+        Task::batch([
+            task,
+            follow.map(Message::Bluetooth),
+            lock.map(Message::DynamicLock),
+        ])
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
@@ -1108,6 +1133,9 @@ impl App {
             }
             Message::Energy(message) => {
                 return self.energy.update(message).map(Message::Energy);
+            }
+            Message::DynamicLock(message) => {
+                return self.dynamic_lock.update(message).map(Message::DynamicLock);
             }
             Message::Fans(message) => {
                 return self.fans.update(message).map(Message::Fans);
@@ -1304,6 +1332,14 @@ impl App {
                     .collect();
             }
             Message::Set(change) => {
+                // The dynamic lock turned on with no phone chosen takes the first paired one.
+                let change = match change {
+                    Change::DynamicLock(true, None) => {
+                        let first = self.dynamic_lock.choices().first().map(|p| p.address);
+                        Change::DynamicLock(true, first)
+                    }
+                    change => change,
+                };
                 if !self.can_change(file_of(change)) {
                     return Task::none();
                 }
@@ -1700,6 +1736,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::BarDate(_) | Change::BarSeconds(_) | Change::BarPercent(_) => File::Bar,
         Change::ShowClicks(_) => File::Pointer,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
+        Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
         Change::ScreenOff(_) => File::Power,
         Change::Layout(_)
         | Change::RepeatDelay(_)
@@ -1824,6 +1861,12 @@ fn apply(s: &mut Settings, change: Change) {
         Change::RepeatRate(v) => s.keyboard.repeat_rate = from_share(v, RATES).round() as u32,
         Change::X11Keys(keys) => s.keyboard.x11_keys = keys,
         Change::LockAfter(Delay(minutes)) => s.lock.idle_minutes = minutes,
+        Change::DynamicLock(on, first) => {
+            s.dynamic_lock.enabled = on;
+            s.dynamic_lock.phone = s.dynamic_lock.phone.or(first);
+        }
+        Change::Phone(phone) => s.dynamic_lock.phone = Some(phone),
+        Change::Sensitivity(sensitivity) => s.dynamic_lock.sensitivity = sensitivity,
         Change::LockWarning(Warning(seconds)) => s.lock.warn_seconds = seconds,
         Change::ScreenOff(Delay(minutes)) => s.power.screen_off_minutes = minutes,
         Change::ClipboardHistory(on) => s.clipboard.history = on,

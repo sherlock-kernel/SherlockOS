@@ -2888,3 +2888,112 @@ fn no_desktop_shows_between_the_sidebar_and_the_page() {
         }
     }
 }
+
+/// Lot DL-04: the dynamic lock on the « Verrouillage » page. Without a paired phone, the page
+/// says to pair one and leads to Bluetooth; with one, the switch takes it, then the phone, the
+/// sensitivity, the service's state and the phone's battery show, and `dynamic-lock.conf` is
+/// written. Captures `lock-dynamic-<theme>` and `lock-dynamic-no-phone-dark`.
+#[test]
+fn the_dynamic_lock_takes_a_paired_phone() {
+    use crate::dynamic_lock::Msg;
+    use desktop_config::dynamic_lock::{Address, Sensitivity};
+    use sherlock_ui::dynamic_lock as dl;
+    use system_services::bluetooth::{Bluetooth, Device, Kind as DeviceKind};
+    let device = |path: &str, name: &str, kind, paired, battery| Device {
+        path: path.to_owned(),
+        name: name.to_owned(),
+        kind,
+        paired,
+        connected: paired,
+        battery,
+        apple: false,
+    };
+    let headset = device(
+        "/org/bluez/hci0/dev_00_1B_66_00_00_01",
+        "Casque WH-1000XM4",
+        DeviceKind::Audio,
+        true,
+        Some(80),
+    );
+    let phone = device(
+        "/org/bluez/hci0/dev_A4_C3_F0_12_34_56",
+        "Pixel de Camille",
+        DeviceKind::Phone,
+        true,
+        Some(64),
+    );
+    let around = device(
+        "/org/bluez/hci0/dev_A4_C3_F0_65_43_21",
+        "Téléphone du voisin",
+        DeviceKind::Phone,
+        false,
+        None,
+    );
+    let read = |devices: Vec<Device>| Bluetooth {
+        adapter: String::from("/org/bluez/hci0"),
+        powered: true,
+        connected: 1,
+        devices,
+        beacons: Default::default(),
+    };
+
+    // No phone paired: a note and a way to Bluetooth, nothing to switch on.
+    {
+        let _theme = in_theme(Theme::Dark);
+        let (_tmp, mut app) = bench("dynamic-lock-none", Vec::new());
+        let _ = app.update(Message::Go(Page::Lock));
+        let only = read(vec![headset.clone(), around.clone()]);
+        let _ = app.update(Message::DynamicLock(Msg::Phones(Ok(only))));
+        app.settle();
+        let mut ui = simulator(&app, SIZES[0].0);
+        assert!(ui.find(dl::NO_PHONE.get()).is_ok());
+        ui.click(dl::OPEN_BLUETOOTH.get())
+            .expect("the way to Bluetooth");
+        assert!(
+            ui.into_messages()
+                .any(|m| matches!(m, Message::Go(Page::Bluetooth)))
+        );
+        capture(&app, "lock-dynamic-no-phone-dark", SIZES[0].0);
+    }
+
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = in_theme(which);
+        let (_tmp, mut app) = bench("dynamic-lock", Vec::new());
+        let _ = app.update(Message::Go(Page::Lock));
+        let all = read(vec![headset.clone(), phone.clone(), around.clone()]);
+        let _ = app.update(Message::DynamicLock(Msg::Phones(Ok(all))));
+        let choices = app.dynamic_lock.choices();
+        assert_eq!(choices.len(), 1, "the paired phone only: {choices:?}");
+        let address: Address = "A4:C3:F0:12:34:56".parse().expect("an address");
+        assert_eq!(choices[0].address, address);
+        // The switch takes the first phone when none is chosen.
+        let _ = app.update(Message::Set(Change::DynamicLock(true, None)));
+        assert_eq!(app.settings.dynamic_lock.phone, Some(address));
+        let _ = app.update(Message::Set(Change::Sensitivity(Sensitivity::High)));
+        let _ = app.update(Message::DynamicLock(Msg::Service(Some("near".into()))));
+        app.finish_writes();
+        app.settle();
+        let text = fs::read_to_string(&app.paths.dynamic_lock).expect("written");
+        assert!(text.contains("enabled = true"), "{text}");
+        assert!(text.contains("phone = A4:C3:F0:12:34:56"), "{text}");
+        assert!(text.contains("sensitivity = high"), "{text}");
+        let mut ui = simulator(&app, SIZES[0].0);
+        let near = dl::state("near", "Pixel de Camille").expect("known");
+        assert!(ui.find(near.as_str()).is_ok(), "the state");
+        assert!(ui.find(dl::battery(64).as_str()).is_ok(), "the battery");
+        drop(ui);
+        let path = capture(&app, &format!("lock-dynamic-{theme_name}"), SIZES[0].0);
+        assert!(path.exists(), "{}", path.display());
+        // The service does not answer.
+        let _ = app.update(Message::DynamicLock(Msg::Service(None)));
+        let mut ui = simulator(&app, SIZES[0].0);
+        assert!(ui.find(dl::STATE_STOPPED.get()).is_ok());
+        drop(ui);
+        // Switched off, the phone stays chosen for next time.
+        let _ = app.update(Message::Set(Change::DynamicLock(false, None)));
+        app.finish_writes();
+        let text = fs::read_to_string(&app.paths.dynamic_lock).expect("written");
+        assert!(text.contains("enabled = false"), "{text}");
+        assert!(text.contains("phone = A4:C3:F0:12:34:56"), "{text}");
+    }
+}
