@@ -35,7 +35,8 @@ const USAGE: &str = "usage: sherlockd --demo | --claude-code < request | --ask <
      | --system-server | --notifications-server \
      | --packages-server | --games-server [<socket>] | --watch \
      | --memory-server [--project <file>] \
-     | --sandboxes-server [--home <folder>] [--bwrap <program>] [--memory-max <MiB>]";
+     | --sandboxes-server [--home <folder>] [--bwrap <program>] [--memory-max <MiB>] \
+     | --mcp-check <server>";
 
 /// The longest request read on standard input.
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
@@ -63,6 +64,8 @@ fn main() -> anyhow::Result<()> {
         .as_slice()
     {
         ["--demo"] => demo(),
+        // A server of the user's file, started and asked its tools: Control Room's page (A-44).
+        ["--mcp-check", name] => mcp_check(name),
         // Never in the arguments: every local account reads them (`ps`, `/proc/*/cmdline`).
         ["--claude-code"] => claude_code(&read_request(std::io::stdin().lock())?),
         // The shell's panel (A-19): the request on standard input, the events as JSON lines.
@@ -485,7 +488,68 @@ async fn servers(
             Err(error) => tracing::warn!(%error, "no windows server"),
         }
     }
+    add_user_servers(&mut servers).await;
     Ok(servers)
+}
+
+/// The user's own MCP servers (lot A-43, ADR 0070): each one of `mcp.json` switched on,
+/// third-party (every call asked, ADR 0015 and 0031), its tools named after it, those switched
+/// off left out. One that does not start, or whose list is refused, is left with a warning:
+/// Sherlock answers with the others.
+async fn add_user_servers(servers: &mut McpServers) {
+    let Some(path) = sherlock_mcp::Config::path() else {
+        return;
+    };
+    let file = match sherlock_mcp::Config::read(&path) {
+        Ok(file) => file,
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "the user's MCP servers left out");
+            return;
+        }
+    };
+    for server in file.running() {
+        let Some(config) = ServerConfig::of_user(&server) else {
+            continue;
+        };
+        let added = match McpClient::spawn(&config).await {
+            Ok(client) => servers.add(client).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = added {
+            tracing::warn!(server = server.name, %error, "a server of the user left out");
+        }
+    }
+}
+
+/// Starts the server `name` of the user's file, switched on or not, asks its tools (those
+/// switched off included, by their own names) and prints one JSON line: `{"ok": true,
+/// "tools": [{"name", "description"}]}`, or `{"ok": false, "error"}`. What Control Room's
+/// « Serveurs MCP » page shows (lot A-44).
+fn mcp_check(name: &str) -> anyhow::Result<()> {
+    let checked = runtime()?.block_on(async {
+        let path = sherlock_mcp::Config::path().context("no configuration folder")?;
+        let file = sherlock_mcp::Config::read(&path)?;
+        let server = file.get(name).context("no such server in the file")?;
+        let mut config = ServerConfig::of_user(&server)
+            .context("a server at an address: only commands are started")?;
+        config.prefix = None;
+        config.hidden.clear();
+        let mut client = McpClient::spawn(&config).await?;
+        let tools = client.list_tools().await;
+        client.shutdown().await;
+        anyhow::Ok(tools?)
+    });
+    let line = match checked {
+        Ok(tools) => {
+            let tools: Vec<_> = tools
+                .iter()
+                .map(|t| json!({ "name": t.name, "description": t.description }))
+                .collect();
+            json!({ "ok": true, "server": name, "tools": tools })
+        }
+        Err(error) => json!({ "ok": false, "server": name, "error": format!("{error:#}") }),
+    };
+    writeln!(std::io::stdout().lock(), "{line}").context("writing the result")
 }
 
 /// The request on `input`, to its end: `MAX_REQUEST_BYTES` at most, in UTF-8, not empty.
