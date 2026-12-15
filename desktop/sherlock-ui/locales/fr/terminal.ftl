@@ -213,3 +213,8 @@ terminal-color-salmon = Saumon
 terminal-color-blue = Bleu
 terminal-color-violet = Violet
 terminal-color-grey = Gris
+
+# A long command ended while the window was elsewhere (lot T-06).
+terminal-done-ok = Commande terminée
+terminal-done-failed = Commande en échec
+terminal-done-show = Afficher

@@ -234,6 +234,19 @@ A connection manager in the manner of Termius, on OpenSSH. The hosts are those o
 
 ![A changed key, before anything is sent](terminal/terminal-host-changed.png)
 
+## A long command's end (lot T-06)
+
+A command of 10 s or more that ends while Inquiry has not the keyboard (another window, another
+workspace) sends a notification: « Commande terminée » or « Commande en échec », the command's
+first line (80 characters at most) and its status as its block says it (« réussi en 3 min
+05 s », « code 101, après 42 s »). It goes through the desktop's shared sender
+(`system_services::notify::send_clickable`, lot Q-286), with `desktop-entry` `inquiry`: a click
+brings Inquiry forward, and the window shows the tab and the pane of the command. Whether the
+window has the keyboard comes from the compositor (`wl_keyboard` enter and leave, on the thread
+of the drops). The blocks give the command and its time: a shell without our integration (`ssh`
+to another machine, another shell) sends none. Nothing but the command line goes to the
+notification service of the session.
+
 ## Keyboard
 
 The window's shortcuts never reach the shell; every other key is sent as xterm encodes it: the
@@ -446,6 +459,28 @@ with tabs). The tab stops, a wrapped line and a block's reflow are unit tests (`
 The sequences Inquiry handles itself (`sequences.rs`), and esctest2 against the reading thread
 and the engine (`tests/conformance.rs`, above).
 Five captures are visual references (`desktop/visual-check/references/terminal-*.png`), `ls`'s tabs among them.
+
+## Coming
+
+Audit of December 2026 against Ghostty, WezTerm, Kitty and Warp. Inquiry already has what they
+share (tabs, splits, search, links, true color, the other screen, mouse reports, OSC 52, a theme
+that follows the desktop's), and what most do not: command blocks with their status, the
+project's recipes, Sherlock under a failed command. What follows makes it better than an
+ordinary terminal, by lots:
+
+| Lot | What | State |
+| --- | --- | --- |
+| T-03 | Drops: files as quoted paths, text as text, in the pane under the pointer | Done |
+| T-04, T-05 | Saved SSH hosts as Termius: quick connect, colored tabs, keys in one click, secrets in the keyring, host keys said plainly; the store shared with Evidence | Done |
+| T-06 | A long command's end told when the window is elsewhere; a click shows its tab | Done |
+| T-07 | Files: Alt+drop of a folder types `cd` to it; a click on the prompt card's folder opens it in Evidence; Ctrl+click opens `file://` links and the paths an output names (`src/main.rs:12:5`) | Planned |
+| T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Planned |
+| T-09 | Between commands: Ctrl+Shift+Up/Down jump from block to block (from prompt to prompt in the classic grid, OSC 133 `A`); « Copier la sortie » without the command; a block's output selected with one click | Planned |
+| T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
+| T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |
+| T-12 | Fonts: a fallback chain for the scripts JetBrains Mono lacks (CJK, symbols), Powerline glyphs drawn, ligatures behind a setting (off: the runs stay unshaped) | Planned |
+| T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim and Helix | Planned |
+| T-14 | Drops from Flatpak applications through the document portal's key | Planned |
 
 ## Not yet
 

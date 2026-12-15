@@ -19,6 +19,7 @@ pub mod input;
 pub mod integration;
 pub mod marks;
 pub mod menubar;
+pub mod notify;
 pub mod output;
 pub mod paint;
 pub mod pane;
