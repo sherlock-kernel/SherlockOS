@@ -81,7 +81,18 @@ page file, to a **swap file** on the disk:
 | --- | --- | --- |
 | zram | `zram-generator`, a dependency of `sherlockos-base`, with SherlockOS's settings in `/usr/lib/systemd/zram-generator.conf` | `zram0`: `min(ram / 2, 8192)` MiB, `zstd`, priority 100 (zram-generator's) |
 | The kernel | `/usr/lib/sysctl.d/60-sherlockos-zram.conf`, of `sherlockos-base` | `vm.swappiness = 180`, `vm.watermark_boost_factor = 0`, `vm.watermark_scale_factor = 125`, `vm.page-cluster = 0`: Pop!_OS's and Fedora's values for zram |
+| zswap | `sherlockos-zswap-off.service` and `dev-zram0.swap.d/50-sherlockos-zswap-off.conf`, of `sherlockos-base` (lot K-03) | Off before `zram0`'s swap comes on (`/sys/module/zswap/parameters/enabled` at `N`); left on when zram is off |
 | The swap file | `/swap/swapfile`, in the subvolume `@swap` on `/swap`, listed in `/etc/fstab` | The memory rounded up to a GiB, 4 GiB at least, 8 at most; priority 10, after zram; made only on a disk with 64 GiB free |
+
+**zswap off in front of zram** (lot K-03). Arch's kernels, `linux` and `linux-lts`, turn zswap
+on (`CONFIG_ZSWAP_DEFAULT_ON=y`, zstd): a pool of compressed pages in memory in front of every
+swap. In front of zram it catches the pages on their way there and compresses them in its own
+pool, and zram, which does the same, holds little; Arch's wiki (« zram ») says to turn zswap off
+with zram. `sherlockos-zswap-off.service` writes `N` to `/sys/module/zswap/parameters/enabled`,
+before `dev-zram0.swap`, which wants it through a drop-in: a system whose zram the user turned off
+(an empty `/etc/systemd/zram-generator.conf`) has no `dev-zram0.swap`, and keeps zswap in front of
+its swap file, where it helps. A system updated takes it at its next start. The boot test checks
+`N` whenever `zram0` is on.
 
 The swap file has a subvolume of its own because btrfs cannot snapshot a subvolume that holds an
 active swap file: in `@`, every snapshot of snapper would fail. In `@swap`, the snapshots of `@`

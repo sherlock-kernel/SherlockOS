@@ -1,0 +1,15 @@
+# SherlockOS (lot K-03, docs/disk.md): zswap off in front of zram. Arch's kernels turn zswap on
+# (CONFIG_ZSWAP_DEFAULT_ON); it then catches the pages on their way to zram and compresses them
+# in a pool of its own, so that zram holds little and both compress the same memory. Arch's wiki
+# says to turn zswap off with zram. Started before zram's swap only (dev-zram0.swap.d): a system
+# whose zram the user turned off keeps zswap in front of its swap file.
+[Unit]
+Description=zswap off in front of zram's swap
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/disk.md
+DefaultDependencies=no
+Before=dev-zram0.swap
+ConditionPathExists=/sys/module/zswap/parameters/enabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sh -c 'echo N >/sys/module/zswap/parameters/enabled'
