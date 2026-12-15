@@ -234,6 +234,8 @@ pub mod text {
     /// Sections, in the order of the panel. The board has neither the calculator nor the
     /// system commands.
     pub const CALCULATOR: Tr = Tr("launcher-calculator");
+    /// Conversions between units (lot A-48).
+    pub const CONVERSION: Tr = Tr("launcher-conversion");
     pub const SYSTEM: Tr = Tr("launcher-system");
     pub const FILES: Tr = Tr("launcher-files");
     pub const SHERLOCK: Tr = Tr("launcher-sherlock");
