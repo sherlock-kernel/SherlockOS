@@ -41,7 +41,8 @@ Two commands make a throwaway sandbox and leave it when its shell ends (lot L-19
 - `sherlockos-sandbox quick <preset>`: a sandbox of the preset under a free name (`python`,
   `python-2`…), a shell in it; the browser's page opened for « Navigateur jetable ». The
   launcher's « Bac à sable » entry runs `quick linux` in Inquiry, its actions `python`, `node`,
-  `rust` and `browser` (`desktop/sandbox-engine/sandbox.desktop`).
+  `rust` and `browser` (`desktop/sandbox-engine/sandbox.desktop`). It has no icon of its own yet:
+  the theme's icons are named after their desktop file, and `sandbox` is not drawn.
 - `sherlockos-sandbox open <file>`: the preset « Tester un fichier suspect » (network cut, 1 CPU,
   1 GiB), the file copied to `/suspect`, the shell there. Evidence's « Ouvrir avec » offers it
   as « Ouvrir dans un bac à sable » for one file, once the command is installed: Inquiry opens
