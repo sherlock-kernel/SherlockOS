@@ -617,10 +617,7 @@ ordinary terminal, by lots:
 - The input method's preedit (compose works). Sixel pictures.
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
-- Opening `file://` links (only the web and mail open).
-- A drop from a Flatpak application that only offers the document portal's key
-  (`application/vnd.portal.filetransfer`) is refused: Evidence reads it, Inquiry not yet.
-  fish does not read `$'…'`: a dropped name with a line end is only safe in bash and zsh.
+- fish does not read `$'…'`: a dropped name with a line end is only safe in bash and zsh.
 - The engine's gaps esctest2 lists (`tests/conformance/expected-failures.txt`): left and right
   margins, rectangular operations, protected cells, DECRQSS, reverse wraparound, line feed mode,
   blink. Modes 47 and 1047 clear the other screen on the way in, as 1049 does. A color asked for
