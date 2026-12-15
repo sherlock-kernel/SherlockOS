@@ -525,6 +525,37 @@ The AUR packages the user installed himself, updated after he read what changed 
 | - | Secure Boot with the machine's own keys (`sbctl`), the encrypted disk unlocked by the TPM2 | Planned (beta 2) |
 | S-30 | A base and modules (Office, Gaming, Development, Creation), chosen at the installation and changed in Control Room (ADR 0060) | ADR in `main` (#712); the lots planned |
 
+## Interface and experience
+
+The audit of every surface, of its motion and of the windows without our style, the direction and
+the lots: `docs/design/ux-plan.md` (lot UX-00).
+
+| ID | Item | State |
+| --- | --- | --- |
+| UX-00 | The audit and the plan: surfaces, windows without our style, motion (what exists, what is missing, reduced motion), consistency, the comparison, the direction (motion principles and tokens, materials, sound, micro-interactions), the lots | Done |
+| UX-01 | SherlockOS's polkit agent for the desktop session, in place of KDE's: the application that asks, the action in a plain sentence, the fingerprint reader, a shake on a wrong password; migration for installed systems | Planned |
+| UX-02 | The motion system: role tokens, `shake`, `Appear` and `stagger` helpers; one shake instead of four; windows open and close at once under « Réduire les animations »; Supplies' pages | Planned |
+| UX-03 | Reduced motion everywhere: springs and fades settle at once, the compositor's slides, the programs that never read the setting | Planned |
+| UX-04 | The keyring opens with the session; what is still asked (another keyring, a GPG passphrase) in our sheet | Planned |
+| UX-05 | A NetworkManager secret agent in our sheet: VPN, 802.1X, a Wi-Fi password that changed | Planned |
+| UX-06 | The Bluetooth agent lives with the session: pairings started by the device, services to authorize | Planned |
+| UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
+| UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Planned |
+| UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | Planned |
+| UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste » | Planned |
+| UX-11 | Sheets and pages in Evidence, Inquiry, the game mode and the Lab, on the motion helpers | Planned |
+| UX-12 | Rows that arrive and leave, in every list | Planned |
+| UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | Planned |
+| UX-14 | Closed scales of type, spacing and radii; one sidebar width, one row height | Planned |
+| UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | Planned |
+| UX-16 | Windows: inactive title bars, a window switcher, a window that stopped answering | Planned |
+| UX-17 | Colors: the theme fades in every program, hovers from the palette, `panels::Colors::of` | Planned |
+| UX-18 | Notifications: keyboard, progress, inline reply, the application's icon; the share picker remembers | Planned |
+| UX-19 | Accessibility's base: the ADR of the screen reader, a text size setting, a minimum target | Planned |
+| UX-20 | GTK and Qt applications: our font, icons, accent, contrast and animation settings | Planned |
+| UX-21 to UX-24 | Polish: the sound set, micro-interactions, materials and hairlines, icons | Planned |
+| UX-25 to UX-29 | What would make it ours: motion with an origin, the case in the bar, the lens, the action panel, undo instead of confirm | Planned |
+
 ## Beyond the first beta
 
 - **Local AI.** Sherlock running on the machine, on the NPU or the GPU: offline and private.
