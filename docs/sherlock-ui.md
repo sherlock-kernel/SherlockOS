@@ -188,6 +188,17 @@ frame, with no line of its own. Three rules for what is written beside them:
 A question asked of the setting is `motion::still()`, never `motion::reduced()` alone, which
 forgets « Effets visuels : Aucun ».
 
+What still turns or runs when nothing may move, on purpose: a spinner and a progress bar (they
+are the progress itself), what follows the hand (a drag, a scroll, a swipe held), and the
+`Fade::always` marks. What says something by moving says it another way: a wrong password by
+its sentence (no shake), an application that starts by its dot in the dock (no bounce).
+
+A program honours the setting only if it follows the appearance file
+(`appearance_config::follow_themes`, which applies the Accessibility settings to the process
+each time they change). Since lots A-50 and UX-03b every program of the desktop does, Sherlock's
+application, the game mode and the companion included; the screen-share picker reads it when
+it opens. The login screen cannot: nobody is logged in.
+
 ### Other tokens
 
 | Token | Value | Use |
@@ -345,7 +356,15 @@ once unfolded), a quiet toggle the keyboard reaches, which unfolds the line of t
 that failed in an inset block of the code font. Without a line there is no toggle. The rule
 it carries: a program's own line (« exit status: 126 », the last line of `gio` or of
 `docker`) is never the sentence shown, and is never thrown away either. The caller keeps
-`open`. First used by the installer (`docs/installer.md`).
+`open`. Used by the installer (`docs/installer.md`) and by the Lab's containers.
+
+`said` (lot UX-08) names what the line of a tool means, for the programs that say it in
+their words: `said::network` (gvfs's `gio mount`), `said::archive` (`bsdtar`), `said::system`
+(the number of an `io::Error`), `said::docker` (the daemon). Each returns one of a few causes
+or nothing, from the stable words of the line, lowercased; the caller has a sentence for
+each cause and a plain one for nothing. Tested on real lines, and
+`no_sentence_carries_the_line_of_the_tool` holds that no sentence made from a line contains
+any of it, in either language.
 
 **The sixth lot** (lot E-20d): six more pictures of the author, reduced and tinted the same way:
 `Icon::Update` (a circular arrow closing downwards: « Mises à jour » in Control Room's sidebar

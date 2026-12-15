@@ -454,6 +454,9 @@ pub mod text {
     pub const TITLE: Tr = Tr("consent-title");
     pub const ALLOW: Tr = Tr("consent-allow");
     pub const DENY: Tr = Tr("consent-deny");
+    /// An action not asked again (lot A-59), and the hint under it.
+    pub const ALWAYS: Tr = Tr("consent-always");
+    pub const HINT_ALWAYS: Tr = Tr("consent-hint-always");
     pub const HOLD: Tr = Tr("consent-hold");
     pub const APPROVED: Tr = Tr("consent-approved");
     pub const DETAILS: Tr = Tr("consent-details");

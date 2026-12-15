@@ -406,15 +406,36 @@ Code and Docker.
 | A-47 | Sherlock's application takes drops: files attached, a picture without a file saved then attached, text written in the field (`wl_data_device`, as Inquiry); Up in the empty field brings the last request back | Done |
 | A-48 | Conversions in the launcher: « 5 km en mi », « 72 f to c », « 3,5 go en mo » (lengths, masses, volumes, data, times, speeds, temperatures), first and copied on Enter as the calculator's | Done |
 | A-49 | Sherlock from a selection and from a screenshot's thumbnail | Planned |
-| A-55 | More launcher sources: the windows open, the clipboard's history, emoji | Planned |
+| A-55 | More launcher sources: « Fenêtres » (the open windows by title or application, Enter brings one forward), « Presse-papiers » (the clipboard's history, Enter puts an item back), « Émojis » (1,906 emoji by their French CLDR names and keywords, Enter copies) | Done |
 | A-56 | The launcher's motion audited frame by frame and fixed: a row's tile, words, keys and veil fade and rise as one; no row travels across another, a new or moved one arrives in its slot (`motion::Appear::ROW`, `stagger`); the veil is under its row, slides only with the arrows (`spring::BRISK`); the panel fades out whole; Sherlock's panel's words fade in; reduced motion honoured | Done |
 | A-58 | A picture pasted in Sherlock's application (Ctrl+V) attached as a dropped one, copied files too; pictures seen by Sherlock: PNG, JPEG, GIF, WebP up to 3.75 MB given to Claude Code as images (`--input-format=stream-json`) after the request's text, under the attached files' rules and journal | Done |
+| A-59 | « Toujours autoriser » in the compositor's consent window: an action-level tool kept per tool and level (never destructive, never a plan), granted without the window afterwards, listed and taken back in Control Room › Sherlock (amendment of ADR 0031) | Done |
 | A-50 | Sherlock's application, a new look (1/4): it follows the appearance file (light, dark, automatic, faded; the Accessibility settings live); a round « Envoyer » / « Arrêter » button; icon buttons under an answer (copy, regenerate) and for the journal; « Nouvelle conversation » a quiet row; a request without an edge; a conversation opened rises as a page (`motion::Appear::PAGE`) | Done |
 | A-51 | Sherlock's application (2/4): an ended stream of steps folds into one line (« 3 étapes », a check or a cross) that opens it; live, each step shows, the consent waiting in amber in place (the consent window stays the compositor's, ADR 0058) | Done |
 | A-52 | Sherlock's application (3/4): the list's rows with their actions under the pointer or held by a right click (the star, the pen, the bin; « Échap » closes them), the words a search found in the accent in a row's title and line | Done |
 | A-53 | Sherlock's application (4/4): « Réglages » at the foot of the list, the model of Claude Code (default, Opus, Sonnet, Haiku) kept in `sherlock.conf` and passed by `sherlockd` as `--model` at the next request; the rest of his settings in Control Room | Done |
 | A-54 | The launcher started by a key opens with « Récents » too: it computed them only when a resident launcher was shown again | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
+
+## Sherlock v2
+
+The owner, on 15 December 2026: Sherlock's application should look and work like Codex and
+Claude Desktop, and Sherlock should be part of Inquiry and Evidence for real, visually and in
+what he does. The audit and the target are `docs/design/sherlock-v2.md`.
+
+| ID | Item | State |
+| --- | --- | --- |
+| SH-01 | Sherlock v2 designed: the application, Inquiry and Evidence compared with Claude Desktop, Codex, Cursor and Zed, the gaps ranked, the target drawn (`docs/design/sherlock-v2.md`) | Done |
+| SH-02 | The application in three zones: the list the whole height, folded by Ctrl + B; the header as the title bar; the column and the composer at 720; the context panel (project, plan as a checklist, files, journal), beside or over the conversation | Planned |
+| SH-03 | The composer: its row (« + » through the portal's file chooser, the model, send and stop), two lines at rest, the keys; the welcome around it with suggestions from the machine | Planned |
+| SH-04 | Messages: no header per answer, code cards with colours, « Copier » and « Insérer », the writing caret, tables | Planned |
+| SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Planned |
+| SH-06 | Mentions with « @ » (files, folders, windows, applications) and the mode « Agir » or « Expliquer » (read tools only, in `sherlockd`) | Planned |
+| SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd`, unified or side by side, in the thread and the panel | Planned |
+| SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
+| SH-09 | Sherlock in Inquiry: a panel per tab, what it sees with consent, « Insérer » and « Exécuter », « Demander à Sherlock » on a selection; « Corriger » and `#` in it | Planned |
+| SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Planned |
+| SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Planned |
 
 ## J5 and J6: our own base
 
@@ -444,7 +465,8 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | S-16 | Multilib: Arch's `[multilib]` repository, on the key and on installed systems (migration `0010-multilib`), no 32-bit package installed until Steam (J-12) | Done (#683) |
 | S-17a, S-17b | Our desktop in packages: greeter and mascot packaged, greetd set up, `/usr/lib/sherlockos`; the key and the disk boot to our login screen | Done (#519, #520) |
 | S-18 | Docker Engine, Compose, cgroups v2: the daemon started with the system, the administrators in the group `docker`, its data in subvolumes of its own | Done (#682) |
-| S-40 | Memory swap (ADR 0071): zram by default (`zram-generator`, half the memory up to 8 GiB, zstd, the kernel tuned as Pop!_OS), then a swap file of 4 to 8 GiB in its own subvolume `@swap` at priority 10, made by the installer and the migration `0016-swap` on a disk with 64 GiB free; « Mémoire d'échange » in Control Room's « À propos » | In review |
+| S-40 | Memory swap (ADR 0071): zram by default (`zram-generator`, half the memory up to 8 GiB, zstd, the kernel tuned as Pop!_OS), then a swap file of 4 to 8 GiB in its own subvolume `@swap` at priority 10, made by the installer and the migration `0016-swap` on a disk with 64 GiB free; « Mémoire d'échange » in Control Room's « À propos » | Done (#1140) |
+| S-40b | The migration `0016-swap` turns zram's swap on at once (`dev-zram0.swap`), not only its device | In review |
 | S-19a to S-19d | Automatic updates: `sherlockos-update` follows the signed index, installs at the time set with snapshots before and after, its service and notifications, the weekly move of the Arch archive date | Done (#509, #510, #511, #521) |
 | S-25c to S-25j | Updates without installing again: the installed system follows `[sherlockos]`, migrations of what no package owns, the upgrade test from the last preview, GRUB written again, Flatpak, `.pacnew` files, firmware told (ADR 0052, proposed) | Done (#636 to #644) |
 | S-26 | The everyday programs with the desktop: a browser, a terminal, Flatpak and printing | Done (#648) |
@@ -532,6 +554,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-14 | Inquiry takes the files a Flatpak application drags: the document portal's key read with the list, the paths the portal gives for it typed (`RetrieveFiles`), the list as before without it | Done |
 | T-06b | Inquiry shows the notifications programs ask for (OSC 777 `notify`, OSC 9), which pass through `ssh`: a remote command's end told, by hand or from the remote `~/.bashrc` (snippet in `docs/terminal.md`); only when the window or the pane is elsewhere, one every 3 s a pane at most | Done |
 | T-15 | Inquiry's choices assumed, as the owner asked (« comme les ligatures, active par défaut »): JetBrains Mono's ligatures and the commands asked in words (`#`) on by default, the second when Sherlock's service is there; `inquiry.conf` now keeps only what the user chose (`version = 2`), so an explicit « off » stays and those who never chose get the new defaults; the empty prompt says « # pour demander une commande à Sherlock »; the first request waits on a card that says what is sent where (the words and the folder's name, to Sherlock then Claude Code), with « Demander » and « Désactiver » | Done |
+| T-16 | The remote workspace, planned and its store ready (`docs/design/remote-workspace.md`: Termius, Royal TSX, Tabby, Warp, Transmit 5 and Cyberduck against what we have, and the lots T-15 to T-22, E-38 to E-41); `remote-hosts` version 2 and its migration: a host's protocol (Evidence's FTP, WebDAV, SMB too, never written for OpenSSH), group, system, identity, port forwarding rules, startup command, variables, agent forwarding, text size, folder and bookmarks; identities apart from hosts, snippets and the connections' history beside them; `probe`, whether a host answers and the system its SSH banner names; Inquiry's form keeps what it does not show | Done |
 
 ## Store
 
@@ -627,8 +650,9 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-00 | The audit and the plan: surfaces, windows without our style, motion (what exists, what is missing, reduced motion), consistency, the comparison, the direction (motion principles and tokens, materials, sound, micro-interactions), the lots | Done |
 | UX-01 | SherlockOS's polkit agent for the desktop session, in place of KDE's: the application that asks, the action in a plain sentence, the fingerprint reader, a shake on a wrong password; migration for installed systems | Done |
 | UX-02 | The motion system: role tokens, `shake`, `Appear` and `stagger` helpers; one shake instead of four; windows open and close at once under « Réduire les animations »; Supplies' pages | Done |
-| UX-03 | Reduced motion everywhere: springs and fades settle at once, the compositor's slides, the programs that never read the setting | Planned |
+| UX-03 | Reduced motion everywhere: springs and fades settle at once, the compositor's slides, the programs that never read the setting | Done (UX-03a, UX-03b) |
 | UX-03a | Reduced motion, the first part of UX-03: the kit's `Animation` and `Fade` are at their target at once when nothing may move (`motion::still`), with `Fade::always` for a fade that is the message and `motion::eased`, `motion::share` for a movement timed by hand; the whole compositor follows (snap, workspaces, Mission Control, on-screen display, arrival, curtain) | Done |
+| UX-03b | Reduced motion, the rest of UX-03: the game mode and the companion follow the appearance file (Sherlock's application since A-50), the screen-share picker reads it when it opens; the dock's bounce (its dot says it instead) and smoke, the game mode's tweens, the lock screen's fades, the launcher's and Control Room's rows are still. Left: the login screen, which has no user's file to read | Done |
 | UX-04 | What the keyring and GnuPG ask (a keyring's password, a new one, a GPG passphrase) is asked by our sheet: `sherlockos-auth` serves gcr's prompter, and `pinentry-gnome3` asks through it (`docs/auth-agent.md`) | Done |
 | UX-04b | The keyring opens at the login, a part of UX-04: two `optional` lines of `pam_gnome_keyring` in greetd's PAM service, written by `sherlockos-login-keyring` (`apply`, `remove`, `status`; nothing else of the file touched, a file set by hand or of another layout left as it is), by the install recipe on a new system and by the migration `0016-login-keyring` on one installed before. The user's journey logs in on the login screen and finds the « login » keyring unlocked; the upgrade test compares the service's lines with a new installation's. What to do if a login breaks: `docs/greeter.md`. Not tried on a real machine yet | Done |
 | UX-04c | The keyring follows a password that changes: an `optional` `password` line of `pam_gnome_keyring` in `/etc/pam.d/passwd` (the `shadow` package's file, which Control Room goes through for the user's own password), and what to do for an account's password set by an administrator through AccountsService. Today the keyring keeps the password of before and asks for it at the first secret | Planned |
@@ -638,8 +662,9 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | In progress (UX-07a, UX-07b) |
 | UX-07a | The access sheet, a first part of UX-07: what an application is allowed (the microphone, the camera, the speakers, the position) is asked by `sherlock-portal --ask` in our words, no longer by a GTK dialog; only a click allows, after a delay; GTK's backend takes the question when the sheet cannot show (`docs/portal.md`) | Done |
 | UX-07b | Who the user is, a second part of UX-07: an application that asks for the user's name and picture (`org.freedesktop.impl.portal.Account`) is asked by the access sheet, which says who would be told and the application's own reason; told only after « Partager »; read from AccountsService; GTK's backend takes the call when the sheet cannot show (`docs/portal.md`) | Done |
-| UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | In progress (UX-08a) |
+| UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Done (UX-08a, UX-08b) |
 | UX-08a | Errors in our words, a first part of UX-08: the kit's `component::failure` (the sentence, the tool's line under « Détails »); the installer says a closed password question, a refused authorization, and a step's failure by its cause (the engine's `failed` event carries it), and offers « Réessayer » when nothing started | Done |
+| UX-08b | Errors in our words, the rest of UX-08: `sherlock_ui::said` names what a line of `gio`, of `bsdtar`, of the system or of Docker means; Evidence says a server that is not reached, an archive that is not read and a refusal of the system in its words (the line goes to the journal), the Lab a refusal of Docker (its line under « Détails ») | Done |
 | UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | In progress (UX-09a, UX-09b, UX-09c) |
 | UX-09a | Supplies' keyboard, a first part of UX-09: Escape goes back one thing at a time (the plan asked, the sheet, the search), Ctrl + F goes to the search field, Tab and Shift + Tab move the focus | Done |
 | UX-09b | Supplies and the Lab without a pointer: Supplies' cards, tiles, rows and link are stops of Tab, the arrows go from card to card, what takes the focus is scrolled into view; the Lab reads Tab, Shift + Tab and Escape (it read no key). In the kit: `focus::advance_seen`, `reveal`, `on_arrow`, `grid_step`, `Stops`, and `probe` for the tests (a click every few pixels against Enter on every stop) | Done |
@@ -659,8 +684,9 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-20 | GTK and Qt applications: our font, icons, accent, contrast and animation settings | Planned |
 | UX-21 to UX-24 | Polish: the sound set, micro-interactions, materials and hairlines, icons | Planned |
 | UX-25 to UX-29 | What would make it ours: motion with an origin, the case in the bar, the lens, the action panel, undo instead of confirm | Planned |
-| UX-30 | The saved Wi-Fi networks apart from the others, in the bar's list and in Control Room, where every saved one is listed and managed (forgotten, joined automatically or not, metered, its password shown) | In progress (UX-30a) |
+| UX-30 | The saved Wi-Fi networks apart from the others, in the bar's list and in Control Room, where every saved one is listed and managed (forgotten, joined automatically or not, metered, its password shown) | Done |
 | UX-30a | The bar's Wi-Fi list in its parts, a first part of UX-30: the network in use, « Réseaux connus » (the saved ones around), « Autres réseaux » by signal with « Autre réseau… », then « Réglages Wi-Fi… »; a saved network around is never the one cut from a long list (`network::arranged`) | Done |
+| UX-30b | Control Room's « Réseau », the second part of UX-30: the networks around in the bar's parts, and « Réseaux enregistrés », every Wi-Fi connection NetworkManager keeps, around or not, in the order it tries them (`autoconnect-priority`, then the last one used); each opens on « Rejoindre automatiquement », « Connexion limitée », its password (shown after polkit's `org.sherlockos.wifi.show-password`, hidden again by itself) and « Oublier ce réseau », which asks first (`system_services::saved_wifi`, `docs/control-room.md`) | Done |
 
 ## Dynamic lock
 
@@ -673,9 +699,9 @@ presence never unlocks.
 | DL-01 | ADR 0074: a session service without privilege, the link kept without a profile, the signal read over HCI, the timings, lock only, the edge cases, iPhone and Android | Done (#1163) |
 | DL-02 | The setting `dynamic-lock.conf` and the presence state machine (near, weak, away, the notification, « Annuler », armed or not), tested with a fake clock; the locker, which can only lock | Done (#1172) |
 | DL-03a | The service's parts: the L2CAP link and the signal over HCI, BlueZ's view and reasons, the notification with « Annuler », the service joining them; tested on a private bus with a fake BlueZ, a fake notification daemon and a fake locker | Done (#1180) |
-| DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | Planned |
+| DL-03b | `sherlockos-dynamic-lock`: the program, the lock mark, sleep, the state on the session bus, started with the desktop session (not the game mode) | In review (#1190) |
 | DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Done (#1194) |
-| DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | In review (#1201) |
+| DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Done (#1201) |
 
 ## Beyond the first beta
 
