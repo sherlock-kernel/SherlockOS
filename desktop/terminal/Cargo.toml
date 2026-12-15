@@ -46,6 +46,8 @@ libc = "=0.2.191"
 remote-hosts = { path = "../remote-hosts" }
 # The desktop's notification that a click opens (lot T-06, `notify::send_clickable`, Q-286).
 system-services = { path = "../system-services" }
+# xdg-open in a systemd scope of its own for a `file://` link (lot T-07).
+mime-apps = { path = "../mime-apps" }
 # The menus in the bar (`com.canonical.dbusmenu`), as Evidence exports them (same version).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 tracing = "=0.1.44"

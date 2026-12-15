@@ -10,6 +10,7 @@ pub mod context;
 pub mod dnd;
 pub mod dropped;
 pub mod explain;
+pub mod files;
 pub mod grid;
 pub mod help;
 pub mod history;
