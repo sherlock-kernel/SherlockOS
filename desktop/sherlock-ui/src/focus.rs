@@ -524,6 +524,27 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Focusable<'_, Message>
                     return;
                 }
             }
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(named),
+                modifiers,
+                ..
+            }) if state.focused && modifiers.is_empty() => {
+                let arrow = match named {
+                    Named::ArrowLeft => Some(Arrow::Left),
+                    Named::ArrowRight => Some(Arrow::Right),
+                    Named::ArrowUp => Some(Arrow::Up),
+                    Named::ArrowDown => Some(Arrow::Down),
+                    _ => None,
+                };
+                let sent = arrow
+                    .zip(self.on_arrow.as_ref())
+                    .and_then(|(arrow, to)| to(arrow));
+                if let Some(message) = sent {
+                    shell.publish(message);
+                    shell.capture_event();
+                    return;
+                }
+            }
             // Like `:focus-visible` in a browser: the mouse clears the ring.
             Event::Mouse(mouse::Event::ButtonPressed(_)) => state.focused = false,
             _ => {}

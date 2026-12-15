@@ -197,12 +197,19 @@ impl App {
                 summary.title.clone()
             };
             let id = sherlock_conversations::Id::parse(&summary.id);
-            list = list.push(look::conversation_row(
-                title,
-                second_line(summary, excerpt, when),
-                active,
-                id.map(Message::Open),
-            ));
+            // The words a search found, in the accent (lot A-52).
+            let line = second_line(summary, excerpt, when).map(|line| {
+                match ranked && excerpt.is_some_and(|e| e == line) {
+                    true => highlights(&line, &self.query),
+                    false => vec![(line, false)],
+                }
+            });
+            let title = match ranked {
+                true => highlights(&title, &self.query),
+                false => vec![(title, false)],
+            };
+            let row = look::conversation_row_found(title, line, active, id.map(Message::Open));
+            list = list.push(self.with_actions(&summary.id, row));
         }
         if !projects_first {
             list = list.push(Space::new().height(look::DAY_PADDING));
@@ -864,6 +871,89 @@ fn mark() -> Element<'static, Message> {
     .spacing(metrics::GAP_TIGHT)
     .align_y(Alignment::Center)
     .into()
+}
+
+impl App {
+    /// A row of the list with its actions (lot A-52): under the pointer, or held open by a
+    /// right click, the star, the pen and the bin beside it.
+    fn with_actions<'a>(
+        &'a self,
+        id: &str,
+        row: sherlock_ui::component::Control<'a, Message>,
+    ) -> Element<'a, Message> {
+        let shown = self.hovered.as_deref() == Some(id) || self.menu.as_deref() == Some(id);
+        let mut line = iced::widget::Row::new()
+            .push(row)
+            .align_y(Alignment::Center)
+            .spacing(metrics::GAP_TIGHT / 2.0);
+        if shown {
+            for (glyph, label, action) in row_actions(self.is_pinned(id)) {
+                line = line.push(ui::icon_button(
+                    glyph,
+                    label,
+                    Some(Message::Row(id.to_owned(), action)),
+                ));
+            }
+        }
+        mouse_area(line)
+            .on_enter(Message::Hover(id.to_owned()))
+            .on_exit(Message::Unhover(id.to_owned()))
+            .on_right_press(Message::RowMenu(id.to_owned()))
+            .into()
+    }
+}
+
+/// A row's actions, in order (lot A-52): the star that pins it or unpins it (`pinned`), the
+/// pen that renames it, the bin that deletes it.
+pub fn row_actions(
+    pinned: bool,
+) -> [(sherlock_ui::icon::Icon, &'static str, crate::app::RowAction); 3] {
+    use crate::app::RowAction;
+    use sherlock_ui::icon::Icon;
+    let pin = match pinned {
+        true => t::UNPIN.get(),
+        false => t::PIN.get(),
+    };
+    [
+        (Icon::Star, pin, RowAction::Pin),
+        (Icon::Compose, t::RENAME.get(), RowAction::Rename),
+        (Icon::Trash, t::DELETE.get(), RowAction::Delete),
+    ]
+}
+
+/// `line` in pieces, each with whether a word of `query` is there (lot A-52): compared as the
+/// search does, in lower case and without accents, one character of `line` at a time.
+pub fn highlights(line: &str, query: &str) -> Vec<(String, bool)> {
+    use sherlock_conversations::fold::fold;
+    // Each character's folded form, and where it starts in the folded line.
+    let chars: Vec<char> = line.chars().collect();
+    let mut folded = String::new();
+    let mut starts = Vec::with_capacity(chars.len());
+    for c in &chars {
+        starts.push(folded.len());
+        folded.push_str(&fold(&c.to_string()));
+    }
+    let mut found = vec![false; chars.len()];
+    for word in query.split_whitespace().map(fold).filter(|w| !w.is_empty()) {
+        let mut from = 0;
+        while let Some(at) = folded[from..].find(&word) {
+            let (begin, end) = (from + at, from + at + word.len());
+            for (index, start) in starts.iter().enumerate() {
+                if *start >= begin && *start < end {
+                    found[index] = true;
+                }
+            }
+            from = end;
+        }
+    }
+    let mut pieces: Vec<(String, bool)> = Vec::new();
+    for (c, on) in chars.into_iter().zip(found) {
+        match pieces.last_mut() {
+            Some((words, was)) if *was == on => words.push(c),
+            _ => pieces.push((c.to_string(), on)),
+        }
+    }
+    pieces
 }
 
 /// Days since 1970 in the local time zone, for `epoch`.

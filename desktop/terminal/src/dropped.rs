@@ -18,6 +18,26 @@ pub const TEXTS: [&str; 4] = [
     "STRING",
 ];
 
+/// The document portal's key for the files a Flatpak application drags (lot T-14): its own
+/// paths mean nothing outside its sandbox, the portal gives the ones that do.
+pub const PORTAL: &str = "application/vnd.portal.filetransfer";
+/// The name the key had before.
+pub const PORTAL_OLD: &str = "application/vnd.portal.files";
+
+/// The portal's type among `types`, if the source offers one.
+pub fn portal_type(types: &[String]) -> Option<&'static str> {
+    [PORTAL, PORTAL_OLD]
+        .into_iter()
+        .find(|wanted| types.iter().any(|t| t == wanted))
+}
+
+/// The key in the bytes of the portal's type: text, maybe ended by a NUL.
+pub fn portal_key(bytes: &[u8]) -> Option<String> {
+    let key = std::str::from_utf8(bytes).ok()?;
+    let key = key.trim_end_matches('\0').trim();
+    (!key.is_empty() && !key.contains('\0')).then(|| key.to_owned())
+}
+
 /// Most files taken from one drop.
 pub const MAX_FILES: usize = 10_000;
 
@@ -32,11 +52,12 @@ pub enum Dropped {
 }
 
 /// The type a drop is read in among `types`: the list of files first (Evidence offers it with
-/// its text), then text, then a picture alone. `None`: nothing Inquiry can type.
+/// its text), then text, then a picture alone, then the portal's key alone (`dnd.rs` asks for
+/// it with the others when it is there). `None`: nothing Inquiry can type.
 pub fn chosen(types: &[String]) -> Option<&'static str> {
     std::iter::once(URI_LIST)
         .chain(TEXTS)
-        .chain(std::iter::once(PNG))
+        .chain([PNG, PORTAL, PORTAL_OLD])
         .find(|wanted| types.iter().any(|t| t == wanted))
 }
 
@@ -232,6 +253,23 @@ pub fn cd_command(folder: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_portal_s_key_is_read_and_preferred_to_the_sandbox_s_paths() {
+        let types = |list: &[&str]| list.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            portal_type(&types(&[URI_LIST, PORTAL, "text/plain"])),
+            Some(PORTAL)
+        );
+        assert_eq!(portal_type(&types(&[PORTAL_OLD])), Some(PORTAL_OLD));
+        assert_eq!(portal_type(&types(&[URI_LIST])), None);
+        assert_eq!(chosen(&types(&[PORTAL, URI_LIST])), Some(URI_LIST));
+        assert_eq!(chosen(&types(&[PORTAL])), Some(PORTAL));
+        assert_eq!(portal_key(b"1234567\0").as_deref(), Some("1234567"));
+        assert_eq!(portal_key(b" \0"), None);
+        assert_eq!(portal_key(b"12\x0034"), None);
+        assert_eq!(portal_key(b"\xff\xfe"), None);
+    }
 
     #[test]
     fn an_alt_drop_goes_to_the_folder_dropped_or_to_the_file_s() {

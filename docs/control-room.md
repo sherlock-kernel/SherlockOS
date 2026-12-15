@@ -969,7 +969,9 @@ chosen: lot D-26q, "Light mode" in `docs/compositor.md`):
 - reduce transparency: every glass of the palette opaque, laid over the desktop color (the
   compositor has no blur to replace: the veil is the glass itself);
 - increase contrast: the opaque glass, borders and dividers two and a half times as present,
-  the secondary texts as the primary ones (`Palette::contrasted`);
+  the secondary texts as the primary ones, and the edge of every control at 5.9 to 1 at
+  least, in the dark theme too, where a field and a toggle that is off have none otherwise
+  (`Palette::contrasted`; the edges since lot UX-10, see `docs/sherlock-ui.md`);
 - reduced effects, the light mode of the J3 plan: a shrink and fade instead of the genie,
   Sherlock as his still picture on the lock screen, Mission Control's thumbnails without their
   live windows; no effects: none of these animations at all.

@@ -78,8 +78,16 @@ in place: the consent itself is the compositor's window, which the application n
 Inquiry's panel shows the steps unfolded. Test `the_steps_fold_once_the_request_ended`,
 capture `sherlock-app-steps-folded`.
 
-**Coming** (A-52, A-53): the list's rows with their actions on hover; a settings panel with
-Claude Code's model.
+**The list's rows** (lot A-52). Under the pointer, or held open by a right click, a row shows
+its actions beside it: the star that pins it or unpins it, the pen that renames it, the bin that
+deletes it (`view::row_actions`, `Message::Row`). Renaming and deleting open the conversation and
+ask in its header, as before; « Échap » closes the actions held open first. A search tells the
+words it found apart, in the accent and semibold, in a row's title and in its line, compared as
+the service compares them, without case nor accents (`view::highlights`, on
+`sherlock_conversations::fold`). Tests `a_row_s_actions_show_on_hover_and_act_on_its_conversation`
+and `the_words_found_are_told_apart`; capture `sherlock-app-row-actions`.
+
+**Coming** (A-53): a settings panel with Claude Code's model.
 
 ## The conversation view (lot A-34)
 
