@@ -1188,6 +1188,15 @@ the window itself and answers (`consent.rs`):
   « Maintenir » button, held for 1.5 s to confirm it. « Autoriser » (or Enter) accepts the
   plan, Escape or « Refuser » refuses it: `{"id", "decision", "held": [bool]}`, `held` naming
   the destructive steps confirmed; one not confirmed is asked again when its call comes.
+- **« Toujours autoriser »** (lot A-59, the amendment of ADR 0031): at the left of the buttons,
+  as plain as « Refuser », for a single action whose tool's name is shown as it came; never for
+  a destructive call nor a plan, and never by a key. A click, once armed, keeps the tool in
+  `sherlock-allowed.conf` (`desktop_config::consent`) and grants the call, with the requests of
+  the same tool waiting behind it; the hint says it can be taken back in Control Room ›
+  Sherlock. The file is read at each request (`State::set_consent_allowed_file`, the session's
+  set by `udev.rs` and `winit.rs`, none in the tests unless they set one): a kept action is
+  granted without the window, a plan of reads and kept actions too. Test
+  `always_allow_keeps_an_action_and_never_a_destructive_call`.
   Tests: `a_plan_is_shown_whole_and_each_destructive_step_is_held_on_its_own` (the sentences
   and the summary); `sherlock_ui::consent_steps` (each template in French and English, a hostile
   value escaped and cut, a value that tries to open a pill of its own); `sherlockd`'s

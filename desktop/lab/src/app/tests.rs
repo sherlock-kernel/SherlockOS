@@ -188,7 +188,7 @@ fn docker_missing_stopped_and_closed_are_said_apart() {
         shows(
             &app,
             "Il n'est pas dans le groupe docker. Un administrateur peut l'y ajouter avec \
-             «\u{a0}sudo gpasswd -a alex docker\u{a0}» ; déconnecte-toi ensuite, puis reconnecte-toi."
+             «\u{a0}sudo gpasswd -a alex docker\u{a0}»\u{a0}; déconnecte-toi ensuite, puis reconnecte-toi."
         ),
         "what to do names the account"
     );
@@ -447,7 +447,32 @@ fn an_action_goes_to_docker_once_and_its_refusal_is_said() {
         db.clone(),
         Err(Failure::Refused("port is already allocated".into())),
     ));
-    assert!(shows(&app, "Docker a refusé : port is already allocated"));
+    // Lot UX-08: what happened in our words, not Docker's line, which « Détails » unfolds.
+    assert!(shows(
+        &app,
+        "Un autre programme utilise déjà un port de ce conteneur. Arrête-le, puis réessaie."
+    ));
+    assert!(!shows(&app, "port is already allocated"));
+    let unfold: Vec<Message> = {
+        let mut ui = simulator(&app);
+        ui.click("Détails")
+            .expect("« Détails » is under the sentence");
+        ui.into_messages().collect()
+    };
+    assert!(
+        matches!(unfold[..], [Message::FailureDetails]),
+        "{unfold:?}"
+    );
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "port is already allocated"));
+    assert!(shows(&app, "Masquer les détails"));
+    // A refusal the Lab has no sentence for: a plain one, the line still under « Détails ».
+    let _ = app.update(Message::Acted(
+        db.clone(),
+        Err(Failure::Refused("OCI runtime create failed".into())),
+    ));
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "OCI runtime create failed"), "folded again");
     let _ = app.update(Message::Acted(db, Err(Failure::Gone)));
     assert!(shows(&app, "Ce conteneur n'existe plus."));
 
@@ -640,9 +665,9 @@ fn images_are_a_shelf_removed_pruned_and_pulled() {
     assert_eq!(app.docker.confirm, None, "used by two containers");
     let node = Removal::Image(format!("sha256:{}", id("2b")));
     let _ = app.update(dock(Dock::Ask(node.clone())));
-    assert!(shows(&app, "Supprimer node:22, node:lts ?"));
+    assert!(shows(&app, "Supprimer node:22, node:lts\u{a0}?"));
     let _ = app.update(dock(Dock::Cancel));
-    assert!(!shows(&app, "Supprimer node:22, node:lts ?"));
+    assert!(!shows(&app, "Supprimer node:22, node:lts\u{a0}?"));
     let _ = app.update(dock(Dock::Ask(node.clone())));
     let _ = app.update(dock(Dock::Confirm));
     assert_eq!(app.docker.removing, Some(node.clone()));
@@ -655,7 +680,7 @@ fn images_are_a_shelf_removed_pruned_and_pulled() {
     let _ = app.update(dock(Dock::Ask(Removal::UnusedImages)));
     assert!(shows(
         &app,
-        "Supprimer toutes les images qu'aucun conteneur n'utilise ? Il faudra les télécharger de nouveau."
+        "Supprimer toutes les images qu'aucun conteneur n'utilise\u{a0}? Il faudra les télécharger de nouveau."
     ));
     let _ = app.update(dock(Dock::Confirm));
     let _ = app.update(dock(Dock::Removed(
@@ -669,7 +694,12 @@ fn images_are_a_shelf_removed_pruned_and_pulled() {
         Removal::Cache,
         Err(Failure::Refused("builder busy".into())),
     )));
-    assert!(shows(&app, "Docker a refusé : builder busy"));
+    // Lot UX-08: a plain sentence, Docker's own words under « Détails ».
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "builder busy"));
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "builder busy"));
+    let _ = app.update(Message::FailureDetails);
 
     // A pull: a name Docker could not take is said at once; one that it can, pulled.
     let _ = app.update(dock(Dock::PullName("Python 3".into())));
@@ -705,7 +735,7 @@ fn what_a_container_uses_and_docker_s_own_network_stay() {
     let _ = app.update(dock(Dock::Ask(Removal::Volume("shop_db".into()))));
     assert_eq!(app.docker.confirm, None, "mounted");
     let _ = app.update(dock(Dock::Ask(Removal::Volume("abandoned".into()))));
-    assert!(shows(&app, "Supprimer abandoned ?"));
+    assert!(shows(&app, "Supprimer abandoned\u{a0}?"));
     let _ = app.update(dock(Dock::Cancel));
     let _ = app.update(dock(Dock::Shelf(Shelf::Networks)));
     let found = docker_engine::resources::read(&app.paths.socket);
@@ -859,7 +889,12 @@ fn a_compose_project_is_stopped_and_started_again() {
         "shop".into(),
         Err("no such service: db".into()),
     )));
-    assert!(shows(&app, "Docker a refusé : no such service: db"));
+    // Lot UX-08: a plain sentence, Docker's own words under « Détails ».
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "no such service: db"));
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "no such service: db"));
+    let _ = app.update(Message::FailureDetails);
     // A name Compose could not have given is never run.
     assert!(super::docker::compose_run(&app.docker.docker, "-rm", &compose, true).is_err());
     let _ = std::fs::remove_dir_all(&dir);
@@ -883,7 +918,7 @@ fn a_running_container_shows_its_processor_and_memory() {
     )])));
     assert!(shows(&app, "Mémoire 200 Mio sur 2 Gio"));
     let _ = app.update(dock(Dock::Stats(vec![(front, stats(1_250, 12_000))])));
-    assert!(shows(&app, "Processeur 50 % · 200 Mio sur 2 Gio"));
+    assert!(shows(&app, "Processeur 50\u{a0}% · 200 Mio sur 2 Gio"));
 }
 
 #[test]
@@ -1020,7 +1055,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "en marche",
         "figé",
         "arrêté",
-        "Processeur 12 % · 340 Mio sur 4 Gio",
+        "Processeur 12\u{a0}% · 340 Mio sur 4 Gio",
         "Réseau limité à 10 domaines",
         "~/Projets/site partagé en écriture",
         "5800 → 127.0.0.1:41234",
@@ -1226,7 +1261,7 @@ fn an_action_fits_the_state_and_waits_for_the_engine() {
     let _ = app.update(bac(Bac::AskRemove("essai".into())));
     assert!(shows(
         &app,
-        "Supprimer essai avec son disque et ses instantanés ?"
+        "Supprimer essai avec son disque et ses instantanés\u{a0}?"
     ));
     let _ = app.update(bac(Bac::Do("essai".into(), Act::Remove)));
     assert_eq!(app.sandboxes.busy, Some(("essai".into(), Act::Remove)));
@@ -1440,7 +1475,7 @@ fn a_template_makes_its_project_in_one_click() {
     for line in [
         "Modèles de projet",
         "Outil Rust en ligne de commande",
-        "Conteneur de dev : rust:1",
+        "Conteneur de dev\u{a0}: rust:1",
         "Page web statique",
         "Application Java avec Maven",
     ] {
@@ -1509,7 +1544,7 @@ fn a_template_makes_its_project_in_one_click() {
         "the version mise installs, as the dev container's"
     );
     let _ = app.update(Message::ProjectMade("web", Ok(web)));
-    assert!(shows(&app, "Sans dépôt git : git n'est pas installé."));
+    assert!(shows(&app, "Sans dépôt git\u{a0}: git n'est pas installé."));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1522,7 +1557,7 @@ fn a_template_with_a_database_brings_its_compose_file_and_recipes() {
     for line in [
         "API Spring Boot avec PostgreSQL",
         "API Node.js avec PostgreSQL",
-        "Conteneur de dev : maven:3-eclipse-temurin-21",
+        "Conteneur de dev\u{a0}: maven:3-eclipse-temurin-21",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
@@ -1734,7 +1769,7 @@ fn a_project_is_named_placed_and_never_written_over() {
     let _ = app.update(Message::ProjectMade("python", Err(Failure::Exists)));
     assert!(shows(
         &app,
-        "Un dossier de ce nom existe déjà ici : rien n'a été remplacé."
+        "Un dossier de ce nom existe déjà ici\u{a0}: rien n'a été remplacé."
     ));
     assert!(app.projects.form.is_some(), "the form stays, to rename");
     let _ = app.update(Message::CancelProject);

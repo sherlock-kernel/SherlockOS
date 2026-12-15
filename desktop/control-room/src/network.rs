@@ -9,7 +9,9 @@ use iced::futures::Stream;
 use iced::futures::channel::mpsc;
 use system_services::bus;
 use system_services::network::{self, Credentials, Network, Outcome, Wifi};
-use system_services::{Problem, Result};
+use system_services::saved_wifi::{self, Saved};
+use system_services::secret::Secret;
+use system_services::{Problem, Result, authority};
 
 /// How often the page reads the Wi-Fi again while it is open: the networks around change.
 pub const READ_EVERY: Duration = Duration::from_secs(5);
@@ -77,6 +79,43 @@ pub async fn forget(ssid: String) -> Result<()> {
         return Err(Problem::Absent(ssid));
     }
     network::forget(&bus, &ssid).await
+}
+
+/// Every saved Wi-Fi network, around or not, in the order NetworkManager tries them.
+pub async fn saved() -> Result<Vec<Saved>> {
+    let bus = bus::system().await?;
+    saved_wifi::list(&bus).await
+}
+
+/// Whether the saved network of `path` is joined by itself.
+pub async fn set_auto(path: String, on: bool) -> Result<()> {
+    let bus = bus::system_for_actions().await?;
+    saved_wifi::set_auto(&bus, &path, on).await
+}
+
+/// Whether the saved network of `path` counts as metered.
+pub async fn set_metered(path: String, on: bool) -> Result<()> {
+    let bus = bus::system_for_actions().await?;
+    saved_wifi::set_metered(&bus, &path, on).await
+}
+
+/// Forgets the saved network of `path`.
+pub async fn forget_saved(path: String) -> Result<()> {
+    let bus = bus::system_for_actions().await?;
+    saved_wifi::forget(&bus, &path).await
+}
+
+/// The password kept for the saved network of `path`, once polkit let it be shown (the
+/// session's sheet asks): `Refused` when it did not, `None` when no password is kept. Without
+/// polkit's answer nothing is read.
+pub async fn password(path: String) -> Result<Option<Secret>> {
+    let bus = bus::system_for_actions().await?;
+    if !authority::authorized(&bus, authority::SHOW_WIFI_PASSWORD).await? {
+        return Err(Problem::Refused(String::from(
+            authority::SHOW_WIFI_PASSWORD,
+        )));
+    }
+    saved_wifi::password(&bus, &path).await
 }
 
 /// A unit every `READ_EVERY`, on a thread that ends once nobody listens.
