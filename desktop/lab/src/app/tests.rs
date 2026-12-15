@@ -277,7 +277,7 @@ fn the_window_speaks_english_too() {
 /// The captures of each state, in both themes, on a 1920 × 1080 screen and in a small window.
 #[test]
 fn captures_of_the_lab() {
-    sherlock_ui::motion::set_reduced(true);
+    sherlock_ui::motion::set_thread_still(Some(true));
     let mut app = lab(Paths::default());
     let states = [
         ("reading", None),
