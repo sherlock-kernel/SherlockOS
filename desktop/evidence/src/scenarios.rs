@@ -759,7 +759,7 @@ fn devices_mount_open_unmount_and_eject_through_their_source() {
     assert_eq!(bench.app.location, Location::Folder(point.clone()));
     assert!(bench.app.volumes[0].mount_point.is_some());
 
-    // Its menu offers to open, unmount and eject it.
+    // Its menu offers to open it, here or in a new tab (lot E-37), unmount and eject it.
     bench.send(Message::DeviceMenu("/sda1".into()));
     let labels: Vec<_> = bench
         .app
@@ -770,7 +770,24 @@ fn devices_mount_open_unmount_and_eject_through_their_source() {
             _ => None,
         })
         .collect();
-    assert_eq!(labels, ["Ouvrir", "Démonter", "Éjecter"]);
+    assert_eq!(
+        labels,
+        [
+            "Ouvrir",
+            "Ouvrir dans un nouvel onglet",
+            "Démonter",
+            "Éjecter"
+        ]
+    );
+    let mounted = bench.app.volumes[0]
+        .mount_point
+        .clone()
+        .map(Location::Folder);
+    bench.send(Message::Run(crate::app::Command::OpenInNewTab));
+    assert_eq!(bench.app.tab_list().len(), 2);
+    assert_eq!(Some(bench.app.location.clone()), mounted);
+    bench.send(Message::Run(crate::app::Command::CloseTab));
+    bench.send(Message::DeviceMenu("/sda1".into()));
     bench.press(Named::Escape);
 
     // Ejecting leaves the volume first, then it disappears.
@@ -2354,6 +2371,200 @@ fn tabs_keep_their_folders() {
     bench.ctrl("w");
     assert_eq!(bench.app.tab_list().len(), 4);
     let _ = bench.app.view();
+}
+
+/// Lot E-37: the tabs are found as in the Finder and Nautilus. The menus of the bar open,
+/// close and go through them; a tab's right-click menu closes it, closes the others,
+/// duplicates it and moves it to a new window; « Ouvrir dans un nouvel onglet » on a folder and
+/// on a place of the sidebar, Ctrl+click on a place, Ctrl+double-click on a folder, the middle
+/// button on a place; « Afficher la barre d'onglets » shows it with one tab.
+#[test]
+fn tabs_are_found_in_the_menus_and_their_own() {
+    use crate::app::Command;
+    use crate::menubar::{Action, tree};
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("tabs-menus");
+    fs::create_dir_all(bench.path("projet/docs")).expect("folder");
+    bench.press(Named::F5);
+    let projet = Location::Folder(bench.path("projet"));
+    let src = Location::Folder(bench.path("projet/src"));
+    let home = Location::Folder(bench.path(""));
+    // The bar's menus: « Nouvel onglet » in « Fichier », the tab bar in « Présentation », the
+    // next tab in « Fenêtre », greyed with one tab.
+    let root = tree(&bench.app.menubar_state());
+    let label = |root: &crate::menubar::Node, id: i32| {
+        fn find(node: &crate::menubar::Node, id: i32) -> Option<&crate::menubar::Node> {
+            if node.id == id {
+                return Some(node);
+            }
+            node.children.iter().find_map(|c| find(c, id))
+        }
+        find(root, id).map(|n| (n.label, n.enabled, n.action.clone()))
+    };
+    let file: Vec<_> = root.children[0].children.iter().map(|n| n.label).collect();
+    assert!(file.contains(&t::NEW_TAB.get()) && file.contains(&t::CLOSE_TAB.get()));
+    assert_eq!(label(&root, 45).map(|l| l.0), Some(t::SHOW_TAB_BAR.get()));
+    assert_eq!(
+        label(&root, 91).map(|l| (l.0, l.1)),
+        Some((t::NEXT_TAB.get(), false))
+    );
+    let new_tab = label(&root, 21).and_then(|l| l.2);
+    assert_eq!(new_tab, Some(Action::Run(Command::NewTab)));
+    bench.send(Message::Run(Command::NewTab));
+    assert_eq!(bench.app.tab_list(), [projet.clone(), projet.clone()]);
+    let root = tree(&bench.app.menubar_state());
+    assert_eq!(label(&root, 91).map(|l| l.1), Some(true));
+    bench.send(Message::Run(Command::PreviousTab));
+    assert_eq!(bench.app.tabs.active, 0);
+    bench.send(Message::Run(Command::NextTab));
+    assert_eq!(bench.app.tabs.active, 1);
+    bench.send(Message::Run(Command::CloseTab));
+    assert_eq!(bench.app.tab_list().len(), 1);
+    assert!(!bench.app.bar_shown());
+
+    // « Afficher la barre d'onglets »: the bar with one tab, its words turned to « Masquer ».
+    bench.send(Message::Run(Command::ToggleTabBar));
+    assert!(bench.app.bar_shown());
+    let root = tree(&bench.app.menubar_state());
+    assert_eq!(label(&root, 45).map(|l| l.0), Some(t::HIDE_TAB_BAR.get()));
+    let _ = bench.app.view();
+
+    // A folder's menu: « Ouvrir dans un nouvel onglet », shown there.
+    bench.select("src");
+    bench.send(Message::RightClick(bench.app.selection.cursor()));
+    let labels = menu_labels(&bench.app.menu_items(true));
+    assert_eq!(labels[..2], [t::OPEN.get(), t::OPEN_IN_NEW_TAB.get()]);
+    bench.send(Message::Run(Command::OpenInNewTab));
+    assert_eq!(bench.app.tab_list(), [projet.clone(), src.clone()]);
+    assert_eq!(bench.app.location, src);
+
+    // A tab's menu: new, duplicate, move to a window, close, close the others.
+    bench.send(Message::TabMenu(0));
+    let labels = menu_labels(&bench.app.menu_items(false));
+    assert_eq!(
+        labels,
+        [
+            t::NEW_TAB.get(),
+            t::DUPLICATE_TAB.get(),
+            t::TAB_TO_WINDOW.get(),
+            t::CLOSE_TAB.get(),
+            t::CLOSE_OTHER_TABS.get(),
+        ]
+    );
+    bench.send(Message::Run(Command::DuplicateTab));
+    assert_eq!(
+        bench.app.tab_list(),
+        [projet.clone(), projet.clone(), src.clone()]
+    );
+    assert_eq!(bench.app.tabs.active, 1, "the copy is shown");
+    assert!(bench.app.tabs.menu.is_none());
+    // Moved to a new window: another Evidence starts on it, the tab leaves this one.
+    bench.app.evidence_program = Some(PathBuf::from("true"));
+    bench.send(Message::TabMenu(2));
+    bench.send(Message::Run(Command::TabToWindow));
+    assert_eq!(bench.app.tab_list(), [projet.clone(), projet.clone()]);
+    // « Fermer les autres onglets » on the first: it stays alone, shown.
+    bench.send(Message::Run(Command::NewTab));
+    bench.send(Message::TabMenu(0));
+    bench.send(Message::Run(Command::CloseOtherTabs));
+    assert_eq!(bench.app.tab_list(), std::slice::from_ref(&projet));
+    // One tab: nothing to close beside it, nothing to move.
+    bench.send(Message::TabMenu(0));
+    let labels = menu_labels(&bench.app.menu_items(false));
+    assert!(labels.contains(&format!("-{}", t::CLOSE_OTHER_TABS.get())));
+    assert!(labels.contains(&format!("-{}", t::TAB_TO_WINDOW.get())));
+    bench.send(Message::CloseMenu);
+
+    // A place of the sidebar: its menu, then in a new tab, shown.
+    bench.send(Message::PlaceMenu(home.clone()));
+    let labels = menu_labels(&bench.app.menu_items(false));
+    assert_eq!(labels, [t::OPEN.get(), t::OPEN_IN_NEW_TAB.get()]);
+    bench.send(Message::Run(Command::OpenInNewTab));
+    assert_eq!(bench.app.tab_list(), [projet.clone(), home.clone()]);
+    assert_eq!(bench.app.location, home);
+    // Ctrl+click on a place: in a new tab; the middle button: in a tab behind.
+    bench.send(Message::Modifiers(Modifiers::CTRL));
+    bench.send(Message::OpenPlace(projet.clone()));
+    bench.send(Message::Modifiers(Modifiers::empty()));
+    assert_eq!(bench.app.tab_list().len(), 3);
+    assert_eq!(bench.app.location, projet);
+    bench.send(Message::PlaceTab(home.clone()));
+    assert_eq!(bench.app.tab_list().len(), 4);
+    assert_eq!(bench.app.location, projet);
+    // A click alone goes there, in the same tab.
+    bench.send(Message::OpenPlace(home.clone()));
+    assert_eq!(bench.app.tab_list().len(), 4);
+    assert_eq!(bench.app.location, home);
+
+    // Ctrl+double-click on a folder: in a new tab, shown.
+    bench.send(Message::Go(projet.clone()));
+    bench.send(Message::Modifiers(Modifiers::CTRL));
+    bench.click("docs");
+    bench.click("docs");
+    bench.send(Message::Modifiers(Modifiers::empty()));
+    assert_eq!(bench.app.tab_list().len(), 5);
+    assert_eq!(
+        bench.app.location,
+        Location::Folder(bench.path("projet/docs"))
+    );
+    // Ctrl+Page Down and Ctrl+Page Up go from tab to tab, as Ctrl+Tab.
+    let active = bench.app.tabs.active;
+    bench.key(Key::Named(Named::PageDown), Modifiers::CTRL);
+    assert_eq!(bench.app.tabs.active, (active + 1) % 5);
+    bench.key(Key::Named(Named::PageUp), Modifiers::CTRL);
+    assert_eq!(bench.app.tabs.active, active);
+    let _ = bench.app.view();
+}
+
+/// Lot E-37: the tabs are saved as they change, and open again at launch, the one shown last
+/// shown, a folder gone left out; the setting that turns it off is remembered.
+#[test]
+fn the_tabs_come_back_at_launch() {
+    use crate::app::Command;
+    let mut bench = Bench::new("tabs-session");
+    let file = bench.path("config/evidence/tabs");
+    let settings = bench.path("config/evidence/settings");
+    bench.app.tabs.file = Some(file.clone());
+    bench.app.prefs = Some(settings.clone());
+    let projet = Location::Folder(bench.path("projet"));
+    let src = Location::Folder(bench.path("projet/src"));
+    let gone = bench.path("projet/gone");
+    fs::create_dir_all(&gone).expect("folder");
+    bench.press(Named::F5);
+    bench.ctrl("t");
+    bench.select("src");
+    bench.press(Named::Enter);
+    bench.send(Message::Run(Command::NewTab));
+    bench.send(Message::Go(Location::Folder(gone.clone())));
+    bench.send(Message::SwitchTab(1));
+    let saved = crate::session::read(&file);
+    assert_eq!(
+        saved.tabs,
+        [projet.clone(), src.clone(), Location::Folder(gone.clone())]
+    );
+    assert_eq!(saved.active, 1);
+    // The next launch: the folder removed meanwhile is left out, « src » shown again.
+    fs::remove_dir(&gone).expect("remove");
+    let mut next = Bench::new("tabs-session-next");
+    next.app.restore_tabs(crate::session::read(&file));
+    next.press(Named::F5);
+    assert_eq!(next.app.tab_list(), [projet.clone(), src.clone()]);
+    assert_eq!(next.app.location, src);
+    assert!(next.names().is_empty(), "src is empty");
+    // « Rouvrir les onglets au lancement » turned off, and the bar shown: both remembered.
+    bench.send(Message::Run(Command::ToggleRestoreTabs));
+    bench.send(Message::Run(Command::ToggleTabBar));
+    let read = crate::prefs::read(&settings);
+    assert!(!read.restore_tabs && read.tab_bar);
+    assert_eq!(read.preview, Some(bench.app.show_preview));
+    let root = crate::menubar::tree(&bench.app.menubar_state());
+    let window = &root.children[4];
+    assert!(
+        window
+            .children
+            .iter()
+            .any(|n| n.id == 94 && n.check == Some(false))
+    );
 }
 
 /// Ctrl+Z undoes a rename, a move to the trash and a new folder, Ctrl+Maj+Z redoes them
@@ -4310,4 +4521,95 @@ fn dragging_still_works_after_a_click_and_a_shift_click_through_the_widgets() {
     through_widgets(&mut bench, at(5), vec![down()]);
     through_widgets(&mut bench, (at(5).0, at(5).1 + 40.0), vec![]);
     assert_eq!(dragged(&sent).map(|d| d.len()), Some(9));
+}
+
+/// The window drawn at `scale` over a background of `under`, as the compositor would over the
+/// desktop: RGBA rows from the top.
+fn over(app: &App, scale: f32, under: iced::Color) -> ::image::RgbaImage {
+    use iced::advanced::renderer::{Headless, Style};
+    use iced::mouse;
+    use iced_test::core::theme::Base;
+    use iced_test::core::{clipboard, time, window};
+    use iced_test::runtime::{UserInterface, user_interface};
+    let (width, height) = metrics::REFERENCE_WINDOW;
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    // The simulator loads the fonts of the settings, once for the process.
+    let _ = simulator::Simulator::with_size(settings, (width, height), app.view());
+    let mut renderer = iced_test::futures::futures::executor::block_on(
+        <iced_test::renderer::Renderer as Headless>::new(
+            typography::UI,
+            Pixels(typography::UI_SIZE),
+            std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+        ),
+    )
+    .expect("renderer");
+    let mut ui = UserInterface::build(
+        app.view(),
+        iced::Size::new(width, height),
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[Event::Window(window::Event::RedrawRequested(
+            time::Instant::now(),
+        ))],
+        mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    let theme = theme::window_theme();
+    let base = theme.base();
+    ui.draw(
+        &mut renderer,
+        &theme,
+        &Style {
+            text_color: base.text_color,
+        },
+        mouse::Cursor::Unavailable,
+    );
+    let physical = iced::Size::new(
+        (width * scale).round() as u32,
+        (height * scale).round() as u32,
+    );
+    let rgba = renderer.screenshot(physical, scale, under);
+    ::image::RgbaImage::from_raw(physical.width, physical.height, rgba).expect("capture")
+}
+
+/// Beside Evidence's glass sidebar, the desktop showed through a column of the window (lots
+/// E-22, Q-289): right of the glass, no pixel changes when the window is drawn over black, then
+/// over white, at 100, 125, 150 and 200 %, in both themes.
+#[test]
+fn no_desktop_shows_between_the_sidebar_and_the_listing() {
+    for which in [Theme::Light, Theme::Dark] {
+        let _theme = crate::testing::in_theme(which);
+        let mut bench = Bench::new("seam");
+        // No fade under way: both drawings show the same window.
+        bench.app.settle();
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let black = over(&bench.app, scale, iced::Color::BLACK);
+            let white = over(&bench.app, scale, iced::Color::WHITE);
+            let edge = (metrics::SIDEBAR_WIDTH * scale).ceil() as u32;
+            let through: Vec<_> = black
+                .enumerate_pixels()
+                .filter(|(x, y, b)| {
+                    let w = white.get_pixel(*x, *y);
+                    *x >= edge && (0..3).any(|i| w[i].abs_diff(b[i]) > 2)
+                })
+                .map(|(x, y, _)| (x, y))
+                .collect();
+            assert!(
+                through.is_empty(),
+                "{which:?} at {scale}: the desktop shows through {} pixels, first {:?}",
+                through.len(),
+                &through[..through.len().min(8)]
+            );
+        }
+    }
 }

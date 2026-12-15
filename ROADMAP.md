@@ -188,6 +188,7 @@ on the desktop, is still to be checked on the reference laptop.
 | D-51, D-52 | The dock reachable over the launcher; a click on the downloads stack opens it, the next folds it back | Done (#689, #692) |
 | D-74 | Each window under its application: its sandbox, its names, its scope, its program (`sherlock_shell_v1` version 11 gives the process); applications installed during the session read at once; an open application without entry kept in the dock through an entry made for it | In review |
 | D-77 | Icons at one optical size in the dock, the launcher and the Applications view: margin cropped, shape read from its coverage (square, round, glyph), each shape scaled to look as large as the others, as macOS's grid | In review |
+| UI-16 | The dock legible on any background, a white window as a black wallpaper: a darker backing under its glass, a dark rim outside its border, a soft shadow that fades as it hides; the launcher's and the clipboard panel's light border firmer | Done (#1107) |
 | D-21j, D-21k, D-21k2a to D-21k2d | The trash and the downloads stack at the end of the dock, as macOS's: menu, stack icon, fan, grid or list, drag out of the stack | Done |
 | D-21l, D-21m | Icons shrink when they do not fit, a click on Sherlock opens the launcher | Done |
 | Q-60, Q-69, Q-73 | The dock's saver, theme icons for the trash and the stack, the downloads as a fan whatever their count | Done |
@@ -262,6 +263,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-30 | Type-ahead: typing a name on the list goes to the item, case and accents aside, the same letter again to the next | In review |
 | E-31 | « Propriétés »'s captures held still: fixed dates, place and owner, no tolerance | Done (#1080) |
 | E-32 | « Réseau » by names: mDNS, WS-Discovery metadata, NetBIOS, reverse DNS, kept a while; only machines that share over SMB; the first 5, the others behind « Tous les appareils »; the address on hover, an icon by kind | Done (#1085) |
+| E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
@@ -488,10 +490,14 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-04 | The saved SSH hosts, one store for Inquiry and Evidence's SFTP (`desktop/remote-hosts`, `docs/remote-hosts.md`): a JSON file, written for OpenSSH in `~/.ssh/sherlockos-hosts` included once from `~/.ssh/config` without touching hand-written entries; import of `~/.ssh/config` and `known_hosts`; secrets in the keyring; host keys checked (new, known, changed); ed25519 keys made with the passphrase typed on a pseudo-terminal | Done |
 | Q-287 | Super + V opens the clipboard panel again: it opens its layer-shell surface on the shell socket (`shell_protocol::connect`), the only one that offers layer-shell since D-46, and says what is missing in the log instead of panicking; a compositor test checks that the program Super + V starts finds layer-shell and the history on its connection | In review |
 | Q-288 | Paste into the bar's fields: the Wi-Fi password and the hidden network's name take Ctrl+V and the middle button; the bar served no clipboard (`disable_clipboard` since D-20, before it had a field). Control Room's clipboard thread moved to `sherlock_ui::text_clipboard`, served on the bar's connection to the shell socket, asleep until a field asks; password fields still never copy nor cut out. Tests: a paste into a secure field, and an anchored surface of the shell socket offered the clipboard on focus | Done (#1092) |
+| Q-289 | No gap between Control Room's sidebar and its page: the translucent line between the glass sidebar and the page lay on the window's transparent surface, and the desktop showed through it on a pixel's width (as in Evidence before E-22). `sherlock_ui::glass::sidebar_window` lays both windows: the body painted in one piece right of the glass, from top to bottom, so no fractional scale opens a seam either. Lab, Store, Sherlock and Inquiry paint their whole window on one body: not affected. Tests: the window over black then white at 100, 125, 150 and 200 %, both themes, in sherlock-ui, Control Room and Evidence | Done (#1103) |
 | T-05 | Inquiry's SSH hosts, as Termius: Ctrl+Shift+H lists them (favourites, then recent), Enter opens a tab named and colored after the host; a form to add and edit them, make an ed25519 key, copy it and install it with `ssh-copy-id`; secrets from the keyring through `SSH_ASKPASS`; a new or changed host key shown plainly before connecting; import from `~/.ssh` | Done |
 | T-06 | Inquiry tells the end of a command of 10 s or more when its window is elsewhere: a notification (« Commande terminée », « Commande en échec », the command and its status) that brings Inquiry forward and shows the command's tab; and the plan of what comes (`docs/terminal.md`, « Coming », T-07 to T-14) | Done |
 | T-07 | Inquiry opens a `file://` link on Ctrl+click: a folder in Evidence, a document in its application, never a program (its folder instead); only this machine's files, from a pane that runs here | Done |
 | T-08 | Inquiry opens the links programs mark (OSC 8: `ls --hyperlink`, GCC, systemd): underlined over their whole text with Ctrl held, opened on Ctrl+click under the rules of the other links | Done |
+| T-09 | Inquiry goes from block to block: Ctrl+Shift+Up/Down (or a click on a header) choose a command's block, its edge in the accent, and its list scrolls to it; copying the output (Ctrl+Shift+C with nothing selected, the palette, the menu) and running again take the chosen block | Done |
+| T-07b | Inquiry and files: an Alt+drop of a folder (or a file's) runs `cd` to it at an empty prompt; a click on a folder's pill opens it in Evidence; with Ctrl held the links of finished blocks show and open (addresses, OSC 8, the paths an output names such as `src/main.rs:12:5`, only when they exist) | Done |
+| T-13 | Inquiry speaks kitty's keyboard protocol to the programs that ask for it (Neovim, Helix, Kakoune, fish 4): Esc, Ctrl+I and Shift+Enter told apart, repeats and releases, alternate keys, every key as a code with its text | Done |
 
 ## Store
 
@@ -548,7 +554,7 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | --- | --- | --- |
 | UX-00 | The audit and the plan: surfaces, windows without our style, motion (what exists, what is missing, reduced motion), consistency, the comparison, the direction (motion principles and tokens, materials, sound, micro-interactions), the lots | Done |
 | UX-01 | SherlockOS's polkit agent for the desktop session, in place of KDE's: the application that asks, the action in a plain sentence, the fingerprint reader, a shake on a wrong password; migration for installed systems | Planned |
-| UX-02 | The motion system: role tokens, `shake`, `Appear` and `stagger` helpers; one shake instead of four; windows open and close at once under « Réduire les animations »; Supplies' pages | Planned |
+| UX-02 | The motion system: role tokens, `shake`, `Appear` and `stagger` helpers; one shake instead of four; windows open and close at once under « Réduire les animations »; Supplies' pages | Done |
 | UX-03 | Reduced motion everywhere: springs and fades settle at once, the compositor's slides, the programs that never read the setting | Planned |
 | UX-04 | The keyring opens with the session; what is still asked (another keyring, a GPG passphrase) in our sheet | Planned |
 | UX-05 | A NetworkManager secret agent in our sheet: VPN, 802.1X, a Wi-Fi password that changed | Planned |

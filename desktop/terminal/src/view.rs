@@ -23,7 +23,7 @@ use crate::blocks::Block;
 use crate::grid::{self, Highlights};
 use crate::help::Help;
 use crate::input::Action;
-use crate::pane::{GridSize, Inside, Pane};
+use crate::pane::{GridSize, Inside, Pane, PaneId};
 use crate::project::{ServiceState, Toolchain};
 
 /// An icon of the board's own paths (`look::FLASK`, `look::PLUS`).
@@ -80,6 +80,20 @@ fn pill<'a>(kind: Pill, icon: Option<Icon>, label: String) -> Element<'a, Messag
         .padding([0.0, look::PILL_PADDING])
         .center_y(look::PILL_HEIGHT)
         .style(look::pill(kind))
+        .into()
+}
+
+/// The folder's pill of a block or of the prompt, that a click opens in the file manager (lot
+/// T-07b), for a pane of this machine.
+fn folder_pill<'a>(pane: &Pane, folder: &std::path::Path, label: String) -> Element<'a, Message> {
+    let shown = pill(Pill::Folder, Some(Icon::Folder), label);
+    if pane.inside.is_some() {
+        return shown;
+    }
+    button(shown)
+        .padding(0)
+        .style(|_, _| iced::widget::button::Style::default())
+        .on_press(Message::OpenFolder(pane.id, folder.to_path_buf()))
         .into()
 }
 
@@ -425,20 +439,30 @@ impl App {
     }
 
     /// The blocks of a pane, the running command's, and the prompt at the bottom.
+    ///
+    /// Each block's height is noted at layout, and the list has an id: the keyboard scrolls it
+    /// to the block it chooses (lot T-09).
     fn blocks_view<'a>(
         &'a self,
         pane: &'a Pane,
         keys: bool,
         size: GridSize,
     ) -> Element<'a, Message> {
+        use crate::place::{Placed, Spot};
+        let heights = &self.heights;
         let mut list = Column::new().spacing(look::BLOCK_GAP);
         for block in &pane.session.blocks {
-            list = list.push(self.block_view(pane, block));
+            list = list.push(Placed::height(
+                pane.id,
+                Spot::Block(block.id),
+                heights,
+                self.block_view(pane, block),
+            ));
         }
         if let Some(running) = &pane.session.running {
             let header = self.header(
-                running.directory.as_deref(),
-                running.branch.clone(),
+                pane,
+                (running.directory.as_deref(), running.branch.clone()),
                 &running.command,
                 look::status(None, false, running.started.elapsed()),
                 None,
@@ -448,12 +472,15 @@ impl App {
             let live = grid::grid(pane, keys, self.font_size, None, size)
                 .rows(rows)
                 .from_row(first);
-            list = list.push(
+            list = list.push(Placed::height(
+                pane.id,
+                Spot::Running,
+                heights,
                 container(column![header, live].spacing(look::BLOCK_ROW_GAP))
                     .padding([look::BLOCK_PADDING.0, look::BLOCK_PADDING.1])
                     .width(Length::Fill)
                     .style(look::block(false)),
-            );
+            ));
         }
         let (side, top) = look::BODY_PADDING;
         let list = sherlock_ui::scroll::scroll(list.padding(Padding {
@@ -463,7 +490,9 @@ impl App {
             left: side,
         }))
         .anchor_bottom()
+        .id(blocks_id(pane.id))
         .height(Length::Fill);
+        let list = Placed::height(pane.id, Spot::Area, heights, list);
         let mut column = Column::new().push(list).height(Length::Fill);
         if pane.session.running.is_none() {
             column = column.push(container(self.prompt(pane, keys, size)).padding([0.0, side]));
@@ -475,11 +504,12 @@ impl App {
             .into()
     }
 
-    /// A block's header: the folder, the branch, the command; its status and its buttons.
+    /// A block's header: the folder (a click opens it) and the branch, the command; its status
+    /// and its buttons.
     fn header<'a>(
         &self,
-        directory: Option<&std::path::Path>,
-        branch: Option<String>,
+        pane: &Pane,
+        (directory, branch): (Option<&std::path::Path>, Option<String>),
         command: &str,
         status: String,
         failed: Option<bool>,
@@ -490,11 +520,7 @@ impl App {
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
         if let Some(directory) = directory {
-            line = line.push(pill(
-                Pill::Folder,
-                Some(Icon::Folder),
-                folder_name(directory),
-            ));
+            line = line.push(folder_pill(pane, directory, folder_name(directory)));
         }
         if let Some(branch) = branch {
             line = line.push(pill(Pill::Branch, None, branch));
@@ -525,6 +551,8 @@ impl App {
 
     fn block_view<'a>(&'a self, pane: &'a Pane, block: &'a Block) -> Element<'a, Message> {
         let id = pane.id;
+        let chosen = pane.session.chosen == Some(block.id);
+        let failed = block.failed();
         let mut body = Column::new().spacing(look::BLOCK_ROW_GAP);
         if !block.command.is_empty() {
             let failed = block.code.map(|code| code != 0);
@@ -540,21 +568,30 @@ impl App {
                     Message::Block(id, block.id, BlockAction::Rerun),
                 ),
             ];
-            body = body.push(self.header(
-                block.directory.as_deref(),
-                block.branch.clone(),
-                &block.command,
-                look::status(block.code, block.finished, block.duration),
-                failed,
-                buttons,
-            ));
+            // A click on the header chooses the block (lot T-09).
+            body = body.push(
+                iced::widget::mouse_area(self.header(
+                    pane,
+                    (block.directory.as_deref(), block.branch.clone()),
+                    &block.command,
+                    look::status(block.code, block.finished, block.duration),
+                    failed,
+                    buttons,
+                ))
+                .on_press(Message::Block(id, block.id, BlockAction::Choose)),
+            );
         } else {
             body = body.push(small(t::INTRO.get(), color::palette().text_tertiary));
         }
         let fold = block.fold();
         if fold.shown > 0 {
             let rows = &block.output.rows[fold.hidden..];
-            body = body.push(crate::output::output(rows, self.font_size, (id, block.id)));
+            body = body.push(crate::output::output(
+                rows,
+                self.font_size,
+                (id, block.id),
+                block.directory.as_deref(),
+            ));
         }
         if fold.hidden > 0 {
             body = body.push(small_button(
@@ -578,7 +615,13 @@ impl App {
         container(body)
             .padding([look::BLOCK_PADDING.0, look::BLOCK_PADDING.1])
             .width(Length::Fill)
-            .style(look::block(block.failed()))
+            .style(move |theme| {
+                if chosen {
+                    look::chosen_block(failed)(theme)
+                } else {
+                    look::block(failed)(theme)
+                }
+            })
             .into()
     }
 
@@ -694,11 +737,8 @@ impl App {
             .spacing(look::PILL_GAP)
             .align_y(Alignment::Center);
         if let Some(folder) = pane.folder() {
-            segments = segments.push(pill(
-                Pill::Folder,
-                Some(Icon::Folder),
-                crate::context::tilde(&folder),
-            ));
+            let label = crate::context::tilde(&folder);
+            segments = segments.push(folder_pill(pane, &folder, label));
         }
         if let Some(git) = &context.git
             && let Some(name) = context.branch()
@@ -1223,4 +1263,9 @@ fn rule_vertical<'a>() -> Element<'a, Message> {
 /// The entries and the separators of the menu.
 fn entries_count(menu: &Menu) -> (usize, usize) {
     if menu.link.is_some() { (10, 4) } else { (8, 3) }
+}
+
+/// The id of the list of blocks of pane `pane`, that the keyboard scrolls (lot T-09).
+pub fn blocks_id(pane: PaneId) -> iced::widget::Id {
+    iced::widget::Id::from(format!("blocks-{pane}"))
 }

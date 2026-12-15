@@ -10,6 +10,7 @@ programs now open him with a request already written, and the context of where i
 | A failed unit or a full disk (`sherlockd --watch`) | « Expliquer », « Réparer » on the notification | Ask what happened without changing anything, or ask for a plan |
 | A failed update (`sherlockos-update-notify`) | « Expliquer », « Réparer » | The same, from the update's journal |
 | Inquiry (terminal), « Expliquer la dernière erreur » (button, Ctrl+Shift+X, right-click menu, a failed block's « Expliquer » and « Corriger ») | The last command and its output, bounded and masked, in fences (`docs/terminal.md`) | See « Inquiry » below: same service, same display, same consents; the request is sent on the click, in a panel of the terminal |
+| Super + S, the Copilot key, the assistant key (lot A-42) | His panel in the launcher, at once; over a search being typed, the query handed to him | Nothing written: the field waits; the typed query is sent, as Tab sends it |
 | The bar's Sherlock menu | « Demander à Sherlock », first entry | His panel as it was left; the entry says what he is doing |
 
 ## How it works
