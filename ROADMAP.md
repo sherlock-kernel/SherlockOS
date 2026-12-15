@@ -494,6 +494,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-06 | Inquiry tells the end of a command of 10 s or more when its window is elsewhere: a notification (« Commande terminée », « Commande en échec », the command and its status) that brings Inquiry forward and shows the command's tab; and the plan of what comes (`docs/terminal.md`, « Coming », T-07 to T-14) | Done |
 | T-07 | Inquiry opens a `file://` link on Ctrl+click: a folder in Evidence, a document in its application, never a program (its folder instead); only this machine's files, from a pane that runs here | Done |
 | T-08 | Inquiry opens the links programs mark (OSC 8: `ls --hyperlink`, GCC, systemd): underlined over their whole text with Ctrl held, opened on Ctrl+click under the rules of the other links | Done |
+| T-09 | Inquiry goes from block to block: Ctrl+Shift+Up/Down (or a click on a header) choose a command's block, its edge in the accent, and its list scrolls to it; copying the output (Ctrl+Shift+C with nothing selected, the palette, the menu) and running again take the chosen block | Done |
 
 ## Store
 
