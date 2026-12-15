@@ -459,7 +459,10 @@ page opens (`src/about.rs`), each part left out when it cannot be read.
 - « Cet ordinateur »: the model from DMI (`/sys/class/dmi/id`: the maker as people say it, « Lenovo »
   for « LENOVO »; Lenovo's model is in `product_version`; what a firmware writes when nobody told
   it, « To Be Filled By O.E.M. », is left out), the processor and its logical cores
-  (`/proc/cpuinfo`), the memory (`MemTotal`, in GiB rounded up), each graphics card
+  (`/proc/cpuinfo`), the memory (`MemTotal`, in GiB rounded up), the « Mémoire d'échange » (lot
+  S-40, `docs/disk.md`: `/proc/swaps`, their sum, and in the help line zram « compressés en
+  mémoire », then the swap file « dans un fichier sur le disque », or a partition, each to a tenth
+  of GiB; « Aucune » without one; read only), each graphics card
   (`/sys/class/drm/card*`, named by its PCI ids in hwdata's `pci.ids`, a dependency of the
   package: « NVIDIA GeForce RTX 3060 Mobile / Max-Q »; its ids without the file), and the system
   disk, its size and free room (`statvfs` of `/`).

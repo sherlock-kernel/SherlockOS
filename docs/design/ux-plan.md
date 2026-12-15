@@ -34,14 +34,17 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-05 | A VPN's, a wired enterprise network's or a mobile connection's password is asked by our sheet (`sherlockos-auth` is NetworkManager's secret agent, `docs/auth-agent.md`); Wi-Fi secrets stay with the panels, which already ask them again when refused; a saved Wi-Fi network that fails alone and a list of the VPNs are UX-05b |
 | UX-06 | A device that asks to pair, and a service of a paired device that asks to connect, are asked by our sheet (`sherlockos-auth` is BlueZ's default agent, `docs/auth-agent.md`): the code, « Confirmer » alive after a delay, a pairing without a code still refused; the bar's own pairings stay in its panel |
 | UX-04 | The keyring's and GnuPG's questions are asked by our sheet: `sherlockos-auth` serves gcr's prompter (`org.gnome.keyring.SystemPrompter`), `pinentry-gnome3` asks through it. The keyring opening at login is UX-04b, its own pull request since it changes greetd's PAM service |
+| UX-04b | The password typed on the login screen opens the keyring: two `optional` lines in greetd's PAM service, on new and on installed systems (`docs/greeter.md`, with what to do if a login breaks). Tested in the virtual machines of the CI, not on a real machine yet. Left: the keyring does not follow a password that changes, which needs a line in another PAM file, `/etc/pam.d/passwd` (UX-04c) |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 | UX-09b | Supplies and the Lab can be used without a pointer: every card, tile, row and link of Supplies is a stop of Tab, the arrows move in the grid, the focus is scrolled into view; the Lab takes Tab and Escape. A test clicks all over each window and holds that the keyboard reaches the same. Left of UX-09: the kit's dropdown, slider and list button (UX-09c), the consent's hold (UX-09d) |
 | UX-09c | Sliders, dropdowns and list buttons take the keyboard in every program: Tab stops on them, the arrows change them. A dropdown changes in place and does not open at the keyboard (iced's menu reads no key): a menu of our own is left to do. Left of UX-09: the consent's hold (UX-09d) |
+| UX-30a | The bar's Wi-Fi list is in parts: the network in use, « Réseaux connus », « Autres réseaux » by signal, then « Réglages Wi-Fi… » (`docs/bar.md`). Control Room's list of every saved network is UX-30b |
 | UX-09d | Not written, waits for the owner: a destructive tool of Sherlock granted by Enter held 1.5 s. ADR 0031 decided that Enter does not grant it; a held key changes that guard against the model, so it is an amendment to decide, not a detail of the keyboard. To check first: no tool of Sherlock may press or hold a key while the window is shown |
 | UX-10 | In the light theme, what shows a control and its state reads at 3 to 1 at least (WCAG 1.4.11): an edge around a field, an empty check box and the track of a toggle that is off; a deeper green for a toggle that is on, a slider and a progress bar. « Augmenter le contraste » strengthens these edges in both themes. Tested (`every_control_is_seen_at_3_to_1`). Left to the author: the same four edges in the dark theme, which stay as the boards draw them without that setting |
+| UX-08a | The installer says its failures in our words: a closed password question (it was « exit status: 126 ») and a refused authorization, with « Réessayer » since nothing started; a step's failure by its cause (no room, a disk that answers with an error, busy, gone, read-only, the network), which the engine's `failed` event now carries. The program's line is under « Détails » (`component::failure`, for every program). Evidence and the Lab are the rest of UX-08 |
 
-Still as the audit says: the keyring that does not open with the session (UX-04b), the
-portals' other questions (UX-07), « Réduire les animations » in the rest of the compositor,
+Still as the audit says: the keyring that does not follow a password that changes (UX-04c),
+the portals' other questions (UX-07), « Réduire les animations » in the rest of the compositor,
 the shell and the applications (UX-03), and everything from UX-08 on.
 
 Open after UX-03: the login screen reads no appearance file (nobody is logged in), so it
@@ -414,6 +417,12 @@ the programs it touches and its row in `ROADMAP.md`. « Captures » are referenc
 | **UX-27** | The lens: `sherlock_ui::lens`, from Control Room's spotlight; Sherlock's answers and notifications can point at a setting, a file, a window | « Où est le réglage du pavé tactile ? » ends under the lens |
 | **UX-28** | The action panel: one key (Super + K) lists the actions of the selected row in the launcher, Evidence, Supplies and the Lab, from each program's own menu | The same key works in four programs |
 | **UX-29** | Undo instead of confirm: a toast with « Annuler » for the trash, a host or a conversation removed, a notification cleared | Three confirmations are gone |
+
+### Asked by the owner since the plan
+
+| Lot | Scope | Done when |
+| --- | --- | --- |
+| **UX-30** | The saved Wi-Fi networks apart from the others (15 December: « les wifi enregistrés gérés, ils sont pas séparés »). The bar's list: the network in use, « Réseaux connus », « Autres réseaux » by signal, « Réglages Wi-Fi… ». Control Room: the same parts in the networks around, and « Réseaux enregistrés », every saved connection whether around or not, each forgotten (confirmed), joined automatically or not, metered or not, its password shown after polkit, in the order NetworkManager tries them (`autoconnect-priority`, then the last one used) | A saved network out of reach is in « Réseaux enregistrés » and not in the networks around; tests on a stand-in for NetworkManager |
 
 ### Order
 

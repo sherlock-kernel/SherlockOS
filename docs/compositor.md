@@ -3043,9 +3043,10 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   of the session, and the variables it prints (`GNOME_KEYRING_CONTROL`…) are exported to the
   whole session. Without it, `kwalletd6` starts with the shell programs. On a bus of its own
   (see "D-Bus session bus"), the session does not reach the keyring or the wallet of a Plasma
-  session open beside it: it has its own keyring, whose password is asked the first time it is
-  unlocked (nothing unlocks it at login: the login screen's PAM module is not set up for this
-  session). Alone on the machine, the session uses the user's bus, and the keyring already
+  session open beside it: it has its own keyring. On an installed system, the password typed
+  on the login screen opens it (lot UX-04b, `docs/greeter.md`: greetd's PAM service starts
+  the daemon, and this `--start` hands it the session's bus); elsewhere its password is asked
+  the first time it is unlocked. Alone on the machine, the session uses the user's bus, and the keyring already
   running there, if any.
 - **Old X11 tray icons** (lot D-45b). Programs that only know the X11 tray (XEmbed), such as
   AnyDesk 7.1.4 with its `GtkStatusIcon`, would show no icon in the bar. When `xembedsniproxy`

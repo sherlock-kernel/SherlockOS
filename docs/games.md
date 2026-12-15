@@ -337,9 +337,16 @@ against (EAC errors).
   this to any source (`Source::leftovers`, `Source::uninstall_all`), the RSI Launcher being the
   only one to use it.
 
-Left for later: Star Citizen's art (SteamGridDB, with the other sources), the PTU, zram (the LUG recommends `zram-size = ram` and a swap file for 32 GB of RAM or less:
-a choice for the whole system, its own lot), the RSI Launcher's tray icon, and the screen the
-game goes full screen on (Wine's primary screen, as for every game through XWayland).
+Memory: the LUG recommends zram and a swap file for 32 GB of RAM or less. Every system has
+both since lot S-40 (`docs/disk.md`, ADR 0071): zram of half the memory, 8 GiB at most, then a
+swap file of the memory's size, 4 to 8 GiB, on a disk with 64 GiB free. `sherlockos-star-citizen`
+writes no swap settings of its own: a player who wants the LUG's `zram-size = ram` writes it in
+`/etc/systemd/zram-generator.conf`, which replaces SherlockOS's `/usr/lib/systemd/zram-generator.conf`
+whole (copy its `compression-algorithm = zstd` along), then restarts.
+
+Left for later: Star Citizen's art (SteamGridDB, with the other sources), the PTU, the RSI
+Launcher's tray icon, and the screen the game goes full screen on (Wine's primary screen, as for
+every game through XWayland).
 
 ## Heroic: Epic, GOG and Amazon (lot G-11)
 
