@@ -411,6 +411,26 @@ Code and Docker.
 | A-54 | The launcher started by a key opens with « Récents » too: it computed them only when a resident launcher was shown again | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
+## Sherlock v2
+
+The owner, on 15 December 2026: Sherlock's application should look and work like Codex and
+Claude Desktop, and Sherlock should be part of Inquiry and Evidence for real, visually and in
+what he does. The audit and the target are `docs/design/sherlock-v2.md`.
+
+| ID | Item | State |
+| --- | --- | --- |
+| SH-01 | Sherlock v2 designed: the application, Inquiry and Evidence compared with Claude Desktop, Codex, Cursor and Zed, the gaps ranked, the target drawn (`docs/design/sherlock-v2.md`) | Done |
+| SH-02 | The application in three zones: the list the whole height, folded by Ctrl + B; the header as the title bar; the column and the composer at 720; the context panel (project, plan as a checklist, files, journal), beside or over the conversation | Planned |
+| SH-03 | The composer: its row (« + » through the portal's file chooser, the model, send and stop), two lines at rest, the keys; the welcome around it with suggestions from the machine | Planned |
+| SH-04 | Messages: no header per answer, code cards with colours, « Copier » and « Insérer », the writing caret, tables | Planned |
+| SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Planned |
+| SH-06 | Mentions with « @ » (files, folders, windows, applications) and the mode « Agir » or « Expliquer » (read tools only, in `sherlockd`) | Planned |
+| SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd`, unified or side by side, in the thread and the panel | Planned |
+| SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
+| SH-09 | Sherlock in Inquiry: a panel per tab, what it sees with consent, « Insérer » and « Exécuter », « Demander à Sherlock » on a selection; « Corriger » and `#` in it | Planned |
+| SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Planned |
+| SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Planned |
+
 ## J5 and J6: our own base
 
 The base is Arch Linux (ADR 0040; kernels, NVIDIA modules and boot in ADR 0042, network in
