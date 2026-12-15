@@ -10,6 +10,10 @@
 //! primary selection (`iced_exwlshell::set_text_clipboard`), instead of smithay-clipboard's
 //! second state of the protocol over the same socket, which would mix up the offers the
 //! compositor creates.
+//!
+//! A paste (Ctrl+V in the field, lot A-58) takes what a drop takes: a copied picture (a
+//! screenshot, an image copied from a browser) is saved and attached, copied files are
+//! attached, and text is written, as `dropped::pasted` chooses.
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
@@ -155,6 +159,8 @@ struct Worker {
     reading: Vec<(WlDataOffer, (f32, f32))>,
     /// Where the reading threads hand what they read.
     reads: Option<mpsc::Sender<Read>>,
+    /// Where a pasted picture or files go: to the window, as a drop.
+    pasted: Option<stream::UnboundedSender<Drop>>,
     primary_manager: Option<PrimaryManager>,
     primary_device: Option<PrimaryDevice>,
     primary_offers: Vec<(PrimaryOffer, Vec<String>)>,
@@ -203,6 +209,7 @@ fn run(
     }
     let (reads, read) = mpsc::channel::<Read>();
     worker.reads = Some(reads);
+    worker.pasted = Some(drops.clone());
     loop {
         if let Err(error) = queue.dispatch_pending(&mut worker) {
             tracing::warn!(%error, "drag and drop and clipboard stopped");
@@ -355,21 +362,46 @@ impl Worker {
                 device.set_selection(Some(&source), serial);
             }
             Command::Read(Kind::Standard, reply) => {
-                let found = self
-                    .selection
-                    .as_ref()
-                    .and_then(|offer| Some((offer.clone(), text_type(self.types_of(offer))?)));
-                match found {
-                    Some((offer, mime)) => receive(
+                let found = self.selection.as_ref().and_then(|offer| {
+                    Some((offer.clone(), dropped::pasted(self.types_of(offer))?))
+                });
+                let Some((offer, mime)) = found else {
+                    let _ = reply.send(None);
+                    return;
+                };
+                if mime != dropped::PNG && mime != dropped::URI_LIST {
+                    receive(
                         |fd| offer.receive(mime.into(), fd),
                         move |bytes| {
                             let _ = reply.send(bytes.map(|b| String::from_utf8_lossy(&b).into()));
                         },
-                    ),
-                    None => {
-                        let _ = reply.send(None);
-                    }
+                    );
+                    return;
                 }
+                // A picture or files: attached, as dropped; addresses that are not files are
+                // text.
+                let pasted = self.pasted.clone();
+                receive(
+                    |fd| offer.receive(mime.into(), fd),
+                    move |bytes| match bytes.and_then(|bytes| content_of(mime, &bytes)) {
+                        Some(Dropped::Text(text)) => {
+                            let _ = reply.send(Some(text));
+                        }
+                        Some(dropped) => {
+                            let _ = reply.send(None);
+                            tracing::info!(?dropped, "pasted");
+                            if let Some(pasted) = pasted {
+                                let _ = pasted.unbounded_send(Drop {
+                                    at: (0.0, 0.0),
+                                    dropped,
+                                });
+                            }
+                        }
+                        None => {
+                            let _ = reply.send(None);
+                        }
+                    },
+                );
             }
         }
     }

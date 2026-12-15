@@ -15,6 +15,9 @@ consent-summary = { $steps ->
 }
 consent-allow = Allow
 consent-deny = Deny
+# Lot A-59: an action-level tool not asked again; taken back in Control Room › Sherlock.
+consent-always = Always allow
+consent-hint-always = This action changes your system. “Always allow” won't ask for it again: you can take this back in Control Room › Sherlock.
 consent-hold = Hold
 consent-approved = Approved
 consent-details = Details

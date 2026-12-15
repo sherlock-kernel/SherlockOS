@@ -22,6 +22,12 @@ compositor-plugged-change = Change
 ## On-screen display
 compositor-microphone-on = Microphone on
 compositor-microphone-off = Microphone off
+compositor-caps-lock-on = Caps Lock on
+compositor-caps-lock-off = Caps Lock off
+compositor-num-lock-on = Num Lock on
+compositor-num-lock-off = Num Lock off
+compositor-scroll-lock-on = Scroll Lock on
+compositor-scroll-lock-off = Scroll Lock off
 
 ## Screenshots
 compositor-screenshot-pictures-folder = Pictures
