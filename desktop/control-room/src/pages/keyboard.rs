@@ -1,8 +1,8 @@
 //! The Keyboard page: the layout, how a held key repeats, a field to try them, the keys X11
-//! applications hear behind another window (Discord's push to talk, lot J-16b), and the
-//! shortcuts of the desktop (`keyboard.conf`, read live by the compositor, lot D-26c).
+//! applications hear behind another window (Discord's push to talk, lot J-16b), Num Lock at the
+//! start (lot D-80c), and the shortcuts of the desktop (`keyboard.conf`, read live by the compositor, lot D-26c).
 
-use desktop_config::keyboard::X11Keys;
+use desktop_config::keyboard::{NumLock, X11Keys};
 use iced::widget::{Column, row, space};
 use iced::{Alignment, Element, Length};
 use sherlock_ui::component as ui;
@@ -56,6 +56,15 @@ impl App {
             let pick = self.message(Change::X11Keys(keys));
             (label, keys == kb.x11_keys, pick)
         });
+        let num_lock = [
+            (t::NUM_LOCK_AUTO, NumLock::Auto),
+            (t::NUM_LOCK_ON, NumLock::On),
+            (t::NUM_LOCK_OFF, NumLock::Off),
+        ]
+        .map(|(label, numlock)| {
+            let pick = self.message(Change::NumLock(numlock));
+            (label, numlock == kb.numlock, pick)
+        });
         let mut shortcuts = vec![self.row(
             Setting::Shortcuts,
             width,
@@ -92,13 +101,23 @@ impl App {
             ),
             self.card(
                 None,
-                vec![self.row(
-                    Setting::X11Keys,
-                    width,
-                    x11_keys_help(kb.x11_keys),
-                    ui::segmented(x11_keys.to_vec()),
-                    true,
-                )],
+                vec![
+                    self.row(
+                        Setting::X11Keys,
+                        width,
+                        x11_keys_help(kb.x11_keys),
+                        ui::segmented(x11_keys.to_vec()),
+                        true,
+                    ),
+                    // Num Lock at the start, the login screen's too (lot D-80c).
+                    self.row(
+                        Setting::NumLock,
+                        width,
+                        num_lock_help(kb.numlock),
+                        ui::segmented(num_lock.to_vec()),
+                        true,
+                    ),
+                ],
             ),
             self.card(None, shortcuts),
         ]
@@ -140,6 +159,15 @@ pub(crate) fn x11_keys_help(keys: X11Keys) -> &'static str {
         X11Keys::Never => t::X11_KEYS_NEVER_HELP.get(),
         X11Keys::Safe => t::X11_KEYS_SAFE_HELP.get(),
         X11Keys::All => t::X11_KEYS_ALL_HELP.get(),
+    }
+}
+
+/// What « Verr. Num au démarrage » does with `numlock`.
+pub(crate) fn num_lock_help(numlock: NumLock) -> &'static str {
+    match numlock {
+        NumLock::Auto => t::NUM_LOCK_AUTO_HELP.get(),
+        NumLock::On => t::NUM_LOCK_ON_HELP.get(),
+        NumLock::Off => t::NUM_LOCK_OFF_HELP.get(),
     }
 }
 
