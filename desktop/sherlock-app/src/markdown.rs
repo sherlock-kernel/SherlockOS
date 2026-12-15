@@ -1,6 +1,6 @@
 //! Sherlock's words as Markdown (lot A-28d2): the renderer the launcher shares
 //! (`sherlock_ui::sherlock::markdown`, lot A-31c); a link opens on a click only, a code block
-//! has its « Copier ».
+//! has its « Copier », and its « Insérer » that puts the code in the composer (lot SH-04).
 
 use iced::Element;
 use iced::widget::markdown::Item;
@@ -15,6 +15,10 @@ impl Actions for Message {
 
     fn copy(code: String) -> Option<Self> {
         Some(Message::Copy(code))
+    }
+
+    fn insert(code: String) -> Option<Self> {
+        Some(Message::Insert(code))
     }
 }
 
