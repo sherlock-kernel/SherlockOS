@@ -432,7 +432,10 @@ impl App {
             };
             let content = container(content);
             let content = match broadcast {
-                true => content.style(look::pane_broadcast(focused)),
+                // Room for the ring: a pane's own background would cover it.
+                true => content
+                    .padding(2.0 * metrics::BORDER_WIDTH)
+                    .style(look::pane_broadcast(focused)),
                 false => content.style(look::pane(focused && several)),
             };
             pane_grid::Content::new(content)

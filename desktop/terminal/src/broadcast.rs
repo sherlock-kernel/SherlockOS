@@ -85,7 +85,7 @@ impl App {
     pub fn broadcast_band(&self, count: usize) -> Element<'_, Message> {
         let p = color::palette();
         let line = row![
-            ui::icon(Icon::Network, metrics::ICON_SIZE, p.amber_text),
+            ui::icon(Icon::Keyboard, metrics::ICON_SIZE, p.amber_text),
             ui::body(sherlock_ui::t!("terminal-broadcast-on", count = count)).color(p.amber_text),
             space::horizontal(),
             ui::secondary_button(
