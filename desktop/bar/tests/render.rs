@@ -580,13 +580,14 @@ fn the_saved_networks_are_apart_from_the_others() {
             state.quick.tick(state.quick.now + Duration::from_secs(5));
             let mut ui =
                 Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            // Where each is laid out, whether the list shows it or keeps it for a scroll.
             let mut top = |text: &str| {
                 let found = ui
                     .find(text)
                     .unwrap_or_else(|_| panic!("{text} is missing"));
-                found.visible_bounds().expect("shown").y
+                found.bounds().y
             };
-            // From top to bottom, each under the one before.
+            // The list, from top to bottom, each under the one before.
             let order = [
                 "Maison",
                 "RÉSEAUX CONNUS",
@@ -596,13 +597,16 @@ fn the_saved_networks_are_apart_from_the_others() {
                 "Gare SNCF",
                 "Livebox-4F2A",
                 "Autre réseau…",
-                "Réglages Wi-Fi…",
             ];
             let tops: Vec<f32> = order.iter().map(|text| top(text)).collect();
             assert!(
                 tops.windows(2).all(|pair| pair[0] < pair[1]),
                 "{order:?} at {tops:?}"
             );
+            // « Réglages Wi-Fi… » is under the list, on the screen whatever the list holds.
+            let settings = ui.find("Réglages Wi-Fi…").expect("the settings' entry");
+            let settings = settings.visible_bounds().expect("always shown").y;
+            assert!(settings > tops[0], "{settings} under {}", tops[0]);
             assert_written(capture(ui, &format!("wifi-sections{suffix}")));
 
             // Nothing saved around but the one in use: no « Réseaux connus », and the others.
