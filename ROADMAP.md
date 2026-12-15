@@ -561,6 +561,23 @@ The AUR packages the user installed himself, updated after he read what changed 
 | - | Secure Boot with the machine's own keys (`sbctl`), the encrypted disk unlocked by the TPM2 | Planned (beta 2) |
 | S-30 | A base and modules (Office, Gaming, Development, Creation), chosen at the installation and changed in Control Room (ADR 0060) | ADR in `main` (#712); the lots planned |
 
+## Wireless earbuds
+
+Earbuds as on a Mac, AirPods first (ADR 0073): the battery of each earbud and of the case, the
+listening mode, wear detection that pauses and resumes, « Connecter » when the case opens, and
+calls that keep the earbuds in listening quality when the computer has a microphone.
+
+| ID | Item | State |
+| --- | --- | --- |
+| EB-01 | ADR 0073: a session service, one interface and a family per protocol, the microphone policy, the case opening, Fast Pair's feasibility | In review |
+| EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames | Planned |
+| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | Planned |
+| EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
+| EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
+| EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
+| EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Planned |
+| EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Planned |
+
 ## Interface and experience
 
 The audit of every surface, of its motion and of the windows without our style, the direction and
