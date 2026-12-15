@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- A saved Wi-Fi network's password shown in Control Room's network page (lot UX-30).
+     Control Room asks polkit before it reads the password from NetworkManager and puts it on
+     the screen: an administrator's password, every time, as a password manager asks before
+     it shows one. Nothing runs as root for it: the action has no program, Control Room checks
+     it for itself (`system_services::authority`). NetworkManager's own policy still decides
+     who may read the secret. -->
+<policyconfig>
+  <vendor>SherlockOS</vendor>
+  <vendor_url>https://github.com/sherlock-kernel/SherlockOS</vendor_url>
+  <action id="org.sherlockos.wifi.show-password">
+    <description>Show a saved Wi-Fi network's password</description>
+    <!-- check-language: allow-next-line -->
+    <description xml:lang="fr">Afficher le mot de passe d'un réseau Wi-Fi enregistré</description>
+    <message>Authentication is required to show a saved Wi-Fi network's password</message>
+    <!-- check-language: allow-next-line -->
+    <message xml:lang="fr">Ton mot de passe est nécessaire pour afficher le mot de passe d'un réseau Wi-Fi enregistré</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

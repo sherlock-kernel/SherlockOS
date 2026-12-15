@@ -138,10 +138,10 @@ mod tests {
         assert!(swings[3].abs() < 1.0, "{swings:?}");
         assert_eq!(swings[4], 0.0);
         // « Réduire les animations »: the sentence says it, nothing moves.
-        motion::set_reduced(true);
+        motion::set_thread_still(Some(true));
         sheet.at(start + Duration::from_millis(40));
         assert_eq!(sheet.shake(), 0.0);
-        motion::set_reduced(false);
+        motion::set_thread_still(None);
         // The second try is answered as the first.
         let _ = sheet.update(Message::Typed("juste".into()));
         assert_eq!(sheet.question.as_ref().unwrap().hint(), None);
@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn under_reduced_motion_the_sheet_comes_and_goes_at_once() {
         let _alone = motion_alone();
-        motion::set_reduced(true);
+        motion::set_thread_still(Some(true));
         let mut sheet = sheet();
         let (asked, _answer) = question("c1", false);
         let _ = sheet.update(Message::Polkit(Event::Asked(asked)));
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(sheet.scale(), 1.0);
         let _ = sheet.update(Message::Polkit(Event::Done("c1".into(), true)));
         assert!(sheet.question.is_none() && sheet.surface.is_none());
-        motion::set_reduced(false);
+        motion::set_thread_still(None);
     }
 
     #[test]

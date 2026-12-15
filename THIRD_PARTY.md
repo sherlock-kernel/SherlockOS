@@ -13,6 +13,7 @@ SherlockOS starts without shipping them. Each keeps its own license.
 | JetBrains Mono, by The JetBrains Mono Project Authors | `desktop/sherlock-ui/fonts/JetBrainsMono-Regular.ttf` | SIL Open Font License 1.1 | Text: `desktop/sherlock-ui/fonts/JetBrainsMono-OFL.txt`. Built in |
 | Space Grotesk, by The Space Grotesk Project Authors | `desktop/sherlock-ui/fonts/SpaceGrotesk-Variable.ttf` | SIL Open Font License 1.1 | Text: `desktop/sherlock-ui/fonts/SpaceGrotesk-OFL.txt`. Built in |
 | The `gtk_shell1` protocol, by the GTK authors | `desktop/shell-protocol/protocol/gtk-shell.xml` | LGPL-2.1-or-later, as GTK | Copied unchanged from GTK (`gdk/wayland/protocol/gtk-shell.xml`, commit b3d08d3e). Read at build time to generate the compositor's side of the protocol (lot D-36e) |
+| Emoji names and keywords in French, from Unicode's CLDR (annotations and derived annotations) and `emoji-test.txt` (Emoji 18.0, kept up to 16.0) | `desktop/launcher/locales/fr/emoji.tsv` | Unicode License v3 | Written by `desktop/launcher/locales/make-emoji.py`; built into the launcher with `include_str!` for its « Émojis » section (lot A-55). The license is permissive (MIT-like) and compatible with the GPL |
 
 The OFL allows bundling the fonts with GPL software, as long as the fonts are not sold on their
 own and keep their license text, which sits beside each of them.
