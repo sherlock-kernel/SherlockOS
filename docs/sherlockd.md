@@ -1197,6 +1197,10 @@ switched off too, and its failures).
   the reinforced consent (ADR 0031).
 - The setting through which the user grants another level to a tool of a third-party server
   (ADR 0015).
+- The user's own MCP servers (lots A-43 and A-44, `docs/design/launcher-sherlock-audit.md`):
+  a file in Claude Desktop's shape (`mcpServers`), each server third-party (every call asked),
+  switched on or off, a tool switched off; Control Room's page to manage them, import Claude
+  Desktop's file, and check a server.
 
 Later: an API-key provider and its keyring reading, masking of secrets before sending them to the
 model, the service that links `sherlockd` to Sherlock's panel (A-19), and the MCP servers per
