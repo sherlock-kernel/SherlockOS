@@ -53,6 +53,7 @@ same opacity. The launcher reads the theme of the appearance file (`appearance-c
 | `source.rs` | The `Source` trait, `Query`, `Hit`, `Tile`, `Action`, `Command`, `Power`, sections |
 | `apps.rs` | The installed applications and their icons, a `Source` |
 | `calc.rs` | The calculator: tokens, parser, writing a result, a `Source` |
+| `units.rs` | Conversions (lot A-48): « 5 km en mi », « 72 f to c », « 3,5 go en mo »: a number, its unit, `en`, `in`, `to`, `vers` or an arrow, the unit wanted; lengths, masses, volumes, data (decimal and binary), times, speeds and temperatures; the result to four significant digits under « Conversion », copied on Enter as the calculator's. Units of different kinds give nothing |
 | `system.rs` | The session commands, the `Session` trait and `Systemd`, a `Source` |
 | `files.rs` | The walk of the personal folder in the background, a `Source` |
 | `ask.rs` | « Demander à Sherlock », a `Source` |
