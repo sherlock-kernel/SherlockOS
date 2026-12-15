@@ -257,6 +257,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-29 | « Propriétés » (Ctrl+I): kind, size of a folder counted, place, dates, owner; who may read, write and run it, changed at once | Done (#1067) |
 | E-30 | Type-ahead: typing a name on the list goes to the item, case and accents aside, the same letter again to the next | In review |
 | E-31 | « Propriétés »'s captures held still: fixed dates, place and owner, no tolerance | Done (#1080) |
+| E-32 | « Réseau » by names: mDNS, WS-Discovery metadata, NetBIOS, reverse DNS, kept a while; only machines that share over SMB; the first 5, the others behind « Tous les appareils »; the address on hover, an icon by kind | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
