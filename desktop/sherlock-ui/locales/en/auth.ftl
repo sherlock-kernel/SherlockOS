@@ -56,3 +56,15 @@ auth-action-firmware = Update the firmware
 auth-action-thunderbolt = Authorize a Thunderbolt device
 auth-action-printers = Change the printing settings
 auth-action-fingerprints = Manage the fingerprints
+# The questions of NetworkManager (lot UX-05): the password of a VPN or of a wired network.
+auth-network-enterprise = Enterprise network password
+auth-network-vpn = VPN password
+auth-network-other = Connection password
+auth-network-needed-enterprise = The network “{ $name }” asks for your account's password.
+auth-network-needed-vpn = The VPN “{ $name }” asks for its password to connect.
+auth-network-needed-other = The connection “{ $name }” asks for its password.
+auth-network-needed-secret = “{ $name }” asks for: { $secret }
+auth-network-connect = Connect
+auth-network-wrong = The password was refused. Try again.
+auth-network-detail-connection = Connection
+auth-network-detail-secret = Secret asked

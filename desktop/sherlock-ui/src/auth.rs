@@ -202,6 +202,57 @@ pub fn unit_action(unit: &str, verb: &str) -> Option<String> {
 }
 
 /// Sheet texts (`locales/<lang>/auth.ftl`, ADR 0047).
+/// The questions of NetworkManager's secret agent (lot UX-05): the sheet asks the password of
+/// a VPN, of a wired enterprise network or of a mobile connection as it asks polkit's. The
+/// agent (`system_services::network_agent`) names each by an action of ours. A Wi-Fi
+/// network's password is not one of them: the panel that joins the network asks it.
+pub mod network {
+    use crate::i18n::Tr;
+
+    pub const ENTERPRISE: &str = "org.sherlockos.network.enterprise";
+    pub const VPN: &str = "org.sherlockos.network.vpn";
+    pub const OTHER: &str = "org.sherlockos.network.other";
+
+    /// The secrets a connection usually asks: the sentence says « mot de passe » for them,
+    /// and names any other as its plugin does.
+    const USUAL: [&str; 1] = ["password"];
+
+    /// « Se connecter », in place of « Autoriser ».
+    pub const CONNECT: Tr = Tr("auth-network-connect");
+    /// The line under the field when the secret given before was refused.
+    pub const WRONG: Tr = Tr("auth-network-wrong");
+    pub const DETAIL_CONNECTION: Tr = Tr("auth-network-detail-connection");
+    pub const DETAIL_SECRET: Tr = Tr("auth-network-detail-secret");
+
+    /// Whether `action` is one of the agent's.
+    pub fn is(action: &str) -> bool {
+        [ENTERPRISE, VPN, OTHER].contains(&action)
+    }
+
+    /// The title of the question `action`.
+    pub fn title(action: &str) -> Option<Tr> {
+        match action {
+            ENTERPRISE => Some(Tr("auth-network-enterprise")),
+            VPN => Some(Tr("auth-network-vpn")),
+            OTHER => Some(Tr("auth-network-other")),
+            _ => None,
+        }
+    }
+
+    /// The sentence under the title: who asks, by its name, and what when it is not the
+    /// usual password.
+    pub fn needed(action: &str, name: &str, secret: &str) -> String {
+        if !secret.is_empty() && !USUAL.contains(&secret) {
+            return crate::t!("auth-network-needed-secret", name = name, secret = secret);
+        }
+        match action {
+            ENTERPRISE => crate::t!("auth-network-needed-enterprise", name = name),
+            VPN => crate::t!("auth-network-needed-vpn", name = name),
+            _ => crate::t!("auth-network-needed-other", name = name),
+        }
+    }
+}
+
 pub mod text {
     use crate::i18n::Tr;
 

@@ -40,6 +40,8 @@ sandbox-frozen = Sandbox "{ $name }" frozen.
 sandbox-thawed = Sandbox "{ $name }" resumed.
 sandbox-snapshot-taken = Snapshot { $tag } taken.
 sandbox-restored = Sandbox "{ $name }" restored from { $tag }.
+sandbox-open-hint = The file is in /suspect, the network is cut. Type exit or close this terminal to erase it all.
+sandbox-quick-hint = This sandbox is throwaway. Type exit or close this terminal to erase it.
 sandbox-copied = File copied to { $path }.
 sandbox-none = No sandbox. Create one with "sherlockos-sandbox create <name>".
 sandbox-no-snapshot = No snapshot.
@@ -74,6 +76,8 @@ sandbox-usage = Usage: sherlockos-sandbox <command> …
     start|stop|freeze|thaw|rm <name>
     snapshot <name> [note]   snapshots <name>   restore <name> <snapshot>
     clone <name> <new name> [snapshot]
+    open <file>                 Examines a file in a throwaway sandbox
+    quick <preset>              A throwaway sandbox of the preset, erased on exit
     copy <name> <file>          Copies a file into /suspect
     ports <name>                The published ports and their address
 
