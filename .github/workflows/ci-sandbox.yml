@@ -75,6 +75,12 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0 || true
+          # Ubuntu's profile of passt and pasta binds by path, inside the container too, and
+          # keeps pasta from the container's runtime folder.
+          for profile in /etc/apparmor.d/*passt* /etc/apparmor.d/*pasta*; do
+            [[ -e $profile ]] && sudo apparmor_parser -R "$profile" || true
+          done
+          sudo aa-status 2>/dev/null | grep -iE 'pasta|passt' || echo "no profile of pasta loaded"
 
       - name: Boot sandboxes in microVMs
         run: |
