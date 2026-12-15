@@ -496,6 +496,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | T-08 | Inquiry opens the links programs mark (OSC 8: `ls --hyperlink`, GCC, systemd): underlined over their whole text with Ctrl held, opened on Ctrl+click under the rules of the other links | Done |
 | T-09 | Inquiry goes from block to block: Ctrl+Shift+Up/Down (or a click on a header) choose a command's block, its edge in the accent, and its list scrolls to it; copying the output (Ctrl+Shift+C with nothing selected, the palette, the menu) and running again take the chosen block | Done |
 | T-07b | Inquiry and files: an Alt+drop of a folder (or a file's) runs `cd` to it at an empty prompt; a click on a folder's pill opens it in Evidence; with Ctrl held the links of finished blocks show and open (addresses, OSC 8, the paths an output names such as `src/main.rs:12:5`, only when they exist) | Done |
+| T-13 | Inquiry speaks kitty's keyboard protocol to the programs that ask for it (Neovim, Helix, Kakoune, fish 4): Esc, Ctrl+I and Shift+Enter told apart, repeats and releases, alternate keys, every key as a code with its text | Done |
 
 ## Store
 

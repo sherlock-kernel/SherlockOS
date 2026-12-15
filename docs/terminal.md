@@ -330,6 +330,24 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Alt+1 … Alt+9 | Tab 1 … 9 |
 | Ctrl+Alt+arrows | The pane beside |
 
+## The kitty keyboard protocol (lot T-13)
+
+A program that asks for it (`CSI > flags u`: Neovim, Helix, Kakoune, fish 4) gets its keys
+without the ambiguities of the legacy bytes: Esc apart from Alt, Ctrl+I apart from Tab,
+Shift+Enter and Ctrl+Enter, the releases. The stack of flags of each screen, its query
+(`CSI ? u`) and its pop are alacritty's (`kitty_keyboard`); `src/kitty.rs` encodes the keys:
+
+| Flag | What the program gets |
+| --- | --- |
+| 1, disambiguate | Esc, and the keys held with Ctrl, Alt or Super, as `CSI code ; mods u`; Enter, Tab and Backspace too with a modifier; text alone stays text |
+| 2, event types | The repeats (`:2`) and the releases (`:3`) of what is encoded |
+| 4, alternate keys | The shifted key after the code (`CSI 97:65 ; 2 u`) |
+| 8, all keys as codes | Every key, its text and the modifiers alone included |
+| 16, associated text | With 8, the text a key writes, as its code points |
+
+The cursor and function keys keep their legacy letters and numbers (`CSI 1 ; 5 A`, `CSI 15 ~`),
+as kitty sends them. Without the protocol, nothing changes.
+
 ## Sherlock: « Expliquer la dernière erreur »
 
 The button of the title bar, Ctrl+Shift+X or the right-click menu sends the last command and its
@@ -528,7 +546,7 @@ ordinary terminal, by lots:
 | T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
 | T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |
 | T-12 | Fonts: a fallback chain for the scripts JetBrains Mono lacks (CJK, symbols), Powerline glyphs drawn, ligatures behind a setting (off: the runs stay unshaped) | Planned |
-| T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim and Helix | Planned |
+| T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Planned |
 
 ## Not yet
@@ -539,7 +557,7 @@ ordinary terminal, by lots:
   output). The app's name stays « Inquiry » where the board says « Terminal ».
 - zsh and fish integration is tested by its scripts only when the shells are installed (the CI
   has bash). The diagonals `╱╲╳` and Powerline glyphs come from the font.
-- The kitty keyboard protocol, the input method's preedit (compose works), images, ligatures.
+- The input method's preedit (compose works), images, ligatures.
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).
