@@ -476,13 +476,18 @@ fn glyph(glyph: &Glyph, side: f32, opacity: f32) -> Element<'static, Message> {
         .height(side)
         .into(),
         Glyph::Letter(letter) => {
+            // A square tile: at a square icon's optical size, centred in the box, as large as
+            // the other tiles (lot D-77).
+            let inner = side * sherlock_ui::optical::SQUARE_SIZE;
             // At least a pixel: an icon that appears from nothing has no side yet, and text of
             // size 0 makes the text engine panic.
             let letter = text(letter.to_string())
-                .size((side * dock::LETTER_RATIO).max(1.0))
+                .size((inner * dock::LETTER_RATIO).max(1.0))
                 .font(typography::TITLE)
                 .color(faded(dock::FALLBACK_LETTER));
-            tile(letter, faded(dock::FALLBACK_TILE), side)
+            container(tile(letter, faded(dock::FALLBACK_TILE), inner))
+                .center(side)
+                .into()
         }
     }
 }

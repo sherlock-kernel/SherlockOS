@@ -883,6 +883,11 @@ stack's fan and of Evidence's « Ouvrir avec » (file types, a menu at the size 
 tray (status icons), and the downloads stack shown as a pile, whose cards are laid over the
 folder's drawing and must stay aligned with it.
 
+The initial on a tile of an application without icon is drawn at the same size as a square
+icon: in the dock its tile takes `SQUARE_SIZE` of the box, and the Applications view's
+`apps::ICON_BODY` (824 of 1,024 before) is now `SQUARE_SIZE` too. The launcher's results keep
+their 30-pixel tiles, as its glyph tiles do.
+
 **No plate.** On the author's machine the icons that fall under « glyph » (Firefox at 0.69,
 Heroic at 0.69) are full-color logos, not thin glyphs: on a plate they would read as tiles of
 another application. Their size alone puts them level with the others, so no plate is drawn.
