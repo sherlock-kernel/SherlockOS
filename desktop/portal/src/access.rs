@@ -120,7 +120,7 @@ pub enum Error {
     Failed(std::process::ExitStatus),
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -169,7 +169,7 @@ pub fn read_request() -> Request {
     Request::decode(&text)
 }
 
-fn text(options: &Options, key: &str) -> String {
+pub(crate) fn text(options: &Options, key: &str) -> String {
     options
         .get(key)
         .and_then(|value| <&str>::try_from(value).ok())
@@ -334,11 +334,11 @@ impl Access {
 
 /// `org.freedesktop.impl.portal.Request` at the call's handle: the frontend closes it when the
 /// application gives up.
-struct RequestObject {
-    slot: Arc<Mutex<Option<Child>>>,
-    closed: Arc<Mutex<bool>>,
+pub(crate) struct RequestObject {
+    pub(crate) slot: Arc<Mutex<Option<Child>>>,
+    pub(crate) closed: Arc<Mutex<bool>>,
     /// The backend the call went to, closed in turn.
-    fallback: Option<String>,
+    pub(crate) fallback: Option<String>,
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Request")]

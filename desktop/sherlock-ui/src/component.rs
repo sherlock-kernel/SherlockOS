@@ -1071,6 +1071,64 @@ pub fn warning<'a, Message: 'a>(line: impl text::IntoFragment<'a>) -> Element<'a
     .into()
 }
 
+/// A failure said in our words (lot UX-08): the sentence, in the salmon of a text, then
+/// « Détails », a quiet toggle that unfolds the line of the program that failed, when there
+/// is one. That line is the tool's own, in English and written for who made the tool: it is
+/// never the sentence, and never thrown away either, since it is what a bug report needs.
+///
+/// `open` is the caller's state, `toggle` the message of the toggle.
+pub fn failure<'a, Message: Clone + 'a>(
+    sentence: impl text::IntoFragment<'a>,
+    raw: Option<&'a str>,
+    open: bool,
+    toggle: Message,
+) -> Element<'a, Message> {
+    let p = color::palette();
+    let mut all = column![body(sentence).color(p.salmon_text)].spacing(metrics::GAP_TIGHT * 2.0);
+    let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
+        return all.into();
+    };
+    let (chevron, label) = if open {
+        (Icon::ChevronDown, FAILURE_DETAILS_HIDE)
+    } else {
+        (Icon::Chevron, FAILURE_DETAILS)
+    };
+    let details = button(
+        row![
+            icon(chevron, metrics::ICON_SIZE_SMALL, p.text_secondary),
+            body(label.get()).color(p.text_secondary),
+        ]
+        .spacing(metrics::GAP_TIGHT * 2.0)
+        .align_y(Alignment::Center),
+    )
+    .on_press(toggle.clone())
+    .padding([metrics::GAP_TIGHT, metrics::GAP_TIGHT * 2.0])
+    .style(theme::icon_button);
+    all = all.push(Focusable::new(
+        details,
+        Some(toggle),
+        metrics::ICON_BUTTON_RADIUS,
+    ));
+    if open {
+        all = all.push(
+            container(
+                text(raw)
+                    .font(typography::CODE)
+                    .size(typography::CODE_SMALL_SIZE)
+                    .color(p.text_secondary),
+            )
+            .padding(metrics::GAP_INLINE)
+            .width(Length::Fill)
+            .style(theme::inset),
+        );
+    }
+    all.into()
+}
+
+/// The toggle of `failure`, folded and unfolded.
+pub const FAILURE_DETAILS: crate::i18n::Tr = crate::i18n::Tr("common-details");
+pub const FAILURE_DETAILS_HIDE: crate::i18n::Tr = crate::i18n::Tr("common-details-hide");
+
 /// A live icon of the bar (`icon::wifi_svg`, `sound_svg`, `bluetooth_svg`): it fades from one
 /// level or state to the next; several documents are shown in turn (a Wi-Fi connecting).
 pub fn live_icon<'a, Message: 'a>(frames: Vec<String>, tint: Color) -> Element<'a, Message> {
@@ -1410,6 +1468,16 @@ pub fn progress_bar<'a, Message: 'a>(value: f32) -> Element<'a, Message> {
 /// A loading indicator: a green arc that turns, once every `motion::SPIN`.
 pub fn spinner<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
     crate::controls::spinner(size).into()
+}
+
+/// Something read or done that is not there yet: the turning arc and what is under way, on one
+/// line (lot UX-13). A page never shows « Chargement… » as a bare text: the arc says that the
+/// program works, the words say at what.
+pub fn busy_line<'a, Message: 'a>(what: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    row![spinner(metrics::SPINNER), description(what)]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 /// An entry of a list (UI-01): its icon, its title (cut with « … »), a second line, and what

@@ -30,6 +30,9 @@ pub enum Kind {
     Camera,
     Speakers,
     Location,
+    /// The user's name and picture, asked through the portal's `Account` (lot UX-07b). No
+    /// icon of the portal says it: the account backend names it itself.
+    Account,
     /// Anything else: the portal's own title and text are shown.
     Other,
 }
@@ -53,6 +56,7 @@ impl Kind {
             Self::Camera => "camera",
             Self::Speakers => "speakers",
             Self::Location => "location",
+            Self::Account => "account",
             Self::Other => "other",
         }
     }
@@ -63,6 +67,7 @@ impl Kind {
             Self::Camera,
             Self::Speakers,
             Self::Location,
+            Self::Account,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)
@@ -76,6 +81,7 @@ impl Kind {
             Self::Camera => Icon::Video,
             Self::Speakers => Icon::Sound,
             Self::Location => Icon::Globe,
+            Self::Account => Icon::Person,
             Self::Other => Icon::Shield,
         }
     }
@@ -100,8 +106,28 @@ pub mod text {
             Kind::Camera => Some(Tr("access-camera")),
             Kind::Speakers => Some(Tr("access-speakers")),
             Kind::Location => Some(Tr("access-location")),
+            Kind::Account => Some(Tr("access-account")),
             Kind::Other => None,
         }
+    }
+
+    /// The label of the button that says yes: « Partager » for the account's information,
+    /// « Autoriser » for the rest.
+    pub fn allow(kind: Kind) -> Tr {
+        match kind {
+            Kind::Account => Tr("access-share"),
+            _ => ALLOW,
+        }
+    }
+
+    /// « Sera partagé : Camille Martin (camille) »: who the application is told.
+    pub fn shared(name: &str) -> String {
+        crate::t!("access-account-shared", name = name)
+    }
+
+    /// What the application says it asks for, in its own words, said as its own.
+    pub fn reason(reason: &str) -> String {
+        crate::t!("access-account-reason", reason = reason)
     }
 
     /// Our sentence for `kind`, naming the application.
@@ -111,6 +137,7 @@ pub mod text {
             Kind::Camera => Some(crate::t!("access-needed-camera", app = app)),
             Kind::Speakers => Some(crate::t!("access-needed-speakers", app = app)),
             Kind::Location => Some(crate::t!("access-needed-location", app = app)),
+            Kind::Account => Some(crate::t!("access-needed-account", app = app)),
             Kind::Other => None,
         }
     }
@@ -136,10 +163,13 @@ mod tests {
             Kind::Camera,
             Kind::Speakers,
             Kind::Location,
+            Kind::Account,
             Kind::Other,
         ] {
             assert_eq!(Kind::named(kind.name()), kind);
         }
+        // No icon of the portal means the account: its own backend names it.
+        assert_eq!(Kind::of("avatar-default-symbolic"), Kind::Other);
         assert_eq!(Kind::named("anything"), Kind::Other);
     }
 }

@@ -120,7 +120,17 @@ impl Sheet {
     /// The sentences under the title: ours, or what the portal says.
     pub fn needed(&self) -> Vec<String> {
         if let Some(needed) = texts::needed(self.kind(), &self.app()) {
-            return vec![needed];
+            let mut lines = vec![needed];
+            if self.kind() == Kind::Account {
+                // Who the application is told, then why it says it asks, as its own words.
+                if !self.request.subtitle.is_empty() {
+                    lines.push(texts::shared(&self.request.subtitle));
+                }
+                if !self.request.body.is_empty() {
+                    lines.push(texts::reason(&self.request.body));
+                }
+            }
+            return lines;
         }
         [&self.request.subtitle, &self.request.body]
             .into_iter()
@@ -132,7 +142,7 @@ impl Sheet {
     /// The buttons' labels, « Refuser » then « Autoriser »: ours for what we know, the
     /// portal's when it gives some.
     pub fn labels(&self) -> (&str, &str) {
-        let ours = (texts::DENY.get(), texts::ALLOW.get());
+        let ours = (texts::DENY.get(), texts::allow(self.kind()).get());
         if self.request.kind.is_some() {
             return ours;
         }
@@ -521,8 +531,12 @@ mod tests {
                 .style(theme::desktop);
             let mut ui = Simulator::with_size(settings(), (960.0, 600.0), backdrop);
             let snapshot = ui.snapshot(&theme::theme()).expect("snapshot");
+            // Where `visual-check` reads the captures: the target's `tmp` folder.
             let dir = std::env::var_os("CARGO_TARGET_DIR")
-                .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
+                .map_or_else(
+                    || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+                    std::path::PathBuf::from,
+                )
                 .join("tmp");
             std::fs::create_dir_all(&dir).expect("captures folder");
             let written = dir.join(format!("{name}-tiny-skia.png"));
@@ -569,7 +583,70 @@ mod tests {
             Theme::Light,
             Language::French,
         );
+        // The account's information (lot UX-07b), in each theme.
+        capture(
+            "access-sheet-account-dark",
+            account("Pour ton profil"),
+            Theme::Dark,
+            Language::French,
+        );
+        capture(
+            "access-sheet-account-light",
+            account("Pour ton profil"),
+            Theme::Light,
+            Language::French,
+        );
         color::set_active(Theme::Dark);
+        set_thread_language(None);
+    }
+
+    /// The account's information, as the account backend asks it (lot UX-07b).
+    fn account(reason: &str) -> Request {
+        Request {
+            app_id: String::from("org.example.Appels"),
+            kind: Some(Kind::Account),
+            subtitle: String::from("Camille Martin (camille)"),
+            body: reason.to_owned(),
+            ..Request::default()
+        }
+    }
+
+    /// Lot UX-07b: the account's information is asked in our words, with who would be told
+    /// and why the application says it asks; the button says « Partager ». Its captures are
+    /// with the sheet's others: `access-sheet-account-dark`, `access-sheet-account-light`.
+    #[test]
+    fn the_account_s_information_says_who_is_told_and_why() {
+        set_thread_language(Some(Language::French));
+        let sheet = shown(account("Pour ton profil"), Duration::from_secs(2));
+        assert_eq!(sheet.title(), "Informations de ton compte");
+        assert_eq!(
+            sheet.needed(),
+            [
+                "Appels demande ton nom et ta photo de profil.",
+                "Sera partagé\u{a0}: Camille Martin (camille)",
+                "Ce que dit l'application\u{a0}: «\u{a0}Pour ton profil\u{a0}»",
+            ]
+        );
+        assert_eq!(sheet.labels(), ("Refuser", "Partager"));
+        // No reason given: no line for it.
+        let sheet = shown(account(""), Duration::from_secs(2));
+        assert_eq!(sheet.needed().len(), 2);
+        // The portal's labels are never taken for this question, ours are.
+        let labelled = Request {
+            allow: String::from("OK"),
+            deny: String::from("No"),
+            ..account("")
+        };
+        let sheet = shown(labelled, Duration::from_secs(2));
+        assert_eq!(sheet.labels(), ("Refuser", "Partager"));
+        set_thread_language(Some(Language::English));
+        let sheet = shown(account("For your profile"), Duration::from_secs(2));
+        assert_eq!(sheet.title(), "Your account's information");
+        assert_eq!(sheet.labels(), ("Refuse", "Share"));
+        assert_eq!(
+            sheet.needed()[2],
+            "What the application says: “For your profile”"
+        );
         set_thread_language(None);
     }
 }

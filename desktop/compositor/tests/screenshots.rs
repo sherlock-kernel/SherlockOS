@@ -303,6 +303,46 @@ mod tests {
     }
 
     #[test]
+    fn sherlock_s_button_on_the_thumbnail_hands_the_file_to_his_application() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let Some(renderer) = renderer_or_skip() else {
+            return;
+        };
+        let mut h = Harness::start("ask", renderer);
+        // A stand-in for Sherlock's application: it writes its arguments, nothing else.
+        let asked = h.dir.join("asked");
+        let program = h.dir.join("sherlock-app");
+        let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", asked.display());
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        h.state.set_sherlock_app_program(program);
+        h.key(PRINT, KeyState::Pressed);
+        h.key(PRINT, KeyState::Released);
+        h.run_until("the notification", |h| !h.sent.lock().unwrap().is_empty());
+        let shot = h.shots().remove(0);
+        std::thread::sleep(sherlock_ui::screenshot_tool::ENTER + Duration::from_millis(50));
+        let thumb = h.state.thumbnail_rect().unwrap();
+        let r = sherlock_ui::screenshot_tool::Rect::new(
+            thumb.loc.x,
+            thumb.loc.y,
+            thumb.size.w,
+            thumb.size.h,
+        );
+        let button = sherlock_ui::screenshot_tool::thumbnail_ask(&r);
+        let at = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+        h.state.pointer_motion(at.into(), 10);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 11);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 12);
+        assert!(h.state.thumbnail_rect().is_none());
+        h.run_until("Sherlock's application", |_| {
+            std::fs::read_to_string(&asked).is_ok_and(|a| a.lines().count() == 2)
+        });
+        let args = std::fs::read_to_string(&asked).unwrap();
+        let args: Vec<&str> = args.lines().collect();
+        assert_eq!(args, ["--attach", shot.to_str().unwrap()]);
+    }
+
+    #[test]
     fn shift_print_screen_takes_the_area_drawn_with_the_mouse_on_enter() {
         let Some(renderer) = renderer_or_skip() else {
             return;
