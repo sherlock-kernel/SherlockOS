@@ -376,6 +376,7 @@ Code and Docker.
 | A-37 | History: pin, rename and delete from the list, a quieter header | Done |
 | A-38 | Errors and empty states: failures with their action, a welcome with suggestions | Done |
 | A-39 | Polish and wording across Sherlock's surfaces | Done |
+| A-43 | The user's MCP servers in `sherlockd`: `mcp.json` in Claude Desktop's shape, each server third-party and named after itself, switched on or off, a tool switched off; `sherlockd --mcp-check` (ADR 0070) | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base

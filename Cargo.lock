@@ -3922,6 +3922,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sherlock-mcp"
+version = "2027.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "sherlock-memory"
 version = "2027.0.0"
 dependencies = [
@@ -3971,6 +3978,7 @@ dependencies = [
  "settings-files",
  "sha2",
  "shell-protocol",
+ "sherlock-mcp",
  "sherlock-memory",
  "sherlock-state",
  "sherlock-ui",
