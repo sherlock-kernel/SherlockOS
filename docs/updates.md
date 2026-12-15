@@ -137,7 +137,7 @@ until it ends; the next one starts ours. It never fails.
 
 Memory swap (lot S-40, ADR 0071, `docs/disk.md`): `sherlockos-base` brings zram (`zram-generator`
 and SherlockOS's settings in `/usr/lib/systemd/zram-generator.conf`) and the kernel's settings for
-it, which every system gets with the update. The migration `0016-swap` starts zram at once and
+it, which every system gets with the update. The migration `0016-swap` turns zram on at once (`dev-zram0.swap`, which sets the device up) and
 reads the kernel's settings again, then, on SherlockOS's layout (btrfs, `@log` on `/var/log`),
 makes the subvolume `@swap` on `/swap` from the line of `@log`, as `0009-containers` does, and runs
 `sherlockos-swapfile --now`, which makes the swap file and turns it on when the disk has 64 GiB
