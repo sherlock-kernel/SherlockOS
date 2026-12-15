@@ -10,4 +10,4 @@ module-gaming-about = Steam, avec Proton pour les jeux Windows, et les pilotes 3
 module-development = Développement
 module-development-about = Docker et Compose, git, et les outils pour compiler.
 module-creation = Création
-module-creation-about = GIMP, Krita, Kdenlive, Audacity et Inkscape : dessin, photo, vidéo et son.
+module-creation-about = GIMP, Krita, Kdenlive, Audacity et Inkscape : dessin, photo, vidéo et son.

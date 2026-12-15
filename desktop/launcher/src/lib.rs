@@ -6,10 +6,13 @@ pub mod app;
 pub mod apps;
 pub mod ask;
 pub mod calc;
+pub mod clips;
+pub mod emoji;
 pub mod files;
 pub mod instance;
 pub mod journal;
 pub mod launch;
+pub mod open_windows;
 pub mod recents;
 pub mod service;
 pub mod settings;
@@ -17,6 +20,7 @@ pub mod sherlock;
 pub mod source;
 pub mod startup;
 pub mod system;
+pub mod units;
 
 // The fuzzy search and the dictionary of synonyms (lot D-73), in a crate of their own since the
 // store searches with them too (lot ST-04): `launcher::search` and `launcher::synonyms` stay.
@@ -220,7 +224,29 @@ pub fn sources() -> app::Sources {
             catalog_terminal,
         )
     });
-    (arrange(apps, files, ask::Ask), walked)
+    let owners = apps.owners();
+    let mut sources = arrange(apps, files, ask::Ask);
+    session_sources(
+        &mut sources,
+        open_windows::OpenWindows::new(open_windows::Live::session(), owners),
+        clips::Clips::new(clips::Live::session()),
+    );
+    (sources, walked)
+}
+
+/// Adds the sources of the session to those of `arrange` (lot A-55): the open windows after
+/// the applications, the clipboard's history then the emoji after the files.
+pub fn session_sources(
+    sources: &mut Vec<Box<dyn source::Source>>,
+    windows: open_windows::OpenWindows,
+    clips: clips::Clips,
+) {
+    // After the calculator, the conversions and the applications.
+    sources.insert(3.min(sources.len()), Box::new(windows));
+    // Before the system's commands found by a keyword and « Demander à Sherlock ».
+    let at = sources.len().saturating_sub(2);
+    sources.insert(at, Box::new(clips));
+    sources.insert(at + 1, Box::new(emoji::Emojis));
 }
 
 /// The sources in the order of their sections: the calculator, whose single result is the
@@ -231,6 +257,7 @@ pub fn arrange(apps: Apps, files: files::Files, ask: ask::Ask) -> Vec<Box<dyn so
     use system::{Placement, System};
     vec![
         Box::new(calc::Calculator),
+        Box::new(units::Units),
         Box::new(apps),
         Box::new(System::new(Placement::ByName)),
         Box::new(settings::Settings::new()),
@@ -246,6 +273,7 @@ fn launcher() -> (Launcher, oneshot::Receiver<usize>) {
     let (sources, walked) = sources();
     let launcher = Launcher::new(sources, Arc::new(launch::spawn_with))
         .with_session(Arc::new(system::Systemd::from_env()))
+        .with_desktop(Arc::new(app::SessionDesktop))
         .with_clipboard(Clipboard::detect())
         .publishing(sherlock_state::session_path())
         .with_presences(desktop_config::sherlock::config_file(|key| {

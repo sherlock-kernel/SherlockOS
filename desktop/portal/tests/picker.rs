@@ -4,6 +4,10 @@
 //! window on the shell socket next to it. Before Q-233 it asked the ordinary socket and the
 //! runtime panicked (« We need layershell here »): Discord's « Écran » shared nothing. Without any
 //! layer shell, it ends with an error that says why, not a panic.
+//!
+//! The access sheet, the real `sherlock-portal --ask` (lot UX-07a), opens the same way and is
+//! tried the same way: shown on the overlay through the shell socket; without a layer shell
+//! it ends in failure, which is what hands its question to GTK's backend.
 
 // Test module: clippy allows unwrap and expect there, as in unit tests.
 #[cfg(test)]
@@ -20,6 +24,10 @@ mod tests {
     /// What the portal writes the picker: Discord asks for a screen, the one there is.
     const REQUEST: &str = "app\tcom.example.Chat\nselect\t1\t0\t1\nscreen\tHEADLESS-1\tTest\n";
 
+    /// What the portal writes the access sheet: a fictitious application asks for the
+    /// microphone.
+    const ASKED: &str = "app\torg.example.Appels\nkind\tmicrophone\ntitle\tTurn On Microphone?\n";
+
     /// The compositor and the picker it shows.
     struct Bench {
         event_loop: EventLoop<'static, State>,
@@ -33,6 +41,11 @@ mod tests {
         /// compositor that has none. The picker gets the session's environment: the ordinary
         /// socket in `WAYLAND_DISPLAY`.
         fn start(name: &str, shell: bool) -> Self {
+            Self::start_with(name, shell, "--pick", REQUEST)
+        }
+
+        /// The same with the program run as `mode` and written `request`.
+        fn start_with(name: &str, shell: bool, mode: &str, request: &str) -> Self {
             let tmp =
                 std::env::temp_dir().join(format!("portal-picker-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&tmp);
@@ -53,7 +66,7 @@ mod tests {
                 std::fs::remove_file(&shell_socket).unwrap();
             }
             let log = tmp.join("picker.log");
-            let picker = picker(&home, &runtime, &log);
+            let picker = picker(&home, &runtime, &log, mode, request);
             Self {
                 event_loop,
                 state,
@@ -108,11 +121,11 @@ mod tests {
         }
     }
 
-    /// `sherlock-portal --pick` with the request on its standard input.
-    fn picker(home: &Path, runtime: &Path, log: &Path) -> Child {
+    /// `sherlock-portal <mode>` with `request` on its standard input.
+    fn picker(home: &Path, runtime: &Path, log: &Path, mode: &str, request: &str) -> Child {
         let out = std::fs::File::create(log).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_sherlock-portal"))
-            .arg("--pick")
+            .arg(mode)
             .env_clear()
             .env("HOME", home)
             .env("XDG_RUNTIME_DIR", runtime)
@@ -128,7 +141,7 @@ mod tests {
             .stdin
             .take()
             .unwrap()
-            .write_all(REQUEST.as_bytes())
+            .write_all(request.as_bytes())
             .unwrap();
         child
     }
@@ -161,6 +174,46 @@ mod tests {
         assert!(!log.contains("panicked"), "{log}");
         assert_eq!(status.code(), Some(1), "{log}");
         assert!(log.contains("zwlr_layer_shell_v1"), "{log}");
+        assert!(bench.layers().is_empty());
+    }
+
+    /// Lot UX-07a: the access sheet shows over the screen, on the overlay, and stays there
+    /// waiting for the user: nothing is answered by itself.
+    #[test]
+    fn the_access_sheet_shows_on_the_shell_socket_and_waits() {
+        let mut bench = Bench::start_with("asks", true, "--ask", ASKED);
+        bench.wait("the sheet's surface", |b| {
+            assert!(!b.exited(), "the sheet stopped:\n{}", b.log());
+            b.layers().iter().any(|n| n == portal::asker::NAMESPACE)
+        });
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(1200) {
+            bench.turn();
+        }
+        assert!(!bench.exited(), "the sheet waits:\n{}", bench.log());
+        assert!(!bench.log().contains("panicked"), "{}", bench.log());
+    }
+
+    /// Without a layer shell the sheet ends in failure and says why: the portal then hands
+    /// the question to GTK's backend, and nothing is allowed.
+    #[test]
+    fn without_a_layer_shell_the_access_sheet_fails_and_allows_nothing() {
+        use std::io::Read as _;
+        let mut bench = Bench::start_with("asks-none", false, "--ask", ASKED);
+        bench.wait("the sheet to end", Bench::exited);
+        let status = bench.picker.wait().unwrap();
+        let log = bench.log();
+        assert!(!log.contains("panicked"), "{log}");
+        assert_eq!(status.code(), Some(1), "{log}");
+        assert!(log.contains("zwlr_layer_shell_v1"), "{log}");
+        let mut said = String::new();
+        let _ = bench
+            .picker
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut said);
+        assert_eq!(said, "", "nothing on its standard output");
         assert!(bench.layers().is_empty());
     }
 }

@@ -18,6 +18,7 @@ use iced::{Alignment, Element, Length, Padding, Task};
 use launcher::source::Power as Command;
 use launcher::system::{NoSession, Session};
 use notifications_config::NotificationsConfig;
+use sherlock_ui::caps_lock::{self, CapsLock};
 use sherlock_ui::component::{self as ui, Trailing};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::motion::Fade;
@@ -279,6 +280,8 @@ pub struct Quick {
     /// The network chosen that needs its password, and the password typed.
     pub joining: Option<Network>,
     pub password: Secret,
+    /// « Verr. Maj activé » under the password while Caps Lock is on (lot D-80d).
+    pub caps_lock: CapsLock,
     /// The network being joined, until its activation ends (`network::ACTIVATION_LIMIT` at
     /// most).
     pub connecting: Option<String>,
@@ -356,6 +359,8 @@ pub enum Message {
     /// « Ouvrir les Réglages » under a network joined from Control Room only (lot D-26n).
     OpenNetworkSettings,
     Password(Secret),
+    /// A key pressed or released: Caps Lock may have changed (lot D-80d).
+    Keys,
     SubmitPassword,
     /// The join of a network ended: joined, its password refused, failed or too long.
     Joined(Network, Result<Outcome, Problem>),
@@ -668,6 +673,9 @@ impl Quick {
             // Started by the bar, which has the programs (`app.rs`).
             Message::OpenNetworkSettings => {}
             Message::Password(typed) => self.password = typed,
+            Message::Keys => {
+                self.caps_lock.refresh();
+            }
             Message::SubmitPassword => return self.submit(),
             Message::Joined(network, result) => return self.joined(network, result),
             Message::Reveal => self.reveal = !self.reveal,
@@ -894,6 +902,7 @@ impl Quick {
         }
         self.forget_typed();
         self.joining = Some(chosen);
+        self.caps_lock.refresh();
         Task::none()
     }
 
@@ -1397,11 +1406,29 @@ impl Quick {
         .align_y(Alignment::Center);
         let body: Element<'_, Message> = match wifi {
             Some(wifi) if wifi.enabled => {
-                let mut rows: Vec<Element<'_, Message>> =
-                    wifi.networks.iter().map(|n| self.network_row(n)).collect();
-                if wifi.networks.is_empty() {
-                    rows.push(ui::description(words::NO_NETWORK.get()).into());
+                // The one in use first, on its own; then the networks already joined once
+                // (« Réseaux connus »), then the others, the strongest first, and the form
+                // of a hidden one at their end.
+                let mut rows: Vec<Element<'_, Message>> = wifi
+                    .connected()
+                    .map(|n| self.network_row(n))
+                    .into_iter()
+                    .collect();
+                let known: Vec<&Network> = wifi.known().collect();
+                if !known.is_empty() {
+                    rows.push(section(words::KNOWN_NETWORKS.get()));
+                    rows.extend(known.into_iter().map(|n| self.network_row(n)));
                 }
+                rows.push(section(words::OTHER_NETWORKS.get()));
+                let others: Vec<&Network> = wifi.others().collect();
+                if others.is_empty() {
+                    rows.push(
+                        container(ui::description(words::NO_NETWORK.get()))
+                            .padding(Padding::from([0.0, metrics::MENU_ITEM_PADDING]))
+                            .into(),
+                    );
+                }
+                rows.extend(others.into_iter().map(|n| self.network_row(n)));
                 rows.push(self.other_network());
                 scroll(Column::with_children(rows).spacing(metrics::GAP_TIGHT))
                     .height(Length::Fill)
@@ -1526,6 +1553,9 @@ impl Quick {
                     .line_height(LineHeight::Relative(typography::LINE_HEIGHT))
                     .style(panels::error_text),
             );
+        } else if self.caps_lock.on() {
+            let tint = color::palette().text_secondary;
+            lines = lines.push(caps_lock::hint(typography::SMALL_SIZE, tint));
         }
         container(lines)
             .padding(Padding {
@@ -1591,6 +1621,18 @@ pub const SOUND_PAGE: &str = "sound";
 pub const BLUETOOTH_PAGE: &str = "bluetooth";
 
 /// « Réglages … » at the bottom of a page: Control Room on `page`.
+/// The label of a group of networks, in line with the names under it.
+fn section<'a>(label: &str) -> Element<'a, Message> {
+    container(ui::section_label(label))
+        .padding(Padding {
+            top: metrics::GAP_TIGHT * 2.0,
+            bottom: 0.0,
+            left: metrics::MENU_ITEM_PADDING,
+            right: metrics::MENU_ITEM_PADDING,
+        })
+        .into()
+}
+
 fn settings_link<'a>(label: &'a str, page: Option<&'static str>) -> Element<'a, Message> {
     let open = Some(Message::OpenSettings(page));
     column![

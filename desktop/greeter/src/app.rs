@@ -25,6 +25,7 @@ use lock::background::{Picture, Pictures};
 use lock::machine::{Armed, Departure, Machine, Runner};
 use lock::status::Status;
 use lock::view::{self, Avatar, color_of, fade, rise, spinner};
+use sherlock_ui::caps_lock::{self, CapsLock};
 use sherlock_ui::color;
 use sherlock_ui::component;
 use sherlock_ui::ellipsis::ellipsis;
@@ -107,6 +108,8 @@ pub enum Message {
     Here(window::Id),
     /// A key: it ends the entrance; the arrows choose the user while nothing is typed.
     Key(Option<Step>),
+    /// A key released: Caps Lock may have gone off (lot D-80d).
+    KeyReleased,
     /// A user of the pills, clicked or taken with Enter: the one past the last is « Autre… ».
     Select(usize),
     /// Back to the choice of the user: the button beside the name (lot D-24h).
@@ -245,6 +248,8 @@ pub struct Greeter {
     admin_check: Option<Arc<dyn lock::admin::Admin>>,
     /// The administrator's password asked, other sessions being open.
     admin: Option<lock::admin::Form>,
+    /// « Verr. Maj activé » under the password while Caps Lock is on (lot D-80d).
+    caps_lock: CapsLock,
 }
 
 impl Greeter {
@@ -314,6 +319,7 @@ impl Greeter {
             marker: None,
             admin_check: None,
             admin: None,
+            caps_lock: CapsLock::default(),
         };
         greeter.session = greeter.remembered_session();
         greeter.take_remembered_region();
@@ -328,6 +334,12 @@ impl Greeter {
         self.open = seat.open();
         self.seat = Some(seat);
         self.marker = marker;
+        self
+    }
+
+    /// Caps Lock followed in the compositor's file (lot D-80d); never on without it.
+    pub fn with_caps_lock(mut self, caps_lock: CapsLock) -> Self {
+        self.caps_lock = caps_lock;
         self
     }
 
@@ -801,7 +813,7 @@ impl Greeter {
             Message::Here(id) => {
                 if self.primary != Some(id) && self.surfaces.contains(&id) {
                     if let Some(old) = self.primary {
-                        let reduced = sherlock_ui::motion::reduced();
+                        let reduced = sherlock_ui::motion::still();
                         self.moving = lock::moving::Move::begin(
                             self.moving,
                             old,
@@ -814,7 +826,11 @@ impl Greeter {
                     return self.focus();
                 }
             }
+            Message::KeyReleased => {
+                self.caps_lock.refresh();
+            }
             Message::Key(step) => {
+                self.caps_lock.refresh();
                 self.end_entrance();
                 // The arrows go through the users while nothing is typed; on the pills, the
                 // keyboard stays on them.
@@ -1800,6 +1816,12 @@ impl Greeter {
             (_, Some(note)) => (note.as_str(), colors.secondary),
             _ => ("", colors.secondary),
         };
+        if words.is_empty() && self.stage == Stage::Password && self.caps_lock.on() {
+            return container(caps_lock::hint(screen::HINT_SIZE, colors.secondary))
+                .height(screen::HINT_SIZE * typography::LINE_HEIGHT)
+                .align_y(Alignment::Center)
+                .into();
+        }
         text(words)
             .size(screen::HINT_SIZE)
             .height(screen::HINT_SIZE * typography::LINE_HEIGHT)
@@ -2046,6 +2068,8 @@ fn on_event(event: Event, _status: iced::event::Status, id: window::Id) -> Optio
                 _ => None,
             }))
         }
+        // Caps Lock goes off at its release (lot D-80d).
+        Event::Keyboard(keyboard::Event::KeyReleased { .. }) => Some(Message::KeyReleased),
         _ => None,
     }
 }

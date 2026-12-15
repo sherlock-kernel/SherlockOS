@@ -334,6 +334,41 @@ mod tests {
         assert!(none.dir.join("out/bar").exists(), "{log}");
     }
 
+    /// Lot DL-03: the dynamic lock's service starts with the desktop session, when it is
+    /// installed, and knows the lock mark; the game mode does not run it (ADR 0074).
+    #[test]
+    fn the_dynamic_lock_starts_with_the_desktop_only() {
+        let script = |o: &std::path::Path| {
+            format!(
+                "#!/bin/sh\necho \"$SHERLOCKOS_LOCK_MARK\" > '{}/dynamic-lock'\nsleep 3\n",
+                o.display()
+            )
+        };
+        let s = Session::new("dynamic-lock");
+        write(
+            &s.dir.join("bin/sherlockos-dynamic-lock"),
+            &script(&s.dir.join("out")),
+        );
+        let log = s.run(&[]);
+        assert!(
+            s.out("dynamic-lock").trim().ends_with("sherlockos-locked"),
+            "{log}"
+        );
+
+        let game = Session::new("dynamic-lock-game");
+        write(
+            &game.dir.join("bin/sherlockos-dynamic-lock"),
+            &script(&game.dir.join("out")),
+        );
+        write(
+            &game.dir.join("bin/sherlockos-games"),
+            "#!/bin/sh\nsleep 3\n",
+        );
+        let (status, log) = game.run_status_with(&["--game"], &[]);
+        assert!(status.success(), "{log}");
+        assert!(!game.dir.join("out/dynamic-lock").exists(), "{log}");
+    }
+
     /// Lot A-28h: the conversations' service of Sherlock starts with the session, when it is
     /// installed.
     #[test]
@@ -358,7 +393,10 @@ mod tests {
         let o = s.dir.join("out");
         write(
             &s.dir.join("bin/sherlockos-earbuds"),
-            &format!("#!/bin/sh\necho started > '{}/earbuds'\nsleep 3\n", o.display()),
+            &format!(
+                "#!/bin/sh\necho started > '{}/earbuds'\nsleep 3\n",
+                o.display()
+            ),
         );
         let log = s.run(&[]);
         assert_eq!(s.out("earbuds").trim(), "started", "{log}");

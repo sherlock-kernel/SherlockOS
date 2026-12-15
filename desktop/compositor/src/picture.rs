@@ -110,6 +110,42 @@ pub fn thumbnail(
     Some(Picture::of(pixmap, ("thumbnail", serial)))
 }
 
+/// Sherlock's button on a screenshot's thumbnail (lot A-49): a disc of `side` pixels in `fill`,
+/// ringed by `border` (color, width in pixels), his logo in its middle, `logo` pixels wide.
+pub fn sherlock_button(
+    side: u32,
+    logo: (&str, f32),
+    fill: Color,
+    border: (Color, f32),
+) -> Option<Picture> {
+    let mut pixmap = Pixmap::new(side.max(1), side.max(1))?;
+    let r = pixmap.width() as f32 / 2.0;
+    let disc = PathBuilder::from_circle(r, r, (r - border.1 / 2.0).max(0.5))?;
+    pixmap.fill_path(
+        &disc,
+        &paint(fill),
+        FillRule::Winding,
+        Affine::identity(),
+        None,
+    );
+    let stroke = Stroke {
+        width: border.1,
+        ..Stroke::default()
+    };
+    pixmap.stroke_path(&disc, &paint(border.0), &stroke, Affine::identity(), None);
+    let (svg, side_of_logo) = logo;
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
+    let size = tree.size();
+    let k = side_of_logo / size.width().max(size.height());
+    let at = (r - size.width() * k / 2.0, r - size.height() * k / 2.0);
+    resvg::render(
+        &tree,
+        Affine::from_row(k, 0.0, 0.0, k, at.0, at.1),
+        &mut pixmap.as_mut(),
+    );
+    Some(Picture::of(pixmap, ("sherlock-button", side, svg)))
+}
+
 /// A `w` × `h` rectangle with the continuous corners of the desktop (lot UI-14).
 fn rounded(w: f32, h: f32, radius: f32) -> Option<tiny_skia::Path> {
     let smoothing = sherlock_ui::corner::CORNER_SMOOTHING;

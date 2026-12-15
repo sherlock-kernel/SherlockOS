@@ -60,7 +60,8 @@ runs the recipe on a root made of files, `arch-chroot` stood in for (`distro/dis
 | Item | Choice |
 | --- | --- |
 | Partitions | GPT: EFI (FAT32, 256 MiB, mounted on `/efi`), then btrfs |
-| Subvolumes | `@`, the **default** subvolume, on `/` (mounted without `subvol=`), `@home`, `@log` on `/var/log`, `@cache` on `/var/cache`, `@snapshots` on `/.snapshots`, `@docker` on `/var/lib/docker` and `@containerd` on `/var/lib/containerd` (Docker's images, containers and volumes, outside the snapshots of `@`: a rollback keeps them, `docs/containers.md`); zstd compression |
+| Subvolumes | `@`, the **default** subvolume, on `/` (mounted without `subvol=`), `@home`, `@log` on `/var/log`, `@cache` on `/var/cache`, `@snapshots` on `/.snapshots`, `@docker` on `/var/lib/docker` and `@containerd` on `/var/lib/containerd` (Docker's images, containers and volumes, outside the snapshots of `@`: a rollback keeps them, `docs/containers.md`), `@swap` on `/swap` (the swap file, below); zstd compression |
+| Memory swap | zram first, then a swap file on the disk (lot S-40, ADR 0071, below) |
 | Kernels | Arch's `linux` and `linux-lts` of the kernel set (`docs/kernels.md`), in `/boot` of `@`: a snapshot holds the kernel that goes with its modules. Their NVIDIA modules are not on the disk: only a machine with an NVIDIA card gets them (`docs/hardware.md`) |
 | Initramfs | Without `autodetect` (built in a container), the keyboard, btrfs; `linux`'s systemd's, with `systemd.volatile=overlay` to boot a read-only snapshot, `linux-lts`'s busybox's, with grub-btrfs's overlay hook (`docs/splash.md`, lot S-31d) |
 | GRUB | On the EFI partition: `EFI/BOOT/BOOTX64.EFI`, made by `grub-mkimage`, finds `/grub` (its modules and menu, `/efi/grub` once booted) by the partition's UUID |
@@ -69,6 +70,45 @@ runs the recipe on a root made of files, `arch-chroot` stood in for (`distro/dis
 | Updates | `sherlockos-update` and `sherlockos-keyring`; `pacman.conf` reads `[sherlockos]` first, then Arch's `[core]`, `[extra]` and `[multilib]` (the 32-bit libraries, none installed, lot S-16), all through `/etc/pacman.d/sherlockos-mirrors`, no release named until the first index (`docs/updates.md`) |
 | Command line | `/etc/kernel/cmdline`: `rw`, the encryption's parameters on an encrypted system (`docs/installer.md`); no console (below) |
 | The rest | As the install key (`docs/image.md`): our packages, English and the US keyboard by default (the installer writes the user's choice), NetworkManager, the `wheel` administrators, the boot marker; not the key's `live` account (the installer creates the user's); root locked (`docs/boot-theme.md`, "Security"); greetd and our login screen; the journal on disk |
+
+## Memory swap (lot S-40, ADR 0071)
+
+When the memory is full, the kernel moves what is used least out of it. As Fedora and Pop!_OS,
+SherlockOS swaps first to **zram**, memory compressed in memory itself, then, as Windows has its
+page file, to a **swap file** on the disk:
+
+| What | Where | Settings |
+| --- | --- | --- |
+| zram | `zram-generator`, a dependency of `sherlockos-base`, with SherlockOS's settings in `/usr/lib/systemd/zram-generator.conf` | `zram0`: `min(ram / 2, 8192)` MiB, `zstd`, priority 100 (zram-generator's) |
+| The kernel | `/usr/lib/sysctl.d/60-sherlockos-zram.conf`, of `sherlockos-base` | `vm.swappiness = 180`, `vm.watermark_boost_factor = 0`, `vm.watermark_scale_factor = 125`, `vm.page-cluster = 0`: Pop!_OS's and Fedora's values for zram |
+| The swap file | `/swap/swapfile`, in the subvolume `@swap` on `/swap`, listed in `/etc/fstab` | The memory rounded up to a GiB, 4 GiB at least, 8 at most; priority 10, after zram; made only on a disk with 64 GiB free |
+
+The swap file has a subvolume of its own because btrfs cannot snapshot a subvolume that holds an
+active swap file: in `@`, every snapshot of snapper would fail. In `@swap`, the snapshots of `@`
+never hold it. `@swap` is at the top of the file system, beside the others; it is mounted like
+them. `btrfs filesystem mkswapfile --size <N>g --uuid clear /swap/swapfile` makes it (no copy on
+write, no compression, as a swap file must be on btrfs).
+
+`/usr/lib/sherlockos/sherlockos-swapfile` (of `sherlockos-base`) makes it, for the installer
+(in the chroot of the new system, turned on at the first start) and for the migration
+`0016-swap` (`--now`, turned on at once). It adds nothing when a swap on a disk is there already
+(a line of type `swap` in fstab, or a swap that is on and is not zram), when `/swap` is not the
+subvolume `@swap` of btrfs, or when the disk has less than 64 GiB free; it says why on its output.
+`distro/packages/sherlockos/swap/tests/test-swapfile.sh` tests it, `findmnt`, `df`, `btrfs` and
+`swapon` stood in for.
+
+The disk of this page has `@swap` and its fstab line, but no swap file: it is built from folders,
+not on a mounted btrfs. The installer makes it for the machine.
+
+The user changes zram in `/etc/systemd/zram-generator.conf`, which replaces SherlockOS's (an
+empty one turns zram off), or with a file of `/etc/systemd/zram-generator.conf.d`; the kernel's
+settings in a file of `/etc/sysctl.d` named `60-sherlockos-zram.conf`. The swap file is turned off
+by removing its line from `/etc/fstab`, then the file. Control Room's « À propos » shows the
+memory and the « Mémoire d'échange »: zram, the file, a partition, each with its size.
+
+The boot marker checks it on an installed system: `/dev/zram0` on at priority 100, the swap file
+on at priority 10 when fstab lists it, `vm.swappiness` at 180; its line `sherlockos: swap` lists
+what is on (`docs/boot-tests.md`).
 
 ## No serial console (lot S-31c)
 

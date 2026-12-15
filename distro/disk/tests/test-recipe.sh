@@ -47,7 +47,9 @@ install -d "$root/etc/sudoers.d" "$root/etc/snapper/configs" "$root/etc/default/
     "$root/usr/bin" "$root/usr/share/snapper/config-templates" "$root/usr/lib/sherlockos"
 printf '#!/bin/sh\n' >"$root/usr/bin/bash"
 printf '#!/bin/sh\n' >"$root/usr/lib/sherlockos/sherlockos-migrate"
-chmod 755 "$root/usr/bin/bash" "$root/usr/lib/sherlockos/sherlockos-migrate"
+printf '#!/bin/sh\n' >"$root/usr/lib/sherlockos/sherlockos-login-keyring"
+chmod 755 "$root/usr/bin/bash" "$root/usr/lib/sherlockos/sherlockos-migrate" \
+    "$root/usr/lib/sherlockos/sherlockos-login-keyring"
 printf 'root:!*:20000::::::\nbench-system:!*:20000::::::\n' >"$root/etc/shadow"
 printf '[options]\nHoldPkg = pacman glibc\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n' \
     >"$root/etc/pacman.conf"
@@ -116,6 +118,7 @@ check "a snapshot starts with systemd's layer in memory (S-31d)" \
     grep -qx 'GRUB_BTRFS_SNAPSHOT_KERNEL_PARAMETERS="systemd.volatile=overlay"' "$root/etc/default/grub-btrfs/config"
 check "the kernel's command line names no subvolume nor console" grep -qx 'rw' "$root/etc/kernel/cmdline"
 for command in 'passwd -l root' locale-gen '/usr/lib/sherlockos/sherlockos-migrate baseline' \
+    '/usr/lib/sherlockos/sherlockos-login-keyring apply' \
     'systemctl enable snapper-timeline.timer snapper-cleanup.timer grub-btrfsd.service greetd.service'; do
     check "runs in the system: $command" grep -qxF "$command" "$work/chroot.log"
 done

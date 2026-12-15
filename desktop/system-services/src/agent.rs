@@ -63,7 +63,42 @@ pub struct Asked {
     /// What the action is about, of the details polkit hands on (`DETAILS`), cleaned: the
     /// unit and the verb of a service, the command of `pkexec`.
     pub details: BTreeMap<String, String>,
+    /// A box to tick beside the answer, when the question has one (the keyring's « Déverrouiller
+    /// à chaque connexion », lot UX-04).
+    pub choice: Option<Choice>,
     reply: Reply,
+}
+
+/// A box to tick beside a question: its label, and whether it is ticked, shared between the
+/// interface that ticks it and the agent that reads it once the answer came.
+#[derive(Debug, Clone)]
+pub struct Choice {
+    pub label: String,
+    chosen: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Choice {
+    pub fn new(label: &str, chosen: bool) -> Self {
+        Self {
+            label: label.to_owned(),
+            chosen: Arc::new(std::sync::atomic::AtomicBool::new(chosen)),
+        }
+    }
+
+    pub fn chosen(&self) -> bool {
+        self.chosen.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set(&self, chosen: bool) {
+        self.chosen
+            .store(chosen, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl PartialEq for Choice {
+    fn eq(&self, other: &Self) -> bool {
+        self.label == other.label && self.chosen() == other.chosen()
+    }
 }
 
 impl Asked {
@@ -86,6 +121,7 @@ impl Asked {
             icon: String::new(),
             subject: None,
             details: BTreeMap::new(),
+            choice: None,
             reply: Reply(Arc::new(Mutex::new(Some(sender)))),
         };
         (asked, receiver)

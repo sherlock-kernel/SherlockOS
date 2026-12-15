@@ -37,7 +37,7 @@ pub const CURTAIN_FADE_EASE: Ease = Ease::OutCubic;
 /// screen) to 1 (down, covering it): lowering when `down`, raising otherwise.
 pub fn curtain(elapsed: Duration, down: bool) -> f32 {
     let t = elapsed.as_secs_f32() / CURTAIN.as_secs_f32();
-    let way = CURTAIN_EASE.apply(t);
+    let way = crate::motion::eased(CURTAIN_EASE, t);
     if down { way } else { 1.0 - way }
 }
 
@@ -115,7 +115,7 @@ pub mod screen {
     pub const FIELD_BUTTON: f32 = 28.0;
     pub const FIELD_ICON: f32 = 16.0;
     pub const FIELD_TEXT_SIZE: f32 = 14.0;
-    /// The line under the pill: the error, or the caps lock.
+    /// The line under the pill: the error, or « Verr. Maj activé » (`caps_lock`).
     pub const HINT_SIZE: f32 = 13.0;
     pub const HINT_GAP: f32 = 10.0;
 
@@ -194,7 +194,7 @@ pub mod screen {
     pub fn exit(index: u32, last: u32, elapsed: Duration) -> f32 {
         let behind = STAGGER * last.saturating_sub(index);
         let t = elapsed.saturating_sub(behind).as_secs_f32() / EXIT.as_secs_f32();
-        1.0 - EXIT_EASE.apply(t)
+        1.0 - motion::eased(EXIT_EASE, t)
     }
 
     /// How long the exit of `last + 1` elements takes.
@@ -258,7 +258,6 @@ pub mod screen {
     pub const UNAVAILABLE: Tr = Tr("lock-unavailable");
     /// The previous check of the password still runs (lot D-25m).
     pub const BUSY: Tr = Tr("lock-busy");
-    pub const CAPS_LOCK: Tr = Tr("lock-caps-lock");
     pub const SLEEP: Tr = Tr("lock-sleep");
     pub const REBOOT: Tr = Tr("lock-reboot");
     pub const POWER_OFF: Tr = Tr("lock-power-off");

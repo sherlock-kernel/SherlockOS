@@ -638,7 +638,7 @@ mod tests {
         assert_eq!(Error::from(missing).to_string(), texts::NOT_FOUND);
         assert_eq!(
             Error::Exists("a.txt".into()).to_string(),
-            "« a.txt » existe déjà dans ce dossier."
+            "«\u{a0}a.txt\u{a0}» existe déjà dans ce dossier."
         );
     }
 
