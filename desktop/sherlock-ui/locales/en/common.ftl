@@ -35,3 +35,7 @@ common-items = { $count ->
 common-clock-am = { $time } AM
 common-clock-pm = { $time } PM
 common-percent = { $value }%
+
+# A failure's own line, folded under the sentence that says it (lot UX-08).
+common-details = Details
+common-details-hide = Hide details

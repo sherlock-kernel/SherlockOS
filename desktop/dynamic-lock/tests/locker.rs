@@ -3,75 +3,18 @@
 //! caller's own, and calls nothing else; and no source of the crate can call anything that
 //! would unlock a session (ADR 0074).
 
+#[cfg(test)]
+mod common;
+
 // In a test module: the helpers may unwrap like the tests (clippy.toml).
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead, BufReader};
     use std::path::{Path, PathBuf};
-    use std::process::{Child, Command, Stdio};
     use std::sync::{Arc, Mutex, PoisonError};
 
     use dynamic_lock::locker::{Locker, Logind};
 
-    /// A private bus: its own `dbus-daemon`, socket in a folder of its own, killed on drop.
-    struct Bus {
-        daemon: Child,
-        address: String,
-        dir: PathBuf,
-    }
-
-    impl Bus {
-        fn start(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("dynamic-lock-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            let config = dir.join("bus.conf");
-            std::fs::write(
-                &config,
-                format!(
-                    "<busconfig><type>system</type><listen>unix:dir={}</listen>\
-                     <auth>EXTERNAL</auth><policy context=\"default\">\
-                     <allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/>\
-                     <allow own=\"*\"/></policy></busconfig>",
-                    dir.display()
-                ),
-            )
-            .unwrap();
-            let mut daemon = Command::new("dbus-daemon")
-                .arg(format!("--config-file={}", config.display()))
-                .args(["--nofork", "--print-address"])
-                .stdout(Stdio::piped())
-                .spawn()
-                .expect("dbus-daemon (package dbus-daemon) is needed by these tests");
-            let mut address = String::new();
-            let stdout = daemon.stdout.take().unwrap();
-            BufReader::new(stdout).read_line(&mut address).unwrap();
-            Self {
-                daemon,
-                address: address.trim().to_owned(),
-                dir,
-            }
-        }
-
-        fn connect(&self) -> zbus::Connection {
-            zbus::block_on(async {
-                zbus::connection::Builder::address(self.address.as_str())
-                    .unwrap()
-                    .build()
-                    .await
-                    .unwrap()
-            })
-        }
-    }
-
-    impl Drop for Bus {
-        fn drop(&mut self) {
-            let _ = self.daemon.kill();
-            let _ = self.daemon.wait();
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
+    use crate::common::Bus;
 
     /// Every call logind got, by method and argument.
     type Calls = Arc<Mutex<Vec<(String, String)>>>;

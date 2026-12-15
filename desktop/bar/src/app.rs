@@ -28,7 +28,7 @@ use sherlock_ui::{metrics, panels, screen_share, strings, typography};
 mod global;
 mod layouts;
 mod pins;
-mod tray;
+pub(crate) mod tray;
 
 pub use self::tray::{Click, Tray};
 
@@ -37,6 +37,7 @@ use crate::dbusmenu::Item;
 use crate::global_menu::{self, GlobalMenu};
 use crate::history::{self, Entry};
 use crate::live::{self, Link};
+use crate::media::card;
 use crate::menu::{self, Action};
 use crate::panel::{self, History, Panel};
 use crate::quick::{self, Quick};
@@ -153,6 +154,10 @@ pub struct Bar {
     /// shows while there is one, and fades in and out (`share_unfold`).
     pub sharing: Vec<String>,
     share_unfold: Unfold,
+    /// Files with Apple devices (lot AD-05): the sharing agent's state; its indicator shows
+    /// while devices may send, and fades in and out (`apple_unfold`).
+    pub apple: crate::apple::Apple,
+    apple_unfold: Unfold,
     /// The menus of the active application (lot D-36).
     pub global: GlobalMenu,
     /// The name of each application by its `app_id`, from its desktop entry: `None` while it
@@ -169,6 +174,9 @@ pub struct Bar {
     /// What the bar shows beside its icons (`[Bar]` of `bar.conf`, lot D-26s): the date, the
     /// seconds, the battery's percentage; followed live.
     pub settings: BarConfig,
+    /// « En cours de lecture » in the panel of the clock (lot D-79): the players, followed
+    /// whether the panel is open or not.
+    pub media: card::Card,
 }
 
 /// An indicator of the bar. Together they make one button, which opens the control centre.
@@ -225,6 +233,10 @@ pub enum Message {
     Sharing(Vec<String>),
     /// « Arrêter le partage ».
     StopSharing,
+    /// The sharing agent's state changed.
+    Apple(crate::apple::Apple),
+    /// The indicator of Apple devices: stop receiving.
+    StopApple,
     ToggleMenu,
     MenuKey(menu::Key),
     Hover(usize),
@@ -307,6 +319,8 @@ pub enum Message {
     ToggleKeyboardMenu,
     /// Where the keyboard layout's button is in the bar.
     KeyboardButton(iced::Rectangle),
+    /// « En cours de lecture » (lot D-79).
+    Media(card::Message),
     /// A button of the mouse on the icon of this key.
     TrayClick(String, Click),
     /// The wheel over the icon of this key.
@@ -420,9 +434,14 @@ impl Bar {
             || (self.menu.is_some() && self.menu_unfold.running())
             || self.global.running()
             || self.share_unfold.running()
+            || self.apple_unfold.running()
             || self.tray.running()
             || self.head.running()
-            || (self.panel.is_some() && (self.unfold.running() || self.quick.running() || swapping))
+            || (self.panel.is_some()
+                && (self.unfold.running()
+                    || self.quick.running()
+                    || swapping
+                    || self.media.running(animated::clock())))
     }
 
     fn animates(&self) -> bool {
@@ -454,11 +473,19 @@ impl Bar {
             }
             None => Subscription::none(),
         };
+        let ticks = if self.media.ticking() {
+            Subscription::run(card::seconds).map(|()| Message::Media(card::Message::Tick))
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
             appearance,
             frames,
             history,
             app_menu,
+            ticks,
+            Subscription::run(crate::media::dbus::watch)
+                .map(|event| Message::Media(card::Message::Event(event))),
             Subscription::run(|| watch(SystemClock::default(), "clock")).map(Message::Clock),
             Subscription::run(|| watch(SettingsFile::default(), "settings")).map(Message::Settings),
             Subscription::run(|| watch(UPower::default(), "battery")).map(Message::Battery),
@@ -473,6 +500,7 @@ impl Bar {
                 Subscription::none()
             },
             Subscription::run(crate::screen_share::watch).map(Message::Sharing),
+            Subscription::run(crate::apple::watch).map(Message::Apple),
             Subscription::run(|| watch(Auto::default(), "workspaces")).map(Message::Desktop),
             Subscription::run(crate::tray::watch).map(Message::Tray),
             Subscription::run(crate::head::watch).map(|(state, shown)| Message::Head(state, shown)),
@@ -492,6 +520,17 @@ impl Bar {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tray(event) => return self.tray_event(event),
+            // The player's window comes forward: the panel goes, as for a notification.
+            Message::Media(card::Message::Raise) => {
+                let raised = self.media.update(card::Message::Raise, animated::clock());
+                return raised.map(Message::Media).chain(self.close_panel());
+            }
+            Message::Media(message) => {
+                return self
+                    .media
+                    .update(message, animated::clock())
+                    .map(Message::Media);
+            }
             Message::Head(state, shown) => self.head.set(state, shown, animated::clock()),
             Message::OpenSherlock => crate::head::open_panel(self.head.launcher.clone()),
             Message::ToggleTray => return self.toggle_tray(),
@@ -577,6 +616,29 @@ impl Bar {
                     _ => {}
                 }
                 self.sharing = apps;
+            }
+            Message::Apple(apple) => {
+                let now = animated::clock();
+                match (self.apple.phase.listening(), apple.phase.listening()) {
+                    (false, true) => self.apple_unfold = Unfold::opening(now),
+                    (true, false) => self.apple_unfold.fold(now, false),
+                    _ => {}
+                }
+                self.apple = apple;
+                self.quick.apple = apple;
+                // The tile's light follows.
+                return self
+                    .quick
+                    .update(quick::Message::AppleCalled(None))
+                    .map(Message::Quick);
+            }
+            Message::StopApple => {
+                return Task::perform(crate::apple::stop(), |done| {
+                    if let Err(error) = done {
+                        tracing::warn!(%error, "cannot stop receiving from Apple devices");
+                    }
+                    Message::Pointer
+                });
             }
             Message::StopSharing => {
                 return Task::perform(crate::screen_share::stop_all(), |done| {
@@ -808,7 +870,9 @@ impl Bar {
                 self.unfold.tick(at);
                 self.menu_unfold.tick(at);
                 self.share_unfold.tick(at);
+                self.apple_unfold.tick(at);
                 self.quick.tick(at);
+                self.media.settle(at);
                 if let Some((_, motion)) = &mut self.swap {
                     motion.tick(at);
                     if !motion.running() {
@@ -978,6 +1042,8 @@ impl Bar {
         // Room for the keyboard backlight only on a machine that has one (UI-04), and a height
         // within the screen (UI-08).
         panel::reserve_screen(self.screen_height());
+        // Room for « En cours de lecture » when a player is there as the popup opens (D-79).
+        panel::reserve_media(self.media.players.any());
         self.panel_shared = self.animates();
         self.swap = None;
         let shared = self.panel_shared;
@@ -1028,7 +1094,7 @@ impl Bar {
     fn swap_to(&mut self, shown: Panel, which: Panel, id: Id, now: Duration) -> Task<Message> {
         let stopped = match shown {
             Panel::Control => self.quick.close().map(Message::Quick),
-            Panel::Calendar => Task::none(),
+            Panel::Calendar => self.media.set_open(false).map(Message::Media),
         };
         self.swap = Some((shown, Unfold::opening(now)));
         self.panel = Some((which, id));
@@ -1083,7 +1149,8 @@ impl Bar {
             Panel::Calendar => {
                 self.month = panel::today(self.clock.as_ref()).map(Month::of);
                 self.history = History::Loading;
-                load_history()
+                let media = self.media.set_open(true).map(Message::Media);
+                load_history().chain(media)
             }
         }
     }
@@ -1155,6 +1222,7 @@ impl Bar {
     /// Closes the popup of the panel at once, whatever it was doing.
     fn drop_panel(&mut self) -> Task<Message> {
         let stopped = self.quick.close().map(Message::Quick);
+        let _ = self.media.set_open(false);
         self.unfold = Unfold::default();
         match self.panel.take() {
             Some((which, id)) => {
@@ -1430,17 +1498,35 @@ impl Bar {
                     None => iced::widget::space().into(),
                 };
                 let width = panels::CENTER_WIDTH;
-                let both = iced::widget::column![
-                    panel::glass(calendar, width, panels::CALENDAR_HEIGHT),
-                    panel::glass(
-                        panel::center(&self.history, self.options, &self.expanded_groups),
-                        width,
-                        panel::center_height()
-                    ),
-                ]
-                .spacing(panels::PANEL_GAP);
+                // « En cours de lecture » between them while a player is there (D-79), the
+                // centre taking the room it leaves.
+                let card = self.media.there();
+                let (center, all) = panel::calendar_heights(card);
+                let mut glasses =
+                    iced::widget::column![panel::glass(calendar, width, panels::CALENDAR_HEIGHT)]
+                        .spacing(panels::PANEL_GAP);
+                if card {
+                    let pose = self.media.pose(animated::clock());
+                    let glass = color::with_opacity(pose.opacity, || {
+                        let content = self
+                            .media
+                            .view()
+                            .unwrap_or_else(|| iced::widget::space().into());
+                        panel::glass(content, width, panels::MEDIA_HEIGHT)
+                    });
+                    glasses = glasses.push(
+                        animated::reveal(glass)
+                            .opacity(pose.opacity)
+                            .offset(0.0, pose.offset),
+                    );
+                }
+                let both = glasses.push(panel::glass(
+                    panel::center(&self.history, self.options, &self.expanded_groups),
+                    width,
+                    center,
+                ));
                 let (_, height) = which.size();
-                if which.content_size().1 <= height {
+                if all <= height {
                     return both.into();
                 }
                 // Too short for both: the calendar and the centre scroll together (UI-08).
@@ -1550,7 +1636,7 @@ impl Bar {
             let alpha = self
                 .head
                 .dot()
-                .opacity(elapsed, sherlock_ui::motion::reduced());
+                .opacity(elapsed, sherlock_ui::motion::still());
             let ring = palette.top_bar_glass;
             let dot =
                 container(Space::new().width(DOT).height(DOT)).style(move |_| container::Style {
@@ -1594,6 +1680,10 @@ impl Bar {
         let fading = self.share_unfold.folding() && !self.share_unfold.folded();
         if !self.sharing.is_empty() || fading {
             buttons = buttons.push(self.view_sharing());
+        }
+        let fading = self.apple_unfold.folding() && !self.apple_unfold.folded();
+        if self.apple.phase.listening() || fading {
+            buttons = buttons.push(self.view_apple());
         }
         if let Some(pinned) = self.view_pinned() {
             buttons = buttons.push(pinned);
@@ -1657,6 +1747,43 @@ impl Bar {
         let opacity = self.share_unfold.opacity();
         let scale = screen_share::INDICATOR_SCALE
             + (1.0 - screen_share::INDICATOR_SCALE) * self.share_unfold.settled();
+        animated::reveal(button)
+            .opacity(opacity)
+            .scale(scale, (0.5, 0.5))
+            .into()
+    }
+
+    /// Files with Apple devices: the time left, or « Réception… », after an accent dot, while
+    /// devices may send; a click stops it (the agent asks first when a file is under way).
+    fn view_apple(&self) -> Element<'static, Message> {
+        use sherlock_ui::share::text as share;
+        let p = color::palette();
+        let dot = ui::body(screen_share::text::DOT).color(p.accent);
+        let label = match self.apple.phase {
+            crate::apple::Phase::Open => {
+                let left = self
+                    .apple
+                    .left(std::time::SystemTime::now())
+                    .unwrap_or_default();
+                share::indicator(&crate::apple::clock(left))
+            }
+            crate::apple::Phase::Receiving | crate::apple::Phase::Finishing => {
+                share::TILE_RECEIVING.get().to_owned()
+            }
+            _ => share::INDICATOR_STARTING.get().to_owned(),
+        };
+        let line = row![dot, ui::body(label).color(p.text_primary)]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+        let button = panels::bar_button(line, false, Some(Message::StopApple));
+        let button = iced::widget::tooltip(
+            button,
+            ui::body(share::INDICATOR_STOP.get()),
+            iced::widget::tooltip::Position::Bottom,
+        );
+        let opacity = self.apple_unfold.opacity();
+        let scale = screen_share::INDICATOR_SCALE
+            + (1.0 - screen_share::INDICATOR_SCALE) * self.apple_unfold.settled();
         animated::reveal(button)
             .opacity(opacity)
             .scale(scale, (0.5, 0.5))

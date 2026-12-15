@@ -52,6 +52,21 @@ share-stop-body = Le fichier en cours sera perdu.
 share-continue = Continuer
 share-stop = Arrêter
 
+# The bar (lot AD-05): the tile of the control centre, its line, the indicator, the Wi-Fi.
+share-tile = Appareils Apple
+share-tile-off = Désactivé
+share-tile-asking = Confirmation…
+share-tile-starting = Activation…
+# $time is what is left of the window, as 0:42.
+share-tile-open = Visible · { $time }
+share-tile-receiving = Réception…
+share-tile-restoring = Reconnexion du Wi-Fi…
+share-indicator = Appareils Apple · { $time }
+share-indicator-starting = Appareils Apple
+share-indicator-stop = Arrêter la réception
+share-wifi-cut = Wi-Fi coupé pendant la réception
+share-wifi-cut-short = Coupé pendant la réception
+
 # Sending (lot AD-06): the menus, the picker, the progress, the notifications.
 share-send-to = Envoyer à un appareil Apple…
 share-send-title = { $count ->
