@@ -54,6 +54,7 @@ pub mod panels;
 pub mod pictograms;
 pub mod presence;
 pub mod projection;
+pub mod said;
 pub mod screen_off;
 pub mod screen_share;
 pub mod screenshot;

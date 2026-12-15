@@ -439,7 +439,32 @@ fn an_action_goes_to_docker_once_and_its_refusal_is_said() {
         db.clone(),
         Err(Failure::Refused("port is already allocated".into())),
     ));
-    assert!(shows(&app, "Docker a refusé : port is already allocated"));
+    // Lot UX-08: what happened in our words, not Docker's line, which « Détails » unfolds.
+    assert!(shows(
+        &app,
+        "Un autre programme utilise déjà un port de ce conteneur. Arrête-le, puis réessaie."
+    ));
+    assert!(!shows(&app, "port is already allocated"));
+    let unfold: Vec<Message> = {
+        let mut ui = simulator(&app);
+        ui.click("Détails")
+            .expect("« Détails » is under the sentence");
+        ui.into_messages().collect()
+    };
+    assert!(
+        matches!(unfold[..], [Message::FailureDetails]),
+        "{unfold:?}"
+    );
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "port is already allocated"));
+    assert!(shows(&app, "Masquer les détails"));
+    // A refusal the Lab has no sentence for: a plain one, the line still under « Détails ».
+    let _ = app.update(Message::Acted(
+        db.clone(),
+        Err(Failure::Refused("OCI runtime create failed".into())),
+    ));
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "OCI runtime create failed"), "folded again");
     let _ = app.update(Message::Acted(db, Err(Failure::Gone)));
     assert!(shows(&app, "Ce conteneur n'existe plus."));
 

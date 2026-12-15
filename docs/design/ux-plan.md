@@ -29,6 +29,7 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-01 | The administrator's password is asked by our sheet (`sherlockos-auth`, `docs/auth-agent.md`), no longer by KDE's dialog |
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-08a | The installer says its failures in our words: a closed password question (it was « exit status: 126 ») and a refused authorization, with « Réessayer » since nothing started; a step's failure by its cause (no room, a disk that answers with an error, busy, gone, read-only, the network), which the engine's `failed` event now carries. The program's line is under « Détails » (`component::failure`, for every program). Evidence and the Lab are the rest of UX-08 |
+| UX-08b | Evidence and the Lab no longer show a tool's line as their sentence: a server that is not reached, an archive that is not read, a refusal of the system and a refusal of Docker are each said by what the line means (`sherlock_ui::said`), with a plain sentence for the rest. The Lab folds Docker's words under « Détails »; Evidence's status bar has no room for it, its line goes to the journal |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 
 Still as the audit says: the keyring's, the network's, the Bluetooth's and the portals'

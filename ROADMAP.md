@@ -572,8 +572,9 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-05 | A NetworkManager secret agent in our sheet: VPN, 802.1X, a Wi-Fi password that changed | Planned |
 | UX-06 | The Bluetooth agent lives with the session: pairings started by the device, services to authorize | Planned |
 | UX-07 | The sheet as a component, and the portal's questions on it (Access, Account, AppChooser, Screenshot, the share remembered) | Planned |
-| UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | In progress (UX-08a) |
+| UX-08 | Errors of the installer, of Evidence and of the Lab in our words, the tool's line under « Détails » | Done (UX-08a, UX-08b) |
 | UX-08a | Errors in our words, a first part of UX-08: the kit's `component::failure` (the sentence, the tool's line under « Détails »); the installer says a closed password question, a refused authorization, and a step's failure by its cause (the engine's `failed` event carries it), and offers « Réessayer » when nothing started | Done |
+| UX-08b | Errors in our words, the rest of UX-08: `sherlock_ui::said` names what a line of `gio`, of `bsdtar`, of the system or of Docker means; Evidence says a server that is not reached, an archive that is not read and a refusal of the system in its words (the line goes to the journal), the Lab a refusal of Docker (its line under « Détails ») | Done |
 | UX-09 | The keyboard everywhere: Supplies, the Lab, the consent's hold, dropdowns, sliders, list buttons | Planned |
 | UX-09a | Supplies' keyboard, a first part of UX-09: Escape goes back one thing at a time (the plan asked, the sheet, the search), Ctrl + F goes to the search field, Tab and Shift + Tab move the focus | Done |
 | UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste » | Planned |
