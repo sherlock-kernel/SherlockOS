@@ -33,6 +33,8 @@ launcher-confirm = Appuie encore sur Entrée pour confirmer
 launcher-home = Dossier personnel
 launcher-ask = Demander à Sherlock
 launcher-ask-line = Tab pour envoyer la recherche à Sherlock
+launcher-resume = Reprendre la conversation
+launcher-resume-line = Tab pour y revenir : « { $request } »
 
 ## The panel « Demande à Sherlock »
 
