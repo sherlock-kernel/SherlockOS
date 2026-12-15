@@ -142,6 +142,9 @@ pub struct ClaudeCodeConfig {
     /// Asks Claude Code for its partial messages, the words as they are written (lot A-28c):
     /// `--include-partial-messages`.
     pub partial: bool,
+    /// The model chosen in Sherlock's settings (lot A-53), by its alias: `--model`; Claude
+    /// Code's own choice without one.
+    pub model: Option<String>,
 }
 
 impl ClaudeCodeConfig {
@@ -158,6 +161,7 @@ impl ClaudeCodeConfig {
             max_turns: 8,
             timeout: DEFAULT_TIMEOUT,
             partial: false,
+            model: None,
         }
     }
 
@@ -214,6 +218,9 @@ impl ClaudeCodeConfig {
         ]);
         if self.partial {
             args.push("--include-partial-messages".into());
+        }
+        if let Some(model) = &self.model {
+            args.push(format!("--model={model}"));
         }
         args
     }
@@ -857,6 +864,13 @@ mod tests {
         assert!(!args.iter().any(|a| a.contains("bypassPermissions")));
         // The words as they are written only when asked (lot A-28c).
         assert!(!has("--include-partial-messages"));
+        // Claude Code's own model unless one was chosen (lot A-53).
+        assert!(!args.iter().any(|a| a.starts_with("--model")));
+        let chosen = ClaudeCodeConfig {
+            model: Some("opus".into()),
+            ..config()
+        };
+        assert!(chosen.args().contains(&"--model=opus".to_owned()));
         let mut partial = config();
         partial.partial = true;
         assert_eq!(partial.args().len(), args.len() + 1);

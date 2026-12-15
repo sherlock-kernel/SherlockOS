@@ -62,14 +62,11 @@ pub const OPEN_SCALE: f32 = 0.96;
 pub const OPEN_SPRING: crate::motion::Spring = crate::motion::OPEN_SPRING;
 /// How close to its end the opening or the closing counts as done.
 pub const OPEN_PRECISION: f64 = 0.01;
-/// The results moving to their new place, the panel's height following them, the selection
-/// sliding (lot P-02d).
+/// The panel's height following its rows (lot P-02d). A row new or moved arrives in its slot
+/// as `motion::Appear::ROW` says; the selection veil slides on `motion::spring::BRISK` (lot A-56).
 pub const LIST_SPRING: crate::motion::Spring = crate::motion::LIST_SPRING;
-/// How close to their place, in pixels, the moving rows and the panel's edge count as there.
+/// How close to their place, in pixels, the panel's edge and the selection count as there.
 pub const LIST_PRECISION: f64 = 0.5;
-/// A new result fades in over this time, coming down this far to its place.
-pub const APPEAR: std::time::Duration = crate::motion::LIST_APPEAR;
-pub const APPEAR_OFFSET: f32 = 8.0;
 /// Height of a section label, its padding included.
 pub fn label_height() -> f32 {
     let (top, _, bottom) = SECTION_PADDING;
@@ -234,6 +231,8 @@ pub mod text {
     /// Sections, in the order of the panel. The board has neither the calculator nor the
     /// system commands.
     pub const CALCULATOR: Tr = Tr("launcher-calculator");
+    /// Conversions between units (lot A-48).
+    pub const CONVERSION: Tr = Tr("launcher-conversion");
     pub const SYSTEM: Tr = Tr("launcher-system");
     pub const FILES: Tr = Tr("launcher-files");
     pub const SHERLOCK: Tr = Tr("launcher-sherlock");

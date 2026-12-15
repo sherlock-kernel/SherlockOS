@@ -187,9 +187,16 @@ signed repository and Arch's archive, at the date the CI tested. The steps chang
 | Step | What it does | Destroys data |
 | --- | --- | --- |
 | `index` | After `check`, before anything is written: the signed index downloaded (`curl`, https or file only, 16 KiB at most) and checked as `sherlockos-update check` checks it (`gpgv` with the key of `sherlockos-keyring`, `format=1`, a serial, a tag `repo-YYYY.MM.DD-N`, a date); pacman's keyring of the installation made in `/run/sherlockos-install/network/gnupg` from the key's keyrings (Arch's and ours); a `pacman.conf` for `pacstrap`: the index's release of `[sherlockos]` first, then Arch's archive at its date for `[core]`, `[extra]` and `[multilib]`, packages and our database signed. It names every repository the installed system's `pacman.conf` turns on, so that `pacstrap` downloads the sync database of each into the system: pacman refuses every transaction of a system missing one (« could not find database », lot I-11) | |
-| `mount` | btrfs on SherlockOS's partition (in its LUKS container when encrypted), the subvolumes `@` (the default one), `@home`, `@log`, `@cache`, `@snapshots`, and Docker's `@docker` (710) and `@containerd` (711) outside the snapshots (lot S-18), mounted as `/etc/fstab` will list them, the EFI partition on `/efi` | yes (erased disk) |
+| `mount` | btrfs on SherlockOS's partition (in its LUKS container when encrypted), the subvolumes `@` (the default one), `@home`, `@log`, `@cache`, `@snapshots`, Docker's `@docker` (710) and `@containerd` (711) outside the snapshots (lot S-18), and `@swap` for the swap file (lot S-40), mounted as `/etc/fstab` will list them, the EFI partition on `/efi` | yes (erased disk) |
 | `write-system` | The recipe's `prepare`, then one `pacstrap` of the disk's list (`/usr/share/sherlockos/install-recipe/packages.x86_64`) and of the packages `sherlockos-hardware-packages` names for this machine (NVIDIA's modules); the progress is the bytes downloaded, then the packages installed; no snapshot of snap-pac (`SNAP_PAC_SKIP=y`: nothing to go back to, and snapper fails in pacstrap's chroot); the downloaded files are removed from the installed system's cache | |
-| `configure` | First the recipe shared with `distro/disk/build.sh` (`docs/disk.md`): `configure` with the index's date and the last migration the key knows; then `/etc/fstab`; then as above, but the migrations newer than the key's are run (`sherlockos-migrate run`) instead of marked | |
+| `configure` | First the recipe shared with `distro/disk/build.sh` (`docs/disk.md`): `configure` with the index's date and the last migration the key knows; then `/etc/fstab`; then as above, but the migrations newer than the key's are run (`sherlockos-migrate run`) instead of marked; last, the swap file, as below | |
+
+The swap file (lot S-40, ADR 0071): once fstab is written, at the end of `configure` whatever the
+key carries, the engine runs the new system's `/usr/lib/sherlockos/sherlockos-swapfile` in its
+chroot (`docs/disk.md`). It makes `/swap/swapfile` in `@swap`, the memory's size between 4 and
+8 GiB, and its fstab line at priority 10, after zram; nothing on a disk with less than 64 GiB
+free. It is turned on at the first start, never on the key: the target could not be unmounted.
+Never a reason to stop: the journal says why there is none, and zram is there either way.
 
 When the key's `sherlockos-hardware-packages` fails (its reason in the journal) or names nothing,
 `write-system` runs the installed system's after pacstrap (`arch-chroot`, which binds `/sys`), and
@@ -303,7 +310,8 @@ machine), most of it through the recipe it shares with the engine,
 | Item | Where | Class |
 | --- | --- | --- |
 | The packages of `distro/disk/packages.x86_64` | pacman's database | migration (a package added there is never installed on older systems: put it in the dependencies of `sherlockos-base`, or of a module's meta-package, instead: ADR 0060) |
-| Subvolumes `@` (default), `@home`, `@log`, `@cache`, `@snapshots`, `@docker`, `@containerd` | btrfs | migration (one may be added; moving data needs care: `0009-containers` added the last two) |
+| Subvolumes `@` (default), `@home`, `@log`, `@cache`, `@snapshots`, `@docker`, `@containerd`, `@swap` | btrfs | migration (one may be added; moving data needs care: `0009-containers` added `@docker` and `@containerd`, `0016-swap` added `@swap`) |
+| The swap file `/swap/swapfile` and its fstab line (the installer, not the image) | `@swap` | migration (`0016-swap`, through `sherlockos-swapfile`) |
 | `/etc/fstab` | `@` | migration |
 | `/etc/kernel/cmdline` | `@` | migration |
 | `HOOKS` and `SNAPPER_CONFIGS` of `/etc/mkinitcpio.conf.d/sherlockos.conf` (then `mkinitcpio -P`) | `distro/disk/rootfs` | migration (to move into `sherlockos-boot`) |
@@ -368,12 +376,15 @@ only, after the target disk (`BOOT_MIRROR` of `boot.sh`). `sherlockos-install-au
 writes `/run/sherlockos-install/source.conf` with its `file://` addresses and the throwaway key,
 which the engine trusts for that installation only. The upgrade test uses the same drive.
 
-`distro/tests/install.sh` makes a blank disk of 24 GiB, boots the key in the bench with that disk
+`distro/tests/install.sh` makes a blank disk of 96 GiB (sparse: it takes what is written only;
+large enough for the swap file, made on a disk with 64 GiB free), boots the key in the bench with that disk
 as `/dev/vdb` and `distro/tests/install/erase.json` given through QEMU's fw_cfg
 (`opt/org.sherlockos/install-plan`). On the key, `sherlockos-install-auto.service` (in a virtual
 machine only, doing nothing without a plan) runs the engine and writes `INSTALL-OK` on the serial
 port. The installed disk then boots alone, and its boot marker writes `BOOT-OK`
-(`docs/image.md`). The bench passes the plan through `BOOT_DRIVE`, `BOOT_FW_CFG` and
+(`docs/image.md`). Its line `sherlockos: swap` must list `/dev/zram0`, then `/swap/swapfile`
+(lot S-40): the marker checks their priorities, 100 and 10; `INSTALL_SWAP_CHECK=0` leaves that
+out, for the last preview's key of the upgrade test, which came before the swap file. The bench passes the plan through `BOOT_DRIVE`, `BOOT_FW_CFG` and
 `BOOT_MARKER` (`docs/boot-tests.md`).
 
 The bench has no Wi-Fi card: before the engine runs, `sherlockos-install-auto` saves a made-up
