@@ -194,6 +194,15 @@ impl App {
             ]
             .spacing(metrics::GAP_ICON),
         );
+        // Its group, where « Serveurs » shows it (lot T-19).
+        form = form.push(labelled(
+            crate::forwards::text::GROUP.get(),
+            field(
+                crate::forwards::text::GROUP_HINT.get(),
+                &editor.group,
+                |v| send(HostMsg::Field(Field::Group, v)),
+            ),
+        ));
         let mut swatches = row![
             button(text(t::NO_COLOR.get()).size(typography::SMALL_SIZE))
                 .padding([2.0, metrics::GAP_ICON])
@@ -224,6 +233,7 @@ impl App {
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center),
         );
+        form = form.push(self.connection_fields(editor));
         // The fields scroll in a window too low for them; the title and the buttons stay.
         let room = (self.size.height - look::PALETTE_TOP - 190.0).max(160.0);
         let mut panel = column![
@@ -311,5 +321,89 @@ impl App {
             .align_y(Alignment::Center),
         );
         overlay(self, ui::floating_panel(card, WIDTH))
+    }
+
+    /// What starts with the connection (lot T-19): the command the server's shell runs, and
+    /// the port forwards, each started with it or from « Redirections ».
+    fn connection_fields<'a>(&'a self, editor: &'a Editor) -> Element<'a, Message> {
+        use crate::forwards::{RowEdit, kind_label, text as f};
+        use remote_hosts::ForwardKind;
+        let mut part = Column::new().spacing(metrics::GAP_ICON * 1.5);
+        part = part.push(labelled(
+            f::STARTUP.get(),
+            field(f::STARTUP_HINT.get(), &editor.startup, |v| {
+                send(HostMsg::Field(Field::Startup, v))
+            })
+            .font(typography::CODE),
+        ));
+        part = part.push(ui::description(f::STARTUP_LINE.get()));
+        let mut rules = Column::new().spacing(metrics::GAP_ICON);
+        for (index, rule) in editor.forwards.iter().enumerate() {
+            let kinds = [
+                ForwardKind::Local,
+                ForwardKind::Remote,
+                ForwardKind::Dynamic,
+            ]
+            .into_iter()
+            .map(|kind| {
+                (
+                    kind_label(kind),
+                    rule.kind == kind,
+                    Some(send(HostMsg::Forward(index, RowEdit::Kind(kind)))),
+                )
+            })
+            .collect();
+            let mut line = row![
+                container(
+                    ui::text_field(f::PORT_HINT.get(), &rule.port, None)
+                        .width(Length::Fill)
+                        .on_input(move |v| { send(HostMsg::Forward(index, RowEdit::Port(v))) })
+                        .font(typography::CODE)
+                )
+                .width(90.0),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+            if rule.kind != ForwardKind::Dynamic {
+                line = line
+                    .push(text("→").color(color::palette().text_tertiary))
+                    .push(
+                        ui::text_field(f::TO_HINT.get(), &rule.to, None)
+                            .width(Length::Fill)
+                            .on_input(move |v| send(HostMsg::Forward(index, RowEdit::To(v))))
+                            .font(typography::CODE),
+                    );
+            } else {
+                line = line.push(space::horizontal());
+            }
+            line = line.push(ui::icon_button(
+                sherlock_ui::icon::Icon::Trash,
+                f::REMOVE.get(),
+                Some(send(HostMsg::Forward(index, RowEdit::Remove))),
+            ));
+            // The kind on its own line, wide enough for its three words; then the name, then
+            // the ports.
+            let head = row![
+                container(ui::segmented(kinds)).width(300.0),
+                space::horizontal(),
+                ui::toggle_to(
+                    rule.auto,
+                    Some(send(HostMsg::Forward(index, RowEdit::Auto(!rule.auto))))
+                ),
+                text(f::AUTO.get()).size(typography::SMALL_SIZE),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+            let name = ui::text_field(f::NAME_HINT.get(), &rule.name, None)
+                .width(Length::Fill)
+                .on_input(move |v| send(HostMsg::Forward(index, RowEdit::Name(v))));
+            rules = rules.push(ui::card(
+                column![head, name, line].spacing(metrics::GAP_ICON),
+            ));
+        }
+        let add = (editor.forwards.len() < remote_hosts::vault::MAX_PER_HOST)
+            .then(|| send(HostMsg::AddForward));
+        rules = rules.push(row![ui::secondary_button(f::ADD.get(), add)]);
+        part.push(labelled(f::TITLE.get(), rules)).into()
     }
 }

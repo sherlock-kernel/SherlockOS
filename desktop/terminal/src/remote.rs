@@ -55,7 +55,14 @@ pub fn launch(host: &Host, checked: bool, helper: Option<&Path>) -> Launch {
     if checked {
         command.extend(["-o".to_owned(), "StrictHostKeyChecking=yes".to_owned()]);
     }
+    // Its rules marked « Au démarrage », and its startup command (lot T-19).
+    command.extend(crate::forwards::auto_args(host));
+    let startup = crate::forwards::startup_words(host);
+    if startup.is_some() {
+        command.push("-t".to_owned());
+    }
     command.extend(["--".to_owned(), host.alias.clone()]);
+    command.extend(startup);
     let mut env = Vec::new();
     if let Some(helper) = helper {
         env.push((
