@@ -1,7 +1,8 @@
-# Portal backend: screen sharing (lot D-28d)
+# Portal backend: screen sharing (lot D-28d) and open and save dialogs (lot D-75)
 
-The other portals go to the backends named in `sherlockos-portals.conf`: GTK's for most of them,
-the open and save dialogs included (see "Open and save dialogs", at the end).
+`sherlock-portal` serves two portals: screen sharing, below, and the open and save dialogs,
+drawn by Evidence (see "Open and save dialogs", at the end). The other portals go to the
+backends named in `sherlockos-portals.conf`: GTK's for most of them.
 
 Discord (Vesktop), Chrome (Meet), Firefox and Teams share a screen or a window through
 `xdg-desktop-portal`. In the SherlockOS session its `ScreenCast` portal goes to our own backend,
@@ -25,6 +26,7 @@ application ──D-Bus──▶ xdg-desktop-portal ──D-Bus──▶ sherloc
 | `capture.rs` | The capture client on the compositor's shell socket: screens, windows, frames |
 | `pipewire.rs` | A PipeWire video source, `libpipewire-0.3.so.0` loaded at run time |
 | `pod.rs` | The SPA pods of the format and of the buffers, written by hand |
+| `files.rs` | `org.freedesktop.impl.portal.FileChooser`: the options read into a request for `evidence --choose`, its answer turned into results, `Close`, GTK's backend when Evidence cannot start |
 | `session/` | `sherlockos.portal` and the D-Bus service file |
 
 ## The calls
@@ -184,17 +186,59 @@ journalctl --user -b -u xdg-desktop-portal --since -10min; journalctl --user -b 
 - `screencast.rs`: the options keep what can be shared; a stream says its kind and size.
 - `chooser.rs`: screens first and windows after Tab; one choice or several, the arrows; sharing
   needs a choice; labels; thumbnails shrunk into RGBA.
+- `files.rs`: the options of each method become the picker's request (what each method takes,
+  the filter in use added to the list when missing, the names of `SaveFiles`); the answer
+  becomes the results (`uris` as many as asked, the choices asked only, `writable`); a picker
+  that fails fails, one that answers nothing cancels, one that failed once shown cancels.
+- `tests/file_chooser.rs`: `sherlock-portal`'s `FileChooser` on a private bus, with a fake
+  picker: `OpenFile` answered with its files, a picker closed with nothing cancels and `Close`
+  on the request stops it, a picker that cannot start hands the call to another backend.
 - Not tested in CI: PipeWire itself (no daemon there) and the bus with `xdg-desktop-portal`;
   see the pull requests for the trial on the machine.
 
-## Open and save dialogs (lot D-55)
+## Open and save dialogs (lots D-55, D-75)
 
-**Which dialog.** `sherlock-portal` serves `ScreenCast` only: it has no file chooser.
-`sherlockos-portals.conf` gives `org.freedesktop.impl.portal.FileChooser`, like `Settings` and
-`AppChooser`, to GTK's backend, `xdg-desktop-portal-gtk`. A picker of our own, built on Evidence
-(its sidebar, its views, Sherlock's search), would be a lot of its own: Evidence is being reworked,
-and the portal's protocol (filters, choices, the current folder and name, saving several files)
-asks for a window apart from Evidence's. Until then, the GTK dialog is drawn in our colors.
+**Which dialog.** Evidence's (lot D-75). `sherlockos-portals.conf` gives
+`org.freedesktop.impl.portal.FileChooser` to `sherlock-portal` (`files.rs`), which starts
+`evidence --choose` (beside it in `/usr/lib/sherlockos`, else in the `PATH`) for each call,
+writes the request on its standard input and reads the answer on its standard output
+(`desktop/file-chooser`; the window itself is described in `docs/evidence.md`, « File picker of
+the portal »). `OpenFile`, `SaveFile` and `SaveFiles` are served, with their options:
+
+| Option | What the picker does with it |
+| --- | --- |
+| `accept_label`, the title | The button's label, its mnemonic (`_`) taken out; the window's title |
+| `multiple`, `directory` (`OpenFile`) | Several files; a folder instead of files |
+| `filters`, `current_filter` | « Type : », globs whatever their case and MIME types with their parents; the filter in use added to the list when the application left it out, as GTK does |
+| `choices` | A list, or a check box when it has no options; the values chosen come back in `choices` |
+| `current_folder`, `current_name`, `current_file` | Where it opens; the name proposed (`SaveFile`); the file saved again, selected (`SaveFile`) |
+| `files` (`SaveFiles`) | The names to save under in the folder chosen, a free name (`name (2).ext`) for each name taken |
+| `modal` | Not used: the window opens over its parent either way, and the compositor does not hold the parent back |
+
+The parent window (`wayland:<handle>`) is imported with xdg-foreign: the compositor (which
+offers `zxdg_exporter_v2` and `zxdg_importer_v2` since lot D-75) opens the picker centered over
+the application's window, on its workspace. An `x11:` parent is not used: the picker opens in
+the middle of the screen. The answer is `uris` (`file://` paths of the host), `choices`,
+`current_filter` and `writable`: false when « Ouvrir en lecture seule » is checked, the
+check box GTK's backend leaves in English, here in French.
+
+**Sandboxed applications.** The backend answers with paths of the host; the frontend,
+`xdg-desktop-portal`, puts each one in the document portal for an application of Flatpak or
+Snap (`/run/user/<uid>/doc/...`), writable unless `writable` is false, as a file to create for
+the saves, as a folder for `directory`. An application outside a sandbox gets the paths as
+they are. The frontend also turns the `current_folder` and `current_file` of a sandboxed
+application into paths of the host before the backend sees them.
+
+**Cancelling.** « Annuler », Escape or closing the window: answer 1. The application giving up
+(the frontend calls `Close` on the request): the picker is stopped, answer 1.
+
+**GTK's backend stays.** When Evidence cannot start (not installed, no display, a failure
+before its window shows), the call goes to `xdg-desktop-portal-gtk` as it came, its request
+closed with ours: the user still gets a dialog. The picker writes `shown` once its window is
+up; a picker that fails after that cancels instead, so that a second dialog never comes after
+the user closed the first. The log says which: `file chooser asked`, `file chooser answered`,
+`file chooser: the file picker failed (…)`, `file chooser handed to GTK's backend`. GTK's
+backend also keeps the color scheme (`Settings`) and choosing an application (`AppChooser`).
 
 **Every toolkit goes through the portal.** The session exports:
 
@@ -218,13 +262,19 @@ that database: the dialog follows dark and light, and the portal signals the cha
 applications. On the shared bus, the session takes `DCONF_PROFILE` back from systemd's environment
 when it ends; Plasma's services started meanwhile on that bus read the session's database too.
 
-**Strings left in English.** « Open files read-only » is the backend's own choice
-(`xdg-desktop-portal-gtk` 1.15): its French translation does not have it, it stays English upstream.
-« OS Images » and other filter names are the application's (balenaEtcher's), not ours.
+**Strings left in English.** In GTK's dialog, now the fallback only, « Open files read-only »
+is the backend's own choice (`xdg-desktop-portal-gtk` 1.15): its French translation does not have
+it, it stays English upstream. « OS Images » and other filter names are the application's
+(balenaEtcher's), not ours, in either dialog.
 
 Tests: `cargo test -p portal --test portals_conf` (which backend serves each interface, and
 `sherlock-portal` serving each one given to it); `cargo test -p compositor --test session`
 (`the_portals_draw_the_dialogs_in_the_theme_and_language_of_the_session`, and Qt's platform theme
 left alone when the user set one); `cargo test -p toolkit-theme` (`qt_takes_its_dialogs_from_the_portal`).
-Not checked on a screen: the dialog drawn dark in the session, Qt's dialogs through qt6ct (not
-installed on the machine).
+`cargo test -p portal files` and `--test file_chooser` (above); `cargo test -p evidence --test
+picker` (the real `evidence --choose` against the compositor: a file chosen with the keyboard,
+the window closed by the compositor) and `pick` (the scenarios and captures);
+`cargo test -p compositor --test foreign` (a dialog of another program's window opens centered
+over it, on its workspace). Not checked on a screen: GTK's dialog drawn dark in the session,
+Qt's dialogs through qt6ct (not installed on the machine), and Evidence's picker from Zen,
+Firefox or a Flatpak through the real `xdg-desktop-portal` and the document portal.
