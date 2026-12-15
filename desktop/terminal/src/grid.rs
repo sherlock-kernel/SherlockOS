@@ -698,6 +698,19 @@ impl Widget<Message, Theme, Renderer> for Grid<'_> {
         for (line, row) in &lines {
             painter.texts(*line, row);
         }
+        // The pictures over the text (lot T-11).
+        {
+            let store = self
+                .pane
+                .images()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !store.placements.is_empty() {
+                let rows = (self.first..geometry.size.lines)
+                    .map(|line| &term.grid()[Line(line as i32 - offset as i32)]);
+                painter.pictures(self.first, rows, &store);
+            }
+        }
         if let Some(link) = &state.hovered {
             painter.underline(&link.range, offset, colors.link);
         }

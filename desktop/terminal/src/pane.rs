@@ -94,10 +94,13 @@ pub struct Listener {
     waking: Arc<AtomicBool>,
     /// Where answers go: set once the reading thread exists.
     writer: Arc<std::sync::OnceLock<Writer>>,
-    size: Arc<FairMutex<WindowSize>>,
+    pub(crate) size: Arc<FairMutex<WindowSize>>,
     /// The answers asked for while the engine parses, in order: a color is read from the grid's
     /// colors, which only the parsing thread can look at (`answer_pending`).
     answers: Arc<std::sync::Mutex<VecDeque<Answer>>>,
+    /// The pictures programs showed (lot T-11): the reading thread writes them, the window
+    /// draws them.
+    pub images: crate::graphics::Shared,
 }
 
 /// An answer to a program, waiting for the end of the bytes being parsed.
@@ -225,7 +228,7 @@ pub struct Pane {
     /// The container or sandbox it opened in, for its tab's name.
     pub inside: Option<Inside>,
     /// The marks and the parser of `feed_marked`, and the notes a detached pane keeps.
-    fed: std::sync::Mutex<(Scanner, Tracker, ansi::Processor)>,
+    fed: std::sync::Mutex<(Scanner, Tracker, ansi::Processor, crate::graphics::Scanner)>,
     kept: Option<std::sync::Mutex<UnboundedReceiver<(PaneId, Note)>>>,
 }
 
@@ -263,6 +266,7 @@ impl Pane {
             writer: Arc::new(std::sync::OnceLock::new()),
             size: Arc::new(FairMutex::new(size.window(cell))),
             answers: Arc::default(),
+            images: Arc::default(),
         };
         let term = Term::new(config(), &size, listener.clone());
         Self {
@@ -342,6 +346,11 @@ impl Pane {
         Ok(pane)
     }
 
+    /// The pictures of the pane (lot T-11).
+    pub fn images(&self) -> &crate::graphics::Shared {
+        &self.listener.images
+    }
+
     /// Writes into the grid as if the shell had: for the tests and the messages of the pane.
     pub fn feed(&self, bytes: &[u8]) {
         let mut parser: ansi::Processor = ansi::Processor::new();
@@ -357,13 +366,39 @@ impl Pane {
             .fed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (scanner, tracker, parser) = &mut *fed;
+        let (scanner, tracker, parser, graphics) = &mut *fed;
         let mut term = self.term.lock();
         let mut from = 0;
-        for (end, mark) in scanner.scan(bytes) {
+        let mut found: Vec<(
+            usize,
+            Option<crate::marks::Mark>,
+            Option<crate::graphics::Command>,
+        )> = scanner
+            .scan(bytes)
+            .into_iter()
+            .map(|(end, mark)| (end, Some(mark), None))
+            .collect();
+        found.extend(
+            graphics
+                .scan(bytes)
+                .into_iter()
+                .map(|(end, c)| (end, None, Some(c))),
+        );
+        found.sort_by_key(|(end, _, _)| *end);
+        for (end, mark, command) in found {
             parser.advance(&mut *term, &bytes[from..end]);
             from = end;
-            tracker.mark(mark, &mut term, &self.listener);
+            if let Some(mark) = mark {
+                tracker.mark(mark, &mut term, &self.listener);
+            }
+            if let Some(command) = command {
+                let mut store = self
+                    .images()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                // A detached pane has no program to answer.
+                let _ = store.apply(command, &mut term, self.cell);
+            }
         }
         parser.advance(&mut *term, &bytes[from..]);
         self.listener.answer_pending(&term);
