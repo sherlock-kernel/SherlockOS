@@ -27,6 +27,7 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | Lot | What changed |
 | --- | --- |
 | UX-01 | The administrator's password is asked by our sheet (`sherlockos-auth`, `docs/auth-agent.md`), no longer by KDE's dialog |
+| UX-07a | The microphone, the camera, the speakers and the position are asked by our access sheet (`sherlock-portal --ask`, `docs/portal.md`), no longer by a GTK dialog; the account's information, « Ouvrir avec » and screenshots are the rest of UX-07 |
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 | UX-05 | A VPN's, a wired enterprise network's or a mobile connection's password is asked by our sheet (`sherlockos-auth` is NetworkManager's secret agent, `docs/auth-agent.md`); Wi-Fi secrets stay with the panels, which already ask them again when refused; a saved Wi-Fi network that fails alone and a list of the VPNs are UX-05b |
