@@ -1319,6 +1319,10 @@ impl State {
                     }
                     return;
                 }
+                // The screenshot tool: no client gets the wheel (lot D-78).
+                if self.picking_area() {
+                    return;
+                }
                 // The gesture key held during a scroll is not alone (D-33 review).
                 self.overview.cancel_tap();
                 let Some(pointer) = self.seat.get_pointer() else {
@@ -1395,9 +1399,12 @@ impl State {
             self.projection_motion(location);
             None
         } else if self.picking_area() {
-            // The area of a screenshot: no client has the pointer (lot D-35c).
+            // The screenshot tool: no client hears of the pointer, not even that it left (lots
+            // D-35c, D-78). The dock does not hide, the bar and their menus stay as they were,
+            // as the frozen screens do; a still pointer finds its surface again once it goes.
+            pointer.set_location(location);
             self.tool_motion(location);
-            None
+            return;
         } else if self.overview_open() {
             // Mission Control: no client has the pointer (lot D-33).
             self.overview_motion(location);
@@ -1511,6 +1518,15 @@ impl State {
         };
         // A side button is push to talk's too, for Discord under XWayland (lot J-16).
         self.forward_button_to_x11(button, state, time);
+        // The release of a button the screenshot tool took goes nowhere either, the tool gone
+        // (lot D-78): a click in « Fenêtre » takes the window on the press. A new press out of
+        // the tool is the clients' again, its release too.
+        if !self.picking_area() && self.capture.swallowed.contains(&button) {
+            self.capture.swallowed.retain(|b| *b != button);
+            if state == ButtonState::Released {
+                return;
+            }
+        }
         let location = pointer.current_location();
         let serial = SERIAL_COUNTER.next_serial();
         let event = ButtonEvent {
@@ -1573,10 +1589,20 @@ impl State {
             return;
         }
         if self.picking_area() {
-            // The area of a screenshot: the click goes to no client (lot D-35c).
-            pointer.button(self, &event);
-            pointer.frame(self);
+            // The screenshot tool: the click goes to no client, nor to the grab of a menu,
+            // which would close it (lots D-35c, D-78).
             let pressed = state == ButtonState::Pressed;
+            let ours = self.capture.swallowed.contains(&button);
+            match (pressed, ours) {
+                (true, false) => self.capture.swallowed.push(button),
+                (false, true) => self.capture.swallowed.retain(|b| *b != button),
+                // Pressed before the tool opened: its release ends what the client began.
+                (false, false) => {
+                    pointer.button(self, &event);
+                    pointer.frame(self);
+                }
+                (true, true) => {}
+            }
             self.tool_button(button == BTN_LEFT, pressed, location);
             return;
         }
