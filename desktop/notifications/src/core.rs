@@ -15,7 +15,8 @@ use zbus::blocking::Connection;
 
 use crate::bring::{Bring, Target};
 use crate::history::{self, Entry};
-use crate::model::{DEFAULT_ACTION, Notification, Reason, Request, Urgency};
+use crate::model::{self, DEFAULT_ACTION, Notification, Reason, Request, Urgency};
+use crate::origin::Resolver;
 use crate::server::{INTERFACE, PATH};
 
 /// What the bubbles have to do.
@@ -101,6 +102,9 @@ pub struct Core {
     bus: OnceLock<Connection>,
     /// Brings the application of a clicked notification forward (lot Q-286).
     bring: OnceLock<Bring>,
+    /// Finds the application of each notification (lot Q-292). A lock of its own: desktop
+    /// files are read under it, never under the state's.
+    origins: Mutex<Resolver>,
 }
 
 impl Core {
@@ -115,7 +119,22 @@ impl Core {
             sink,
             bus: OnceLock::new(),
             bring: OnceLock::new(),
+            origins: Mutex::new(Resolver::system()),
         })
+    }
+
+    /// Finds the applications with `resolver` (fixtures in the tests) rather than the
+    /// session's desktop files and processes.
+    pub fn set_origins(&self, resolver: Resolver) {
+        *self.origins.lock().unwrap_or_else(PoisonError::into_inner) = resolver;
+    }
+
+    /// Whether the process of `sender` is known already: the server asks the bus for it once.
+    pub fn knows_sender(&self, sender: &str) -> bool {
+        self.origins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .knows(sender)
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -155,9 +174,23 @@ impl Core {
     /// `Notify`: the id of the notification. `replaces_id` is kept when it names a notification
     /// of the same sender, open or in the history; any other gets a new id, so that no
     /// application can take over the bubble, and the action keys, of another.
-    pub fn notify(&self, request: Request) -> u32 {
+    pub fn notify(&self, mut request: Request) -> u32 {
         let replaces = request.replaces_id;
-        // Read and bounded before taking the lock: files are read there.
+        // Its application, and the files, read before taking the lock.
+        if request.origin.is_none() {
+            let hint = model::raw_desktop_entry_hint(&request.hints);
+            let origin = self
+                .origins
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .resolve(
+                    &request.sender,
+                    request.pid,
+                    hint.as_deref(),
+                    &request.app_name,
+                );
+            request.origin = Some(origin);
+        }
         let mut note = Notification::new(0, request);
         let mut events = Vec::new();
         let mut state = self.lock();
@@ -310,7 +343,8 @@ impl Core {
     fn bring_forward(&self, note: &Notification, launch: bool, token: Option<&str>) {
         if let Some(bring) = self.bring.get() {
             bring(&Target {
-                desktop_entry: note.desktop_entry.clone(),
+                // The entry found for the notification (lot Q-292), else its hint.
+                desktop_entry: note.app_entry().map(str::to_owned),
                 app_name: note.app_name.clone(),
                 launch,
                 token: token.map(str::to_owned),
