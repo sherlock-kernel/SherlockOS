@@ -64,8 +64,18 @@ pub fn questions() -> BoxStream<'static, Message> {
         match agent::serve_conversing(&bus, &session, helper).await {
             Ok(events) => {
                 tracing::info!(session, "the polkit agent of the desktop session");
+                // NetworkManager's secrets are asked by the same sheet (lot UX-05). When the
+                // agent cannot register, nothing changes: polkit's questions alone, and
+                // NetworkManager as without an agent.
+                let network = match system_services::network_agent::serve(&bus).await {
+                    Ok(network) => network.boxed(),
+                    Err(problem) => {
+                        tracing::info!(%problem, "no network agent: its secrets are not asked");
+                        stream::empty().boxed()
+                    }
+                };
                 // The connection lives as long as the questions do.
-                events
+                stream::select(events, network)
                     .map(move |event| {
                         let _ = &bus;
                         Message::Polkit(event)
