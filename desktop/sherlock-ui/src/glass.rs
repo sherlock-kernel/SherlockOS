@@ -24,6 +24,8 @@ use crate::blur::rounded_region;
 pub struct Glass<'a, Message> {
     content: Element<'a, Message>,
     radius: f32,
+    /// The opacity of its lift, if it has one.
+    lift: Option<f32>,
 }
 
 pub fn glass<'a, Message>(
@@ -33,6 +35,19 @@ pub fn glass<'a, Message>(
     Glass {
         content: content.into(),
         radius,
+        lift: None,
+    }
+}
+
+impl<Message> Glass<'_, Message> {
+    /// Lifted off what is behind it (lot UI-16): a dark rim just outside its shape and a soft
+    /// shadow around it, drawn past its bounds at `opacity` (`surface::lift`). For glass that
+    /// floats over anything without a shadow of its own, the dock: its edge stays on a white
+    /// window. The dock fades it as it hides, so that the band it leaves on the screen shows no
+    /// shadow.
+    pub fn lifted(mut self, opacity: f32) -> Self {
+        self.lift = Some(opacity.clamp(0.0, 1.0));
+        self
     }
 }
 
@@ -235,6 +250,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Glass<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        if let Some(opacity) = self.lift.filter(|o| *o > 0.0) {
+            crate::surface::lift(renderer, theme, layout.bounds(), self.radius, opacity);
+        }
         self.content.as_widget().draw(
             &tree.children[0],
             renderer,
