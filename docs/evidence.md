@@ -385,8 +385,9 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   - The bar ends with a « + » (« Nouvel onglet »), as the Finder's. No toolbar button: the
     Finder has none by default, and its toolbar is already full.
   - A right click on a tab: « Nouvel onglet », « Dupliquer l'onglet » (beside it, with its
-    history, shown), « Déplacer vers une nouvelle fenêtre » (another Evidence opens on its
-    folder and the tab leaves this window), « Fermer l'onglet », « Fermer les autres
+    history, shown), « Déplacer vers une fenêtre » (another Evidence opens on its folder
+    and the tab leaves this window; the longer « Déplacer vers une nouvelle fenêtre » did not
+    fit the menu's width), « Fermer l'onglet », « Fermer les autres
     onglets ». With one tab the last two of moving and closing the others are greyed.
   - « Ouvrir dans un nouvel onglet » in the right-click menu of a folder (each folder
     selected, the first shown), of a favourite, of « Disque système » and of the trash (their
@@ -402,7 +403,7 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
     interface thread when they change. A folder gone since (a disk unplugged, a server no longer
     connected) is left out; a folder whose path holds a tab or a line break, or is not UTF-8, is
     not kept. A window opened on a folder (by another application, or by « Déplacer vers une
-    nouvelle fenêtre ») never touches the file. « Rouvrir les onglets au lancement » in
+    fenêtre ») never touches the file. « Rouvrir les onglets au lancement » in
     « Fenêtre » turns it off (`restore_tabs=off` in the settings file); it is on by default.
   - The folders of the servers (SFTP, FTP, WebDAV, SMB) are folders of their mount, so they
     open in tabs as any other, and reopen at launch while the server is still connected.

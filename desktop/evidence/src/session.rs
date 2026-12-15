@@ -103,7 +103,7 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 
 /// The application's window started without a folder (from the dock, the launcher): it
 /// reopens the saved tabs, when the setting allows, and keeps its own in the file. A window
-/// opened on a folder by another application, or by « Déplacer vers une nouvelle fenêtre »,
+/// opened on a folder by another application, or by « Déplacer vers une fenêtre »,
 /// leaves the file alone.
 pub fn enable() {
     ENABLED.store(true, Ordering::Relaxed);
