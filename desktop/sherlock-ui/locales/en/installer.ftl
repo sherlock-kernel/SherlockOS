@@ -119,7 +119,23 @@ installer-step-drivers = Computer drivers
 installer-step-initramfs = Preparing the system's startup
 installer-step-bootloader = Installing the startup menu
 installer-step-finish = Finishing
-installer-failed = The installation stopped. { $message }
+# A failure, in our words (lot UX-08). The line of the program that failed is under
+# "Details" (common-details), never in the sentence.
+installer-failed-dismissed = You closed the password request. Nothing was written to the disk.
+installer-failed-refused = Permission was not given. Nothing was written to the disk.
+installer-failed-unstarted = The installation program did not start. Nothing was written to the disk.
+installer-failed-password = Your password could not be prepared. Nothing was written to the disk.
+installer-failed-step = The installation stopped at this step.
+installer-failed-ended = The installation stopped without saying why.
+installer-failed-small = There is not enough room on this disk for SherlockOS.
+installer-failed-full = The disk is full: the installation could not finish writing.
+installer-failed-disk = The disk answered with an error. It may be damaged or badly plugged in.
+installer-failed-busy = The disk is used by something else. Restart, then start the installation again without opening anything else.
+installer-failed-gone = The disk is no longer there. If it is removable, plug it back in, then restart.
+installer-failed-read-only = The disk refuses to be written to: it is write-protected.
+installer-failed-network = The network dropped during the download. Check the connection, then restart to start the installation again.
+installer-retry = Try again
+installer-sherlock-retry = Nothing has started. We can try again whenever you like.
 installer-sherlock-installing = I'm installing everything. It takes a few minutes.
 installer-sherlock-failed = Sorry, the installation failed. The log is in /var/log/sherlockos-install.log.
 
@@ -143,7 +159,7 @@ installer-disk-windows-system = Windows (system)
 
 # Next to Windows (lot S-21f, ADR 0049).
 installer-beside-probing = Analyzing Windows…
-installer-beside-failed = Unable to analyze Windows. { $message }
+installer-beside-failed = I could not read Windows on this disk.
 installer-beside-bitlocker = Windows is encrypted with BitLocker. In Windows, suspend BitLocker, then start the installation again.
 installer-beside-hibernated = Windows is hibernated or uses fast startup. In Windows, turn fast startup off, then shut it down completely.
 installer-beside-unclean = Windows needs to check its disk first. In Windows, run chkdsk, then shut it down completely.
