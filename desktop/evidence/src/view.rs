@@ -466,7 +466,7 @@ impl App {
             if place.optional && !exists {
                 continue;
             }
-            let go = exists.then_some(Message::Go(here));
+            let go = exists.then_some(Message::OpenPlace(here.clone()));
             let face = crate::places::face(&self.config.faces, &place.path);
             // Its id: a drop on it goes into it (lot E-19), lit while files hover (E-27).
             let item = ui::nav_item_with(
@@ -476,6 +476,10 @@ impl App {
                 active == Some(i),
                 go,
             );
+            let item = match exists {
+                true => place_menus(item, here),
+                false => item.into(),
+            };
             let place = DropPlace::Folder(place.path.clone());
             nav =
                 nav.push(container(self.drop_lit(item, &place)).id(crate::app::place_id(Some(i))));
@@ -575,15 +579,16 @@ impl App {
             }
         }
         let root = std::path::PathBuf::from("/");
-        nav = nav
-            .push(ui::nav_section(t::SYSTEM.get()))
-            .push(ui::nav_item(
+        nav = nav.push(ui::nav_section(t::SYSTEM.get())).push(place_menus(
+            ui::nav_item(
                 Icon::SystemDisk,
                 t::SYSTEM_DISK,
                 None,
                 self.location == Location::Folder(root.clone()),
-                Some(Message::Go(Location::Folder(root))),
-            ));
+                Some(Message::OpenPlace(Location::Folder(root.clone()))),
+            ),
+            Location::Folder(root),
+        ));
         if self.config.trash.is_some() {
             let active = self.location == Location::Trash;
             let item = ui::nav_item_with(
@@ -591,8 +596,9 @@ impl App {
                 t::TRASH,
                 None,
                 active,
-                Some(Message::Go(Location::Trash)),
+                Some(Message::OpenPlace(Location::Trash)),
             );
+            let item = place_menus(item, Location::Trash);
             nav = nav.push(
                 container(self.drop_lit(item, &DropPlace::Trash)).id(crate::app::place_id(None)),
             );
@@ -1167,9 +1173,10 @@ impl App {
         }
     }
 
-    /// The tabs (lot D-27b), shown from two on, coming in and out with a fade and their
-    /// height: each with its folder's name and a close button; a press shows it and starts
-    /// dragging it, the middle button closes it.
+    /// The tabs (lot D-27b), shown from two on (or always, when asked: lot E-37), coming in and
+    /// out with a fade and their height: each with its folder's name and a close button; a
+    /// press shows it and starts dragging it, the middle button closes it, the right button
+    /// opens its menu. The « + » at the end opens a tab, as the Finder's.
     fn tab_bar(&self) -> Element<'_, Message> {
         let level = self.tab_bar_level();
         if level <= 0.0 {
@@ -1205,7 +1212,8 @@ impl App {
             let tab = mouse_area(tab)
                 .on_press(Message::PressTab(i))
                 .on_enter(Message::OverTab(i))
-                .on_middle_press(Message::CloseTab(i));
+                .on_middle_press(Message::CloseTab(i))
+                .on_right_press(Message::TabMenu(i));
             // A drop on a tab goes into its folder; held there, the tab shows (lot E-27).
             bar = bar.push(
                 container(self.drop_lit(tab, &DropPlace::Tab(i)))
@@ -1214,6 +1222,8 @@ impl App {
                     .id(crate::app::tab_id(i)),
             );
         }
+        let new = ui::icon_button(Icon::Plus, t::NEW_TAB.get(), Some(Message::NewTab));
+        let bar = bar.push(container(new).center_y(Length::Fill));
         let height = (more::TAB_BAR_HEIGHT * level).round();
         let bar = container(bar)
             .width(Length::Fill)
@@ -1754,4 +1764,13 @@ impl App {
             }
         }
     }
+}
+
+/// A place of the sidebar: the right button opens its menu, with « Ouvrir dans un nouvel
+/// onglet », the middle button opens it in a tab behind, as a folder of the listing (lot E-37).
+fn place_menus<'a>(item: impl Into<Element<'a, Message>>, place: Location) -> Element<'a, Message> {
+    mouse_area(item)
+        .on_right_press(Message::PlaceMenu(place.clone()))
+        .on_middle_press(Message::PlaceTab(place))
+        .into()
 }

@@ -74,6 +74,10 @@ pub enum Message {
     Context(PaneId, Box<crate::context::Context>),
     /// A block: text selected in its output, its buttons, Sherlock's under it.
     OutputSelected((PaneId, u64), String),
+    /// A click on a folder's pill: the folder opens in the file manager (lot T-07b).
+    OpenFolder(PaneId, std::path::PathBuf),
+    /// Ctrl+click on a link of a finished block's output (lot T-07b).
+    OutputLink(PaneId, crate::row_links::Target),
     Block(PaneId, u64, BlockAction),
     /// A recipe of the sidebar or the palette, run in a new block.
     RunRecipe(String),
@@ -477,9 +481,19 @@ impl App {
             return;
         };
         self.focus_pane(id);
-        if let Some(pane) = self.panes.get(&id) {
-            pane.paste(&crate::dropped::typed(&drop.dropped));
+        let Some(pane) = self.panes.get(&id) else {
+            return;
+        };
+        // Alt held (lot T-07b): at a prompt with nothing typed, `cd` to the folder.
+        if drop.asked
+            && let Some(folder) = crate::dropped::cd_target(&drop.dropped)
+            && pane.session.at_prompt()
+            && pane.typed().is_some_and(|(typed, _)| typed.is_empty())
+        {
+            pane.run(&crate::dropped::cd_command(&folder));
+            return;
         }
+        pane.paste(&crate::dropped::typed(&drop.dropped));
     }
 
     /// The search and the menu belong to the pane that had the keyboard.
@@ -584,6 +598,20 @@ impl App {
                     pane.context = *context;
                 }
             }
+            Message::OpenFolder(id, folder) => {
+                if self.panes.get(&id).is_some_and(|p| p.inside.is_none()) && folder.is_dir() {
+                    crate::files::open(&folder);
+                }
+            }
+            Message::OutputLink(id, target) => match target {
+                crate::row_links::Target::Url(url) => self.open_link(id, &url),
+                crate::row_links::Target::Path(path) => {
+                    let here = self.panes.get(&id).is_some_and(|p| p.inside.is_none());
+                    if let Some(path) = here.then(|| crate::files::path_target(path)).flatten() {
+                        crate::files::open(&path);
+                    }
+                }
+            },
             Message::OutputSelected(_, text) => {
                 self.selected = Some(text.clone());
                 return iced::clipboard::write_primary(text);

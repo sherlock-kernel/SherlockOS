@@ -255,6 +255,22 @@ of its own. What would run (an executable, a `.desktop`, a `.sh`, an AppImage) i
 its folder opens instead. Another host's address, a file that is not there, or a link in a pane
 of ssh, of a container or of a sandbox open nothing (their files are not this machine's).
 
+## Folders, drops and the paths an output names (lot T-07b)
+
+- **Alt+drop.** A folder dropped with Alt held (the compositor then chooses « ask », lot E-26;
+  Inquiry offers it besides the copy) goes there: at a prompt with nothing typed, Inquiry runs
+  `cd -- '<folder>'`; a file takes its folder. Several paths, text, a program running or a
+  line already typed: the paths are typed as an ordinary drop. The « ask » is answered as a copy
+  before the drop ends, as the protocol wants.
+- **The folder's pill.** A click on the folder of the prompt or of a block opens it in the file
+  manager (`xdg-open`, as the links). Not in a pane of ssh, of a container or of a sandbox.
+- **Links of finished blocks.** A block's output is a copy of the grid's rows, which the grid's
+  search does not reach: `row_links` finds the links there, with Ctrl held, on the line they wrap
+  into. First a link a program marked (OSC 8), then an address written out, then a path the
+  output names (`src/main.rs:12:5`, `~/notes.txt`, `/etc/hosts`), read from the block's folder
+  and only when something is there; its line and column are underlined but not used. A click
+  opens it under the rules of T-07: never a program, never another machine's file.
+
 ## Links a program marks (lot T-08)
 
 A program can make its text a link without showing the address (OSC 8): `ls --hyperlink`,
@@ -313,6 +329,24 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
 | Alt+1 … Alt+9 | Tab 1 … 9 |
 | Ctrl+Alt+arrows | The pane beside |
+
+## The kitty keyboard protocol (lot T-13)
+
+A program that asks for it (`CSI > flags u`: Neovim, Helix, Kakoune, fish 4) gets its keys
+without the ambiguities of the legacy bytes: Esc apart from Alt, Ctrl+I apart from Tab,
+Shift+Enter and Ctrl+Enter, the releases. The stack of flags of each screen, its query
+(`CSI ? u`) and its pop are alacritty's (`kitty_keyboard`); `src/kitty.rs` encodes the keys:
+
+| Flag | What the program gets |
+| --- | --- |
+| 1, disambiguate | Esc, and the keys held with Ctrl, Alt or Super, as `CSI code ; mods u`; Enter, Tab and Backspace too with a modifier; text alone stays text |
+| 2, event types | The repeats (`:2`) and the releases (`:3`) of what is encoded |
+| 4, alternate keys | The shifted key after the code (`CSI 97:65 ; 2 u`) |
+| 8, all keys as codes | Every key, its text and the modifiers alone included |
+| 16, associated text | With 8, the text a key writes, as its code points |
+
+The cursor and function keys keep their legacy letters and numbers (`CSI 1 ; 5 A`, `CSI 15 ~`),
+as kitty sends them. Without the protocol, nothing changes.
 
 ## Sherlock: « Expliquer la dernière erreur »
 
@@ -506,13 +540,13 @@ ordinary terminal, by lots:
 | T-04, T-05 | Saved SSH hosts as Termius: quick connect, colored tabs, keys in one click, secrets in the keyring, host keys said plainly; the store shared with Evidence | Done |
 | T-06 | A long command's end told when the window is elsewhere; a click shows its tab | Done |
 | T-07 | Ctrl+click on a `file://` link opens this machine's file or folder | Done |
-| T-07b | Files: Alt+drop of a folder types `cd` to it; a click on the prompt card's folder opens it in Evidence; Ctrl+click on the paths an output names (`src/main.rs:12:5`) | Planned |
+| T-07b | Files: Alt+drop goes to a folder with `cd`; a click on a folder's pill opens it in Evidence; the links of finished blocks (addresses, OSC 8, the paths an output names such as `src/main.rs:12:5`) open on Ctrl+click | Done |
 | T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Done |
 | T-09 | Between commands: Ctrl+Shift+Up/Down go from block to block, a click on a header chooses one; copying its output and running it again take it | Done |
 | T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
 | T-11 | Pictures in the terminal: the kitty graphics protocol (PNG, chunks, placement), then sixel | Planned |
 | T-12 | Fonts: a fallback chain for the scripts JetBrains Mono lacks (CJK, symbols), Powerline glyphs drawn, ligatures behind a setting (off: the runs stay unshaped) | Planned |
-| T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim and Helix | Planned |
+| T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Planned |
 
 ## Not yet
@@ -523,7 +557,7 @@ ordinary terminal, by lots:
   output). The app's name stays « Inquiry » where the board says « Terminal ».
 - zsh and fish integration is tested by its scripts only when the shells are installed (the CI
   has bash). The diagonals `╱╲╳` and Powerline glyphs come from the font.
-- The kitty keyboard protocol, the input method's preedit (compose works), images, ligatures.
+- The input method's preedit (compose works), images, ligatures.
 - The keypad's application mode (DECKPAM: `ESC O p`… for its keys): it sends what it writes.
   Num Lock's state when the session starts is the compositor's, set nowhere yet.
 - Opening `file://` links (only the web and mail open).
