@@ -717,6 +717,48 @@ The sheet's captures (`evidence-properties-*`) hold still (lot E-31): the items'
 dates are a fixed day of 2025, and the creation date, the bench's folder (named after the
 test's process) and the owner are set in the test, so that the references take no tolerance.
 
+## File picker of the portal (lot D-75)
+
+`evidence --choose` is the open and save dialog of every application that asks the portal
+(`docs/portal.md`, « Open and save dialogs »): `sherlock-portal` starts it, writes the request
+on its standard input and reads the answer on its standard output (`desktop/file-chooser`, a few
+tab-separated lines, every byte of a path kept). The window is Evidence's: its sidebar and
+places, its views, its search, its theme and its texts (`src/app/pick.rs`,
+`src/view/pick.rs`), without menus in the bar, with its own app id (`evidence-picker`, so that
+it is not taken for Evidence in the dock) and a smaller first size. It opens above the
+application's window when the portal gives one (`wayland:<handle>`, xdg-foreign).
+
+- **Title.** The application's, else « Ouvrir un fichier », « Ouvrir des fichiers », « Choisir un
+  dossier », « Enregistrer le fichier » or « Choisir où enregistrer les fichiers »; then « pour
+  Zen », the last part of the application's id.
+- **Where it opens.** The folder asked (`current_folder`), else the folder of the file saved
+  again (`current_file`, selected), else the home folder.
+- **The bar under the listing.** Saving: « Nom : » and the name proposed, chosen up to its
+  extension. Then « Type : » and the application's filters (globs whatever their case, MIME
+  types with the types they derive from), its choices (a list, or a check box when it has no
+  options), « Ouvrir en lecture seule » when opening files, « Annuler » and the button that
+  accepts: the application's label without its mnemonic, else « Ouvrir », « Choisir » or
+  « Enregistrer ».
+- **What shows.** Folders always, to go through them; files when the filter shown takes them;
+  no file when folders are chosen (`directory`, and `SaveFiles`).
+- **Accepting.** Opening: Enter or a double click on a file, or the button on the selection
+  (several files only when the application allows it; a folder alone opens). A folder: the one
+  selected, else the one shown. Saving: the name in the folder shown (a name holding `/` is a
+  path, `~/` the home folder; a folder's name opens it); a name taken asks « "notes.txt" existe
+  déjà dans ce dossier. », replaced only on « Remplacer ». Several files: the folder selected or
+  shown, each file under its name or, when taken, `name (2).ext`.
+- **Cancelling.** « Annuler », Escape (once the search is emptied) or closing the window: nothing
+  is answered.
+
+Tests: `src/pick_scenarios.rs` (open through filters and choices, several files, a folder, a
+save that asks before replacing, several files saved, cancelled, where it opens) and the
+captures `evidence-picker-{open,save,replace}-{dark,light}`; `desktop/file-chooser` (the
+request and the answer read back, the globs, the URIs, the free names).
+
+![The picker, opening a picture](../desktop/evidence/screenshots/picker-open-dark.png)
+
+![The picker, saving](../desktop/evidence/screenshots/picker-save-light.png)
+
 ## Keyboard
 
 Everything works from the keyboard. Arrow keys and shortcuts act on the list unless a text

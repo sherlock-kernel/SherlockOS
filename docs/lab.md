@@ -71,6 +71,11 @@ the client's one bounded request per connection cannot hold. « Retour » goes b
 
 ## The sandboxes (lot L-12)
 
+> **Superseded by ADR 0069** (lot L-16): the sandboxes become microVMs made by rootless Podman
+> with the `krun` runtime from any OCI image, one engine and one command (`sherlockos-sandbox`)
+> for the Lab, the desktop and Sherlock; lots L-17 to L-19 build it. Until L-18 lands, the
+> section below is what the Lab does.
+
 ADR 0010 builds the Lab's sandboxes on Docker: throwaway places to try code or a command, with
 the network cut and the home folder hidden. A sandbox is a container with the label
 `org.sherlockos.lab.sandbox`; « Bacs à sable » lists those, « Conteneurs » the others. They are
