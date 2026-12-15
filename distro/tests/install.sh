@@ -16,7 +16,9 @@
 #   INSTALL_TIMEOUT    seconds given to the installation, 900 by default
 #   INSTALL_DISK       a disk image to install on (windows-disk.sh): it is left as it is, the
 #                      test writing on a copy-on-write layer; a blank disk by default
-#   INSTALL_DISK_SIZE  size of the blank disk, 24G by default
+#   INSTALL_DISK_SIZE  size of the blank disk, 96G by default: room for the swap file, which the
+#                      installer makes on a disk with 64 GiB free (lot S-40); sparse, it takes
+#                      what is written only
 #   INSTALL_PASSPHRASE the passphrase of an encrypted plan (ADR 0050), typed on the keyboard in
 #                      the splash that asks it (lowercase letters and -, on the AZERTY keyboard
 #                      of the plans)
@@ -30,6 +32,9 @@
 #   INSTALL_VGA        the graphics card of both boots: std (the default) or virtio
 #   INSTALL_WIFI_CHECK 0: the installed disk's boot does not look for the key's Wi-Fi network
 #                      (wifi-check.sh), for a key whose installer came before the copy
+#   INSTALL_SWAP_CHECK 0: the installed system on a blank disk is not asked to swap to zram, then
+#                      to its swap file (lot S-40), for a key that came before them or a disk
+#                      with less than 64 GiB free
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -66,7 +71,7 @@ if [[ -n "${INSTALL_DISK:-}" ]]; then
     [[ -f "$INSTALL_DISK" ]] || { printf 'install: %s not found\n' "$INSTALL_DISK" >&2; exit 2; }
     qemu-img create -q -f qcow2 -F raw -b "$(realpath "$INSTALL_DISK")" "$disk"
 else
-    qemu-img create -q -f qcow2 "$disk" "${INSTALL_DISK_SIZE:-24G}"
+    qemu-img create -q -f qcow2 "$disk" "${INSTALL_DISK_SIZE:-96G}"
 fi
 
 # The target as the key's kernel names it, written into a copy of the plan.
@@ -115,6 +120,16 @@ if [[ -z "${INSTALL_DISK:-}" ]]; then
     fi
     env "${keys[@]}" BOOT_IMAGE_BUS="$bus" BOOT_OUTPUT="$output/installed" \
         BOOT_FW_CFG_SCRIPT="$wifi_check" "$here/boot.sh" "$disk"
+    # It swaps to zram first, then to the swap file the installer made in @swap (lot S-40): the
+    # boot marker's line, whose BOOT-OK says the priorities are right.
+    if [[ "${INSTALL_SWAP_CHECK:-1}" != 0 ]]; then
+        swaps="$(tr -d '\r' <"$output/installed/serial.log" | sed -n 's/^.*sherlockos: swap //p' | tail -n 1)"
+        printf 'install: the installed system swaps to: %s\n' "${swaps:-nothing}"
+        if [[ "$swaps" != *"/dev/zram0 partition "* || "$swaps" != *"/swap/swapfile file "* ]]; then
+            printf 'install: FAILED, the installed system does not swap to zram, then to /swap/swapfile\n'
+            exit 1
+        fi
+    fi
     exit 0
 fi
 

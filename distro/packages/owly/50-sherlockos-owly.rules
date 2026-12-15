@@ -1,0 +1,9 @@
+// SherlockOS (ADR 0072): the Wi-Fi radio is lent for files with Apple devices to the active
+// local session only. Owly's own action asks an administrator's password elsewhere
+// (auth_admin); here nobody else may, password or not: a remote or background session never
+// turns the radio on, and in a mode that cuts the Wi-Fi never cuts it from afar.
+polkit.addRule(function (action, subject) {
+    if (action.id === "io.github.t4t5.Owly.acquire") {
+        return subject.local && subject.active ? polkit.Result.YES : polkit.Result.NO;
+    }
+});
