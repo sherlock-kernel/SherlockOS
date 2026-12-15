@@ -296,18 +296,14 @@ pub fn choice(theme: &Theme, status: button::Status) -> button::Style {
 
 /// The slider of the Panels board: a green rail up to the value, a veiled one after it.
 pub fn slider(theme: &Theme, status: iced::widget::slider::Status) -> iced::widget::slider::Style {
-    use iced::widget::slider::{Handle, HandleShape, Rail, Status};
+    use iced::widget::slider::{Handle, HandleShape, Rail};
     let p = palette(theme);
-    let handle = match status {
-        Status::Active => p.accent,
-        Status::Hovered => p.accent_hover,
-        Status::Dragged => p.accent_pressed,
-    };
+    let handle = slider_handle(p, status);
     let rail = crate::panels::RAIL;
     iced::widget::slider::Style {
         rail: Rail {
             backgrounds: (
-                Background::Color(p.accent.into()),
+                Background::Color(p.accent_control.into()),
                 Background::Color(p.toggle_off.into()),
             ),
             width: rail,
@@ -359,17 +355,12 @@ pub fn segmented_track(theme: &Theme) -> container::Style {
     }
 }
 
-/// Text field: veiled background, focus ring when it has the keyboard.
+/// Text field: veiled background, focus ring when it has the keyboard. At rest, the edge the
+/// palette gives it (`control_edge_rest`, lot UX-10): none in the dark theme, where the veil
+/// is the board's field; one in the light theme, where the veil reads at 1.1 to 1 on white.
 pub fn text_field(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let p = palette(theme);
-    let radius = metrics::FIELD_RADIUS;
-    let edge = match status {
-        text_input::Status::Focused { .. } => {
-            outline(metrics::FOCUS_RING_WIDTH, p.focus_ring, radius)
-        }
-        text_input::Status::Hovered => outline(metrics::BORDER_WIDTH, p.secondary_border, radius),
-        _ => border::rounded(radius),
-    };
+    let edge = field_edge(p, status);
     // The tertiary grey drops to 4.25 on the field laid over the lightest disc of the
     // desktop: the placeholder and the disabled value take the secondary grey.
     let value = match status {
@@ -383,6 +374,32 @@ pub fn text_field(theme: &Theme, status: text_input::Status) -> text_input::Styl
         placeholder: p.text_secondary.into(),
         value: value.into(),
         selection: p.selected_row.into(),
+    }
+}
+
+/// The edge of a text field of `p`.
+fn field_edge(p: &Palette, status: text_input::Status) -> Border {
+    let radius = metrics::FIELD_RADIUS;
+    match status {
+        text_input::Status::Focused { .. } => {
+            outline(metrics::FOCUS_RING_WIDTH, p.focus_ring, radius)
+        }
+        text_input::Status::Hovered => outline(metrics::BORDER_WIDTH, p.control_edge, radius),
+        text_input::Status::Active if p.control_edge_rest.a > 0.0 => {
+            outline(metrics::BORDER_WIDTH, p.control_edge_rest, radius)
+        }
+        // A field that takes nothing has no edge, as a toggle that takes nothing.
+        _ => border::rounded(radius),
+    }
+}
+
+/// The handle of a slider of `p`.
+fn slider_handle(p: &Palette, status: iced::widget::slider::Status) -> Color {
+    use iced::widget::slider::Status;
+    match status {
+        Status::Active => p.accent_control,
+        Status::Hovered => p.accent_control_hover,
+        Status::Dragged => p.accent_control_pressed,
     }
 }
 
@@ -785,6 +802,107 @@ mod tests {
         match style.background {
             Some(Background::Color(c)) => Some(c.into()),
             _ => None,
+        }
+    }
+
+    /// What a control sits on: every surface but the bare desktop, where there is none.
+    fn grounds(p: &Palette) -> Vec<(String, Color)> {
+        surfaces_where(p, |name| !name.starts_with("desktop"))
+    }
+
+    /// The four edges the dark boards draw below 3 to 1, or not at all: an empty check box
+    /// (1.7), a field at rest (its veil, 1.2) and under the pointer (1.7), the track of a
+    /// toggle that is off (1.7; its knob carries the state). Lot UX-10 was the light theme's;
+    /// « Augmenter le contraste » gives the dark one these edges too.
+    const DARK_BOARD: [&str; 4] = [
+        "empty check box",
+        "field at rest",
+        "field under the pointer",
+        "toggle off, its track",
+    ];
+
+    /// Lot UX-10, WCAG 1.4.11: what is needed to see a control and its state reads at 3 to 1
+    /// at least against what is next to it. In the light theme, and with « Augmenter le
+    /// contraste » in both; the dark theme as its boards draw it, less `DARK_BOARD`.
+    ///
+    /// Before this lot the light theme read: a toggle that is off 1.27, one that is on 2.02
+    /// (its knob 1.89 on it), a field 1.14, an empty check box 1.38, a slider's handle 2.02,
+    /// and « Augmenter le contraste » changed none of them.
+    #[test]
+    fn every_control_is_seen_at_3_to_1() {
+        use crate::animated::switch_colors;
+        use iced::widget::slider;
+        let mut failures = Vec::new();
+        let mut exempted = Vec::new();
+        for which in color::Theme::ALL {
+            let plain = *which.palette();
+            for (firm, p) in [(false, plain), (true, plain.contrasted())] {
+                let board = which == color::Theme::Dark && !firm;
+                for (ground, on) in grounds(&p) {
+                    let mut seen = |what: &str, mark: Color, next: Color| {
+                        let ratio = mark.contrast(next);
+                        let exempt = board && DARK_BOARD.contains(&what);
+                        if exempt {
+                            exempted.push((what.to_owned(), ratio));
+                        } else if ratio < 3.0 {
+                            let more = if firm { ", more contrast" } else { "" };
+                            failures
+                                .push(format!("{which:?}{more}: {what} on {ground}: {ratio:.2}"));
+                        }
+                    };
+                    seen("empty check box", p.control_edge.over(on), on);
+                    let field = p.field.over(on);
+                    for (what, status) in [
+                        ("field at rest", text_input::Status::Active),
+                        ("field under the pointer", text_input::Status::Hovered),
+                    ] {
+                        let edge = field_edge(&p, status);
+                        let drawn = if edge.width > 0.0 {
+                            Color::from(edge.color).over(field)
+                        } else {
+                            field
+                        };
+                        seen(what, drawn, on);
+                    }
+                    for hover in [0.0, 1.0] {
+                        let off = switch_colors(&p, true, 0.0, hover, 0.0);
+                        let track = off.track.over(on);
+                        seen("toggle off, its track", off.edge.over(track), on);
+                        seen("toggle off, its knob", off.knob, track);
+                        for press in [0.0, 1.0] {
+                            let lit = switch_colors(&p, true, 1.0, hover, press);
+                            assert_eq!(lit.edge.a, 0.0, "no edge around the green");
+                            seen("toggle on, its track", lit.track.over(on), on);
+                            seen("toggle on, its knob", lit.knob, lit.track.over(on));
+                        }
+                    }
+                    for status in [
+                        slider::Status::Active,
+                        slider::Status::Hovered,
+                        slider::Status::Dragged,
+                    ] {
+                        seen("slider handle", slider_handle(&p, status), on);
+                    }
+                    seen("progress bar", p.accent_control, p.pressed.over(on));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "controls hard to see:\n{}",
+            failures.join("\n")
+        );
+        // An exemption that is no longer needed must go.
+        for what in DARK_BOARD {
+            let lowest = exempted
+                .iter()
+                .filter(|(name, _)| name == what)
+                .map(|(_, ratio)| *ratio)
+                .fold(f32::MAX, f32::min);
+            assert!(
+                lowest < 3.0,
+                "{what} reads at {lowest:.2}: no longer an exception"
+            );
         }
     }
 

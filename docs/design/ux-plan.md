@@ -30,6 +30,7 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-09a | Supplies takes Escape, Ctrl + F and Tab; the rest of UX-09 is to do |
 | UX-09b | Supplies and the Lab can be used without a pointer: every card, tile, row and link of Supplies is a stop of Tab, the arrows move in the grid, the focus is scrolled into view; the Lab takes Tab and Escape. A test clicks all over each window and holds that the keyboard reaches the same. Left of UX-09: the kit's dropdown, slider and list button (UX-09c), the consent's hold (UX-09d) |
+| UX-10 | In the light theme, what shows a control and its state reads at 3 to 1 at least (WCAG 1.4.11): an edge around a field, an empty check box and the track of a toggle that is off; a deeper green for a toggle that is on, a slider and a progress bar. « Augmenter le contraste » strengthens these edges in both themes. Tested (`every_control_is_seen_at_3_to_1`). Left to the author: the same four edges in the dark theme, which stay as the boards draw them without that setting |
 
 Still as the audit says: the keyring's, the network's, the Bluetooth's and the portals'
 questions (UX-04 to UX-07), « Réduire les animations » in the rest of the compositor, the shell

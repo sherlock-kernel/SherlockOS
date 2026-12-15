@@ -263,7 +263,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Motion {
                     metrics::CHECKBOX_RADIUS
                 };
                 let (edge, fill, ink) = if enabled {
-                    (p.secondary_border, p.accent, p.text_on_accent)
+                    (p.control_edge, p.accent, p.text_on_accent)
                 } else {
                     (p.divider, p.disabled, p.text_tertiary)
                 };
@@ -327,7 +327,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Motion {
                     ..bounds
                 };
                 if at > 0.0 {
-                    veil(renderer, filled, radius, p.accent);
+                    veil(renderer, filled, radius, p.accent_control);
                 }
             }
             Kind::Spinner { .. } => {
