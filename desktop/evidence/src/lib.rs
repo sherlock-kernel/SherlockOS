@@ -30,6 +30,7 @@ pub mod preview;
 pub mod probe;
 pub mod properties;
 pub mod selection;
+pub mod session;
 pub mod shell;
 pub mod smb;
 pub mod startup;
