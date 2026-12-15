@@ -363,6 +363,13 @@ The grid takes as many columns as the page holds cards 250 wide, four at most. W
 loads, the page says « Chargement du catalogue… »; without any catalog, « Aucune application à
 afficher » and where the catalogs come from. Every text is in `store.ftl` (French and English).
 
+A page that takes the place of another arrives as every page of the desktop (lot UX-02,
+`motion::Appear::PAGE`, `docs/sherlock-ui.md`): it rises 12 px into place while it fades in, in
+250 ms. A section, a sheet opened and a sheet closed do; the same section asked again and a
+search being typed do not. What the page holds is there from the first frame, to be clicked.
+Under « Réduire les animations » the page is there at once and no frame is asked
+(`App::page_pose`, `App::animating`; test `a_page_arrives_and_only_when_it_changes`).
+
 ### The code, for the next lots
 
 | File | What |

@@ -118,36 +118,90 @@ All tokens are named by their role, in English like the rest of the code.
 ## Motion
 
 The `motion` module, added by D-11, holds the physics of the animations: pure computation,
-without iced, that the compositor already uses and that the shell will take up. Time is a
-`Duration` counted from an origin chosen by the caller: an animation is computed at any
-instant, with no state that advances frame by frame.
+without iced, shared by the compositor and the shell. Time is a `Duration` counted from an
+origin chosen by the caller: an animation is computed at any instant, with no state that
+advances frame by frame. Lot UX-02 made it the motion system of the desktop: durations by
+role, and helpers that say once how a sheet, a page, a toast and a row arrive and leave
+(`docs/design/ux-plan.md`, "Direction").
 
 | Type | Role |
 | --- | --- |
 | `Spring` | Damped spring of mass 1: stiffness (`stiffness`) and damping (`damping`). `damping_ratio` gives the damping ratio. `solve(offset, velocity, t)` returns the offset and the velocity after `t` seconds, by the exact solution (underdamped, critical or overdamped) |
 | `Animation` | A value driven by a `Spring` from `from` to `to`. `value(now)`, `target()`, `is_done(now, precision)`. `retarget(now, to)` changes target while keeping value and velocity: nothing jumps. `with_velocity` starts it moving, as a gesture lets it go (lot D-31) |
-| `Fade` | Fade over a fixed duration, brisk start and gentle arrival (cubic). `value(now)`, `is_done(now)`. `retarget(now, to, duration)` restarts from the current value, for the share of the run that is left |
+| `Fade` | Fade over a fixed duration, brisk start and gentle arrival (cubic), or on an `Ease` given to `eased`. `value(now)`, `is_done(now)`. `retarget(now, to, duration)` restarts from the current value, for the share of the run that is left |
+| `Ease` | `OutCubic`, `OutQuint` (arrivals), `InQuad`, `InCubic` (leavings): never past 1, no bounce |
+| `Appear`, `Pose` | How a kind of thing arrives and leaves, and how it looks at one instant (below) |
+
+### Durations by role (UX-02)
+
+A new animation takes its duration in `motion::tempo`, never a number of its own.
+
+| Role | Value | For |
+| --- | --- | --- |
+| `tempo::PRESS` | 90 ms | A control pressed or released (`PRESS_FADE`) |
+| `tempo::QUICK` | 110 ms | What must be readable at once: a menu, a tooltip (`MENU_FADE`) |
+| `tempo::HOVER` | 150 ms | A hover, a glyph that changes, a color that follows a state (`FADE`, `GLYPH_FADE`, `POPUP_CLOSE`) |
+| `tempo::EXIT` | 180 ms | A sheet, a page or a window leaving (`WINDOW_CLOSE`) |
+| `tempo::ENTER` | 250 ms | A sheet, a page or a window arriving (`WINDOW_OPEN`) |
+| `tempo::SCENE` | 400 ms | A change of scene: the curtain, unlocking. Nothing in an application |
+
+| Spring | Value | For |
+| --- | --- | --- |
+| `spring::GENTLE` | 450 / 34 (ratio 0.80, overshoot of 2 %) | Panels, sheets, toasts, pages (`OPEN_SPRING`) |
+| `spring::STANDARD` | 500 / 33.5 (ratio 0.75, 3 %) | Windows that snap, maximize, restore (`SNAP_SPRING`) |
+| `spring::BRISK` | 700 / 42 (ratio 0.79) | Previews, the selection (`PREVIEW_SPRING`) |
+| `spring::FIRM` | 520 / 44 (ratio 0.97, no overshoot) | The rows of a list, a panel's height (`LIST_SPRING`) |
+
+### Helpers (UX-02)
+
+| Helper | What it gives |
+| --- | --- |
+| `Appear::SHEET` | A dialog, a sheet, a system prompt: from the scale 0.96 while it fades in, `ENTER`; leaves in `EXIT` |
+| `Appear::PAGE` | The page that replaces another: 12 px from below while it fades in, `ENTER`; leaves in `HOVER` |
+| `Appear::TOAST` | A toast, a banner: 16 px from its edge, `ENTER`; leaves in `EXIT` |
+| `Appear::ROW` | A row arriving in a list: 8 px, 160 ms (`LIST_APPEAR`) |
+| `appear.entering(elapsed)`, `appear.leaving(elapsed)` | The `Pose` (opacity, rise, scale) at that instant: an ease-out in, an ease-in out, towards where it came from. `entered`, `left`: no frame is needed any more |
+| `animated::reveal(content).pose(pose)` | Draws `content` as the pose says; at `Pose::REST` it is its content |
+| `stagger(index)` | Things that arrive together start 30 ms apart, the sixth and the next with the fifth |
+| `shake(elapsed, amplitude)`, `shaking(elapsed)` | The one shake that says no: three swings that die out in 450 ms, `SHAKE_WIDE` (12 px) for a thing alone on its screen, `SHAKE_FIELD` (8 px) for a field among others. The lock screen, the login screen, the bar's Wi-Fi password and Evidence's path field share it |
+| `breath(now)` | The veil of a skeleton: a slow breath (1400 ms) between 0.05 and 0.12 |
+
+**« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
+itself, through `motion::still()`: a thing is in place or gone at once, nothing is staggered,
+nothing shakes (the message next to the field says what the shake would have), a skeleton
+keeps its veil without breathing. What is built on the helpers honours the setting without a
+line of its own. `motion::set_thread_still` chooses it for one thread, for the tests, the
+setting being one switch for the process.
+
+### Other tokens
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `SNAP_SPRING` | stiffness 500, damping 33.5 (ratio 0.75, overshoot of 3 %) | Snap, maximize, restore of a window |
-| `OPEN_SPRING` | stiffness 450, damping 34 (ratio 0.80, overshoot of 2 %) | Arrival of a dock icon, of a notification |
-| `WINDOW_OPEN_SPRING` | stiffness 625, damping 50 (ratio 1.0, no overshoot) | Scale of a window as it opens in the compositor (D-34) |
-| `PREVIEW_SPRING` | stiffness 700, damping 42 (ratio 0.79) | Snap preview |
-| `DECORATION_SPRING` | stiffness 700, damping 53 (ratio 1.0, no overshoot) | Corners, border and shadow of a window that becomes maximized or fullscreen, or leaves it (D-18c1) |
-| `OPEN_SCALE` | 0.92 | Scale of a window at the start of its opening, and of the preview that appears |
-| `FADE` | 150 ms, the top of `metrics::HOVER_MS` | Fade of appearing and clearing, hovers |
-| `WINDOW_OPEN_FADE` | 200 ms | Fade of a window opening (D-34) |
-| `WINDOW_CLOSE` | 150 ms | A window closing: its last image shrinks to `OPEN_SCALE` and fades out (D-34) |
+| `TOP_BAR_SPRING` | `SNAP_SPRING` | The top bar attaching to the edge and floating again (D-18b) |
+| `DECORATION_SPRING` | 700 / 53 (ratio 1.0, no overshoot) | Corners, border and shadow of a window that becomes maximized or fullscreen, or leaves it (D-18c1) |
+| `TOGGLE_SPRING` | 600 / 38 (ratio 0.78) | The knob of a toggle (UI-01) |
+| `RAISE_SPRING` | 1000 / 63.3 (no overshoot) | A window raised from behind another (D-19d) |
+| `OPEN_SCALE` | 0.92 | Scale of the snap preview that appears |
+| `WINDOW_OPEN`, `WINDOW_OPEN_SCALE`, `WINDOW_OPEN_EASE` | 250 ms, 0.90, `OutCubic` | A window opening in the compositor (D-34, C-01) |
+| `WINDOW_CLOSE`, `WINDOW_CLOSE_SCALE`, `WINDOW_CLOSE_EASE` | 180 ms, 0.92, `InQuad` | A window closing: its last image shrinks and fades out |
+| `POPUP_CLOSE`, `POPUP_CLOSE_SCALE` | 150 ms, 0.96 | A menu or a panel of the shell closed from outside (UI-06) |
+| `MINIMIZE`, `MINIMIZE_SCALE` | 300 ms, 0.2 | The genie, or its scale fallback (D-19, Q-14) |
+| `PULSE` | 400 ms | One step of an icon that cycles while it waits (UI-01) |
+| `SPIN`, `SPIN_STEPS` | 900 ms, 36 | One turn of the loading indicator |
+| `EDGE_REVEAL_DELAY`, `EDGE_REVEAL` | 150 ms, 250 ms | The bar and the dock coming back from an edge |
+| `THEME_FADE` | 250 ms | The palette going from one theme to the other |
+| `DRAG_RETURN`, `DRAG_RETURN_ALPHA` | 300 ms, 0.4 | A dragged thing going back to its place |
 | `FRAME_RATE` | 60 | Frame rate to hold, animations included (`docs/overview.md`) |
 | `GEOMETRY_PRECISION` | 0.5 px | Offset below which an animated geometry is settled |
 | `SCALE_PRECISION` | 0.001 | Offset below which an animated scale is settled |
 
 `docs/identity.md` only says springs and a slight overshoot: the stiffnesses and dampings
-are choices of D-11, to review with the design. The `motion` tests hold them: overshoot
-between 0.5 and 4 %, 90 % of the run in less than 150 ms, settled within 1 % in less than
-300 ms, fade within the range of a hover. Their use in the compositor is described in
-`docs/compositor.md`, section Animations.
+are choices of D-11. The `motion` tests hold them: overshoot between 0.5 and 4 %, 90 % of the
+run in less than 150 ms, settled within 1 % in less than 300 ms, fade within the range of a
+hover; the roles in their order, a thing leaving faster than it came; each `Appear` from its
+start to its place without passing it; the shake's three swings; the helpers at rest while
+nothing may move. Their use in the compositor is described in `docs/compositor.md`, section
+Animations.
 
 ## Fonts
 
@@ -1026,9 +1080,9 @@ Use it as iced's: `scroll(column).id(LIST).on_scroll(...).height(Length::Fill)`,
 desktop scrolls sideways. The launcher's conversation and notes, the portal's chooser and the
 bar's tray grid use it too: no vertical area keeps iced's own scrollable.
 
-"Reduce motion": the desktop has no such setting yet. The switch is `motion::set_reduced`, one
-per process, off by default; the program that will read the setting (from the appearance file,
-as the theme) calls it at start-up and on change.
+"Reduce motion" is « Réduire les animations » of Control Room's Accessibility page (lot
+D-26p). The switch is `motion::set_reduced`, one per process, off by default; a program that
+follows the appearance file (`appearance_config`) has it set at start-up and on change.
 
 The touchpad (lot Q-84): the programs that scroll (Evidence, Control Room, Apps, the launcher)
 turn on `ExWlSettings::gestures`, so that iced_exwlshell tells the source of each scroll and the
