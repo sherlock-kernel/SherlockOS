@@ -69,6 +69,7 @@ pub enum Part {
     /// The thumbnail of the last screenshot and its outline, the loupe of the tool.
     CaptureThumbnail,
     CaptureThumbnailShadow,
+    CaptureThumbnailAsk,
     CaptureLoupe,
     /// A screen as it was when the screenshot tool opened, frozen under it (lot D-78), by the
     /// number of the freeze: a new one is a new picture.

@@ -69,6 +69,31 @@ impl Finder {
     }
 }
 
+impl Finder {
+    /// The icon of an application, as its desktop file gives it (`Icon`): a theme name, or the
+    /// path of an SVG or PNG file of `MAX_FILE` at most. For the notification centre (lot
+    /// Q-292).
+    pub fn application(&self, value: &str) -> Option<svg::Handle> {
+        let value = value.trim();
+        let file = if value.starts_with('/') {
+            let file = PathBuf::from(value);
+            let meta = std::fs::metadata(&file).ok()?;
+            (meta.is_file() && meta.len() <= MAX_FILE).then_some(file)?
+        } else if value.is_empty() || value.contains('/') {
+            return None;
+        } else {
+            self.lookup.find(value, SIDE, SCALE)?
+        };
+        match drawing(&file, value)? {
+            Icon::Drawing { handle, .. } => Some(handle),
+            Icon::Pixels(_) => None,
+        }
+    }
+}
+
+/// The largest icon file read by its path.
+const MAX_FILE: u64 = 4 << 20;
+
 /// `name` straight in `folder`, as Electron and libappindicator put their icons, or in a theme
 /// of `folder` when it is an `icons` folder.
 fn in_folder(folder: &Path, name: &str) -> Option<PathBuf> {
@@ -87,7 +112,7 @@ fn in_folder(folder: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// The drawing of the file `file`, found for the name `name`.
-fn drawing(file: &Path, name: &str) -> Option<Icon> {
+pub(crate) fn drawing(file: &Path, name: &str) -> Option<Icon> {
     let symbolic = name.ends_with("-symbolic")
         || file
             .file_stem()

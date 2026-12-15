@@ -1,6 +1,7 @@
 //! `sherlock-portal`: the portal backend on the session bus, started by the bus when
 //! `xdg-desktop-portal` needs it; `sherlock-portal --pick` is its screen picker (`picker.rs`),
-//! `evidence --choose` its file picker (`files.rs`).
+//! `evidence --choose` its file picker (`files.rs`), `sherlock-portal --ask` its access sheet
+//! (`asker.rs`).
 
 use std::{
     collections::HashMap,
@@ -8,7 +9,7 @@ use std::{
 };
 
 use portal::{
-    BUS_NAME, OBJECT_PATH, files, picker,
+    BUS_NAME, OBJECT_PATH, access, files, picker,
     screencast::{SHARES_PATH, ScreenCast, Shares, reap},
 };
 use tracing_subscriber::EnvFilter;
@@ -19,7 +20,9 @@ fn main() -> std::process::ExitCode {
     let renderer = sherlock_ui::gpu::Choice::detect();
     // SAFETY: first statements of `main`, no other thread exists yet.
     unsafe { renderer.apply() };
-    let pick = std::env::args().nth(1).as_deref() == Some("--pick");
+    let mode = std::env::args().nth(1);
+    let pick = mode.as_deref() == Some("--pick");
+    let ask = mode.as_deref() == Some("--ask");
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_writer(std::io::stderr)
@@ -32,6 +35,16 @@ fn main() -> std::process::ExitCode {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(err) => {
                 tracing::error!("picker: {err}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    if ask {
+        let request = access::read_request();
+        return match portal::asker::run(request) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(err) => {
+                tracing::error!("access sheet: {err}");
                 std::process::ExitCode::FAILURE
             }
         };
@@ -58,6 +71,17 @@ fn serve() -> zbus::Result<()> {
         .serve_at(OBJECT_PATH, screencast)?
         // The open and save dialogs, Evidence's picker (lot D-75).
         .serve_at(OBJECT_PATH, files::FileChooser::new(files::evidence()))?
+        // What an application is allowed, in the access sheet (lot UX-07a); GTK's backend
+        // takes the question when the sheet cannot show.
+        .serve_at(
+            OBJECT_PATH,
+            access::Access::new(std::env::current_exe()?, Some(access::GTK)),
+        )?
+        // Who the user is, asked in the same sheet (lot UX-07b), with the same fallback.
+        .serve_at(
+            OBJECT_PATH,
+            portal::account::Account::new(std::env::current_exe()?, Some(access::GTK)),
+        )?
         .serve_at(
             SHARES_PATH,
             Shares {

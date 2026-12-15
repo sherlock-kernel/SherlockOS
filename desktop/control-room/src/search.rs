@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use sherlock_ui::control_room::texts as t;
 use sherlock_ui::dock::text as dock;
+use sherlock_ui::dynamic_lock as dl;
 use sherlock_ui::icon::Icon;
 
 use crate::apps::Kind;
@@ -359,6 +360,9 @@ pub enum Setting {
     InputVolume,
     LockAfter,
     LockWarning,
+    DynamicLock,
+    DynamicLockPhone,
+    DynamicLockSensitivity,
     Bluetooth,
     ClipboardHistory,
     ClipboardKeep,
@@ -387,6 +391,8 @@ pub enum Setting {
     Machine,
     Processor,
     Memory,
+    /// « Mémoire d'échange » (lot S-40): zram, then the swap file.
+    Swap,
     Graphics,
     Disk,
     UpdateStatus,
@@ -434,7 +440,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 143] = [
+    pub const ALL: [Self; 147] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -500,6 +506,9 @@ impl Setting {
         Self::InputVolume,
         Self::LockAfter,
         Self::LockWarning,
+        Self::DynamicLock,
+        Self::DynamicLockPhone,
+        Self::DynamicLockSensitivity,
         Self::Bluetooth,
         Self::ClipboardHistory,
         Self::ClipboardKeep,
@@ -534,6 +543,7 @@ impl Setting {
         Self::Machine,
         Self::Processor,
         Self::Memory,
+        Self::Swap,
         Self::Graphics,
         Self::Disk,
         Self::UpdateStatus,
@@ -661,6 +671,9 @@ impl Setting {
             Self::InputVolume => (Sound, t::INPUT_VOLUME.get(), t::MICROPHONE_WORDS.get()),
             Self::LockAfter => (Lock, t::LOCK_AFTER.get(), t::LOCK_WORDS.get()),
             Self::LockWarning => (Lock, t::LOCK_WARNING.get(), t::LOCK_WORDS.get()),
+            Self::DynamicLock => (Lock, dl::SWITCH.get(), dl::WORDS.get()),
+            Self::DynamicLockPhone => (Lock, dl::PHONE.get(), dl::WORDS.get()),
+            Self::DynamicLockSensitivity => (Lock, dl::SENSITIVITY.get(), dl::WORDS.get()),
             Self::Bluetooth => (
                 Bluetooth,
                 t::BLUETOOTH_SWITCH.get(),
@@ -724,6 +737,7 @@ impl Setting {
             Self::Machine => (About, t::MACHINE.get(), t::MACHINE_WORDS.get()),
             Self::Processor => (About, t::PROCESSOR.get(), t::MACHINE_WORDS.get()),
             Self::Memory => (About, t::MEMORY_SIZE.get(), t::MACHINE_WORDS.get()),
+            Self::Swap => (About, t::SWAP.get(), t::SWAP_WORDS.get()),
             Self::Graphics => (About, t::GRAPHICS.get(), t::MACHINE_WORDS.get()),
             Self::Disk => (About, t::DISK.get(), t::MACHINE_WORDS.get()),
             Self::UpdateStatus => (Updates, t::UPDATE_STATUS.get(), t::UPDATES_WORDS.get()),
@@ -863,7 +877,12 @@ impl Setting {
                 Self::Keyboards => File::Keyboard,
                 _ => return None,
             },
-            Page::Lock => File::Lock,
+            Page::Lock => match self {
+                Self::DynamicLock | Self::DynamicLockPhone | Self::DynamicLockSensitivity => {
+                    File::DynamicLock
+                }
+                _ => File::Lock,
+            },
             Page::Energy => match self {
                 Self::ScreenOff => File::Power,
                 _ => return None,

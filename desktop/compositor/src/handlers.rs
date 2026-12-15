@@ -15,6 +15,7 @@ use smithay::{
     },
     input::{
         Seat, SeatHandler, SeatState,
+        keyboard::LedState,
         pointer::{CursorImageStatus, GrabStartData},
     },
     output::Output,
@@ -734,6 +735,12 @@ impl SeatHandler for State {
         }
     }
 
+    /// xkb's Caps Lock, Num Lock or Scroll Lock changed: the keyboards' LEDs follow (lot
+    /// D-80a, `lock_keys.rs`).
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, leds: LedState) {
+        self.leds_changed(leds);
+    }
+
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
         // Each shape a client names, accepted by smithay (lot UI-07): `RUST_LOG=compositor=trace`.
         tracing::trace!(?image, "cursor image");
@@ -803,6 +810,7 @@ impl State {
         let secret = is_secret(mime_types);
         tracing::debug!(?target, ?origin, ?mime_types, secret, "new selection");
         self.clipboard_saw(target, &origin, mime_types);
+        self.selection_ask_saw(target, &origin, mime_types);
     }
 
     /// No client is offered the selections any more.

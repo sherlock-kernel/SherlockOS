@@ -160,30 +160,37 @@ enum Glyph {
 }
 
 impl Glyph {
+    /// The picture of the notification; else, without one or with a theme name not found, the
+    /// icon of its application (lot Q-292); else the initial of the application.
     fn of(note: &Notification) -> Self {
-        match &note.icon {
+        let own = |icon: &Icon| match icon {
             Icon::Pixels {
                 width,
                 height,
                 rgba,
-            } => Self::Image(image::Handle::from_rgba(*width, *height, rgba.to_vec())),
-            Icon::Svg(bytes) => Self::Svg(svg::Handle::from_memory(bytes.to_vec())),
-            Icon::Png(bytes) => Self::Svg(svg::Handle::from_memory(picture::png_in_svg(bytes))),
-            // Theme names wait for the shared icon lookup: the initial of the application.
-            Icon::Name(_) | Icon::None => {
-                let letter = app_name(note).chars().next().unwrap_or('?');
+            } => Some(Self::Image(image::Handle::from_rgba(
+                *width,
+                *height,
+                rgba.to_vec(),
+            ))),
+            Icon::Svg(bytes) => Some(Self::Svg(svg::Handle::from_memory(bytes.to_vec()))),
+            Icon::Png(bytes) => Some(Self::Svg(svg::Handle::from_memory(picture::png_in_svg(
+                bytes,
+            )))),
+            Icon::Name(_) | Icon::None => None,
+        };
+        own(&note.icon)
+            .or_else(|| own(&note.origin.icon))
+            .unwrap_or_else(|| {
+                let letter = note.app().chars().next().unwrap_or('?');
                 Self::Letter(letter.to_uppercase().next().unwrap_or(letter))
-            }
-        }
+            })
     }
 }
 
+/// The name of the application of `note`, « Application » when none was found.
 fn app_name(note: &Notification) -> &str {
-    if note.app_name.is_empty() {
-        ui::text::UNKNOWN_APP.get()
-    } else {
-        &note.app_name
-    }
+    note.app()
 }
 
 struct Bubble {

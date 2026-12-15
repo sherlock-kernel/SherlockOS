@@ -26,6 +26,7 @@ use sherlock_ui::motion::Animation;
 use sherlock_ui::{color, component, t, texts, typography};
 use std::path::PathBuf;
 
+use crate::failure::{Failure, Said};
 use crate::keys::{self, Press};
 use crate::model::{self, Choices, DiskMode, Link, Page, Problem};
 use crate::network::{Net, NetPage};
@@ -58,7 +59,7 @@ pub enum Message {
     /// How SherlockOS goes on the disk.
     Mode(DiskMode),
     /// Windows read by `sherlockos-install probe`.
-    Probed(Result<Probe, String>),
+    Probed(Result<Probe, Failure>),
     /// Encrypt SherlockOS's partition, or not.
     Encrypt(bool),
     /// The slider of Windows' size, from its least to its most, 0 to 100.
@@ -69,8 +70,10 @@ pub enum Message {
     Back,
     Install,
     /// The password hashed for the account and for GRUB, off the interface's thread.
-    Hashed(Result<(String, Option<String>), String>),
+    Hashed(Result<(String, Option<String>), Failure>),
     Engine(Event),
+    /// « Détails » under a failure: the line of the program that failed, shown or hidden.
+    Details,
     Restart,
 }
 
@@ -82,7 +85,8 @@ pub struct Progress {
     pub count: usize,
     /// Of the step under way, when it says so (the copy of the system).
     pub fraction: f64,
-    pub failed: Option<String>,
+    /// Why it stopped, as the window says it (lot UX-08).
+    pub failed: Option<Failure>,
     /// The index of the system's step, once it started.
     pub system_at: Option<usize>,
 }
@@ -156,7 +160,9 @@ pub struct Installer {
     /// The encrypted disk's recovery key, shown on the last page only.
     recovery: Option<String>,
     /// Windows as the engine read it, beside Windows.
-    probe: Option<Result<Probe, String>>,
+    probe: Option<Result<Probe, Failure>>,
+    /// « Détails » is unfolded under the failure shown.
+    details: bool,
     mascot: Option<Mascot>,
     stills: Vec<(Mood, image::Handle)>,
     background: Option<(image::Handle, image::Handle)>,
@@ -194,6 +200,7 @@ impl Installer {
             typed: String::new(),
             recovery: None,
             probe: None,
+            details: false,
             mascot: None,
             stills: Vec::new(),
             background: None,
@@ -393,6 +400,7 @@ impl Installer {
                 self.choices.windows = None;
                 if let (DiskMode::Beside, Some(disk)) = (mode, &self.choices.disk) {
                     self.probe = None;
+                    self.details = false;
                     let device = disk.path.clone();
                     return lock::in_background(
                         "probe",
@@ -439,6 +447,7 @@ impl Installer {
             Message::Install => return self.install(),
             Message::Hashed(hashed) => return self.hashed(hashed),
             Message::Engine(event) => self.follow(event),
+            Message::Details => self.details = !self.details,
             Message::Restart => system::restart(),
         }
         Task::none()
@@ -459,6 +468,10 @@ impl Installer {
         if self.choices.disk.is_none() {
             return Task::none();
         }
+        // Asked again after a failure before anything started (the question closed): from
+        // a clean page.
+        self.progress = Progress::default();
+        self.details = false;
         self.go(Page::Installing);
         let password = self.choices.password.clone();
         lock::in_background(
@@ -473,7 +486,7 @@ impl Installer {
     }
 
     /// The password hashed: the plan made, the engine started.
-    fn hashed(&mut self, hashed: Result<(String, Option<String>), String>) -> Task<Message> {
+    fn hashed(&mut self, hashed: Result<(String, Option<String>), Failure>) -> Task<Message> {
         let plan = match hashed {
             Ok((hash, grub)) => self.choices.plan(hash, grub),
             Err(err) => {
@@ -501,9 +514,17 @@ impl Installer {
             Event::Progress { fraction, .. } => self.progress.fraction = fraction,
             Event::Done => self.go(Page::Done),
             Event::RecoveryKey { key } => self.recovery = Some(key),
-            Event::Failed { message, .. } | Event::Stopped(message) => {
-                self.progress.failed = Some(message);
+            Event::Failed {
+                step,
+                message,
+                cause,
+            } => {
+                // The step is named on the page, above the sentence.
+                self.progress.step = Some(step);
+                let said = cause.map_or(Said::Step, Said::Cause);
+                self.progress.failed = Some(Failure::new(said, message));
             }
+            Event::Stopped(failure) => self.progress.failed = Some(failure),
         }
     }
 
@@ -540,6 +561,14 @@ impl Installer {
         !(beside_unread || offline)
     }
 
+    /// The installation stopped before anything started.
+    fn nothing_started(&self) -> bool {
+        self.progress
+            .failed
+            .as_ref()
+            .is_some_and(Failure::nothing_started)
+    }
+
     fn mood(&self) -> Mood {
         match self.page {
             Page::Welcome => Mood::Wave,
@@ -559,6 +588,7 @@ impl Installer {
             Page::Disk => "installer-sherlock-disk",
             Page::Account => "installer-sherlock-account",
             Page::Summary => "installer-sherlock-summary",
+            Page::Installing if self.nothing_started() => "installer-sherlock-retry",
             Page::Installing if self.progress.failed.is_some() => "installer-sherlock-failed",
             Page::Installing => "installer-sherlock-installing",
             Page::Done => "installer-sherlock-done",
@@ -655,7 +685,7 @@ impl Installer {
             .look_at(gaze)
             // Elsewhere his eyes and head follow the pointer, then glance around (lot M-01).
             .follow_pointer(true)
-            .head_follows(!sherlock_ui::motion::reduced())
+            .head_follows(!sherlock_ui::motion::still())
             .width(Length::Fixed(ui::SHERLOCK_WIDTH))
             .height(Length::Fixed(ui::SHERLOCK_HEIGHT))
             .into()
@@ -934,10 +964,13 @@ impl Installer {
                 .align_y(Alignment::Center)
                 .into();
             }
-            Some(Err(message)) => {
-                return text(t!("installer-beside-failed", message = message.clone()))
-                    .color(palette.salmon_text)
-                    .into();
+            Some(Err(failure)) => {
+                return component::failure(
+                    failure.sentence(),
+                    failure.raw.as_deref(),
+                    self.details,
+                    Message::Details,
+                );
             }
             Some(Ok(probe)) => probe.windows.first(),
         };
@@ -1112,10 +1145,13 @@ impl Installer {
             text(step).color(palette.text_secondary),
         ]
         .spacing(ui::ROW_GAP);
-        if let Some(message) = &self.progress.failed {
-            page = page.push(
-                text(t!("installer-failed", message = message.clone())).color(palette.salmon_text),
-            );
+        if let Some(failure) = &self.progress.failed {
+            page = page.push(component::failure(
+                failure.sentence(),
+                failure.raw.as_deref(),
+                self.details,
+                Message::Details,
+            ));
         }
         page.into()
     }
@@ -1189,6 +1225,11 @@ impl Installer {
             }
             Page::Installing if self.progress.failed.is_none() => {
                 return buttons.into();
+            }
+            // Nothing started (the question of the password closed): asked again from here,
+            // restarting the machine would be the long way round.
+            Page::Installing if self.nothing_started() => {
+                component::primary_button(Tr("installer-retry").get(), Some(Message::Install))
             }
             Page::Installing | Page::Done => {
                 component::primary_button(Tr("installer-restart").get(), Some(Message::Restart))

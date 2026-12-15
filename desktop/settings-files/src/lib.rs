@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use appearance_config::AppearanceConfig;
 use desktop_config::{
-    alerts, clipboard, earbuds, games, graphics, keyboard, locale, lock, pointer, power, sherlock,
-    time, touchpad, wallpaper,
+    alerts, clipboard, dynamic_lock, earbuds, games, graphics, keyboard, locale, lock, pointer,
+    power, sherlock, time, touchpad, wallpaper,
 };
 use dock_config::DockConfig;
 use dock_config::bar::BarConfig;
@@ -29,6 +29,8 @@ pub struct Paths {
     /// Folders of installed wallpapers, most important first.
     pub wallpaper_dirs: Vec<PathBuf>,
     pub lock: PathBuf,
+    /// The dynamic lock: the phone, the sensitivity (lot DL-04, ADR 0074).
+    pub dynamic_lock: PathBuf,
     /// After how long the screens go off (lot D-32).
     pub power: PathBuf,
     pub clipboard: PathBuf,
@@ -71,6 +73,7 @@ impl Paths {
             keyboard: desktop.join(keyboard::FILE),
             pointer: desktop.join(pointer::FILE),
             lock: desktop.join(lock::FILE),
+            dynamic_lock: desktop.join(dynamic_lock::FILE),
             power: desktop.join(power::FILE),
             clipboard: desktop.join(clipboard::FILE),
             alerts: desktop.join(alerts::FILE),
@@ -105,6 +108,7 @@ impl Paths {
             .collect();
         Some(Self {
             lock: lock::config_file(var)?,
+            dynamic_lock: dynamic_lock::config_file(var)?,
             power: power::config_file(var)?,
             clipboard: clipboard::config_file(var)?,
             alerts: alerts::config_file(var)?,
@@ -144,6 +148,7 @@ pub enum File {
     Keyboard,
     Pointer,
     Lock,
+    DynamicLock,
     Power,
     Clipboard,
     Graphics,
@@ -167,6 +172,7 @@ impl Paths {
             File::Keyboard => &self.keyboard,
             File::Pointer => &self.pointer,
             File::Lock => &self.lock,
+            File::DynamicLock => &self.dynamic_lock,
             File::Power => &self.power,
             File::Clipboard => &self.clipboard,
             File::Graphics => &self.graphics,
@@ -192,7 +198,7 @@ impl File {
         }
     }
 
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Appearance,
         Self::Dock,
         Self::Wallpaper,
@@ -200,6 +206,7 @@ impl File {
         Self::Keyboard,
         Self::Pointer,
         Self::Lock,
+        Self::DynamicLock,
         Self::Power,
         Self::Clipboard,
         Self::Graphics,
@@ -223,6 +230,7 @@ pub struct Settings {
     pub keyboard: keyboard::Config,
     pub pointer: pointer::Config,
     pub lock: lock::Config,
+    pub dynamic_lock: dynamic_lock::Config,
     pub power: power::Config,
     pub clipboard: clipboard::Config,
     pub graphics: graphics::Config,
@@ -297,6 +305,11 @@ impl Settings {
                 self.lock = config;
                 problems.iter().map(ToString::to_string).collect()
             }
+            File::DynamicLock => {
+                let (config, problems) = dynamic_lock::Config::parse_lenient(text);
+                self.dynamic_lock = config;
+                problems.iter().map(ToString::to_string).collect()
+            }
             File::Power => {
                 let (config, problems) = power::Config::parse_lenient(text);
                 self.power = config;
@@ -364,6 +377,7 @@ impl Settings {
             File::Keyboard => self.keyboard = other.keyboard.clone(),
             File::Pointer => self.pointer = other.pointer,
             File::Lock => self.lock = other.lock.clone(),
+            File::DynamicLock => self.dynamic_lock = other.dynamic_lock.clone(),
             File::Power => self.power = other.power.clone(),
             File::Clipboard => self.clipboard = other.clipboard,
             File::Graphics => self.graphics = other.graphics,
@@ -419,6 +433,7 @@ impl Settings {
             File::Keyboard => self.keyboard.write_into(text),
             File::Pointer => self.pointer.write_into(text),
             File::Lock => self.lock.write_into(text),
+            File::DynamicLock => self.dynamic_lock.write_into(text),
             File::Power => self.power.write_into(text),
             File::Clipboard => self.clipboard.write_into(text),
             File::Graphics => self.graphics.write_into(text),

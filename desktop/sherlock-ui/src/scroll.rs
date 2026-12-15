@@ -801,7 +801,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Scroll<'_, Message> {
         };
         let area = bounds.height;
         let overflow = overflows(area, content);
-        let elastic = self.elastic && overflow && !motion::reduced();
+        let elastic = self.elastic && overflow && !motion::still();
         let state = tree.state.downcast_mut::<State>();
         let over_zone = overflow && cursor.is_over(zone(bounds)) && cursor.is_over(*viewport)
             || state.grab.is_some();
@@ -1342,13 +1342,13 @@ mod tests {
     #[test]
     fn reduce_motion_switches_without_fading() {
         let _turn = motion_lock();
-        motion::set_reduced(true);
+        motion::set_thread_still(Some(true));
         let mut p = Presence::default();
         p.scrolled(ms(0));
         assert_eq!(p.look(ms(0)).opacity, 1.0);
         let _ = p.tick(LINGER);
         assert_eq!(p.look(LINGER).opacity, 0.0);
-        motion::set_reduced(false);
+        motion::set_thread_still(None);
     }
 
     #[test]
