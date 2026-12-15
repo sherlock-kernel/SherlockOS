@@ -39,17 +39,15 @@ compositor-screenshot-screen = Écran entier
 compositor-screenshot-timer-off = Désactivé
 compositor-screenshot-timer-three = 3 s
 compositor-screenshot-timer-ten = 10 s
-compositor-screenshot-copy-only = Copier seulement
-compositor-screenshot-save-and-copy = Enregistrer et copier
 compositor-screenshot-desktop-folder = Bureau
 compositor-screenshot-documents-folder = Documents
 compositor-screenshot-timer = Minuteur
 compositor-screenshot-options = Options
 compositor-screenshot-cancel = Annuler
 compositor-screenshot-capture = Capturer
-compositor-screenshot-after = Après la capture
 compositor-screenshot-save-in = Enregistrer dans
 compositor-screenshot-show-cursor = Montrer le curseur
+compositor-screenshot-keys = Entrée pour enregistrer, Ctrl + C pour copier
 
 ## Light mode
 compositor-light-app = Réglages

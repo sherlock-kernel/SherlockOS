@@ -65,24 +65,13 @@ impl Delay {
     }
 }
 
-/// Where the image goes. It always goes to the clipboard.
+/// Where the image goes. It always goes to the clipboard: Enter or « Capturer » also saves it
+/// (lot D-76), Ctrl + C only copies it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Destination {
     CopyOnly,
     #[default]
     SaveAndCopy,
-}
-
-impl Destination {
-    pub const ALL: [Self; 2] = [Self::CopyOnly, Self::SaveAndCopy];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::CopyOnly => Tr("compositor-screenshot-copy-only"),
-            Self::SaveAndCopy => Tr("compositor-screenshot-save-and-copy"),
-        }
-        .get()
-    }
 }
 
 /// The folder a screenshot is saved in.
@@ -128,7 +117,6 @@ impl Folder {
 pub struct Options {
     pub mode: Mode,
     pub delay: Delay,
-    pub destination: Destination,
     pub folder: Folder,
     /// The cursor drawn in the image.
     pub cursor: bool,
@@ -139,9 +127,10 @@ pub const TIMER: Tr = Tr("compositor-screenshot-timer");
 pub const OPTIONS: Tr = Tr("compositor-screenshot-options");
 pub const CANCEL: Tr = Tr("compositor-screenshot-cancel");
 pub const CAPTURE: Tr = Tr("compositor-screenshot-capture");
-pub const AFTER: Tr = Tr("compositor-screenshot-after");
 pub const SAVE_IN: Tr = Tr("compositor-screenshot-save-in");
 pub const SHOW_CURSOR: Tr = Tr("compositor-screenshot-show-cursor");
+/// The keys, in a tooltip over « Capturer »: Enter saves, Ctrl + C only copies (lot D-76).
+pub const KEYS: Tr = Tr("compositor-screenshot-keys");
 /// The notification when the image only went to the clipboard.
 pub const COPIED: Tr = Tr("compositor-screenshot-copied");
 pub const COPIED_BODY: Tr = Tr("compositor-screenshot-copied-body");
@@ -658,16 +647,12 @@ impl Bar {
 pub enum Entry {
     /// A section title, or a gap without one: not an entry one chooses.
     Title(Option<Tr>),
-    Destination(Destination),
     Folder(Folder),
     Cursor,
 }
 
 impl Entry {
-    pub const ALL: [Self; 9] = [
-        Self::Title(Some(AFTER)),
-        Self::Destination(Destination::CopyOnly),
-        Self::Destination(Destination::SaveAndCopy),
+    pub const ALL: [Self; 6] = [
         Self::Title(Some(SAVE_IN)),
         Self::Folder(Folder::Screenshots),
         Self::Folder(Folder::Desktop),
@@ -679,7 +664,6 @@ impl Entry {
     pub fn label(self) -> &'static str {
         match self {
             Self::Title(title) => title.map_or("", Tr::get),
-            Self::Destination(d) => d.label(),
             Self::Folder(f) => f.label(),
             Self::Cursor => SHOW_CURSOR.get(),
         }
@@ -689,26 +673,20 @@ impl Entry {
     pub fn checked(self, options: &Options) -> bool {
         match self {
             Self::Title(_) => false,
-            Self::Destination(d) => options.destination == d,
             Self::Folder(f) => options.folder == f,
             Self::Cursor => options.cursor,
         }
     }
 
-    /// Whether it can be chosen: the folder only matters when the image is saved.
-    pub fn enabled(self, options: &Options) -> bool {
-        match self {
-            Self::Title(_) => false,
-            Self::Folder(_) => options.destination == Destination::SaveAndCopy,
-            _ => true,
-        }
+    /// Whether it can be chosen: every entry but a title.
+    pub fn enabled(self, _options: &Options) -> bool {
+        !matches!(self, Self::Title(_))
     }
 
     /// `options` once it is chosen.
     pub fn choose(self, options: &mut Options) {
         match self {
             Self::Title(_) => {}
-            Self::Destination(d) => options.destination = d,
             Self::Folder(f) => options.folder = f,
             Self::Cursor => options.cursor = !options.cursor,
         }
@@ -764,6 +742,18 @@ impl Menu {
             .find(|(e, r)| e.enabled(options) && r.contains(p))
             .map(|(e, _)| *e)
     }
+}
+
+/// The tooltip of the keys, `width` wide at scale 1 (its padding included): above `button`
+/// of a toolbar at scale `k`, centered on it, kept on `screen`.
+pub fn hint(button: &Rect, k: f64, width: f64, screen: &Rect) -> Rect {
+    let (w, h) = (width * k, f64::from(LABEL_HEIGHT) * k);
+    let margin = f64::from(MARGIN);
+    let x = (button.x + button.w / 2.0 - w / 2.0)
+        .min(screen.right() - margin - w)
+        .max(screen.x + margin);
+    let y = (button.y - f64::from(MENU_GAP) * k - h).max(screen.y + margin);
+    Rect::new(x, y, w, h)
 }
 
 /// The thumbnail of an image of `size` pixels, in the bottom right corner of `screen`, slid
@@ -961,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_stays_on_screen_and_its_folder_waits_for_a_save() {
+    fn the_menu_stays_on_screen_and_its_folders_are_always_chosen() {
         let s = screen(1366.0, 768.0);
         let bar = Bar::layout(&s, 0.0, measure);
         let button = bar.rect_of(Control::Options).unwrap();
@@ -969,15 +959,21 @@ mod tests {
         assert!(menu.rect.bottom() <= button.y);
         assert!(menu.rect.x >= 0.0 && menu.rect.right() <= s.w);
         let mut options = Options::default();
-        let (_, desktop) = menu.entries[5];
+        let (_, desktop) = menu.entries[2];
         let at = (desktop.x + 4.0, desktop.y + 4.0);
         assert_eq!(
             menu.entry_at(at, &options),
             Some(Entry::Folder(Folder::Desktop))
         );
-        Entry::Destination(Destination::CopyOnly).choose(&mut options);
-        assert_eq!(menu.entry_at(at, &options), None, "disabled");
-        assert!(!Entry::Folder(Folder::Desktop).enabled(&options));
+        // Enter always saves (lot D-76): the folders never wait for a choice.
+        assert!(
+            Entry::ALL
+                .iter()
+                .all(|e| matches!(e, Entry::Title(_)) || e.enabled(&options))
+        );
+        Entry::Folder(Folder::Desktop).choose(&mut options);
+        assert!(Entry::Folder(Folder::Desktop).checked(&options));
+        assert!(!Entry::Folder(Folder::Screenshots).checked(&options));
         Entry::Cursor.choose(&mut options);
         assert!(Entry::Cursor.checked(&options));
         let (_, title) = menu.entries[0];
@@ -985,6 +981,32 @@ mod tests {
             menu.entry_at((title.x + 4.0, title.y + 4.0), &options),
             None
         );
+    }
+
+    #[test]
+    fn the_keys_hint_sits_above_capture_on_every_screen() {
+        let text = measure(KEYS.get()) + 24.0;
+        for (w, h) in [
+            (640.0, 480.0),
+            (1366.0, 768.0),
+            (1920.0, 1080.0),
+            (3840.0, 2160.0),
+        ] {
+            let s = screen(w, h);
+            let bar = Bar::layout(&s, 0.0, measure);
+            let button = bar.rect_of(Control::Capture).unwrap();
+            let r = hint(&button, bar.fit, text, &s);
+            assert!(r.bottom() <= button.y, "{w}: {r:?} above {button:?}");
+            assert!(r.x >= f64::from(MARGIN) - 1e-6, "{w}: {r:?}");
+            assert!(r.right() <= w - f64::from(MARGIN) + 1e-6, "{w}: {r:?}");
+            assert!((r.w - text * bar.fit).abs() < 1e-9);
+        }
+        // Centered on the button when there is room.
+        let s = screen(1920.0, 1080.0);
+        let bar = Bar::layout(&s, 0.0, measure);
+        let button = bar.rect_of(Control::Capture).unwrap();
+        let r = hint(&button, bar.fit, 100.0, &s);
+        assert!((r.x + r.w / 2.0 - (button.x + button.w / 2.0)).abs() < 1e-9);
     }
 
     #[test]

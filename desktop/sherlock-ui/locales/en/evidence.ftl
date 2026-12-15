@@ -19,6 +19,7 @@ evidence-network-no-gio = Can't connect to a server: gvfs (the gio command) isn'
 evidence-network-credentials = This server requires a username and a password.
 evidence-network-timeout = The server isn't responding. Check your connection, then try again.
 evidence-network-no-folder = The server is mounted, but it has no folder to open.
+evidence-network-all = All devices
 evidence-disconnected = The server is disconnected.
 evidence-login-user = Username
 evidence-login-domain = Domain (optional)
