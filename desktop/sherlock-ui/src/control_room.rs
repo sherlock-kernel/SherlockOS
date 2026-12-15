@@ -343,6 +343,12 @@ pub mod texts {
 
     // « Sherlock » (lot A-23b): its memory, which the user reads, changes and erases.
     pub const MEMORY: Tr = Tr("cr-memory");
+    /// The actions Sherlock runs without asking (lot A-59).
+    pub const ALLOWED: Tr = Tr("cr-allowed");
+    pub const ALLOWED_ABOUT: Tr = Tr("cr-allowed-about");
+    pub const ALLOWED_EMPTY: Tr = Tr("cr-allowed-empty");
+    pub const ALLOWED_REVOKE: Tr = Tr("cr-allowed-revoke");
+    pub const ALLOWED_PROBLEM: Tr = Tr("cr-allowed-problem");
     pub const MEMORY_ABOUT: Tr = Tr("cr-memory-about");
     pub const MEMORY_EMPTY: Tr = Tr("cr-memory-empty");
     pub const MEMORY_LOADING: Tr = Tr("cr-memory-loading");

@@ -78,7 +78,8 @@ than its name, or hand `sherlockd` a socket inherited from the compositor instea
 - Each action costs the user an answer, unless it is a step of a plan accepted at once (the
   amendment below, lot A-21).
 - The setting through which the user grants another level to a tool of a third-party server stays
-  for later (ADR 0015).
+  for later (ADR 0015). « Toujours autoriser » (the amendment below, lot A-59) is the user's
+  memory of one tool at the action level, not a level granted to it.
 - A program of the session that wants to act without the user's consent can: the consent
   window is a guard against the model, not against the user's own programs.
 
@@ -118,3 +119,35 @@ button to hold; a call outside the plan asks again.
   and answers `{"id", "decision", "held": [bool]}`. It shows the whole plan, each step with its
   arguments as `Request::shown` gives them; the plan's « Autoriser » covers the actions, and
   each destructive step has its own button to hold (A-21b).
+
+## Amendment: « Toujours autoriser », per tool, never destructive (lot A-59)
+
+- Status: accepted (2026-12-15)
+
+Each action costs an answer, and the same tool asked again and again (a reminder, an issue of a
+third-party server) teaches the user to click « Autoriser » without reading. Claude Code and the
+other agents offer « don't ask again »; this one keeps it where the consent is given.
+
+- **In the compositor's window only.** « Toujours autoriser » shows beside « Refuser » and
+  « Autoriser » for a single call at the action level, when the tool's name is shown as it came
+  (nothing hidden replaced, not cut). Never for a destructive call, never for a plan. No key gives
+  it, only a click once armed, its press begun on it. Nothing else offers it: not Sherlock's
+  application, not the launcher, not `sherlockd`.
+- **A memory per tool and per level, kept by the compositor.** The tool is written as
+  `action <tool>` in `$XDG_CONFIG_HOME/sherlockos/sherlock-allowed.conf`
+  (`desktop_config::consent`, 256 tools at most), whole or not at all. The compositor reads the
+  file at each request: a call of a tool kept, at the action level, is answered `granted` at
+  once, without the window; a plan, when each of its steps is a read or a kept action (`held` all
+  false). The same tool asked as destructive is asked, held, as always; a line with another
+  level is never honored, so a file written by hand cannot make a destructive call pass.
+- **Revocable.** Control Room › Sherlock lists the tools under « Toujours autorisées », each with
+  « Retirer »; the next call of a tool taken back shows the window again, since the file is read
+  at each request.
+- **`sherlockd` does not change.** It still asks for each call and journals the answer: a call
+  granted from memory is in the journal as any granted call, and the compositor's log says
+  « always allowed ».
+
+What it does not change: the threat model above. A program of the session can already act
+without Sherlock; it could also write the file, but only for action-level tools. The model cannot
+reach the file through Sherlock's own tools without a consent of its own, and a kept tool that
+writes files is the user's choice, revocable.

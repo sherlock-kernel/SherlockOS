@@ -97,6 +97,11 @@ cr-alert-updates = Updates waiting
 cr-alert-updates-help = Alerts when available updates are not installed.
 cr-alert-words = sherlock alerts watch warn disk full service failed battery worn updates security
 
+cr-allowed = Always allowed
+cr-allowed-about = The actions Sherlock takes without asking you, chosen with “Always allow” in the consent window. Remove one and he asks you for it again. Actions that can't be undone are always asked.
+cr-allowed-empty = None: Sherlock asks for your consent for every action.
+cr-allowed-revoke = Remove
+cr-allowed-problem = This list can't be read or saved. Try again in a moment.
 cr-memory = Memory
 cr-memory-about = Preferences and habits Sherlock has stored. He adds nothing without your consent.
 cr-memory-empty = Sherlock hasn't stored anything.

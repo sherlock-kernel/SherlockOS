@@ -18,6 +18,13 @@
 //!   its own button, held for `consent::HOLD`. A destructive step not confirmed is not covered:
 //!   `sherlockd` asks it again when it comes.
 //!
+//! - **« Toujours autoriser »** (lot A-59): beside the buttons of a single action-level call,
+//!   never of a destructive one nor of a plan. The tool is kept in
+//!   `desktop_config::consent` (`sherlock-allowed.conf`), read at each request: a call of a
+//!   tool kept, at the action level, is granted without the window; a plan, when each of its
+//!   steps is a read or a kept action. Control Room's Sherlock page takes a tool back. No key
+//!   grants it: only a click, once armed.
+//!
 //! Protocol: one JSON object per line. Asked: `{"id": 7, "tool": "empty_trash", "level":
 //! "destructive", "arguments": "{…}"}`, `level` being `action` or `destructive`, or a plan,
 //! `{"id": 8, "plan": [{"tool", "level", "arguments"}]}`, `level` also `read`, 12 steps at most.
@@ -123,6 +130,8 @@ struct Pending {
     arguments: String,
     /// The steps of a plan; empty for one call.
     plan: Vec<Step>,
+    /// The tool's name is shown as it came, and may be kept for « Toujours autoriser ».
+    keepable: bool,
 }
 
 /// A button of the window.
@@ -134,6 +143,8 @@ pub enum Choice {
     Step(usize),
     /// The « Détails » of a step, from 0: its arguments shown or hidden (lot A-21b).
     Details(usize),
+    /// « Toujours autoriser » (lot A-59).
+    Always,
 }
 
 /// The consent socket, its connections and the requests waiting, the first one shown.
@@ -157,6 +168,9 @@ pub(crate) struct Consents {
     scroll: f64,
     /// The last picture drawn, and what it was drawn from.
     drawn: std::cell::RefCell<Option<(u64, crate::picture::Picture)>>,
+    /// The tools allowed without asking (lot A-59); none, and no « Toujours autoriser », when
+    /// unset (the tests that do not set one).
+    allowed: Option<PathBuf>,
 }
 
 /// The socket next to the Wayland socket at `socket`: `<name>-consent`.
@@ -189,6 +203,12 @@ pub(crate) fn allowed(stream: &UnixStream, peers: Peers) -> bool {
 }
 
 /// `text` cut to `max` characters, « … » at the end when cut.
+/// `tool` at `level` was allowed without asking (lot A-59): an action kept in `allowed`.
+fn kept(allowed: Option<&desktop_config::consent::Allowed>, tool: &str, level: Level) -> bool {
+    level == Level::Action
+        && allowed.is_some_and(|a| a.allows(tool, desktop_config::consent::ACTION))
+}
+
 fn cut(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", &text[..at]),
@@ -238,6 +258,56 @@ impl State {
         self.consent.listener = Some(token);
         tracing::info!(?path, "consent socket open");
         Ok(())
+    }
+
+    /// The file of the tools allowed without asking (lot A-59): the session's, or a test's.
+    pub fn set_consent_allowed_file(&mut self, path: Option<PathBuf>) {
+        self.consent.allowed = path;
+    }
+
+    /// The tools allowed without asking, read now: none without the file, or when it cannot
+    /// be read (each one is asked then).
+    fn consent_allowed(&self) -> Option<desktop_config::consent::Allowed> {
+        let path = self.consent.allowed.as_ref()?;
+        match desktop_config::consent::Allowed::read(path) {
+            Ok(allowed) => Some(allowed),
+            Err(error) => {
+                tracing::warn!(%error, "the tools allowed without asking not read: asked");
+                None
+            }
+        }
+    }
+
+    /// « Toujours autoriser »: the tool of the request shown is kept, then granted, with the
+    /// requests of the same tool waiting behind it.
+    fn consent_always(&mut self) {
+        let Some(pending) = self.consent.queue.front() else {
+            return;
+        };
+        let tool = pending.tool.clone();
+        if let Some(path) = self.consent.allowed.clone() {
+            let mut allowed = self.consent_allowed().unwrap_or_default();
+            if allowed.allow(&tool, desktop_config::consent::ACTION)
+                && let Err(error) = allowed.write(&path)
+            {
+                tracing::warn!(%error, "« Toujours autoriser » not kept");
+            }
+        }
+        tracing::info!(tool, "consent: always allowed");
+        let same = |p: &Pending| {
+            p.plan.is_empty() && p.level == Level::Action && p.keepable && p.tool == tool
+        };
+        let mut waiting = std::mem::take(&mut self.consent.queue);
+        let front = waiting.pop_front();
+        let (granted, kept): (Vec<Pending>, Vec<Pending>) = waiting.into_iter().partition(same);
+        self.consent.queue = kept.into();
+        if let Some(front) = front {
+            self.consent.queue.push_front(front);
+        }
+        for p in granted {
+            self.consent_reply(p.conn, p.id, true, None);
+        }
+        self.consent_answer(true);
     }
 
     /// Removes the consent socket and closes its connections: what waits is refused.
@@ -320,15 +390,25 @@ impl State {
             self.consent_reply(conn, asked.id, false, None);
             return true;
         }
+        // Shown as text, on one line: no control character from the asker.
+        let tool = cut(&visible(&asked.tool), MAX_TOOL);
+        let keepable = tool == asked.tool && desktop_config::consent::valid_tool(&tool);
+        // Allowed without asking (lot A-59): granted at once, as the window would.
+        let allowed = self.consent_allowed();
+        if keepable && kept(allowed.as_ref(), &tool, asked.level) {
+            tracing::info!(tool, "consent granted: always allowed");
+            self.consent_reply(conn, asked.id, true, None);
+            return true;
+        }
         let was_shown = self.consent_shown();
         self.consent.queue.push_back(Pending {
             conn,
             id: asked.id,
-            // Shown as text, on one line: no control character from the asker.
-            tool: cut(&visible(&asked.tool), MAX_TOOL),
+            tool,
             level: asked.level,
             arguments: asked.arguments,
             plan: Vec::new(),
+            keepable,
         });
         if !was_shown {
             self.consent_appears();
@@ -345,6 +425,21 @@ impl State {
         let of_conn = self.consent.queue.iter().filter(|p| p.conn == conn).count();
         if of_conn >= MAX_PENDING || self.consent.queue.len() >= MAX_QUEUE {
             self.consent_reply(conn, plan.id, false, None);
+            return true;
+        }
+        // Each step a read or an action allowed without asking (lot A-59): granted at once.
+        let allowed = self.consent_allowed();
+        let kept = plan
+            .plan
+            .iter()
+            .all(|s| s.level == Level::Read || kept(allowed.as_ref(), &s.tool, s.level));
+        if kept && allowed.is_some() {
+            tracing::info!(
+                steps = plan.plan.len(),
+                "consent granted: plan always allowed"
+            );
+            let held = vec![false; plan.plan.len()];
+            self.consent_reply(conn, plan.id, true, Some(held));
             return true;
         }
         let was_shown = self.consent_shown();
@@ -371,6 +466,7 @@ impl State {
             level,
             arguments: String::new(),
             plan: steps,
+            keepable: false,
         });
         if !was_shown {
             self.consent_appears();
@@ -547,6 +643,7 @@ impl State {
                     }
                 }
                 (Some(Choice::Allow), Some(Level::Action)) => self.consent_answer(true),
+                (Some(Choice::Always), Some(Level::Action)) if !plan => self.consent_always(),
                 (Some(Choice::Deny), _) => self.consent_answer(false),
                 _ => {}
             }
@@ -573,6 +670,7 @@ impl State {
                 .map(|(i, rect)| (Choice::Details(*i), *rect));
             [(Choice::Allow, layout.allow), (Choice::Deny, layout.deny)]
                 .into_iter()
+                .chain(layout.always.map(|rect| (Choice::Always, rect)))
                 .chain(steps)
                 .chain(details)
                 .find(|(_, rect)| rect.contains(at))
@@ -675,7 +773,13 @@ impl State {
         // The title block, the hint and the buttons around the steps.
         let header = f64::from(ui::HEAD) + f64::from(ui::SECTION_GAP);
         let irreversible = asked.iter().filter(|a| a.1 == Level::Destructive).count();
+        // « Toujours autoriser » (lot A-59): a single action whose tool can be kept.
+        let always = single
+            && pending.level == Level::Action
+            && pending.keepable
+            && self.consent.allowed.is_some();
         let hint_text = match (single, pending.level, irreversible) {
+            (true, Level::Action, _) if always => steps::text::HINT_ALWAYS.get(),
             (true, Level::Destructive, _) => steps::text::HINT_DESTRUCTIVE.get(),
             (true, ..) => steps::text::HINT_ACTION.get(),
             (false, _, 0) => steps::text::HINT_PLAN.get(),
@@ -743,6 +847,19 @@ impl State {
         let by = y + height - pad - buttons;
         let allow = Rectangle::new((x + width - pad - bw, by).into(), (bw, buttons).into());
         let deny = Rectangle::new((allow.loc.x - gap - bw, by).into(), (bw, buttons).into());
+        // At the left of the row, as wide as its words need: apart from the two others.
+        let always_label = steps::text::ALWAYS.get().to_owned();
+        let always = always.then(|| {
+            let words = meta_font.map_or(bw, |f| {
+                f64::from(crate::consent_draw::Fonts::measure(
+                    &f.semibold,
+                    ui::BUTTON_SIZE,
+                    &always_label,
+                ))
+            });
+            let aw = (words + 2.0 * f64::from(ui::ALWAYS_PADDING)).max(bw);
+            Rectangle::new((x + pad, by).into(), (aw, buttons).into())
+        });
         let hint_y =
             by - f64::from(ui::ROW_GAP) * 2.0 - hint.len() as f64 * f64::from(ui::META_LINE);
         Some(ConsentLayout {
@@ -758,6 +875,8 @@ impl State {
             hint_at: Point::from((x + pad, hint_y)),
             allow,
             deny,
+            always,
+            always_label,
             allow_label: steps::text::ALLOW.get().to_owned(),
             deny_label: steps::text::DENY.get().to_owned(),
             destructive: single && pending.level == Level::Destructive,
@@ -828,6 +947,9 @@ pub struct ConsentLayout {
     pub hint_at: Point<f64, Logical>,
     pub allow: RectF,
     pub deny: RectF,
+    /// « Toujours autoriser », for a single action whose tool can be kept (lot A-59).
+    pub always: Option<RectF>,
+    pub always_label: String,
     pub allow_label: String,
     pub deny_label: String,
     /// A single destructive call: « Autoriser » is held.
