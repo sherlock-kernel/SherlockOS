@@ -38,6 +38,9 @@ libc = "=0.2.191"
 # The pinned list as the dock shows it, and its file, for the menu that pins an application
 # (workspace crates).
 dock = { path = "../dock" }
+# The clipboard's history on the shell socket (lot A-55): the version of wayland-client the dock
+# and the bar pin.
+wayland-client = "=0.31.15"
 dock-config = { path = "../dock-config" }
 # Application icons (workspace crate).
 icon-theme = { path = "../icon-theme" }
