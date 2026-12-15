@@ -470,22 +470,41 @@ impl App {
         // The servers connected by address (lot E-33).
         nav = self.servers_section(nav);
         // The file servers of the network (lot E-07): a click connects, the eject button
-        // disconnects.
+        // disconnects. A few on a large network, the others behind « Tous les appareils »;
+        // each by its name, its address on hover, its icon by what it is (lot E-32).
         if !self.servers.is_empty() {
             nav = nav.push(ui::nav_section(t::NETWORK.get()));
-            for server in &self.servers {
+            let (shown, hidden) =
+                crate::app::shown_servers(&self.servers, &self.mounted, self.all_servers);
+            for server in shown {
                 let folder = self.mounted.get(&server.host);
                 let active = match (folder, &self.location) {
                     (Some(folder), Location::Folder(dir)) => dir.starts_with(folder),
                     _ => false,
                 };
+                let glyph = match server.kind {
+                    crate::network::Kind::Computer => Icon::Desktop,
+                    crate::network::Kind::Nas => Icon::Drive,
+                    crate::network::Kind::Unknown => Icon::Network,
+                };
                 let item = ui::nav_item_owned(
-                    Icon::Network,
+                    glyph,
                     server.name.clone(),
                     None,
                     active,
                     Some(Message::OpenServer(server.host.clone())),
                 );
+                let item: Element<'_, Message> = match server.address_hint() {
+                    Some(address) => iced::widget::tooltip(
+                        item,
+                        container(ui::body(address))
+                            .padding(metrics::MENU_PADDING)
+                            .style(theme::tooltip),
+                        iced::widget::tooltip::Position::Right,
+                    )
+                    .into(),
+                    None => item.into(),
+                };
                 // A right click offers to connect as someone (lot Q-56), as does the button
                 // beside it, even when the guest gets in.
                 let item =
@@ -508,6 +527,25 @@ impl App {
                 }
                 let line: Element<'_, Message> = line.into();
                 nav = nav.push(line);
+            }
+            // The switch stays while all are shown, as long as there are enough to hide some.
+            let hideable = match self.all_servers {
+                true => crate::app::shown_servers(&self.servers, &self.mounted, false).1,
+                false => hidden,
+            };
+            if hideable > 0 {
+                let (glyph, count) = if self.all_servers {
+                    (Icon::ChevronDown, None)
+                } else {
+                    (Icon::Chevron, Some(hidden.to_string()))
+                };
+                nav = nav.push(ui::nav_item(
+                    glyph,
+                    t::NETWORK_ALL.get(),
+                    count,
+                    false,
+                    Some(Message::AllServers(!self.all_servers)),
+                ));
             }
         }
         let root = std::path::PathBuf::from("/");
