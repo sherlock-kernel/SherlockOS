@@ -55,7 +55,8 @@ Each block has a folder in the repository and one or more boards in `docs/design
 - Two graphics cards: display on one, games rendered on the other.
 - A fullscreen game is shown directly, without composition.
 - It draws Sherlock's consent window itself: no other program can draw it or click in it.
-- Shortcuts: Super + Space calls Sherlock, Super + L locks, Super + Q closes the window,
+- Shortcuts: Super or Super + Space open the launcher, Super + S or the Copilot key call
+  Sherlock, Super + L locks, Super + Q closes the window,
   Super + M minimizes, Super + arrows snap or maximize, Super + G enters the game mode,
   Super + comma opens the settings.
 

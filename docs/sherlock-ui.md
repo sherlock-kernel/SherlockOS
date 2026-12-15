@@ -938,6 +938,18 @@ that the edges stay one pixel soft.
   is and gives its rounded bounds to iced_exwlshell as the blur region of the surface
   (`ext_background_effect_v1`). The dock and its menu, the top bar, the notification bubbles and
   the launcher's panel are wrapped in it. The tint and the border stay the content's style.
+  `.lifted(opacity)` (lot UI-16) draws past its bounds a dark rim (`Palette::dock_rim`) and a
+  soft shadow (`surface::lift`: iced's blurred quad shadow on the GPU, rings in software, so
+  that nothing shows through the glass): the dock's, so that it keeps an edge on a white
+  window.
+- **A window's glass sidebar** (lot Q-289, after E-22): `sidebar_window(above, sidebar, page,
+  below)` lays Evidence's and Control Room's wide window: the bars across, the sidebar of glass
+  of the given width, a line, the page. The window's body is painted in one piece under all of
+  it right of the glass, from the window's top to its bottom: the translucent line never lies on
+  the transparent surface (the desktop showed through it on a pixel's width), and no seam of two
+  pieces of body at a fractional scale lets the desktop through. Test: `tests/sidebar_seam.rs`
+  draws a window over black then over white at 100, 125, 150 and 200 %, in both themes: right of
+  the glass no pixel changes; the former layout, drawn the same way, shows the desktop.
 - **Automatic** (lot D-37b): with `layer-shell`, `surface::shadowed` with the `Menu` or
   `Panel` elevation asks for the blur over its rounded bounds by itself: every menu, submenu,
   floating menu and panel of the shell. `Flat` does not: it only learns the renderer.

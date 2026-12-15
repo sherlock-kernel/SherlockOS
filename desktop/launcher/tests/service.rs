@@ -323,13 +323,52 @@ mod tests {
 
     /// Spawns the launcher binary as a second press would, with `dir` as its runtime folder only.
     fn press(dir: &Path) -> std::process::Child {
+        press_with(dir, &[])
+    }
+
+    /// The program the compositor starts, with `args`.
+    fn press_with(dir: &Path, args: &[&str]) -> std::process::Child {
         Process::new(env!("CARGO_BIN_EXE_launcher"))
+            .args(args)
             .env_clear()
             .env("XDG_RUNTIME_DIR", dir)
             .env("PATH", "/usr/bin:/bin")
             .stderr(std::process::Stdio::null())
             .spawn()
             .expect("launcher started")
+    }
+
+    /// Lot A-42: Super + S and the Copilot key start `launcher --sherlock`, which hands the
+    /// service `sherlock`: his panel opens on an empty field, a second press closes it, and
+    /// over a search being typed the query goes to him in a new conversation.
+    #[test]
+    fn sherlock_s_key_opens_his_panel_and_hands_him_the_search() {
+        let dir = TempDir::new("sherlock-key");
+        let service = service::listen(&dir.0, service::LAUNCHER)
+            .expect("listen")
+            .expect("first");
+        let mut requests = service.spawn().expect("thread").stream();
+        let mut child = press_with(&dir.0, &["--sherlock"]);
+        assert_eq!(block_on(requests.next()), Some(Request::Sherlock));
+        assert!(child.wait().expect("ended").success());
+        let (mut launcher, _) = resident();
+        let _ = launcher.update(Message::Service(Request::Sherlock));
+        assert!(launcher.shown() && launcher.sherlock);
+        assert_eq!(launcher.request, "");
+        let _ = launcher.update(Message::Service(Request::Sherlock));
+        assert!(launcher.closing, "a second press closes it");
+        // Over a search being typed: the query goes to him.
+        let _ = launcher.update(Message::Service(Request::Toggle));
+        let _ = launcher.update(Message::Query("pourquoi le wifi coupe".into()));
+        let _ = launcher.update(Message::Service(Request::Sherlock));
+        assert!(launcher.sherlock);
+        let asked: Vec<_> = launcher
+            .conversation
+            .exchanges
+            .iter()
+            .map(|e| e.request.as_str())
+            .collect();
+        assert_eq!(asked, ["pourquoi le wifi coupe"]);
     }
 
     #[test]
