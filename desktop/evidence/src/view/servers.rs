@@ -169,6 +169,32 @@ impl App {
         )
     }
 
+    /// The question before deleting a server's items for good: a server has no trash.
+    pub(crate) fn delete_dialog(&self, count: usize) -> Element<'_, Message> {
+        let actions = row![
+            space::horizontal(),
+            ui::secondary_button(
+                t::CANCEL.get(),
+                Some(Message::Server(ServerMessage::DeleteCancel))
+            ),
+            ui::danger_button(
+                t::DELETE_FOR_GOOD.get(),
+                Some(Message::Server(ServerMessage::DeleteConfirm))
+            ),
+        ]
+        .spacing(metrics::BUTTON_STACK_GAP);
+        let card = column![
+            ui::body(t::DELETE_FOR_GOOD_QUESTION)
+                .font(typography::UI_SEMIBOLD)
+                .size(typography::CARD_TITLE_SIZE),
+            ui::description(t::delete_for_good_detail(count)),
+            actions,
+        ]
+        .spacing(metrics::PREVIEW_GAP);
+        let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
+        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+    }
+
     /// The sidebar's « Serveurs »: the servers connected by address, a click opens one, its
     /// eject button disconnects it.
     pub(crate) fn servers_section<'a>(

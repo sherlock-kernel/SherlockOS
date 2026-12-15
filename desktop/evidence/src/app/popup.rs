@@ -364,6 +364,7 @@ impl App {
     fn close_sheets(&mut self) {
         self.login = None;
         self.remote.sheet = None;
+        self.remote.confirm_delete = None;
         self.confirm_empty = false;
         self.pending_paste = None;
         self.ask_password = None;

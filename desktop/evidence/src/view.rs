@@ -234,6 +234,9 @@ impl App {
         if let Some(sheet) = &self.remote.sheet {
             layers.push(self.connect_sheet(sheet));
         }
+        if let Some(paths) = &self.remote.confirm_delete {
+            layers.push(self.delete_dialog(paths.len()));
+        }
         if let Some(ask) = &self.ask_password {
             layers.push(self.password_sheet(ask));
         }
@@ -1505,7 +1508,18 @@ impl App {
             ))
             .font(typography::UI_SEMIBOLD)
             .size(typography::CARD_TITLE_SIZE),
-            ui::description(t::TAKEN_DETAIL),
+            // On a server, which has no trash, a replaced item is deleted (lot E-34).
+            ui::description(
+                if self
+                    .pending_paste
+                    .as_ref()
+                    .is_some_and(|(_, dest, _, _)| crate::remote::is_remote(dest))
+                {
+                    t::TAKEN_DETAIL_SERVER
+                } else {
+                    t::TAKEN_DETAIL
+                }
+            ),
             actions,
         ]
         .spacing(metrics::PREVIEW_GAP);

@@ -158,6 +158,9 @@ pub enum ServerMessage {
     /// Its eject button: disconnected.
     Disconnect(usize),
     Disconnected(Address, Result<(), remote::Error>),
+    /// « Supprimer » and « Annuler » on deleting a server's items for good.
+    DeleteConfirm,
+    DeleteCancel,
 }
 
 /// What the application keeps of servers reached by address.
@@ -168,6 +171,8 @@ pub struct Servers {
     pub connected: Vec<Connected>,
     /// The file of the servers saved, if there is a configuration folder.
     pub saved_file: Option<PathBuf>,
+    /// Items of a server to delete for good, once the user says so (lot E-34).
+    pub confirm_delete: Option<Vec<PathBuf>>,
 }
 
 impl App {
@@ -199,6 +204,17 @@ impl App {
                 }
             }
             ServerMessage::Disconnect(index) => return self.disconnect(index),
+            ServerMessage::DeleteCancel => self.remote.confirm_delete = None,
+            ServerMessage::DeleteConfirm => {
+                let Some(paths) = self.remote.confirm_delete.take() else {
+                    return Task::none();
+                };
+                let count = paths.len();
+                return self.spawn_step(texts::DELETE_FOR_GOOD.get().to_owned(), move || {
+                    crate::ops::delete_for_good(&paths)?;
+                    Ok((texts::deleted(count), Vec::new(), None))
+                });
+            }
             ServerMessage::Disconnected(address, result) => {
                 self.busy = self.busy.saturating_sub(1);
                 let (text, error) = match result {
