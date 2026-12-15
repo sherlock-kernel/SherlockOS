@@ -30,6 +30,10 @@ pub const MAX_HISTORY: usize = 20;
 pub const MAX_SUMMARY: usize = 160;
 /// The most of a tool's result its card shows (lot SH-05): the start, masked.
 pub const MAX_OUTPUT: usize = 2 * 1024;
+
+/// The bytes of a diff on its card, at most (lot SH-07): a write's changes are what its card
+/// is for.
+pub const MAX_DIFF_OUTPUT: usize = 8 * 1024;
 /// Steps of an announced plan taken, at most, and the length of their title and description.
 pub const MAX_PLAN_STEPS: usize = 12;
 const MAX_TITLE: usize = 120;
@@ -398,10 +402,14 @@ fn state(step: &Step, level: Option<&str>) -> Value {
     event
 }
 
-/// The start of a tool's result as its card shows it: `MAX_OUTPUT` bytes at most, each line
-/// masked (`own_server::masked`).
+/// The start of a tool's result as its card shows it: `MAX_OUTPUT` bytes at most, a diff
+/// `MAX_DIFF_OUTPUT` (lot SH-07), each line masked (`own_server::masked`).
 fn output(content: &str) -> String {
-    let start = cut(content.trim_end(), MAX_OUTPUT);
+    let max = match content.lines().any(|l| l.starts_with("@@ ")) {
+        true => MAX_DIFF_OUTPUT,
+        false => MAX_OUTPUT,
+    };
+    let start = cut(content.trim_end(), max);
     start
         .lines()
         .map(crate::own_server::masked)

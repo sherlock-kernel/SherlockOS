@@ -35,6 +35,7 @@ pub mod broker;
 pub mod claude_code;
 pub mod clipboard_server;
 pub mod containers_server;
+pub mod diff;
 pub mod docker;
 pub mod files_server;
 pub mod folders;

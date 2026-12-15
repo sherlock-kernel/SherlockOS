@@ -47,6 +47,14 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## Diffs on the cards (lot SH-07)
+
+`docs/design/sherlock-v2.md`, gap 5. A file Sherlock creates or writes gives back its changes as
+a unified diff (`docs/sherlockd.md`, files server); its card, opened, shows 60 lines of it at
+most (`cards::MAX_DIFF_LINES`), the lines added in green, those taken off in salmon, the « @@ »
+that place them quiet (`cards::kinds`). An output that is not a diff keeps its lines plain, its
+« - » too. The same cards in Inquiry's and Evidence's panels show it the same way.
+
 ## Mentions with « @ » (lot SH-06b)
 
 `docs/design/sherlock-v2.md`, gap 6. A word of the field that starts with « @ » (at the start
