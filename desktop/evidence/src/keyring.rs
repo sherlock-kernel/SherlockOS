@@ -10,6 +10,7 @@ use std::time::Duration;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
+use crate::remote::Address;
 use crate::smb::Credentials;
 
 const SERVICE: &str = "org.freedesktop.secrets";
@@ -125,6 +126,125 @@ pub fn keep(host: &str, credentials: &Credentials) -> bool {
     })
 }
 
+/// The attributes of a server reached by address (lot E-33), as gvfs and Nautilus write them:
+/// the protocol, the server, the port when it is not the protocol's, the name and the domain.
+fn server_attributes(address: &Address) -> HashMap<&'static str, String> {
+    let mut map = HashMap::from([
+        ("xdg:schema", SCHEMA.to_owned()),
+        ("protocol", address.protocol.scheme().to_owned()),
+        ("server", address.host.clone()),
+    ]);
+    if let Some(port) = address
+        .port
+        .filter(|&p| p != address.protocol.default_port())
+    {
+        map.insert("port", port.to_string());
+    }
+    if !address.user.is_empty() {
+        map.insert("user", address.user.clone());
+    }
+    if !address.domain.is_empty() {
+        map.insert("domain", address.domain.clone());
+    }
+    map
+}
+
+/// The password kept for the server of `address` and its user, if an unlocked keyring has it.
+pub fn find_password(address: &Address) -> Option<String> {
+    let found = (|| -> zbus::Result<Option<String>> {
+        let (connection, session) = open()?;
+        let service = Proxy::new(&connection, SERVICE, PATH, INTERFACE)?;
+        let attributes = server_attributes(address);
+        let query: HashMap<&str, &str> = attributes.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let (unlocked, _locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) =
+            service.call("SearchItems", &(query,))?;
+        let Some(item) = unlocked.into_iter().next() else {
+            return Ok(None);
+        };
+        let item_proxy = Proxy::new(
+            &connection,
+            SERVICE,
+            item.as_str(),
+            "org.freedesktop.Secret.Item",
+        )?;
+        let (_, _, value, _): Secret = item_proxy.call("GetSecret", &(session,))?;
+        if value.len() > MAX_SECRET {
+            return Ok(None);
+        }
+        Ok(String::from_utf8(value).ok())
+    })();
+    found.unwrap_or_else(|error| {
+        tracing::info!(%error, "no keyring to read");
+        None
+    })
+}
+
+/// Keeps the password of the server of `address` and its user in the default keyring,
+/// replacing the old one. False when there is no keyring, or it is locked.
+pub fn keep_password(address: &Address, password: &str) -> bool {
+    let kept = (|| -> zbus::Result<bool> {
+        let (connection, session) = open()?;
+        let collection = Proxy::new(
+            &connection,
+            SERVICE,
+            DEFAULT,
+            "org.freedesktop.Secret.Collection",
+        )?;
+        let label = address.server().uri();
+        let attributes = server_attributes(address);
+        let attributes: HashMap<&str, &str> =
+            attributes.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let properties: HashMap<&str, Value<'_>> = HashMap::from([
+            (
+                "org.freedesktop.Secret.Item.Label",
+                Value::from(label.as_str()),
+            ),
+            (
+                "org.freedesktop.Secret.Item.Attributes",
+                Value::from(attributes),
+            ),
+        ]);
+        let secret: Secret = (
+            session,
+            Vec::new(),
+            password.as_bytes().to_vec(),
+            "text/plain".to_owned(),
+        );
+        let (_, prompt): (OwnedObjectPath, OwnedObjectPath) =
+            collection.call("CreateItem", &(properties, secret, true))?;
+        Ok(prompt.as_str() == "/")
+    })();
+    kept.unwrap_or_else(|error| {
+        tracing::info!(%error, "no keyring to keep the password");
+        false
+    })
+}
+
+/// Removes the passwords kept for the server of `address` and its user.
+pub fn forget_password(address: &Address) {
+    let done = (|| -> zbus::Result<()> {
+        let (connection, _) = open()?;
+        let service = Proxy::new(&connection, SERVICE, PATH, INTERFACE)?;
+        let attributes = server_attributes(address);
+        let query: HashMap<&str, &str> = attributes.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let (unlocked, _locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) =
+            service.call("SearchItems", &(query,))?;
+        for item in unlocked {
+            let item_proxy = Proxy::new(
+                &connection,
+                SERVICE,
+                item.as_str(),
+                "org.freedesktop.Secret.Item",
+            )?;
+            let _: OwnedObjectPath = item_proxy.call("Delete", &())?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = done {
+        tracing::info!(%error, "no keyring to forget the password");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +265,19 @@ mod tests {
             (kept.get("user"), kept.get("domain")),
             (Some(&"ada"), Some(&"MAISON"))
         );
+    }
+
+    #[test]
+    fn a_server_by_address_is_kept_as_gvfs_keeps_it() {
+        let (address, _) = Address::parse("sftp://ada@nas.local:2222/srv").expect("address");
+        let found = server_attributes(&address);
+        assert_eq!(found.get("protocol").map(String::as_str), Some("sftp"));
+        assert_eq!(found.get("server").map(String::as_str), Some("nas.local"));
+        assert_eq!(found.get("port").map(String::as_str), Some("2222"));
+        assert_eq!(found.get("user").map(String::as_str), Some("ada"));
+        // The protocol's own port is not written, as gvfs does not.
+        let (address, _) = Address::parse("ftp://nas.local:21/").expect("address");
+        let found = server_attributes(&address);
+        assert!(!found.contains_key("port") && !found.contains_key("user"));
     }
 }

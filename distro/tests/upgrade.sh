@@ -35,8 +35,10 @@ boot() {
         BOOT_TIMEOUT="${BOOT_TIMEOUT:-300}" "$@" "$here/boot.sh" "$disk"
 }
 # state NAME: the lines of guest-state.sh in the serial log of NAME, those that may differ removed.
+# A line is found where it starts on the line: the console may print before it without ending
+# its own line (pacman asking to import a key, for instance), and the first package was lost so.
 state() {
-    tr -d '\r' <"$output/$1/serial.log" | sed -n 's/^sherlockos-state: //p' |
+    tr -d '\r' <"$output/$1/serial.log" | sed -n 's/^.*sherlockos-state: //p' |
         grep -vE -f <(grep -v '^#' "$here/upgrade/expected-differences" | grep .) | sort
 }
 
