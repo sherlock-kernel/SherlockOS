@@ -167,7 +167,8 @@ impl WindowMotion {
     /// A raised window now covers this one: it steps back and comes back over `motion::RECEDE`.
     /// A step under way goes on, without a jump.
     pub fn recede(&mut self, now: Duration) {
-        if self.recede.is_none() {
+        // Nothing may move: the windows behind stay as they are (lot UX-03).
+        if self.recede.is_none() && !motion::still() {
             self.recede = Some(now);
         }
     }
@@ -193,7 +194,7 @@ impl WindowMotion {
         }
         if self
             .recede
-            .is_some_and(|start| now >= start + motion::RECEDE)
+            .is_some_and(|start| now >= start + motion::RECEDE || motion::still())
         {
             self.recede = None;
         }
@@ -826,6 +827,65 @@ mod tests {
         assert_eq!(fading.opacity, 1.0);
         assert!(preview.frame(ms(650), None).unwrap().opacity < 1.0);
         assert_eq!(preview.frame(ms(600) + motion::FADE, None), None);
+    }
+
+    /// Lot UX-03, « Réduire les animations »: at every instant a window is at its place, at
+    /// its size and whole, whatever happens to it; the preview and the workspaces too.
+    #[test]
+    fn when_nothing_may_move_everything_is_at_its_place_at_every_instant() {
+        motion::set_thread_still(Some(true));
+        let (floating, left) = (rect(300, 200, 400, 300), rect(0, 0, 720, 900));
+        let whole = |v: Visual, at: Rectangle<i32, Logical>, what: &str| {
+            assert_eq!(v.rect, at.to_f64(), "{what}");
+            assert_eq!((v.opacity, v.scale, v.shadow), (1.0, 1.0, 1.0), "{what}");
+            assert!(!v.moving, "{what}");
+        };
+        // It opens whole, with no `--window-animations off`.
+        let mut motion = WindowMotion::default();
+        whole(motion.frame(ms(0), floating), floating, "the opening");
+        assert!(!motion.is_animating());
+        // A snap, a raise, a step back, the decoration of a maximized window: every frame of
+        // each is the last one.
+        motion.animate_next_change();
+        motion.frame(ms(1000), rect(0, 0, 400, 300));
+        for t in [1001, 1016, 1060, 1200] {
+            whole(motion.frame(ms(t), left), left, "a snap");
+            assert!(!motion.is_animating(), "at {t} ms");
+        }
+        motion.raise(ms(2000));
+        motion.recede(ms(2000));
+        motion.set_bare(true);
+        for t in [2000, 2016, 2100, 2199] {
+            let frame = motion.frame(ms(t), left);
+            whole(frame, left, "a raise, a step back");
+            assert_eq!(frame.decoration, 0.0, "at {t} ms");
+        }
+        assert!(!motion.is_animating());
+        // The preview of a zone: there, elsewhere, gone.
+        let mut preview = PreviewMotion::default();
+        let top = rect(0, 0, 1440, 900);
+        let first = preview.frame(ms(0), Some(left)).unwrap();
+        assert_eq!((first.rect, first.opacity), (left.to_f64(), 1.0));
+        let next = preview.frame(ms(16), Some(top)).unwrap();
+        assert_eq!((next.rect, next.opacity), (top.to_f64(), 1.0));
+        assert_eq!(preview.frame(ms(32), None), None);
+        // The workspaces: the next one is the only one on the screen, at once.
+        let mut slide = WorkspaceSlide::default();
+        slide.go(ms(1000), 0, 1);
+        for t in [1000, 1016, 1100] {
+            assert!(!slide.is_animating(ms(t)));
+            assert_eq!(slide.shift(ms(t), 1, 1, 800.0), Some(0.0));
+            assert_eq!(slide.shift(ms(t), 0, 1, 800.0), None);
+            assert_eq!(slide.position(ms(t), 1), 1.0);
+        }
+        // The setting off again: the same things move again.
+        motion::set_thread_still(Some(false));
+        motion.set_bare(false);
+        motion.frame(ms(3000), left);
+        assert!(motion.frame(ms(3040), left).decoration < 1.0);
+        slide.go(ms(3000), 1, 0);
+        assert!(slide.is_animating(ms(3050)));
+        motion::set_thread_still(None);
     }
 
     #[test]

@@ -509,12 +509,12 @@ fn the_glass_springs_unless_motion_is_reduced() {
     let _ = view.update(Message::Service(Request::Toggle));
     assert!(view.animating(), "it springs out");
     let _ = view.update(later(4));
-    sherlock_ui::motion::set_reduced(true);
+    sherlock_ui::motion::set_thread_still(Some(true));
     let _ = view.update(Message::Service(Request::Toggle));
     let shown = (view.presence(), view.animating());
     let _ = view.update(Message::Service(Request::Toggle));
     let gone = (view.presence(), view.animating());
-    sherlock_ui::motion::set_reduced(false);
+    sherlock_ui::motion::set_thread_still(None);
     assert_eq!(shown, (1.0, false), "at once");
     assert_eq!(gone.0, 0.0);
 }

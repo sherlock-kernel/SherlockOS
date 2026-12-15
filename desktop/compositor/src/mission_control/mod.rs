@@ -91,9 +91,9 @@ struct TitleFade {
 
 impl TitleFade {
     fn value(&self, now: Duration) -> f32 {
-        let t = now.saturating_sub(self.start).as_secs_f32() / mc::HOVER_FADE.as_secs_f32();
+        let t = sherlock_ui::motion::share(now.saturating_sub(self.start), mc::HOVER_FADE);
         let to = if self.shown { 1.0 } else { 0.0 };
-        self.from + (to - self.from) * t.clamp(0.0, 1.0)
+        self.from + (to - self.from) * t
     }
 
     fn running(&self, now: Duration) -> bool {
@@ -168,8 +168,7 @@ impl Overview {
     fn arrival(&self, index: usize, now: Duration) -> f32 {
         match self.arrived {
             Some((i, at)) if i == index => {
-                let t = now.saturating_sub(at).as_secs_f32() / mc::ARRIVAL.as_secs_f32();
-                t.clamp(0.0, 1.0)
+                sherlock_ui::motion::share(now.saturating_sub(at), mc::ARRIVAL)
             }
             _ => 1.0,
         }
