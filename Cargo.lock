@@ -4130,6 +4130,7 @@ dependencies = [
  "anyhow",
  "app-catalog",
  "appearance-config",
+ "base64",
  "desktop-config",
  "games",
  "libc",
