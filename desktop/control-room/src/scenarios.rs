@@ -480,6 +480,36 @@ fn the_search_opens_the_page_of_the_setting_and_lights_it() {
     assert!(app.query.is_empty() && app.hits.is_empty());
 }
 
+/// Lot UX-03, « Réduire les animations »: a page is there at once and the results of a search
+/// do not come one after the other, but the mark on the setting a search found still shows:
+/// it is the answer, and moves nothing.
+#[test]
+fn when_nothing_may_move_a_page_is_there_at_once_and_the_found_setting_is_still_lit() {
+    sherlock_ui::motion::set_thread_still(Some(true));
+    let (_tmp, mut app) = bench("still", Vec::new());
+    let _ = app.update(Message::Go(Page::Touchpad));
+    let now = app.now();
+    for after in [0, 1, 16, 120] {
+        let at = now + std::time::Duration::from_millis(after);
+        assert!(!app.page_slide.running(at), "{after} ms");
+        assert_eq!(app.page_slide.progress(at), 1.0);
+        assert_eq!(app.page_slide.opacity(at), 1.0);
+    }
+    let _ = app.update(Message::Search("défil".into()));
+    let _ = app.update(Message::OpenFirst);
+    let (setting, mark) = app.spotlight.as_ref().expect("the setting found is lit");
+    assert_eq!(*setting, Setting::NaturalScroll);
+    let now = app.now();
+    assert!(mark.value(now) > 0.9, "lit");
+    assert!(
+        !mark.is_done(now + cr::SPOTLIGHT / 2),
+        "and it stays a while"
+    );
+    assert!(mark.value(now + cr::SPOTLIGHT / 2) > 0.0);
+    assert!(mark.is_done(now + cr::SPOTLIGHT));
+    sherlock_ui::motion::set_thread_still(None);
+}
+
 #[test]
 fn the_sidebar_goes_from_page_to_page() {
     let (_tmp, mut app) = bench("navigation", Vec::new());
@@ -2517,6 +2547,7 @@ mod fans;
 mod graphics;
 mod keylight;
 mod modules;
+mod network;
 mod recommendations;
 mod users;
 

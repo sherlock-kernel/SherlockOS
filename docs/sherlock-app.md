@@ -192,6 +192,9 @@ store kept shows at once. The window asks for frames only while something comes 
 (`window::frames`); « Réduire les animations » shows everything at once. The composer is raised
 above the conversation by a menu's shadow.
 
+When nothing may move (« Réduire les animations », « Effets visuels : Aucun »; lot UX-03),
+a part that comes asks for no frame (`thread::moving`), a step that waits keeps its own.
+
 ## From the launcher (lots A-28h, A-31)
 
 The launcher's panel « Demande à Sherlock » is a client of the same service (`docs/launcher.md`,
