@@ -12,11 +12,11 @@ pub fn open_link(url: &str) {
         tracing::info!("a link that is not of the web left closed");
         return;
     }
-    // In a systemd scope of its own, its output in the user's journal (lot D-53).
-    let started = mime_apps::launch::command("xdg-open", "xdg-open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .spawn();
+    // In a systemd scope of its own, its output in the user's journal (lot D-53), with the
+    // environment the application started with, not its renderer choice (lot Q-294).
+    let mut command = mime_apps::launch::command("xdg-open", "xdg-open");
+    sherlock_ui::gpu::for_child(&mut command);
+    let started = command.arg(url).stdin(Stdio::null()).spawn();
     match started {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(error) => tracing::warn!(%error, "the link cannot be opened"),
@@ -55,10 +55,9 @@ impl Fix {
             open_link(INSTALL_PAGE);
             return;
         };
-        let started = mime_apps::launch::command(program, program)
-            .args(args)
-            .stdin(Stdio::null())
-            .spawn();
+        let mut command = mime_apps::launch::command(program, program);
+        sherlock_ui::gpu::for_child(&mut command);
+        let started = command.args(args).stdin(Stdio::null()).spawn();
         match started {
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
             Err(error) => tracing::warn!(%error, program, "the fix cannot be opened"),
