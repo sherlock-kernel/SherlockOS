@@ -94,6 +94,7 @@ impl App {
             ui::ellipsis(entry.summary().to_owned()).color(color::palette().text_secondary),
         ]
         .width(Length::Fill);
+        let sheet = Message::OpenSheet(entry.id().to_owned());
         let open = iced::widget::button(
             row![picture, texts]
                 .spacing(look::CARD_ICON_GAP)
@@ -102,7 +103,9 @@ impl App {
         .width(Length::Fill)
         .padding(0)
         .style(iced::widget::button::text)
-        .on_press(Message::OpenSheet(entry.id().to_owned()));
+        .on_press(sheet.clone());
+        // A stop of Tab (lot UX-09): Enter opens the application's sheet.
+        let open = super::stop(open, sheet, metrics::ICON_BUTTON_RADIUS, None);
         let mut line = row![open]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);

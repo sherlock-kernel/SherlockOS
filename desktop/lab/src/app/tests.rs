@@ -357,7 +357,7 @@ fn log_lines() -> Vec<String> {
 /// A Docker with three containers: front-next started 3 h 5 min before the read, the other
 /// two stopped, with a fourth made by hand without a project. Its socket's log, and the Lab
 /// showing what it read.
-fn shown() -> (App, Arc<Mutex<Vec<String>>>) {
+pub(super) fn shown() -> (App, Arc<Mutex<Vec<String>>>) {
     let dir = folder("shown");
     let paths = paths(&dir, true);
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -624,7 +624,7 @@ fn four_sandboxes() -> Vec<sandbox_engine::Sandbox> {
 
 /// The Lab on « Bacs à sable », its engine ready with microVMs and the four sandboxes read
 /// twice: the agent's processor known.
-fn with_sandboxes() -> App {
+pub(super) fn with_sandboxes() -> App {
     let mut app = lab(Paths::default());
     app.section = Section::Sandboxes;
     app.sandboxes.engine.home = "/home/alex".into();
@@ -645,7 +645,7 @@ fn with_sandboxes() -> App {
     app
 }
 
-fn bac(message: Bac) -> Message {
+pub(super) fn bac(message: Bac) -> Message {
     Message::Sandbox(message)
 }
 
@@ -1065,7 +1065,7 @@ fn with_templates(dir: &Path) -> App {
 }
 
 /// A project made and the form of another, as the captures show them: made-up paths.
-fn with_made_and_form() -> App {
+pub(super) fn with_made_and_form() -> App {
     let mut app = lab(Paths::default());
     app.section = Section::Templates;
     app.projects.home = "/home/alex/Projets".into();
@@ -1527,7 +1527,7 @@ fn with_tools(project: &Path, env: crate::tools::Env) -> App {
 }
 
 /// What the captures show: a made-up project, Node.js being installed, mise's lines.
-fn with_tools_shown() -> App {
+pub(super) fn with_tools_shown() -> App {
     use crate::tools::{Pinned, Report, Row, Tool};
     let mut app = lab(Paths::default());
     app.section = Section::Tools;
