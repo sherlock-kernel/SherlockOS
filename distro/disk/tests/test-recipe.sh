@@ -81,8 +81,11 @@ fresh() {
 }
 fresh
 rm "$work/fresh/var/lib/pacman/sync/multilib.db"
-check "configure refuses a system without the sync database of [multilib]" bash -c '! "$@" 2>"$0"' \
-    "$work/missing.err" "${recipe[@]}" configure "$work/fresh" 2026/11/27
+refused() {
+    ! "$@" 2>"$work/missing.err"
+}
+check "configure refuses a system without the sync database of [multilib]" refused \
+    "${recipe[@]}" configure "$work/fresh" 2026/11/27
 check "  and names it" grep -q 'no sync database of: multilib' "$work/missing.err"
 check "configure passes" "${recipe[@]}" configure "$root" 2026/11/27
 
