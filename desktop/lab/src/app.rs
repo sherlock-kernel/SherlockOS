@@ -375,6 +375,10 @@ impl App {
                 if s.confirm.is_some() {
                     return Some(Message::Sandbox(Bac::CancelRemove));
                 }
+                // The name of a model asked (lot L-30) before its page.
+                if s.page.as_ref().is_some_and(|p| p.model_name.is_some()) {
+                    return Some(Message::Sandbox(Bac::CancelModel));
+                }
                 // A sandbox's page closes back to the list; the form is the list's.
                 if s.page.is_some() {
                     return Some(Message::Sandbox(Bac::Close));
