@@ -173,7 +173,12 @@ memory_checks() {
     for program in sherlockos-lock compositor sherlockos-auth; do
         pid=$(pgrep -u "$uid" -x "$program" | head -n 1)
         if [[ -z "$pid" ]]; then
-            fail "no $program running while locked"
+            # The sheet gives up where polkit has no agent to take (docs/auth-agent.md).
+            if [[ "$program" == sherlockos-auth ]]; then
+                say "no $program running: its memory not checked"
+            else
+                fail "no $program running while locked"
+            fi
             continue
         fi
         owner=$(stat -c %u "/proc/$pid/environ" 2>/dev/null)
