@@ -517,8 +517,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   (`saved_servers`, one address per line), and the password in the Secret Service keyring under
   gvfs's and Nautilus's schema (`org.gnome.keyring.NetworkPassword`: protocol, server, port
   when it is not the protocol's own, user, domain), so that they share it; the next connection
-  reads it first. gvfs, gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP) are dependencies of
-  the package.
+  reads it first. gvfs, gvfs-dnssd (WebDAV), gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP)
+  are dependencies of the package.
 - Trash: deleting moves to the freedesktop trash (shared with Plasma, GNOME, `gio trash`).
   The trash view lists the original name, the deletion date read from the record, and the
   origin. Emptying asks first and deletes only what was listed when the question was asked.
