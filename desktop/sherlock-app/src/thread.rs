@@ -197,7 +197,10 @@ impl Thread {
 
     /// A part still coming in at `now`, or a step about to change: the window asks for frames.
     pub fn moving(&self, now: Duration) -> bool {
-        let coming = |born: &Duration| now < *born + steps::APPEAR;
+        // When nothing may move, a part is in place from its first instant (lot UX-03): only
+        // a step about to say it waits still needs a frame.
+        let still = sherlock_ui::motion::still();
+        let coming = |born: &Duration| !still && now < *born + steps::APPEAR;
         self.born.values().any(coming)
             || self.writing_born.as_ref().is_some_and(coming)
             || self
@@ -258,6 +261,28 @@ mod tests {
             thread.apply(event, None);
         }
         thread
+    }
+
+    /// Lot UX-03: when nothing may move, what comes in asks for no frame.
+    #[test]
+    fn when_nothing_may_move_a_part_that_comes_asks_for_no_frame() {
+        let born = Duration::from_secs(2);
+        let events = [
+            json!({"event": "live", "running": false}),
+            json!({"event": "request", "text": "La capitale ?"}),
+            json!({"event": "delta", "text": "Paris"}),
+        ];
+        let mut t = Thread::default();
+        for event in &events {
+            t.apply(event, Some(born));
+        }
+        sherlock_ui::motion::set_thread_still(Some(false));
+        assert!(t.moving(born + Duration::from_millis(10)), "it comes in");
+        sherlock_ui::motion::set_thread_still(Some(true));
+        for after in [0, 1, 10, 100] {
+            assert!(!t.moving(born + Duration::from_millis(after)), "{after} ms");
+        }
+        sherlock_ui::motion::set_thread_still(None);
     }
 
     #[test]

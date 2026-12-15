@@ -179,8 +179,7 @@ impl App {
             let now = self.now();
             for (i, hit) in self.hits.iter().enumerate() {
                 let start = self.hits_since + cr::HIT_STAGGER * i as u32;
-                let shown = now.saturating_sub(start).as_secs_f32() / cr::PAGE_FADE.as_secs_f32();
-                let shown = shown.clamp(0.0, 1.0);
+                let shown = sherlock_ui::motion::share(now.saturating_sub(start), cr::PAGE_FADE);
                 let line = color::with_opacity(shown, || self.hit(hit));
                 nav = nav.push(
                     reveal(line)
@@ -273,8 +272,7 @@ impl App {
             .height(Length::Fill);
         let mut layers: Vec<Element<'_, Message>> = Vec::new();
         if let Some((left, at)) = self.leaving {
-            let gone =
-                (now.saturating_sub(at).as_secs_f32() / cr::PAGE_FADE.as_secs_f32()).min(1.0);
+            let gone = sherlock_ui::motion::share(now.saturating_sub(at), cr::PAGE_FADE);
             let content = self.page_content(left, width, 1.0 - gone, -gone * cr::PAGE_RISE);
             layers.push(scroll(content).height(Length::Fill).into());
             // Nothing reaches the page left.
@@ -504,10 +502,7 @@ pub(crate) fn leading_icon<'a>(icon: Icon) -> Element<'a, Message> {
 
 /// An action under way: a turning arc and what is being done, on one line.
 pub(crate) fn busy_line<'a>(what: impl IntoFragment<'a>) -> Element<'a, Message> {
-    row![ui::spinner(metrics::SPINNER), ui::description(what)]
-        .spacing(metrics::GAP_ICON)
-        .align_y(Alignment::Center)
-        .into()
+    ui::busy_line(what)
 }
 
 /// A failure: the warning picture and what happened, in the salmon colour, so that it is not

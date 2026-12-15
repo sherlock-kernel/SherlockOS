@@ -46,7 +46,15 @@ lab-restart = Restart
 lab-logs = Logs
 lab-working = Working…
 lab-failed-gone = This container no longer exists.
-lab-failed-refused = Docker refused: { $message }
+lab-failed-refused = Docker refused this action.
+# What Docker's line means, in our words (lot UX-08): its line is under "Details".
+lab-failed-port = Another program already uses a port of this container. Stop it, then try again.
+lab-failed-name = Another container already has this name.
+lab-failed-image = The image of this container cannot be found.
+lab-failed-full = There is no room left on the disk for Docker.
+lab-failed-running = This container is still running. Stop it first.
+lab-failed-denied = Your account has no access to Docker.
+lab-failed-network = Docker could not reach the network. Check your connection, then try again.
 lab-failed-silent = Docker did not answer in time. Try again in a moment.
 lab-logs-title = Logs of { $name }
 lab-logs-line = The last { $count } lines of its output.
