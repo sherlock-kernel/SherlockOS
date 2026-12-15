@@ -158,10 +158,10 @@ pub mod screen {
     /// the one below it (the machine buttons first, the time last); the background stays.
     pub const EXIT: Duration = Duration::from_millis(220);
     pub const EXIT_EASE: Ease = Ease::InQuad;
-    /// A wrong password: the pill shakes three times, then empties.
-    pub const SHAKE: Duration = Duration::from_millis(450);
-    pub const SHAKES: f32 = 3.0;
-    pub const SHAKE_AMPLITUDE: f32 = 12.0;
+    /// A wrong password: the pill shakes three times (`motion::shake`, the one shake of the
+    /// desktop), then empties.
+    pub const SHAKE: Duration = motion::SHAKE;
+    pub const SHAKE_AMPLITUDE: f32 = motion::SHAKE_WIDE;
     /// One turn of the spinner.
     pub const SPIN: Duration = motion::SPIN;
 

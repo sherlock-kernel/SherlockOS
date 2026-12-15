@@ -1895,7 +1895,10 @@ What lot C-01 found, image by image, in D-34's animations, and changed:
 
 **Setting.** `--window-animations on|off` (on by default), and `State::set_window_animations`
 while the session runs, for Control Room. Off, windows appear and go at once. A window already
-closing finishes.
+closing finishes. « Réduire les animations » and « Effets visuels : Aucun » of Control Room's
+Accessibility page do the same, read live (`State::window_animations`): until lot UX-02 they
+only reached the menus, a window still opened and closed with its animation
+(`tests/reduced_motion.rs`).
 
 **Tests.** `motion.rs` (sherlock-ui): the durations, scales and curves. `anim.rs`: the opening
 grows and fades in together without a bounce, still moving at 200 ms, over at 250; the bar
@@ -1916,7 +1919,8 @@ the top of its bar coming down to its place without passing it, opaque at 250 ms
 **Manual test.** Nested (`--nested`) or in the real session: open Konsole, a GTK application
 and `xterm`; each grows and fades in. Close them (Super + Q, or their close button): each
 shrinks and fades out. A fullscreen game, a menu, a tooltip appear at once. With
-`--window-animations off`, nothing is animated.
+`--window-animations off`, or « Réduire les animations » on in Control Room, nothing is
+animated.
 
 ### Blur behind glass (lot D-37, ADR 0027)
 
