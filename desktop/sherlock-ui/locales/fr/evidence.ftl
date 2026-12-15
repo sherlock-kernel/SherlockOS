@@ -396,6 +396,25 @@ evidence-not-connected = Déconnecté
 evidence-forget-server = Oublier ce serveur
 evidence-connect-sftp = Se connecter en SFTP…
 
+# The servers page (lot E-38): the servers of the desktop's vault as cards.
+evidence-all-servers = Tous les serveurs
+evidence-servers-hint = Les serveurs que tu enregistres ici, Inquiry les voit aussi.
+evidence-servers-search = Rechercher un serveur
+evidence-servers-favourites = Favoris
+evidence-servers-others = Sans groupe
+evidence-servers-connected = Connecté
+evidence-servers-open = Ouvrir
+evidence-servers-disconnect = Déconnecter
+evidence-servers-empty-title = Aucun serveur enregistré
+evidence-servers-empty-line = Enregistre un serveur SFTP, FTP, WebDAV ou SMB en t'y connectant : il t'attend ici, et dans Inquiry, qui partage la même liste.
+evidence-servers-keys = Flèches pour choisir, Entrée pour ouvrir, Échap pour revenir aux fichiers
+evidence-servers-count = { $count ->
+    [0] Aucun serveur
+    [one] { $count } serveur
+   *[other] { $count } serveurs
+}
+evidence-servers-no-match = Aucun serveur ne correspond à « { $query } ».
+
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Ouvrir un fichier
 evidence-pick-open-many-title = Ouvrir des fichiers
