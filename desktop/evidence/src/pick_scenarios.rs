@@ -37,7 +37,7 @@ impl Picker {
             fs::write(docs.join(file), file).expect("write");
         }
         // The captures hold still: the dates are a fixed day of another year (lot E-31).
-        let fixed = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_741_000_000);
+        let fixed = std::time::UNIX_EPOCH + crate::scenarios::HELD_DATE;
         for entry in fs::read_dir(&docs).expect("list").flatten() {
             let _ = fs::File::open(entry.path())
                 .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(fixed)));

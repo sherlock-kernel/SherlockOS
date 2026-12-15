@@ -445,6 +445,7 @@ fn window_renders_headless() {
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
+    hold_dates(&mut app);
     let docker = app
         .entries
         .iter()
@@ -1634,6 +1635,23 @@ pub(crate) fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::R
     (picture, scale)
 }
 
+/// A fixed day of another year (3 March 2025): the date the captures show (lots E-31, Q-299).
+pub(crate) const HELD_DATE: Duration = Duration::from_secs(1_741_000_000);
+
+/// Gives every listed item `HELD_DATE`, on the disk and in the listing, so that a capture never
+/// shows « aujourd'hui » with the time of the run (lot Q-299): a few digits moved its pixels
+/// from one run to the next, by more than the reference's tolerance at 720 × 460.
+fn hold_dates(app: &mut App) {
+    let held = std::time::UNIX_EPOCH + HELD_DATE;
+    for entry in &mut app.entries {
+        fs::File::open(&entry.path)
+            .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(held)))
+            .expect("dates");
+        entry.modified = Some(held);
+        entry.relabel(crate::clock::now());
+    }
+}
+
 /// Captures of the menu on several items and on the background with « Trier par » open, dark
 /// and light, in `target/tmp/evidence-menu-*.png`, and of the menu while it unfolds.
 #[test]
@@ -1648,6 +1666,7 @@ fn menu_captures() {
         bench.send(Message::Cursor(iced::Point::new(520.0, 230.0)));
         bench.send(Message::RightClick(Some(2)));
         bench.app.settle();
+        hold_dates(&mut bench.app);
         let (picture, scale) = capture(&bench.app, &format!("evidence-menu-selection-{name}"));
         let menu = bench.app.menu.clone().expect("menu open");
         // The menu is drawn where it was opened, on its glass.
@@ -2146,6 +2165,7 @@ fn tabs_the_path_bar_and_the_sidebar_take_drops_and_spring() {
     // Over the tab: it lights; captured with it.
     bench.send(Message::Dnd(Event::Over(tab.0, tab.1)));
     assert_eq!(bench.app.place_light(&DropPlace::Tab(1)), Some(1.0));
+    hold_dates(&mut bench.app);
     for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         let _theme = crate::testing::in_theme(which);
         for size in [(1366.0, 768.0), (720.0, 460.0)] {
@@ -2818,7 +2838,7 @@ fn properties_show_an_item_and_change_its_permissions() {
     let mode = |path: &Path| fs::metadata(path).expect("mode").permissions().mode() & 0o777;
     // The captures hold still (lot E-31): the items' dates are a fixed day of another year, so
     // that the listing does not say « aujourd'hui » with the time of the run.
-    let fixed = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_741_000_000);
+    let fixed = std::time::UNIX_EPOCH + HELD_DATE;
     for item in ["projet/a.txt", "projet/src"] {
         fs::File::open(bench.path(item))
             .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(fixed)))
@@ -2921,6 +2941,7 @@ fn archives_are_extracted_compressed_and_ask_their_password() {
         bench.app.ask_password.as_ref().is_some_and(|a| a.wrong),
         "asked again"
     );
+    hold_dates(&mut bench.app);
     for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         let _theme = crate::testing::in_theme(which);
         for size in [(1366.0, 768.0), (720.0, 460.0)] {
