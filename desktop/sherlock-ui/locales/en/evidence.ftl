@@ -129,6 +129,7 @@ evidence-ask-convert = Convert…
 evidence-ask-duplicates = Find duplicates
 evidence-default-app = Default application
 evidence-terminal-here = Terminal, in this folder
+evidence-open-in-sandbox = Open in a sandbox
 evidence-other-app = Other application…
 evidence-always-short = Always open this kind this way
 evidence-always = Always open this kind of file with this application
@@ -371,6 +372,9 @@ evidence-deleted = { $count ->
 }
 evidence-delete-for-good-menu = Delete for Good…
 evidence-taken-detail-server = Your choice applies to every item. This server has no trash: a replaced item is deleted for good.
+evidence-not-connected = Disconnected
+evidence-forget-server = Forget This Server
+evidence-connect-sftp = Connect over SFTP…
 
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Open a file

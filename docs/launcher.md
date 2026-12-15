@@ -53,6 +53,7 @@ same opacity. The launcher reads the theme of the appearance file (`appearance-c
 | `source.rs` | The `Source` trait, `Query`, `Hit`, `Tile`, `Action`, `Command`, `Power`, sections |
 | `apps.rs` | The installed applications and their icons, a `Source` |
 | `calc.rs` | The calculator: tokens, parser, writing a result, a `Source` |
+| `units.rs` | Conversions (lot A-48): « 5 km en mi », « 72 f to c », « 3,5 go en mo »: a number, its unit, a word for « into » in French or English or an arrow, the unit wanted; lengths, masses, volumes, data (decimal and binary), times, speeds and temperatures; the result to four significant digits under « Conversion », copied on Enter as the calculator's. Units of different kinds give nothing |
 | `system.rs` | The session commands, the `Session` trait and `Systemd`, a `Source` |
 | `files.rs` | The walk of the personal folder in the background, a `Source` |
 | `ask.rs` | « Demander à Sherlock », a `Source` |
@@ -138,7 +139,9 @@ Titles and subtitles of the results stay on one line, ending with « … » when
 Every key typed in the field searches again: the first one already filters. An empty query (or
 spaces only) shows « Reprendre la conversation » while Sherlock's last conversation can be
 brought back (lot A-40, see Sherlock), then « Récents »: the last applications started from the
-launcher, five at most, most recent first (lot A-45); without either, no section at all. A query is folded (lower case, accents removed: « É » is « e », « œ » is « oe ») and
+launcher, five at most, most recent first (lot A-45); without either, no section at all. A
+launcher started by a key opens with them too (`Launcher::idle`, lot A-54): only a resident
+one computed them, when shown again. A query is folded (lower case, accents removed: « É » is « e », « œ » is « oe ») and
 split into terms; every term must be found. Each term is scored where it fits best:
 
 | Where | Score |

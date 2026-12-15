@@ -4,6 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
+/// The sandboxes' command (`docs/sandboxes.md`), there when the module Development is.
+const SANDBOX_COMMAND: &str = "/usr/bin/sherlockos-sandbox";
+
 mod drag;
 pub(crate) use drag::{Place as DropPlace, crumb_id, device_id, place_id, tab_id};
 
@@ -228,6 +231,8 @@ pub enum Command {
     FilterSize(Option<crate::filter::SizeFilter>),
     Open,
     OpenTerminal,
+    /// « Ouvrir dans un bac à sable » (lot L-19): the file examined in a throwaway microVM.
+    OpenInSandbox,
     Rename,
     Duplicate,
     /// Archives (lot E-28): the ones selected extracted beside themselves, or a zip made.
@@ -261,6 +266,8 @@ pub enum Command {
     ServerOpen,
     ServerLoginAs,
     ServerEject,
+    /// On a network machine that announces SFTP: the sheet filled with its address (lot E-35).
+    ServerSftp,
     /// Sort by a column, from the « Trier par » submenu: the same column again reverses.
     SortBy(Column),
     /// Undo the last step done to the disk, or redo the last undone (lot E-10).
@@ -803,6 +810,8 @@ pub struct App {
     pub(crate) open_with: Vec<mime_apps::DesktopEntry>,
     /// "Always open this type with the chosen application".
     pub(crate) always: bool,
+    /// The sandboxes' command, offered in « Ouvrir avec » when installed (lot L-19).
+    pub(crate) sandbox_command: PathBuf,
     /// The chooser of every application is open, with its search.
     pub(crate) chooser: Option<String>,
     /// Application icons, by desktop id.
@@ -940,6 +949,7 @@ impl App {
             catalog: None,
             open_with: Vec::new(),
             always: false,
+            sandbox_command: PathBuf::from(SANDBOX_COMMAND),
             chooser: None,
             icons: Arc::default(),
             type_icons: type_icons::Known::default(),
@@ -1005,7 +1015,13 @@ impl App {
             app.tag_names = crate::tags::Names::read(&file);
             app.tag_names_file = Some(file);
             crate::tags::use_store(dirs.data_home.join("evidence").join("tags"));
-            app.remote.saved_file = Some(crate::saved_servers::path(&dirs.config_home));
+            let servers = crate::saved_servers::path(&dirs.config_home);
+            app.remote.saved = crate::saved_servers::read(&servers);
+            app.remote.saved_file = Some(servers);
+            // The SFTP servers saved are the desktop's SSH hosts, shared with Inquiry.
+            let places = crate::ssh_hosts::Places::new(&dirs.config_home, &app.config.home);
+            app.remote.ssh = crate::ssh_hosts::read(&places);
+            app.remote.ssh_places = Some(places);
         }
         let task = app.load(&[]);
         let devices = app.refresh_devices();
@@ -1093,8 +1109,24 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The servers gvfs has mounted, by whatever program (lot E-35).
+        let mounts = if self.config.watch_devices {
+            Subscription::run(crate::remote::mounts_stream)
+                .map(|mounts| Message::Server(ServerMessage::Mounts(mounts)))
+        } else {
+            Subscription::none()
+        };
+        // The SSH hosts, which Inquiry may change meanwhile (lot E-35).
+        let ssh_hosts = match (&self.remote.ssh_places, self.config.watch_devices) {
+            (Some(places), true) => {
+                Subscription::run_with(places.clone(), crate::ssh_hosts::stream)
+                    .map(|hosts| Message::Server(ServerMessage::SshHosts(hosts)))
+            }
+            _ => Subscription::none(),
+        };
         Subscription::batch([
-            closed, events, frames, folder, devices, appearance, menubar, network,
+            closed, events, frames, folder, devices, appearance, menubar, network, mounts,
+            ssh_hosts,
         ])
     }
 
@@ -2457,10 +2489,27 @@ impl App {
             ];
         }
         if let Some(host) = &self.server_menu {
-            let mut items = vec![
-                MenuItem::action(texts::OPEN.get(), None, Command::ServerOpen),
-                MenuItem::action(texts::LOGIN_AS.get(), None, Command::ServerLoginAs),
-            ];
+            let server = self.servers.iter().find(|s| &s.host == host);
+            let mut items = vec![MenuItem::action(
+                texts::OPEN.get(),
+                None,
+                Command::ServerOpen,
+            )];
+            // Over SMB, as someone; over SFTP, by the sheet (lot E-35).
+            if !server.is_some_and(|s| s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::LOGIN_AS.get(),
+                    None,
+                    Command::ServerLoginAs,
+                ));
+            }
+            if server.is_some_and(|s| s.sftp.is_some() && !s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::CONNECT_SFTP.get(),
+                    None,
+                    Command::ServerSftp,
+                ));
+            }
             if self.mounted.contains_key(host) {
                 items.insert(1, Self::open_in_tab_item());
                 items.push(Separator);
@@ -2714,6 +2763,13 @@ impl App {
             None,
             Command::OpenTerminal,
         ));
+        if self.sandbox_offered() {
+            items.push(MenuItem::action(
+                texts::OPEN_IN_SANDBOX.get(),
+                None,
+                Command::OpenInSandbox,
+            ));
+        }
         let other = if self.catalog.is_some() {
             MenuItem::action(texts::OTHER_APP.get(), None, Command::ChooseApp)
         } else {
@@ -2729,6 +2785,17 @@ impl App {
             checked: self.always,
         });
         items
+    }
+
+    /// « Ouvrir dans un bac à sable »: one file selected, not in the trash, and the sandboxes'
+    /// command installed (the module Development, ADR 0069).
+    fn sandbox_offered(&self) -> bool {
+        let mut selected = self.selection.iter().filter_map(|i| self.entries.get(i));
+        let one_file = matches!(
+            (selected.next(), selected.next()),
+            (Some(entry), None) if entry.kind != Kind::Folder
+        );
+        one_file && self.location != Location::Trash && self.sandbox_command.exists()
     }
 
     /// MIME type of the selected files, from their names, when they all share it.
@@ -3249,6 +3316,24 @@ impl App {
                     return self.launch(terminal);
                 }
             }
+            Command::OpenInSandbox if !in_trash && selected.len() == 1 => {
+                // In Inquiry, its tab named after the file: the sandbox made, the file copied
+                // to /suspect, a shell there; thrown away when the shell ends (`docs/sandboxes.md`).
+                let file = &selected[0];
+                let shown = file.file_name().map_or_else(
+                    || file.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let mut terminal = Process::new("sherlockos-terminal");
+                terminal
+                    .arg("--sandbox")
+                    .arg(shown)
+                    .arg("-e")
+                    .arg(&self.sandbox_command)
+                    .arg("open")
+                    .arg(file);
+                return self.launch(terminal);
+            }
             Command::Rename if !in_trash => return self.start_rename(),
             Command::Duplicate if !in_trash && !selected.is_empty() => {
                 let text = texts::copying(selected.len());
@@ -3365,13 +3450,17 @@ impl App {
                 self.filters.size = size;
                 return self.filters_changed();
             }
-            Command::ServerOpen | Command::ServerLoginAs | Command::ServerEject => {
+            Command::ServerOpen
+            | Command::ServerLoginAs
+            | Command::ServerEject
+            | Command::ServerSftp => {
                 let Some(host) = self.server_menu.take() else {
                     return Task::none();
                 };
                 return match command {
                     Command::ServerOpen => self.open_server(&host),
                     Command::ServerEject => self.eject_server(&host),
+                    Command::ServerSftp => self.connect_sftp(&host),
                     _ => {
                         self.ask_login(host);
                         Task::none()

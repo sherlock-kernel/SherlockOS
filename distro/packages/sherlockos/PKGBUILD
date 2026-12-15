@@ -606,6 +606,9 @@ package_sherlockos-lab() {
   ln -s ../lib/sherlockos/sherlockos-sandbox "$pkgdir/usr/bin/sherlockos-sandbox"
   install -Dm755 "$_target/static/$(rustc --print host-tuple)/release/sherlockos-sandbox-guest" \
     "$pkgdir/usr/lib/sherlockos/sherlockos-sandbox-guest"
+  # The launcher's sandbox entry, its presets as actions (lot L-19).
+  install -Dm644 desktop/sandbox-engine/sandbox.desktop \
+    "$pkgdir/usr/share/applications/sandbox.desktop"
 }
 
 package_sherlockos-store() {

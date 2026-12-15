@@ -203,6 +203,11 @@ pub mod evidence {
         crate::t!("evidence-deleted", count = count)
     }
     pub const DISCONNECT: Tr = Tr("evidence-disconnect");
+    /// A saved server not connected, and forgetting one (lot E-35).
+    pub const NOT_CONNECTED: Tr = Tr("evidence-not-connected");
+    pub const FORGET_SERVER: Tr = Tr("evidence-forget-server");
+    /// A network machine's menu, when it announces SFTP (lot E-35).
+    pub const CONNECT_SFTP: Tr = Tr("evidence-connect-sftp");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");
@@ -464,6 +469,7 @@ pub mod evidence {
     pub const ASK_DUPLICATES: Tr = Tr("evidence-ask-duplicates");
     pub const DEFAULT_APP: Tr = Tr("evidence-default-app");
     pub const TERMINAL_HERE: Tr = Tr("evidence-terminal-here");
+    pub const OPEN_IN_SANDBOX: Tr = Tr("evidence-open-in-sandbox");
     pub const OTHER_APP: Tr = Tr("evidence-other-app");
     /// In the « Ouvrir avec » submenu: the switch that makes the chosen application the default.
     pub const ALWAYS_SHORT: Tr = Tr("evidence-always-short");

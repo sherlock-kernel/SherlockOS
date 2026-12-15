@@ -132,6 +132,58 @@ lab-sbx-taken = Il y a { $age } · { $size }
 lab-sbx-restore = Restaurer
 lab-sbx-clone = Cloner
 
+# What Docker keeps besides the containers (lot L-20).
+lab-dk-containers = Conteneurs
+lab-dk-images = Images
+lab-dk-volumes = Volumes
+lab-dk-networks = Réseaux
+lab-dk-reading = Lecture de ce que Docker garde…
+lab-dk-room = Images { $images } · volumes { $volumes } · cache de build { $cache }
+lab-dk-no-image = Aucune image. Télécharge-en une, ou lance un projet qui en construit.
+lab-dk-no-volume = Aucun volume. Un conteneur y garde ses données d'un démarrage à l'autre.
+lab-dk-no-network = Aucun réseau.
+lab-dk-projects = Projets Compose
+lab-dk-project-running = { $running } sur { $total } en marche · { $dir }
+lab-dk-project-stopped = Arrêté · { $dir }
+lab-dk-pull-label = Télécharger une image
+lab-dk-pull-placeholder = python:3.13-slim
+lab-dk-pull = Télécharger
+lab-dk-pulling = Téléchargement de { $image }…
+lab-dk-pulled = { $image } est téléchargée.
+lab-dk-pull-invalid = Un nom d'image s'écrit en minuscules, comme python:3.13-slim ou ghcr.io/org/app:v1.
+lab-dk-untagged = Sans nom ({ $id })
+lab-dk-image-line = { $size } · { $count ->
+        [0] inutilisée
+        [one] utilisée par un conteneur
+       *[other] utilisée par { $count } conteneurs
+    } · il y a { $age }
+lab-dk-size-unknown = taille inconnue
+lab-dk-volume-line = { $size } · { $count ->
+        [0] inutilisé
+        [one] monté par un conteneur
+       *[other] monté par { $count } conteneurs
+    }
+lab-dk-with-project = { $line } · projet { $project }
+lab-dk-network-line = { $driver } · { $count ->
+        [0] aucun conteneur
+        [one] un conteneur
+       *[other] { $count } conteneurs
+    }
+lab-dk-network-builtin = { $driver } · réseau de Docker
+lab-dk-remove = Supprimer
+lab-dk-remove-ask = Supprimer { $name } ?
+lab-dk-removing = { $what }…
+lab-dk-removed = Supprimé.
+lab-dk-freed = { $size } libérés.
+lab-dk-prune-images = Supprimer les images inutilisées
+lab-dk-prune-cache = Vider le cache de build
+lab-dk-prune-volumes = Supprimer les volumes inutilisés
+lab-dk-prune-networks = Supprimer les réseaux inutilisés
+lab-dk-prune-images-ask = Supprimer toutes les images qu'aucun conteneur n'utilise ? Il faudra les télécharger de nouveau.
+lab-dk-prune-cache-ask = Vider le cache de build ? Les prochaines constructions seront plus longues.
+lab-dk-prune-volumes-ask = Supprimer tous les volumes qu'aucun conteneur ne monte ? Leurs données seront perdues.
+lab-dk-prune-networks-ask = Supprimer tous les réseaux sur lesquels aucun conteneur n'est ?
+
 # The project templates (lot L-14).
 lab-templates = Modèles de projet
 lab-templates-line = Un projet prêt à coder, créé en un clic dans ton dossier Projets.

@@ -246,6 +246,8 @@ pub struct App {
     pub prefs_path: Option<std::path::PathBuf>,
     /// `#` at the prompt asks Sherlock for a command: the user's choice, off at first (lot T-10).
     pub words: bool,
+    /// When each pane last showed a program's notification (lot T-06b).
+    notified: HashMap<PaneId, std::time::Instant>,
     /// The saved SSH hosts (lot T-05), read when first wanted.
     pub hosts: crate::hosts::Hosts,
 }
@@ -292,6 +294,7 @@ impl App {
             heights: crate::place::Heights::default(),
             prefs_path: None,
             words: false,
+            notified: HashMap::new(),
             hosts: crate::hosts::Hosts::default(),
         }
     }
@@ -737,6 +740,7 @@ impl App {
             Note::Copy(text, true) => return iced::clipboard::write_primary(text),
             Note::Copy(text, false) => return iced::clipboard::write(text),
             Note::Bell => {}
+            Note::Notify(title, body) => return self.program_notify(id, title, body),
             Note::Block(event) => return self.block_event(id, event),
             // A shell that ends well takes its pane with it; one that fails stays, its code shown
             // (the end of the reading that follows changes nothing).
@@ -749,6 +753,27 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    /// A notification a program asked for (lot T-06b): from this machine or through `ssh`,
+    /// shown when the window or the pane is elsewhere, one every few seconds a pane at most.
+    fn program_notify(&mut self, id: PaneId, title: String, body: String) -> Task<Message> {
+        let seen = crate::dnd::focused() && self.focused().is_some_and(|p| p.id == id);
+        let now = std::time::Instant::now();
+        let recent = self
+            .notified
+            .get(&id)
+            .is_some_and(|at| now.duration_since(*at) < crate::notify::PROGRAM_GAP);
+        if seen || recent {
+            return Task::none();
+        }
+        self.notified.insert(id, now);
+        let said = crate::notify::from_program(title, body);
+        let clicked = crate::notify::send(said, id);
+        Task::perform(async move { clicked.await.ok() }, |pane| match pane {
+            Some(pane) => Message::ShowPane(pane),
+            None => Message::Nothing,
+        })
     }
 
     fn grid(&mut self, id: PaneId, event: GridEvent) -> Task<Message> {

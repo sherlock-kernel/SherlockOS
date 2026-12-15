@@ -12,6 +12,7 @@ use sherlock_ui::texts::evidence as texts;
 
 use super::{App, Location, Message, Notice};
 use crate::remote::{self, Address, Answers, Mounted, Protocol, Question};
+use crate::ssh_hosts::{Places, SshHost};
 
 /// The id of the sheet's address field, focused when it opens.
 pub const ADDRESS_FIELD: &str = "connect-address";
@@ -50,6 +51,8 @@ pub struct ConnectSheet {
     pub question: Option<Question>,
     /// A connection runs: the button waits.
     pub waiting: bool,
+    /// The server is one of those saved: the sheet offers to forget it (lot E-35).
+    pub saved: bool,
 }
 
 impl std::fmt::Debug for ConnectSheet {
@@ -153,10 +156,16 @@ pub enum ServerMessage {
     Cancel,
     /// A connection's outcome: the address asked, whether it was to be saved.
     Mounted(Address, Result<Mounted, remote::Error>),
-    /// A click on a server of « Serveurs »: its folder.
-    Go(usize),
+    /// A click on a server of « Serveurs »: its folder, connecting it first if needed.
+    Go(Address),
     /// Its eject button: disconnected.
-    Disconnect(usize),
+    Disconnect(Address),
+    /// « Oublier ce serveur » on the sheet of a saved server: out of the list and the keyring.
+    Forget,
+    /// The servers gvfs has mounted now (lot E-35), by whatever program.
+    Mounts(Vec<(Address, PathBuf)>),
+    /// The SSH hosts saved for the desktop, read again (lot E-35).
+    SshHosts(Vec<SshHost>),
     Disconnected(Address, Result<(), remote::Error>),
     /// « Supprimer » and « Annuler » on deleting a server's items for good.
     DeleteConfirm,
@@ -173,6 +182,69 @@ pub struct Servers {
     pub saved_file: Option<PathBuf>,
     /// Items of a server to delete for good, once the user says so (lot E-34).
     pub confirm_delete: Option<Vec<PathBuf>>,
+    /// The servers saved (lot E-35), in the order they were: those that are not SFTP.
+    pub saved: Vec<Address>,
+    /// The SSH hosts saved for the desktop, shared with Inquiry: the SFTP servers saved.
+    pub ssh: Vec<SshHost>,
+    /// Where those are, if there is a configuration folder.
+    pub ssh_places: Option<Places>,
+}
+
+/// A server of the sidebar's « Serveurs »: saved, connected, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerRow {
+    /// What a click connects to.
+    pub address: Address,
+    /// What it is called: an SSH host's name, else its address.
+    pub name: String,
+    pub saved: bool,
+    /// Its connection, when it is connected.
+    pub connected: Option<Connected>,
+}
+
+impl Servers {
+    /// The rows of « Serveurs »: the SSH hosts saved, the other servers saved, each with its
+    /// state, then the servers connected that are none of those.
+    pub fn rows(&self) -> Vec<ServerRow> {
+        let mut taken = vec![false; self.connected.len()];
+        let mut find = |is: &dyn Fn(&Address) -> bool| {
+            let index = self
+                .connected
+                .iter()
+                .enumerate()
+                .position(|(i, c)| !taken[i] && is(&c.address))?;
+            taken[index] = true;
+            Some(self.connected[index].clone())
+        };
+        let mut rows = Vec::new();
+        for host in &self.ssh {
+            rows.push(ServerRow {
+                address: host.address.clone(),
+                name: host.name.clone(),
+                saved: true,
+                connected: find(&|a| host.is(a)),
+            });
+        }
+        for address in &self.saved {
+            rows.push(ServerRow {
+                address: address.clone(),
+                name: address.display(),
+                saved: true,
+                connected: find(&|a| a.same_server(address)),
+            });
+        }
+        for (connected, taken) in self.connected.iter().zip(taken) {
+            if !taken {
+                rows.push(ServerRow {
+                    address: connected.address.clone(),
+                    name: connected.address.display(),
+                    saved: false,
+                    connected: Some(connected.clone()),
+                });
+            }
+        }
+        rows
+    }
 }
 
 impl App {
@@ -198,12 +270,16 @@ impl App {
             ServerMessage::Mounted(address, result) => {
                 return self.server_connected(address, result);
             }
-            ServerMessage::Go(index) => {
-                if let Some(root) = self.remote.connected.get(index).map(|c| c.root.clone()) {
-                    return self.go(Location::Folder(root));
-                }
+            ServerMessage::Go(address) => return self.connect_address(address),
+            ServerMessage::Disconnect(address) => return self.disconnect(&address),
+            ServerMessage::Forget => return self.forget_server(),
+            ServerMessage::Mounts(mounts) => {
+                self.remote.connected = mounts
+                    .into_iter()
+                    .map(|(address, root)| Connected { address, root })
+                    .collect();
             }
-            ServerMessage::Disconnect(index) => return self.disconnect(index),
+            ServerMessage::SshHosts(hosts) => self.remote.ssh = hosts,
             ServerMessage::DeleteCancel => self.remote.confirm_delete = None,
             ServerMessage::DeleteConfirm => {
                 let Some(paths) = self.remote.confirm_delete.take() else {
@@ -236,7 +312,10 @@ impl App {
     pub(super) fn open_connect(&mut self, address: Option<&Address>) -> Task<Message> {
         self.close_menus_for_sheet();
         self.remote.sheet = Some(match address {
-            Some(address) => ConnectSheet::from_address(address),
+            Some(address) => ConnectSheet {
+                saved: self.remote.saved.iter().any(|s| s.same_server(address)),
+                ..ConnectSheet::from_address(address)
+            },
             None => ConnectSheet {
                 save: true,
                 ..ConnectSheet::default()
@@ -324,17 +403,43 @@ impl App {
             text: texts::connecting(&address.display()),
             error: false,
         });
-        let saved_file = self.remote.saved_file.clone();
+        let keep = Keep {
+            save,
+            ..self.keep()
+        };
         let asked = address.clone();
         Task::perform(
-            async move {
-                connect(
-                    &address,
-                    typed,
-                    accepted,
-                    save.then_some(saved_file).flatten(),
-                )
-            },
+            async move { connect(&address, typed, accepted, &keep) },
+            move |result| Message::Server(ServerMessage::Mounted(asked.clone(), result)),
+        )
+    }
+
+    /// Connects a saved server, or one of the network: the keyring's password, else the sheet.
+    pub(super) fn connect_address(&mut self, address: Address) -> Task<Message> {
+        if let Some(connected) = self
+            .remote
+            .connected
+            .iter()
+            .find(|c| c.address.same_server(&address))
+        {
+            let root = connected.root.clone();
+            let below = address.path.trim_start_matches('/');
+            let folder = root.join(below);
+            return self.go(Location::Folder(if folder.is_dir() {
+                folder
+            } else {
+                root
+            }));
+        }
+        self.busy += 1;
+        self.notice = Some(Notice {
+            text: texts::connecting(&address.display()),
+            error: false,
+        });
+        let asked = address.clone();
+        let keep = self.keep();
+        Task::perform(
+            async move { connect(&address, None, None, &keep) },
             move |result| Message::Server(ServerMessage::Mounted(asked.clone(), result)),
         )
     }
@@ -351,6 +456,22 @@ impl App {
         match result {
             Ok(mounted) => {
                 self.notice = None;
+                // Saved: in « Serveurs » from now on (lot E-35); an SFTP server as an SSH host,
+                // read again from the list it was saved in.
+                let mut reread = Task::none();
+                if self.remote.sheet.as_ref().is_some_and(|s| s.save) {
+                    let keep = self.keep();
+                    if let (true, Some(places)) = (address.protocol.is_ssh(), keep.ssh) {
+                        reread = Task::perform(
+                            async move { crate::ssh_hosts::read(&places) },
+                            |hosts| Message::Server(ServerMessage::SshHosts(hosts)),
+                        );
+                    } else if keep.file.is_some()
+                        && !self.remote.saved.iter().any(|s| s.same_server(&address))
+                    {
+                        self.remote.saved.push(address.clone());
+                    }
+                }
                 self.remote.sheet = None;
                 let server = address.server();
                 self.remote
@@ -360,7 +481,7 @@ impl App {
                     address: server,
                     root: mounted.root,
                 });
-                self.go(Location::Folder(mounted.folder))
+                Task::batch([reread, self.go(Location::Folder(mounted.folder))])
             }
             Err(error) => {
                 self.notice = None;
@@ -394,9 +515,24 @@ impl App {
         }
     }
 
+    /// Where a connection keeps its server, when it is to be saved.
+    fn keep(&self) -> Keep {
+        Keep {
+            save: false,
+            file: self.remote.saved_file.clone(),
+            ssh: self.remote.ssh_places.clone(),
+        }
+    }
+
     /// Disconnects a server, leaving its folder first.
-    fn disconnect(&mut self, index: usize) -> Task<Message> {
-        let Some(connected) = self.remote.connected.get(index).cloned() else {
+    fn disconnect(&mut self, address: &Address) -> Task<Message> {
+        let Some(connected) = self
+            .remote
+            .connected
+            .iter()
+            .find(|c| c.address.same_server(address))
+            .cloned()
+        else {
             return Task::none();
         };
         let leave = match &self.location {
@@ -415,36 +551,83 @@ impl App {
         Task::batch([leave, unmount])
     }
 
-    /// The connected server whose folder is shown, by its index.
-    pub(crate) fn server_shown(&self) -> Option<usize> {
+    /// Forgets the saved server of the sheet: out of the list, its password out of the keyring.
+    fn forget_server(&mut self) -> Task<Message> {
+        let Some(address) = self
+            .remote
+            .sheet
+            .take()
+            .and_then(|sheet| sheet.to_address().ok())
+        else {
+            return Task::none();
+        };
+        self.remote.saved.retain(|s| !s.same_server(&address));
+        let file = self.remote.saved_file.clone();
+        Task::perform(
+            async move {
+                // Without a configuration folder (the tests), nothing was kept anywhere.
+                let Some(file) = file else { return };
+                if let Err(error) = crate::saved_servers::remove(&file, &address) {
+                    tracing::warn!(%error, "the server is not forgotten");
+                }
+                crate::keyring::forget_password(&address);
+            },
+            |()| Message::Server(ServerMessage::Mounts(crate::remote::mounted())),
+        )
+    }
+
+    /// The folder of the server shown, if the location is on one.
+    pub(crate) fn server_shown(&self) -> Option<PathBuf> {
         let Location::Folder(dir) = &self.location else {
             return None;
         };
         self.remote
             .connected
             .iter()
-            .position(|c| dir.starts_with(&c.root))
+            .find(|c| dir.starts_with(&c.root))
+            .map(|c| c.root.clone())
     }
 }
 
 /// Connects `address`: with the password typed, else the keyring's, else none (keys, a
 /// guest); keeps the server and its password when it worked and `save` names the file.
+/// Where a connection's server is kept: SFTP among the SSH hosts of the desktop, the others in
+/// Evidence's list, their passwords in the keyring.
+#[derive(Debug, Clone, Default)]
+struct Keep {
+    /// Whether the server is to be saved; otherwise only the passwords kept are read.
+    save: bool,
+    file: Option<PathBuf>,
+    ssh: Option<Places>,
+}
+
+/// Connects `address` with the password typed, else the one kept (an SSH host's under its
+/// alias, else gvfs's); saves it when asked.
 fn connect(
     address: &Address,
     typed: Option<String>,
     accepted: Option<String>,
-    save: Option<PathBuf>,
+    keep: &Keep,
 ) -> Result<Mounted, remote::Error> {
+    let ssh = keep.ssh.as_ref().filter(|_| address.protocol.is_ssh());
     let password = typed
         .clone()
+        .or_else(|| ssh.and_then(|places| crate::ssh_hosts::secret(places, address)))
         .or_else(|| crate::keyring::find_password(address));
     let answers = Answers {
         password: password.clone(),
         accepted,
     };
     let mounted = remote::mount(address, &answers)?;
-    if let Some(file) = save {
-        if let Err(error) = crate::saved_servers::save(&file, address) {
+    if !keep.save {
+        return Ok(mounted);
+    }
+    if let Some(places) = ssh {
+        if let Err(error) = crate::ssh_hosts::save(places, address, typed.as_deref()) {
+            tracing::warn!(%error, "the SSH host is not saved");
+        }
+    } else if let Some(file) = &keep.file {
+        if let Err(error) = crate::saved_servers::save(file, address) {
             tracing::warn!(%error, "the server is not saved");
         }
         if let Some(password) = &typed

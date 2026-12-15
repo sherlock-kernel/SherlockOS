@@ -261,7 +261,10 @@ mod tests {
 
         let sources = launcher::arrange(learnt(), Files::ready(home.0.clone(), catalog()), Ask);
         let mut next = Launcher::new(sources, Arc::new(|_: &Command, _: Option<&str>| Ok(1)))
-            .with_conversations(None);
+            .with_conversations(None)
+            .idle();
+        // Lot A-54: the first opening shows them, before anything is typed.
+        assert_eq!(sections(&next), [texts::RECENT.get()]);
         let _ = next.update(Message::Query(String::new()));
         assert_eq!(sections(&next), [texts::RECENT.get()]);
         assert_eq!(titles(&next), ["KWrite"]);
@@ -273,6 +276,18 @@ mod tests {
         let _ = next.update(Message::Query("bluetooth".into()));
         assert_eq!(sections(&next)[0], texts::SETTINGS.get());
         assert_eq!(titles(&next)[0], "Bluetooth");
+    }
+
+    /// Lot A-48: a conversion is the first result, copied on Enter, as the calculator's.
+    #[test]
+    fn a_conversion_comes_first_and_is_copied() {
+        let home = home();
+        let (mut launcher, _) = launcher_on(&home.0, Clipboard::Toolkit);
+        let _ = launcher.update(Message::Query("5 km en mi".into()));
+        assert_eq!(sections(&launcher)[0], texts::CONVERSION.get());
+        assert_eq!(titles(&launcher)[0], "3,107\u{a0}mi");
+        let _ = launcher.update(Message::Query("12 pouces to cm".into()));
+        assert_eq!(titles(&launcher)[0], "30,48\u{a0}cm");
     }
 
     /// Lot A-46: Ctrl + K on a file: « Ouvrir », « Afficher dans Evidence », « Copier le

@@ -19,6 +19,9 @@ iced = ["dep:iced", "dep:iced_renderer", "dep:wgpu", "dep:resvg"]
 # Sherlock's words as Markdown (lot A-31c), for his application and the launcher's panel:
 # iced's parser (pulldown-cmark, already pinned by the application).
 markdown = ["iced", "iced/markdown"]
+# A window without a screen for the tests of the programs at the keyboard (lot UX-09,
+# `probe`): only their `[dev-dependencies]` turn it on, nothing of it is in a program.
+probe = ["iced", "dep:iced_test"]
 layer-shell = [
     "iced",
     "dep:iced_exwlshell",
@@ -83,6 +86,8 @@ wayland-protocols = { version = "=0.32.13", optional = true, features = ["client
 libc = { version = "=0.2.191", optional = true }
 # The interface's translations (ADR 0047, lot I-01): Project Fluent's messages, pure Rust,
 # French and English compiled in. `unic-langid` names the languages for the bundles.
+# The `probe` feature's windowless interface: the tests' simulator, never in a program.
+iced_test = { version = "=0.14.0", optional = true }
 fluent-bundle = "=0.16.0"
 unic-langid = "=0.9.6"
 # The steps of the scroll areas, at trace level, which the touchpad tests count (lot Q-84).

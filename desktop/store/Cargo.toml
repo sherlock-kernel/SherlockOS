@@ -45,6 +45,8 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 # The captures and the window's tests: iced's headless simulator, the version the other
 # programs pin.
 iced_test = "=0.14.0"
+# The window at the keyboard, without a screen (lot UX-09).
+sherlock-ui = { path = "../sherlock-ui", features = ["probe"] }
 
 [lints]
 workspace = true

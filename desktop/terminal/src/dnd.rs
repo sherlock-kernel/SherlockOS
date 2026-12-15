@@ -288,6 +288,38 @@ impl Worker {
             let _ = reads.send((offer, None));
             return;
         };
+        // A Flatpak application's files (lot T-14): the portal's key and the list (or the
+        // text) are both asked for; the files the portal gives are taken, else the rest.
+        if let Some(portal) = dropped::portal_type(self.types_of(&offer)) {
+            let (list, listed) = std::sync::mpsc::channel();
+            if mime != portal {
+                receive(
+                    |fd| offer.receive(mime.to_owned(), fd),
+                    move |bytes| {
+                        let _ = list.send(bytes);
+                    },
+                );
+            }
+            let read = offer.clone();
+            receive(
+                |fd| offer.receive(portal.to_owned(), fd),
+                move |key| {
+                    let content = key
+                        .and_then(|key| dropped::portal_key(&key))
+                        .and_then(|key| retrieve_files(&key))
+                        .map(Dropped::Paths)
+                        .or_else(|| {
+                            listed
+                                .recv_timeout(PATIENCE * 4)
+                                .ok()
+                                .flatten()
+                                .and_then(|bytes| content_of(mime, &bytes))
+                        });
+                    let _ = reads.send((read, content));
+                },
+            );
+            return;
+        }
         let read = offer.clone();
         receive(
             |fd| offer.receive(mime.to_owned(), fd),
@@ -385,6 +417,32 @@ impl Worker {
             }
         }
     }
+}
+
+/// The files the document portal holds under `key` (`org.freedesktop.portal.FileTransfer`):
+/// paths this machine can open, which the dragging application chose to share.
+fn retrieve_files(key: &str) -> Option<Vec<std::path::PathBuf>> {
+    let connection = zbus::blocking::Connection::session().ok()?;
+    let options: std::collections::HashMap<&str, zbus::zvariant::Value<'_>> =
+        std::collections::HashMap::new();
+    let reply = connection
+        .call_method(
+            Some("org.freedesktop.portal.Documents"),
+            "/org/freedesktop/portal/documents",
+            Some("org.freedesktop.portal.FileTransfer"),
+            "RetrieveFiles",
+            &(key, options),
+        )
+        .inspect_err(|error| tracing::warn!(%error, "the portal gave no files"))
+        .ok()?;
+    let files: Vec<String> = reply.body().deserialize().ok()?;
+    let paths: Vec<std::path::PathBuf> = files
+        .into_iter()
+        .take(dropped::MAX_FILES)
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .collect();
+    (!paths.is_empty()).then_some(paths)
 }
 
 /// What the bytes of a drop in `mime` give: a picture is saved in the cache and typed as its
