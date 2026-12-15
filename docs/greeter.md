@@ -260,10 +260,14 @@ session    include      system-local-login
   (`docs/compositor.md`) hands it the session's bus instead of starting another.
 - **The disk's password is another one.** An encrypted disk is opened before greetd starts;
   these lines know nothing of it, and the login that follows is the same.
-- **Not the password line.** `pam_gnome_keyring` can also follow a password changed with
-  `passwd`, from the service `/etc/pam.d/passwd`. Control Room changes a password through
-  AccountsService, without that service: after a change, the keyring keeps the password of
-  before and asks for it once (lot UX-04c, to do).
+- **Not the password line.** `pam_gnome_keyring` can also follow a password that changes,
+  from a `password` line. greetd changes no password, so its service has none to take. The
+  line belongs in `/etc/pam.d/passwd` (a file of the `shadow` package), which Control Room
+  goes through when a user changes their own password (`passwd`); an administrator who sets
+  another account's goes through AccountsService, where no module sees the old password.
+  That file is not touched by this lot: after a password change the keyring keeps the
+  password of before, stays locked at the login and asks for it at the first secret, as it
+  did before this lot (lot UX-04c, to do).
 - **The login screen's own session** goes through the same service (greetd has no
   `greetd-greeter` service on Arch): a keyring daemon starts for the user `greeter` too, with
   nothing to open, and leaves by itself two minutes later, no session having claimed it.
