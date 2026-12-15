@@ -14,6 +14,24 @@ fn main() -> ExitCode {
             false => ExitCode::FAILURE,
         };
     }
+    // `--send -- FILES`: asks the session's agent to send them, then ends.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--send") {
+        let rest = &args[1..];
+        let rest = match rest.first() {
+            Some(first) if first == "--" => &rest[1..],
+            _ => rest,
+        };
+        let files: Vec<std::path::PathBuf> = rest.iter().map(std::path::PathBuf::from).collect();
+        return match share_agent::ask_to_send(&files) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                use std::io::Write as _;
+                let _ = writeln!(std::io::stderr(), "sherlockos-share: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let renderer = sherlock_ui::gpu::Choice::detect();
     // SAFETY: first statements of `main` past the decoder's, no other thread exists yet.
     unsafe { renderer.apply() };
