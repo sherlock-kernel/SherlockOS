@@ -9,6 +9,8 @@
 //! read again after each change of state, of rate or of track, then counted on locally from the
 //! rate (`Player::position_at`).
 
+pub mod dbus;
+
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
