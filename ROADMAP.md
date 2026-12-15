@@ -640,7 +640,8 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-10 | Light theme controls at a contrast of 3:1, strengthened by « Augmenter le contraste »: the edge of a field, of an empty check box and of a toggle that is off, a deeper green for a toggle that is on, a slider and a progress bar; the dark theme as its boards draw it unless that setting is on | Done |
 | UX-11 | Sheets and pages in Evidence, Inquiry, the game mode and the Lab, on the motion helpers | Planned |
 | UX-12 | Rows that arrive and leave, in every list | Planned |
-| UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | Planned |
+| UX-13 | Loading: skeletons and spinners in place of blanks and bare texts | In progress (UX-13a) |
+| UX-13a | The loading line, a first part of UX-13: `component::busy_line`, the spinner and what is under way on one line, moves from Control Room to the kit; the Lab (Docker's state, what Docker keeps, the sandboxes, their snapshots) and Supplies (the catalog, the screenshots, the state of the updates) show it where they wrote a bare « Lecture… » or « Chargement… ». Left: the skeletons, Evidence's folder and transfer, the notification center | Done |
 | UX-14 | Closed scales of type, spacing and radii; one sidebar width, one row height | Planned |
 | UX-15 | Copy: one word per thing, non-breaking spaces and English sentence case checked in every file | Planned |
 | UX-16 | Windows: inactive title bars, a window switcher, a window that stopped answering | Planned |

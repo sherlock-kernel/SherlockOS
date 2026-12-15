@@ -45,7 +45,7 @@ impl App {
                 }
             }
             shelf => match &d.resources {
-                None => ui::description(t::DK_READING.get()).into(),
+                None => ui::busy_line(t::DK_READING.get()),
                 Some((found, layers)) => {
                     let (images, volumes, cache) = found.room(*layers);
                     let mut page = Column::new().spacing(metrics::GAP_ROW);
