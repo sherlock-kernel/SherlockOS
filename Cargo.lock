@@ -3762,6 +3762,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sandbox-engine"
+version = "2027.0.0"
+dependencies = [
+ "libc",
+ "sandbox-guest",
+ "serde",
+ "serde_json",
+ "sherlock-ui",
+]
+
+[[package]]
+name = "sandbox-guest"
+version = "2027.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

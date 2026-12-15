@@ -337,6 +337,29 @@ evidence-access-read-write = Read and write
 evidence-executable = Run as a program
 evidence-properties-not-mine = Only its owner can change its permissions.
 
+# Servers reached by address (lot E-33).
+evidence-connect-server = Connect to Server…
+evidence-connect-title = Connect to Server
+evidence-connect-hint = Type its address, like sftp://name@server/folder, or fill in the fields. Evidence connects over SFTP, FTP, FTPS, WebDAV and SMB.
+evidence-connect-address = Server address
+evidence-connect-host = Server
+evidence-connect-port = Port
+evidence-connect-folder = Folder (optional)
+evidence-connect-key-hint = Without a password, Evidence tries your SSH keys.
+evidence-connect-save = Save the server and its password
+evidence-server-refused = The username or the password was refused.
+evidence-server-address-empty = Enter the server's address or name.
+evidence-server-address-scheme = Start the address with sftp://, ftp://, ftps://, davs://, dav:// or smb://.
+evidence-server-address-host = This server name isn't valid.
+evidence-server-address-port = The port is a number from 1 to 65535.
+evidence-server-address-user = This username isn't valid.
+evidence-server-identity-unknown = Evidence doesn't know this server yet
+evidence-server-identity-key = This is your first connection to { $server }. Its fingerprint is: { $print }. If you can, compare it with the one its administrator gives before you go on.
+evidence-server-identity-certificate = The certificate of { $server } can't be checked: { $why }
+evidence-server-identity-accept = Connect Anyway
+evidence-servers = Servers
+evidence-disconnect = Disconnect
+
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Open a file
 evidence-pick-open-many-title = Open files
