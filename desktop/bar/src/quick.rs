@@ -36,6 +36,7 @@ use crate::system::{self, Problem};
 use crate::unfold::Unfold;
 
 mod devices;
+pub mod earbuds;
 mod focus;
 pub mod sound;
 
@@ -328,6 +329,8 @@ pub struct Quick {
     pub scanning: Option<String>,
     /// The pairing under way, stopped if the panel closes.
     pub pairing: Option<iced::task::Handle>,
+    /// The earbuds' batteries and modes (ADR 0073), from their session service.
+    pub earbuds: earbuds::Earbuds,
 }
 
 #[derive(Debug, Clone)]
@@ -396,6 +399,8 @@ pub enum Message {
     Done(Service, Result<(), Problem>),
     /// A service says something changed: read it again.
     Changed(Service),
+    /// The earbuds' service (lot EB-04a).
+    Earbuds(earbuds::Event),
 }
 
 /// Runs `call` on the system bus in an iced task; `done` turns its result into a message.
@@ -485,6 +490,7 @@ impl Quick {
             self.read(Service::Sound),
             self.read(Service::Brightness),
             self.read(Service::Energy),
+            self.read_earbuds(),
         ])
     }
 
@@ -580,6 +586,7 @@ impl Quick {
                 | Message::Audio(_)
                 | Message::Brightness(_)
                 | Message::Energy(_)
+                | Message::Earbuds(earbuds::Event::Changed | earbuds::Event::Read(_))
         );
         if !passive {
             self.armed = None;
@@ -778,6 +785,7 @@ impl Quick {
             Message::ChooseInput(name) => return self.choose(Device::Microphone, name),
             Message::MicrophoneVolume(value) => return self.microphone_volume(value),
             Message::MuteMicrophone => return self.mute_microphone(),
+            Message::Earbuds(event) => return self.earbuds_event(event),
         }
         Task::none()
     }

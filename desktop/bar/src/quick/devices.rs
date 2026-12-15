@@ -277,6 +277,11 @@ impl Quick {
         });
         let click = Some(Message::Device(device.path.clone()));
         let line = panels::device_row(glyph(device.kind), &device.name, line, busy, click, forget);
+        // Earbuds the session service talks to: their batteries and mode under the line.
+        let line = match self.earbuds_view(&device.path) {
+            Some(earbuds) if device.connected => column![line, earbuds].into(),
+            _ => line,
+        };
         if self.forgetting.as_deref() != Some(device.path.as_str()) {
             return line;
         }

@@ -33,6 +33,19 @@ impl Batteries {
         self.left.is_none() && self.right.is_none() && self.case.is_none() && self.single.is_none()
     }
 
+    /// The parts whose battery is known, by name (`left`, `right`, `case`, `single`), in the
+    /// order they show.
+    pub fn known(&self) -> impl Iterator<Item = (&'static str, Battery)> {
+        [
+            ("left", self.left),
+            ("right", self.right),
+            ("case", self.case),
+            ("single", self.single),
+        ]
+        .into_iter()
+        .filter_map(|(part, battery)| battery.map(|b| (part, b)))
+    }
+
     /// The lowest level among the parts worn (left, right or the headset): what one number says
     /// of the pair, as BlueZ's `Battery1` would.
     pub fn lowest(&self) -> Option<u8> {
