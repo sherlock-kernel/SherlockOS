@@ -1119,6 +1119,30 @@ Page Down and Page Up show the next and previous months, Home comes back to toda
 The dates are computed by `calendar.rs` (Gregorian, Sakamoto's weekday), not by the C library:
 only today comes from `localtime_r`.
 
+### Now playing (D-79)
+
+What a media player plays, under the calendar, as in the date panel of GNOME and macOS: the card
+« En cours de lecture » (lot D-79, in progress). It is driven by MPRIS on the session bus: every
+name `org.mpris.MediaPlayer2.*` is a player, a browser giving one per tab that plays, a music
+application one for itself. `playerctld`, which repeats another player under its own name, is
+left out.
+
+| Module | Role |
+| --- | --- |
+| `media.rs` | The players and the one shown: a track from `Metadata` (title, artists, album, the page's site, the picture's address, the length), the `Can*` properties, the position counted from `Rate` |
+| `system-services/src/mpris.rs` | The names and interfaces of MPRIS, shared with the media keys (`docs/media-keys.md`) |
+
+**Which player.** A stopped player shows nothing; the others are shown one at a time. The card
+shows the one that started playing last, or that the user chose last; before any of that, one
+that plays, else the first by name. A player that quits takes the next one in its place.
+
+**The position.** MPRIS does not announce the position while a track plays: it is read when a
+player appears and after each change of state, of rate or of track, then counted on locally from
+the time passed and the rate (`Player::position_at`), within the track's length. A pause holds
+the position where it was; `Seeked` sets it again; another track starts at 0 until it is read.
+
+**Bounds.** At most 16 players (`media::MAX_PLAYERS`), a text cut at 512 characters, 8 artists.
+
 ### Keyboard
 
 | Where | Key | Effect |
@@ -1410,6 +1434,12 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   reading again. In `unfold.rs`, the progress of a panel unfolding, folding from where it is,
   and resting; in `quick.rs`, a tile's colors mixing then resting, the page sliding in, and a
   burst of fifty changes giving two reads; in `bus.rs`, a burst of signals coalesced.
+- **Now playing** (`media.rs`, D-79): a track read from what players send (an artist as a
+  list or a single text, a length of any integer type, a negative one ignored, a title cut at
+  its bound) and its line under the title (the artists, else the album, else the page's site);
+  the position counted while it plays, held on a pause, set by a jump, twice as fast at rate 2,
+  never past the end, from 0 on another track; the player shown among several (a stopped one
+  hidden, the one that started last, the one chosen, the next one when it quits).
 - **Calendar** (`calendar.rs`): leap years (2000, 1900, 2028), weekdays of known dates, months
   across years, the grid of November and December 2026 and of February 2027 and 2028.
 - **Panels** (`panel.rs`): both panels land at 54, their right edge at 1428, with and without
