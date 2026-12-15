@@ -173,6 +173,21 @@ keeps its veil without breathing. What is built on the helpers honours the setti
 line of its own. `motion::set_thread_still` chooses it for one thread, for the tests, the
 setting being one switch for the process.
 
+Since lot UX-03 the two types everything else is built on read it too: an `Animation` (a
+spring) and a `Fade` are **at their target at every instant** when nothing may move, done
+from the start, and turned towards another target they are there at once. A window snapped, a
+panel unfolding, a toggle's knob, a page of Control Room, a notification: each is in its last
+frame, with no line of its own. Three rules for what is written beside them:
+
+| Case | What to write |
+| --- | --- |
+| A movement timed by hand (a share of a duration, an `Ease`) | `motion::share(elapsed, length)` and `motion::eased(ease, t)`, never `Ease::apply` alone: both are at the end when nothing may move |
+| A movement that goes and comes back (a stretch, a step back, a bounce) | Not started at all when `motion::still()`: at its target it would jump out and back |
+| A fade that is the message itself and moves nothing (the ring of a click, the mark on the setting a search found) | `Fade::always()`: it runs whatever the setting, or it would never be seen |
+
+A question asked of the setting is `motion::still()`, never `motion::reduced()` alone, which
+forgets « Effets visuels : Aucun ».
+
 ### Other tokens
 
 | Token | Value | Use |
@@ -1165,7 +1180,7 @@ which behaves like macOS Sequoia with « Afficher les barres de défilement : au
 | Limits | The wheel and the touchpad pulled past the start or the end stretch the content like a rubber band (`rubber`, the curve of macOS with `ELASTICITY` 0.55); it springs back (`BOUNCE_SPRING`, no overshoot) once they rest for `RELEASE` (80 ms). Meanwhile the knob shrinks against its end, down to a dot. |
 | Touchpad | The fingers hold the stretch while they stay down, however slowly they push, and it springs back when they lift (`axis_stop`), `HELD` (600 ms) after their last move at most (lot Q-84). A quick lift glides on, slowing down (`GLIDE_DECAY` 0.33 s, from `MIN_GLIDE` 150 px/s); fingers down again, a click or a key stop it. A glide that meets a limit bounces off it, a little past and back, with half its speed (`BOUNCE_SHARE`, at most `MAX_BOUNCE_SPEED`). |
 | Fits | Nothing shows, the wheel is left to whatever holds the area, and nothing stretches. |
-| Reduce motion | `motion::set_reduced(true)` makes the scroller appear and vanish without fading or widening, and turns the stretch off. |
+| Reduce motion | `motion::still()` makes the scroller appear and vanish without fading or widening, and turns the stretch off. |
 
 How it is built: `Scroll` wraps an iced `Scrollable` whose own scrollbar is hidden
 (`Scrollbar::hidden()`: zero wide and floating, so it takes no room and catches no click). iced
@@ -1194,7 +1209,8 @@ bar's tray grid use it too: no vertical area keeps iced's own scrollable.
 
 "Reduce motion" is « Réduire les animations » of Control Room's Accessibility page (lot
 D-26p). The switch is `motion::set_reduced`, one per process, off by default; a program that
-follows the appearance file (`appearance_config`) has it set at start-up and on change.
+follows the appearance file (`appearance_config`) has it set at start-up and on change. What
+reads it is `motion::still()` (see "Motion").
 
 The touchpad (lot Q-84): the programs that scroll (Evidence, Control Room, Apps, the launcher)
 turn on `ExWlSettings::gestures`, so that iced_exwlshell tells the source of each scroll and the

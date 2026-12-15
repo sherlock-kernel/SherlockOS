@@ -1602,7 +1602,7 @@ impl Bar {
             let alpha = self
                 .head
                 .dot()
-                .opacity(elapsed, sherlock_ui::motion::reduced());
+                .opacity(elapsed, sherlock_ui::motion::still());
             let ring = palette.top_bar_glass;
             let dot =
                 container(Space::new().width(DOT).height(DOT)).style(move |_| container::Style {
