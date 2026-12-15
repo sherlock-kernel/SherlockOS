@@ -44,6 +44,8 @@ wayland-protocols = { version = "=0.32.13", features = ["client", "unstable"] }
 libc = "=0.2.191"
 # The saved SSH hosts, shared with Evidence (lot T-05, `docs/remote-hosts.md`).
 remote-hosts = { path = "../remote-hosts" }
+# The desktop's notification that a click opens (lot T-06, `notify::send_clickable`, Q-286).
+system-services = { path = "../system-services" }
 # The menus in the bar (`com.canonical.dbusmenu`), as Evidence exports them (same version).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 tracing = "=0.1.44"

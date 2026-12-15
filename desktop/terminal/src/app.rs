@@ -91,6 +91,8 @@ pub enum Message {
     Dropped(crate::dnd::Drop),
     /// The saved SSH hosts: their palette, form and key card (lot T-05).
     Hosts(crate::hosts::HostMsg),
+    /// A notification of a long command clicked: its pane is shown (lot T-06).
+    ShowPane(PaneId),
 }
 
 /// What a block's buttons do.
@@ -513,6 +515,11 @@ impl App {
             Message::Pasted(None) => {}
             Message::Dropped(drop) => self.dropped(&drop),
             Message::Hosts(message) => return self.hosts_update(message),
+            Message::ShowPane(id) => {
+                if self.panes.contains_key(&id) {
+                    self.focus_pane(id);
+                }
+            }
             Message::Menu(action) => {
                 self.menu = None;
                 return self.menu_action(action);
@@ -1005,19 +1012,30 @@ impl App {
             self.history.push(command);
         }
         let branch = pane.branch();
-        if let Some(block) = pane.session.apply(event, branch)
-            && let Some(code) = block.code
-            && let Some(help) = crate::help::first_word(&block.command, &block.output.text(), code)
-        {
-            self.help.insert((id, block.id), help);
+        let mut told = Task::none();
+        if let Some(block) = pane.session.apply(event, branch) {
+            // A long command ended while the window was elsewhere: a notification (lot T-06).
+            if crate::notify::worth(block, crate::dnd::focused()) {
+                let clicked = crate::notify::send(crate::notify::said(block), id);
+                told = Task::perform(async move { clicked.await.ok() }, |pane| match pane {
+                    Some(pane) => Message::ShowPane(pane),
+                    None => Message::Nothing,
+                });
+            }
+            if let Some(code) = block.code
+                && let Some(help) =
+                    crate::help::first_word(&block.command, &block.output.text(), code)
+            {
+                self.help.insert((id, block.id), help);
+            }
         }
         if !prompt {
-            return Task::none();
+            return told;
         }
         if let Some(command) = pane.pending.take() {
             pane.run(&command);
         }
-        self.refresh_context(id)
+        Task::batch([told, self.refresh_context(id)])
     }
 
     /// Reads what the folder of pane `id` holds, off the window's thread.
