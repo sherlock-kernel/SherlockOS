@@ -258,6 +258,8 @@ pub enum Command {
     ServerOpen,
     ServerLoginAs,
     ServerEject,
+    /// On a network machine that announces SFTP: the sheet filled with its address (lot E-35).
+    ServerSftp,
     /// Sort by a column, from the « Trier par » submenu: the same column again reverses.
     SortBy(Column),
     /// Undo the last step done to the disk, or redo the last undone (lot E-10).
@@ -2360,10 +2362,27 @@ impl App {
             ];
         }
         if let Some(host) = &self.server_menu {
-            let mut items = vec![
-                MenuItem::action(texts::OPEN.get(), None, Command::ServerOpen),
-                MenuItem::action(texts::LOGIN_AS.get(), None, Command::ServerLoginAs),
-            ];
+            let server = self.servers.iter().find(|s| &s.host == host);
+            let mut items = vec![MenuItem::action(
+                texts::OPEN.get(),
+                None,
+                Command::ServerOpen,
+            )];
+            // Over SMB, as someone; over SFTP, by the sheet (lot E-35).
+            if !server.is_some_and(|s| s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::LOGIN_AS.get(),
+                    None,
+                    Command::ServerLoginAs,
+                ));
+            }
+            if server.is_some_and(|s| s.sftp.is_some() && !s.sftp_only) {
+                items.push(MenuItem::action(
+                    texts::CONNECT_SFTP.get(),
+                    None,
+                    Command::ServerSftp,
+                ));
+            }
             if self.mounted.contains_key(host) {
                 items.push(Separator);
                 items.push(MenuItem::action(
@@ -3221,13 +3240,17 @@ impl App {
                 self.filters.size = size;
                 return self.filters_changed();
             }
-            Command::ServerOpen | Command::ServerLoginAs | Command::ServerEject => {
+            Command::ServerOpen
+            | Command::ServerLoginAs
+            | Command::ServerEject
+            | Command::ServerSftp => {
                 let Some(host) = self.server_menu.take() else {
                     return Task::none();
                 };
                 return match command {
                     Command::ServerOpen => self.open_server(&host),
                     Command::ServerEject => self.eject_server(&host),
+                    Command::ServerSftp => self.connect_sftp(&host),
                     _ => {
                         self.ask_login(host);
                         Task::none()

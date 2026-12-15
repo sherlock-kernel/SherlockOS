@@ -4443,3 +4443,58 @@ fn saved_and_mounted_servers_show_with_their_state() {
     bench.send(Message::Server(ServerMessage::Forget));
     assert_eq!(bench.app.remote.saved, [nas]);
 }
+
+/// Lot E-35: a network machine that announces SFTP. Only SFTP: a click opens the sheet filled
+/// with its address and port, its menu has no SMB « Se connecter en tant que… ». SMB and SFTP:
+/// its menu offers « Se connecter en SFTP… », which opens the same sheet.
+#[test]
+fn network_machines_with_sftp_open_the_server_sheet() {
+    use crate::app::{Command, MenuItem};
+    use crate::network::Server;
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("network-sftp");
+    bench.send(Message::Servers(vec![
+        Server {
+            name: "pi".into(),
+            host: "pi.local".into(),
+            sftp: Some(2222),
+            sftp_only: true,
+            ..Server::default()
+        },
+        Server {
+            name: "NAS du salon".into(),
+            host: "nas.local".into(),
+            sftp: Some(22),
+            ..Server::default()
+        },
+    ]));
+    bench.send(Message::OpenServer("pi.local".into()));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert_eq!(sheet.address, "sftp://pi.local:2222/");
+    assert_eq!(
+        (sheet.host.as_str(), sheet.port.as_str()),
+        ("pi.local", "2222")
+    );
+    bench.send(Message::Server(crate::app::ServerMessage::Cancel));
+    let labels = |bench: &mut Bench, host: &str| -> Vec<String> {
+        bench.send(Message::ServerMenu(host.into()));
+        bench
+            .app
+            .menu_items(false)
+            .iter()
+            .filter_map(|i| match i {
+                MenuItem::Action { label, .. } => Some(label.to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+    let pi = labels(&mut bench, "pi.local");
+    assert!(!pi.iter().any(|l| l == t::LOGIN_AS.get()));
+    bench.send(Message::Escaped);
+    let nas = labels(&mut bench, "nas.local");
+    assert!(nas.iter().any(|l| l == t::LOGIN_AS.get()));
+    assert!(nas.iter().any(|l| l == t::CONNECT_SFTP.get()));
+    bench.send(Message::Run(Command::ServerSftp));
+    let sheet = bench.app.remote.sheet.clone().expect("the sheet");
+    assert_eq!(sheet.address, "sftp://nas.local/");
+}

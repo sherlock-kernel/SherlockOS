@@ -512,15 +512,15 @@ impl App {
                 // beside it, even when the guest gets in.
                 let item =
                     mouse_area(item).on_right_press(Message::ServerMenu(server.host.clone()));
-                let mut line = row![
-                    container(item).width(Length::Fill),
-                    ui::icon_button(
+                let mut line = row![container(item).width(Length::Fill)].align_y(Alignment::Center);
+                // Over SFTP only, the click itself asks the name (lot E-35).
+                if !server.sftp_only {
+                    line = line.push(ui::icon_button(
                         Icon::Person,
                         t::LOGIN_AS.get(),
                         Some(Message::LoginAs(server.host.clone())),
-                    )
-                ]
-                .align_y(Alignment::Center);
+                    ));
+                }
                 if folder.is_some() {
                     line = line.push(ui::icon_button(
                         Icon::Eject,

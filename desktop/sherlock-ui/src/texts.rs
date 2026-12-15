@@ -206,6 +206,8 @@ pub mod evidence {
     /// A saved server not connected, and forgetting one (lot E-35).
     pub const NOT_CONNECTED: Tr = Tr("evidence-not-connected");
     pub const FORGET_SERVER: Tr = Tr("evidence-forget-server");
+    /// A network machine's menu, when it announces SFTP (lot E-35).
+    pub const CONNECT_SFTP: Tr = Tr("evidence-connect-sftp");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");
