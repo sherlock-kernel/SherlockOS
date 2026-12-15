@@ -38,6 +38,13 @@ icon-theme = { path = "../icon-theme" }
 # `layer-shell`: the glass asks the compositor for the blur behind it (lot UI-12): the menus
 # and the other popups over their shadow, the sidebar.
 sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# Sherlock's panel beside the files (lot SH-10): the conversations' service, and the
+# conversation drawn as the application draws it.
+sherlock-conversations = { path = "../../sherlock/sherlock-conversations" }
+sherlock-app = { path = "../sherlock-app" }
+# The events of the conversation followed; also the UDisks2 objects recorded with
+# `busctl --json` for the device tests. Same version as sherlockd.
+serde_json = "=1.0.154"
 # The theme of the appearance file, followed live (workspace crate).
 appearance-config = { path = "../appearance-config" }
 # The desktop's state folder, where its log goes beside the session's (lot E-21; workspace
@@ -73,9 +80,6 @@ iced_test = "=0.14.0"
 # iced: only the declarations are new.
 iced_runtime = "=0.14.0"
 futures = "=0.3.34"
-# Reads the UDisks2 objects recorded with `busctl --json` for the device tests. Same version
-# as sherlockd.
-serde_json = "=1.0.154"
 # The Wayland test (lots Q-63, Q-64): the real program against the compositor without a
 # screen, and another application, as the compositor's own tests do. Same versions.
 compositor = { path = "../compositor" }

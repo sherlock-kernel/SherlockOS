@@ -1344,6 +1344,8 @@ dependencies = [
  "mime-apps",
  "remote-hosts",
  "serde_json",
+ "sherlock-app",
+ "sherlock-conversations",
  "sherlock-ui",
  "smithay",
  "tracing",

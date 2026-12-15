@@ -1446,11 +1446,11 @@ fn the_menu_offers_what_fits_its_target() {
 }
 
 /// Lot A-32: « Demander à Sherlock » offers what fits the selection, and an entry writes a
-/// request naming the paths in the field of his panel (the launcher's service), nothing more.
+/// request naming the paths in the field of his panel beside the files (lot SH-10), nothing
+/// more.
 #[test]
 fn ask_sherlock_names_the_selection_in_his_panel() {
     use crate::app::{Command, Sub};
-    use std::io::{BufRead as _, BufReader, Write as _};
     let mut bench = Bench::new("ask-sherlock");
     fs::write(bench.path("projet/rapport.pdf"), "x").expect("write");
     fs::write(bench.path("projet/photo.jpg"), "x").expect("write");
@@ -1476,30 +1476,142 @@ fn ask_sherlock_names_the_selection_in_his_panel() {
         !open_menu(&bench).contains(&"Résumer".to_owned()),
         "not a document"
     );
-    // The entry writes the request in the panel, through the launcher's service.
-    let dir = bench.path("service");
-    fs::create_dir_all(&dir).expect("folder");
-    let socket = dir.join("launcher.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("socket");
-    bench.app.sherlock_socket = Some(socket);
-    let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().expect("a client");
-        let mut line = String::new();
-        BufReader::new(&stream)
-            .read_line(&mut line)
-            .expect("a line");
-        (&stream).write_all(b"ok\n").expect("reply");
-        line
-    });
+    // The entry opens Sherlock's panel beside the files, its request written in the field
+    // for the selection, not sent (lot SH-10).
     bench.send(Message::Run(Command::AskSherlock(
         sherlock_ui::ask::About::Convert,
     )));
     assert!(bench.app.menu.is_none(), "the menu closes");
-    let line = server.join().expect("server");
+    let panel = bench.app.sherlock_panel.as_ref().expect("the panel opens");
     let photo = bench.path("projet/photo.jpg");
-    assert!(line.starts_with("ask "), "{line}");
-    assert!(line.contains(&format!("« {} »", photo.display())), "{line}");
-    assert!(line.ends_with('\n') && line.matches('\n').count() == 1);
+    assert!(
+        panel.field.contains(&format!("« {} »", photo.display())),
+        "{}",
+        panel.field
+    );
+    assert_eq!(panel.about, [photo]);
+    assert!(panel.id.is_none() && !panel.sending, "nothing sent");
+}
+
+/// Lot SH-10: Sherlock's panel beside the files, on a conversations' service answered by a
+/// fake `sherlockd` (never the real one nor Claude Code). Ctrl + Maj + S opens it on the
+/// selection; a quick action writes its request in the field; sent, the files go attached and
+/// the conversation is drawn in the panel. Captures, dark and light, at 1366 × 768:
+/// `target/tmp/evidence-sherlock-{dark,light}-1366`.
+#[test]
+fn sherlock_s_panel_asks_about_the_selection_and_shows_his_answer() {
+    use crate::sherlock::Msg;
+    use sherlock_conversations::service::{self, Service};
+    let mut bench = Bench::new("sherlock-panel");
+    fs::write(bench.path("projet/rapport.pdf"), "x").expect("write");
+    fs::write(bench.path("projet/notes.md"), "# Notes").expect("write");
+    // The captures hold still: a fixed day of another year (lot E-31).
+    let fixed = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_741_000_000);
+    for item in [
+        "projet/a.txt",
+        "projet/src",
+        "projet/rapport.pdf",
+        "projet/notes.md",
+    ] {
+        fs::File::open(bench.path(item))
+            .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(fixed)))
+            .expect("dates");
+    }
+    bench.press(Named::F5);
+    // The service, in a folder of its own, its `sherlockd` a script.
+    let dir = bench.path("service");
+    fs::create_dir_all(dir.join("run")).expect("folders");
+    let fake = dir.join("sherlockd");
+    fs::write(
+        &fake,
+        "#!/bin/sh\ncat > /dev/null\n\
+         echo '{\"event\":\"answer\",\"text\":\"Le rapport fait une page : un brouillon.\"}'\n",
+    )
+    .expect("script");
+    let made = std::process::Command::new("chmod")
+        .arg("+x")
+        .arg(&fake)
+        .status()
+        .expect("chmod");
+    assert!(made.success());
+    let data = dir.join("data/sherlock");
+    let store = sherlock_conversations::Store::open(&data).expect("store");
+    let listening = service::listen(&dir.join("run"))
+        .expect("listen")
+        .expect("a socket");
+    let projects = sherlock_conversations::projects::Projects::open(&data).expect("projects");
+    let served = Service::new(store, fake).with_projects(projects);
+    std::thread::spawn(move || served.serve(&listening.listener));
+    let client = sherlock_conversations::client::Client::new(&service::socket(&dir.join("run")));
+    bench.app.sherlock_client = Some(client.clone());
+
+    // Ctrl + Maj + S on the selection: the panel says what it is about.
+    bench.select("rapport.pdf");
+    bench.key(
+        Key::Character("S".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    let report = bench.path("projet/rapport.pdf");
+    let panel = bench.app.sherlock_panel.as_ref().expect("the panel opens");
+    assert_eq!(panel.about, std::slice::from_ref(&report));
+    // « Résumer »: its request in the field, nothing sent.
+    bench.send(Message::Sherlock(Msg::Quick(
+        sherlock_ui::ask::About::Summarize,
+    )));
+    let panel = bench.app.sherlock_panel.as_ref().expect("panel");
+    assert!(panel.field.contains(&report.display().to_string()));
+    assert!(panel.id.is_none());
+    // The request read and changed before it leaves (the captures without the temporary
+    // folder's name, which changes at each run).
+    bench.send(Message::Sherlock(Msg::Input(
+        "Résume ce rapport en trois lignes.".into(),
+    )));
+    // Sent: a conversation of the service, the file attached.
+    bench.send(Message::Sherlock(Msg::Submit));
+    let panel = bench.app.sherlock_panel.as_ref().expect("panel");
+    assert!(panel.failed.is_none(), "{:?}", panel.failed);
+    let id = panel.id.clone().expect("a conversation");
+    assert!(panel.field.is_empty());
+    // Once he answered, the conversation as the panel's subscription follows it.
+    let end = client
+        .follow(&id)
+        .expect("follow")
+        .find(|e| e["event"] == "answer" || e["event"] == "failed");
+    assert_eq!(end.expect("an end")["event"], "answer");
+    let events: Vec<serde_json::Value> = client
+        .follow(&id)
+        .expect("follow")
+        .take_while(|e| e["event"] != "live")
+        .collect();
+    for event in events {
+        bench.send(Message::Sherlock(Msg::Event(event)));
+    }
+    let panel = bench.app.sherlock_panel.as_ref().expect("panel");
+    assert_eq!(panel.thread.attached, [report.display().to_string()]);
+    assert!(
+        panel.thread.parts.iter().any(|p| matches!(
+            p,
+            sherlock_app::thread::Part::Said(said) if said.contains("brouillon")
+        )),
+        "{:?}",
+        panel.thread.parts
+    );
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-sherlock-{theme}-1366"),
+            (1366.0, 768.0),
+        );
+    }
+    // Ctrl + Maj + S again: closed.
+    bench.key(
+        Key::Character("S".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert!(bench.app.sherlock_panel.is_none());
 }
 
 #[test]
