@@ -47,6 +47,29 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## The composer and the welcome (lot SH-03)
+
+`docs/design/sherlock-v2.md`, gaps 2 and 6.
+
+- **The composer is a card.** The files attached on top (lot A-28f), the field (two lines at rest,
+  then as high as the words up to 240 px, scrolled beyond), and under it one row: « + » (« Joindre
+  des fichiers », Ctrl + O) opens the system's file chooser through the portal
+  (`org.freedesktop.portal.FileChooser`, `chooser.rs`, several files at once, from the project's
+  folder or home); the model, a quiet dropdown (lot A-28d1b's choice, moved out of the header);
+  the keys' hint « Entrée pour envoyer, Maj + Entrée pour aller à la ligne » when the window is wider
+  than 860 px; then send, or stop while Sherlock works. The notice (a file refused, no chooser)
+  is under the card.
+- **The welcome** (no conversation open) is centred: Sherlock's head at 44 px, « Que puis-je
+  faire pour toi ? », the same composer card, then four suggestions in two columns, each a card
+  with its icon, its title and a line that comes from the machine (`welcome.rs`): the space left
+  on the home's disk (« 12,4 Go libres »), the Wi-Fi when the machine has a wireless card
+  (otherwise « Pourquoi mon ordinateur est lent ? »), installing an application, the last error.
+  A click puts its request in the field, sent by nobody but the user. The machine is read once,
+  off the window's thread, when the window opens.
+- Tests: the welcome's test (its title, the free space, the Wi-Fi card),
+  `the_composer_attaches_files_and_chooses_the_model`; captures `sherlock-app-welcome`,
+  `sherlock-app-composer`.
+
 ## Three zones (lot SH-02)
 
 The owner, after A-50 to A-53: « les interfaces Sherlock … sont éclatées au sol. Sherlock doit

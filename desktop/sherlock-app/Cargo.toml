@@ -35,6 +35,9 @@ wayland-client = "=0.31.15"
 wayland-protocols = { version = "=0.32.13", features = ["client", "unstable"] }
 # `poll` on the drop's pipe, bounded in time, as Inquiry: the version it pins.
 libc = "=0.2.191"
+# The system's file chooser through the portal (lot SH-03, the composer's « + »): the
+# version and features the Lab already pins, nothing new is compiled.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",
