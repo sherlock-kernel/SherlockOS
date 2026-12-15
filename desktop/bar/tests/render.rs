@@ -543,6 +543,98 @@ fn the_panels_render_in_both_themes() {
     }
 }
 
+/// Lot UX-30: the networks already joined once are apart from the others. The one in use on
+/// top, « Réseaux connus » (the saved ones around, though weaker than a stranger), « Autres
+/// réseaux » by signal, « Autre réseau… » after them, « Réglages Wi-Fi… » at the bottom. A
+/// saved network that is not around is not in the list. `wifi-sections`, in each theme.
+#[test]
+fn the_saved_networks_are_apart_from_the_others() {
+    let network = |ssid: &str, strength, security, saved, active| WifiNetwork {
+        ssid: ssid.to_owned(),
+        strength,
+        security,
+        active,
+        saved,
+        path: format!("/ap/{ssid}"),
+    };
+    let around = || {
+        bar::system::network::arranged(vec![
+            network("Gare SNCF", 92, Security::Open, false, false),
+            network("Bureau", 35, Security::Psk, true, false),
+            network("Maison", 80, Security::Psk, true, true),
+            network("Livebox-4F2A", 55, Security::Psk, false, false),
+            network("Atelier", 60, Security::Sae, true, false),
+        ])
+    };
+    let wifi = |networks| {
+        quick::Message::Wifi(Load::Ready(Wifi {
+            enabled: true,
+            hardware_off: false,
+            device: Some(String::from("/dev/1")),
+            networks,
+        }))
+    };
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            state.panel_margins = panel::margins(false);
+            board_quick(&mut state);
+            let size = panel_size(&state, Panel::Control);
+            let _ = state.quick.update(wifi(around()));
+            let _ = state.quick.update(quick::Message::ShowNetworks(true));
+            state.quick.tick(state.quick.now + Duration::from_secs(5));
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            // Where each is laid out, whether the list shows it or keeps it for a scroll.
+            let mut top = |text: &str| {
+                let found = ui
+                    .find(text)
+                    .unwrap_or_else(|_| panic!("{text} is missing"));
+                found.bounds().y
+            };
+            // The list, from top to bottom, each under the one before.
+            let order = [
+                "Maison",
+                "RÉSEAUX CONNUS",
+                "Atelier",
+                "Bureau",
+                "AUTRES RÉSEAUX",
+                "Gare SNCF",
+                "Livebox-4F2A",
+                "Autre réseau…",
+            ];
+            let tops: Vec<f32> = order.iter().map(|text| top(text)).collect();
+            assert!(
+                tops.windows(2).all(|pair| pair[0] < pair[1]),
+                "{order:?} at {tops:?}"
+            );
+            // « Réglages Wi-Fi… » is under the list, on the screen whatever the list holds.
+            let settings = ui.find("Réglages Wi-Fi…").expect("the settings' entry");
+            let settings = settings.visible_bounds().expect("always shown").y;
+            assert!(settings > tops[0], "{settings} under {}", tops[0]);
+            assert_written(capture(ui, &format!("wifi-sections{suffix}")));
+
+            // Nothing saved around but the one in use: no « Réseaux connus », and the others.
+            let _ = state.quick.update(wifi(bar::system::network::arranged(vec![
+                network("Maison", 80, Security::Psk, true, true),
+                network("Gare SNCF", 92, Security::Open, false, false),
+            ])));
+            {
+                let mut ui =
+                    Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+                assert!(ui.find("RÉSEAUX CONNUS").is_err());
+                assert!(ui.find("AUTRES RÉSEAUX").is_ok() && ui.find("Gare SNCF").is_ok());
+            }
+            // Nobody around: the others' label, « Aucun réseau trouvé. », and the hidden one.
+            let _ = state.quick.update(wifi(Vec::new()));
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            assert!(ui.find("AUTRES RÉSEAUX").is_ok());
+            assert!(ui.find("Aucun réseau trouvé.").is_ok() && ui.find("Autre réseau…").is_ok());
+        });
+    }
+}
+
 /// Issue #948, in each theme: `wifi-connecting` (a network being joined, its spinner before
 /// « Connexion… ») and `bluetooth-devices` (one device connecting with its spinner, a pairing
 /// that failed said on its own line), then their `-light` versions.
