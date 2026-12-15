@@ -732,15 +732,15 @@ mod tests {
             "TOUTES LES ACTIONS DE SHERLOCK SONT ENREGISTRÉES."
         ));
         // What was done, in the consent window's words (lot A-35), not the tools' names.
-        assert!(found(&app, "Lecture : Lire ~/notes.txt"));
+        assert!(found(&app, "Lecture\u{a0}: Lire ~/notes.txt"));
         assert!(found(
             &app,
             "Redémarrer le conteneur front-next, avec ton accord"
         ));
-        assert!(!found(&app, "vider_corbeille : refusé"));
+        assert!(!found(&app, "vider_corbeille\u{a0}: refusé"));
         capture(&mut app, "sherlock-app-journal");
         let _ = app.update(Message::JournalAll(true));
-        assert!(found(&app, "vider_corbeille : refusé"));
+        assert!(found(&app, "vider_corbeille\u{a0}: refusé"));
         // Shown again, the conversation comes back.
         let _ = app.update(Message::Journal);
         assert!(app.journal.is_none());

@@ -768,7 +768,7 @@ fn the_downloads_stack_opens_its_grid() {
         .map(|l| l.label.clone())
         .collect();
     assert_eq!(labels[0], "Trier par");
-    assert!(labels.contains(&String::from("Ouvrir « Downloads »")));
+    assert!(labels.contains(&String::from("Ouvrir «\u{a0}Downloads\u{a0}»")));
     assert!(
         dock.menu_lines(index)[2].checked,
         "« Date d'ajout » by default"
