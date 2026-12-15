@@ -140,14 +140,6 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .style(theme::window);
-        let mut middle = Row::new().height(Length::Fill);
-        if panes.sidebar {
-            // The line beside the glass is translucent: on the window's body, never on the
-            // transparent surface, through which the desktop showed on a pixel's width (E-22).
-            let line = container(vline()).height(Length::Fill).style(theme::window);
-            middle = middle.push(self.sidebar()).push(line);
-        }
-        let middle = middle.push(body);
         // The window's body is painted here, but under the sidebar: on Wayland its surface
         // starts transparent (lot Q-57).
         let top = column![
@@ -168,11 +160,23 @@ impl App {
             ],
             None => column![ui::divider(), self.status_bar()],
         };
-        let page = column![
+        // The line beside the glass is translucent: on the window's body, painted in one piece
+        // right of the glass, never on the transparent surface, through which the desktop showed
+        // on a pixel's width (lots E-22, Q-289).
+        let sidebar = panes
+            .sidebar
+            .then(|| (metrics::SIDEBAR_WIDTH, self.sidebar()));
+        let page = sherlock_ui::glass::sidebar_window(
             container(top).width(Length::Fill).style(theme::window),
-            middle,
-            container(bottom).width(Length::Fill).style(theme::window),
-        ];
+            sidebar,
+            body,
+            Some(
+                container(bottom)
+                    .width(Length::Fill)
+                    .style(theme::window)
+                    .into(),
+            ),
+        );
         let mut layers: Vec<Element<'_, Message>> = vec![
             container(page)
                 .width(Length::Fill)
@@ -599,8 +603,9 @@ impl App {
                 left: side,
             })
             .style(theme::sidebar_glass);
-        // Its region asks the compositor for the blur behind it (lot UI-12).
-        sherlock_ui::glass::glass(sidebar, 0.0).into()
+        // Its region asks the compositor for the blur behind it (lot UI-12):
+        // `sherlock_ui::glass::sidebar_beside` lays it as glass.
+        sidebar.into()
     }
 
     /// A volume of the sidebar: its icon, its name, its free space, and an eject button for
