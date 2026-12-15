@@ -71,6 +71,19 @@ evidence-folded = …
 evidence-back = Précédent
 evidence-forward = Suivant
 evidence-close-tab = Fermer l'onglet
+evidence-new-tab = Nouvel onglet
+evidence-close-other-tabs = Fermer les autres onglets
+evidence-duplicate-tab = Dupliquer l'onglet
+evidence-tab-to-window = Déplacer vers une fenêtre
+evidence-move-tab-to-window = Déplacer l'onglet vers une nouvelle fenêtre
+evidence-show-tab-bar = Afficher la barre d'onglets
+evidence-hide-tab-bar = Masquer la barre d'onglets
+evidence-next-tab = Onglet suivant
+evidence-previous-tab = Onglet précédent
+evidence-open-in-new-tab = Ouvrir dans un nouvel onglet
+evidence-restore-tabs = Rouvrir les onglets au lancement
+evidence-key-new-tab = Ctrl+T
+evidence-key-close-tab = Ctrl+W
 evidence-path-placeholder = Chemin, par exemple ~/Documents
 evidence-go-to-folder = Aller au dossier
 evidence-go-to-folder-menu = Aller au dossier…
@@ -326,3 +339,24 @@ evidence-access-read = Lire
 evidence-access-read-write = Lire et écrire
 evidence-executable = Exécutable comme programme
 evidence-properties-not-mine = Seul son propriétaire peut changer ses autorisations.
+
+# The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
+evidence-pick-open-title = Ouvrir un fichier
+evidence-pick-open-many-title = Ouvrir des fichiers
+evidence-pick-folder-title = Choisir un dossier
+evidence-pick-save-title = Enregistrer le fichier
+evidence-pick-save-files-title = Choisir où enregistrer les fichiers
+evidence-pick-open = Ouvrir
+evidence-pick-choose = Choisir
+evidence-pick-save = Enregistrer
+evidence-pick-name = Nom :
+evidence-pick-name-placeholder = Nom du fichier
+evidence-pick-read-only = Ouvrir en lecture seule
+evidence-pick-filter = Type :
+evidence-pick-no-folder = Ce dossier n'existe pas.
+evidence-pick-replace-detail = Le fichier qui s'y trouve sera remplacé.
+evidence-pick-for = pour { $app }
+evidence-pick-files = { $count ->
+    [one] { $count } fichier à enregistrer
+   *[other] { $count } fichiers à enregistrer
+}

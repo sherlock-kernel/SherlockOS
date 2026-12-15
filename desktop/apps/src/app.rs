@@ -1481,7 +1481,7 @@ impl View {
         match self.catalog.icon(tile) {
             // Smooth edges on the GPU, rasterized once per size step (UI-05). An image takes
             // its own opacity: `reveal` fades quads and texts.
-            Some(path) => sherlock_ui::raster::icon(&icon_handle(&path), side)
+            Some(path) => sherlock_ui::raster::app_icon(&icon_handle(&path), side)
                 .opacity(opacity)
                 .into(),
             None => {

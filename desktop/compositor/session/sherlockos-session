@@ -177,9 +177,10 @@ fi
 note "keyring: $keyring"
 export SHERLOCKOS_KEYRING="$keyring"
 
-# The first polkit agent installed, which asks for the password when an action needs one (lot
-# D-35b): started with the shell, below.
-agents="${SHERLOCKOS_POLKIT_AGENTS:-/usr/lib/polkit-kde-authentication-agent-1 /usr/lib/x86_64-linux-gnu/libexec/polkit-kde-authentication-agent-1 /usr/libexec/polkit-kde-authentication-agent-1 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 /usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1 /usr/libexec/polkit-gnome-authentication-agent-1 lxpolkit}"
+# The polkit agent, which asks for the password when an action needs one: SherlockOS's own
+# sheet (sherlockos-auth, lot UX-01), next to this script; else the first other agent installed
+# (lot D-35b), for a session tried on another system. Started with the shell, below.
+agents="${SHERLOCKOS_POLKIT_AGENTS:-$bin/sherlockos-auth /usr/lib/polkit-kde-authentication-agent-1 /usr/lib/x86_64-linux-gnu/libexec/polkit-kde-authentication-agent-1 /usr/libexec/polkit-kde-authentication-agent-1 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 /usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1 /usr/libexec/polkit-gnome-authentication-agent-1 lxpolkit}"
 agent=""
 for candidate in $agents; do
 	case "$candidate" in
@@ -191,7 +192,7 @@ done
 if [ -n "$agent" ]; then
 	note "polkit agent: $agent"
 else
-	note "warning: no polkit agent installed (polkit-kde-agent-1, policykit-1-gnome or lxpolkit): actions that need a password are refused"
+	note "warning: no polkit agent installed (sherlockos-auth, polkit-kde-agent-1, policykit-1-gnome or lxpolkit): actions that need a password are refused"
 fi
 export SHERLOCKOS_POLKIT_AGENT="$agent"
 

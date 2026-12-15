@@ -71,6 +71,19 @@ evidence-folded = …
 evidence-back = Back
 evidence-forward = Forward
 evidence-close-tab = Close tab
+evidence-new-tab = New tab
+evidence-close-other-tabs = Close other tabs
+evidence-duplicate-tab = Duplicate tab
+evidence-tab-to-window = Move to new window
+evidence-move-tab-to-window = Move tab to new window
+evidence-show-tab-bar = Show tab bar
+evidence-hide-tab-bar = Hide tab bar
+evidence-next-tab = Next tab
+evidence-previous-tab = Previous tab
+evidence-open-in-new-tab = Open in new tab
+evidence-restore-tabs = Reopen tabs at launch
+evidence-key-new-tab = Ctrl+T
+evidence-key-close-tab = Ctrl+W
 evidence-path-placeholder = Path, for example ~/Documents
 evidence-go-to-folder = Go to folder
 evidence-go-to-folder-menu = Go to folder…
@@ -323,3 +336,24 @@ evidence-access-read = Read
 evidence-access-read-write = Read and write
 evidence-executable = Run as a program
 evidence-properties-not-mine = Only its owner can change its permissions.
+
+# The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
+evidence-pick-open-title = Open a file
+evidence-pick-open-many-title = Open files
+evidence-pick-folder-title = Choose a folder
+evidence-pick-save-title = Save the file
+evidence-pick-save-files-title = Choose where to save the files
+evidence-pick-open = Open
+evidence-pick-choose = Choose
+evidence-pick-save = Save
+evidence-pick-name = Name:
+evidence-pick-name-placeholder = File name
+evidence-pick-read-only = Open read-only
+evidence-pick-filter = Type:
+evidence-pick-no-folder = This folder does not exist.
+evidence-pick-replace-detail = The file already there will be replaced.
+evidence-pick-for = for { $app }
+evidence-pick-files = { $count ->
+    [one] { $count } file to save
+   *[other] { $count } files to save
+}

@@ -155,7 +155,7 @@ impl Proc {
     }
 
     /// The parent of `pid` (the fourth field of `stat`, after the name in parentheses).
-    fn parent(&self, pid: u32) -> Option<u32> {
+    pub fn parent(&self, pid: u32) -> Option<u32> {
         let stat = String::from_utf8(self.read(pid, "stat")?).ok()?;
         let after = &stat[stat.rfind(')')? + 1..];
         after.split_whitespace().nth(1)?.parse().ok()

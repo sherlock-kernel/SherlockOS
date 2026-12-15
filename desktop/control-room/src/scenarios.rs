@@ -64,6 +64,11 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
         program: tmp.0.join("no-sherlockos-update").into_os_string(),
         systemctl: tmp.0.join("no-systemctl").into_os_string(),
     };
+    // Never the user's MCP servers nor Claude Desktop's (lot A-44).
+    app.mcp = crate::mcp::Mcp::at(
+        Some(tmp.0.join("config").join(sherlock_mcp::FILE)),
+        Some(tmp.0.join("config").join(sherlock_mcp::CLAUDE_DESKTOP)),
+    );
     (tmp, app)
 }
 
@@ -1569,6 +1574,71 @@ fn captures_of_sherlock_s_memory() {
     }
 }
 
+/// Lot A-44: « Serveurs MCP » on the Sherlock page: a server checked, its tools open with one
+/// switched off and its log; one switched off; a remote one; a wrong name; then the form of a
+/// new one with its problem. The card is the page's last: a window 2600 high shows it whole.
+/// Both themes, `control-room-sherlock-mcp-tall-<theme>`, and `control-room-sherlock-mcp-form-tall`.
+#[test]
+fn captures_of_the_mcp_servers() {
+    use crate::mcp::{Change as Mcp, Check};
+    const TALL: (f32, f32) = (1920.0, 2600.0);
+    let file = r#"{"mcpServers": {
+        "github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
+                   "env": {"GITHUB_TOKEN": "ghp_x"}, "disabledTools": ["delete_repository"]},
+        "notes": {"command": "/usr/bin/notes-mcp", "disabled": true},
+        "remote": {"type": "http", "url": "https://mcp.example.com/mcp"},
+        "bad name": {"command": "x"}
+    }}"#;
+    let tools = vec![
+        (
+            "create_issue".to_owned(),
+            "Opens an issue in a repository.".to_owned(),
+        ),
+        (
+            "search_code".to_owned(),
+            "Searches code across repositories.".to_owned(),
+        ),
+        (
+            "delete_repository".to_owned(),
+            "Deletes a repository.".to_owned(),
+        ),
+    ];
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = in_theme(which);
+        let (_tmp, mut app) = bench("capture-mcp", Vec::new());
+        let _ = app.update(Message::Go(Page::Sherlock));
+        let config = sherlock_mcp::Config::parse(file).expect("file");
+        let _ = app.update(Message::Mcp(Mcp::Read(Ok(config), None)));
+        let took = std::time::Duration::from_millis(1830);
+        let _ = app.update(Message::Mcp(Mcp::Checked(
+            "github".into(),
+            Check::Done(tools.clone(), took),
+        )));
+        let _ = app.update(Message::Mcp(Mcp::Log(
+            "github".into(),
+            "GitHub MCP Server running on stdio\n".into(),
+        )));
+        assert_eq!(
+            app.mcp.open.as_deref(),
+            Some("github"),
+            "a check opens its tools"
+        );
+        let _ = app.update(Message::Set(Change::Mode(Mode::Auto)));
+        app.settle();
+        let path = capture(&app, &format!("sherlock-mcp-tall-{theme_name}"), TALL);
+        assert!(path.exists(), "{}", path.display());
+        if which == Theme::Dark {
+            let _ = app.update(Message::Mcp(Mcp::Add));
+            let _ = app.update(Message::Mcp(Mcp::Name("files".into())));
+            let _ = app.update(Message::Mcp(Mcp::Command("files-mcp 'open".into())));
+            let _ = app.update(Message::Mcp(Mcp::Save));
+            app.settle();
+            let path = capture(&app, "sherlock-mcp-form-tall", TALL);
+            assert!(path.exists(), "{}", path.display());
+        }
+    }
+}
+
 /// Lot I-07: the « Langue et région » page. The language and the region are written apart, in
 /// `locale.conf`; keyboards are added, moved and removed, in order, never more than
 /// `MAX_KEYBOARDS` nor twice the same, the first being the one the keyboard page shows; the
@@ -2702,4 +2772,97 @@ fn the_aur_section_shows_the_changes_and_asks_before_building() {
     .expect("run");
     assert_eq!(aur::progress(&paths, &stage), Stage::Done);
     assert_eq!(crate::search::search("mainteneur")[0].setting, Setting::Aur);
+}
+
+/// The window drawn at `scale` over a background of `under`, as the compositor would over the
+/// desktop: RGBA rows from the top, `size` in points.
+fn over(app: &App, size: (f32, f32), scale: f32, under: iced::Color) -> image::RgbaImage {
+    use iced::advanced::renderer::{Headless, Style};
+    use iced::mouse;
+    use iced_test::core::theme::Base;
+    use iced_test::core::{Event, clipboard, time, window};
+    use iced_test::runtime::{UserInterface, user_interface};
+    // The simulator loads the fonts of the settings, once for the process.
+    let _ = simulator(app, size);
+    let mut renderer = iced_test::futures::futures::executor::block_on(
+        <iced_test::renderer::Renderer as Headless>::new(
+            typography::UI,
+            Pixels(typography::UI_SIZE),
+            std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+        ),
+    )
+    .expect("renderer");
+    let mut ui = UserInterface::build(
+        app.view(),
+        iced::Size::new(size.0, size.1),
+        user_interface::Cache::default(),
+        &mut renderer,
+    );
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[Event::Window(window::Event::RedrawRequested(
+            time::Instant::now(),
+        ))],
+        mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    let theme = theme::window_theme();
+    let base = theme.base();
+    ui.draw(
+        &mut renderer,
+        &theme,
+        &Style {
+            text_color: base.text_color,
+        },
+        mouse::Cursor::Unavailable,
+    );
+    let physical = iced::Size::new(
+        (size.0 * scale).round() as u32,
+        (size.1 * scale).round() as u32,
+    );
+    let rgba = renderer.screenshot(physical, scale, under);
+    image::RgbaImage::from_raw(physical.width, physical.height, rgba).expect("capture")
+}
+
+/// The pixels right of the glass sidebar through which the desktop shows: those that change
+/// when the window is drawn over black, then over white.
+fn desktop_through(app: &App, size: (f32, f32), scale: f32) -> Vec<(u32, u32, u8)> {
+    let black = over(app, size, scale, iced::Color::BLACK);
+    let white = over(app, size, scale, iced::Color::WHITE);
+    let edge = (cr::SIDEBAR_WIDTH * scale).ceil() as u32;
+    let mut through = Vec::new();
+    for (x, y, b) in black.enumerate_pixels() {
+        if x < edge {
+            continue;
+        }
+        let w = white.get_pixel(x, y);
+        let moved = (0..3).map(|i| w[i].abs_diff(b[i])).max().unwrap_or(0);
+        if moved > 2 {
+            through.push((x, y, moved));
+        }
+    }
+    through
+}
+
+/// Between the glass sidebar and the page, the desktop showed through a column of the window
+/// (lot Q-289, as Evidence's in lot E-22): the line between them lay on the transparent surface.
+/// Right of the glass, no pixel lets the desktop through, at 100, 125, 150 and 200 %, in both
+/// themes.
+#[test]
+fn no_desktop_shows_between_the_sidebar_and_the_page() {
+    for which in [Theme::Light, Theme::Dark] {
+        let _theme = in_theme(which);
+        let (_tmp, app) = bench("seam", Vec::new());
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let through = desktop_through(&app, (1100.0, 700.0), scale);
+            assert!(
+                through.is_empty(),
+                "{which:?} at {scale}: the desktop shows through {} pixels, first {:?}",
+                through.len(),
+                &through[..through.len().min(8)]
+            );
+        }
+    }
 }

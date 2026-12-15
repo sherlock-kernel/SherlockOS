@@ -429,7 +429,15 @@ pub fn toggle<'a, Message: Clone + 'a>(
     on: bool,
     on_toggle: Option<fn(bool) -> Message>,
 ) -> Control<'a, Message> {
-    let on_press = on_toggle.map(|f| f(!on));
+    toggle_to(on, on_toggle.map(|f| f(!on)))
+}
+
+/// The same toggle, for one switch among others of a list: `on_press` is the message of the
+/// value it switches to, `None` disabled.
+pub fn toggle_to<'a, Message: Clone + 'a>(
+    on: bool,
+    on_press: Option<Message>,
+) -> Control<'a, Message> {
     let mut control = Control::new(
         space(),
         theme::toggle_press,
@@ -1144,6 +1152,21 @@ pub fn checkbox<'a, Message: Clone + 'a>(
         crate::controls::check(checked, enabled).into(),
         label,
         on_toggle.map(|f| f(!checked)),
+    )
+}
+
+/// A check box whose click sends `on_press`, already made for the new value: for a list of
+/// them, where a `fn(bool)` cannot say which one (the file picker's choices, lot D-75).
+pub fn checkbox_sending<'a, Message: Clone + 'a>(
+    label: &'a str,
+    checked: bool,
+    on_press: Option<Message>,
+) -> Control<'a, Message> {
+    let enabled = on_press.is_some();
+    choice(
+        crate::controls::check(checked, enabled).into(),
+        label,
+        on_press,
     )
 }
 

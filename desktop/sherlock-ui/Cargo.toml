@@ -19,7 +19,14 @@ iced = ["dep:iced", "dep:iced_renderer", "dep:wgpu", "dep:resvg"]
 # Sherlock's words as Markdown (lot A-31c), for his application and the launcher's panel:
 # iced's parser (pulldown-cmark, already pinned by the application).
 markdown = ["iced", "iced/markdown"]
-layer-shell = ["iced", "dep:iced_exwlshell", "dep:shell-protocol", "dep:wayland-client"]
+layer-shell = [
+    "iced",
+    "dep:iced_exwlshell",
+    "dep:shell-protocol",
+    "dep:wayland-client",
+    "dep:wayland-protocols",
+    "dep:libc",
+]
 
 [dependencies]
 # The arguments of a tool call, read to set them in the consent window's sentences (lot
@@ -69,6 +76,11 @@ iced_exwlshell = { version = "=0.21.4", optional = true, default-features = fals
 # already pulls. Nothing new is compiled.
 shell-protocol = { path = "../shell-protocol", optional = true, features = ["client"] }
 wayland-client = { version = "=0.31.15", optional = true }
+# The text clipboard of the fields on the runtime's own connection (`text_clipboard`, lot
+# Q-288, moved from Control Room): the primary selection's protocol, and poll(2) for its
+# thread. The versions Control Room and the bar already pin: nothing new is compiled.
+wayland-protocols = { version = "=0.32.13", optional = true, features = ["client", "unstable"] }
+libc = { version = "=0.2.191", optional = true }
 # The interface's translations (ADR 0047, lot I-01): Project Fluent's messages, pure Rust,
 # French and English compiled in. `unic-langid` names the languages for the bundles.
 fluent-bundle = "=0.16.0"
@@ -109,6 +121,10 @@ required-features = ["iced"]
 [[test]]
 name = "fade"
 required-features = ["iced"]
+
+[[test]]
+name = "sidebar_seam"
+required-features = ["iced", "layer-shell"]
 
 [[test]]
 name = "scroll"

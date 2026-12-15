@@ -343,6 +343,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "628d228f918ac3b82fe590352cc719d30664a0c13ca3a60266fe02c7132d480a"
 
 [[package]]
+name = "auth-agent"
+version = "2027.0.0"
+dependencies = [
+ "compositor",
+ "iced",
+ "iced_exwlshell",
+ "iced_test",
+ "icon-theme",
+ "launcher",
+ "mime-apps",
+ "shell-protocol",
+ "sherlock-ui",
+ "smithay",
+ "system-services",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -746,11 +766,11 @@ dependencies = [
  "iced_runtime",
  "iced_test",
  "image",
- "libc",
  "mime-apps",
  "rustix 1.1.6",
  "serde_json",
  "settings-files",
+ "sherlock-mcp",
  "sherlock-memory",
  "sherlock-ui",
  "smithay",
@@ -1027,6 +1047,7 @@ dependencies = [
  "iced_exwlshell",
  "iced_test",
  "icon-theme",
+ "image",
  "libc",
  "mime-apps",
  "shell-protocol",
@@ -1234,6 +1255,7 @@ dependencies = [
  "appearance-config",
  "compositor",
  "desktop-config",
+ "file-chooser",
  "futures",
  "iced",
  "iced_exwlshell",
@@ -1290,6 +1312,10 @@ checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
 ]
+
+[[package]]
+name = "file-chooser"
+version = "2027.0.0"
 
 [[package]]
 name = "find-msvc-tools"
@@ -3353,6 +3379,7 @@ dependencies = [
  "async-io",
  "blocking",
  "compositor",
+ "file-chooser",
  "iced",
  "iced_exwlshell",
  "iced_test",
@@ -3913,6 +3940,7 @@ dependencies = [
  "iced",
  "iced_exwlshell",
  "iced_test",
+ "libc",
  "mime-apps",
  "serde_json",
  "sherlock-conversations",
@@ -3920,6 +3948,8 @@ dependencies = [
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]
@@ -3934,6 +3964,13 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "sherlock-mcp"
+version = "2027.0.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -3958,12 +3995,14 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_test",
+ "libc",
  "resvg",
  "serde_json",
  "shell-protocol",
  "tracing",
  "unic-langid",
  "wayland-client",
+ "wayland-protocols",
  "wgpu",
 ]
 
@@ -3984,6 +4023,7 @@ dependencies = [
  "settings-files",
  "sha2",
  "shell-protocol",
+ "sherlock-mcp",
  "sherlock-memory",
  "sherlock-state",
  "sherlock-ui",
@@ -4455,11 +4495,14 @@ dependencies = [
  "iced_test",
  "image",
  "libc",
+ "mime-apps",
  "polling",
+ "remote-hosts",
  "serde_json",
  "sherlock-app",
  "sherlock-conversations",
  "sherlock-ui",
+ "system-services",
  "tracing",
  "tracing-subscriber",
  "wayland-client",

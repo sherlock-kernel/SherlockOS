@@ -351,6 +351,32 @@ mod tests {
         assert_eq!(s.out("conversations").trim(), "--serve", "{log}");
     }
 
+    /// Lot UX-01: the password is asked by SherlockOS's own sheet. `sherlockos-auth`, next to
+    /// the script, comes before any other agent installed on the system.
+    #[test]
+    fn the_sessions_own_polkit_agent_comes_before_any_other() {
+        let s = Session::new("own-agent");
+        let o = s.dir.join("out");
+        let own = s.dir.join("bin/sherlockos-auth");
+        write(
+            &own,
+            &format!("#!/bin/sh\necho > '{}/auth'\nsleep 3\n", o.display()),
+        );
+        // Another agent in the PATH, as lxpolkit on a system that has one.
+        s.fake(
+            "lxpolkit",
+            &format!("#!/bin/sh\necho > '{}/lxpolkit'\nsleep 3\n", o.display()),
+        );
+        let log = s.run(&[
+            ("SHERLOCKOS_XWAYLAND", String::from("0")),
+            ("SHERLOCKOS_AUTOSTART", String::from("0")),
+        ]);
+        let started = format!("polkit agent: {}", own.display());
+        assert!(log.contains(&started), "{log}");
+        assert!(o.join("auth").exists(), "{log}");
+        assert!(!o.join("lxpolkit").exists(), "{log}");
+    }
+
     #[test]
     fn without_agent_nor_keyring_the_session_says_so_and_goes_on() {
         let s = Session::new("bare");

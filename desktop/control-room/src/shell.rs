@@ -83,8 +83,8 @@ fn window() -> IcedXdgWindowSettings {
 pub fn run(config: Config) -> Result<(), iced_exwlshell::Error> {
     let connection = wayland_client::Connection::connect_to_env().ok();
     if let Some(connection) = &connection {
-        crate::clipboard::share(connection.clone());
-        iced_exwlshell::set_text_clipboard(crate::clipboard::session);
+        sherlock_ui::text_clipboard::share(connection.clone());
+        iced_exwlshell::set_text_clipboard(sherlock_ui::text_clipboard::session);
     }
     let boot = move || {
         let (mut app, task) = App::new(config.clone());

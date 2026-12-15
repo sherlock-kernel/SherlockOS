@@ -394,7 +394,8 @@ impl Worker {
         source.offer(MIME.to_owned());
         source.set_actions(DndAction::Copy);
         // Drawn here, off the interface thread.
-        let pixels = icon.and_then(|path| sherlock_ui::raster::rasterize_file(&path, side));
+        // At its optical size, as the dock and the view draw it (lot D-77).
+        let pixels = icon.and_then(|path| sherlock_ui::raster::rasterize_app_file(&path, side));
         let icon = pixels.and_then(|rgba| self.icon_surface(&rgba, side, scale, qh));
         device.start_drag(Some(&source), surface, icon.as_ref(), serial);
         // The view fades away: the pointer goes through it, to the dock under it. Applied at

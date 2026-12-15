@@ -420,6 +420,130 @@ fn the_window_speaks_english_too() {
     sherlock_ui::i18n::set_thread_language(None);
 }
 
+/// A page that takes the place of another arrives as every page of the desktop (lot UX-02,
+/// `motion::Appear::PAGE`): it rises into place while it fades in, frames coming until it is
+/// there. The same section asked again does not arrive again; a sheet opened or closed does.
+#[test]
+fn a_page_arrives_and_only_when_it_changes() {
+    use sherlock_ui::motion::{self, Appear, Pose};
+    use std::time::Duration;
+    motion::set_thread_still(Some(false));
+    let system = fixture::system("page-motion");
+    let mut app = loaded(&system);
+    // The first page is there with the window.
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.animating());
+
+    let _ = app.update(Message::Open(Section::Installed));
+    let first = app.page_pose();
+    assert_eq!((first.opacity, first.offset), (0.0, Appear::PAGE.rise));
+    assert!(app.animating(), "frames while it arrives");
+    // What it holds is there from the first frame, to be read and clicked.
+    assert!(shows(&app, "Installées"));
+    let start = app.now;
+    let _ = app.update(Message::Frame(start + Appear::PAGE.enter / 2));
+    let half = app.page_pose();
+    assert!(half.opacity > 0.5 && half.opacity < 1.0, "{half:?}");
+    assert!(half.offset > 0.0 && half.offset < Appear::PAGE.rise);
+    let _ = app.update(Message::Frame(start + Appear::PAGE.enter));
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.animating(), "no frame once it is in place");
+
+    // The same section again: nothing moves.
+    let _ = app.update(Message::Open(Section::Installed));
+    assert_eq!(app.page_pose(), Pose::REST);
+    // A sheet takes the page's place, and gives it back.
+    let id = app.shelf.as_ref().unwrap().get(0).unwrap().id().to_owned();
+    let _ = app.update(Message::OpenSheet(id));
+    assert!(app.sheet.is_some());
+    assert_eq!(app.page_pose().opacity, 0.0);
+    let _ = app.update(Message::Frame(app.now + Duration::from_secs(1)));
+    assert_eq!(app.page_pose(), Pose::REST);
+    let _ = app.update(Message::CloseSheet);
+    assert_eq!(app.page_pose().opacity, 0.0);
+    // Closing what is not open moves nothing.
+    let _ = app.update(Message::Frame(app.now + Duration::from_secs(1)));
+    let _ = app.update(Message::CloseSheet);
+    assert_eq!(app.page_pose(), Pose::REST);
+
+    // « Réduire les animations »: the page is there at once, and no frame is asked.
+    motion::set_thread_still(Some(true));
+    let _ = app.update(Message::Open(Section::Discover));
+    assert_eq!(app.page_pose(), Pose::REST);
+    let _ = app.update(Message::Frame(app.now));
+    assert!(!app.animating());
+    motion::set_thread_still(None);
+}
+
+/// A key pressed, with `modifiers` held.
+fn pressed(
+    key: iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> iced::keyboard::Event {
+    use iced::keyboard::{self, key};
+    keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        location: keyboard::Location::Standard,
+        modifiers,
+        text: None,
+        repeat: false,
+    }
+}
+
+/// The keyboard (lot UX-09): Escape goes back one thing at a time, Ctrl + F goes to the
+/// search, Tab moves the focus; a letter typed is the field's.
+#[test]
+fn escape_goes_back_and_ctrl_f_goes_to_the_search() {
+    use iced::keyboard::key::Named;
+    use iced::keyboard::{Key, Modifiers};
+    use sherlock_ui::focus::Direction;
+    let none = Modifiers::empty();
+    let escape = key(pressed(Key::Named(Named::Escape), none));
+    assert!(matches!(escape, Some(Message::Back)));
+    let find = key(pressed(Key::Character("f".into()), Modifiers::CTRL));
+    assert!(matches!(find, Some(Message::FocusSearch)));
+    assert!(key(pressed(Key::Character("f".into()), none)).is_none());
+    let tab = key(pressed(Key::Named(Named::Tab), none));
+    assert!(matches!(tab, Some(Message::Focus(Direction::Next))));
+    let back = key(pressed(Key::Named(Named::Tab), Modifiers::SHIFT));
+    assert!(matches!(back, Some(Message::Focus(Direction::Previous))));
+
+    sherlock_ui::motion::set_thread_still(Some(true));
+    let system = fixture::system("keyboard");
+    let mut app = loaded(&system);
+    // Nothing open: Escape does nothing.
+    let _ = app.update(Message::Back);
+    assert_eq!(app.section, Section::Discover);
+
+    // A search: Escape ends it, the section's page back.
+    let _ = app.update(Message::Open(Section::Installed));
+    let _ = app.update(Message::Search("gimp".into()));
+    assert!(app.searching());
+    let _ = app.update(Message::Back);
+    assert!(!app.searching());
+    assert_eq!(app.section, Section::Installed);
+    assert!(shows(&app, "Installées"));
+
+    // A sheet with its plan asked: Escape folds the plan first, then closes the sheet.
+    let id = app.shelf.as_ref().unwrap().get(0).unwrap().id().to_owned();
+    let _ = app.update(Message::OpenSheet(id));
+    app.sheet.as_mut().unwrap().action = crate::sheet::Action::Asked;
+    let _ = app.update(Message::Back);
+    let sheet = app.sheet.as_ref().expect("the sheet stays");
+    assert!(matches!(sheet.action, crate::sheet::Action::Idle));
+    let _ = app.update(Message::Back);
+    assert!(app.sheet.is_none());
+    // And the search under a sheet survives the sheet: one thing at a time.
+    let _ = app.update(Message::Search("gimp".into()));
+    let id = app.shelf.as_ref().unwrap().get(0).unwrap().id().to_owned();
+    let _ = app.update(Message::OpenSheet(id));
+    let _ = app.update(Message::Back);
+    assert!(app.sheet.is_none() && app.searching());
+    sherlock_ui::motion::set_thread_still(None);
+}
+
 #[test]
 fn a_card_opens_its_sheet_arch_first_and_back_closes_it() {
     let system = fixture::system("sheet");

@@ -1,0 +1,15 @@
+[package]
+name = "file-chooser"
+description = "What the portal asks Evidence's file picker and what it answers (lot D-75)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Standard library only: the portal backend writes the request, Evidence's picker reads it and
+# writes the answer, each a few lines of text.
+[dependencies]
+
+[lints]
+workspace = true

@@ -6,10 +6,11 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use app_catalog::{Bounds, Locations};
-use iced::{Event, Subscription, Task, event, window};
+use iced::{Event, Subscription, Task, event, keyboard, window};
 use icon_theme::Lookup;
 use sherlock_ui::categories::Category;
 use sherlock_ui::color::{Theme, ThemeFade};
+use sherlock_ui::motion::{Appear, Pose};
 use sherlock_ui::store::{self as look, text as t};
 
 use crate::icons::{self, Drawn, Icons, Wanted};
@@ -77,6 +78,13 @@ pub enum Message {
     OpenSheet(String),
     /// « Retour »: the page under the sheet again.
     CloseSheet,
+    /// Escape (lot UX-09): what is open closes, one thing at a time: the plan asked, then
+    /// the sheet, then the search.
+    Back,
+    /// Ctrl + F: the search field takes the keyboard.
+    FocusSearch,
+    /// Tab and Shift + Tab: the focus moves.
+    Focus(sherlock_ui::focus::Direction),
     /// The source the sheet shows and installs from: its place in the offers.
     Choose(usize),
     /// The sandbox of a Flatpak read, for the application of this id.
@@ -174,6 +182,31 @@ pub struct App {
     drawing: HashSet<String>,
     theme: ThemeFade,
     main: Option<window::Id>,
+    /// When the page shown took the place of another (a section, a sheet opened or closed):
+    /// it arrives as every page of the desktop does (`motion::Appear::PAGE`, lot UX-02).
+    /// `None` once it is in place.
+    arrived: Option<Instant>,
+    /// The instant of the last frame, which the page's arrival is drawn at.
+    now: Instant,
+}
+
+/// What a key asks of the window (lot UX-09): Escape goes back, Ctrl + F goes to the search
+/// field, Tab and Shift + Tab move the focus. Any other key is the focused field's.
+pub fn key(event: keyboard::Event) -> Option<Message> {
+    use keyboard::Key;
+    use keyboard::key::Named;
+    match &event {
+        keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Escape),
+            ..
+        } => Some(Message::Back),
+        keyboard::Event::KeyPressed {
+            key: Key::Character(letter),
+            modifiers,
+            ..
+        } if modifiers.command() && letter.as_str() == "f" => Some(Message::FocusSearch),
+        _ => sherlock_ui::focus::tab(event).map(Message::Focus),
+    }
 }
 
 impl App {
@@ -208,6 +241,8 @@ impl App {
             drawing: HashSet::new(),
             theme: ThemeFade::default(),
             main: None,
+            arrived: None,
+            now: Instant::now(),
         };
         let locale = crate::locale();
         let load = Task::perform(
@@ -270,6 +305,9 @@ impl App {
                 return Task::batch([listed, opened, checked, self.read_updates(), discover]);
             }
             Message::Open(section) => {
+                if self.section != section || self.sheet.is_some() || self.searching() {
+                    self.turn_page();
+                }
                 self.section = section;
                 self.query.clear();
                 self.sheet = None;
@@ -317,7 +355,30 @@ impl App {
                 return self.list();
             }
             Message::OpenSheet(id) => return self.open_sheet(&id),
-            Message::CloseSheet => self.sheet = None,
+            Message::CloseSheet => {
+                if self.sheet.take().is_some() {
+                    self.turn_page();
+                }
+            }
+            Message::Back => {
+                if let Some(sheet) = &mut self.sheet {
+                    if matches!(sheet.action, crate::sheet::Action::Asked) {
+                        // « Annuler »'s: the plan asked folds back, the sheet stays.
+                        sheet.action = crate::sheet::Action::Idle;
+                    } else {
+                        self.sheet = None;
+                        self.turn_page();
+                    }
+                } else if self.searching() {
+                    self.query.clear();
+                    self.turn_page();
+                    return self.list();
+                }
+            }
+            Message::FocusSearch => {
+                return iced::widget::operation::focus(crate::view::SEARCH);
+            }
+            Message::Focus(direction) => return sherlock_ui::focus::advance(direction),
             Message::Choose(offer) => return self.choose(offer),
             Message::SandboxRead(id, sandbox) => {
                 if let Some(sheet) = self.sheet.as_mut().filter(|s| s.id == id) {
@@ -397,6 +458,10 @@ impl App {
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
             Message::Frame(now) => {
                 self.theme.tick(now);
+                self.now = now;
+                if self.page_pose().is_rest() {
+                    self.arrived = None;
+                }
             }
             Message::WindowClosed(id) if self.main == Some(id) => return iced::exit(),
             Message::WindowClosed(_) => {}
@@ -435,6 +500,7 @@ impl App {
             return Task::none();
         };
         self.sheet = Some(Sheet::new(&entry.app, &self.settings));
+        self.turn_page();
         self.read_sheet()
     }
 
@@ -605,6 +671,27 @@ impl App {
         )
     }
 
+    /// The page shown takes the place of another: it arrives from now.
+    fn turn_page(&mut self) {
+        let now = Instant::now();
+        self.now = now;
+        // Nothing to wait for when nothing may move: no frame is asked.
+        self.arrived = (!Appear::PAGE.entered(std::time::Duration::ZERO)).then_some(now);
+    }
+
+    /// How the page is drawn at the last frame: on its way in, or at rest. At rest at once
+    /// under « Réduire les animations ».
+    pub fn page_pose(&self) -> Pose {
+        self.arrived.map_or(Pose::REST, |at| {
+            Appear::PAGE.entering(self.now.saturating_duration_since(at))
+        })
+    }
+
+    /// Frames are needed: the theme fades, or a page arrives.
+    pub fn animating(&self) -> bool {
+        self.theme.running() || self.arrived.is_some()
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
         let appearance = match appearance_config::path() {
             Some(path) => {
@@ -612,7 +699,7 @@ impl App {
             }
             None => Subscription::none(),
         };
-        let frames = match self.theme.running() {
+        let frames = match self.animating() {
             true => window::frames().map(Message::Frame),
             false => Subscription::none(),
         };
@@ -620,6 +707,7 @@ impl App {
             Event::Window(window::Event::CloseRequested) => {
                 Some(Message::Window(WindowAction::Close))
             }
+            Event::Keyboard(event) => key(event),
             _ => None,
         });
         let follow = match self.following() {

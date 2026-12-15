@@ -7,6 +7,7 @@ members = [
     "desktop/app-catalog",
     "desktop/app-search",
     "desktop/appearance-config",
+    "desktop/auth-agent",
     "desktop/apps",
     "desktop/autostart",
     "desktop/bar",
@@ -20,6 +21,7 @@ members = [
     "desktop/dock-config",
     "desktop/docker-engine",
     "desktop/evidence",
+    "desktop/file-chooser",
     "desktop/games",
     "desktop/gpu-run",
     "desktop/games-app",
@@ -50,6 +52,7 @@ members = [
     "desktop/visual-check",
     "sherlock/sherlock-conversations",
     "sherlock/sherlock-memory",
+    "sherlock/sherlock-mcp",
     "sherlock/sherlock-state",
     "sherlock/sherlockd",
 ]

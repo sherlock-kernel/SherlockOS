@@ -360,10 +360,12 @@ pub const GEOMETRY_PRECISION: f64 = 0.5;
 /// Precision below which an animated scale is settled.
 pub const SCALE_PRECISION: f64 = 0.001;
 
-/// The "Reduce motion" setting (UI-11): when on, what only decorates a change (a scrollbar
-/// that fades, widens or stretches at a limit) jumps to its end instead of moving. The
-/// desktop has no such setting yet: a program that reads one calls `set_reduced` at start-up
-/// and when it changes. Off by default.
+/// The "Reduce motion" setting (UI-11), « Réduire les animations » of Control Room's
+/// Accessibility page (lot D-26p): when on, a movement is replaced by its result. A program
+/// follows the appearance file (`appearance_config`), which calls `set_reduced` at start-up and
+/// when the setting changes. Off by default. The helpers below (`Appear`, `shake`, `stagger`,
+/// `breath`) read it themselves, through `still`: what is built on them honours it without a
+/// line of its own (lot UX-02).
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Turns "Reduce motion" on or off for the whole process.
@@ -422,11 +424,408 @@ pub fn unless_reduced(duration: Duration) -> Duration {
     if reduced() { Duration::ZERO } else { duration }
 }
 
+thread_local! {
+    /// `still`, chosen for this thread by a test.
+    static STILL: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Chooses for this thread only whether nothing may move, or forgets it: for the tests, the
+/// setting being one switch for the whole process (as `i18n::set_thread_language`).
+pub fn set_thread_still(still: Option<bool>) {
+    STILL.with(|cell| cell.set(still));
+}
+
+/// Whether nothing may move: « Réduire les animations », or « Effets visuels : Aucun ». A
+/// state then changes at once, and what a movement said is said by a text or a color.
+pub fn still() -> bool {
+    STILL
+        .with(std::cell::Cell::get)
+        .unwrap_or_else(|| reduced() || effects() == Effects::None)
+}
+
+/// The durations of the interface, by what they are for (lot UX-02, `docs/design/ux-plan.md`).
+/// A new animation takes its duration here, never a number of its own: a press answers faster
+/// than a hover, a thing leaves faster than it came, and only a change of scene takes longer
+/// than a quarter of a second.
+pub mod tempo {
+    use std::time::Duration;
+
+    /// A control pressed or released.
+    pub const PRESS: Duration = super::PRESS_FADE;
+    /// What must be readable at once: a menu, a tooltip, the lower end of a hover.
+    pub const QUICK: Duration = super::MENU_FADE;
+    /// A hover, a glyph that changes, a color that follows a state.
+    pub const HOVER: Duration = super::FADE;
+    /// A sheet, a page or a window leaving.
+    pub const EXIT: Duration = super::WINDOW_CLOSE;
+    /// A sheet, a page or a window arriving.
+    pub const ENTER: Duration = super::WINDOW_OPEN;
+    /// A change of scene: the curtain of the session, unlocking. Nothing in an application.
+    pub const SCENE: Duration = Duration::from_millis(400);
+}
+
+/// The springs of the interface, by their character (lot UX-02). What has a place or a size
+/// moves on one of them and can be interrupted (`Animation::retarget`).
+pub mod spring {
+    use super::Spring;
+
+    /// Panels, sheets, toasts and pages: a slight overshoot (2 %).
+    pub const GENTLE: Spring = super::OPEN_SPRING;
+    /// Windows that snap, maximize and restore (3 %).
+    pub const STANDARD: Spring = super::SNAP_SPRING;
+    /// What announces or follows the pointer: previews, the selection.
+    pub const BRISK: Spring = super::PREVIEW_SPRING;
+    /// What must never pass its place: the rows of a list, a panel's height.
+    pub const FIRM: Spring = super::LIST_SPRING;
+}
+
+/// How a thing looks at one instant of its arrival or of its leaving: what `Appear` computes,
+/// for `animated::reveal` or any drawing code.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pose {
+    /// From 0 (not there) to 1.
+    pub opacity: f32,
+    /// How far below its place it is drawn, in pixels.
+    pub offset: f32,
+    /// Its scale around its center, 1 at rest.
+    pub scale: f32,
+}
+
+impl Pose {
+    /// In place, whole.
+    pub const REST: Self = Self {
+        opacity: 1.0,
+        offset: 0.0,
+        scale: 1.0,
+    };
+    /// Not there any more.
+    pub const GONE: Self = Self {
+        opacity: 0.0,
+        offset: 0.0,
+        scale: 1.0,
+    };
+
+    pub fn is_rest(self) -> bool {
+        self == Self::REST
+    }
+}
+
+/// How a kind of thing arrives and leaves (lot UX-02): one definition for every sheet, every
+/// page, every toast and every row of the desktop. It arrives on an ease-out, from `rise`
+/// pixels below its place and from the scale `scale`, while it fades in; it leaves on an
+/// ease-in, faster, towards where it came from. While nothing may move (`still`) it is there
+/// at once and gone at once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Appear {
+    /// How far below its place it starts, in pixels.
+    pub rise: f32,
+    /// The scale it starts from.
+    pub scale: f32,
+    pub enter: Duration,
+    pub exit: Duration,
+}
+
+impl Appear {
+    /// A dialog, a sheet, a system prompt: it grows a little into place.
+    pub const SHEET: Self = Self {
+        rise: 0.0,
+        scale: 0.96,
+        enter: tempo::ENTER,
+        exit: tempo::EXIT,
+    };
+    /// The page of an application that replaces another: it rises into place.
+    pub const PAGE: Self = Self {
+        rise: 12.0,
+        scale: 1.0,
+        enter: tempo::ENTER,
+        exit: tempo::HOVER,
+    };
+    /// A toast, a notification, a banner: from its edge.
+    pub const TOAST: Self = Self {
+        rise: 16.0,
+        scale: 1.0,
+        enter: tempo::ENTER,
+        exit: tempo::EXIT,
+    };
+    /// A row arriving in a list (with `stagger` when several arrive together).
+    pub const ROW: Self = Self {
+        rise: 8.0,
+        scale: 1.0,
+        enter: LIST_APPEAR,
+        exit: tempo::HOVER,
+    };
+
+    /// Its look `elapsed` after it arrived.
+    pub fn entering(self, elapsed: Duration) -> Pose {
+        self.entering_when(elapsed, still())
+    }
+
+    /// Its look `elapsed` after it started to leave.
+    pub fn leaving(self, elapsed: Duration) -> Pose {
+        self.leaving_when(elapsed, still())
+    }
+
+    /// Whether its arrival is over `elapsed` after it started: no frame is needed any more.
+    pub fn entered(self, elapsed: Duration) -> bool {
+        still() || elapsed >= self.enter
+    }
+
+    /// Whether it is gone `elapsed` after it started to leave.
+    pub fn left(self, elapsed: Duration) -> bool {
+        still() || elapsed >= self.exit
+    }
+
+    fn entering_when(self, elapsed: Duration, still: bool) -> Pose {
+        if still || elapsed >= self.enter {
+            return Pose::REST;
+        }
+        let t = Ease::OutCubic.apply(elapsed.as_secs_f32() / self.enter.as_secs_f32());
+        Pose {
+            opacity: t,
+            offset: self.rise * (1.0 - t),
+            scale: self.scale + (1.0 - self.scale) * t,
+        }
+    }
+
+    fn leaving_when(self, elapsed: Duration, still: bool) -> Pose {
+        if still || elapsed >= self.exit {
+            return Pose::GONE;
+        }
+        let t = Ease::InQuad.apply(elapsed.as_secs_f32() / self.exit.as_secs_f32());
+        Pose {
+            opacity: 1.0 - t,
+            offset: self.rise * t,
+            scale: 1.0 + (self.scale - 1.0) * t,
+        }
+    }
+}
+
+/// Things that arrive together arrive one after the other, this far apart (lot UX-02).
+pub const STAGGER: Duration = Duration::from_millis(30);
+/// How many of them are told apart: the next ones arrive with the last of these, so that a
+/// long list is never a long wait.
+pub const STAGGERED: usize = 5;
+
+/// How long after the first the thing at `index` starts to arrive. Nothing while nothing may
+/// move.
+pub fn stagger(index: usize) -> Duration {
+    stagger_when(index, still())
+}
+
+fn stagger_when(index: usize, still: bool) -> Duration {
+    if still {
+        return Duration::ZERO;
+    }
+    STAGGER * index.min(STAGGERED - 1) as u32
+}
+
+/// The shake that says no (a refused password, a path that does not exist): how long it lasts.
+pub const SHAKE: Duration = Duration::from_millis(450);
+/// Its swings from one side to the other.
+pub const SHAKES: f32 = 3.0;
+/// Its widest swing for a thing that stands alone on its screen (the lock screen's field).
+pub const SHAKE_WIDE: f32 = 12.0;
+/// Its widest swing for a field among others, in a panel, a sheet or a window.
+pub const SHAKE_FIELD: f32 = 8.0;
+
+/// The horizontal offset of a thing that shakes, `elapsed` after it was refused: `SHAKES`
+/// swings of `amplitude` pixels that die out over `SHAKE`, then 0. Always 0 while nothing may
+/// move: the message next to the field says what the shake would have.
+pub fn shake(elapsed: Duration, amplitude: f32) -> f32 {
+    shake_when(elapsed, amplitude, still())
+}
+
+/// Whether a shake started `elapsed` ago still moves: frames are needed until then.
+pub fn shaking(elapsed: Duration) -> bool {
+    !still() && elapsed < SHAKE
+}
+
+fn shake_when(elapsed: Duration, amplitude: f32, still: bool) -> f32 {
+    let p = elapsed.as_secs_f32() / SHAKE.as_secs_f32();
+    if still || p >= 1.0 {
+        return 0.0;
+    }
+    amplitude * (p * SHAKES * std::f32::consts::TAU).sin() * (1.0 - p)
+}
+
+/// One breath of a placeholder that waits for its content (a skeleton), there and back.
+pub const BREATH: Duration = Duration::from_millis(1400);
+/// The strength of its veil, from the faintest to the strongest.
+pub const BREATH_RANGE: (f32, f32) = (0.05, 0.12);
+
+/// The strength of a skeleton's veil at `now`, the only loop of the interface with the
+/// spinner: a slow breath between the two ends of `BREATH_RANGE`. Its middle, without moving,
+/// while nothing may move.
+pub fn breath(now: Duration) -> f32 {
+    breath_when(now, still())
+}
+
+fn breath_when(now: Duration, still: bool) -> f32 {
+    let (low, high) = BREATH_RANGE;
+    if still {
+        return (low + high) / 2.0;
+    }
+    let phase = (now.as_secs_f32() / BREATH.as_secs_f32()).fract();
+    let wave = (1.0 - (phase * std::f32::consts::TAU).cos()) / 2.0;
+    low + (high - low) * wave
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const ALL: [Spring; 4] = [SNAP_SPRING, OPEN_SPRING, PREVIEW_SPRING, TOGGLE_SPRING];
+
+    #[test]
+    fn the_roles_keep_their_order() {
+        // A press answers before a hover, a thing leaves faster than it came, and only a
+        // scene takes longer than a quarter of a second.
+        let order = [
+            tempo::PRESS,
+            tempo::QUICK,
+            tempo::HOVER,
+            tempo::EXIT,
+            tempo::ENTER,
+            tempo::SCENE,
+        ];
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+        assert!(tempo::ENTER <= Duration::from_millis(250));
+        for appear in [Appear::SHEET, Appear::PAGE, Appear::TOAST, Appear::ROW] {
+            assert!(appear.exit <= appear.enter, "{appear:?}");
+        }
+        // The springs that may overshoot do, slightly; the firm one never passes its place.
+        for gentle in [spring::GENTLE, spring::STANDARD, spring::BRISK] {
+            assert!(gentle.damping_ratio() < 1.0);
+        }
+        let firm = Animation::new(spring::FIRM, 0.0, 1.0, Duration::ZERO);
+        assert!((0..400).all(|t| firm.value(ms(t)) <= 1.001));
+    }
+
+    #[test]
+    fn a_thing_arrives_from_below_and_small_and_ends_in_place() {
+        for appear in [Appear::SHEET, Appear::PAGE, Appear::TOAST, Appear::ROW] {
+            let first = appear.entering_when(Duration::ZERO, false);
+            assert_eq!(first.opacity, 0.0);
+            assert_eq!(first.offset, appear.rise);
+            assert_eq!(first.scale, appear.scale);
+            // It only gets closer to its place, never past it.
+            let poses: Vec<Pose> = (0..=appear.enter.as_millis() as u64)
+                .map(|t| appear.entering_when(ms(t), false))
+                .collect();
+            for pair in poses.windows(2) {
+                assert!(pair[1].opacity >= pair[0].opacity);
+                assert!(pair[1].offset <= pair[0].offset);
+                assert!(pair[1].scale >= pair[0].scale && pair[1].scale <= 1.0);
+            }
+            assert!(appear.entering_when(appear.enter, false).is_rest());
+            assert!(appear.entering_when(appear.enter * 4, false).is_rest());
+            // An ease-out: more than half the way in half the time.
+            assert!(appear.entering_when(appear.enter / 2, false).opacity > 0.8);
+        }
+    }
+
+    #[test]
+    fn a_thing_leaves_towards_where_it_came_from_and_is_gone() {
+        for appear in [Appear::SHEET, Appear::PAGE, Appear::TOAST, Appear::ROW] {
+            assert!(appear.leaving_when(Duration::ZERO, false).is_rest());
+            let half = appear.leaving_when(appear.exit / 2, false);
+            // An ease-in: it lingers while whole, never once nearly transparent.
+            assert!(half.opacity > 0.5 && half.opacity < 1.0, "{half:?}");
+            assert!(half.offset >= 0.0 && half.offset <= appear.rise);
+            assert!(half.scale <= 1.0 && half.scale >= appear.scale);
+            assert_eq!(appear.leaving_when(appear.exit, false), Pose::GONE);
+        }
+    }
+
+    #[test]
+    fn while_nothing_may_move_a_thing_is_there_or_gone_at_once() {
+        for appear in [Appear::SHEET, Appear::PAGE, Appear::TOAST, Appear::ROW] {
+            assert!(appear.entering_when(Duration::ZERO, true).is_rest());
+            assert_eq!(appear.leaving_when(Duration::ZERO, true), Pose::GONE);
+        }
+        assert_eq!(stagger_when(3, true), Duration::ZERO);
+        assert_eq!(shake_when(ms(100), SHAKE_WIDE, true), 0.0);
+        // A skeleton keeps its veil, without breathing.
+        assert_eq!(breath_when(ms(0), true), breath_when(ms(350), true));
+    }
+
+    #[test]
+    fn the_helpers_read_the_setting_themselves() {
+        // What is built on them honours « Réduire les animations » without a line of its own.
+        set_thread_still(Some(true));
+        assert!(still());
+        assert!(Appear::PAGE.entering(Duration::ZERO).is_rest());
+        assert!(Appear::PAGE.entered(Duration::ZERO));
+        assert_eq!(Appear::SHEET.leaving(Duration::ZERO), Pose::GONE);
+        assert!(Appear::SHEET.left(Duration::ZERO));
+        assert_eq!(shake(ms(40), SHAKE_WIDE), 0.0);
+        assert!(!shaking(ms(40)));
+        assert_eq!(stagger(3), Duration::ZERO);
+        assert_eq!(breath(ms(0)), breath(ms(350)));
+
+        set_thread_still(Some(false));
+        assert!(!still());
+        assert!(!Appear::PAGE.entering(Duration::ZERO).is_rest());
+        assert!(!Appear::PAGE.entered(Duration::ZERO) && Appear::PAGE.entered(tempo::ENTER));
+        assert!(Appear::SHEET.leaving(Duration::ZERO).is_rest());
+        assert!(!Appear::SHEET.left(Duration::ZERO) && Appear::SHEET.left(tempo::EXIT));
+        assert!(shake(ms(40), SHAKE_WIDE) > 0.0);
+        assert!(shaking(ms(40)) && !shaking(SHAKE));
+        assert_eq!(stagger(3), STAGGER * 3);
+        assert_ne!(breath(ms(0)), breath(ms(350)));
+        set_thread_still(None);
+    }
+
+    #[test]
+    fn things_that_arrive_together_are_staggered_five_at_most() {
+        assert_eq!(stagger_when(0, false), Duration::ZERO);
+        assert_eq!(stagger_when(1, false), STAGGER);
+        assert_eq!(stagger_when(4, false), STAGGER * 4);
+        // The sixth and the hundredth arrive with the fifth.
+        assert_eq!(stagger_when(5, false), STAGGER * 4);
+        assert_eq!(stagger_when(100, false), STAGGER * 4);
+    }
+
+    #[test]
+    fn the_shake_swings_three_times_dies_out_and_stops() {
+        assert_eq!(shake_when(Duration::ZERO, SHAKE_WIDE, false), 0.0);
+        let offsets: Vec<f32> = (0..SHAKE.as_millis() as u64)
+            .map(|t| shake_when(ms(t), SHAKE_WIDE, false))
+            .collect();
+        // Never wider than asked, on both sides.
+        assert!(offsets.iter().all(|dx| dx.abs() <= SHAKE_WIDE));
+        assert!(offsets.iter().any(|dx| *dx > SHAKE_WIDE * 0.6));
+        assert!(offsets.iter().any(|dx| *dx < -SHAKE_WIDE * 0.5));
+        // Three swings: it crosses its place five times on the way.
+        let sides: Vec<f32> = offsets
+            .iter()
+            .filter(|dx| dx.abs() > 1e-3)
+            .map(|dx| dx.signum())
+            .collect();
+        let crossings = sides.windows(2).filter(|pair| pair[0] != pair[1]).count();
+        assert_eq!(crossings, 5, "{crossings}");
+        // It dies out: the last third is narrower than the first.
+        let widest = |part: &[f32]| part.iter().fold(0.0_f32, |w, dx| w.max(dx.abs()));
+        let third = offsets.len() / 3;
+        assert!(widest(&offsets[2 * third..]) < widest(&offsets[..third]) / 2.0);
+        assert_eq!(shake_when(SHAKE, SHAKE_WIDE, false), 0.0);
+        assert_eq!(shake_when(SHAKE * 3, SHAKE_FIELD, false), 0.0);
+        // A field among others swings less.
+        let at = ms(40);
+        assert!(shake_when(at, SHAKE_FIELD, false) < shake_when(at, SHAKE_WIDE, false));
+    }
+
+    #[test]
+    fn a_skeleton_breathes_between_its_two_ends() {
+        let (low, high) = BREATH_RANGE;
+        assert!((breath_when(Duration::ZERO, false) - low).abs() < 1e-6);
+        assert!((breath_when(BREATH / 2, false) - high).abs() < 1e-4);
+        assert!((breath_when(BREATH, false) - low).abs() < 1e-4);
+        for t in (0..3000).step_by(7) {
+            let veil = breath_when(ms(t), false);
+            assert!(veil >= low - 1e-6 && veil <= high + 1e-6, "{veil} at {t}");
+        }
+    }
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
