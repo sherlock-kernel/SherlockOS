@@ -99,6 +99,29 @@ pub fn sidebar_window<'a, Message: 'a>(
         .into()
 }
 
+/// The list of a sidebar of glass beside `sidebar_window`'s page (Control Room, Evidence):
+/// `content` in `padding`, scrolling over the whole glass, from one edge to the other and down
+/// to its foot, the window's bottom edge when nothing is below it.
+///
+/// Its foot fades into the glass while more of the list lies below (lot Q-193), where the glass
+/// is opaque, and the fade covers the glass to its edges: the compositor cuts it with the window
+/// at its rounded corner, the border over it. On translucent glass, no fade
+/// (`Scroll::fade_into_glass`). The fade was drawn inside the sidebar's padding before, in the
+/// color of the opaque sidebar: a dark band with square ends over the glass, short of the
+/// window's foot and of its rounded corner (lot Q-290).
+pub fn sidebar_list<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: impl Into<iced::Padding>,
+) -> crate::scroll::Scroll<'a, Message> {
+    let content = iced::widget::container(content)
+        .width(Length::Fill)
+        .padding(padding);
+    crate::scroll::scroll(content)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .fade_into_glass()
+}
+
 /// The blur region of glass at `bounds`, in the coordinates of the surface.
 pub fn region(bounds: Rectangle, radius: f32) -> Vec<BlurRegion> {
     let (x, y) = (bounds.x.round() as i32, bounds.y.round() as i32);

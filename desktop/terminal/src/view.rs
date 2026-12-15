@@ -586,12 +586,15 @@ impl App {
         let fold = block.fold();
         if fold.shown > 0 {
             let rows = &block.output.rows[fold.hidden..];
-            body = body.push(crate::output::output(
-                rows,
-                self.font_size,
-                (id, block.id),
-                block.directory.as_deref(),
-            ));
+            body = body.push(
+                crate::output::output(
+                    rows,
+                    self.font_size,
+                    (id, block.id),
+                    block.directory.as_deref(),
+                )
+                .images(pane.images()),
+            );
         }
         if fold.hidden > 0 {
             body = body.push(small_button(
