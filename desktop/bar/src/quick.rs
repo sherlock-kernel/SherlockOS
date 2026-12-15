@@ -18,6 +18,7 @@ use iced::{Alignment, Element, Length, Padding, Task};
 use launcher::source::Power as Command;
 use launcher::system::{NoSession, Session};
 use notifications_config::NotificationsConfig;
+use sherlock_ui::caps_lock::{self, CapsLock};
 use sherlock_ui::component::{self as ui, Trailing};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::motion::Fade;
@@ -280,6 +281,8 @@ pub struct Quick {
     /// The network chosen that needs its password, and the password typed.
     pub joining: Option<Network>,
     pub password: Secret,
+    /// « Verr. Maj activé » under the password while Caps Lock is on (lot D-80d).
+    pub caps_lock: CapsLock,
     /// The network being joined, until its activation ends (`network::ACTIVATION_LIMIT` at
     /// most).
     pub connecting: Option<String>,
@@ -357,6 +360,8 @@ pub enum Message {
     /// « Ouvrir les Réglages » under a network joined from Control Room only (lot D-26n).
     OpenNetworkSettings,
     Password(Secret),
+    /// A key pressed or released: Caps Lock may have changed (lot D-80d).
+    Keys,
     SubmitPassword,
     /// The join of a network ended: joined, its password refused, failed or too long.
     Joined(Network, Result<Outcome, Problem>),
@@ -674,6 +679,9 @@ impl Quick {
             // Started by the bar, which has the programs (`app.rs`).
             Message::OpenNetworkSettings => {}
             Message::Password(typed) => self.password = typed,
+            Message::Keys => {
+                self.caps_lock.refresh();
+            }
             Message::SubmitPassword => return self.submit(),
             Message::Joined(network, result) => return self.joined(network, result),
             Message::Reveal => self.reveal = !self.reveal,
@@ -912,6 +920,7 @@ impl Quick {
         }
         self.forget_typed();
         self.joining = Some(chosen);
+        self.caps_lock.refresh();
         Task::none()
     }
 
@@ -1599,6 +1608,9 @@ impl Quick {
                     .line_height(LineHeight::Relative(typography::LINE_HEIGHT))
                     .style(panels::error_text),
             );
+        } else if self.caps_lock.on() {
+            let tint = color::palette().text_secondary;
+            lines = lines.push(caps_lock::hint(typography::SMALL_SIZE, tint));
         }
         container(lines)
             .padding(Padding {

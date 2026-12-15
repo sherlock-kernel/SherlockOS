@@ -3,16 +3,16 @@
 
 sandbox-isolation-microvm = microVM
 sandbox-isolation-container = conteneur
-sandbox-ready-microvm = Les bacs à sable sont des microVM : chacun a son propre noyau.
+sandbox-ready-microvm = Les bacs à sable sont des microVM : chacun a son propre noyau.
 sandbox-fallback-nokvm = Isolation réduite. Cet ordinateur n'offre pas KVM, le bac à sable partage donc le noyau du système.
 sandbox-fallback-nokrun = Isolation réduite. krun n'est pas installé, le bac à sable partage donc le noyau du système. Réinstalle le module Développement dans Control Room.
 sandbox-no-podman = Podman n'est pas installé. Ajoute le module Développement dans Control Room, page Modules.
 sandbox-no-guest = Le programme des bacs à sable manque. Réinstalle le module Développement dans Control Room.
-sandbox-no-subuid = Ton compte n'a pas de plage d'identifiants subordonnés, et Podman en a besoin pour tourner sans root. Un administrateur peut l'ajouter avec « sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 { $user } ».
-sandbox-not-found = Aucun bac à sable ne s'appelle « { $name } ».
-sandbox-exists = Un bac à sable s'appelle déjà « { $name } ». Choisis un autre nom.
+sandbox-no-subuid = Ton compte n'a pas de plage d'identifiants subordonnés, et Podman en a besoin pour tourner sans root. Un administrateur peut l'ajouter avec « sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 { $user } ».
+sandbox-not-found = Aucun bac à sable ne s'appelle « { $name } ».
+sandbox-exists = Un bac à sable s'appelle déjà « { $name } ». Choisis un autre nom.
 sandbox-invalid-name = Le nom d'un bac à sable a de 1 à 32 lettres minuscules, chiffres et tirets, et commence par une lettre.
-sandbox-invalid-image = Ce nom d'image n'est pas valide. Écris-le comme Docker, par exemple « docker.io/library/debian:stable-slim ».
+sandbox-invalid-image = Ce nom d'image n'est pas valide. Écris-le comme Docker, par exemple « docker.io/library/debian:stable-slim ».
 sandbox-invalid-cpus = Un bac à sable a de 1 à 16 processeurs.
 sandbox-invalid-memory = Un bac à sable a de 256 Mio à 64 Gio de mémoire.
 sandbox-invalid-disk = Un bac à sable a de 1 à 1 024 Gio de disque.
@@ -33,18 +33,18 @@ sandbox-step-pulling = Téléchargement de l'image…
 sandbox-step-network = Préparation du réseau…
 sandbox-step-creating = Création…
 sandbox-step-starting = Démarrage de la machine virtuelle…
-sandbox-made = Bac à sable « { $name } » prêt ({ $isolation }).
-sandbox-stopped = Bac à sable « { $name } » arrêté.
-sandbox-thrown = Bac à sable « { $name } » supprimé.
-sandbox-started = Bac à sable « { $name } » démarré.
-sandbox-frozen = Bac à sable « { $name } » figé.
-sandbox-thawed = Bac à sable « { $name } » repris.
+sandbox-made = Bac à sable « { $name } » prêt ({ $isolation }).
+sandbox-stopped = Bac à sable « { $name } » arrêté.
+sandbox-thrown = Bac à sable « { $name } » supprimé.
+sandbox-started = Bac à sable « { $name } » démarré.
+sandbox-frozen = Bac à sable « { $name } » figé.
+sandbox-thawed = Bac à sable « { $name } » repris.
 sandbox-snapshot-taken = Instantané { $tag } pris.
-sandbox-restored = Bac à sable « { $name } » restauré depuis { $tag }.
+sandbox-restored = Bac à sable « { $name } » restauré depuis { $tag }.
 sandbox-open-hint = Le fichier est dans /suspect, le réseau est coupé. Tape exit ou ferme ce terminal pour tout effacer.
 sandbox-quick-hint = Ce bac à sable est jetable. Tape exit ou ferme ce terminal pour l'effacer.
 sandbox-copied = Fichier copié dans { $path }.
-sandbox-none = Aucun bac à sable. Crée-en un avec « sherlockos-sandbox create <nom> ».
+sandbox-none = Aucun bac à sable. Crée-en un avec « sherlockos-sandbox create <nom> ».
 sandbox-no-snapshot = Aucun instantané.
 sandbox-no-port = Aucun port publié.
 sandbox-column-name = NOM
@@ -63,8 +63,8 @@ sandbox-network-allow = { $count ->
     [one] liste autorisée (1 domaine)
    *[other] liste autorisée ({ $count } domaines)
 }
-sandbox-disk-full = Le disque de « { $name } » a dépassé sa limite. Il a été arrêté.
-sandbox-usage = Utilisation : sherlockos-sandbox <commande> …
+sandbox-disk-full = Le disque de « { $name } » a dépassé sa limite. Il a été arrêté.
+sandbox-usage = Utilisation : sherlockos-sandbox <commande> …
     status                      Ce que les bacs à sable offrent sur cet ordinateur
     ls                          Les bacs à sable
     presets                     Les modèles prêts à l'emploi

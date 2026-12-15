@@ -185,6 +185,49 @@ menus. Proposed change, to approve with the rest of this ADR:
 The NVIDIA card of a hybrid laptop stays asleep: it never drives the screen there, and the
 loader is never given its manifest.
 
+## Amendment (lot Q-294): the choice stays the program's own
+
+The variables live in the process's environment, which every program it starts inherits.
+Programs started without `gpu::for_child` showed it on 15 December 2026: Inquiry's shell (its
+pseudo-terminal is spawned by alacritty, which can only add variables), the files the dock's
+stack opens, and the links of Sherlock's application. On the reference laptop the shell, and everything typed in it or started from it, got
+`VK_DRIVER_FILES=…/radeon_icd.json`: the RTX was hidden from their Vulkan, the opposite of the
+Gaming module's « carte dédiée ». On the test desktop, Inquiry's shell had
+`VK_DRIVER_FILES=…/nvidia_icd.json`, `WGPU_BACKEND`, `WGPU_POWER_PREF`, `ICED_BACKEND` and
+`vk_wsi_force_bgra8_unorm_first`. A shell program started by another without
+`for_child` (a second Inquiry window, Control Room opened by the Store) took the inherited
+values for the user's and gave them back to what it started.
+
+So:
+
+- `apply` also writes `SHERLOCKOS_SHELL_GPU`: the values before, one a line (`NAME` when unset,
+  `NAME=value` otherwise). Its presence says the variables come from our choice; only the names
+  a choice sets or unsets can be given back through it.
+- `apply` first undoes a choice it inherited (the mark), so a shell program's "before" is
+  always the user's; `detect` reads the user's `ICED_BACKEND` the same way.
+- `for_child` gives back the values before and removes the mark; in a program that did not
+  `apply` (`sherlockos-gpu-run`, `sherlockos-autostart`, Sherlock's conversations service) it
+  gives back what the mark says. `child_environment` gives the same list where the spawn is not a
+  `Command`: Inquiry starts the shell through `env -u …` for the variables to unset, and gives
+  the other values in the pseudo-terminal's environment.
+- Every start of a user's program goes through it: the launcher, the dock (its stack too), the
+  bar, Evidence, Control Room, the Games interface (Steam, Heroic and the other launchers, the
+  games), Inquiry (the shell, `-e`, a new window, Sherlock's application), Sherlock's
+  application (its links, its fixes), the Store, the conversations service, `sherlockos-gpu-run`.
+- The session's script removes the choice from its own environment and from the user's systemd
+  manager (`systemctl --user unset-environment`) when its mark or Mesa's
+  `vk_wsi_force_bgra8_unorm_first` is there: nothing of ours exports it, but a manager polluted
+  before (a session started from a terminal, an `import-environment`) is cleaned at the next
+  login. D-Bus on Arch (dbus-broker) starts its services through that manager; a bus of the
+  session's own is started from the cleaned environment.
+- Tests: every path above starts a program that writes down its environment, from a process
+  given the reference laptop's choice (tests without harness, one thread): none of the shell's
+  variables, the user's `DRI_PRIME` back.
+
+The EGL restriction the compositor gives what it launches (`__EGL_VENDOR_LIBRARY_FILENAMES`,
+Mesa's only, lot D-40) is unchanged: it is meant for applications, keeps OpenGL programs off the
+NVIDIA card, and does not touch Vulkan.
+
 ## What would make us reconsider
 
 - The NVIDIA card leaves `suspended` while a shell program starts, renders or stops on the GPU.

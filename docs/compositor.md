@@ -45,6 +45,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/xwayland.rs` | XWayland: startup and shutdown, X11 window manager (`X11Wm`), surface association, clipboard as seen from X11 |
 | `src/clipboard_history/` | Clipboard history of Super + V: what is read of each copy, off the loop, and the history (lot D-42) |
 | `src/x11_keys.rs` | Keys and side buttons given to XWayland for Discord's push to talk while another window has the keyboard (lot J-16) |
+| `src/selection_ask.rs` | Sherlock's key over text just selected: the primary selection of the focused window, read and written in his panel (lot A-49) |
 | `src/x11_paste.rs` | Non-text X11 selections pasted in Wayland, read by the compositor as an X11 client (lot D-29) |
 | `src/dmabuf.rs` | GPU buffers (`zwp_linux_dmabuf_v1`): global with its default feedback, import through the renderer, refusal of a buffer it cannot draw, size check before smithay's (lot D-06) |
 | `src/focus.rs` | Keyboard target: Wayland surface or X11 window |
@@ -1188,6 +1189,15 @@ the window itself and answers (`consent.rs`):
   « Maintenir » button, held for 1.5 s to confirm it. « Autoriser » (or Enter) accepts the
   plan, Escape or « Refuser » refuses it: `{"id", "decision", "held": [bool]}`, `held` naming
   the destructive steps confirmed; one not confirmed is asked again when its call comes.
+- **« Toujours autoriser »** (lot A-59, the amendment of ADR 0031): at the left of the buttons,
+  as plain as « Refuser », for a single action whose tool's name is shown as it came; never for
+  a destructive call nor a plan, and never by a key. A click, once armed, keeps the tool in
+  `sherlock-allowed.conf` (`desktop_config::consent`) and grants the call, with the requests of
+  the same tool waiting behind it; the hint says it can be taken back in Control Room ›
+  Sherlock. The file is read at each request (`State::set_consent_allowed_file`, the session's
+  set by `udev.rs` and `winit.rs`, none in the tests unless they set one): a kept action is
+  granted without the window, a plan of reads and kept actions too. Test
+  `always_allow_keeps_an_action_and_never_a_destructive_call`.
   Tests: `a_plan_is_shown_whole_and_each_destructive_step_is_held_on_its_own` (the sentences
   and the summary); `sherlock_ui::consent_steps` (each template in French and English, a hostile
   value escaped and cut, a value that tries to open a pill of its own); `sherlockd`'s
@@ -3070,7 +3080,11 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   and `XDG_DATA_DIRS`, with `--systemd` on the user's shared bus (the portals are systemd user
   services there), and since lot D-55 the language (`LANG`, `LANGUAGE`, `LC_*` when set) and
   `DCONF_PROFILE`, so that the open and save dialogs follow the session's theme and language
-  (see "Open and save dialogs" in `docs/portal.md`). The setting is never written into the home folder. Reading it from
+  (see "Open and save dialogs" in `docs/portal.md`). Never the shell's renderer choice (lot
+  Q-294, ADR 0018): before anything starts, the script removes it from its own environment and
+  from the user's systemd manager when its mark (`SHERLOCKOS_SHELL_GPU`) or Mesa's
+  `vk_wsi_force_bgra8_unorm_first` is there, so no service, nor an application D-Bus starts,
+  sees only the chip that drives the screen. The setting is never written into the home folder. Reading it from
   `XDG_DATA_DIRS` needs xdg-desktop-portal 1.18 or later (Debian 13 has 1.20).
 - **Screen sharing and screenshots** through the portals are not there yet. Since lot D-28b
   the compositor offers a capture protocol to the shell socket (see "Screen capture"); the

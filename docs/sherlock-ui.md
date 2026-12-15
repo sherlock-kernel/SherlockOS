@@ -57,7 +57,12 @@ adapter that can present, iced falls back to tiny-skia by itself.
 before it, and no `#[tokio::main]` or similar attribute on that `main`.
 
 A command the program starts goes through `gpu::for_child(&mut command)`, which gives it back
-the environment the program was started with, unset variables included.
+the environment the program was started with, unset variables included. The choice is the
+program's own (lot Q-294, ADR 0018's amendment): `apply` writes the values before in
+`SHERLOCKOS_SHELL_GPU`, undoes a choice it inherited from another shell program first, and
+`for_child` removes the mark; a program that draws nothing (`sherlockos-gpu-run`) gives back what
+the mark says. `gpu::child_environment()` is the same list for a spawn that is not a `Command`
+(Inquiry's pseudo-terminal).
 
 Every program of the workspace that draws with iced must do this: sherlock-ui compiles iced with
 wgpu, and Cargo enables it for all of them. The test `tests/renderer_choice.rs` walks the
@@ -187,6 +192,17 @@ frame, with no line of its own. Three rules for what is written beside them:
 
 A question asked of the setting is `motion::still()`, never `motion::reduced()` alone, which
 forgets « Effets visuels : Aucun ».
+
+What still turns or runs when nothing may move, on purpose: a spinner and a progress bar (they
+are the progress itself), what follows the hand (a drag, a scroll, a swipe held), and the
+`Fade::always` marks. What says something by moving says it another way: a wrong password by
+its sentence (no shake), an application that starts by its dot in the dock (no bounce).
+
+A program honours the setting only if it follows the appearance file
+(`appearance_config::follow_themes`, which applies the Accessibility settings to the process
+each time they change). Since lots A-50 and UX-03b every program of the desktop does, Sherlock's
+application, the game mode and the companion included; the screen-share picker reads it when
+it opens. The login screen cannot: nobody is logged in.
 
 ### Other tokens
 
@@ -345,7 +361,15 @@ once unfolded), a quiet toggle the keyboard reaches, which unfolds the line of t
 that failed in an inset block of the code font. Without a line there is no toggle. The rule
 it carries: a program's own line (« exit status: 126 », the last line of `gio` or of
 `docker`) is never the sentence shown, and is never thrown away either. The caller keeps
-`open`. First used by the installer (`docs/installer.md`).
+`open`. Used by the installer (`docs/installer.md`) and by the Lab's containers.
+
+`said` (lot UX-08) names what the line of a tool means, for the programs that say it in
+their words: `said::network` (gvfs's `gio mount`), `said::archive` (`bsdtar`), `said::system`
+(the number of an `io::Error`), `said::docker` (the daemon). Each returns one of a few causes
+or nothing, from the stable words of the line, lowercased; the caller has a sentence for
+each cause and a plain one for nothing. Tested on real lines, and
+`no_sentence_carries_the_line_of_the_tool` holds that no sentence made from a line contains
+any of it, in either language.
 
 **The sixth lot** (lot E-20d): six more pictures of the author, reduced and tinted the same way:
 `Icon::Update` (a circular arrow closing downwards: « Mises à jour » in Control Room's sidebar
@@ -666,6 +690,19 @@ looked at. A pixel-exact comparison would fail the CI at the slightest rendering
   button, the toolbar button, the destructive menu entry and the navigation entries, and its
   snapshot is now 2,400 pixels high.
 
+## Additions of Q-294 (the renderer choice stays the program's)
+
+- **`gpu::MARKER`** (`SHERLOCKOS_SHELL_GPU`), **`gpu::PINNED`**, **`encode`** and **`decode`**:
+  the values before the choice; a mark that names anything else than a variable of the choice,
+  or is malformed, gives nothing back.
+- **`gpu::child_environment()`**: what `for_child` gives, from `apply`'s record or from the mark.
+- **`gpu::children_test`** (hidden): for the tests without harness of the programs that start
+  others: a process given the reference laptop's choice, a program that writes down its
+  environment, and the check that none of the shell's variables reached it.
+- Tests: the mark's round trip and refusals; `tests/gpu_apply.rs` starts itself again without
+  `for_child`, as a second shell program, which undoes the first choice and gives the user's
+  environment to what it starts. It no longer depends on what the shell running it inherited.
+
 ## Additions of D-02 (GPU rendering)
 
 - **`gpu`**: the choice of the renderer, see Renderer. Tested without a GPU: the reference
@@ -892,6 +929,7 @@ lacked, and what UI-01 did:
 | Badge | `badge`, three tones | Nothing | Unchanged |
 | Progress bar | None (boards Demarrage, InstalleurInstallation) | All | `progress_bar`: the Demarrage board's 5 px rail, fill following its value on a spring |
 | Loading indicator | None | All | `spinner`: a green arc turning once every 900 ms (`motion::SPIN`), the only control drawing while still |
+| Loading line | None | All | `busy_line`: the spinner and what is under way, on one line; what a page shows while it reads, in place of a bare « Chargement… » (lot UX-13). Control Room, the Lab and Supplies |
 | Text | `body`, clipped by its container | « … » | `ellipsis` (UI-01a) |
 
 Each one in its states, dark then light (`tests/gallery.rs`, `each_component_renders_in_both_themes`):

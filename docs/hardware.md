@@ -171,7 +171,9 @@ card) and starts the program with the offload variables of the card that does no
 | Another one (`amdgpu`, `i915`, `nouveau`…) | `DRI_PRIME=1` |
 | None (a single card, or no card that is clearly the screen's) | nothing: the program starts unchanged |
 
-With a dedicated card it also removes what the shell's renderer choice sets (ADR 0018):
+Started from a shell program's environment, it first gives back the user's values the
+program's renderer choice replaced (`SHERLOCKOS_SHELL_GPU`, lot Q-294). With a dedicated card it
+also removes what the shell's renderer choice sets (ADR 0018), whoever set it:
 `VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `WGPU_BACKEND`, `WGPU_POWER_PREF`, `ICED_BACKEND`, so that
 the Vulkan loader sees every driver. The program replaces `sherlockos-gpu-run` (`exec`); without
 a program it says its usage and exits with 2, and 127 or 126 when the program cannot be started.

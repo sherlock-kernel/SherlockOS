@@ -121,10 +121,39 @@ on a card is not tried by the CI.
 
 ## Moving the set
 
-1. Read the new versions of `linux`, `linux-lts`, `nvidia-utils` and `broadcom-wl-dkms` in Arch
-   (`https://archive.archlinux.org/packages/`).
-2. Change the lines of `distro/kernels/set`, in a pull request of its own.
-3. The CI builds the modules and boots both kernels; once green, it can be merged.
+Since lot K-04 the set follows Arch by itself, up to the merge:
+
+1. The workflow `Kernel watch` (`.github/workflows/kernel-watch.yml`) runs every day at 05:37 UTC,
+   and by hand. `.github/watch/kernel-watch.py check --write` reads Arch's current `core`,
+   `extra` and `multilib` databases (`geo.mirror.pkgbuild.com`) and moves a line of
+   `distro/kernels/set` only when:
+   - every package `build.sh` downloads for it is at the same version in Arch: `linux` and
+     `linux-headers`; `linux-lts` and `linux-lts-headers`; `nvidia-utils`, `opencl-nvidia`,
+     `lib32-nvidia-utils`, `lib32-opencl-nvidia` and `nvidia-open-dkms`; `broadcom-wl-dkms`. A
+     line half-way through Arch's own update waits;
+   - that version is newer than ours by pacman's rules (never back) and has no epoch;
+   - the Arch Linux Archive already keeps each of those files and its signature, where `build.sh`
+     downloads them from.
+2. When a line moves, it pushes the branch `auto/kernel-set` and opens one pull request, « K-04:
+   the kernel set moves: … », with the comparison in its text; the next runs replace it while it
+   is open, and leave it alone when it carries the same set already (its CI does not run again
+   each day). It then starts `ci-rust.yml`, `ci-boot.yml` and `ci-distro.yml` on the branch: a
+   pull request opened with the CI's own token starts none.
+3. CI distro builds our `nvidia-open`, `nvidia-open-lts`, `broadcom-wl` and `broadcom-wl-lts`
+   for the new kernels (`kernels`), boots the disk and its NVIDIA variant with each kernel, the
+   key, the installation and the upgrade (`image`, `install`, `upgrade`).
+4. **The merge stays a person's**, once `verify`, `checks`, `test-boot` and CI distro's jobs are
+   green: the repository has no auto-merge (`allow_auto_merge` is off), and a merge by the
+   workflow's token would start no workflow on `main`, so `publish` would never run. A red
+   `kernels` usually means that NVIDIA's or Broadcom's sources do not build for the new kernel
+   yet (Arch then holds `nvidia-open-dkms` back, or patches it): the pull request stays open
+   until Arch moves again.
+
+By hand, the same: `python3 -I .github/watch/kernel-watch.py check` prints the comparison,
+`--write` changes the file. Its self-test (`--self-test`, offline: the decisions, the file's
+comments kept, a whole check against a mirror and an archive by `file://`) runs on every pull
+request that changes it. pacman's version comparison and the reading of a database are those of
+`arch-watch.py` (`docs/ci.md`).
 
 The pinned date of `distro/arch/snapshot` moves apart: everything else follows the date, the set
 only follows this file. When the date moves past a newer `linux` than the set's, systems installed

@@ -63,9 +63,9 @@ installer-sherlock-network-required = Sans réseau, je ne peux pas télécharger
 installer-disk-title = Où installer SherlockOS ?
 installer-disk-text = Choisis le disque, puis efface-le entièrement ou garde Windows à côté.
 installer-disk-none = Aucun disque disponible pour installer SherlockOS. La clé d'installation n'est jamais proposée.
-installer-disk-raid = Le disque NVMe n'apparaît pas ? Le mode RAID d'Intel (RST ou VMD) le masque à Linux.
-installer-disk-raid-fix = Redémarre l'ordinateur et ouvre les réglages du BIOS (souvent F2 ou Suppr au démarrage). Règle « SATA Mode » sur AHCI ou désactive « VMD Controller ». Enregistre, puis redémarre sur la clé.
-installer-disk-raid-windows = Windows est installé ? Prépare-le avant, sinon il ne démarrera plus : suspends BitLocker s'il est actif, puis tape { "bcdedit /set {current} safeboot minimal" } dans un terminal administrateur. Change le réglage, laisse Windows démarrer en mode sans échec, tape { "bcdedit /deletevalue {current} safeboot" } et redémarre.
+installer-disk-raid = Le disque NVMe n'apparaît pas ? Le mode RAID d'Intel (RST ou VMD) le masque à Linux.
+installer-disk-raid-fix = Redémarre l'ordinateur et ouvre les réglages du BIOS (souvent F2 ou Suppr au démarrage). Règle « SATA Mode » sur AHCI ou désactive « VMD Controller ». Enregistre, puis redémarre sur la clé.
+installer-disk-raid-windows = Windows est installé ? Prépare-le avant, sinon il ne démarrera plus : suspends BitLocker s'il est actif, puis tape { "bcdedit /set {current} safeboot minimal" } dans un terminal administrateur. Change le réglage, laisse Windows démarrer en mode sans échec, tape { "bcdedit /deletevalue {current} safeboot" } et redémarre.
 installer-disk-windows = Windows est installé sur ce disque.
 installer-disk-blank = Disque vide
 installer-disk-removable = Disque amovible
@@ -140,7 +140,7 @@ installer-sherlock-installing = J'installe tout. Ça prend quelques minutes.
 installer-sherlock-failed = Désolé, l'installation a échoué. Le journal est dans /var/log/sherlockos-install.log.
 
 installer-done-title = Installation terminée
-installer-done-text = SherlockOS est installé. Clique sur « Redémarrer », puis retire la clé quand l'écran s'éteint.
+installer-done-text = SherlockOS est installé. Clique sur « Redémarrer », puis retire la clé quand l'écran s'éteint.
 installer-sherlock-done = Bravo ! On se retrouve après le redémarrage.
 
 # La mise en page de la première mise en route (lot S-21d).
@@ -151,7 +151,7 @@ installer-language-en-detail = English — United States
 installer-disk-mode-erase = Effacer tout le disque
 installer-disk-mode-beside = Garder Windows à côté
 installer-disk-erase-windows = Windows et tous les fichiers de ce disque seront effacés. Sauvegarde tes fichiers avant de continuer.
-installer-disk-erase-data = Tout ce qui est sur ce disque sera effacé : fichiers, photos, autres systèmes. Sauvegarde tes fichiers avant de continuer.
+installer-disk-erase-data = Tout ce qui est sur ce disque sera effacé : fichiers, photos, autres systèmes. Sauvegarde tes fichiers avant de continuer.
 installer-disk-legend = { $name } · { $size }
 installer-disk-free = Libre
 installer-disk-other = Autres données

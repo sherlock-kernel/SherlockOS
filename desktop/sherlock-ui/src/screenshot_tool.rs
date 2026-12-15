@@ -202,6 +202,12 @@ pub const THUMBNAIL_MARGIN: f32 = 20.0;
 pub const THUMBNAIL_RADIUS: f32 = 10.0;
 pub const THUMBNAIL_VISIBLE: Duration = Duration::from_secs(5);
 pub const THUMBNAIL_DISMISS: f64 = 0.35;
+/// Sherlock's button on the thumbnail (lot A-49): its side, and its inset from the thumbnail's
+/// top left corner. Round, his logo on a dark glass, as on the dock.
+pub const THUMBNAIL_ASK: f32 = 28.0;
+pub const THUMBNAIL_ASK_INSET: f32 = 8.0;
+/// The logo's side in the button.
+pub const THUMBNAIL_ASK_LOGO: f32 = 20.0;
 /// A press that moves less than this is a click.
 pub const CLICK_SLOP: f64 = 4.0;
 
@@ -771,6 +777,14 @@ pub fn thumbnail(screen: &Rect, size: (u32, u32), slide: f64) -> Rect {
     )
 }
 
+/// Sherlock's button on `thumb` (lot A-49): in its top left corner, smaller on a small
+/// thumbnail so that the image still shows around it.
+pub fn thumbnail_ask(thumb: &Rect) -> Rect {
+    let inset = f64::from(THUMBNAIL_ASK_INSET);
+    let side = f64::from(THUMBNAIL_ASK).min((thumb.w.min(thumb.h) - 2.0 * inset).max(0.0) / 2.0);
+    Rect::new(thumb.x + inset, thumb.y + inset, side, side)
+}
+
 /// How far the thumbnail must be slid to be out of `screen`.
 pub fn thumbnail_out(thumb: &Rect, screen: &Rect) -> f64 {
     screen.right() - thumb.x + metrics::SHADOW_BLUR as f64 / 2.0
@@ -1092,6 +1106,19 @@ mod tests {
         // A tall image keeps its height bounded.
         let tall = thumbnail(&screen(1920.0, 1080.0), (100, 2000), 0.0);
         assert!((tall.h - f64::from(THUMBNAIL)).abs() < 1e-9 && tall.w >= 24.0);
+    }
+
+    #[test]
+    fn sherlock_s_button_sits_inside_the_thumbnail_s_corner() {
+        let thumb = thumbnail(&screen(1920.0, 1080.0), (1920, 1080), 0.0);
+        let ask = thumbnail_ask(&thumb);
+        assert!((ask.w - f64::from(THUMBNAIL_ASK)).abs() < 1e-9 && ask.w == ask.h);
+        assert!((ask.x - thumb.x - f64::from(THUMBNAIL_ASK_INSET)).abs() < 1e-9);
+        assert!(ask.right() < thumb.right() && ask.bottom() < thumb.bottom());
+        // A thin image: the button shrinks to leave it room.
+        let thin = thumbnail(&screen(1920.0, 1080.0), (2000, 100), 0.0);
+        let small = thumbnail_ask(&thin);
+        assert!(small.w <= thin.h / 2.0 && small.bottom() < thin.bottom());
     }
 
     #[test]

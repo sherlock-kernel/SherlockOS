@@ -1208,6 +1208,7 @@ dependencies = [
  "system-services",
  "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
  "zbus",
 ]
 
@@ -2623,6 +2624,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
 ]
 
 [[package]]
@@ -3509,8 +3511,10 @@ dependencies = [
  "iced",
  "iced_exwlshell",
  "iced_test",
+ "icon-theme",
  "libloading",
  "memmap2",
+ "mime-apps",
  "rustix 1.1.6",
  "shell-protocol",
  "sherlock-ui",
@@ -4108,6 +4112,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sherlock-ui",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
