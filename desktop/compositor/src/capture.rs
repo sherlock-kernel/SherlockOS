@@ -463,7 +463,7 @@ impl State {
         match target {
             Some(target) => {
                 let options = Options::default();
-                self.take_with(&target, None, &options, false);
+                self.take_with(&target, None, &options, Destination::SaveAndCopy, false);
             }
             None => tracing::info!(?kind, "screenshot: nothing to take"),
         }
@@ -482,12 +482,13 @@ impl State {
     }
 
     /// Draws `target`, cut to `crop`, and hands it to the worker with the choices of
-    /// `options`; a window with its `shadow`.
+    /// `options`, saved or only copied as `destination` says; a window with its `shadow`.
     pub(crate) fn take_with(
         &mut self,
         target: &Target,
         crop: Option<Rectangle<i32, Physical>>,
         options: &Options,
+        destination: Destination,
         shadow: bool,
     ) {
         let mut image = self.draw_target(target);
@@ -516,7 +517,7 @@ impl State {
                 self.capture.serial += 1;
                 let job = Job {
                     image,
-                    destination: options.destination,
+                    destination,
                     folder: options.folder,
                     shadow: (shadow && matches!(target, Target::Window(_))).then_some(scale),
                     scale,
