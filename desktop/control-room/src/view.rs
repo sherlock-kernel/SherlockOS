@@ -501,10 +501,7 @@ pub(crate) fn leading_icon<'a>(icon: Icon) -> Element<'a, Message> {
 
 /// An action under way: a turning arc and what is being done, on one line.
 pub(crate) fn busy_line<'a>(what: impl IntoFragment<'a>) -> Element<'a, Message> {
-    row![ui::spinner(metrics::SPINNER), ui::description(what)]
-        .spacing(metrics::GAP_ICON)
-        .align_y(Alignment::Center)
-        .into()
+    ui::busy_line(what)
 }
 
 /// A failure: the warning picture and what happened, in the salmon colour, so that it is not
