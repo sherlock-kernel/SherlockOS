@@ -3227,8 +3227,10 @@ name = "owly-session"
 version = "2027.0.0"
 dependencies = [
  "base64",
+ "libc",
  "serde_json",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -3951,6 +3953,7 @@ name = "sherlock-app"
 version = "2027.0.0"
 dependencies = [
  "appearance-config",
+ "desktop-config",
  "iced",
  "iced_exwlshell",
  "iced_test",
