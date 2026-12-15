@@ -32,6 +32,8 @@ pub const HIGH: Tr = Tr("dynamic-lock-high");
 pub const STATE_BLUETOOTH_OFF: Tr = Tr("dynamic-lock-state-bluetooth-off");
 pub const STATE_NO_ADAPTER: Tr = Tr("dynamic-lock-state-no-adapter");
 pub const STATE_STOPPED: Tr = Tr("dynamic-lock-state-stopped");
+/// After the line of the phone the dynamic lock watches, on the Bluetooth page (lot DL-05).
+pub const WATCHED: Tr = Tr("dynamic-lock-watched");
 /// The search words of the page's settings.
 pub const WORDS: Tr = Tr("dynamic-lock-words");
 
