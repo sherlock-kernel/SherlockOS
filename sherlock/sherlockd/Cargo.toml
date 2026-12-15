@@ -58,6 +58,9 @@ games = { path = "../../desktop/games" }
 # The store's catalog (ST-07): the applications the packages server searches, reads and
 # plans (workspace crate).
 app-catalog = { path = "../../desktop/app-catalog" }
+# The user's sandboxes of the Lab (L-32, ADR 0069): listed, a command run in one, through the
+# engine the Lab uses (workspace crate); it answers « not installed » without Podman.
+sandbox-engine = { path = "../../desktop/sandbox-engine" }
 # Sherlock's single state, which its presences follow (A-24): standard library only.
 sherlock-state = { path = "../sherlock-state" }
 # The local memory's file (A-23), shared with Control Room (workspace crate).

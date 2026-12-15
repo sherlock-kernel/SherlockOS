@@ -133,6 +133,7 @@ INTERFACE_NAMES = {
     "envoyer_notification", "titre",
     "lister_bacs", "creer_bac", "donner_dossier_bac", "donner_reseau_bac", "executer_dans_bac",
     "executer_dans_bac_ouvert", "lire_fichier_bac", "ecrire_fichier_bac", "jeter_bac",
+    "lister_bacs_labo", "executer_dans_bac_labo",
     "commande", "delai", "ecriture",
 }
 

@@ -279,6 +279,10 @@ pub(crate) fn tools() -> Vec<Value> {
             "annotations": Declared::Read.annotations(),
         }),
     ]
+    .into_iter()
+    // The user's own sandboxes, those of the Lab (lot L-32, ADR 0069).
+    .chain(crate::lab_sandboxes::tools())
+    .collect()
 }
 
 /// Serves the requests of standard input until it closes, after throwing away the sandboxes
@@ -328,12 +332,16 @@ fn call(
         "executer_dans_bac" | "executer_dans_bac_ouvert" => &["bac", "commande", "delai"],
         "lire_fichier_bac" => &["bac", "chemin"],
         "ecrire_fichier_bac" => &["bac", "chemin", "contenu"],
+        lab if crate::lab_sandboxes::owns(lab) => crate::lab_sandboxes::arguments(lab),
         _ => return Err(String::from("outil inconnu")),
     };
     if let Some(unknown) = map.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(format!("argument inconnu : {}", plain(unknown, 64)));
     }
     let text = |key: &str| map.get(key).and_then(Value::as_str);
+    if crate::lab_sandboxes::owns(name) {
+        return crate::lab_sandboxes::call(&sandbox_engine::Engine::system(), name, map);
+    }
     if name == "lister_bacs" {
         return Ok(list(places));
     }

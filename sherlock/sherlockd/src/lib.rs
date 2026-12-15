@@ -40,6 +40,7 @@ pub mod files_server;
 pub mod folders;
 pub mod games;
 pub mod games_server;
+pub mod lab_sandboxes;
 pub mod mcp;
 pub mod memory;
 pub mod model;
