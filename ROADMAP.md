@@ -264,8 +264,8 @@ on the desktop, is still to be checked on the reference laptop.
 | E-31 | « Propriétés »'s captures held still: fixed dates, place and owner, no tolerance | Done (#1080) |
 | E-32 | « Réseau » by names: mDNS, WS-Discovery metadata, NetBIOS, reverse DNS, kept a while; only machines that share over SMB; the first 5, the others behind « Tous les appareils »; the address on hover, an icon by kind | Done (#1085) |
 | E-33 | Servers by address through gvfs (ADR 0069): « Se connecter à un serveur… » (Ctrl+K) for SFTP, FTP, FTPS, WebDAV and SMB, by address or by fields; the server's identity asked; the password in the keyring; « Serveurs » in the sidebar with disconnect | In review |
-| E-34 | Remote folders browsed as local ones: deleting for good after a question, rereading after each operation, no thumbnails, counts or git over the network, « Ouvrir un terminal ici » with ssh | Planned |
-| E-35 | Saved servers in « Serveurs » with their state, SSH hosts shared with Inquiry (`remote-hosts`), « Se connecter » on the network's machines | Planned |
+| E-34 | Remote folders browsed as local ones: the server's name in the path bar, deleting for good after a question, no thumbnails, counts, git nor watching over the network, « Ouvrir un terminal ici » with ssh on the server | In review |
+| E-35 | Saved servers in « Serveurs » with their state, the SFTP ones being the desktop's SSH hosts shared with Inquiry (`remote-hosts`); servers mounted by other programs listed; network machines announcing SFTP open the sheet; an address typed in the path field connects | In review |
 | E-36 | Tests against throwaway local servers (SFTP, FTP, WebDAV) with gvfs in the CI | Planned |
 | E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | In review |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
@@ -397,6 +397,7 @@ Code and Docker.
 | A-51 | Sherlock's application (2/4): an ended stream of steps folds into one line (« 3 étapes », a check or a cross) that opens it; live, each step shows, the consent waiting in amber in place (the consent window stays the compositor's, ADR 0058) | Done |
 | A-52 | Sherlock's application (3/4): the list's rows with their actions on hover and a right click (pin, rename, delete), the search's matches highlighted | Planned |
 | A-53 | Sherlock's application (4/4): a settings panel, the model and the effort of Claude Code (`sherlockd` passes `--model`) | Planned |
+| A-54 | The launcher started by a key opens with « Récents » too: it computed them only when a resident launcher was shown again | Done |
 | P-03 | The Sherlock panel measured: his words as they are written, his frames spared at rest | Done (#718) |
 
 ## J5 and J6: our own base

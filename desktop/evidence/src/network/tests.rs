@@ -458,6 +458,7 @@ fn servers_are_sorted_named_first_then_by_address() {
         host: a.into(),
         address: Some(ip(a)),
         kind: Kind::Computer,
+        ..Server::default()
     };
     let named = |n: &str| Server {
         name: n.into(),
@@ -493,4 +494,85 @@ fn names_kept_are_bounded() {
     assert_eq!(names.0.len(), 1);
     assert_eq!(names.get(ip("192.168.0.1"), later), Some(Some("x".into())));
     assert_eq!(names.get(ip("192.168.0.2"), later), None);
+}
+
+/// Lot E-35: SFTP and SSH services mark the SMB machine that announces them, with their port,
+/// and list the machines that share only over SFTP.
+#[test]
+fn sftp_services_mark_or_add_their_machines() {
+    let srv_port = |host: &str, port: u16| {
+        let mut data = vec![0, 0, 0, 0];
+        data.extend(port.to_be_bytes());
+        data.extend(name(host));
+        data
+    };
+    let mut records = Records::default();
+    records.read(&answer(&[
+        record(&name("_smb._tcp.local"), 12, &name("NAS._smb._tcp.local")),
+        record(&name("NAS._smb._tcp.local"), 33, &srv("nas.local")),
+        record(
+            &name("_sftp-ssh._tcp.local"),
+            12,
+            &name("NAS._sftp-ssh._tcp.local"),
+        ),
+        record(
+            &name("NAS._sftp-ssh._tcp.local"),
+            33,
+            &srv_port("nas.local", 22),
+        ),
+        record(&name("_ssh._tcp.local"), 12, &name("pi._ssh._tcp.local")),
+        record(&name("pi._ssh._tcp.local"), 33, &srv_port("pi.local", 2222)),
+        record(&name("pi.local"), 1, &[10, 0, 0, 7]),
+        // The same machine by its two services: once.
+        record(
+            &name("_sftp-ssh._tcp.local"),
+            12,
+            &name("pi._sftp-ssh._tcp.local"),
+        ),
+        record(
+            &name("pi._sftp-ssh._tcp.local"),
+            33,
+            &srv_port("pi.local", 2222),
+        ),
+    ]));
+    let mut servers = records.smb_servers();
+    // A WS-Discovery machine found by its address alone gets the SFTP of that address too.
+    servers.push(Server {
+        name: "PC-ADA".into(),
+        host: "10.0.0.9".into(),
+        address: Some(ip("10.0.0.9")),
+        ..Server::default()
+    });
+    let mut sftp = records.sftp_servers();
+    assert_eq!(sftp.len(), 2);
+    sftp.push(Server {
+        name: "pc-ada".into(),
+        host: "pc-ada.local".into(),
+        address: Some(ip("10.0.0.9")),
+        sftp: Some(22),
+        sftp_only: true,
+        ..Server::default()
+    });
+    add_sftp(&mut servers, sftp);
+    let seen: Vec<(&str, Option<u16>, bool)> = servers
+        .iter()
+        .map(|s| (s.host.as_str(), s.sftp, s.sftp_only))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("nas.local", Some(22), false),
+            ("10.0.0.9", Some(22), false),
+            ("pi.local", Some(2222), true),
+        ]
+    );
+    assert_eq!(
+        servers[2].sftp_address().map(|a| a.uri()).as_deref(),
+        Some("sftp://pi.local:2222/")
+    );
+    assert_eq!(
+        servers[0].sftp_address().map(|a| a.uri()).as_deref(),
+        Some("sftp://nas.local/")
+    );
+    assert_eq!(servers[1].uri(), "smb://10.0.0.9/");
 }

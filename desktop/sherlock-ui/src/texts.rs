@@ -192,7 +192,22 @@ pub mod evidence {
     }
     pub const SERVER_IDENTITY_ACCEPT: Tr = Tr("evidence-server-identity-accept");
     pub const SERVERS: Tr = Tr("evidence-servers");
+    /// Deleting on a server, which has no trash (lot E-34).
+    pub const DELETE_FOR_GOOD_QUESTION: Tr = Tr("evidence-delete-for-good-question");
+    pub fn delete_for_good_detail(count: usize) -> String {
+        crate::t!("evidence-delete-for-good-detail", count = count)
+    }
+    pub const DELETE_FOR_GOOD: Tr = Tr("evidence-delete-for-good");
+    pub const DELETE_FOR_GOOD_MENU: Tr = Tr("evidence-delete-for-good-menu");
+    pub fn deleted(count: usize) -> String {
+        crate::t!("evidence-deleted", count = count)
+    }
     pub const DISCONNECT: Tr = Tr("evidence-disconnect");
+    /// A saved server not connected, and forgetting one (lot E-35).
+    pub const NOT_CONNECTED: Tr = Tr("evidence-not-connected");
+    pub const FORGET_SERVER: Tr = Tr("evidence-forget-server");
+    /// A network machine's menu, when it announces SFTP (lot E-35).
+    pub const CONNECT_SFTP: Tr = Tr("evidence-connect-sftp");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");
@@ -572,6 +587,7 @@ pub mod evidence {
         }
     }
     pub const TAKEN_DETAIL: Tr = Tr("evidence-taken-detail");
+    pub const TAKEN_DETAIL_SERVER: Tr = Tr("evidence-taken-detail-server");
     pub const REPLACE: Tr = Tr("evidence-replace");
     pub const KEEP_BOTH: Tr = Tr("evidence-keep-both");
     pub const SKIP: Tr = Tr("evidence-skip");

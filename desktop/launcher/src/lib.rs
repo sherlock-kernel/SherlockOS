@@ -251,7 +251,9 @@ fn launcher() -> (Launcher, oneshot::Receiver<usize>) {
         .with_presences(desktop_config::sherlock::config_file(|key| {
             std::env::var_os(key)
         }))
-        .with_recents(recents::Recents::path());
+        .with_recents(recents::Recents::path())
+        // Its first opening shows « Récents » too: before the surface takes its height.
+        .idle();
     (launcher, walked)
 }
 
