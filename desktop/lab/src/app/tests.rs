@@ -300,6 +300,14 @@ fn captures_of_the_lab() {
         for (name, size) in [("1080p", (1920.0, 1080.0)), ("small", (760.0, 520.0))] {
             capture(&list, &format!("containers-{theme}-{name}"), size);
         }
+        // The images on a large screen, the volumes in a small window (lot L-20).
+        let (mut kept, dir, _) = on_shelf(Shelf::Images);
+        capture(&kept, &format!("images-{theme}-1080p"), (1920.0, 1080.0));
+        let _ = kept.update(dock(Dock::Shelf(Shelf::Volumes)));
+        let found = docker_engine::resources::read(&kept.paths.socket);
+        let _ = kept.update(dock(Dock::Read(found.map(Box::new))));
+        capture(&kept, &format!("volumes-{theme}-small"), (760.0, 520.0));
+        let _ = std::fs::remove_dir_all(&dir);
         // The form open on the agent and the frozen one's timeline on a large screen; the list
         // alone in a small window.
         let mut sandboxes = with_sandboxes();
@@ -551,6 +559,351 @@ fn the_logs_are_read_followed_and_closed() {
     assert!(!shows(&app, "other"), "another container's lines are left");
     let _ = app.update(Message::CloseLogs);
     assert!(shows(&app, "shop-db-1"), "the list again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What `/system/df` and `/networks` answer: three images (one used, one untagged), two
+/// volumes (one mounted), Docker's bridge and a Compose network.
+fn kept() -> Vec<(String, u16, String)> {
+    let df = serde_json::json!({
+        "LayersSize": 2_000_000_000_u64,
+        "Images": [
+            { "Id": format!("sha256:{}", id("1a")), "RepoTags": ["python:3.13-slim"],
+              "Size": 150_000_000, "Created": 1_765_000_000, "Containers": 2 },
+            { "Id": format!("sha256:{}", id("2b")), "RepoTags": ["node:22", "node:lts"],
+              "Size": 1_000_000_000, "Created": 1_765_200_000, "Containers": 0 },
+            { "Id": format!("sha256:{}", id("3c")), "RepoTags": ["<none>:<none>"],
+              "Size": 150_000_000, "Created": 1_764_000_000, "Containers": 0 },
+        ],
+        "Volumes": [
+            { "Name": "shop_db", "Driver": "local",
+              "Labels": { "com.docker.compose.project": "shop" },
+              "UsageData": { "Size": 42_000_000, "RefCount": 1 } },
+            { "Name": "abandoned", "Driver": "local",
+              "UsageData": { "Size": 9_000_000, "RefCount": 0 } },
+        ],
+        "BuildCache": [{ "Size": 300_000_000, "Shared": false }],
+    });
+    let networks = serde_json::json!([
+        { "Id": id("b1"), "Name": "bridge", "Driver": "bridge", "Containers": {} },
+        { "Id": id("c2"), "Name": "shop_default", "Driver": "bridge",
+          "Containers": { "x": {} } },
+        { "Id": id("d3"), "Name": "old_default", "Driver": "bridge", "Containers": {} },
+    ]);
+    let mut answers = running();
+    answers.push(("/system/df".into(), 200, df.to_string()));
+    answers.push(("/networks".into(), 200, networks.to_string()));
+    answers
+}
+
+/// The Lab on the shelf `shelf`, what Docker keeps read from the fake.
+fn on_shelf(shelf: Shelf) -> (App, PathBuf, Arc<Mutex<Vec<String>>>) {
+    let dir = folder("shelf");
+    let paths = paths(&dir, true);
+    let log = Arc::new(Mutex::new(Vec::new()));
+    fake_docker(&paths.socket, kept(), log.clone());
+    let engine = docker_engine::read(&paths);
+    let found = docker_engine::resources::read(&paths.socket);
+    let mut app = lab(paths);
+    let _ = app.update(Message::Read(Box::new(engine)));
+    app.now = 1_765_290_000;
+    let _ = app.update(Message::Docker(Dock::Shelf(shelf)));
+    assert!(shows(&app, "Lecture de ce que Docker garde…"));
+    let _ = app.update(Message::Docker(Dock::Read(found.map(Box::new))));
+    (app, dir, log)
+}
+
+fn dock(message: Dock) -> Message {
+    Message::Docker(message)
+}
+
+#[test]
+fn images_are_a_shelf_removed_pruned_and_pulled() {
+    use docker_engine::resources::Removal;
+    let (mut app, dir, _) = on_shelf(Shelf::Images);
+    for line in [
+        "Images 2 Go · volumes 51 Mo · cache de build 300 Mo",
+        "node:22, node:lts",
+        "1 Go · inutilisée · il y a 1 jour",
+        "python:3.13-slim",
+        "150 Mo · utilisée par 2 conteneurs · il y a 3 jours",
+        "Sans nom (3c0000000000)",
+        "Supprimer les images inutilisées",
+        "Vider le cache de build",
+        "Télécharger une image",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    // « Supprimer » of a used image is not asked; of an unused one, it asks first.
+    let python = Removal::Image(format!("sha256:{}", id("1a")));
+    let _ = app.update(dock(Dock::Ask(python)));
+    assert_eq!(app.docker.confirm, None, "used by two containers");
+    let node = Removal::Image(format!("sha256:{}", id("2b")));
+    let _ = app.update(dock(Dock::Ask(node.clone())));
+    assert!(shows(&app, "Supprimer node:22, node:lts ?"));
+    let _ = app.update(dock(Dock::Cancel));
+    assert!(!shows(&app, "Supprimer node:22, node:lts ?"));
+    let _ = app.update(dock(Dock::Ask(node.clone())));
+    let _ = app.update(dock(Dock::Confirm));
+    assert_eq!(app.docker.removing, Some(node.clone()));
+    let _ = app.update(dock(Dock::Ask(Removal::Cache)));
+    assert_eq!(app.docker.confirm, None, "one removal at a time");
+    let _ = app.update(dock(Dock::Removed(node, Ok(0))));
+    assert!(shows(&app, "Supprimé."));
+
+    // A prune says what it asks and what it freed; Docker's refusal is said.
+    let _ = app.update(dock(Dock::Ask(Removal::UnusedImages)));
+    assert!(shows(
+        &app,
+        "Supprimer toutes les images qu'aucun conteneur n'utilise ? Il faudra les télécharger de nouveau."
+    ));
+    let _ = app.update(dock(Dock::Confirm));
+    let _ = app.update(dock(Dock::Removed(
+        Removal::UnusedImages,
+        Ok(2_000_000_000),
+    )));
+    assert!(shows(&app, "2 Go libérés."));
+    let _ = app.update(dock(Dock::Ask(Removal::Cache)));
+    let _ = app.update(dock(Dock::Confirm));
+    let _ = app.update(dock(Dock::Removed(
+        Removal::Cache,
+        Err(Failure::Refused("builder busy".into())),
+    )));
+    assert!(shows(&app, "Docker a refusé : builder busy"));
+
+    // A pull: a name Docker could not take is said at once; one that it can, pulled.
+    let _ = app.update(dock(Dock::PullName("Python 3".into())));
+    let _ = app.update(dock(Dock::Pull));
+    assert_eq!(app.docker.pulling, None);
+    assert!(shows(
+        &app,
+        "Un nom d'image s'écrit en minuscules, comme python:3.13-slim ou ghcr.io/org/app:v1."
+    ));
+    let _ = app.update(dock(Dock::PullName("alpine:3.22".into())));
+    let _ = app.update(dock(Dock::Pull));
+    assert_eq!(app.docker.pulling.as_deref(), Some("alpine:3.22"));
+    assert!(shows(&app, "Téléchargement de alpine:3.22…"));
+    let _ = app.update(dock(Dock::Pulled("alpine:3.22".into(), Ok(()))));
+    assert!(shows(&app, "alpine:3.22 est téléchargée."));
+    assert!(app.docker.pull.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_a_container_uses_and_docker_s_own_network_stay() {
+    let (mut app, dir, _) = on_shelf(Shelf::Volumes);
+    for line in [
+        "shop_db",
+        "42 Mo · monté par un conteneur · projet shop",
+        "abandoned",
+        "9 Mo · inutilisé",
+        "Supprimer les volumes inutilisés",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    use docker_engine::resources::Removal;
+    let _ = app.update(dock(Dock::Ask(Removal::Volume("shop_db".into()))));
+    assert_eq!(app.docker.confirm, None, "mounted");
+    let _ = app.update(dock(Dock::Ask(Removal::Volume("abandoned".into()))));
+    assert!(shows(&app, "Supprimer abandoned ?"));
+    let _ = app.update(dock(Dock::Cancel));
+    let _ = app.update(dock(Dock::Shelf(Shelf::Networks)));
+    let found = docker_engine::resources::read(&app.paths.socket);
+    let _ = app.update(dock(Dock::Read(found.map(Box::new))));
+    for line in [
+        "old_default",
+        "bridge · aucun conteneur",
+        "shop_default",
+        "bridge · un conteneur",
+        "bridge · réseau de Docker",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    for (network, asked) in [(id("b1"), false), (id("c2"), false), (id("d3"), true)] {
+        let _ = app.update(dock(Dock::Ask(Removal::Network(network))));
+        assert_eq!(app.docker.confirm.is_some(), asked);
+        let _ = app.update(dock(Dock::Cancel));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_docker_is_asked_to_remove_prune_and_pull() {
+    use docker_engine::resources::{Removal, pull, remove};
+    let dir = folder("prune");
+    let socket = dir.join("docker.sock");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let image = format!("sha256:{}", id("2b"));
+    fake_docker(
+        &socket,
+        vec![
+            (format!("/images/{image}"), 200, "[]".into()),
+            (
+                "/images/prune?filters=%7B%22dangling%22%3A%5B%22false%22%5D%7D".into(),
+                200,
+                r#"{"SpaceReclaimed":1250000000}"#.into(),
+            ),
+            (
+                "/volumes/abandoned".into(),
+                409,
+                r#"{"message":"volume is in use"}"#.into(),
+            ),
+            (
+                "/images/create?fromImage=alpine&tag=3.22".into(),
+                200,
+                "{\"status\":\"Pulling from library/alpine\"}\n{\"status\":\"Downloaded\"}\n"
+                    .into(),
+            ),
+            ("/images/alpine:3.22/json".into(), 200, "{}".into()),
+            (
+                "/images/create?fromImage=nope&tag=latest".into(),
+                200,
+                "{\"error\":\"pull access denied for nope\"}\n".into(),
+            ),
+        ],
+        log.clone(),
+    );
+    assert_eq!(remove(&socket, &Removal::Image(image.clone())), Ok(0));
+    assert_eq!(remove(&socket, &Removal::UnusedImages), Ok(1_250_000_000));
+    assert_eq!(
+        remove(&socket, &Removal::Volume("abandoned".into())),
+        Err(Failure::Refused("volume is in use".into()))
+    );
+    assert_eq!(pull(&socket, "alpine:3.22"), Ok(()));
+    assert_eq!(
+        pull(&socket, "nope"),
+        Err(Failure::Refused("pull access denied for nope".into()))
+    );
+    let lines = log.lock().unwrap().clone();
+    assert_eq!(lines[0], format!("DELETE /v1.41/images/{image} HTTP/1.1"));
+    assert!(lines[1].starts_with("POST /v1.41/images/prune?filters="));
+    assert_eq!(lines[2], "DELETE /v1.41/volumes/abandoned HTTP/1.1");
+    assert_eq!(
+        lines.len(),
+        6,
+        "a failed pull asks for nothing more: {lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_compose_project_is_stopped_and_started_again() {
+    let dir = folder("compose");
+    let project = dir.join("shop");
+    std::fs::create_dir_all(&project).unwrap();
+    let container = |id_start: &str, name: &str, state: &str| {
+        serde_json::json!({
+            "Id": id(id_start), "Names": [format!("/{name}")], "Image": "postgres:16",
+            "State": state,
+            "Labels": {
+                "com.docker.compose.project": "shop",
+                "com.docker.compose.project.working_dir": project.display().to_string(),
+                "com.docker.compose.project.config_files":
+                    project.join("compose.yaml").display().to_string(),
+            },
+        })
+    };
+    let list = serde_json::json!([
+        container("5a1e", "shop-db-1", "running"),
+        container("f00d", "shop-web-1", "exited"),
+    ]);
+    let mut app = lab(paths(&dir, true));
+    let engine = Engine::Running {
+        version: "29.1.0".into(),
+        containers: docker_engine::containers(list.to_string().as_bytes()),
+    };
+    let _ = app.update(Message::Read(Box::new(engine)));
+    let where_ = project.display().to_string();
+    assert!(shows(&app, "PROJETS COMPOSE"));
+    assert!(shows(&app, &format!("1 sur 2 en marche · {where_}")));
+
+    // « Arrêter » runs `docker compose … down` in its folder, with its files.
+    app.docker.docker = fake_program(&dir, "docker").into();
+    let _ = app.update(dock(Dock::Compose("shop".into(), false)));
+    assert_eq!(app.docker.composing.as_deref(), Some("shop"));
+    assert!(shows(&app, "En cours…"));
+    let compose = app.docker.projects["shop"].clone();
+    let done = super::docker::compose_run(&app.docker.docker, "shop", &compose, false);
+    assert_eq!(done, Ok(()));
+    let args = ran(&dir, "docker");
+    assert_eq!(args[0], where_);
+    assert_eq!(
+        args[1..],
+        [
+            "compose".to_owned(),
+            "-p".into(),
+            "shop".into(),
+            "--project-directory".into(),
+            where_.clone(),
+            "-f".into(),
+            project.join("compose.yaml").display().to_string(),
+            "down".into(),
+        ]
+    );
+    let _ = app.update(dock(Dock::Composed("shop".into(), Ok(()))));
+
+    // Gone from Docker's list, the project stays, to be started again.
+    let _ = app.update(Message::Read(Box::new(Engine::Running {
+        version: "29.1.0".into(),
+        containers: Vec::new(),
+    })));
+    assert!(shows(&app, &format!("Arrêté · {where_}")));
+    let mut ui = simulator(&app);
+    ui.click("Démarrer").unwrap();
+    assert!(matches!(
+        &ui.into_messages().collect::<Vec<_>>()[..],
+        [Message::Docker(Dock::Compose(name, true))] if name == "shop"
+    ));
+    let _ = app.update(dock(Dock::Compose("shop".into(), true)));
+    let _ = app.update(dock(Dock::Composed(
+        "shop".into(),
+        Err("no such service: db".into()),
+    )));
+    assert!(shows(&app, "Docker a refusé : no such service: db"));
+    // A name Compose could not have given is never run.
+    assert!(super::docker::compose_run(&app.docker.docker, "-rm", &compose, true).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_running_container_shows_its_processor_and_memory() {
+    use docker_engine::resources::Stats;
+    let (mut app, _) = shown();
+    let front = id("f00d");
+    let stats = |cpu: u64, system: u64| Stats {
+        cpu,
+        system,
+        cpus: 4,
+        memory: 200 << 20,
+        limit: 2 << 30,
+    };
+    let _ = app.update(dock(Dock::Stats(vec![(
+        front.clone(),
+        stats(1_000, 10_000),
+    )])));
+    assert!(shows(&app, "Mémoire 200 Mio sur 2 Gio"));
+    let _ = app.update(dock(Dock::Stats(vec![(front, stats(1_250, 12_000))])));
+    assert!(shows(&app, "Processeur 50 % · 200 Mio sur 2 Gio"));
+}
+
+#[test]
+fn the_shelves_speak_english_too() {
+    let (mut app, dir, _) = on_shelf(Shelf::Images);
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::English));
+    for line in [
+        "Images 2 GB · volumes 51 MB · build cache 300 MB",
+        "1 GB · unused · 1 day ago",
+        "Remove unused images",
+        "Pull an image",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let _ = app.update(dock(Dock::Shelf(Shelf::Volumes)));
+    assert!(shows(
+        &app,
+        "42 MB · mounted by one container · project shop"
+    ));
+    sherlock_ui::i18n::set_thread_language(None);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
