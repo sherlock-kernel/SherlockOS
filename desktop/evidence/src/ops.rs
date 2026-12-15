@@ -74,6 +74,20 @@ impl From<io::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Deletes `paths` for good, a folder with what it holds; a link, never what it points to.
+/// Only where there is no trash: a server's folder (lot E-34).
+pub fn delete_for_good(paths: &[PathBuf]) -> Result<()> {
+    for path in paths {
+        let meta = fs::symlink_metadata(path)?;
+        if meta.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Refuses names a file system cannot hold.
 pub fn validate_name(name: &str) -> Result<()> {
     let invalid =

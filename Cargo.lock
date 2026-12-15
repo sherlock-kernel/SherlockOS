@@ -1265,6 +1265,7 @@ dependencies = [
  "image",
  "libc",
  "mime-apps",
+ "remote-hosts",
  "serde_json",
  "sherlock-ui",
  "smithay",

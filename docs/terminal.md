@@ -373,6 +373,21 @@ their states); « Ouvrir dans Sherlock » continues it there.
 - **Nothing runs by itself.** Sherlock is asked to explain and to propose, not to act. Among
   blocks, « Corriger » proposes his command in the block, run only on « Lancer » (above).
 
+## A command asked in words (lot T-10)
+
+With « Commandes demandées en mots (#) » checked (the « Affichage » menu, or the palette; kept
+in `inquiry.conf` as `words = true`), a line typed at the prompt as `# some words` asks Sherlock
+for a command when Enter is pressed: the line is emptied, the words go to him with the folder,
+and his command shows on a card above the prompt. « Insérer » types it on the line (pasted, so
+several lines are not run), « Annuler » puts the card away; a command that may erase data or
+change the system carries the same warning as « Corriger ». Nothing is ever run by him.
+
+- **Opt-in.** Off until chosen: `#` then stays a comment for the shell. Nothing goes to Sherlock
+  before that Enter; `#!` is never a request.
+- **Minimal.** The request uses the conversations' service as « Corriger » does (ADR 0058), and
+  the card is « Corriger »'s, keyed to the prompt instead of a block. A command that starts in the
+  pane puts it away.
+
 ## Default terminal
 
 - `/usr/bin/x-terminal-emulator` is Inquiry: the first terminal the desktop's programs try
@@ -578,7 +593,7 @@ ordinary terminal, by lots:
 | T-07b | Files: Alt+drop goes to a folder with `cd`; a click on a folder's pill opens it in Evidence; the links of finished blocks (addresses, OSC 8, the paths an output names such as `src/main.rs:12:5`) open on Ctrl+click | Done |
 | T-08 | OSC 8 hyperlinks (`ls --hyperlink`, GCC, systemd), underlined and opened with Ctrl+click | Done |
 | T-09 | Between commands: Ctrl+Shift+Up/Down go from block to block, a click on a header chooses one; copying its output and running it again take it | Done |
-| T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Planned |
+| T-10 | A command from words: `#` at the start of the prompt asks Sherlock for a command, shown on a card and typed only on « Insérer » (opt-in, nothing sent before Enter) | Done |
 | T-11 | Pictures in the terminal: kitty's graphics protocol (PNG, RGB and RGBA, chunks, files, placement, queries, deletion); sixel later | Done |
 | T-12 | Fonts: Powerline separators drawn on the cells, the fallback for what JetBrains Mono lacks, ligatures as a choice that lasts | Done |
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |

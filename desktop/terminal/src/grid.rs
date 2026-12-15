@@ -75,6 +75,8 @@ pub struct Grid<'a> {
     ghost: Option<String>,
     /// The shell waits at its prompt: Ctrl + K and Ctrl + R are the window's.
     at_prompt: bool,
+    /// The line typed at the prompt is `# some words` and Sherlock may be asked (lot T-10).
+    words: bool,
     /// The first screen row shown.
     first: usize,
 }
@@ -97,6 +99,7 @@ pub fn grid<'a>(
         padding: (look::PADDING, look::PADDING),
         ghost: None,
         at_prompt: false,
+        words: false,
         first: 0,
     }
 }
@@ -119,6 +122,12 @@ impl Grid<'_> {
     pub fn prompt(mut self, ghost: Option<String>) -> Self {
         self.at_prompt = true;
         self.ghost = ghost.filter(|g| !g.is_empty());
+        self
+    }
+
+    /// Enter asks Sherlock for a command instead of running the line (lot T-10).
+    pub fn words(mut self, words: bool) -> Self {
+        self.words = words;
         self
     }
 
@@ -254,8 +263,12 @@ impl Grid<'_> {
                 let key = &input::keypad(key, *location, text.as_deref());
                 let accept = matches!(key, keyboard::Key::Named(keyboard::key::Named::ArrowRight))
                     && modifiers.is_empty();
+                let enter = matches!(key, keyboard::Key::Named(keyboard::key::Named::Enter))
+                    && modifiers.is_empty();
                 if let (true, Some(ghost)) = (accept, &self.ghost) {
                     self.pane.write(ghost.clone().into_bytes());
+                } else if enter && self.at_prompt && self.words {
+                    self.publish(shell, GridEvent::Shortcut(Action::Words));
                 } else if let Some(action) = self
                     .at_prompt
                     .then(|| input::prompt_shortcut(key, *modifiers))
