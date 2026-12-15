@@ -337,9 +337,16 @@ against (EAC errors).
   this to any source (`Source::leftovers`, `Source::uninstall_all`), the RSI Launcher being the
   only one to use it.
 
-Left for later: Star Citizen's art (SteamGridDB, with the other sources), the PTU, zram (the LUG recommends `zram-size = ram` and a swap file for 32 GB of RAM or less:
-a choice for the whole system, its own lot), the RSI Launcher's tray icon, and the screen the
-game goes full screen on (Wine's primary screen, as for every game through XWayland).
+Memory: the LUG recommends zram and a swap file for 32 GB of RAM or less. Every system has
+both since lot S-40 (`docs/disk.md`, ADR 0071): zram of half the memory, 8 GiB at most, then a
+swap file of the memory's size, 4 to 8 GiB, on a disk with 64 GiB free. `sherlockos-star-citizen`
+writes no swap settings of its own: a player who wants the LUG's `zram-size = ram` writes it in
+`/etc/systemd/zram-generator.conf`, which replaces SherlockOS's `/usr/lib/systemd/zram-generator.conf`
+whole (copy its `compression-algorithm = zstd` along), then restarts.
+
+Left for later: Star Citizen's art (SteamGridDB, with the other sources), the PTU, the RSI
+Launcher's tray icon, and the screen the game goes full screen on (Wine's primary screen, as for
+every game through XWayland).
 
 ## Heroic: Epic, GOG and Amazon (lot G-11)
 
@@ -1365,6 +1372,14 @@ its Documents' link come from `Source::details`, read with the library.
   pixels, at 1280 by 720 and 1920 by 1080.
 - **Loading**: until the library is read once, placeholders of the hero, the panel and a line of
   covers breathe between two opacities.
+- **The theme and the Accessibility settings** (lot UX-03): the interface follows the
+  appearance file as the desktop's programs do (`shell::appearance`, `shell::apply_appearance`
+  before the first frame). Until then it read neither: dark whatever the session, and moving
+  whatever Control Room said. When nothing may move (« Réduire les animations », « Effets
+  visuels : Aucun »), the cover is at its size, a screen and a panel are in place, the
+  background is the next game's, the grid is where the focus is, the placeholders keep one
+  opacity, and no frame is asked for (`motion.rs`, test
+  `when_nothing_may_move_everything_is_at_its_end`).
 - **Pictures** are cropped to the box they fill, with their corners rounded, by the interface
   itself (`picture.rs`): the renderers neither crop nor round a picture.
 - **Size**: the board's sizes, scaled with the screen (at 1920 by 1080, 1.2: read from a sofa),

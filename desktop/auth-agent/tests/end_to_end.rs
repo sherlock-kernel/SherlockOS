@@ -290,6 +290,9 @@ mod tests {
             .env("XDG_RUNTIME_DIR", &dir)
             // polkit is on the system bus: the test's own.
             .env("DBUS_SYSTEM_BUS_ADDRESS", &bus.address)
+            // Never the session bus of whoever runs the tests: the keyring's prompter
+            // (lot UX-04) is served on the private bus too.
+            .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
             .env("XDG_SESSION_ID", "c1")
             // Never the session the tests run in (lot Q-280).
             .env_remove("WAYLAND_DISPLAY")
@@ -324,6 +327,19 @@ mod tests {
             "a question taken back fails"
         );
         wait_for_file(&dir.join("gone-2"));
+        // The same program is the keyring's prompter (lot UX-04): it has the name on the
+        // session bus, which is this private bus here.
+        let probe = zbus::blocking::connection::Builder::address(bus.address.as_str())
+            .unwrap()
+            .build()
+            .unwrap();
+        let dbus = zbus::blocking::fdo::DBusProxy::new(&probe).unwrap();
+        let prompter = zbus::names::BusName::try_from(system_services::prompter::NAME).unwrap();
+        assert_eq!(
+            dbus.name_has_owner(prompter).ok(),
+            Some(true),
+            "the keyring's prompter is served"
+        );
         // The helper was started for each, for the account of the test, with its cookie.
         let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
         let cookies: Vec<&str> = asked

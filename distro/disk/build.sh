@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the disk image of an installed SherlockOS (ADR 0042): GPT, an EFI partition with GRUB,
-# and btrfs in subvolumes (@, @home, @log, @cache, @snapshots) with the two kernels in /boot of
-# @, snapper and grub-btrfs. Runs in the privileged Arch container (distro/arch/container.sh
+# and btrfs in subvolumes (@, @home, @log, @cache, @snapshots, @docker, @containerd, @swap) with
+# the two kernels in /boot of @, snapper and grub-btrfs. Runs in the privileged Arch container (distro/arch/container.sh
 # --privileged, as root), from distro/output/repo. Called by `just disk` and by the CI.
 # How to use it: docs/disk.md.
 #
@@ -97,7 +97,10 @@ options="rw,noatime,compress=zstd:3"
     # Docker's data (lot S-18): outside the snapshots of @, so that a rollback keeps the images
     # and the volumes, and the timeline does not keep every image ever pulled. Last, as the
     # migration 0009-containers adds them on systems installed before.
-    for mount in "/@docker:/var/lib/docker" "/@containerd:/var/lib/containerd"; do
+    # The swap file's (lot S-40, ADR 0071): a snapshot of @ never holds it, and an active swap
+    # file never stops one. Empty here: the installer makes the file for the machine
+    # (sherlockos-swapfile), and this disk has zram only.
+    for mount in "/@docker:/var/lib/docker" "/@containerd:/var/lib/containerd" "/@swap:/swap"; do
         printf 'UUID=%s %s btrfs %s,subvol=%s 0 0\n' "$root_uuid" "${mount#*:}" "$options" "${mount%%:*}"
     done
 } >"$root/etc/fstab"
@@ -138,7 +141,7 @@ for move in "home:@home" "var/log:@log" "var/cache:@cache" "var/lib/docker:@dock
     fi
     install -d "$root/${move%%:*}"
 done
-install -d "$top/@snapshots" "$root/.snapshots"
+install -d "$top/@snapshots" "$root/.snapshots" "$top/@swap" "$root/swap"
 # As Docker and containerd make their folders.
 chmod 710 "$top/@docker"
 chmod 711 "$top/@containerd"
@@ -160,7 +163,7 @@ write_disk() {
     truncate -s "${used_mib}M" "$btrfs_img"
     mkfs.btrfs --quiet -L sherlockos -U "$root_uuid" --rootdir "$top" --compress zstd:3 \
         --subvol default:@ --subvol @home --subvol @log --subvol @cache --subvol @snapshots \
-        --subvol @docker --subvol @containerd "$btrfs_img"
+        --subvol @docker --subvol @containerd --subvol @swap "$btrfs_img"
     # mkfs.btrfs enlarges the file when the files need it: the partition takes its final size, or
     # the kernel refuses a file system larger than its device.
     used_mib=$((($(stat -c %s "$btrfs_img") + 1048575) / 1048576))

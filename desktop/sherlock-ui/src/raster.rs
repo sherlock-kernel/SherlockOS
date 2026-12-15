@@ -500,11 +500,14 @@ pub fn app_icon(handle: &svg::Handle, side: f32) -> Image<image::Handle> {
     image_widget(app_raster(handle, side), side)
 }
 
+/// At the opacity of `color::with_opacity` when it is built: an image takes no color, so a view
+/// built faded fades its icons with its words (lot A-56). `.opacity(..)` still sets its own.
 fn image_widget(drawn: image::Handle, side: f32) -> Image<image::Handle> {
     iced::widget::image(drawn)
         .width(side)
         .height(side)
         .filter_method(FilterMethod::Linear)
+        .opacity(crate::color::opacity())
 }
 
 #[cfg(test)]

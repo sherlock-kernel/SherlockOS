@@ -2,8 +2,12 @@
 //! of the notification daemon (`docs/notifications.md`): the history, grouped by application,
 //! « Tout effacer », the actions of a notification still open, and `Changed`.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use iced::futures::stream::{self, BoxStream};
 use iced::futures::{Stream, StreamExt};
+use iced::widget::svg;
 use sherlock_ui::notifications as ui;
 use zbus::Connection;
 
@@ -31,13 +35,22 @@ type Wire = (
     bool,
     i64,
     bool,
+    String,
 );
+
+/// Longest icon name or path of the wire kept, in bytes.
+pub const MAX_ICON_BYTES: usize = 4096;
 
 /// A notification of the history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub id: u32,
+    /// The application the daemon found (lot Q-292), « Application » when it found none.
     pub app: String,
+    /// The icon of its application, as its desktop file gives it: a theme name or a path.
+    pub icon_name: String,
+    /// That icon, found by `list`, off the interface thread.
+    pub icon: Option<svg::Handle>,
     pub summary: String,
     pub body: String,
     /// Key and label of each action; only an open notification can still run one.
@@ -61,7 +74,17 @@ fn cut(text: String, max: usize) -> String {
 impl From<Wire> for Entry {
     /// Within the daemon's bounds, whoever sent it.
     fn from(wire: Wire) -> Self {
-        let (id, app, summary, body, actions, open, received, critical) = wire;
+        let (id, app, summary, body, actions, open, received, critical, icon_name) = wire;
+        let app = if app.trim().is_empty() {
+            ui::text::UNKNOWN_APP.get().to_owned()
+        } else {
+            app
+        };
+        let icon_name = if icon_name.len() <= MAX_ICON_BYTES {
+            icon_name
+        } else {
+            String::new()
+        };
         let actions = actions
             .into_iter()
             .filter(|(key, _)| !key.is_empty() && key.len() <= MAX_KEY_BYTES)
@@ -71,6 +94,8 @@ impl From<Wire> for Entry {
         Self {
             id,
             app: cut(app, ui::MAX_APP_NAME_CHARS),
+            icon_name,
+            icon: None,
             summary: cut(summary, ui::MAX_SUMMARY_CHARS),
             body: cut(body, ui::MAX_BODY_CHARS),
             actions,
@@ -86,6 +111,8 @@ impl From<Wire> for Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub app: String,
+    /// The icon of its newest notification's application.
+    pub icon: Option<svg::Handle>,
     pub entries: Vec<Entry>,
 }
 
@@ -98,6 +125,7 @@ pub fn group(entries: Vec<Entry>) -> Vec<Group> {
             Some(group) => group.entries.push(entry),
             None => groups.push(Group {
                 app: entry.app.clone(),
+                icon: entry.icon.clone(),
                 entries: vec![entry],
             }),
         }
@@ -111,11 +139,26 @@ pub async fn list(bus: &Connection) -> zbus::Result<Vec<Entry>> {
         .call_method(Some(NAME), PATH, Some(INTERFACE), "List", &())
         .await?;
     let wire: Vec<Wire> = reply.body().deserialize()?;
-    Ok(wire
+    let mut entries: Vec<Entry> = wire
         .into_iter()
         .take(MAX_ENTRIES)
         .map(Entry::from)
-        .collect())
+        .collect();
+    with_icons(&mut entries);
+    Ok(entries)
+}
+
+/// Finds the icon of each entry's application, each icon once: off the interface thread.
+fn with_icons(entries: &mut [Entry]) {
+    static FINDER: OnceLock<crate::tray::icon::Finder> = OnceLock::new();
+    let finder = FINDER.get_or_init(crate::tray::icon::Finder::from_env);
+    let mut found: HashMap<String, Option<svg::Handle>> = HashMap::new();
+    for entry in entries.iter_mut().filter(|e| !e.icon_name.is_empty()) {
+        let icon = found
+            .entry(entry.icon_name.clone())
+            .or_insert_with(|| finder.application(&entry.icon_name));
+        entry.icon = icon.clone();
+    }
 }
 
 /// The key of the action a click on a notification runs.
@@ -210,6 +253,8 @@ mod tests {
         Entry {
             id,
             app: app.to_owned(),
+            icon_name: String::new(),
+            icon: None,
             summary: format!("n{id}"),
             body: String::new(),
             actions: Vec::new(),
@@ -254,8 +299,10 @@ mod tests {
             true,
             0,
             false,
+            "i".repeat(MAX_ICON_BYTES + 1),
         ));
         assert_eq!(entry.app.chars().count(), ui::MAX_APP_NAME_CHARS + 1);
+        assert!(entry.icon_name.is_empty());
         assert_eq!(entry.summary.chars().count(), ui::MAX_SUMMARY_CHARS + 1);
         assert_eq!(entry.body.chars().count(), ui::MAX_BODY_CHARS + 1);
         assert_eq!(entry.actions.len(), MAX_ACTIONS);
@@ -269,5 +316,40 @@ mod tests {
             cut(String::from("Sherlock"), ui::MAX_APP_NAME_CHARS),
             "Sherlock"
         );
+    }
+
+    /// The daemon names the application it found (lot Q-292): the centre groups by it, and
+    /// says « Application » when it found none.
+    #[test]
+    fn the_application_the_daemon_found_groups_its_notifications() {
+        let wire = |id: u32, app: &str, icon: &str| -> Wire {
+            let none = String::new();
+            let (app, icon) = (app.to_owned(), icon.to_owned());
+            (
+                id,
+                app,
+                none.clone(),
+                none,
+                Vec::new(),
+                false,
+                0,
+                false,
+                icon,
+            )
+        };
+        let discord = "com.discordapp.Discord";
+        let entries: Vec<Entry> = [
+            wire(3, "Discord", discord),
+            wire(2, "", ""),
+            wire(1, "Discord", discord),
+        ]
+        .into_iter()
+        .map(Entry::from)
+        .collect();
+        assert_eq!(entries[0].icon_name, discord);
+        let groups = group(entries);
+        let apps: Vec<_> = groups.iter().map(|g| g.app.as_str()).collect();
+        assert_eq!(apps, ["Discord", ui::text::UNKNOWN_APP.get()]);
+        assert_eq!(groups[0].entries.len(), 2);
     }
 }

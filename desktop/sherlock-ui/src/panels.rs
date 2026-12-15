@@ -102,6 +102,29 @@ pub const CALENDAR_HEIGHT: f32 = 2.0 * (PADDING + metrics::BORDER_WIDTH)
     + metrics::BORDER_WIDTH
     + AGENDA_HEIGHT;
 
+/// « En cours de lecture » (D-79), its own glass between the calendar and the notification
+/// centre: a header as high as a card's tile (the application's icon, its name, a dot per
+/// player), the picture and the title with the buttons, then the progress and its times.
+pub const MEDIA_HEADER: f32 = TILE;
+pub const MEDIA_ART: f32 = 48.0;
+pub const MEDIA_ART_RADIUS: f32 = 10.0;
+/// The application's icon in its header, and inside the picture's place when there is none.
+pub const MEDIA_ICON: f32 = 16.0;
+pub const MEDIA_ICON_LARGE: f32 = 28.0;
+pub const MEDIA_GAP: f32 = 8.0;
+pub const MEDIA_PROGRESS: f32 = 16.0;
+/// A dot of a player, and the room it is clicked in.
+pub const MEDIA_DOT: f32 = 6.0;
+pub const MEDIA_DOT_ROOM: f32 = 14.0;
+/// Most players given a dot.
+pub const MEDIA_DOTS: usize = 8;
+pub const MEDIA_HEIGHT: f32 = 2.0 * (PADDING + metrics::BORDER_WIDTH)
+    + MEDIA_HEADER
+    + MEDIA_GAP
+    + MEDIA_ART
+    + MEDIA_GAP
+    + MEDIA_PROGRESS;
+
 /// Quick settings: a tile of the grid (height, radius, gap, side padding, glyph, gap between
 /// the glyph and its texts), the chevron of the Wi-Fi tile. The padding and the gap are 2 under
 /// the board's, so that « Ne pas déranger » fits in Inter as iced lays it out.
@@ -169,10 +192,15 @@ pub enum Glyph {
     /// The microphone, on and muted (D-20g).
     Microphone,
     MicrophoneMuted,
+    /// What plays, in « En cours de lecture » (D-79): play, pause, the track before and after.
+    Play,
+    Pause,
+    Previous,
+    Next,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 24] = [
         Self::Wifi,
         Self::Bluetooth,
         Self::Moon,
@@ -193,6 +221,10 @@ impl Glyph {
         Self::Computer,
         Self::Microphone,
         Self::MicrophoneMuted,
+        Self::Play,
+        Self::Pause,
+        Self::Previous,
+        Self::Next,
     ];
 
     /// Path on the 24 grid.
@@ -228,6 +260,10 @@ impl Glyph {
             Self::Computer => "M4 5h16v10H4zM2 19h20",
             Self::Microphone => Icon::Microphone.path(),
             Self::MicrophoneMuted => Icon::MicrophoneMuted.path(),
+            Self::Play => "M8 5.5v13l10.5-6.5z",
+            Self::Pause => "M8.5 5.5v13M15.5 5.5v13",
+            Self::Previous => "M18 6.5v11L9.5 12zM6 6v12",
+            Self::Next => "M6 6.5v11l8.5-5.5zM18 6v12",
         }
     }
 
@@ -314,6 +350,12 @@ pub mod text {
         crate::t!("panel-more", count = count)
     }
 
+    /// « En cours de lecture » (D-79): its buttons.
+    pub const PLAY: Tr = Tr("panel-play");
+    pub const PAUSE: Tr = Tr("panel-pause");
+    pub const PREVIOUS_TRACK: Tr = Tr("panel-previous-track");
+    pub const NEXT_TRACK: Tr = Tr("panel-next-track");
+
     /// Calendar.
     pub const MONTHS: [Tr; 12] = [
         Tr("panel-january"),
@@ -373,6 +415,9 @@ pub mod text {
     pub const JOIN: Tr = Tr("panel-join");
     pub const WIFI_OFF_LINE: Tr = Tr("panel-wifi-off-line");
     pub const NO_NETWORK: Tr = Tr("panel-no-network");
+    // The networks already joined once, apart from the others (lot UX-30).
+    pub const KNOWN_NETWORKS: Tr = Tr("panel-known-networks");
+    pub const OTHER_NETWORKS: Tr = Tr("panel-other-networks");
     pub const ENTERPRISE: Tr = Tr("panel-enterprise");
     pub const OPEN_SETTINGS: Tr = Tr("panel-open-settings");
     // A join that ends badly, a forgotten network, a hidden one (D-20e).

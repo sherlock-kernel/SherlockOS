@@ -87,7 +87,9 @@ What this lot does not do, left to the lots that own it:
   (`SetIdleHint`), which it does not yet.
 - **The NVIDIA card asleep outside games** (lot J-18): its runtime power management, to measure
   on the machine.
-- **Hibernation**: no swap on the installed system.
+- **Hibernation**: not offered. The installed system swaps to zram, then to a swap file of 8 GiB
+  at most (lot S-40, `docs/disk.md`): zram is lost when the power goes, and nothing tells the
+  kernel where to resume from.
 
 ## Systems installed before
 

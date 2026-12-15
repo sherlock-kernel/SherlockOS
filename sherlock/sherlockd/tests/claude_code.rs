@@ -319,6 +319,54 @@ async fn timeout_claude_killed_and_reaped() {
     assert!(start.elapsed() < Duration::from_secs(60));
 }
 
+/// Pictures attached (lot A-58): Claude Code reads one `stream-json` user message, the pictures
+/// in base64 before the text; without any, the text as it is and no `--input-format`.
+#[tokio::test]
+async fn pictures_go_to_claude_code_before_the_request_s_text() {
+    use sherlockd::attachments::Picture;
+    let dir = std::env::temp_dir().join(format!("sherlockd-pictures-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("input");
+    // `$0` the transcript, `$1` where its input and its arguments are written.
+    let script = "[ \"$2\" = auth ] && exit 0; printf '%s\\n' \"$@\" > \"$1.args\"; \
+                  cat > \"$1\"; printf '%s' \"$0\"";
+    let input_path = input.to_string_lossy().into_owned();
+    let run = |pictures: Vec<Picture>| {
+        let mut claude = fake("sh", &["-c", script, ECHO, input_path.as_str()]);
+        claude.with_pictures(pictures);
+        claude
+    };
+    let png = Picture {
+        media_type: "image/png",
+        bytes: b"\x89PNG\r\n\x1a\nimage".to_vec(),
+    };
+    let answer = run(vec![png])
+        .ask("Que montre cette capture ?")
+        .await
+        .unwrap();
+    assert!(answer.contains("Bonjour"), "{answer}");
+    let args = std::fs::read_to_string(dir.join("input.args")).unwrap();
+    assert!(
+        args.lines().any(|a| a == "--input-format=stream-json"),
+        "{args}"
+    );
+    let written = std::fs::read_to_string(&input).unwrap();
+    assert_eq!(written.lines().count(), 1, "one message, one line");
+    let message: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(message["type"], "user");
+    let content = &message["message"]["content"];
+    assert_eq!(content[0]["type"], "image");
+    assert_eq!(content[0]["source"]["media_type"], "image/png");
+    assert_eq!(content[0]["source"]["data"], "iVBORw0KGgppbWFnZQ==");
+    assert_eq!(content[1]["text"], "Que montre cette capture ?");
+    run(Vec::new()).ask("Bonjour").await.unwrap();
+    let args = std::fs::read_to_string(dir.join("input.args")).unwrap();
+    assert!(!args.contains("--input-format"), "{args}");
+    assert_eq!(std::fs::read_to_string(&input).unwrap(), "Bonjour");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn recap_of_final_answers_only() {
     // refusal.jsonl, with an intermediate text before the call, which quotes an instruction.

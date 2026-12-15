@@ -22,8 +22,8 @@ pub const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 pub const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
 pub const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
-const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
-const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+pub(crate) const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
+pub(crate) const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 pub const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 /// `NM_ACTIVE_CONNECTION_STATE_ACTIVATED` and `_DEACTIVATED`.
 const ACTIVATED: u32 = 2;
@@ -109,7 +109,8 @@ pub struct Wifi {
     pub hardware_off: bool,
     /// The first Wi-Fi device; `None` without one.
     pub device: Option<String>,
-    /// The one connected at the top, then the strongest first.
+    /// The one connected at the top, then the saved ones, then the others; in each group the
+    /// strongest first (`arranged`).
     pub networks: Vec<Network>,
 }
 
@@ -118,6 +119,34 @@ impl Wifi {
     pub fn connected(&self) -> Option<&Network> {
         self.networks.iter().find(|n| n.active)
     }
+
+    /// The networks around that NetworkManager has a connection saved for, the one in use
+    /// left out: « Réseaux connus ».
+    pub fn known(&self) -> impl Iterator<Item = &Network> {
+        self.networks.iter().filter(|n| n.saved && !n.active)
+    }
+
+    /// The networks around that were never joined, the one in use left out: « Autres
+    /// réseaux ».
+    pub fn others(&self) -> impl Iterator<Item = &Network> {
+        self.networks.iter().filter(|n| !n.saved && !n.active)
+    }
+}
+
+/// The networks around in the order they are shown: the one in use, then the saved ones,
+/// then the others, the strongest first in each group. `MAX_NETWORKS` at most, but a saved
+/// network around is never the one left out: the others are, the weakest first.
+pub fn arranged(mut found: Vec<Network>) -> Vec<Network> {
+    found.sort_by(|a, b| {
+        b.active
+            .cmp(&a.active)
+            .then(b.saved.cmp(&a.saved))
+            .then(b.strength.cmp(&a.strength))
+            .then_with(|| a.ssid.cmp(&b.ssid))
+    });
+    let kept = found.iter().filter(|n| n.active || n.saved).count();
+    found.truncate(kept.max(MAX_NETWORKS));
+    found
 }
 
 /// Reads the Wi-Fi state.
@@ -193,9 +222,7 @@ async fn networks(bus: &Connection, device: &str) -> Result<Vec<Network>> {
             None => found.push(network),
         }
     }
-    found.sort_by(|a, b| b.active.cmp(&a.active).then(b.strength.cmp(&a.strength)));
-    found.truncate(MAX_NETWORKS);
-    Ok(found)
+    Ok(arranged(found))
 }
 
 /// How an access point is protected, from its flags. Enterprise first: an access point that
@@ -946,6 +973,69 @@ mod tests {
         assert_eq!(security(PRIVACY, 0, KEY_SAE | KEY_PSK), Security::Psk);
         assert_eq!(security(PRIVACY, 0, KEY_8021X), Security::Other);
         assert_eq!(security(PRIVACY, 0, 0), Security::Other);
+    }
+
+    fn around(ssid: &str, strength: u8, saved: bool, active: bool) -> Network {
+        Network {
+            ssid: ssid.to_owned(),
+            strength,
+            security: Security::Psk,
+            active,
+            saved,
+            path: format!("/ap/{ssid}"),
+        }
+    }
+
+    #[test]
+    fn the_one_in_use_comes_first_then_the_saved_ones_then_the_others_by_signal() {
+        let wifi = Wifi {
+            enabled: true,
+            hardware_off: false,
+            device: None,
+            networks: arranged(vec![
+                around("Gare", 90, false, false),
+                around("Bureau", 20, true, false),
+                around("Maison", 40, true, true),
+                around("Voisin", 60, false, false),
+                around("Atelier", 70, true, false),
+            ]),
+        };
+        let names = |networks: Vec<&Network>| -> Vec<String> {
+            networks.into_iter().map(|n| n.ssid.clone()).collect()
+        };
+        assert_eq!(
+            names(wifi.networks.iter().collect()),
+            ["Maison", "Atelier", "Bureau", "Gare", "Voisin"]
+        );
+        assert_eq!(wifi.connected().map(|n| n.ssid.as_str()), Some("Maison"));
+        // The one in use is in neither list: it has its own line above them.
+        assert_eq!(names(wifi.known().collect()), ["Atelier", "Bureau"]);
+        assert_eq!(names(wifi.others().collect()), ["Gare", "Voisin"]);
+    }
+
+    #[test]
+    fn a_saved_network_around_is_never_the_one_cut_from_a_long_list() {
+        // Twenty strangers stronger than the two saved networks.
+        let mut found: Vec<Network> = (0..20)
+            .map(|i| around(&format!("Inconnu {i:02}"), 80 - i, false, false))
+            .collect();
+        found.push(around("Maison", 5, true, false));
+        found.push(around("Bureau", 3, true, false));
+        let shown = arranged(found);
+        assert_eq!(shown.len(), MAX_NETWORKS);
+        assert_eq!(shown[0].ssid, "Maison");
+        assert_eq!(shown[1].ssid, "Bureau");
+        // The strangers kept are the strongest.
+        assert_eq!(shown[2].ssid, "Inconnu 00");
+        assert_eq!(shown[MAX_NETWORKS - 1].ssid, "Inconnu 09");
+        // More saved networks around than the list is long: all of them stay.
+        let many: Vec<Network> = (0..MAX_NETWORKS as u8 + 3)
+            .map(|i| around(&format!("Connu {i:02}"), 50, true, false))
+            .chain([around("Gare", 99, false, false)])
+            .collect();
+        let shown = arranged(many);
+        assert_eq!(shown.len(), MAX_NETWORKS + 3);
+        assert!(shown.iter().all(|n| n.saved));
     }
 
     /// The ciphers of `NM80211ApSecurityFlags`: pairwise and group CCMP, TKIP, WEP 40 and 104.

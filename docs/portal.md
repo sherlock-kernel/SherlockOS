@@ -27,6 +27,9 @@ application ──D-Bus──▶ xdg-desktop-portal ──D-Bus──▶ sherloc
 | `pipewire.rs` | A PipeWire video source, `libpipewire-0.3.so.0` loaded at run time |
 | `pod.rs` | The SPA pods of the format and of the buffers, written by hand |
 | `files.rs` | `org.freedesktop.impl.portal.FileChooser`: the options read into a request for `evidence --choose`, its answer turned into results, `Close`, GTK's backend when Evidence cannot start |
+| `access.rs` | `org.freedesktop.impl.portal.Access`: the question written to the access sheet and its answer, `Close`, GTK's backend when the sheet cannot show (lot UX-07a) |
+| `account.rs` | `org.freedesktop.impl.portal.Account`: who the user is, read from AccountsService, told once the access sheet said yes; GTK's backend when the sheet cannot show or the user cannot be read (lot UX-07b) |
+| `asker.rs` | The access sheet (`sherlock-portal --ask`) |
 | `session/` | `sherlockos.portal` and the D-Bus service file |
 
 ## The calls
@@ -72,6 +75,11 @@ application ──D-Bus──▶ xdg-desktop-portal ──D-Bus──▶ sherloc
 sources chosen on its standard output, nothing to cancel. Its window covers the screen as a
 layer-shell overlay with the keyboard: a veil, and in the middle a glass panel. Its glass asks the
 compositor for the blur behind it (lot UI-12).
+
+The picker takes the theme and the Accessibility settings of the appearance file when it
+opens (`chooser::apply_theme`; the settings since lot UX-03: under « Réduire les
+animations » its panel is there at once). It lives for one question, so it does not follow
+the file.
 
 The picker opens its window on the compositor's shell socket (`shell_protocol::connect`), the
 only one that offers `zwlr_layer_shell_v1` (lot D-46, ADR 0021), as the bar and the launcher do:
@@ -174,8 +182,92 @@ busctl --user get-property org.freedesktop.portal.Desktop /org/freedesktop/porta
 journalctl --user -b -u xdg-desktop-portal --since -10min; journalctl --user -b --since -10min | grep -i -E 'sherlock.portal|screen share'
 ```
 
+## What an application is allowed (lot UX-07a)
+
+When an application asks for the microphone, the camera, the speakers or the position,
+`xdg-desktop-portal` asks its backend the question (`org.freedesktop.impl.portal.Access`,
+`AccessDialog`). GTK's backend drew it in a GTK dialog, in its own words. `sherlock-portal`
+now serves it with the access sheet, a process of its own (`sherlock-portal --ask`) drawn as
+the password sheet is (`docs/auth-agent.md`): a surface of the layer `overlay` that covers the
+screen and takes the keyboard (namespace `sherlock-portal-access`), a sheet of glass in its
+middle.
+
+![The microphone asked, in the dark theme](../desktop/portal/screenshots/access-dark.png)
+![A question in the portal's own words, in the light theme](../desktop/portal/screenshots/access-other-light.png)
+
+- **What is asked** is told from the icon the portal names with its question
+  (`sherlock_ui::access::Kind`). For the microphone, the camera, the speakers and the position
+  the title and the sentence are ours, in the session's language: « Accès au micro »,
+  « Appels demande à utiliser le micro. », with « Refuser » and « Autoriser ». For anything
+  else the portal's own title, sentences and labels are shown, on one line each, without
+  hidden characters, 300 characters at most.
+- **Who asks** is the application's name, from its identifier as the screen picker names it;
+  « Une application » when it gives none.
+- **Only a click on « Autoriser » allows**, and not at once: the button comes alive 0.6 s after
+  the sheet shows (`access::ARMING`, the consent window's delay), since the sheet comes over
+  what the user was doing. « Refuser » and Escape answer at once. Enter is no answer unless Tab
+  put the focus on a button.
+- **The answer** is the word `allow` on the sheet's standard output. Nothing, or anything else,
+  is a refusal (answer 1). A sheet that ends in failure allows nothing, whatever it wrote.
+- **`Close`** on the request (the application gave up) stops the sheet.
+
+The question is never dropped: a sheet that cannot start or cannot show (no compositor, no
+layer shell) hands the call to GTK's backend, which stays installed, and so does a question
+with choices to tick, which the sheet does not draw. `sherlockos-portals.conf` names GTK's
+backend after ours for this portal, so that `xdg-desktop-portal` takes it by itself on a
+system whose `sherlock-portal` does not serve `Access`.
+
+## Who the user is (lot UX-07b)
+
+An application that asks who the user is (a chat program that offers the session's name and
+picture for a profile) goes through `org.freedesktop.impl.portal.Account`,
+`GetUserInformation`. GTK's backend drew a GTK dialog; `sherlock-portal` now asks in the
+access sheet, the same process and the same rules as above.
+
+![The account's information asked, in the dark theme](../desktop/visual-check/references/access-sheet-account-dark.png)
+
+- **What is asked**: « Informations de ton compte », « Appels demande ton nom et ta photo de
+  profil. »
+- **Who would be told** is on the sheet before anything is told: « Sera partagé : Camille
+  Martin (camille) ». It is read from AccountsService (`org.freedesktop.Accounts`, the user of
+  this session's number), where Control Room writes the full name and the picture.
+- **Why**, when the application gives a reason, in its own words and said as its own, on one
+  line, without hidden characters, 300 characters at most.
+- **« Refuser » and « Partager »**, ours whatever labels come with the call. As for every
+  question of the sheet, only a click on « Partager » tells, 0.6 s after the sheet shows at
+  the earliest; Escape refuses.
+- **The answer** holds `id` (the login name), `name` (the full name, or the login name when
+  the account has none) and `image`, the `file://` address of the picture, only when its file
+  is there. Refused, closed or failed, the answer holds nothing.
+- The name and the picture are told as they are: the sheet does not let them be changed for
+  one application, which GTK's dialog did.
+
+A sheet that cannot show, and a user that cannot be read (no AccountsService), hand the call
+to GTK's backend, named second for this portal in `sherlockos-portals.conf`.
+
+Left to GTK's backend, as before: « Ouvrir avec » (`AppChooser`), printing. Screenshots are
+still served by nobody. They are the next parts of lot UX-07.
+
 ## Tests
 
+- `access.rs`: a question reads back on one line each, without what hides, bounded; only the
+  sheet's own word allows; a sheet that fails or cannot start is an error, never an allowance.
+- `asker.rs`: what we know is asked in our words and the rest in the portal's; allowing waits
+  for the sheet to have been seen, refusing never does, Enter is no answer; the captures
+  `access-sheet-*`, written in the target's `tmp` folder; the two of the account's question
+  are compared, the others are not (the pictures of lot UX-07a above are two of them).
+- `tests/access.rs`: `sherlock-portal`'s `Access` on a private bus, with a script in the place
+  of the sheet: the question reaches it whole and its word allows; `Close` stops it; a sheet
+  that cannot show, and a question with choices, go to another backend whose answer is the
+  answer; without one the call fails.
+- `account.rs`: who is told as the sheet names it, the three fields of the answer, a file's
+  address. `tests/account.rs`: `Account` on a private bus with a stand-in for AccountsService
+  and a script in the place of the sheet: the user is told only once the sheet said its
+  word, with the picture's address; an account without a full name or a picture tells what
+  it has; a user that cannot be read and a sheet that cannot show go to another backend;
+  without one the call fails and tells nothing. `asker.rs`: the account's question in our
+  words, in both languages; its captures `access-sheet-account-*` are compared
+  (`desktop/visual-check/references`).
 - `pod.rs`: the format laid out word by word as SPA writes it; the buffers padded to 8 bytes.
 - `picker.rs`: a request reads back without tabs nor line ends; the answer chooses among what
   is offered, one unless several are allowed; a picker that fails fails the request, one that

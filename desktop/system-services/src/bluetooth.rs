@@ -716,7 +716,7 @@ impl Agent {
 }
 
 /// A code of six digits, from the kernel's random numbers.
-fn fresh_code() -> u32 {
+pub(crate) fn fresh_code() -> u32 {
     use std::io::Read as _;
     let mut bytes = [0u8; 4];
     let read = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));

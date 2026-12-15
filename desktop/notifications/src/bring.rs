@@ -2,8 +2,9 @@
 //! do: its window comes forward through the compositor, or, when it has none and the click runs
 //! no action of its own, the application starts.
 //!
-//! The application is named by the `desktop-entry` hint (`org.mozilla.firefox`), else by the
-//! application name of the notification (`Firefox`). A window belongs to it as a window belongs
+//! The application is named by the desktop entry `origin` found for the notification (lot
+//! Q-292: its hint, its name, or the process that sent it), else by the `desktop-entry` hint,
+//! else by the application name of the notification (`Firefox`). A window belongs to it as a window belongs
 //! to an icon of the dock (`dock/src/entry.rs`, `DesktopEntry::owns`): its `app_id` (or X11
 //! class) is the desktop file id, its `StartupWMClass` or the program of its `Exec`, ignoring
 //! case; or the last part of a reverse-DNS name equals the other, short, name.
@@ -30,10 +31,13 @@ use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::{Connection, Dispatch, QueueHandle, event_created_child};
 
+use crate::origin::entry_key;
+
 /// Whose window a click brings forward.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Target {
-    /// The `desktop-entry` hint, without `.desktop`.
+    /// The desktop entry found for the notification (`origin`), else its `desktop-entry` hint,
+    /// without `.desktop`.
     pub desktop_entry: Option<String>,
     /// The application name the notification gave.
     pub app_name: String,
@@ -91,22 +95,6 @@ pub fn owns(name: &str, app_id: &str) -> bool {
     name.eq_ignore_ascii_case(app_id)
         || (short(app_id) && name.contains('.') && last(name).eq_ignore_ascii_case(app_id))
         || (short(name) && app_id.contains('.') && last(app_id).eq_ignore_ascii_case(name))
-}
-
-/// The value of `key` in the `[Desktop Entry]` group of a desktop file's `text`.
-fn entry_key(text: &str, key: &str) -> Option<String> {
-    let mut group = "";
-    for line in text.lines().map(str::trim) {
-        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            group = name;
-        } else if group == "Desktop Entry"
-            && let Some((k, v)) = line.split_once('=')
-            && k.trim() == key
-        {
-            return Some(v.trim().to_owned()).filter(|v| !v.is_empty());
-        }
-    }
-    None
 }
 
 /// A window of the compositor, as the shell protocol describes it.

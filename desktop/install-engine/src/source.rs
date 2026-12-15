@@ -21,15 +21,18 @@ pub const SYSTEM_BYTES: u64 = 6 << 30;
 pub const BTRFS_OPTIONS: &str = "rw,noatime,compress=zstd:3";
 
 /// The subvolumes beside `@`, the default one, and where they are mounted (`docs/disk.md`).
-/// Docker's and containerd's data last, outside the snapshots of `@` (lot S-18), as
-/// `distro/disk/build.sh` makes them and the migration of lot S-18 adds them to systems installed before.
-pub const SUBVOLUMES: [(&str, &str); 6] = [
+/// Docker's and containerd's data, outside the snapshots of `@` (lot S-18), then the swap file's
+/// (lot S-40, ADR 0071), which a snapshot of `@` must never hold: last, as
+/// `distro/disk/build.sh` makes them and the migrations 0009-containers and 0016-swap add them to
+/// systems installed before.
+pub const SUBVOLUMES: [(&str, &str); 7] = [
     ("@home", "/home"),
     ("@log", "/var/log"),
     ("@cache", "/var/cache"),
     ("@snapshots", "/.snapshots"),
     ("@docker", "/var/lib/docker"),
     ("@containerd", "/var/lib/containerd"),
+    ("@swap", "/swap"),
 ];
 
 /// The mode of a subvolume's top folder when it is not 755: those Docker and containerd give
@@ -477,8 +480,13 @@ mod tests {
             lines[7],
             "UUID=1111 /var/lib/containerd btrfs rw,noatime,compress=zstd:3,subvol=/@containerd 0 0"
         );
-        assert_eq!(lines[8], "UUID=AB12-CD34 /efi vfat umask=0077 0 2");
-        assert_eq!(lines.len(), 9);
+        // The swap file's, outside the snapshots of `@` (lot S-40).
+        assert_eq!(
+            lines[8],
+            "UUID=1111 /swap btrfs rw,noatime,compress=zstd:3,subvol=/@swap 0 0"
+        );
+        assert_eq!(lines[9], "UUID=AB12-CD34 /efi vfat umask=0077 0 2");
+        assert_eq!(lines.len(), 10);
         assert_eq!(subvolume_mode("@docker"), Some(0o710));
         assert_eq!(subvolume_mode("@containerd"), Some(0o711));
         assert_eq!(subvolume_mode("@home"), None);

@@ -1,8 +1,9 @@
 //! What the « À propos » page shows (lot D-26e): the system, from `os-release` (its version,
 //! the name of its major, its build), and the machine, from the kernel: its model (DMI), its
-//! processor (`/proc/cpuinfo`), its memory (`/proc/meminfo`), its graphics cards (their PCI ids
-//! under `/sys/class/drm`, named by hwdata's `pci.ids`), its kernel and the room on its system
-//! disk. Read only, off the interface thread, once the page opens.
+//! processor (`/proc/cpuinfo`), its memory (`/proc/meminfo`) and its memory swap (`/proc/swaps`:
+//! zram, then the swap file of lot S-40), its graphics cards (their PCI ids under
+//! `/sys/class/drm`, named by hwdata's `pci.ids`), its kernel and the room on its system disk.
+//! Read only, off the interface thread, once the page opens.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ pub struct Roots {
     pub dmi: PathBuf,
     pub cpuinfo: PathBuf,
     pub meminfo: PathBuf,
+    pub swaps: PathBuf,
     pub drm: PathBuf,
     pub pci_ids: PathBuf,
     pub kernel: PathBuf,
@@ -28,6 +30,7 @@ impl Default for Roots {
             dmi: PathBuf::from("/sys/class/dmi/id"),
             cpuinfo: PathBuf::from("/proc/cpuinfo"),
             meminfo: PathBuf::from("/proc/meminfo"),
+            swaps: PathBuf::from("/proc/swaps"),
             drm: PathBuf::from("/sys/class/drm"),
             pci_ids: PathBuf::from("/usr/share/hwdata/pci.ids"),
             kernel: PathBuf::from("/proc/sys/kernel/osrelease"),
@@ -53,6 +56,9 @@ pub struct About {
     pub processor: Option<(String, usize)>,
     /// The memory the system has, in GiB rounded up.
     pub memory_gib: Option<u64>,
+    /// The memory swap on: zram, the swap file, a partition, by kind (lot S-40); empty when there
+    /// is none.
+    pub swap: Option<Vec<Swap>>,
     pub graphics: Vec<String>,
     pub kernel: Option<String>,
     /// The system disk: its size and its free room, in bytes.
@@ -98,6 +104,7 @@ pub fn read(roots: &Roots) -> About {
         machine: machine(&roots.dmi),
         processor: read_text(&roots.cpuinfo).and_then(|t| processor(&t)),
         memory_gib: read_text(&roots.meminfo).and_then(|t| memory_gib(&t)),
+        swap: read_text(&roots.swaps).map(|t| swaps(&t)),
         graphics: graphics(&roots.drm, &roots.pci_ids),
         kernel: line(&roots.kernel),
         disk: disk(&roots.disk),
@@ -211,6 +218,64 @@ pub fn memory_gib(meminfo: &str) -> Option<u64> {
     let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
     let gib = kib.div_ceil(1024 * 1024);
     (gib > 0).then_some(gib)
+}
+
+/// Where memory goes when it is full: zram, compressed in memory itself; a file on the disk (the
+/// swap file of `/swap`, ADR 0071); a partition of the disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SwapKind {
+    Zram,
+    File,
+    Partition,
+}
+
+impl From<SwapKind> for sherlock_ui::control_room::texts::SwapPlace {
+    fn from(kind: SwapKind) -> Self {
+        match kind {
+            SwapKind::Zram => Self::Zram,
+            SwapKind::File => Self::File,
+            SwapKind::Partition => Self::Partition,
+        }
+    }
+}
+
+/// The swaps of one kind, and their size in tenths of GiB, rounded to the nearest (1 at least).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Swap {
+    pub kind: SwapKind,
+    pub tenths: u64,
+}
+
+/// The swaps of `/proc/swaps`, summed by kind, zram first: `Filename Type Size Used Priority`,
+/// the size in KiB; zram's devices say `partition`, and are told by their name.
+pub fn swaps(text: &str) -> Vec<Swap> {
+    let mut kib: Vec<(SwapKind, u64)> = Vec::new();
+    for line in text.lines().skip(1) {
+        let mut fields = line.split_whitespace();
+        let (Some(name), Some(kind), Some(size)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let Ok(size) = size.parse::<u64>() else {
+            continue;
+        };
+        let kind = match kind {
+            _ if name.starts_with("/dev/zram") => SwapKind::Zram,
+            "file" => SwapKind::File,
+            _ => SwapKind::Partition,
+        };
+        match kib.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, total)) => *total += size,
+            None => kib.push((kind, size)),
+        }
+    }
+    kib.sort();
+    kib.into_iter()
+        .map(|(kind, size)| Swap {
+            kind,
+            tenths: ((size * 10 + 512 * 1024) / (1024 * 1024)).max(1),
+        })
+        .collect()
 }
 
 /// The graphics cards under `drm` (`card0`, not its connectors `card0-eDP-1`), each named by
@@ -347,6 +412,37 @@ mod tests {
         assert_eq!(memory_gib("MemTotal:       15728640 kB\n"), Some(15));
         assert_eq!(memory_gib("MemTotal:       16039500 kB\n"), Some(16));
         assert_eq!(memory_gib("MemFree: 1 kB\n"), None);
+        // zram, then the swap file (lot S-40); zram is told by its name, not its type.
+        let swap = swaps(
+            "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n\
+             /swap/swapfile                          file\t\t8388604\t\t0\t\t10\n\
+             /dev/zram0                              partition\t1572860\t\t2048\t\t100\n",
+        );
+        assert_eq!(
+            swap,
+            [
+                Swap {
+                    kind: SwapKind::Zram,
+                    tenths: 15
+                },
+                Swap {
+                    kind: SwapKind::File,
+                    tenths: 80
+                }
+            ]
+        );
+        let swap = swaps(
+            "Filename Type Size Used Priority\n/dev/nvme0n1p3 partition 4194300 0 -2\n\
+             /dev/sda2 partition 2097148 0 -3\nbroken line\n",
+        );
+        assert_eq!(
+            swap,
+            [Swap {
+                kind: SwapKind::Partition,
+                tenths: 60
+            }]
+        );
+        assert_eq!(swaps("Filename Type Size Used Priority\n"), []);
         assert!(placeholder("To Be Filled By O.E.M."));
         assert_eq!(maker("LENOVO"), "Lenovo");
         assert_eq!(maker("Dell Inc."), "Dell");

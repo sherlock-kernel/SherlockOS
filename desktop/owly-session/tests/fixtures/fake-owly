@@ -1,0 +1,60 @@
+#!/bin/sh
+# A fake `owly` for owly-session's tests: no radio, no network. It plays what the test wrote in
+# $FAKE_OWLY_DIR and writes what it was asked into $FAKE_OWLY_DIR/log.
+#
+#   doctor.json, doctor.status  the report and the exit status of `doctor --json`
+#   doctor.hang                 `doctor` never answers
+#   radio.late                  `radio up` never gets ready
+#   receive.jsonl               what `receive` prints after `ready`; a line `sleep N` waits, a line
+#                               `answer` reads one answer from the input, `hold` leaves a child
+#                               holding the output open after the end
+#   browse.jsonl                what `browse` prints
+#   send.err, send.out          what `send` prints on its error output and its output
+set -u
+dir=${FAKE_OWLY_DIR:?}
+log() { printf '%s\n' "$*" >>"$dir/log"; }
+
+case "${1:-} ${2:-}" in
+"doctor --json")
+    [ -e "$dir/doctor.hang" ] && sleep 30
+    cat "$dir/doctor.json"
+    exit "$(cat "$dir/doctor.status" 2>/dev/null || echo 0)"
+    ;;
+"radio up")
+    log "radio $*"
+    trap 'log restored; exit 0' TERM
+    [ -e "$dir/radio.late" ] && { sleep 30 & wait; }
+    echo '{"event":"ready"}'
+    sleep 30 &
+    wait
+    log "radio ended by itself"
+    ;;
+"receive --json")
+    log "receive $*"
+    trap 'log "receive stopped"; exit 0' TERM
+    echo '{"event":"ready"}'
+    while IFS= read -r line <&3; do
+        case "$line" in
+        sleep\ *) sleep "${line#sleep }" ;;
+        answer) IFS= read -r answer && log "answer $answer" ;;
+        hold) sleep 30 & ;;
+        *) printf '%s\n' "$line" ;;
+        esac
+    done 3<"$dir/receive.jsonl"
+    while IFS= read -r answer; do log "answer $answer"; done
+    log "receive input closed"
+    ;;
+"browse --json")
+    log "browse $*"
+    cat "$dir/browse.jsonl"
+    ;;
+"send --seconds")
+    log "send $*"
+    printf '%b' "$(cat "$dir/send.err")" >&2
+    cat "$dir/send.out"
+    ;;
+*)
+    echo "fake owly: $*" >&2
+    exit 2
+    ;;
+esac

@@ -31,13 +31,38 @@ mod tests {
         found
     }
 
-    /// The backend `xdg-desktop-portal` picks for `interface`.
-    fn backend(interface: &str) -> String {
+    /// The backends `xdg-desktop-portal` tries for `interface`, in order.
+    fn backends(interface: &str) -> Vec<String> {
         let p = preferred();
-        p.get(interface)
-            .or(p.get("default"))
-            .cloned()
+        let given = p.get(interface).or(p.get("default")).cloned();
+        given
             .unwrap_or_default()
+            .split(';')
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The backend `xdg-desktop-portal` picks for `interface`: the first of its list.
+    fn backend(interface: &str) -> String {
+        backends(interface).into_iter().next().unwrap_or_default()
+    }
+
+    /// Lot UX-07a: what an application is allowed is asked by our sheet, and GTK's backend
+    /// stays behind it for a system whose `sherlock-portal` does not serve it.
+    #[test]
+    fn what_an_application_is_allowed_is_asked_by_ours_with_gtk_behind() {
+        assert_eq!(
+            backends("org.freedesktop.impl.portal.Access"),
+            ["sherlockos", "gtk"]
+        );
+        // Lot UX-07b: who the user is, the same way.
+        assert_eq!(
+            backends("org.freedesktop.impl.portal.Account"),
+            ["sherlockos", "gtk"]
+        );
+        // The portals we do not serve are still GTK's.
+        assert_eq!(backend("org.freedesktop.impl.portal.AppChooser"), "gtk");
     }
 
     #[test]
@@ -71,8 +96,8 @@ mod tests {
             .lines()
             .find_map(|l| l.strip_prefix("Interfaces="))
             .expect("Interfaces=");
-        for (interface, name) in preferred() {
-            if name == "sherlockos" {
+        for (interface, names) in preferred() {
+            if names.split(';').any(|name| name == "sherlockos") {
                 assert!(
                     served.split(';').any(|s| s == interface),
                     "{interface} is not served by sherlock-portal: {served}"

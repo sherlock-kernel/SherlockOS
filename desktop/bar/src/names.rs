@@ -18,6 +18,13 @@ pub fn of(app_id: &str) -> Option<String> {
 
 /// The name of the entry of `entries` that `app_id` names.
 pub fn find(entries: &[DesktopEntry], app_id: &str) -> Option<String> {
+    let entry = find_entry(entries, app_id)?;
+    Some(entry.name.clone()).filter(|n| !n.trim().is_empty())
+}
+
+/// The entry of `entries` that `app_id` names: by its id, the last part of its id, or the
+/// program it runs.
+pub fn find_entry<'a>(entries: &'a [DesktopEntry], app_id: &str) -> Option<&'a DesktopEntry> {
     let app_id = app_id.trim();
     if app_id.is_empty() {
         return None;
@@ -36,8 +43,15 @@ pub fn find(entries: &[DesktopEntry], app_id: &str) -> Option<String> {
             .find(|e| stem(e).rsplit('.').next() == Some(lower.as_str()))
     };
     let by_program = || entries.iter().find(|e| program(e) == lower);
-    let entry = by_id.or_else(by_last).or_else(by_program)?;
-    Some(entry.name.clone()).filter(|n| !n.trim().is_empty())
+    by_id.or_else(by_last).or_else(by_program)
+}
+
+/// The desktop entry `app_id` names, read from the data directories: run it off the interface
+/// thread.
+pub fn entry(app_id: &str) -> Option<DesktopEntry> {
+    let home = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
+    let entries = mime_apps::read_applications(&Dirs::from_env(&home), &launcher::locales());
+    find_entry(&entries, app_id).cloned()
 }
 
 #[cfg(test)]

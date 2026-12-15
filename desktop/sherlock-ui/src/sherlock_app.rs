@@ -168,6 +168,33 @@ pub mod text {
         crate::t!("sherlock-app-plan-count", count = count)
     }
     pub const UNFOLD: Tr = Tr("sherlock-app-unfold");
+    /// Sherlock's settings in the application (lot A-53): the model of Claude Code, and the
+    /// way to the rest in Control Room.
+    pub const SETTINGS: Tr = Tr("sherlock-app-settings");
+    pub const SETTINGS_TITLE: Tr = Tr("sherlock-app-settings-title");
+    pub const MODEL: Tr = Tr("sherlock-app-model");
+    pub const MODEL_LINE: Tr = Tr("sherlock-app-model-line");
+    pub const MODELS: [(Tr, Tr); 4] = [
+        (
+            Tr("sherlock-app-model-default"),
+            Tr("sherlock-app-model-default-line"),
+        ),
+        (
+            Tr("sherlock-app-model-opus"),
+            Tr("sherlock-app-model-opus-line"),
+        ),
+        (
+            Tr("sherlock-app-model-sonnet"),
+            Tr("sherlock-app-model-sonnet-line"),
+        ),
+        (
+            Tr("sherlock-app-model-haiku"),
+            Tr("sherlock-app-model-haiku-line"),
+        ),
+    ];
+    pub const MORE_SETTINGS: Tr = Tr("sherlock-app-more-settings");
+    pub const MORE_SETTINGS_LINE: Tr = Tr("sherlock-app-more-settings-line");
+    pub const NO_SETTINGS: Tr = Tr("sherlock-app-no-settings");
     pub const FOLD: Tr = Tr("sherlock-app-fold");
     /// The days of the list (lot A-31c).
     pub const TODAY: Tr = Tr("sherlock-app-today");

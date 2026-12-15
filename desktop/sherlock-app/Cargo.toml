@@ -21,6 +21,9 @@ sherlock-conversations = { path = "../../sherlock/sherlock-conversations" }
 sherlock-memory = { path = "../../sherlock/sherlock-memory" }
 # The journal's times in the local time zone, as the launcher shows them (workspace crate).
 appearance-config = { path = "../appearance-config" }
+# Sherlock's settings file, `sherlock.conf`: the model chosen in the settings (lot A-53), as
+# Control Room writes the rest of it (workspace crate).
+desktop-config = { path = "../desktop-config" }
 # A link opened in a systemd scope of its own, its output in the journal (workspace crate, lot
 # D-53): standard library only.
 mime-apps = { path = "../mime-apps" }

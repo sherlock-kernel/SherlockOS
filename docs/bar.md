@@ -409,7 +409,8 @@ menus are Kate 25.04's, as it exports them.
   all levels together), 8 levels of submenus, 256 characters of a label, and 4 key combinations
   of 4 keys of 32 characters in a shortcut; the rest is left out. The notification centre keeps
   of `List` the daemon's own bounds (`history::MAX_ENTRIES`, 100 notifications; the application
-  name, title, body and labels cut to the daemon's lengths; 32 actions with keys of 256 bytes),
+  name, title, body and labels cut to the daemon's lengths; 32 actions with keys of 256 bytes;
+  an icon name or path of 4096 bytes, an icon file read by its path of 4 MiB),
   since a program that takes the daemon's name after it could send more.
 - **A menu.** An `xdg_popup` of the bar under its button, 6 below the bar, like the Sherlock
   menu: the menu glass, entries of 30, separators, the shortcut on the right in tertiary text
@@ -782,8 +783,9 @@ a warning. A test places both panels at 1440 and 1920, in software and on the GP
 
 ### Notification centre
 
-The history of the notification daemon, newest first, a card per application (tile with its
-initial, name, time), its three newest notifications in it and « N autres notifications » under
+The history of the notification daemon, newest first, a card per application (the icon of the
+application the daemon found, else a tile with its initial; its name, « Application » when the
+daemon found none, lot Q-292; time), its three newest notifications in it and « N autres notifications » under
 them. A card of one notification looks like the board's; a card of several puts each time on
 the right of its title. The time is the hour on the day it came, the short date before. A
 notification still open keeps its buttons (three at most, the first one primary, `default`
@@ -909,7 +911,7 @@ refused.
 
 **Wi-Fi.** A click on the tile switches the Wi-Fi; its line is the network it is on. The
 chevron on its right (« Réseaux Wi-Fi ») opens the list of networks after asking for a scan: one
-line per name (the access point in use, else the strongest), twelve at most, read again when
+line per name (the access point in use, else the strongest), read again when
 the scan's results come (`PropertiesChanged` of the device's Wi-Fi interface, `AccessPointAdded`,
 `AccessPointRemoved`), the arcs of its signal on the left (`icon::wifi_level`), a padlock on a
 protected one, a check on the one in use. An open or saved network is joined at once. A new
@@ -921,6 +923,19 @@ say « Ce réseau se rejoint depuis les Réglages. », with « Ouvrir les Régla
 (lot D-26n). « Autre réseau… », at the end of the list,
 joins a hidden network by its name (32 bytes at most), its protection and its password
 (`802-11-wireless.hidden`, any access point).
+
+**The networks already joined once are apart** (lot UX-30). The list has three parts, in the
+order of `network::arranged`: the network in use, on its own at the top; « Réseaux connus »,
+the networks around that NetworkManager has a connection saved for (a Wi-Fi profile of that
+name), which a click joins without a password; « Autres réseaux », the ones never joined, the
+strongest first, with « Autre réseau… » at their end; then « Réglages Wi-Fi… » at the bottom
+of the panel. « Réseaux connus » is left out when none is around; a saved network that is
+out of reach is not in the list (Control Room lists every saved one). The list keeps twelve
+lines at most, but a saved network around is never the one cut: the weakest of the others
+are. `the_saved_networks_are_apart_from_the_others` reads the order on the page, and writes
+`wifi-sections` in each theme.
+
+![The Wi-Fi list in its parts](../desktop/visual-check/references/wifi-sections.png)
 
 **Enhanced Open and captive portals** (lot Q-282). The security of a network comes from the
 key managements of its access point (`WpaFlags | RsnFlags`, `NM80211ApSecurityFlags` of
@@ -1031,7 +1046,10 @@ them.
   `/dev/urandom`), or a code it shows (`DisplayPinCode`, `DisplayPasskey`), with « Confirmer »
   and « Annuler ». Nothing is answered by itself: the agent waits for the click.
   `RequestAuthorization` and `AuthorizeService` are refused, always; a « Just Works » pairing
-  started by `Pair` does not ask.
+  started by `Pair` does not ask. What a device starts itself (it asks to pair, or a service
+  of a paired device asks to connect) is not this agent's: since lot UX-06 the session's
+  default agent asks it in the password sheet (`docs/auth-agent.md`). BlueZ asks the agent of
+  the program that called `Pair` first, so the bar's pairings stay in its panel.
 - **Closing the panel during a pairing** stops it at once: the iced task of the pairing is
   aborted, its stream dropped, and a guard cancels the pairing (`CancelPairing`, while `Pair`
   has not answered) and unregisters the agent, on the connection's own executor. Only the end
@@ -1118,6 +1136,98 @@ Page Down and Page Up show the next and previous months, Home comes back to toda
 
 The dates are computed by `calendar.rs` (Gregorian, Sakamoto's weekday), not by the C library:
 only today comes from `localtime_r`.
+
+### Now playing (D-79)
+
+What a media player plays, under the calendar, as in the date panel of GNOME and macOS: the card
+« En cours de lecture » (lot D-79), its own glass between the calendar and the notification
+centre, there only while a player plays or is paused. It is driven by MPRIS on the session bus: every
+name `org.mpris.MediaPlayer2.*` is a player, a browser giving one per tab that plays, a music
+application one for itself. `playerctld`, which repeats another player under its own name, is
+left out.
+
+| Module | Role |
+| --- | --- |
+| `media.rs` | The players and the one shown: a track from `Metadata` (title, artists, album, the page's site, the picture's address, the length), the `Can*` properties, the position counted from `Rate` |
+| `media/dbus.rs` | The players on the session bus: read when the bar starts, followed on their signals, and what the card asks of them (`PlayPause`, `Next`, `Previous`, `SetPosition` or `Seek`, `Raise`) |
+| `media/art.rs` | The picture of a track: `file://`, `https://` or `data:`, loaded on a thread of its own within bounds, decoded, cut square, its corners rounded in its pixels, kept |
+| `media/card.rs` | The card: its state in the bar, what its buttons ask of the player, its view, how it arrives and leaves |
+| `system-services/src/mpris.rs` | The names and interfaces of MPRIS, shared with the media keys (`docs/media-keys.md`) |
+
+**The card**, 320 wide like the calendar, 130 high (`panels::MEDIA_HEIGHT`), on the panel's
+glass in both themes:
+
+- its header: the application's icon (from its desktop entry, `DesktopEntry` of MPRIS, through
+  the icon theme as the notification area finds its icons; its initial without one), its name
+  (the entry's, in the user's language, else `Identity`), and a dot per player when there are
+  several, the one shown lit; a click on another dot shows that player;
+- the track's picture, 48 with rounded corners (the application's icon on a veil without one),
+  its title (the application's name without one) and the line under it: the artists, else the
+  album, else the site of the page for a browser (« youtube.com »);
+- « Piste précédente », « Lire » or « Pause », « Piste suivante »: each where the player allows it
+  (`CanGoPrevious`, `CanPlay`, `CanPause`, `CanGoNext`, all under `CanControl`), faded else;
+- the time played, the progress and the length (« 1:42 », « 5:03 », « 1:02:03 » past an hour).
+  Where the player allows it (`CanSeek`, and a track with a length) the progress is the panels'
+  slider: dragged, it shows where it is held, and the track goes there when it is let go
+  (`SetPosition`, `Seek` without a track id), shown there at once; elsewhere a bar that only
+  shows. A track without a length (a live stream) shows the rail alone. While the panel is open
+  on a track that plays, the time moves each second (a tick from a thread of the bar's, only
+  then); the bus is never asked for it.
+
+A click on the picture or the title, where the player can be raised (`CanRaise`), asks it to
+bring its window forward (`Raise`) and closes the panel, as a click on a notification does.
+
+**Its place.** When the popup of the clock opens with a player there, it keeps room for the
+card (`panel::reserve_media`): 16 more and the card, the notification centre keeping its 280
+while the screen has room (the panel ends at 875 on the 1440 × 900 reference screen), then
+giving up its height first, as for UI-08. A player that comes while the panel is open takes its
+room from the centre; one that quits gives it back to the centre: the popup never changes size
+under the pointer (`panel::calendar_heights`). Without a player, the panel is as before, to the
+pixel.
+
+**Motion.** The card arrives in an open panel as a row of a list (`motion::Appear::ROW`: 8 px
+up into place and a fade, 160 ms) and leaves faster (150 ms), still showing the player that
+quit; under « Réduire les animations » it is there and gone at once. A picture loaded later
+replaces the icon in place.
+
+**Which player.** A stopped player shows nothing; the others are shown one at a time. The card
+shows the one that started playing last, or that the user chose last; before any of that, one
+that plays, else the first by name. A player that quits takes the next one in its place.
+
+**The position.** MPRIS does not announce the position while a track plays: it is read when a
+player appears and after each change of state, of rate or of track, then counted on locally from
+the time passed and the rate (`Player::position_at`), within the track's length. A pause holds
+the position where it was; `Seeked` sets it again; another track starts at 0 until it is read.
+
+**Live, without polling.** The bar lists the names once, reads each player (`GetAll` of both
+interfaces, and the process that owns the name), then only follows signals, subscribed before
+the list is read so that nothing is lost between the two: `NameOwnerChanged` for the names under
+`org.mpris.MediaPlayer2` (a player that comes or quits), `PropertiesChanged` on
+`/org/mpris/MediaPlayer2` (its state, its track, its rate, its rights) and `Seeked`. A signal
+comes from the unique name of a connection: the bar keeps which players each one owns. A
+property only named as changed (`invalidated`) reads the player again; a player whose object
+was not there yet when its name came is read at its first signal. After a change of state, of
+rate or of track, its `Position` is read once. A player that hangs costs the 5 s of the bus
+(`bus::TIMEOUT`), never the interface: everything runs in iced's subscription.
+
+**The picture** (`mpris:artUrl`). Loaded on a thread of its own, never on the interface thread,
+and kept (`art::Cache`, the 24 last ones, failures too, so that nothing is asked twice):
+
+- `file://`: a regular file of 4 MiB at most (`art::MAX_BYTES`), opened without blocking and
+  checked once open, so that a pipe put in its place is never waited on.
+- `https://`: what a browser gives for a video's page, such as YouTube's thumbnail. `curl`
+  without its configuration (`-q`), cookies nor `Referer`, a generic `User-Agent`, `Accept:
+  image/*`, HTTPS only, redirections included (3 at most), 4 MiB and 8 s at most
+  (`art::TIMEOUT`); kept only when the server calls it a picture. Past its time, `curl` and
+  whatever it started are killed. Plain `http://` is never fetched.
+- `data:`: a picture written in the address (`image/*`, base64 or not), 4 MiB at most; such an
+  address is kept whole, where a title is cut at 512 characters.
+
+PNG, JPEG and WebP are decoded within 4096 pixels a side; the black bands of a video's 4:3
+thumbnail around a 16:9 frame are cut, then the square at its centre is kept and reduced to 128
+pixels, the card's at scale 2. Without a picture, the card shows the application's icon.
+
+**Bounds.** At most 16 players (`media::MAX_PLAYERS`), a text cut at 512 characters, 8 artists.
 
 ### Keyboard
 
@@ -1410,6 +1520,29 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   reading again. In `unfold.rs`, the progress of a panel unfolding, folding from where it is,
   and resting; in `quick.rs`, a tile's colors mixing then resting, the page sliding in, and a
   burst of fifty changes giving two reads; in `bus.rs`, a burst of signals coalesced.
+- **Now playing** (`media.rs`, D-79): a track read from what players send (an artist as a
+  list or a single text, a length of any integer type, a negative one ignored, a title cut at
+  its bound) and its line under the title (the artists, else the album, else the page's site);
+  the position counted while it plays, held on a pause, set by a jump, twice as fast at rate 2,
+  never past the end, from 0 on another track; the player shown among several (a stopped one
+  hidden, the one that started last, the one chosen, the next one when it quits).
+- **The card** (`media/card.rs`, `panel.rs`, D-79): times as a clock; the card arriving in an
+  open panel, resting, leaving with the player that quit, never moving in a closed panel, and
+  ticking only while a track plays under the open panel; the application named by its desktop
+  entry or its bus name; its room in the panel on every reference screen, taken from the centre
+  or given back to it. Captures `calendar-media` (a track playing with its picture, a second
+  player paused), `calendar-media-video` (a browser's tab: the site under its title, the
+  application's initial in place of a picture) and `calendar-no-player`, in both themes.
+- **Pictures** (`media/art.rs`, D-79): which addresses are read (`file://`, `https://`, a
+  `data:` picture; never `http://`, another scheme, a page in a `data:`, one past the bound); a
+  file within its bound, never a pipe; a picture decoded within bounds, its bands cut, squared;
+  a download through a fake `curl` kept when it is a picture, refused when it is a page, too
+  large, or too slow (killed in its time), and the arguments `curl` is given; the cache.
+- **Players on a bus** (`tests/media.rs`, D-79): fake MPRIS players on a private bus started by
+  the test (its own `dbus-daemon`): one that appears playing, read whole (name, desktop entry,
+  track, rights, its process); its track changed, paused, a jump with `SetPosition` seen as
+  `Seeked`; a second player paused, then playing and shown; `Raise`; each one quitting. Players
+  there before the bar are read at once, and `playerctld` is left out.
 - **Calendar** (`calendar.rs`): leap years (2000, 1900, 2028), weekdays of known dates, months
   across years, the grid of November and December 2026 and of February 2027 and 2028.
 - **Panels** (`panel.rs`): both panels land at 54, their right edge at 1428, with and without

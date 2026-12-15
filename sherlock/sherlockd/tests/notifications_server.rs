@@ -86,6 +86,7 @@ mod tests {
         bool,
         i64,
         bool,
+        String,
     );
 
     /// A notification daemon with a history of two, which reports each `Notify` it gets.
@@ -111,6 +112,7 @@ mod tests {
                 true,
                 now - 120,
                 false,
+                String::new(),
             ),
             (
                 8,
@@ -121,6 +123,7 @@ mod tests {
                 false,
                 now - 3600,
                 false,
+                String::from("org.sherlockos.Evidence"),
             ),
         ];
         let (sender, received) = mpsc::channel();

@@ -222,7 +222,7 @@ impl State {
                 if let Err(err) = inserted {
                     tracing::warn!("idle: {}", err.error);
                 }
-                let fade = if sherlock_ui::motion::reduced() {
+                let fade = if sherlock_ui::motion::still() {
                     ui::REDUCED_FADE
                 } else {
                     left
