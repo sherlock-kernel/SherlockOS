@@ -31,6 +31,8 @@ pub const OLD_AFTER: std::time::Duration = std::time::Duration::from_secs(7 * 24
 #[cfg(test)]
 mod apply_tests;
 #[cfg(test)]
+mod keyboard_tests;
+#[cfg(test)]
 mod tests;
 
 /// A section of the column on the left, in its order: « Découvrir », the categories that hold
@@ -85,6 +87,9 @@ pub enum Message {
     FocusSearch,
     /// Tab and Shift + Tab: the focus moves.
     Focus(sherlock_ui::focus::Direction),
+    /// An arrow on a card or a tile: the focus goes so many stops, to the cell the arrow
+    /// points at (lot UX-09, `focus::grid_step`).
+    Step(sherlock_ui::focus::Direction, usize),
     /// The source the sheet shows and installs from: its place in the offers.
     Choose(usize),
     /// The sandbox of a Flatpak read, for the application of this id.
@@ -378,7 +383,10 @@ impl App {
             Message::FocusSearch => {
                 return iced::widget::operation::focus(crate::view::SEARCH);
             }
-            Message::Focus(direction) => return sherlock_ui::focus::advance(direction),
+            Message::Focus(direction) => return sherlock_ui::focus::advance_seen(direction),
+            Message::Step(direction, steps) => {
+                return sherlock_ui::focus::advance_by(direction, steps);
+            }
             Message::Choose(offer) => return self.choose(offer),
             Message::SandboxRead(id, sandbox) => {
                 if let Some(sheet) = self.sheet.as_mut().filter(|s| s.id == id) {

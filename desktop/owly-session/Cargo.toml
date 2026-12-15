@@ -1,0 +1,20 @@
+[package]
+name = "owly-session"
+description = "The session's side of Owly: the card, the JSON events, the processes and their time limits (ADR 0072)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The JSON Lines of `owly` and the report of `owly doctor --json`: the versions the workspace
+# pins.
+serde_json = "=1.0.154"
+# The request's preview, in standard Base64 in the `request` event (ADR 0072, the package's
+# patch 0002): the version the workspace already builds, its decoder only.
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+thiserror = "=2.0.21"
+
+[lints]
+workspace = true

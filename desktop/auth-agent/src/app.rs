@@ -20,6 +20,7 @@ use sherlock_ui::surface::{Elevation, shadowed};
 use sherlock_ui::{color, metrics, typography};
 use system_services::agent::{Asked, Event as Polkit, Said};
 use system_services::conversation::about_fingerprint;
+use system_services::network_agent;
 use system_services::secret::Secret;
 
 use crate::who::{Apps, Asker};
@@ -93,13 +94,15 @@ pub struct Question {
 
 impl Question {
     fn new(asked: Asked) -> Self {
+        // A question of NetworkManager comes once the secret given before was refused.
+        let wrong = asked.again && look::network::is(&asked.action);
         Self {
             asked,
             asker: None,
             password: String::new(),
             reveal: false,
             phase: Phase::Asking,
-            wrong: false,
+            wrong,
             reader: Reader::None,
             said: None,
             details: false,
@@ -112,6 +115,9 @@ impl Question {
     pub fn title(&self) -> String {
         let details = &self.asked.details;
         let detail = |key: &str| details.get(key).map_or("", String::as_str);
+        if let Some(title) = look::network::title(&self.asked.action) {
+            return title.get().to_owned();
+        }
         if self.asked.action == "org.freedesktop.systemd1.manage-units"
             && let Some(sentence) = look::unit_action(detail("unit"), detail("verb"))
         {
@@ -130,6 +136,19 @@ impl Question {
 
     /// The sentence under the title: who needs the password.
     pub fn needed(&self) -> String {
+        if self.network() {
+            // What the VPN's plugin says itself, when it does; else our sentence.
+            let said = self.asked.message.trim();
+            if !said.is_empty() {
+                return said.to_owned();
+            }
+            let detail = |key: &str| self.asked.details.get(key).map_or("", String::as_str);
+            return look::network::needed(
+                &self.asked.action,
+                detail(network_agent::DETAIL_NETWORK),
+                detail(network_agent::DETAIL_SECRET),
+            );
+        }
         match &self.asker {
             Some(asker) => texts::needed_by(&asker.name),
             None => texts::NEEDED.get().to_owned(),
@@ -145,7 +164,11 @@ impl Question {
             return Some((Hint::Checking, texts::CHECKING.get().to_owned()));
         }
         if self.wrong && self.password.is_empty() {
-            return Some((Hint::Problem, texts::WRONG.get().to_owned()));
+            let line = match self.network() {
+                true => look::network::WRONG,
+                false => texts::WRONG,
+            };
+            return Some((Hint::Problem, line.get().to_owned()));
         }
         match self.reader {
             Reader::Failed => Some((Hint::Problem, texts::FINGERPRINT_FAILED.get().to_owned())),
@@ -158,6 +181,21 @@ impl Question {
     pub fn detail_lines(&self) -> Vec<(&'static str, String)> {
         let mut lines = Vec::new();
         let details = &self.asked.details;
+        if self.network() {
+            let labels = [
+                (
+                    network_agent::DETAIL_NETWORK,
+                    look::network::DETAIL_CONNECTION,
+                ),
+                (network_agent::DETAIL_SECRET, look::network::DETAIL_SECRET),
+            ];
+            for (key, label) in labels {
+                if let Some(value) = details.get(key).filter(|value| !value.is_empty()) {
+                    lines.push((label.get(), value.clone()));
+                }
+            }
+            return lines;
+        }
         if let Some(command) = details
             .get("command_line")
             .or_else(|| details.get("program"))
@@ -173,6 +211,19 @@ impl Question {
             lines.push((texts::DETAIL_MESSAGE.get(), message.to_owned()));
         }
         lines
+    }
+
+    /// A secret NetworkManager asks (lot UX-05), not a password polkit asks.
+    pub fn network(&self) -> bool {
+        look::network::is(&self.asked.action)
+    }
+
+    /// The button that answers: « Autoriser », or « Se connecter » for a network.
+    pub fn answer_label(&self) -> &'static str {
+        match self.network() {
+            true => look::network::CONNECT.get(),
+            false => texts::ALLOW.get(),
+        }
     }
 
     /// The password, taken out of the field and wiped with it.
@@ -640,7 +691,7 @@ impl Sheet {
             details,
             Space::new().width(Length::Fill),
             ui::secondary_button(texts::CANCEL.get(), cancel),
-            ui::primary_button(texts::ALLOW.get(), ready),
+            ui::primary_button(question.answer_label(), ready),
         ]
         .spacing(metrics::BUTTON_STACK_GAP)
         .align_y(Alignment::Center);

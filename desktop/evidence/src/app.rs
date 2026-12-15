@@ -4,6 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
+/// The sandboxes' command (`docs/sandboxes.md`), there when the module Development is.
+const SANDBOX_COMMAND: &str = "/usr/bin/sherlockos-sandbox";
+
 mod drag;
 pub(crate) use drag::{Place as DropPlace, crumb_id, device_id, place_id, tab_id};
 
@@ -228,6 +231,8 @@ pub enum Command {
     FilterSize(Option<crate::filter::SizeFilter>),
     Open,
     OpenTerminal,
+    /// « Ouvrir dans un bac à sable » (lot L-19): the file examined in a throwaway microVM.
+    OpenInSandbox,
     Rename,
     Duplicate,
     /// Archives (lot E-28): the ones selected extracted beside themselves, or a zip made.
@@ -805,6 +810,8 @@ pub struct App {
     pub(crate) open_with: Vec<mime_apps::DesktopEntry>,
     /// "Always open this type with the chosen application".
     pub(crate) always: bool,
+    /// The sandboxes' command, offered in « Ouvrir avec » when installed (lot L-19).
+    pub(crate) sandbox_command: PathBuf,
     /// The chooser of every application is open, with its search.
     pub(crate) chooser: Option<String>,
     /// Application icons, by desktop id.
@@ -942,6 +949,7 @@ impl App {
             catalog: None,
             open_with: Vec::new(),
             always: false,
+            sandbox_command: PathBuf::from(SANDBOX_COMMAND),
             chooser: None,
             icons: Arc::default(),
             type_icons: type_icons::Known::default(),
@@ -2755,6 +2763,13 @@ impl App {
             None,
             Command::OpenTerminal,
         ));
+        if self.sandbox_offered() {
+            items.push(MenuItem::action(
+                texts::OPEN_IN_SANDBOX.get(),
+                None,
+                Command::OpenInSandbox,
+            ));
+        }
         let other = if self.catalog.is_some() {
             MenuItem::action(texts::OTHER_APP.get(), None, Command::ChooseApp)
         } else {
@@ -2770,6 +2785,17 @@ impl App {
             checked: self.always,
         });
         items
+    }
+
+    /// « Ouvrir dans un bac à sable »: one file selected, not in the trash, and the sandboxes'
+    /// command installed (the module Development, ADR 0069).
+    fn sandbox_offered(&self) -> bool {
+        let mut selected = self.selection.iter().filter_map(|i| self.entries.get(i));
+        let one_file = matches!(
+            (selected.next(), selected.next()),
+            (Some(entry), None) if entry.kind != Kind::Folder
+        );
+        one_file && self.location != Location::Trash && self.sandbox_command.exists()
     }
 
     /// MIME type of the selected files, from their names, when they all share it.
@@ -3289,6 +3315,24 @@ impl App {
                     }
                     return self.launch(terminal);
                 }
+            }
+            Command::OpenInSandbox if !in_trash && selected.len() == 1 => {
+                // In Inquiry, its tab named after the file: the sandbox made, the file copied
+                // to /suspect, a shell there; thrown away when the shell ends (`docs/sandboxes.md`).
+                let file = &selected[0];
+                let shown = file.file_name().map_or_else(
+                    || file.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let mut terminal = Process::new("sherlockos-terminal");
+                terminal
+                    .arg("--sandbox")
+                    .arg(shown)
+                    .arg("-e")
+                    .arg(&self.sandbox_command)
+                    .arg("open")
+                    .arg(file);
+                return self.launch(terminal);
             }
             Command::Rename if !in_trash => return self.start_rename(),
             Command::Duplicate if !in_trash && !selected.is_empty() => {

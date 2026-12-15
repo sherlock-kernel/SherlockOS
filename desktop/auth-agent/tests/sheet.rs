@@ -298,6 +298,120 @@ mod tests {
         );
     }
 
+    /// Lot UX-05: a secret NetworkManager asks is a question of the same sheet, in its own
+    /// words. Until then nobody asked it, and the connection failed.
+    #[test]
+    fn a_connection_s_password_is_asked_in_the_words_of_a_network() {
+        use system_services::network_agent as agent;
+        let new_sheet = sheet;
+        let asked_for = |action: &str, secret: &str, again: bool| {
+            let (mut asked, answer) = Asked::new("network-0", action, "", "dorian", again);
+            let details = [
+                (agent::DETAIL_NETWORK, "Bureau"),
+                (agent::DETAIL_SECRET, secret),
+            ];
+            for (key, value) in details {
+                asked.details.insert(key.to_owned(), value.to_owned());
+            }
+            (asked, answer)
+        };
+        let mut sheet = new_sheet();
+        let (asked, mut answer) = asked_for(agent::ACTION_VPN, "password", false);
+        show(&mut sheet, asked);
+        let shown = sheet.question.as_ref().unwrap();
+        assert_eq!(shown.title(), "Mot de passe du VPN");
+        assert_eq!(
+            shown.needed(),
+            "Le VPN «\u{a0}Bureau\u{a0}» demande son mot de passe pour se connecter."
+        );
+        assert_eq!(shown.hint(), None);
+        assert_eq!(shown.answer_label(), "Se connecter");
+        assert_eq!(
+            shown.detail_lines(),
+            [
+                ("Connexion", "Bureau".to_owned()),
+                ("Secret demandé", "password".to_owned())
+            ]
+        );
+        // The session's own account is not named, and nothing of polkit shows.
+        {
+            let mut ui =
+                Simulator::with_size(launcher::settings(), (1280.0, 720.0), sheet.view_sheet());
+            assert!(ui.find("Se connecter").is_ok() && ui.find("Autoriser").is_err());
+            assert!(ui.find("Mot de passe du VPN").is_ok());
+            assert!(ui.find("Pour le compte\u{a0}: dorian").is_err());
+        }
+        // Typed and sent: NetworkManager's agent receives it; its « Done » closes the sheet
+        // without « Autorisé ».
+        let _ = sheet.update(Message::Typed("not-a-real-key".into()));
+        let _ = sheet.update(Message::Submit);
+        assert_eq!(answered(&mut answer), Some(Some("not-a-real-key".into())));
+        let _ = sheet.update(Message::Polkit(Event::Done("network-0".into(), false)));
+        assert!(sheet.question.is_none());
+
+        // Asked again because the password was refused: said at once, in a network's words.
+        let mut sheet = new_sheet();
+        let (asked, _answer) = asked_for(agent::ACTION_VPN, "password", true);
+        show(&mut sheet, asked);
+        let (kind, line) = sheet.question.as_ref().unwrap().hint().unwrap();
+        assert_eq!(kind, Hint::Problem);
+        assert_eq!(line, "Le mot de passe a été refusé. Réessaie.");
+
+        // The other kinds, and a secret that is not the usual password.
+        for (action, secret, title, needed) in [
+            (
+                agent::ACTION_ENTERPRISE,
+                "password",
+                "Mot de passe du réseau d'entreprise",
+                "Le réseau «\u{a0}Bureau\u{a0}» demande le mot de passe de ton compte.",
+            ),
+            (
+                agent::ACTION_VPN,
+                "otp",
+                "Mot de passe du VPN",
+                "«\u{a0}Bureau\u{a0}» demande\u{a0}: otp",
+            ),
+            (
+                agent::ACTION_OTHER,
+                "password",
+                "Mot de passe de la connexion",
+                "La connexion «\u{a0}Bureau\u{a0}» demande son mot de passe.",
+            ),
+        ] {
+            let mut sheet = new_sheet();
+            let (asked, _answer) = asked_for(action, secret, false);
+            show(&mut sheet, asked);
+            let shown = sheet.question.as_ref().unwrap();
+            assert_eq!(
+                (shown.title().as_str(), shown.needed().as_str()),
+                (title, needed)
+            );
+        }
+        // What a VPN's plugin says itself is the sentence.
+        let mut sheet = new_sheet();
+        let (mut asked, _answer) = asked_for(agent::ACTION_VPN, "otp", false);
+        asked.message = "Code de ton application".into();
+        show(&mut sheet, asked);
+        assert_eq!(
+            sheet.question.as_ref().unwrap().needed(),
+            "Code de ton application"
+        );
+        // The kit's names of the actions are the agent's.
+        assert_eq!(look::network::ENTERPRISE, agent::ACTION_ENTERPRISE);
+        assert_eq!(look::network::VPN, agent::ACTION_VPN);
+        assert_eq!(look::network::OTHER, agent::ACTION_OTHER);
+    }
+
+    /// A question of polkit asked again as its first is not said wrong: only its second try
+    /// is, as before the lot.
+    #[test]
+    fn a_first_question_of_polkit_is_never_said_wrong() {
+        let mut sheet = sheet();
+        let (asked, _answer) = question("c1", true);
+        show(&mut sheet, asked);
+        assert_eq!(sheet.question.as_ref().unwrap().hint(), None);
+    }
+
     #[test]
     fn a_second_question_waits_for_the_first() {
         let _alone = motion_alone();
@@ -546,7 +660,8 @@ mod tests {
     }
 
     /// The sheet as it shows: `auth-sheet-dark`, `auth-sheet-light`, a wrong password with
-    /// the details unfolded (`auth-sheet-wrong-dark`), the fingerprint reader without a known
+    /// the details unfolded (`auth-sheet-wrong-dark`), a VPN's password refused once
+    /// (`auth-sheet-network-dark`), the fingerprint reader without a known
     /// application (`auth-sheet-fingerprint-light`, and `auth-sheet-opaque-light` on a surface
     /// without alpha), and in English (`auth-sheet-english-dark`).
     #[test]
@@ -621,6 +736,26 @@ mod tests {
             color::Theme::Dark,
             Language::French,
         );
+        // A VPN's password NetworkManager asks (lot UX-05), refused once: « Se connecter ».
+        {
+            use system_services::network_agent as agent;
+            let mut sheet = self::sheet();
+            let (mut asked, _answer) = Asked::new("n1", agent::ACTION_VPN, "", "dorian", true);
+            for (key, value) in [
+                (agent::DETAIL_NETWORK, "Bureau"),
+                (agent::DETAIL_SECRET, "password"),
+            ] {
+                asked.details.insert(key.to_owned(), value.to_owned());
+            }
+            show(&mut sheet, asked);
+            sheet.at(Duration::from_secs(9));
+            capture(
+                "auth-sheet-network-dark",
+                &sheet,
+                color::Theme::Dark,
+                Language::French,
+            );
+        }
         // The fingerprint reader, no application known, another account's password.
         let mut sheet = self::sheet();
         let (asked, _answer) = Asked::new(
