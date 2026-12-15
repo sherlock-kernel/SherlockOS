@@ -75,6 +75,8 @@ pub const BUTTON_HEIGHT: f32 = 34.0;
 pub const BUTTON_GAP: f32 = 10.0;
 pub const BUTTON_RADIUS: f32 = 10.0;
 pub const BUTTON_SIZE: f32 = 13.5;
+/// Room on each side of « Toujours autoriser »'s words (lot A-59).
+pub const ALWAYS_PADDING: f32 = 16.0;
 
 /// Pixels a notch of the wheel scrolls the steps; the bar that says they scroll: its width,
 /// its margin, its shortest length, its opacity.

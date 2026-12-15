@@ -65,6 +65,8 @@ pub enum Message {
     /// « Démarrer », « Arrêter » or « Redémarrer » of a container, and Docker's answer.
     Act(String, Action),
     Acted(String, Result<(), Failure>),
+    /// « Détails » under a refusal of Docker: its own words, shown or hidden (lot UX-08).
+    FailureDetails,
     /// « Journal » of a container: its logs opened, read, followed, closed.
     Logs(String),
     LogsRead(String, Result<Vec<String>, Failure>),
@@ -147,6 +149,8 @@ pub struct App {
     pub busy: Option<String>,
     /// The container Docker did not act on last, and why: its row says so.
     pub failed: Option<(String, Failure)>,
+    /// Docker's own words are unfolded under that row (« Détails », lot UX-08).
+    pub failure_details: bool,
     /// The logs open in place of the list.
     pub logs: Option<Logs>,
     /// Docker's images, volumes and networks, the containers' usage, the Compose projects.
@@ -182,6 +186,7 @@ impl App {
             now: 0,
             busy: None,
             failed: None,
+            failure_details: false,
             logs: None,
             docker: Docker::new(),
             sandboxes: Sandboxes::new(sandbox_engine::Engine::system()),
@@ -255,6 +260,7 @@ impl App {
             Message::Docker(message) => return self.update_docker(message),
             Message::Act(..)
             | Message::Acted(..)
+            | Message::FailureDetails
             | Message::Logs(_)
             | Message::LogsRead(..)
             | Message::Follow(_)
