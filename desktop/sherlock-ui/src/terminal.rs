@@ -525,6 +525,8 @@ pub mod text {
     pub const ACTION_SIDEBAR: Tr = Tr("terminal-action-sidebar");
     pub const ACTION_COPY_OUTPUT: Tr = Tr("terminal-action-copy-output");
     pub const ACTION_RERUN: Tr = Tr("terminal-action-rerun");
+    pub const ACTION_PREVIOUS_BLOCK: Tr = Tr("terminal-action-previous-block");
+    pub const ACTION_NEXT_BLOCK: Tr = Tr("terminal-action-next-block");
     pub const ACTION_ASK: Tr = Tr("terminal-action-ask");
     pub const ACTION_HISTORY: Tr = Tr("terminal-action-history");
     pub const ACTION_ZOOM_IN: Tr = Tr("terminal-action-zoom-in");
@@ -708,6 +710,17 @@ mod styles {
                 },
                 ..container::Style::default()
             }
+        }
+    }
+
+    /// A block the keyboard went to (lot T-09): its edge in the accent, thicker.
+    pub fn chosen_block(failed: bool) -> impl Fn(&Theme) -> container::Style {
+        move |theme| {
+            let p = color::palette();
+            let mut style = block(failed)(theme);
+            style.border.color = if failed { p.salmon_text } else { p.accent_text }.into();
+            style.border.width = 2.0 * metrics::BORDER_WIDTH;
+            style
         }
     }
 

@@ -903,6 +903,51 @@ mod tests {
         app
     }
 
+    #[test]
+    fn the_keyboard_goes_from_block_to_block_and_takes_the_one_chosen() {
+        use terminal::place::Spot;
+        let mut app = board_app();
+        settle_at(&mut app, BOARD);
+        let chosen = |app: &App| {
+            let session = &app.panes[&1].session;
+            session
+                .chosen
+                .and_then(|id| session.block(id))
+                .map(|b| b.command.clone())
+        };
+        // Every block measured at layout, and the area that shows them.
+        {
+            let heights = app.heights.borrow();
+            let blocks = &app.panes[&1].session.blocks;
+            assert!(
+                blocks
+                    .iter()
+                    .all(|b| heights[&(1, Spot::Block(b.id))] > 20.0)
+            );
+            assert!(heights[&(1, Spot::Area)] > 100.0);
+        }
+        let _ = app.update(Message::Action(Action::PreviousBlock));
+        assert_eq!(
+            chosen(&app).as_deref(),
+            Some("cargo run -p compositeur -- --session")
+        );
+        let _ = app.update(Message::Action(Action::PreviousBlock));
+        assert_eq!(chosen(&app).as_deref(), Some("just verifier"));
+        capture_at(&app, "terminal-block-chosen", BOARD);
+        // Copying the output and running again take the chosen block, not the last.
+        let block = app.panes[&1].session.chosen_or_last().unwrap();
+        assert!(block.output.text().contains("tout passe"));
+        let _ = app.update(Message::Action(Action::NextBlock));
+        let _ = app.update(Message::Action(Action::NextBlock));
+        assert_eq!(chosen(&app), None);
+        // A click on a header chooses its block; a second gives the keyboard back.
+        let first = app.panes[&1].session.blocks[0].id;
+        let _ = app.update(Message::Block(1, first, BlockAction::Choose));
+        assert_eq!(chosen(&app).as_deref(), Some("just verifier"));
+        let _ = app.update(Message::Block(1, first, BlockAction::Choose));
+        assert_eq!(chosen(&app), None);
+    }
+
     fn settle_at(app: &mut App, size: (f32, f32)) {
         let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
         ui.point_at(iced::Point::new(1.0, 1.0));
