@@ -1,5 +1,5 @@
-//! The « En cours de lecture » card (lot D-79): its state and what it does; its view, in its
-//! own glass between the calendar and the notification centre, is the next lot.
+//! The « En cours de lecture » card (lot D-79): its state, what it does, and its view, in its
+//! own glass between the calendar and the notification centre.
 //!
 //! In its header, the application's icon and name, and a dot per player when there are several;
 //! then the track's picture (the application's icon without one), its title and the line under
@@ -10,14 +10,20 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use iced::Task;
 use iced::futures::stream::BoxStream;
 use iced::futures::{SinkExt, StreamExt};
+use iced::widget::{Row, column, container, image, mouse_area, row, space, text};
+use iced::{Alignment, Element, Length, Task};
+use sherlock_ui::color;
+use sherlock_ui::component::{self as ui};
 use sherlock_ui::motion::{Appear, Pose};
+use sherlock_ui::panels::{self, Glyph, text as words};
+use sherlock_ui::typography;
 
-use super::art;
+use super::art::{self, Art};
 use super::dbus::{self, Action};
 use super::{Event, Player, Players, Status};
+use crate::app;
 use crate::tray::Icon;
 
 /// How the card arrives in an open panel and leaves it: as a row of a list.
@@ -338,6 +344,223 @@ impl Card {
             None => Pose::GONE,
         }
     }
+
+    /// The card's content, without its glass: the player shown, or the one leaving.
+    pub fn view(&self) -> Option<Element<'_, app::Message>> {
+        let player = self.players.shown().or(match &self.motion {
+            Some((_, Some(leaving))) => Some(leaving),
+            _ => None,
+        })?;
+        let look = self.looks.get(&app_key(player)).and_then(Option::as_ref);
+        let name = look.map_or_else(|| player.name(), |l| l.name.clone());
+        let icon = look.and_then(|l| l.icon.as_ref());
+        let content = column![
+            self.header(player, &name, icon),
+            self.body(player, &name, icon),
+            self.progress(player),
+        ]
+        .spacing(panels::MEDIA_GAP)
+        .width(Length::Fill);
+        Some(content.into())
+    }
+
+    fn header<'a>(
+        &'a self,
+        player: &Player,
+        name: &str,
+        icon: Option<&Icon>,
+    ) -> Element<'a, app::Message> {
+        let icon = crate::app::tray::icon_view(icon, panels::MEDIA_ICON, name);
+        let name = ui::ellipsis(name.to_owned())
+            .size(typography::SMALL_SIZE)
+            .style(panels::secondary_text)
+            .width(Length::Fill);
+        let mut header = row![icon, name]
+            .spacing(panels::HEADER_GAP)
+            .align_y(Alignment::Center)
+            .height(panels::MEDIA_HEADER);
+        let count = self.players.visible().count();
+        if count > 1 {
+            let dots = self
+                .players
+                .visible()
+                .take(panels::MEDIA_DOTS)
+                .map(|other| self.dot(other, other.bus == player.bus));
+            header = header.push(Row::with_children(dots).align_y(Alignment::Center));
+        }
+        header.into()
+    }
+
+    /// The dot of a player: lit for the one shown; a click shows another.
+    fn dot<'a>(&self, player: &Player, shown: bool) -> Element<'a, app::Message> {
+        let p = color::palette();
+        let tint = if shown {
+            p.text_primary
+        } else {
+            p.text_tertiary
+        };
+        let dot = container(space())
+            .width(panels::MEDIA_DOT)
+            .height(panels::MEDIA_DOT)
+            .style(move |_| container::Style {
+                background: Some(iced::Background::Color(tint.into())),
+                border: iced::border::rounded(panels::MEDIA_DOT / 2.0),
+                ..container::Style::default()
+            });
+        let room = container(dot).center(panels::MEDIA_DOT_ROOM);
+        if shown {
+            return room.into();
+        }
+        let pick = app::Message::Media(Message::Pick(player.bus.clone()));
+        iced::widget::button(room)
+            .padding(0)
+            .style(sherlock_ui::theme::icon_button)
+            .on_press(pick)
+            .into()
+    }
+
+    fn body<'a>(
+        &'a self,
+        player: &Player,
+        name: &str,
+        icon: Option<&Icon>,
+    ) -> Element<'a, app::Message> {
+        let side = panels::MEDIA_ART;
+        let art: Element<'a, app::Message> = match player
+            .track
+            .art
+            .as_deref()
+            .and_then(|url| self.art.get(url))
+        {
+            Some(Art::Ready(picture)) => image(picture.handle.clone())
+                .width(side)
+                .height(side)
+                .into(),
+            _ => {
+                let icon = crate::app::tray::icon_view(icon, panels::MEDIA_ICON_LARGE, name);
+                container(icon)
+                    .center(side)
+                    .style(|theme| container::Style {
+                        border: iced::border::rounded(panels::MEDIA_ART_RADIUS),
+                        ..panels::card(theme)
+                    })
+                    .into()
+            }
+        };
+        let title = if player.track.title.trim().is_empty() {
+            name.to_owned()
+        } else {
+            player.track.title.clone()
+        };
+        let mut lines = column![
+            ui::ellipsis(title)
+                .font(typography::UI_SEMIBOLD)
+                .width(Length::Fill)
+        ]
+        .spacing(2.0);
+        if let Some(subtitle) = player.track.subtitle() {
+            lines = lines.push(
+                ui::ellipsis(subtitle)
+                    .size(typography::SMALL_SIZE)
+                    .style(panels::secondary_text)
+                    .width(Length::Fill),
+            );
+        }
+        // The picture and the title bring the player forward, when it can be.
+        let open = row![art, lines]
+            .spacing(panels::HEADER_GAP + 4.0)
+            .align_y(Alignment::Center)
+            .width(Length::Fill);
+        let open: Element<'a, app::Message> = if player.can.raise {
+            mouse_area(open)
+                .on_press(app::Message::Media(Message::Raise))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into()
+        } else {
+            open.into()
+        };
+        row![open, self.buttons(player)]
+            .spacing(panels::HEADER_GAP)
+            .align_y(Alignment::Center)
+            .height(side)
+            .into()
+    }
+
+    /// Before, play or pause, after: each where the player allows it.
+    fn buttons<'a>(&self, player: &Player) -> Element<'a, app::Message> {
+        let can = player.can;
+        let act = |action: Action, allowed: bool| {
+            (can.control && allowed).then(|| app::Message::Media(Message::Act(action)))
+        };
+        let playing = player.status == Status::Playing;
+        let (glyph, label, allowed) = if playing {
+            (Glyph::Pause, words::PAUSE.get(), can.pause)
+        } else {
+            (Glyph::Play, words::PLAY.get(), can.play)
+        };
+        row![
+            panels::glyph_button(
+                Glyph::Previous,
+                words::PREVIOUS_TRACK.get(),
+                act(Action::Previous, can.previous),
+            ),
+            panels::glyph_button(glyph, label, act(Action::PlayPause, allowed)),
+            panels::glyph_button(
+                Glyph::Next,
+                words::NEXT_TRACK.get(),
+                act(Action::Next, can.next)
+            ),
+        ]
+        .spacing(2.0)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    /// The time played, the progress, the length; a rail that does nothing for a track without
+    /// a length (a live stream).
+    fn progress<'a>(&self, player: &Player) -> Element<'a, app::Message> {
+        let time = |line: String| {
+            text(line)
+                .font(typography::UI)
+                .size(typography::SMALL_SIZE)
+                .style(panels::secondary_text)
+        };
+        let Some(length) = player.track.length else {
+            let rail = ui::slider::<app::Message>(0, None);
+            return container(rail)
+                .center_y(panels::MEDIA_PROGRESS)
+                .width(Length::Fill)
+                .into();
+        };
+        let at = match self.dragging {
+            Some(seconds) => Duration::from_secs_f32(seconds.max(0.0)),
+            None => player.position_at(self.now),
+        };
+        let total = length.as_secs_f32().max(1.0);
+        let rail: Element<'a, app::Message> = if player.seekable() {
+            iced::widget::slider(0.0..=total, at.as_secs_f32().min(total), |s| {
+                app::Message::Media(Message::Seeking(s))
+            })
+            .on_release(app::Message::Media(Message::Seeked))
+            .step(0.5_f32)
+            .style(sherlock_ui::theme::slider)
+            .width(Length::Fill)
+            .into()
+        } else {
+            ui::progress_bar(at.as_secs_f32() / total)
+        };
+        row![
+            time(clock(at)),
+            container(rail)
+                .center_y(panels::MEDIA_PROGRESS)
+                .width(Length::Fill),
+            time(clock(length)),
+        ]
+        .spacing(panels::HEADER_GAP)
+        .align_y(Alignment::Center)
+        .height(panels::MEDIA_PROGRESS)
+        .into()
+    }
 }
 
 #[cfg(test)]
@@ -386,10 +609,10 @@ mod tests {
         // The player quits: the card leaves showing it, then is gone.
         let gone = Event::Vanished(String::from("org.mpris.MediaPlayer2.a"));
         let _ = card.update(Message::Event(gone), later);
-        assert!(card.there());
+        assert!(card.there() && card.view().is_some());
         let after = later + Duration::from_secs(1);
         card.settle(after);
-        assert!(!card.there());
+        assert!(!card.there() && card.view().is_none());
         // Closed, nothing moves.
         let _ = card.set_open(false);
         let event = Event::Appeared(String::from("org.mpris.MediaPlayer2.b"), playing("Deux"));
