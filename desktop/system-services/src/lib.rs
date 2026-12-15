@@ -24,6 +24,7 @@ pub mod machine;
 pub mod mpris;
 pub mod names;
 pub mod network;
+pub mod network_agent;
 pub mod notify;
 pub mod power;
 pub mod seats;
