@@ -1208,6 +1208,7 @@ dependencies = [
  "system-services",
  "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
  "zbus",
 ]
 
@@ -2613,6 +2614,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
 ]
 
 [[package]]
@@ -4131,6 +4133,7 @@ dependencies = [
  "anyhow",
  "app-catalog",
  "appearance-config",
+ "base64",
  "desktop-config",
  "games",
  "libc",

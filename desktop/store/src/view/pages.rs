@@ -131,7 +131,7 @@ impl App {
                 .push(ui::description(t::OPEN_FAILED.get()).color(color::palette().salmon_text));
         }
         let Some(updates) = &self.updates else {
-            return column![ui::description(t::UPDATES_READING.get()), action]
+            return column![ui::busy_line(t::UPDATES_READING.get()), action]
                 .spacing(look::SHEET_GAP)
                 .into();
         };
