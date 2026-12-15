@@ -318,6 +318,18 @@ pub(super) fn failure_text(failure: &Failure) -> String {
     }
 }
 
+/// Docker's restart policy in words; one it may add later, as Docker writes it.
+fn restart_policy(policy: &str) -> String {
+    let said = match policy {
+        "no" => t::CT_RESTART_NO,
+        "always" => t::CT_RESTART_ALWAYS,
+        "unless-stopped" => t::CT_RESTART_UNLESS_STOPPED,
+        "on-failure" => t::CT_RESTART_ON_FAILURE,
+        other => return other.to_owned(),
+    };
+    said.get().to_owned()
+}
+
 /// A container's details under its row (lot L-27): its image, command, when it was made, its
 /// exit, restart policy, mounts, networks and its variables' names.
 fn details(
@@ -361,7 +373,7 @@ fn details(
                 lines = lines.push(line(t::CT_EXIT.get(), code.to_string()));
             }
             lines
-                .push(line(t::CT_RESTART.get(), t::ct_restart(&i.restart)))
+                .push(line(t::CT_RESTART.get(), restart_policy(&i.restart)))
                 .push(line(
                     t::CT_MOUNTS.get(),
                     or_none(
