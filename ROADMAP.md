@@ -379,7 +379,7 @@ Code and Docker.
 | A-39 | Polish and wording across Sherlock's surfaces | Done |
 | A-40 | The launcher never stays in Sherlock's panel: Super or Super + Space come back to a new search, every opening is a search, « Reprendre la conversation » or Tab bring the conversation back, a question from the search is a new conversation | Done |
 | A-41 | The launcher, Sherlock and his servers audited as a power user would, against Raycast, Spotlight, Alfred, the Copilot key, Claude Desktop and ChatGPT (`docs/design/launcher-sherlock-audit.md`) | Done |
-| A-42 | A key for Sherlock: Super + S, the Copilot key and the assistant key open his panel; with a query typed, they hand it over | Planned |
+| A-42 | A key for Sherlock: Super + S, the Copilot key and the assistant key open his panel; with a query typed, they hand it over | Done |
 | A-43 | The user's MCP servers in `sherlockd`: a file in Claude Desktop's shape, each server third-party, switched on or off, a tool switched off; a check of a server | Planned |
 | A-44 | Control Room's « Serveurs MCP » page: his servers and the user's, add, switch, per-tool switches, check with its state and log, import of Claude Desktop's file | Planned |
 | A-45 | The launcher learns: frecency, recent applications on an empty query, Control Room's pages as « Réglages » results | Planned |
