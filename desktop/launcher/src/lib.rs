@@ -10,7 +10,9 @@ pub mod files;
 pub mod instance;
 pub mod journal;
 pub mod launch;
+pub mod recents;
 pub mod service;
+pub mod settings;
 pub mod sherlock;
 pub mod source;
 pub mod startup;
@@ -200,7 +202,14 @@ pub fn sources() -> app::Sources {
         Apps::load(&dirs, &locales, terminal.clone())
     })
     .with_icons(icons)
-    .with_gpu_run(Apps::detect_gpu_run());
+    .with_gpu_run(Apps::detect_gpu_run())
+    // What it learnt of the applications started (lot A-45), read again at each load.
+    .with_recents(
+        recents::Recents::path()
+            .map(|path| recents::Recents::read(&path))
+            .unwrap_or_default(),
+        recents::now(),
+    );
     tracing::info!(applications = apps.len(), ?theme, "launcher sources");
     let (catalog_dirs, catalog_terminal) = (dirs.clone(), terminal.clone());
     let (files, walked) = files::Files::start(home, move || {
@@ -224,6 +233,7 @@ pub fn arrange(apps: Apps, files: files::Files, ask: ask::Ask) -> Vec<Box<dyn so
         Box::new(calc::Calculator),
         Box::new(apps),
         Box::new(System::new(Placement::ByName)),
+        Box::new(settings::Settings::new()),
         Box::new(files),
         Box::new(System::new(Placement::ByKeyword)),
         Box::new(ask),
@@ -240,7 +250,8 @@ fn launcher() -> (Launcher, oneshot::Receiver<usize>) {
         .publishing(sherlock_state::session_path())
         .with_presences(desktop_config::sherlock::config_file(|key| {
             std::env::var_os(key)
-        }));
+        }))
+        .with_recents(recents::Recents::path());
     (launcher, walked)
 }
 

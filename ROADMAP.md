@@ -384,7 +384,7 @@ Code and Docker.
 | A-42 | A key for Sherlock: Super + S, the Copilot key and the assistant key open his panel; with a query typed, they hand it over | Done |
 | A-43 | The user's MCP servers in `sherlockd`: `mcp.json` in Claude Desktop's shape, each server third-party and named after itself, switched on or off, a tool switched off; `sherlockd --mcp-check` (ADR 0070) | Done |
 | A-44 | Control Room's « Serveurs MCP »: the user's servers on Sherlock's page, switched, checked (tools and time, or why not), each tool on its switch, the server's log, added by a command line, removed, Claude Desktop's imported | Done |
-| A-45 | The launcher learns: frecency, recent applications on an empty query, Control Room's pages as « Réglages » results | Planned |
+| A-45 | The launcher learns: an application started ranks first among matches as good (frecency, `launcher-recents`), the last ones under « Récents » on an empty query, Control Room's pages under « Réglages » | Done |
 | A-46 | Actions on a launcher result: reveal in Evidence, copy the path, open with, ask Sherlock about it | Planned |
 | A-47 | Sherlock's application takes drops and pasted images; Up edits the last request | Planned |
 | A-48 | More launcher sources: windows, clipboard history, emoji, units | Planned |

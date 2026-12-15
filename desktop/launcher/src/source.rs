@@ -113,6 +113,11 @@ pub trait Source: Send {
     fn reserved(&self) -> usize {
         0
     }
+    /// Its results on an empty query, `limit` at most: the applications started last (lot
+    /// A-45). Most sources have none.
+    fn recent(&self, _limit: usize) -> Vec<Hit> {
+        Vec::new()
+    }
 }
 
 /// The results of one source.
@@ -120,6 +125,26 @@ pub trait Source: Send {
 pub struct Section {
     pub title: &'static str,
     pub hits: Vec<Hit>,
+}
+
+/// The sections of an empty query: each source's recent results, `limit` in all.
+pub fn recent(sources: &[Box<dyn Source>], limit: usize) -> Vec<Section> {
+    let mut left = limit;
+    let mut sections = Vec::new();
+    for source in sources {
+        if left == 0 {
+            break;
+        }
+        let hits = source.recent(left);
+        left = left.saturating_sub(hits.len());
+        if !hits.is_empty() {
+            sections.push(Section {
+                title: sherlock_ui::launcher::text::RECENT.get(),
+                hits,
+            });
+        }
+    }
+    sections
 }
 
 /// Asks the sources in their order, `per_section` results each and `limit` in all, leaving

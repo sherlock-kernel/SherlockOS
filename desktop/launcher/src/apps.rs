@@ -28,6 +28,9 @@ pub struct Apps {
     found: Mutex<HashMap<String, Option<PathBuf>>>,
     /// `sherlockos-gpu-run`, when the machine has a dedicated card.
     gpu_run: Option<PathBuf>,
+    /// The applications started from the launcher, and when it was read (lot A-45).
+    recents: crate::recents::Recents,
+    now: u64,
 }
 
 impl Apps {
@@ -86,7 +89,27 @@ impl Apps {
             icon_size: (look::APP_ICON as u32, look::ICON_SCALE),
             found: Mutex::default(),
             gpu_run: None,
+            recents: crate::recents::Recents::default(),
+            now: 0,
         }
+    }
+
+    /// Ranks the matches by `recents` at `now`, and shows its latest on an empty query.
+    pub fn with_recents(mut self, recents: crate::recents::Recents, now: u64) -> Self {
+        self.recents = recents;
+        self.now = now;
+        self
+    }
+
+    /// The hit of `app`; none when it cannot start.
+    fn hit(&self, app: &DesktopEntry) -> Option<Hit> {
+        Some(Hit {
+            title: app.name.clone(),
+            subtitle: app.generic_name.clone(),
+            tile: Tile::App(self.icon(app)),
+            app: Some(short_id(&app.id).to_owned()),
+            action: Action::Start(self.start(app)?),
+        })
     }
 
     /// Shows the icons `lookup` finds.
@@ -160,15 +183,19 @@ impl Source for Apps {
         text::APPLICATIONS.get()
     }
 
-    /// Best score first; then by folded name, then by desktop id: the order never depends on
-    /// the order of the files.
+    /// Best score first, an application started often and lately gaining up to
+    /// `recents::MAX_BOOST` (lot A-45); then by folded name, then by desktop id: the order never
+    /// depends on the order of the files.
     fn search(&self, query: &Query, limit: usize) -> Vec<Hit> {
         let terms = &query.terms;
         let mut found: Vec<(u32, &Haystack, &DesktopEntry)> = self
             .names
             .iter()
             .zip(&self.catalog.applications)
-            .filter_map(|(name, app)| Some((name.score(terms)?, name, app)))
+            .filter_map(|(name, app)| {
+                let boost = self.recents.boost(short_id(&app.id), self.now);
+                Some((name.score(terms)? + boost, name, app))
+            })
             .collect();
         found.sort_by(|a, b| {
             b.0.cmp(&a.0)
@@ -177,23 +204,31 @@ impl Source for Apps {
         });
         found
             .into_iter()
-            .filter_map(|(_, _, app)| {
-                Some(Hit {
-                    title: app.name.clone(),
-                    subtitle: app.generic_name.clone(),
-                    tile: Tile::App(self.icon(app)),
-                    app: Some(
-                        app.id
-                            .strip_suffix(".desktop")
-                            .unwrap_or(&app.id)
-                            .to_owned(),
-                    ),
-                    action: Action::Start(self.start(app)?),
-                })
-            })
+            .filter_map(|(_, _, app)| self.hit(app))
             .take(limit)
             .collect()
     }
+
+    /// The applications started last that are still installed and shown.
+    fn recent(&self, limit: usize) -> Vec<Hit> {
+        self.recents
+            .latest()
+            .filter_map(|id| {
+                let app = self
+                    .catalog
+                    .applications
+                    .iter()
+                    .find(|app| short_id(&app.id) == id)?;
+                self.hit(app)
+            })
+            .take(limit.min(crate::recents::SHOWN))
+            .collect()
+    }
+}
+
+/// A desktop id without `.desktop`: the dock's, the results' and the recents' id.
+fn short_id(id: &str) -> &str {
+    id.strip_suffix(".desktop").unwrap_or(id)
 }
 
 #[cfg(test)]

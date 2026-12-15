@@ -10,6 +10,8 @@ launcher-calculator = Calculatrice
 launcher-system = Système
 launcher-files = Fichiers
 launcher-sherlock = Sherlock
+launcher-settings = Réglages
+launcher-recent = Récents
 launcher-copy = Entrée pour copier le résultat
 launcher-copied = Copié
 # The words that find a system command: folded, without accents, separated by spaces. The
