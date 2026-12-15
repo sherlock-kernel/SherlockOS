@@ -36,6 +36,7 @@ mod grid;
 mod path;
 mod pick;
 mod search;
+mod servers;
 
 /// An icon of the theme, `size` square, centered.
 fn themed<'a>(icon: &crate::icons::AppIcon, size: f32) -> Element<'a, Message> {
@@ -229,6 +230,9 @@ impl App {
         }
         if let Some(login) = &self.login {
             layers.push(self.login_sheet(login));
+        }
+        if let Some(sheet) = &self.remote.sheet {
+            layers.push(self.connect_sheet(sheet));
         }
         if let Some(ask) = &self.ask_password {
             layers.push(self.password_sheet(ask));
@@ -493,6 +497,8 @@ impl App {
                 nav = nav.push(container(item).id(crate::app::device_id(i)));
             }
         }
+        // The servers connected by address (lot E-33).
+        nav = self.servers_section(nav);
         // The file servers of the network (lot E-07): a click connects, the eject button
         // disconnects. A few on a large network, the others behind « Tous les appareils »;
         // each by its name, its address on hover, its icon by what it is (lot E-32).
@@ -598,16 +604,21 @@ impl App {
             );
         }
         nav = self.tags_section(nav);
+        // The list scrolls over the whole glass, its padding inside, its foot fading into the
+        // glass (lot Q-290): `sherlock_ui::glass::sidebar_list`, as Control Room's.
         let (top, side, bottom) = metrics::SIDEBAR_PADDING;
-        let sidebar = container(scroll(nav).height(Length::Fill))
-            .width(metrics::SIDEBAR_WIDTH)
-            .height(Length::Fill)
-            .padding(Padding {
+        let list = sherlock_ui::glass::sidebar_list(
+            nav,
+            Padding {
                 top,
                 right: side,
                 bottom,
                 left: side,
-            })
+            },
+        );
+        let sidebar = container(list)
+            .width(metrics::SIDEBAR_WIDTH)
+            .height(Length::Fill)
             .style(theme::sidebar_glass);
         // Its region asks the compositor for the blur behind it (lot UI-12):
         // `sherlock_ui::glass::sidebar_beside` lays it as glass.

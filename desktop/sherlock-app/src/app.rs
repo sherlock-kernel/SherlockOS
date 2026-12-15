@@ -8,7 +8,6 @@ use sherlock_conversations::client::{Client, ClientError};
 use sherlock_conversations::{Id, Source, Summary};
 use sherlock_ui::animated::clock;
 use sherlock_ui::i18n::Tr;
-use sherlock_ui::sherlock::steps;
 use sherlock_ui::sherlock_app::text as t;
 
 use crate::conversations::{self, Followed};
@@ -88,6 +87,8 @@ pub enum Message {
     Fix(crate::outside::Fix),
     /// Something dropped on the window (lot A-47): files attached, text written in the field.
     Dropped(crate::dnd::Drop),
+    /// The theme of the appearance file, at start and on each change (lot A-50).
+    Theme(sherlock_ui::color::Theme),
 }
 
 /// What a key of the window does (lot A-36).
@@ -148,6 +149,8 @@ pub struct App {
     /// (lot A-36).
     pub width: f32,
     pub sidebar: bool,
+    /// The theme of the appearance file, faded from one to the other (lot A-50).
+    theme: sherlock_ui::color::ThemeFade,
 }
 
 /// The service's word for a failure.
@@ -198,6 +201,7 @@ impl App {
             opened: None,
             width: sherlock_ui::sherlock_app::WINDOW.0,
             sidebar: false,
+            theme: sherlock_ui::color::ThemeFade::default(),
         };
         let opened = match asked {
             Some(Asked::Open(id)) => app.update(Message::Open(id)),
@@ -465,7 +469,11 @@ impl App {
                 }
             }
             Message::JournalAll(all) => self.journal_all = all,
-            Message::Frame(at) => self.now = sherlock_ui::animated::at(at),
+            Message::Frame(at) => {
+                self.theme.tick(at);
+                self.now = sherlock_ui::animated::at(at);
+            }
+            Message::Theme(theme) => self.theme.set(theme, std::time::Instant::now()),
             Message::Remove(index) => {
                 if index < self.attached.len() {
                     self.attached.remove(index);
@@ -631,12 +639,21 @@ impl App {
         });
         // Frames only while something comes in.
         let now = clock();
-        let opening = self.opened.is_some_and(|at| now < at + steps::APPEAR);
-        let frames = match opening || self.thread.moving(now) {
+        let opening = self
+            .opened
+            .is_some_and(|at| !sherlock_ui::motion::Appear::PAGE.entered(now.saturating_sub(at)));
+        let frames = match opening || self.thread.moving(now) || self.theme.running() {
             true => window::frames().map(Message::Frame),
             false => Subscription::none(),
         };
+        let appearance = match appearance_config::path() {
+            Some(path) => {
+                Subscription::run_with(path, crate::shell::appearance).map(Message::Theme)
+            }
+            None => Subscription::none(),
+        };
         Subscription::batch([
+            appearance,
             followed,
             frames,
             keys,

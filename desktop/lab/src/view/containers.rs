@@ -13,7 +13,7 @@ use crate::app::{App, LOGS, Logs, Message};
 impl App {
     /// The logs open, while Docker runs.
     pub(super) fn open_logs(&self) -> Option<&Logs> {
-        self.listed(false).and(self.logs.as_ref())
+        self.listed().and(self.logs.as_ref())
     }
 
     /// The containers, running first, in one scrolling card; or a line when there is none.
