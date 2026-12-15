@@ -584,7 +584,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
 | EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | In progress (EB-07a, EB-07b) |
 | EB-07a | The case opening, what is read: the pair's key asked over AAP and kept 0600, the advertisement of an open case, its private address resolved | In review |
-| EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | Planned |
+| EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | In review |
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Planned |
 
 ## Interface and experience

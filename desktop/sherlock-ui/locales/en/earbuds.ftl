@@ -15,3 +15,12 @@ earbuds-short-off = Off
 earbuds-short-noise-cancellation = Cancelling
 earbuds-short-transparency = Transp.
 earbuds-short-adaptive = Adaptive
+
+# The case opening (lot EB-07b): the notification.
+earbuds-case-open = Case open next to the computer
+earbuds-battery = { $part } { $level }%
+earbuds-battery-charging = { $part } { $level }% (charging)
+earbuds-connect = Connect
+earbuds-pairing = Earbuds ready to pair
+earbuds-pairing-body = Their case is open next to the computer.
+earbuds-pair = Pair
