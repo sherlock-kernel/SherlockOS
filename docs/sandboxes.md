@@ -175,6 +175,19 @@ docker run --rm --privileged --device /dev/kvm -v /tmp/out:/out:ro \
   (L-18), Evidence, the launcher and the CLI (L-19) use the engine.
 - A sandbox's badge on windows: a sandbox shows no window of its own (no graphical application
   runs in the VM). Its terminal is Inquiry's tab tinted as a sandbox's, named after it.
+- Graphical applications in a microVM (evaluated in L-19, not offered).
+  - **What exists:** Arch's libkrun 1.19 is built with virglrenderer and exports
+    `krun_set_gpu_options` and `krun_add_display`. crun 1.31 passes the annotation
+    `krun.gpu_flags` to it, which gives the guest a virtio-gpu (Venus, Vulkan) when `/dev/dri` is
+    there, and runs `virgl_render_server` under bubblewrap when asked.
+  - **What is missing:** crun sets no display backend. A window reaches the host's compositor only
+    through virtio-gpu's Wayland cross-domain context, which needs a proxy in the guest (as
+    `muvm` does on Asahi Linux, with sommelier or its own) and a guest image that has it. Arch
+    does not ship `virgl_render_server` in `/usr/libexec` either.
+  - **The way, for a later lot:** `muvm` (or libkrun driven directly) for an application
+    sandbox, with the compositor's socket proxied and the badge drawn by the compositor from
+    the client's cgroup. Until then, the throwaway browser is served from the VM to the host's
+    browser.
 - Graphical applications in the VM: only the web page of an image that serves one (the
   « Navigateur jetable » preset, noVNC on port 5800). ADR 0069 says why.
 - The GPU in the VM: out of scope.
