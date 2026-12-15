@@ -106,7 +106,7 @@ make_drive() {
     install -d "$db"
     printf '[options]\nArchitecture = auto\n%s\nSigLevel = Never\n\n[sherlockos]\nServer = file://%s\n\n' \
         "$SHERLOCKOS_XFER" "$drive/$tag" >"$conf"
-    for repository in core extra; do
+    for repository in core extra multilib; do
         if [[ "$date" == "$snapshot" ]]; then
             printf '[%s]\nInclude = /etc/pacman.d/mirrorlist\n\n' "$repository"
         else
@@ -138,7 +138,7 @@ make_drive() {
         fi
         count=$((count + 1))
     done < <(pacman --config "$conf" --dbpath "$db" -Sp --noconfirm --print-format '%r %f' "${list[@]}")
-    for repository in core extra; do
+    for repository in core extra multilib; do
         install -D -m 644 "$db/sync/$repository.db" "$drive/arch/$date/$repository/os/x86_64/$repository.db"
     done
     printf "upgrade: %s of Arch's packages of %s on the drive\n" "$count" "$date"
