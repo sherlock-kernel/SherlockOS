@@ -41,6 +41,7 @@ impl App {
                 }
                 self.busy = Some(id.clone());
                 self.failed = None;
+                self.failure_details = false;
                 let socket = self.paths.socket.clone();
                 Task::perform(
                     async move {
@@ -58,8 +59,13 @@ impl App {
                 }
                 if let Err(failure) = done {
                     self.failed = Some((id, failure));
+                    self.failure_details = false;
                 }
                 self.read()
+            }
+            Message::FailureDetails => {
+                self.failure_details = !self.failure_details;
+                Task::none()
             }
             Message::Logs(id) => {
                 let Some(container) = self.container(&id) else {

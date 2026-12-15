@@ -37,7 +37,7 @@ pub const CURTAIN_FADE_EASE: Ease = Ease::OutCubic;
 /// screen) to 1 (down, covering it): lowering when `down`, raising otherwise.
 pub fn curtain(elapsed: Duration, down: bool) -> f32 {
     let t = elapsed.as_secs_f32() / CURTAIN.as_secs_f32();
-    let way = CURTAIN_EASE.apply(t);
+    let way = crate::motion::eased(CURTAIN_EASE, t);
     if down { way } else { 1.0 - way }
 }
 
@@ -194,7 +194,7 @@ pub mod screen {
     pub fn exit(index: u32, last: u32, elapsed: Duration) -> f32 {
         let behind = STAGGER * last.saturating_sub(index);
         let t = elapsed.saturating_sub(behind).as_secs_f32() / EXIT.as_secs_f32();
-        1.0 - EXIT_EASE.apply(t)
+        1.0 - motion::eased(EXIT_EASE, t)
     }
 
     /// How long the exit of `last + 1` elements takes.

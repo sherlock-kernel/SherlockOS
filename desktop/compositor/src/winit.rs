@@ -84,6 +84,8 @@ pub fn init(
         &event_loop.handle(),
         desktop_config::keyboard::config_file(var),
     )?;
+    // The tools Sherlock may run without asking, read at each request (lot A-59).
+    state.set_consent_allowed_file(desktop_config::consent::config_file(var));
     // What is copied, for Super + V, and its setting (lot D-42).
     state.watch_clipboard_settings(
         &event_loop.handle(),
