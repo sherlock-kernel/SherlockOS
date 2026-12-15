@@ -687,7 +687,7 @@ mod tests {
         let fake = dir.join("sherlockd");
         std::fs::write(
             &fake,
-            "#!/bin/sh\nif [ \"$2\" = good ]; then echo '{\"ok\":true,\"tools\":[{\"name\":\"a\",\"description\":\"A.\"}]}'; else echo '{\"ok\":false,\"error\":\"no such server\\nmore\"}'; fi\n",
+            "#!/bin/sh\nif [ \"$2\" = good ]; then printf '%s\\n' '{\"ok\":true,\"tools\":[{\"name\":\"a\",\"description\":\"A.\"}]}'; else printf '%s\\n' '{\"ok\":false,\"error\":\"no such server\\nmore\"}'; fi\n",
         )
         .unwrap();
         use std::os::unix::fs::PermissionsExt as _;
