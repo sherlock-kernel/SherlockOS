@@ -70,6 +70,8 @@ sudo cp -r $q/desktop/sherlock-ui/icons/hicolor $data/icons/
 # The pictures of the lock screen, dark and light (lot D-25b):
 sudo install -D -m 644 $q/assets/lock/lock-dark.jpg $data/lock/lock-dark.jpg
 sudo install -D -m 644 $q/assets/lock/lock-light.jpg $data/lock/lock-light.jpg
+# The microphone's guard, which the session copies into the user's pipewire-pulse.conf.d (lot Q-296):
+sudo install -D -m 644 $q/desktop/system-services/pipewire/50-sherlockos-microphone.conf $data/pipewire/50-sherlockos-microphone.conf
 # The PAM service of the lock screen (lot D-25a):
 sudo install -m 644 $q/desktop/lock/pam/sherlockos-lock /etc/pam.d/sherlockos-lock
 # No program of the user may trace the lock screen or the compositor (lot D-25k):

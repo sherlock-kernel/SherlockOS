@@ -564,7 +564,11 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   « Se connecter » mounts the server through gvfs (`src/remote.rs`): `gio mount` runs on a
   pseudo-terminal, in the C locale, off the interface thread, for 30 s at most; its questions
   are answered as they come (the name, the domain, the password once; a second question means
-  a refusal and the sheet says so). Without a password, SFTP tries the user's SSH keys and
+  a refusal and the sheet says so). The password is written only once gio has turned the
+  terminal's echo off (lot Q-302): gio prints `Password: ` before it does, with `TCSAFLUSH`,
+  which throws away what was typed in between; written too soon, the password was lost and the
+  connection ran out of time (« délai dépassé ») with the right password, now and then on a
+  loaded machine, the CI's `servers_are_reached_browsed_and_left` failing so. Without a password, SFTP tries the user's SSH keys and
   agent. An SSH server seen for the first time, or a certificate that cannot be checked, is
   never accepted for the user: the sheet shows « Evidence ne connaît pas encore ce serveur »
   with the key's fingerprint, and « Se connecter quand même » answers gvfs's very question.
