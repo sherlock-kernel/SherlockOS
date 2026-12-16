@@ -43,12 +43,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         keys: earbuds::keys::dir(|key| std::env::var_os(key)),
     };
     let keys = wearing.keys.clone();
+    // Fast Pair's message streams (lot EB-08), opened by BlueZ.
+    let (reports, others) = futures::channel::mpsc::unbounded();
+    if let Err(error) = earbuds::stream::register(&system, reports).await {
+        tracing::warn!(%error, "Fast Pair's profile not registered");
+    }
     let serving = service::serve(
         &session,
         bus::Shared::default(),
         service::candidates_of(system.clone()),
         open,
         wearing,
+        futures::StreamExt::boxed(others),
     );
     // The case opening beside the service; the service ending ends it.
     let opening = earbuds::opening::run(system, session.clone(), keys);

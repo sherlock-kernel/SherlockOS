@@ -4,7 +4,8 @@
 //! `serve` takes the candidates as a stream and the way to open a channel as a function, so that
 //! the tests give it a stream of their own and a fake channel; `main` gives it BlueZ
 //! (`candidates_of`) and L2CAP (`link::l2cap`). Wear detection (lot EB-05a) is given the same
-//! way (`Wearing`): MPRIS for real, a fake in the tests.
+//! way (`Wearing`): MPRIS for real, a fake in the tests. The other families' devices come as a
+//! stream of reports (`others`, lot EB-08): Fast Pair's message streams for real.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -23,6 +24,7 @@ use crate::bus::{self, Entry, Service, Shared};
 use crate::driver::{self, Ended, Update};
 use crate::link::Link;
 use crate::playback::Playback;
+use crate::stream::Report;
 use crate::wear::{Decision, Detection};
 
 /// How the service opens a channel: `link::l2cap` on AAP's PSM, or a fake one in the tests.
@@ -116,8 +118,11 @@ pub async fn serve(
     candidates: BoxStream<'static, Vec<Candidate>>,
     open: Opener,
     wearing: Wearing,
+    others: BoxStream<'static, Report>,
 ) -> zbus::Result<()> {
     let mut candidates = candidates.fuse();
+    // The other families' devices (lot EB-08): Fast Pair's message streams.
+    let mut others = others.fuse();
     let flags = RequestNameFlags::DoNotQueue.into();
     if session.request_name_with_flags(bus::NAME, flags).await? != RequestNameReply::PrimaryOwner {
         tracing::info!("another earbuds' service runs in this session");
@@ -194,6 +199,21 @@ pub async fn serve(
                 let Some(found) = found else { return Ok(()) };
                 known = found;
                 replan = true;
+            }
+            report = others.next() => {
+                let Some((path, state)) = report else { continue };
+                // A device AAP already speaks to keeps its entry: AAP says more.
+                let changed_now = {
+                    let mut published = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                    match state {
+                        _ if stops.contains_key(&path) => false,
+                        Some(state) => published.put(Entry::of(&path, bus::GOOGLE, &state)),
+                        None => published.remove(&path),
+                    }
+                };
+                if changed_now {
+                    changed().await;
+                }
             }
             event = heard.next() => {
                 let Some((path, number, event)) = event else { continue };

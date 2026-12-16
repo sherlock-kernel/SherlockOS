@@ -673,7 +673,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Done (#1193, #1208) |
 | EB-07a | The case opening, what is read: the pair's key asked over AAP and kept 0600, the advertisement of an open case, its private address resolved | Done (#1193) |
 | EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | Done (#1208) |
-| EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Planned |
+| EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Done (#1214) |
 
 ## Files with Apple devices
 
