@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::ops::{self, Report};
 use crate::trash::Trash;
@@ -30,6 +30,14 @@ pub struct Progress {
     /// Paused by the user (lot E-40): the copy waits between two chunks, in the middle of a
     /// file as well, since Evidence copies the bytes itself.
     paused: AtomicBool,
+    /// The sources handled so far, in their order (lot E-44): tried again, the transfer starts
+    /// after them.
+    items: AtomicUsize,
+    /// The item a copy is writing, removed when it stops: kept for Evidence's next start, in
+    /// case it closes in the middle (lot E-44).
+    current: Mutex<Option<PathBuf>>,
+    /// A move on one disk: each item is renamed at once, nothing to pause (lot E-44).
+    instant: AtomicBool,
 }
 
 impl Progress {
@@ -49,6 +57,51 @@ impl Progress {
 
     pub fn paused(&self) -> bool {
         self.paused.load(Ordering::Relaxed)
+    }
+
+    /// The sources handled so far.
+    pub fn items(&self) -> usize {
+        self.items.load(Ordering::Relaxed)
+    }
+
+    /// The item being written, if any.
+    pub fn current(&self) -> Option<PathBuf> {
+        self.current.lock().ok()?.clone()
+    }
+
+    fn set_current(&self, target: Option<&Path>) {
+        if let Ok(mut current) = self.current.lock() {
+            *current = target.map(Path::to_path_buf);
+        }
+    }
+
+    /// The move renames on one disk: instant, it cannot be paused.
+    pub fn instant(&self) -> bool {
+        self.instant.load(Ordering::Relaxed)
+    }
+
+    /// Asked to stop: before the next item as well as in the middle of a file.
+    fn check(&self) -> ops::Result<()> {
+        match self.stopped() {
+            true => Err(io::Error::from(io::ErrorKind::Interrupted).into()),
+            false => Ok(()),
+        }
+    }
+
+    /// One more source handled.
+    fn item_done(&self) {
+        self.items.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The tests of the queue and its file: one item handled, one being written.
+    #[cfg(test)]
+    pub fn item_done_for_tests(&self) {
+        self.item_done();
+    }
+
+    #[cfg(test)]
+    pub fn writing_for_tests(&self, target: Option<&Path>) {
+        self.set_current(target);
     }
 
     /// From 0 to 1; 0 while the size is unknown.
@@ -215,22 +268,27 @@ pub fn copy(
     progress: Arc<Progress>,
 ) -> ops::Result<Report> {
     progress.total.store(size_of(sources), Ordering::Relaxed);
-    with_progress(progress, || {
+    with_progress(progress.clone(), || {
         let mut report = Report::default();
         for source in sources {
-            let Some(target) = target(source, dest, taken, trash, true)? else {
-                continue;
-            };
-            let one = ops::copy_into_as(source, &target)?;
-            report.paths.extend(one.paths);
-            report.skipped += one.skipped;
+            progress.check()?;
+            if let Some(target) = target(source, dest, taken, trash, true)? {
+                progress.set_current(Some(&target));
+                let one = ops::copy_into_as(source, &target);
+                progress.set_current(None);
+                let one = one?;
+                report.paths.extend(one.paths);
+                report.skipped += one.skipped;
+            }
+            progress.item_done();
         }
         Ok(report)
     })
 }
 
 /// Moves `sources` into `dest` with `progress` (a copy between disks counts), taken names
-/// handled by `taken`.
+/// handled by `taken`. On one disk each item is renamed: the sizes are not counted then, and
+/// the progress says it is instant (lot E-44).
 pub fn move_(
     sources: &[PathBuf],
     dest: &Path,
@@ -238,21 +296,52 @@ pub fn move_(
     trash: Option<&Trash>,
     progress: Arc<Progress>,
 ) -> ops::Result<Report> {
-    progress.total.store(size_of(sources), Ordering::Relaxed);
-    with_progress(progress, || {
+    if crosses_disks(sources, dest) {
+        progress.total.store(size_of(sources), Ordering::Relaxed);
+    } else {
+        progress.instant.store(true, Ordering::Relaxed);
+    }
+    with_progress(progress.clone(), || {
         let mut report = Report::default();
         for source in sources {
-            let Some(target) = target(source, dest, taken, trash, false)? else {
-                continue;
-            };
-            if target != *source {
-                ops::move_path(source, &target, &mut report)?;
-                report.moved.push((source.clone(), target.clone()));
+            progress.check()?;
+            if let Some(target) = target(source, dest, taken, trash, false)? {
+                if target != *source {
+                    ops::move_path(source, &target, &mut report)?;
+                    report.moved.push((source.clone(), target.clone()));
+                }
+                report.paths.push(target);
             }
-            report.paths.push(target);
+            progress.item_done();
         }
         Ok(report)
     })
+}
+
+/// The item a copy was writing when Evidence closed (lot E-44): half-written, it goes to the
+/// trash before the copy goes on; on a server, which has no trash, it is deleted, as only the
+/// copy made it. Gone already, nothing to do.
+pub fn discard_partial(partial: &Path, trash: Option<&Trash>) -> ops::Result<()> {
+    if fs::symlink_metadata(partial).is_err() {
+        return Ok(());
+    }
+    if crate::remote::is_remote(partial) {
+        return ops::delete_for_good(&[partial.to_path_buf()]);
+    }
+    match trash {
+        Some(trash) => trash.put(partial).map(|_| ()),
+        // Never deleted for good: without a trash it stays, the copy takes another name.
+        None => Ok(()),
+    }
+}
+
+/// Whether `source` was moved into `dest` already: gone from its place, its name there. A move
+/// called off, or cut by Evidence closing, goes on without it when tried again (lot E-44).
+pub fn moved_already(source: &Path, dest: &Path) -> bool {
+    fs::symlink_metadata(source).is_err()
+        && source
+            .file_name()
+            .is_some_and(|name| fs::symlink_metadata(dest.join(name)).is_ok())
 }
 
 #[cfg(test)]
@@ -403,5 +492,43 @@ mod tests {
         move_(&[src.join("b.txt")], &dest, Taken::KeepBoth, None, p()).expect("move");
         assert!(!src.join("b.txt").exists());
         assert_eq!(fs::read_dir(&dest).expect("list").count(), 4);
+    }
+    /// Lot E-44: on one disk a move renames, instant, without counting sizes; a source moved
+    /// already is known as such; a half-written copy goes to the trash.
+    #[test]
+    fn a_move_on_one_disk_is_instant_and_a_moved_item_known() {
+        let tmp = TempDir::new("instant");
+        let trash = Trash::at(&tmp.path().join("donnees/Trash"));
+        let (src, dest) = (tmp.path().join("src"), tmp.path().join("dest"));
+        fs::create_dir_all(&src).expect("folder");
+        fs::create_dir_all(&dest).expect("folder");
+        fs::write(src.join("a"), vec![1u8; 1000]).expect("write");
+        let progress = Arc::new(Progress::default());
+        move_(
+            &[src.join("a")],
+            &dest,
+            Taken::KeepBoth,
+            None,
+            progress.clone(),
+        )
+        .expect("moved");
+        assert!(progress.instant());
+        assert_eq!(progress.total.load(Ordering::Relaxed), 0);
+        assert_eq!(progress.items(), 1);
+        assert!(moved_already(&src.join("a"), &dest));
+        fs::write(src.join("b"), "b").expect("write");
+        assert!(!moved_already(&src.join("b"), &dest), "still in its place");
+        assert!(!moved_already(&src.join("c"), &dest), "nowhere");
+        // Stopped before its first item: nothing moves.
+        let stopped = Arc::new(Progress::default());
+        stopped.stop();
+        assert!(move_(&[src.join("b")], &dest, Taken::KeepBoth, None, stopped).is_err());
+        assert!(src.join("b").exists());
+        // The half-written item: to the trash; gone already, nothing to do.
+        fs::write(dest.join("b"), "moit").expect("write");
+        discard_partial(&dest.join("b"), Some(&trash)).expect("trashed");
+        assert!(!dest.join("b").exists());
+        assert_eq!(trash.list().expect("trash").len(), 1);
+        discard_partial(&dest.join("b"), Some(&trash)).expect("nothing");
     }
 }

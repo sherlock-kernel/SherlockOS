@@ -138,8 +138,17 @@ fn settings() -> Settings {
     }
 }
 
+/// The window as it is once the page shown is in place: a page that just took another's
+/// place is drawn where it stays, not on its way in (lot UX-11).
+fn view_in_place(app: &App) -> iced::Element<'_, Message> {
+    sherlock_ui::motion::set_thread_still(Some(true));
+    let view = app.view();
+    sherlock_ui::motion::set_thread_still(None);
+    view
+}
+
 fn simulator(app: &App) -> Simulator<'_, Message> {
-    Simulator::with_size(settings(), sherlock_ui::lab::WINDOW, app.view())
+    Simulator::with_size(settings(), sherlock_ui::lab::WINDOW, view_in_place(app))
 }
 
 fn shows(app: &App, text: &str) -> bool {
@@ -148,7 +157,7 @@ fn shows(app: &App, text: &str) -> bool {
 
 /// Writes the window's capture to `target/tmp/lab-<name>-tiny-skia.png`.
 fn capture(app: &App, name: &str, size: (f32, f32)) {
-    let mut ui = Simulator::with_size(settings(), size, app.view());
+    let mut ui = Simulator::with_size(settings(), size, view_in_place(app));
     let snapshot = ui.snapshot(&theme::window_theme()).unwrap();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&dir).unwrap();
@@ -1821,10 +1830,12 @@ fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
     assert_eq!(back.command, "npm run dev");
     for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(theme);
+        // Tall enough for the variables and the start command, under the sizes and the
+        // network (lot L-37): a small window showed only the top of « Réglages ».
         capture(
             &app,
-            &format!("sandbox-variables-{said}-small"),
-            (900.0, 700.0),
+            &format!("sandbox-variables-{said}-tall"),
+            (900.0, 1150.0),
         );
     }
     color::set_active(Theme::Dark);
@@ -3120,4 +3131,38 @@ fn the_tools_speak_english_too() {
     }
     sherlock_ui::i18n::set_thread_language(None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Lot UX-11: a section that opens arrives as every page of the desktop does: it rises into
+/// place while it fades in, frames coming until it is there. The same section asked again
+/// does not move; under « Réduire les animations » it is there at once.
+#[test]
+fn a_section_that_opens_arrives() {
+    use sherlock_ui::motion::{Appear, Pose, set_thread_still};
+    set_thread_still(Some(false));
+    let mut app = lab(Paths::default());
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.page_arriving());
+
+    let _ = app.update(Message::Open(Section::Templates));
+    let first = app.page_pose();
+    assert_eq!((first.opacity, first.offset), (0.0, Appear::PAGE.rise));
+    assert!(app.page_arriving(), "frames come");
+    let start = std::time::Instant::now();
+    let _ = app.update(Message::Frame(start + Appear::PAGE.enter / 2));
+    let half = app.page_pose();
+    assert!(half.opacity > 0.0 && half.opacity < 1.0, "{half:?}");
+    assert!(half.offset > 0.0 && half.offset < Appear::PAGE.rise);
+    // The same section again: nothing starts again.
+    let _ = app.update(Message::Open(Section::Templates));
+    assert_eq!(app.page_pose(), half);
+    let _ = app.update(Message::Frame(start + Appear::PAGE.enter * 2));
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.page_arriving(), "no frame at rest");
+
+    set_thread_still(Some(true));
+    let _ = app.update(Message::Open(Section::Sandboxes));
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.page_arriving());
+    set_thread_still(None);
 }

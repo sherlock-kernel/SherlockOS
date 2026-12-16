@@ -168,7 +168,7 @@ mod tests {
             Seen::Phone(phone) => assert_eq!(phone.adapter, Power::Off),
             other => panic!("{other:?}"),
         }
-        // BlueZ stops: read again within `READ_EVERY`, the adapter is missing.
+        // BlueZ stops: its name is released, read again, the adapter is missing.
         bus.served.clear();
         drop(served);
         assert_eq!(next(&seen), Seen::Phone(Phone::missing()));

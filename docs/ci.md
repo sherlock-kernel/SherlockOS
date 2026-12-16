@@ -219,6 +219,11 @@ log, and the check is green in a few seconds on GitHub's machines.
   `python3` (standard library only).
 - **Python.** `check-language` runs with the `python3` of the image (3.12 on `ubuntu-24.04`) and
   only uses its standard library. The workflow prints its version before `just verify`.
+- **Links out of the repository.** The image's tree holds links to the system it boots
+  (`airootfs/etc/resolv.conf` to `/run/systemd/resolve/stub-resolv.conf`, units to
+  `/usr/lib/systemd/system/`). `check-language` checks their names but never reads what they
+  point to: that is the runner's own file, present or not, readable or not, changing from one
+  run to the next (Q-301).
 - **just and cargo-nextest.** Installed by `taiki-e/install-action`, which checks their
   release files: just 1.59.0 in both jobs, cargo-nextest 0.9.151 in `verify`, pinned in the
   workflow.
@@ -431,8 +436,9 @@ tests already write their captures, `<name>-tiny-skia.png` in the cargo target's
 with the capture of the same name, pixel by pixel. A pixel differs when one of its channels moves
 by more than 24 out of 255, the shade of an anti-aliased edge; a capture fails when more than
 0.05 % of its pixels differ, when its size changed, or when no test wrote it.
-`references/tolerances.txt` gives a reference a larger share, at most 1 %, with the reason: only
-Evidence's three, whose listing shows the time of the run (0.3 %).
+`references/tolerances.txt` gives a reference a larger share, at most 1 %, with the reason: for
+what its test cannot hold still. None has one today: Evidence's had 0.3 % while their listing
+showed the time of the run, until their items were dated of a fixed day (lot UX-31).
 
 The first references, 23 pictures (2.9 MB), cover what is used every day and holds still:
 

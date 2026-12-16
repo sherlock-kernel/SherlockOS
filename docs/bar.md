@@ -184,7 +184,8 @@ zwlr_layer_surface_v1#29.configure(101, 1416, 36)
 
 **What the bar says about its surface** (lot Q-300, `src/lifecycle.rs`). When the bar does not
 show while its process runs, the session's log (`~/.local/state/sherlockos/session.log`) says
-where it stopped. The bar writes one line per change, with the target `bar`:
+where it stopped. The bar writes one line per change, with the target `bar` (its first size on a
+screen only: the sizes of its shape sliding between floating and attached are not written):
 
 ```text
 INFO bar: no output yet: the compositor puts the bar on the main screen once one is lit
@@ -197,8 +198,9 @@ WARN bar: the compositor closed the bar's surface: the bar stops, the session st
 
 The compositor's side (`docs/compositor.md`, « Anchored surfaces »): with no screen lit, the bar
 is parked rather than closed (`anchored surface parked`, then `anchored surface back on a
-screen`), and its watchdog stops a bar that has shown nothing on a lit screen for 15 s (`bar
-watchdog: the bar has shown nothing on a lit screen: stopped, the session starts it again`),
+screen`), and its watchdog stops a bar that has shown nothing on a lit screen for 15 s once it has drawn,
+60 s before its first frame (`bar watchdog: the bar has shown nothing on a lit screen: stopped,
+the session starts it again`),
 which the session then starts again (`session: /usr/lib/sherlockos/bar stopped (status …),
 started again in 1 s`). Before lot Q-300 the compositor closed the bar when the last screen
 went (a GPU or a connector probed again on a hybrid laptop, a resume): the bar stopped, was
@@ -336,7 +338,9 @@ watching connection itself (`shell::Switcher`): requests can go from the interfa
 while the source's thread waits for events, and nothing waits for the compositor, so a click
 never blocks, even on a compositor that hangs. The bar changes when the compositor says the
 workspace changed, not before. The active workspace does nothing. A workspace named after its
-number shows the number alone.
+number shows the number alone. The same connection brings a window forward for the card « En
+cours de lecture » (`Switcher::raise`, D-79g): the bar binds `sherlock_shell_v1` up to version
+11 (`IDENTITY_VERSION`) for the process of each window.
 
 The bar's own screen comes from iced_exwlshell (`shell_broadcast`, `WindowOutputChanged`): the
 `wl_output` name of its surface, the name both protocols use.
@@ -1197,8 +1201,14 @@ glass in both themes:
   on a track that plays, the time moves each second (a tick from a thread of the bar's, only
   then); the bus is never asked for it.
 
-A click on the picture or the title, where the player can be raised (`CanRaise`), asks it to
-bring its window forward (`Raise`) and closes the panel, as a click on a notification does.
+A click on the picture or the title brings the player's window forward and closes the panel,
+as a click on a notification does. The bar asks the compositor first (`shell::raise`,
+`activate` on the watching connection): the window of the player's process (the `identity` of
+`sherlock_shell_v1` version 11 against the process that owns the player's name on the bus),
+else a window whose `app_id` is the player's desktop entry (a Flatpak's player speaks through
+the bus proxy, another process). The player's own `Raise` (`CanRaise`) comes last: it brings
+no activation token, which the compositor takes as a request for attention. The picture and
+the title take the click only where one of the two can work.
 
 **Its place.** When the popup of the clock opens with a player there, it keeps room for the
 card (`panel::reserve_media`): 16 more and the card, the notification centre keeping its 280
@@ -1211,7 +1221,13 @@ pixel.
 **Motion.** The card arrives in an open panel as a row of a list (`motion::Appear::ROW`: 8 px
 up into place and a fade, 160 ms) and leaves faster (150 ms), still showing the player that
 quit; under « Réduire les animations » it is there and gone at once. A picture loaded later
-replaces the icon in place.
+replaces the icon in place. The picture fades with the card and with the panel as it unfolds
+and folds (lot D-79h): it is drawn by `sherlock_ui::picture`, which takes the opacity in force
+when it is drawn as well as when it is built. iced's own `image` takes only the second, and a
+panel folds through a `Reveal`, which fades what it draws: the cover stayed whole and was the
+last thing seen as the panel closed. The bar's icons (`tray::icon_view`: the card's application,
+the tray, the centre's applications) and the preview of a file sent by AirDrop are drawn the
+same way.
 
 **Which player.** A stopped player shows nothing; the others are shown one at a time. The card
 shows the one that started playing last, or that the user chose last; before any of that, one
@@ -1221,6 +1237,15 @@ that plays, else the first by name. A player that quits takes the next one in it
 player appears and after each change of state, of rate or of track, then counted on locally from
 the time passed and the rate (`Player::position_at`), within the track's length. A pause holds
 the position where it was; `Seeked` sets it again; another track starts at 0 until it is read.
+
+**Browsers** (lot D-79h). Firefox and Chromium never put `Position` in `PropertiesChanged`, and a
+page gives the video's length after its title: Chromium then changes `Metadata`, Firefox says
+nothing. A YouTube video showed no progress until it was paused. So each read after a change is
+the player's whole `GetAll` (`dbus::refresh`: the track and its length, the state, the rate and
+the position), not `Position` alone, and the card reads the player it shows again every 3 s
+(`card::READ_AGAIN`) while its track plays under the open panel, as when the panel opens. The
+progress shows as soon as the length is known; a track that never gives one (a live stream)
+keeps the empty rail.
 
 **Live, without polling.** The bar lists the names once, reads each player (`GetAll` of both
 interfaces, and the process that owns the name), then only follows signals, subscribed before
@@ -1469,7 +1494,8 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   commands from the test: the list, names, active and empty workspaces, the active window's
   title; the bar attached on `eDP-1` and floating on `DP-1`; a click names the workspace,
   `activate` then `commit` reach the compositor, the bar sees the switch, floats again and
-  loses the title of a window left on another workspace. A half batch of either protocol is
+  loses the title of a window left on another workspace; a window brought forward by its
+  process, else by its desktop entry as an `app_id`, none without either. A half batch of either protocol is
   not read while the other one ends a batch; a window that closes, a workspace removed, a
   compositor that goes. Without the protocols, the placeholder; a shell socket that appears
   after start is picked up. Every wait fails the test after 5 s instead of hanging.
@@ -1565,7 +1591,14 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   the test (its own `dbus-daemon`): one that appears playing, read whole (name, desktop entry,
   track, rights, its process); its track changed, paused, a jump with `SetPosition` seen as
   `Seeked`; a second player paused, then playing and shown; `Raise`; each one quitting. Players
-  there before the bar are read at once, and `playerctld` is left out.
+  there before the bar are read at once, and `playerctld` is left out. Players made like a
+  browser's (D-79h): Firefox playing without a length, which it gives later without a signal,
+  read again as the card does every 3 s; Chromium giving its length with `Metadata` changed, then
+  playing from 75 s with only `PlaybackStatus` signalled, its position read with it.
+- **The cover fading** (`tests/render.rs`, D-79h): the panel of the clock halfway open, with the
+  cover and with the application's initial in its place: what tells them apart fades as much as
+  the panel (it stayed whole before). Capture `calendar-media-opening`, in both themes. The card
+  reads the player shown again every `READ_AGAIN` seconds while it plays, never while paused.
 - **Calendar** (`calendar.rs`): leap years (2000, 1900, 2028), weekdays of known dates, months
   across years, the grid of November and December 2026 and of February 2027 and 2028.
 - **Panels** (`panel.rs`): both panels land at 54, their right edge at 1428, with and without

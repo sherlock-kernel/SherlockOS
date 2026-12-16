@@ -394,10 +394,14 @@ impl App {
         let press =
             |label: &'a str, message: Bac| ui::secondary_button(label, free.then(|| bac(message)));
         let act = |act| Bac::Do(name.to_owned(), act);
-        let terminal = ui::primary_button(
+        let mut terminal = ui::primary_button(
             t::TERMINAL.get(),
             free.then(|| bac(Bac::Shell(name.to_owned()))),
         );
+        // Ctrl + T on the page only: in the list, it would not say which sandbox.
+        if page {
+            terminal = terminal.tooltip(t::KEY_TERMINAL.get());
+        }
         let mut buttons = match (sandbox.state, page) {
             (State::Running, _) => buttons
                 .push(terminal)

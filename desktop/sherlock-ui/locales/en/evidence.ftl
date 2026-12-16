@@ -442,8 +442,32 @@ evidence-pause = Pause
 evidence-resume = Resume
 evidence-retry = Try Again
 evidence-remove-transfer = Remove
+# Lot E-44: a move on one disk, and the transfers left when Evidence closed.
+evidence-transfer-instant = Same disk: moved at once, it cannot be paused.
+evidence-transfer-running = In progress
+evidence-transfer-interrupted = Stopped when Evidence closed
+evidence-abandon = Abandon
 evidence-clear-finished = Clear Finished
 evidence-server-lost = The server stopped answering.
+
+# A saved server changed, starred, removed from Evidence (lot E-43), in the vault Inquiry reads.
+evidence-host-edit = Edit…
+evidence-host-edit-title = Edit “{ $name }”
+evidence-host-edit-hint = Changes show in Inquiry too.
+evidence-host-name = Name
+evidence-host-group = Group
+evidence-host-favourite = In favourites
+evidence-host-by-hand = Written by hand in ~/.ssh/config: change its machine, port and user in that file.
+evidence-host-bookmarks = Bookmarks
+evidence-host-save = Save
+evidence-host-remove = Remove…
+evidence-host-remove-question = Remove “{ $name }”?
+evidence-host-remove-detail = It also leaves Inquiry, with its saved password. Its files on the server are not touched.
+evidence-host-remove-confirm = Remove
+evidence-host-invalid = This field cannot be written this way: “{ $field }”. No spaces or quotes.
+evidence-host-not-saved = The server could not be saved.
+evidence-add-favourite = Add to Favourites
+evidence-remove-favourite = Remove from Favourites
 
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Open a file

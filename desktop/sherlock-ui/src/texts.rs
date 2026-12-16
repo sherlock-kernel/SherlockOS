@@ -255,6 +255,30 @@ pub mod evidence {
     pub fn bookmarks_more(count: usize) -> String {
         crate::t!("evidence-bookmarks-more", count = count)
     }
+    /// A saved server changed, starred, removed (lot E-43).
+    pub const HOST_EDIT: Tr = Tr("evidence-host-edit");
+    pub fn host_edit_title(name: &str) -> String {
+        crate::t!("evidence-host-edit-title", name = name)
+    }
+    pub const HOST_EDIT_HINT: Tr = Tr("evidence-host-edit-hint");
+    pub const HOST_NAME: Tr = Tr("evidence-host-name");
+    pub const HOST_GROUP: Tr = Tr("evidence-host-group");
+    pub const HOST_FAVOURITE: Tr = Tr("evidence-host-favourite");
+    pub const HOST_BY_HAND: Tr = Tr("evidence-host-by-hand");
+    pub const HOST_BOOKMARKS: Tr = Tr("evidence-host-bookmarks");
+    pub const HOST_SAVE: Tr = Tr("evidence-host-save");
+    pub const HOST_REMOVE: Tr = Tr("evidence-host-remove");
+    pub fn host_remove_question(name: &str) -> String {
+        crate::t!("evidence-host-remove-question", name = name)
+    }
+    pub const HOST_REMOVE_DETAIL: Tr = Tr("evidence-host-remove-detail");
+    pub const HOST_REMOVE_CONFIRM: Tr = Tr("evidence-host-remove-confirm");
+    pub fn host_invalid(field: &str) -> String {
+        crate::t!("evidence-host-invalid", field = field)
+    }
+    pub const HOST_NOT_SAVED: Tr = Tr("evidence-host-not-saved");
+    pub const ADD_FAVOURITE: Tr = Tr("evidence-add-favourite");
+    pub const REMOVE_FAVOURITE: Tr = Tr("evidence-remove-favourite");
     /// The queue of transfers (lot E-40).
     pub const TRANSFERS: Tr = Tr("evidence-transfers");
     pub const TRANSFERS_NONE: Tr = Tr("evidence-transfers-none");
@@ -282,6 +306,11 @@ pub mod evidence {
     pub const RESUME: Tr = Tr("evidence-resume");
     pub const RETRY: Tr = Tr("evidence-retry");
     pub const REMOVE_TRANSFER: Tr = Tr("evidence-remove-transfer");
+    /// Lot E-44: a move on one disk, and the transfers left when Evidence closed.
+    pub const TRANSFER_INSTANT: Tr = Tr("evidence-transfer-instant");
+    pub const TRANSFER_RUNNING: Tr = Tr("evidence-transfer-running");
+    pub const TRANSFER_INTERRUPTED: Tr = Tr("evidence-transfer-interrupted");
+    pub const ABANDON: Tr = Tr("evidence-abandon");
     pub const CLEAR_FINISHED: Tr = Tr("evidence-clear-finished");
     /// A server gone in the middle of a transfer: gvfs answers « not connected ».
     pub const SERVER_LOST: Tr = Tr("evidence-server-lost");

@@ -26,6 +26,15 @@ pub enum Received {
     Oversized(usize),
 }
 
+/// Whether `error`, from a send or a read, says the other side closed the channel: earbuds that
+/// leave or are put away may do it between two frames the computer sends.
+pub fn closed(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ECONNRESET | libc::ENOTCONN | libc::EPIPE)
+    )
+}
+
 /// One channel, owned: closed when dropped.
 #[derive(Debug)]
 pub struct Link {
@@ -211,7 +220,7 @@ impl Link {
             let error = io::Error::last_os_error();
             return match error.raw_os_error() {
                 Some(libc::EAGAIN | libc::EINTR) => Ok(Received::Nothing),
-                Some(libc::ECONNRESET | libc::ENOTCONN | libc::EPIPE) => Ok(Received::Closed),
+                _ if closed(&error) => Ok(Received::Closed),
                 _ => Err(error),
             };
         };

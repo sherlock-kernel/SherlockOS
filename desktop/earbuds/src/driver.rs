@@ -9,7 +9,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use crate::aap::{self, Change, Keys, Tracker};
-use crate::link::{Link, Received};
+use crate::link::{self, Link, Received};
 use crate::model::{Mode, State, Wear};
 
 /// How long a read waits before the driver looks at its commands and its timers.
@@ -69,7 +69,11 @@ pub fn drive(
     stop: &Arc<AtomicBool>,
     mut send: impl FnMut(Update),
 ) -> Ended {
-    let failed = |e: std::io::Error| Ended::Failed(e.to_string());
+    // A send refused because the earbuds closed the channel is their leaving, as a read says it.
+    let failed = |e: std::io::Error| match link::closed(&e) {
+        true => Ended::Closed,
+        false => Ended::Failed(e.to_string()),
+    };
     if let Err(e) = link.send(&aap::HANDSHAKE) {
         return failed(e);
     }
@@ -103,10 +107,20 @@ pub fn drive(
             match tracker.take(&frame) {
                 Ok(Change::Handshaken) if step == Step::Handshake => {
                     send(Update::Speaking);
-                    if let Err(e) = link.send(&aap::CAPABILITIES) {
-                        return failed(e);
+                    // The host's capabilities (an Apple host's) only where they are needed:
+                    // the adaptive mode of AirPods Pro 2. Other AirPods are told nothing more
+                    // than LibrePods' minimum, so they keep doing what they do with any phone.
+                    if aap::offered(product).contains(&Mode::Adaptive) {
+                        if let Err(e) = link.send(&aap::CAPABILITIES) {
+                            return failed(e);
+                        }
+                        step = Step::Capabilities;
+                    } else {
+                        if let Err(e) = ask_notifications(link) {
+                            return failed(e);
+                        }
+                        step = Step::Notifications { retried: false };
                     }
-                    step = Step::Capabilities;
                     since = Instant::now();
                 }
                 Ok(Change::CapabilitiesTaken) if step == Step::Capabilities => {
@@ -230,7 +244,8 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let mut updates = Vec::new();
         let stopper = stop.clone();
-        let ended = drive(&computer, Some(0x2027), &commands, &stop, |u| {
+        // AirPods Pro 2 (0x2024): the adaptive mode needs the host's capabilities.
+        let ended = drive(&computer, Some(0x2024), &commands, &stop, |u| {
             if let Update::State(state) = &u
                 && state.mode == Some(Mode::Transparency)
                 && state.wear.map(|w| w.in_ears()) == Some(1)
@@ -275,6 +290,37 @@ mod tests {
         assert_eq!(last.mode, Some(Mode::NoiseCancellation));
     }
 
+    /// The exact frames sent to AirPods without the adaptive mode: the handshake, the
+    /// notifications, the keys, and nothing that says the host is an Apple one. With them, the
+    /// earbuds keep their own pause when one leaves an ear (AVRCP, as with any phone).
+    #[test]
+    fn earbuds_without_adaptive_are_told_only_the_minimum() {
+        let (computer, other) = Link::pair().unwrap();
+        let fake = earbuds(other, vec![hex("04 00 04 00 06 00 00 00")], false);
+        let (_tx, commands) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopper = stop.clone();
+        let mut keys = false;
+        let ended = drive(&computer, Some(0x2027), &commands, &stop, |u| {
+            keys |= matches!(u, Update::Keys(_));
+            if keys {
+                stopper.store(true, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(ended, Ended::Stopped);
+        drop(computer);
+        let sent = fake.join().unwrap();
+        assert_eq!(
+            sent,
+            vec![
+                aap::HANDSHAKE.to_vec(),
+                aap::NOTIFICATIONS.to_vec(),
+                aap::KEYS_REQUEST.to_vec(),
+            ]
+        );
+        assert!(!sent.contains(&aap::CAPABILITIES.to_vec()));
+    }
+
     #[test]
     fn earbuds_that_leave_end_the_conversation() {
         let (computer, other) = Link::pair().unwrap();
@@ -284,6 +330,18 @@ mod tests {
         let ended = drive(&computer, None, &commands, &stop, |_| {});
         assert_eq!(ended, Ended::Closed);
         fake.join().unwrap();
+    }
+
+    #[test]
+    fn earbuds_gone_before_a_send_end_the_conversation_too() {
+        // Gone between two frames the computer sends: the send is refused (`EPIPE`), and that
+        // is their leaving, not a failure of the channel.
+        let (computer, other) = Link::pair().unwrap();
+        drop(other);
+        let (_tx, commands) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let ended = drive(&computer, None, &commands, &stop, |_| {});
+        assert_eq!(ended, Ended::Closed);
     }
 
     #[test]

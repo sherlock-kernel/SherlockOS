@@ -13,8 +13,11 @@ use crate::listing::Kind;
 use crate::remote::{self, Address};
 
 /// The terminal's program and arguments for a shell in `dir`: on an SSH server (`mount`, the
-/// server and its FUSE folder), Inquiry running ssh there, by the host's `alias` when the
-/// vault has it; elsewhere `None`, the desktop's terminal opening in the folder itself.
+/// server and its FUSE folder), Inquiry's tab of that host in the same folder (lot E-42, the
+/// options of lot T-25): `--host <alias> --cwd <folder>` when the vault has it, which
+/// « Serveurs » connects with its key checked, its secret, its colour and its files beside it;
+/// else `ssh://ada@nas.local:2222/<folder>`, what ssh knows by that name. Elsewhere `None`,
+/// the desktop's terminal opening in the folder itself.
 pub fn ssh_terminal(
     dir: &Path,
     mount: Option<(Address, PathBuf)>,
@@ -22,9 +25,54 @@ pub fn ssh_terminal(
 ) -> Option<(&'static str, Vec<String>)> {
     let (address, mount) = mount.filter(|(a, _)| a.protocol.is_ssh())?;
     let folder = remote::server_path(&address, &mount, dir);
-    let mut args = vec!["-e".to_owned()];
-    args.extend(remote::ssh_command(&address, alias, &folder));
+    let args = match alias {
+        Some(alias) => vec![
+            "--host".to_owned(),
+            alias.to_owned(),
+            "--cwd".to_owned(),
+            folder,
+        ],
+        // An IPv6 machine in brackets has no `ssh://` Inquiry reads: ssh in a plain tab.
+        None if address.host.contains(':') => {
+            let mut args = vec!["-e".to_owned()];
+            args.extend(remote::ssh_command(&address, None, &folder));
+            args
+        }
+        None => vec![inquiry_address(&address, &folder)],
+    };
     Some(("sherlockos-terminal", args))
+}
+
+/// `ssh://[user@]machine[:port]/folder`, the folder percent-encoded, as Inquiry reads it.
+fn inquiry_address(address: &Address, folder: &str) -> String {
+    let mut text = String::from("ssh://");
+    if !address.user.is_empty() {
+        text.push_str(&encoded(&address.user));
+        text.push('@');
+    }
+    text.push_str(&address.host);
+    if let Some(port) = address.port.filter(|&p| p != 22) {
+        text.push_str(&format!(":{port}"));
+    }
+    if !folder.starts_with('/') {
+        text.push('/');
+    }
+    text.push_str(&encoded(folder));
+    text
+}
+
+/// Every byte but letters, digits, `/` and `-_.~` as `%XX`.
+fn encoded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
 }
 
 impl App {
@@ -92,8 +140,8 @@ impl App {
         )
     }
 
-    /// « Ouvrir un terminal ici »: on an SSH server, Inquiry with ssh in the same folder;
-    /// elsewhere the desktop's terminal, in the folder.
+    /// « Ouvrir un terminal ici »: on an SSH server, Inquiry's tab of that host in the same
+    /// folder; elsewhere the desktop's terminal, in the folder.
     pub(super) fn terminal_here(&mut self) -> Task<Message> {
         let Some(dir) = self.folder_here() else {
             return Task::none();
@@ -155,8 +203,9 @@ mod tests {
         }
     }
 
+    /// Lot E-42: Inquiry's tab of the host (its options of lot T-25), not a bare ssh.
     #[test]
-    fn a_terminal_on_an_ssh_server_is_inquiry_with_ssh() {
+    fn a_terminal_on_an_ssh_server_is_inquiry_s_tab_of_that_host() {
         let address = Address::parse("sftp://ada@nas.local:2222/")
             .expect("an address")
             .0;
@@ -165,20 +214,19 @@ mod tests {
         let (program, args) =
             ssh_terminal(&dir, Some((address.clone(), mount.clone())), Some("nas")).unwrap();
         assert_eq!(program, "sherlockos-terminal");
-        assert_eq!(
-            args,
-            [
-                "-e",
-                "ssh",
-                "-t",
-                "--",
-                "nas",
-                "cd -- '/srv/l'\\''été' && exec \"${SHELL:-/bin/sh}\" -l"
-            ]
-        );
-        // Not saved: the machine, its port and user said.
-        let (_, args) = ssh_terminal(&mount, Some((address, mount.clone())), None).unwrap();
-        assert_eq!(args[1..8], ["ssh", "-t", "-p", "2222", "-l", "ada", "--"]);
+        assert_eq!(args, ["--host", "nas", "--cwd", "/srv/l'été"]);
+        // Not saved: the machine, its port and user in the address, the folder encoded.
+        let (_, args) = ssh_terminal(&dir, Some((address, mount.clone())), None).unwrap();
+        assert_eq!(args, ["ssh://ada@nas.local:2222/srv/l%27%C3%A9t%C3%A9"]);
+        let plain = Address::parse("sftp://pi.local/").expect("an address").0;
+        let (_, args) = ssh_terminal(&mount, Some((plain, mount.clone())), None).unwrap();
+        assert_eq!(args, ["ssh://pi.local/"]);
+        // A machine Inquiry's address cannot name (IPv6): ssh in a plain tab, as before.
+        let v6 = Address::parse("sftp://ada@[fe80::1]/")
+            .expect("an address")
+            .0;
+        let (_, args) = ssh_terminal(&mount, Some((v6, mount.clone())), None).unwrap();
+        assert_eq!(args[..3], ["-e", "ssh", "-t"]);
         // Another protocol, or a local folder: the desktop's terminal.
         let ftp = Address::parse("ftp://ftp.example.org/")
             .expect("an address")
