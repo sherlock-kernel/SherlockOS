@@ -809,6 +809,7 @@ pub mod sherlock {
             "granted" => crate::t!("launcher-sherlock-journal-consented", tool = tool),
             "timed-out" => crate::t!("launcher-sherlock-journal-timed-out", tool = tool),
             "unavailable" => crate::t!("launcher-sherlock-journal-nobody", tool = tool),
+            "read-only" => crate::t!("launcher-sherlock-journal-explain", tool = tool),
             _ => crate::t!("launcher-sherlock-journal-refused", tool = tool),
         };
         if failed {

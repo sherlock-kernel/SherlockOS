@@ -205,6 +205,7 @@ impl Service {
                 &id,
                 request["text"].as_str().unwrap_or_default(),
                 &attachments(&request["attachments"]),
+                request["mode"].as_str() == Some("explain"),
             ),
             ("stop", Some(id)) => self.stop(&id),
             ("list", _) => self
@@ -285,7 +286,15 @@ impl Service {
     /// Starts the request `text` in conversation `id`, with the files the user attached
     /// (lot A-28f): their paths go to sherlockd, which reads them; the store keeps their
     /// paths, names, sizes and SHA-256 (`fingerprint`), never their content.
-    fn ask(&self, id: &Id, text: &str, attached: &[String]) -> Result<Value, &'static str> {
+    /// In the mode « Expliquer » when `explain` (lot SH-06a): sherlockd runs only reads, and
+    /// the stored request says so.
+    fn ask(
+        &self,
+        id: &Id,
+        text: &str,
+        attached: &[String],
+        explain: bool,
+    ) -> Result<Value, &'static str> {
         let text = text.trim();
         if text.is_empty() || text.len() > MAX_TEXT {
             return Err("invalid");
@@ -296,8 +305,13 @@ impl Service {
         if state.running.contains_key(id) || state.running.len() >= MAX_RUNNING {
             return Err("busy");
         }
-        let input = self.input(id, text, attached).map_err(|e| word(&e))?;
+        let input = self
+            .input(id, text, attached, explain)
+            .map_err(|e| word(&e))?;
         let mut request = json!({ "event": "request", "text": text });
+        if explain {
+            request["mode"] = json!("explain");
+        }
         if !attached.is_empty() {
             request["attachments"] = json!(attached);
             request["files"] = json!(files);
@@ -324,12 +338,19 @@ impl Service {
     }
 
     /// What `sherlockd --ask` reads: the request, the recap that fits beside it, the session.
-    fn input(&self, id: &Id, text: &str, attached: &[String]) -> Result<String, StoreError> {
+    fn input(
+        &self,
+        id: &Id,
+        text: &str,
+        attached: &[String],
+        explain: bool,
+    ) -> Result<String, StoreError> {
         let mut history = self.store.recap(id)?;
         let project = self.project_of(id);
         loop {
+            let mode = if explain { "explain" } else { "act" };
             let input = json!({ "request": text, "history": history, "session": id.as_str(),
-                                "attachments": attached, "project": project });
+                                "attachments": attached, "project": project, "mode": mode });
             let input = input.to_string();
             if input.len() <= MAX_INPUT || history.is_empty() {
                 return Ok(input);

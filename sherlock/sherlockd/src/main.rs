@@ -381,7 +381,11 @@ async fn servers(
         None => Box::new(Nobody),
     };
     // A plan proposed by the model is accepted at once (A-21).
-    let mut servers = McpServers::with_broker(Broker::new(consent, journal)).offering_plans();
+    let broker = match project.read_only {
+        true => Broker::new(consent, journal).read_only(),
+        false => Broker::new(consent, journal),
+    };
+    let mut servers = McpServers::with_broker(broker).offering_plans();
     servers.add(client).await.context("tool discovery")?;
     // The files of the allowed folders (A-13), and of the conversation's project (A-28g).
     let config = ServerConfig::new("files", &exe, &project.files_args())
@@ -630,8 +634,12 @@ fn ask(input: &sherlockd::shell::Input) -> anyhow::Result<()> {
             .map(|(project, places)| project.checked(places))
             .unwrap_or_default();
         // The plan announced first, for the shell's panel (lot A-19e).
+        let explain = match input.explain {
+            true => sherlockd::shell::EXPLAIN_INSTRUCTIONS,
+            false => "",
+        };
         let system = format!(
-            "{} {}{}",
+            "{} {}{}{explain}",
             system(),
             sherlockd::shell::PLAN_INSTRUCTIONS,
             project.system()
@@ -655,6 +663,10 @@ fn ask(input: &sherlockd::shell::Input) -> anyhow::Result<()> {
             .proxy_args
             .extend(["--session".into(), session.clone()]);
         config.proxy_args.extend(project.proxy_args());
+        // The mode « Expliquer » (lot SH-06a): the proxy's broker refuses all but reads.
+        if input.explain {
+            config.proxy_args.push("--read-only".into());
+        }
         let mut claude = ClaudeCode::new(config);
         // The user's local memory and the project's, as data before the request (A-23).
         if let Some(path) = sherlockd::memory::default_path() {

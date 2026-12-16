@@ -10,6 +10,7 @@ pub mod dropped;
 pub mod instance;
 pub mod journal;
 pub mod markdown;
+pub mod mention;
 pub mod outside;
 pub mod project;
 pub mod shell;

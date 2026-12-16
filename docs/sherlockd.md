@@ -582,6 +582,12 @@ server's `tools/call`:
   agent), nothing more is asked: every call beyond read is refused at once, journaled
   `stopped`, and the model is told not to insist (`McpError::StoppedAsking`). A model obeying a
   hidden instruction cannot ask again and again until a tired user grants.
+- the mode « Expliquer » (lot SH-06a): a request sent with `"mode": "explain"` gives its proxy
+  `--read-only` (`project::Served::read_only`), and its broker (`Broker::read_only`) refuses
+  every call and every plan beyond read without asking, journaled `read-only`; the model is
+  told why (`McpError::ReadOnly`) and, in its system prompt, to explain rather than act
+  (`shell::EXPLAIN_INSTRUCTIONS`). These refusals are not the user's: they do not count
+  towards consent fatigue.
 
 **One plan, one consent** (lot A-21, the amendment of ADR 0031). `McpServers::offering_plans`
 adds `proposer_plan`, answered by `McpServers` itself: the model gives the exact calls it will

@@ -85,5 +85,6 @@ launcher-sherlock-journal-consented = { $tool }, avec ton accord
 launcher-sherlock-journal-refused = { $tool } : refusé
 launcher-sherlock-journal-timed-out = { $tool } : refusé, sans réponse
 launcher-sherlock-journal-nobody = { $tool } : refusé, personne pour donner l'accord
+launcher-sherlock-journal-explain = { $tool } : pas fait, mode Expliquer
 # A line of the journal whose call then failed.
 launcher-sherlock-journal-error = { $line } (erreur)
