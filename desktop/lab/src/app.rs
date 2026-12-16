@@ -125,16 +125,67 @@ pub enum Message {
     /// Escape: what is open in the section closes, as its « Annuler », « Fermer » or
     /// « Retour » would (`App::back`).
     Back,
+    /// A shortcut held with Ctrl (lot L-38), done as its button would if it is shown.
+    Shortcut(Shortcut),
+}
+
+/// What Ctrl and a key do (lot L-38), each also a button whose tooltip says the key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    /// Ctrl + N: « Nouveau bac à sable », from any section.
+    NewSandbox,
+    /// Ctrl + T on a sandbox's page: its « Terminal ».
+    Terminal,
+    /// Ctrl + Page Down or Ctrl + Tab, Ctrl + Page Up or Ctrl + Shift + Tab: the tab of a
+    /// sandbox's page after or before the one shown.
+    Tab(sherlock_ui::focus::Direction),
 }
 
 /// The keys of the window (lot UX-09; until then the Lab took the pointer only): Tab and
-/// Shift + Tab move the focus, Escape closes what is open. A letter typed is the field's.
+/// Shift + Tab move the focus, Escape closes what is open. A letter typed is the field's,
+/// unless held with Ctrl (lot L-38): Ctrl + 1 to 4 open the sections (the keys of the row of
+/// digits, whatever the layout writes on them), Ctrl + N, Ctrl + T and Ctrl + Page Down or Up
+/// are `Shortcut`s; F5 and Ctrl + R read everything again, as « Actualiser ».
 pub fn key(event: keyboard::Event) -> Option<Message> {
-    match &event {
-        keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(keyboard::key::Named::Escape),
-            ..
-        } => Some(Message::Back),
+    use keyboard::key::{Code, Named, Physical};
+    use keyboard::{Event::KeyPressed, Key};
+    use sherlock_ui::focus::Direction;
+    let KeyPressed {
+        key,
+        modifiers,
+        physical_key,
+        ..
+    } = &event
+    else {
+        return None;
+    };
+    let ctrl = modifiers.command();
+    let way = if modifiers.shift() {
+        Direction::Previous
+    } else {
+        Direction::Next
+    };
+    let section = |index: usize| Some(Message::Open(Section::ALL[index]));
+    match (key, physical_key) {
+        (Key::Named(Named::Escape), _) => Some(Message::Back),
+        (Key::Named(Named::F5), _) => Some(Message::Refresh),
+        (Key::Named(Named::Tab), _) if ctrl => Some(Message::Shortcut(Shortcut::Tab(way))),
+        (Key::Named(Named::PageDown), _) if ctrl => {
+            Some(Message::Shortcut(Shortcut::Tab(Direction::Next)))
+        }
+        (Key::Named(Named::PageUp), _) if ctrl => {
+            Some(Message::Shortcut(Shortcut::Tab(Direction::Previous)))
+        }
+        (_, Physical::Code(Code::Digit1)) if ctrl => section(0),
+        (_, Physical::Code(Code::Digit2)) if ctrl => section(1),
+        (_, Physical::Code(Code::Digit3)) if ctrl => section(2),
+        (_, Physical::Code(Code::Digit4)) if ctrl => section(3),
+        (Key::Character(letter), _) if ctrl => match letter.to_lowercase().as_str() {
+            "n" => Some(Message::Shortcut(Shortcut::NewSandbox)),
+            "t" => Some(Message::Shortcut(Shortcut::Terminal)),
+            "r" => Some(Message::Refresh),
+            _ => None,
+        },
         _ => sherlock_ui::focus::tab(event).map(Message::Focus),
     }
 }
@@ -328,6 +379,11 @@ impl App {
                 return self.read();
             }
             Message::Focus(direction) => return sherlock_ui::focus::advance_seen(direction),
+            Message::Shortcut(shortcut) => {
+                if let Some(message) = self.shortcut(shortcut) {
+                    return self.update(message);
+                }
+            }
             Message::Back => {
                 if let Some(close) = self.back() {
                     return self.update(close);
@@ -353,6 +409,41 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    /// What a shortcut stands for (lot L-38): the button it doubles, when that button is shown
+    /// and can be pressed; nothing otherwise. Ctrl + N first opens « Bacs à sable » and closes
+    /// a sandbox's page, as the list shows « Nouveau bac à sable ».
+    pub fn shortcut(&mut self, shortcut: Shortcut) -> Option<Message> {
+        let s = &self.sandboxes;
+        match shortcut {
+            Shortcut::NewSandbox => {
+                if !(s.ready() && s.form.is_none() && s.listed().is_some()) {
+                    return None;
+                }
+                self.section = Section::Sandboxes;
+                if self.sandboxes.page.is_some() {
+                    let _ = self.update(Message::Sandbox(Bac::Close));
+                }
+                Some(Message::Sandbox(Bac::New))
+            }
+            _ if self.section != Section::Sandboxes => None,
+            Shortcut::Terminal => {
+                let page = s.page.as_ref()?;
+                let free = s.busy.is_none() && s.get(&page.name).is_some();
+                free.then(|| Message::Sandbox(Bac::Shell(page.name.clone())))
+            }
+            Shortcut::Tab(direction) => {
+                let page = s.page.as_ref()?;
+                let count = Tab::ALL.len();
+                let at = Tab::ALL.iter().position(|&tab| tab == page.tab)?;
+                let to = match direction {
+                    sherlock_ui::focus::Direction::Next => (at + 1) % count,
+                    sherlock_ui::focus::Direction::Previous => (at + count - 1) % count,
+                };
+                Some(Message::Sandbox(Bac::Tab(Tab::ALL[to])))
+            }
+        }
     }
 
     /// What Escape stands for: the button that closes the innermost thing open in the section

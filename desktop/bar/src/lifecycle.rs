@@ -105,31 +105,36 @@ impl Lifecycle {
             return None;
         }
         self.output = output.map(str::to_owned);
+        // On another screen, its first size there is written again.
+        self.size = None;
         Some(match output {
             Some(name) => Note::OnOutput(name.to_owned()),
             None => Note::OutputGone,
         })
     }
 
-    /// The surface is configured at `width` × `height` (logical): a line if it changed.
+    /// The surface is configured at `width` × `height` (logical): a line for its first size on
+    /// a screen, and for a size of 0. The sizes of the bar's own shape animation (its margins
+    /// sliding, lot Q-300b) are not written: they filled the log at every change.
     pub fn configured(&mut self, width: f32, height: f32) -> Option<Note> {
         let size = (
             width.max(0.0).round() as u32,
             height.max(0.0).round() as u32,
         );
-        if self.size == Some(size) {
-            return None;
-        }
-        self.size = Some(size);
         let (width, height) = size;
-        Some(if width == 0 || height == 0 {
-            Note::ZeroConfigure { width, height }
-        } else {
-            Note::Configured {
-                width,
-                height,
-                output: self.output.clone(),
+        if width == 0 || height == 0 {
+            if self.size == Some(size) {
+                return None;
             }
+            self.size = Some(size);
+            return Some(Note::ZeroConfigure { width, height });
+        }
+        let first = self.size.is_none_or(|(w, h)| w == 0 || h == 0);
+        self.size = Some(size);
+        first.then(|| Note::Configured {
+            width,
+            height,
+            output: self.output.clone(),
         })
     }
 
@@ -161,6 +166,17 @@ mod tests {
             "surface configured 1264x36 on eDP-1"
         );
         assert_eq!(life.configured(1264.0, 36.0), None, "said once");
+        // The margins sliding: nothing more.
+        assert_eq!(life.configured(1270.0, 36.0), None);
+        assert_eq!(life.configured(1280.0, 36.0), None);
+        // On another screen: its first size there.
+        life.output(Some("HDMI-A-1"));
+        assert_eq!(
+            life.configured(1904.0, 36.0)
+                .map(|n| n.to_string())
+                .as_deref(),
+            Some("surface configured 1904x36 on HDMI-A-1")
+        );
     }
 
     #[test]
