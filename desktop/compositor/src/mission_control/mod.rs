@@ -668,11 +668,12 @@ impl State {
         let Some(front) = self.focused_window() else {
             return;
         };
-        let app = crate::shell::app_id(&front);
+        // A dialog is a window of its owner's application (lot Q-316).
+        let app = crate::shell::app_id(&self.root_owner(&front));
         let ids = self
             .space
             .elements()
-            .filter(|w| crate::shell::app_id(w) == app)
+            .filter(|w| crate::shell::app_id(&self.root_owner(w)) == app)
             .map(crate::shell::window_id)
             .collect();
         self.show_windows(ids);

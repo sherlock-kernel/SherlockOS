@@ -24,6 +24,8 @@ use std::{
 };
 
 use file_chooser::{Answer, Choice, Filter, Mode, Request, Rule};
+
+use crate::owner;
 use zbus::{
     Connection,
     zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
@@ -250,16 +252,19 @@ pub enum Error {
 }
 
 /// Runs the picker on `request`: `Ok(None)` cancelled. The child is kept in `slot`, where
-/// `Close` finds it to stop it.
-pub fn pick(
+/// `Close` finds it to stop it. `claim` is given the child's process once started: what it
+/// returns (the claim of its windows for the application, lot Q-316) is kept while it runs.
+pub fn pick<H>(
     mut command: Command,
     request: &Request,
     slot: &Mutex<Option<Child>>,
+    claim: impl FnOnce(u32) -> H,
 ) -> Result<Option<Answer>, Error> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
+    let _claimed = claim(child.id());
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     *lock(slot) = Some(child);
@@ -329,7 +334,17 @@ impl FileChooser {
         let mut command = Command::new(&self.picker);
         command.arg("--choose");
         let asked = request.clone();
-        let outcome = blocking::unblock(move || pick(command, &asked, &slot)).await;
+        // The picker's window belongs to the application that asked (lot Q-316).
+        let claim = owner::Claim {
+            parent: parent_window.clone(),
+            caller: owner::caller_pid(bus, handle.as_str()).await,
+            app_id: app_id.clone(),
+            modal: request.modal,
+        };
+        let outcome = blocking::unblock(move || {
+            pick(command, &asked, &slot, |pid| owner::claim(pid, &claim))
+        })
+        .await;
         lock(&self.running).remove(&path);
         let gave_up = *lock(&closed);
         let answer = match outcome {
@@ -382,6 +397,28 @@ impl FileChooser {
         bus: &Connection,
     ) -> (u32, Options) {
         tracing::info!(fallback, "file chooser handed to GTK's backend");
+        // GTK's dialog belongs to the application too, when GTK cannot name its parent (lot
+        // Q-316): the backend started, its windows claimed for the call.
+        let _ = bus
+            .call_method(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                Some("org.freedesktop.DBus"),
+                "StartServiceByName",
+                &(fallback, 0u32),
+            )
+            .await;
+        let gtk = owner::pid_of(bus, fallback).await;
+        let claim = owner::Claim {
+            parent: parent_window.to_owned(),
+            caller: owner::caller_pid(bus, path.as_str()).await,
+            app_id: app_id.to_owned(),
+            modal: option::<bool>(&options, "modal").unwrap_or(true),
+        };
+        let _claimed = match gtk {
+            0 => None,
+            pid => blocking::unblock(move || owner::claim(pid, &claim)).await,
+        };
         let object = RequestObject {
             slot: Arc::default(),
             closed: Arc::default(),
@@ -692,12 +729,17 @@ mod tests {
     fn a_picker_that_fails_fails_one_that_answers_nothing_cancels() {
         let request = Request::default();
         let slot = Mutex::new(None);
-        let failed = pick(Command::new("false"), &request, &slot);
+        let failed = pick(Command::new("false"), &request, &slot, |_| ());
         assert!(matches!(failed, Err(Error::Failed(_))), "{failed:?}");
-        let missing = pick(Command::new("/nonexistent/evidence"), &request, &slot);
+        let missing = pick(
+            Command::new("/nonexistent/evidence"),
+            &request,
+            &slot,
+            |_| (),
+        );
         assert!(matches!(missing, Err(Error::Spawn(_))), "{missing:?}");
         assert!(matches!(
-            pick(Command::new("true"), &request, &slot),
+            pick(Command::new("true"), &request, &slot, |_| ()),
             Ok(None)
         ));
         let mut answers = Command::new("sh");
@@ -705,12 +747,12 @@ mod tests {
             "-c",
             "cat >/dev/null; printf 'uri\\tfile:///tmp/x\\nwritable\\t1\\n'",
         ]);
-        let answer = pick(answers, &request, &slot).unwrap().unwrap();
+        let answer = pick(answers, &request, &slot, |_| ()).unwrap().unwrap();
         assert_eq!(answer.uris, ["file:///tmp/x"]);
         assert!(answer.writable);
         // Shown, then gone wrong: the user saw it, nothing else opens.
         let mut crashes = Command::new("sh");
         crashes.args(["-c", "cat >/dev/null; printf 'shown\\n'; kill -ABRT $$"]);
-        assert!(matches!(pick(crashes, &request, &slot), Ok(None)));
+        assert!(matches!(pick(crashes, &request, &slot, |_| ()), Ok(None)));
     }
 }
