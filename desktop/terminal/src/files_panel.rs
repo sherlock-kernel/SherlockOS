@@ -4,6 +4,8 @@
 //! (`remote_hosts::sftp`, lot T-21): no password asked a second time. Ctrl + Shift + O or the
 //! title bar's button shows it; it follows the tab with the keyboard, and the arrows, Enter
 //! and Backspace move in it once it has the keyboard (Escape gives it back to the terminal).
+//! « Ouvrir dans Evidence » (or E) shows the same folder in Evidence, two panes and a queue of
+//! transfers, its server the same saved host (lot T-24).
 
 use std::path::{Path, PathBuf};
 
@@ -42,6 +44,8 @@ pub mod text {
     pub const NAME: Tr = Tr("terminal-files-name");
     pub const SENDING: Tr = Tr("terminal-files-sending");
     pub const KEYS: Tr = Tr("terminal-files-keys");
+    pub const EVIDENCE: Tr = Tr("terminal-files-evidence");
+    pub const EVIDENCE_FAILED: Tr = Tr("terminal-files-evidence-failed");
 }
 
 /// The id of the new folder's field, for the focus.
@@ -75,6 +79,8 @@ pub enum FilesMsg {
     Done(String, Result<String, Error>),
     /// `cd` to the folder shown, in the tab.
     Cd,
+    /// « Ouvrir dans Evidence » or E: the folder shown, in Evidence (lot T-24).
+    Evidence,
 }
 
 /// The panel's state: the host shown, where, and what it holds.
@@ -95,6 +101,45 @@ pub struct Files {
     pub busy: usize,
     /// What the last transfer did, or why it failed.
     pub said: Option<Result<String, String>>,
+}
+
+/// The folder `path` of the host `alias` as Evidence takes it as its argument
+/// (`evidence sftp://nas/srv`, lot E-41): the alias OpenSSH resolves, the path in
+/// percent-encoding, so that a space, a `%`, a `?` or a `#` stays in the name.
+pub fn evidence_address(alias: &str, path: &str) -> String {
+    let mut address = format!("sftp://{alias}");
+    if !path.starts_with('/') {
+        address.push('/');
+    }
+    for byte in path.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                address.push(byte as char)
+            }
+            other => address.push_str(&format!("%{other:02X}")),
+        }
+    }
+    address
+}
+
+/// Evidence started on `address`, its own process; false when it does not start.
+fn open_in_evidence(address: &str) -> bool {
+    let mut command = std::process::Command::new("evidence");
+    sherlock_ui::gpu::for_child(&mut command);
+    let started = command
+        .arg(address)
+        .stdin(std::process::Stdio::null())
+        .spawn();
+    match started {
+        Ok(mut child) => {
+            drop(std::thread::spawn(move || child.wait()));
+            true
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Evidence does not start");
+            false
+        }
+    }
 }
 
 /// The words for an error of `sftp`.
@@ -368,6 +413,15 @@ impl App {
                 }
                 self.files.keys = false;
             }
+            FilesMsg::Evidence => {
+                let (Some(alias), Some(path)) = (self.files.alias.clone(), self.files.path.clone())
+                else {
+                    return Task::none();
+                };
+                if !open_in_evidence(&evidence_address(&alias, &path)) {
+                    self.files.said = Some(Err(text::EVIDENCE_FAILED.get().to_owned()));
+                }
+            }
         }
         Task::none()
     }
@@ -530,10 +584,17 @@ impl App {
                 .into(),
             }
         };
+        // The same folder in Evidence, where files go both ways in two panes (lot T-24).
+        let evidence = ui::secondary_button(
+            text::EVIDENCE.get(),
+            self.files.path.is_some().then(|| send(FilesMsg::Evidence)),
+        );
         let content = column![
             body.height(Length::Fill),
+            evidence,
             container(foot).padding([metrics::GAP_ICON, 0.0])
-        ];
+        ]
+        .spacing(metrics::GAP_ICON);
         self.files_frame(heading.into(), content.into())
     }
 
@@ -555,6 +616,18 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_given_to_evidence_as_its_server_s_address() {
+        assert_eq!(evidence_address("nas", "/srv/www"), "sftp://nas/srv/www");
+        assert_eq!(evidence_address("nas", "/"), "sftp://nas/");
+        assert_eq!(
+            evidence_address("vps", "/home/léa/mes notes #2?.txt%"),
+            "sftp://vps/home/l%C3%A9a/mes%20notes%20%232%3F.txt%25"
+        );
+        // A path the server gave without its first slash still starts at the root.
+        assert_eq!(evidence_address("pi", "srv"), "sftp://pi/srv");
+    }
 
     #[test]
     fn sizes_are_said_in_french_units() {

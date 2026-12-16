@@ -1717,13 +1717,13 @@ fn captures_of_quick_access() {
             let mut shown = vec![
                 "3 conteneurs sont en pause pendant le jeu.",
                 t::QUICK_TITLE.get(),
-                "80 %",
+                "80\u{a0}%",
                 "Nébuleuse",
                 "En cours depuis 42 min",
                 t::BACK_TO_GAME.get(),
                 t::QUIT_GAME.get(),
                 t::VOLUME.get(),
-                "65 %",
+                "65\u{a0}%",
                 t::BRIGHTNESS.get(),
                 t::BACK_TO_DESKTOP.get(),
             ];

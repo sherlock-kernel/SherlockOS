@@ -11,6 +11,10 @@ A literal that must stay French (a title or a message of a foreign program to re
 shown in French on purpose) is announced by the line above it: `check-language: allow-next-line`
 (same marker as check-language.py), with the reason in the same comment.
 
+It also reports a percent built by hand with a plain space, `format!("{value} %")` (lot UX-15b):
+the space breaks at the end of a line and English writes none. `sherlock_ui::strings::percent`
+or a text of the catalogue gives each language its form.
+
 Usage: check-ui-strings.py [--self-test] [FILE]…
 Without FILE, reads every tracked `desktop/**/*.rs`. Exit code 1 when something is reported.
 """
@@ -23,6 +27,8 @@ from pathlib import Path
 ALLOW = "check-language: allow-next-line"
 ACCENTS = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
 LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
+# A value, a plain space, the sign; not Steam's `{ours} %command%`.
+PERCENT = re.compile(r"\} %(?![A-Za-z])")
 CFG_TEST = re.compile(r"\s*#\[cfg\(test\)\]")
 TEST_MOD = re.compile(r"\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+(\w+)\s*;")
 
@@ -78,7 +84,7 @@ def findings(source):
             continue
         allowed = ALLOW in line
         for literal in LITERAL.finditer(strip_comment(line)):
-            if ACCENTS.search(literal.group(1)):
+            if ACCENTS.search(literal.group(1)) or PERCENT.search(literal.group(1)):
                 found.append((number, line.strip()))
                 break
     return found
@@ -94,6 +100,10 @@ SELF_TEST = [
     ("// check-language: allow-next-line\nlet a = \"Démarrer\";", False),
     ("let a = \"Démarrer\";\n// check-language: allow-next-line\nlet b = \"é\";", True),
     ('let a = "Start";\n#[cfg(test)]\nmod tests { fn t() { "é"; } }', False),
+    ('let a = format!("{value} %");', True),
+    ('let a = format!("{} % left", value);', True),
+    ('let a = format!("{value}\\u{a0}%");', False),
+    ('let a = format!("{ours} %command% -novid");', False),
 ]
 
 
@@ -119,9 +129,9 @@ def main(argv):
         if is_test_file(path, modules):
             continue
         for number, line in findings(Path(path).read_text(encoding="utf8")):
-            print(f"{path}:{number}: French in a Rust literal, move it to an .ftl file: {line}")
+            print(f"{path}:{number}: French, or a percent built by hand, in a Rust literal: move it to an .ftl file: {line}")
             bad += 1
-    print(f"{bad} literal(s) with French left", file=sys.stderr)
+    print(f"{bad} literal(s) with French or a hand-built percent left", file=sys.stderr)
     return 1 if bad else 0
 
 

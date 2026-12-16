@@ -1150,6 +1150,21 @@ unused): `travail/`, the folder of work, and `bac.json`, what the user granted, 
 | `donner_dossier_bac` (`bac`, `projet`, `ecriture`), `donner_reseau_bac` (`bac`) | action |
 | `executer_dans_bac_ouvert` (`bac`, `commande`, `delai`) | action: each command asked |
 
+**The user's sandboxes of the Lab** (lot L-32, ADR 0069, `src/lab_sandboxes.rs`): the same
+server reaches the microVMs of « Bacs à sable » through `sandbox-engine`, the library the Lab
+uses. `lister_bacs_labo` lists them (name, preset, state, network, folder and whether it is
+writable, who made it); `executer_dans_bac_labo` runs `sh -c` in one that runs, through its
+guest, with the same delay and output bounds and the output given as data, secrets masked. It
+is an action asked each time and shown whole (longer than `broker::MAX_SHOWN`, refused): a
+sandbox of the user may have the network, their project writable, their secrets in its
+variables. Without Podman or the guest (no Development module), both say the Lab is not
+installed; a sandbox stopped or frozen is left for the user to start.
+
+| Tool | Level |
+| --- | --- |
+| `lister_bacs_labo` | read |
+| `executer_dans_bac_labo` (`bac`, `commande`, `delai`) | action: each command asked |
+
 Tests: `src/sandboxes_server.rs` (names, the folders given, the paths of `/bac`, the command
 line, the arguments checked before anything runs, 8 sandboxes and the old ones thrown away) and
 `tests/sandboxes_server.rs` (a real process with the real `bwrap`, behind the broker: nothing of

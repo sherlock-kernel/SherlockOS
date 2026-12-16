@@ -168,7 +168,7 @@ impl App {
                 if let Some(network) = page.network(ssid) {
                     list = list.push(info(
                         t::SIGNAL.get(),
-                        format!("{}\u{a0}%", network.strength),
+                        sherlock_ui::t!("games-percent", value = network.strength),
                     ));
                     list = list.push(info(t::SECURITY.get(), security_words(network.security)));
                 }
@@ -315,7 +315,7 @@ impl App {
                     ..plain(
                         Lead::Icon(if secured { Icon::Lock } else { Icon::Network }),
                         &network.ssid,
-                        Some(format!("{}\u{a0}%", network.strength)),
+                        Some(sherlock_ui::t!("games-percent", value = network.strength)),
                         if network.active {
                             End::Chevron
                         } else {
