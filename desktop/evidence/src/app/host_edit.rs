@@ -14,6 +14,8 @@ use remote_hosts::store::Invalid;
 
 /// The sheet's first field, focused when it opens.
 pub const HOST_NAME_FIELD: &str = "host-name";
+/// A bookmark's name, renamed in the sidebar.
+pub const BOOKMARK_FIELD: &str = "bookmark-name";
 
 /// A field of the sheet; a bookmark's by its place in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +44,11 @@ pub enum HostMessage {
     AskRemove(String),
     RemoveConfirm,
     RemoveCancel,
+    /// A right click on a bookmark of the sidebar: its server's alias and its path.
+    MarkMenu(String, String),
+    /// Its name typed in the sidebar, then Enter (Escape gives up).
+    MarkInput(String),
+    MarkSubmit,
     /// The vault written: the hosts read again, or why it was not.
     Written(Result<Vec<SavedHost>, String>),
 }
@@ -172,6 +179,17 @@ impl App {
                     sheet.favourite = on;
                 }
             }
+            HostMessage::MarkMenu(alias, path) => {
+                self.renaming = None;
+                self.remote.mark_menu = Some((alias, path));
+                self.open_menu(self.pointer);
+            }
+            HostMessage::MarkInput(text) => {
+                if let Some((_, _, name)) = &mut self.remote.renaming_mark {
+                    *name = text;
+                }
+            }
+            HostMessage::MarkSubmit => return self.rename_mark(),
             HostMessage::Save => return self.save_host(),
             HostMessage::Cancel => self.remote.editing = None,
             HostMessage::Star(alias, on) => {
@@ -235,6 +253,75 @@ impl App {
                 checked: false,
             },
         ])
+    }
+
+    /// The menu of a bookmark: « Renommer », « Retirer des signets ».
+    pub(super) fn mark_menu_items(&self) -> Option<Vec<MenuItem>> {
+        self.remote.mark_menu.as_ref()?;
+        Some(vec![
+            MenuItem::action(
+                texts::RENAME.get(),
+                Some(texts::KEY_RENAME.get()),
+                Command::MarkRename,
+            ),
+            MenuItem::action(texts::REMOVE_BOOKMARK.get(), None, Command::MarkRemove),
+        ])
+    }
+
+    /// An entry of that menu, on its bookmark.
+    pub(super) fn mark_command(&mut self, command: Command) -> Task<Message> {
+        let Some((alias, path)) = self.remote.mark_menu.take() else {
+            return Task::none();
+        };
+        let Some(host) = self.remote.hosts.iter().find(|h| h.alias == alias) else {
+            return Task::none();
+        };
+        let Some(mark) = host
+            .bookmarks
+            .iter()
+            .find(|b| crate::remote::clean_path(&b.path) == path)
+            .cloned()
+        else {
+            return Task::none();
+        };
+        if command == Command::MarkRename {
+            self.remote.renaming_mark = Some((alias, path, mark.name));
+            return Task::batch([
+                operation::focus(BOOKMARK_FIELD),
+                operation::select_all(BOOKMARK_FIELD),
+            ]);
+        }
+        let address = host.address.clone();
+        self.write_hosts(move |places| {
+            crate::hosts::bookmark(places, &address, mark, false)
+                .map(|_| ())
+                .map_err(|error| {
+                    tracing::warn!(%error, "the bookmark is not removed");
+                    texts::HOST_NOT_SAVED.get().to_owned()
+                })
+        })
+    }
+
+    /// Enter in a bookmark's field: its new name in the vault; empty, nothing changes.
+    fn rename_mark(&mut self) -> Task<Message> {
+        let Some((alias, path, name)) = self.remote.renaming_mark.take() else {
+            return Task::none();
+        };
+        if name.trim().is_empty() {
+            return Task::none();
+        }
+        // Shown at once; the vault follows.
+        if let Some(host) = self.remote.hosts.iter_mut().find(|h| h.alias == alias)
+            && let Some(mark) = host
+                .bookmarks
+                .iter_mut()
+                .find(|b| crate::remote::clean_path(&b.path) == path)
+        {
+            mark.name = name.trim().to_owned();
+        }
+        self.write_hosts(move |places| {
+            crate::hosts::rename_bookmark(places, &alias, &path, &name).map_err(refused)
+        })
     }
 
     /// An entry of that menu, on its server.
