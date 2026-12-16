@@ -1,0 +1,48 @@
+[package]
+name = "desktop-icons"
+description = "The desktop's icons: the files of the desktop folder over the wallpaper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The same toolkit as the dock (ADR 0014): `image` and `svg` for the thumbnails and the
+# theme's icons.
+iced = { version = "=0.14.0", default-features = false, features = [
+    "advanced",
+    "tiny-skia",
+    "svg",
+    "image-without-codecs",
+    "web-colors",
+    "crisp",
+    "thread-pool",
+    "wayland",
+] }
+iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
+# The listing, the types' icons, the thumbnails, the watching and the file operations are
+# Evidence's (workspace crate), never written again.
+evidence = { path = "../evidence" }
+# `layer-shell`: the blur behind the glass of its menus (DK-02).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+appearance-config = { path = "../appearance-config" }
+# The state folder where the icons' places are kept.
+desktop-config = { path = "../desktop-config" }
+icon-theme = { path = "../icon-theme" }
+mime-apps = { path = "../mime-apps" }
+# The shell socket, where layer-shell is offered (ADR 0021).
+shell-protocol = { path = "../shell-protocol", features = ["client"] }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+[dev-dependencies]
+iced_test = "=0.14.0"
+# SherlockOS's icon theme, made from its sources for the captures.
+icon-theme = { path = "../icon-theme", features = ["render"] }
+
+[lints]
+workspace = true

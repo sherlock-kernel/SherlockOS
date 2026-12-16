@@ -95,8 +95,9 @@ pub fn face(faces: &[(PathBuf, Folder)], path: &Path) -> Folder {
         .map_or(Folder::Plain, |(_, face)| *face)
 }
 
-/// Reads `XDG_..._DIR="$HOME/Bureau"` from `user-dirs.dirs`.
-fn user_dir(content: &str, key: &str, home: &Path) -> Option<PathBuf> {
+/// Reads `XDG_..._DIR="$HOME/Bureau"` from `user-dirs.dirs` (the desktop's icons read their
+/// folder with it, lot DK-01).
+pub fn user_dir(content: &str, key: &str, home: &Path) -> Option<PathBuf> {
     let value = content
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
