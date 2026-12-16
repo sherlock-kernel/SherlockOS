@@ -153,6 +153,20 @@ namespace) asked for, both found by the CI's test:
 - the guest waits for input with `poll` before reading: a thread blocked in `recv` held the
   socket, and the command's output waited behind it.
 
+A refusal (a wrong key, a program that does not start) is an `Error` frame; the guest then reads
+what the host still sends, up to 1 MiB, before closing. Closed with bytes unread, the
+connection would be reset, and the host's next write would fail with a broken pipe rather than
+the refusal. The host does not count on it (Q-301): a write cut by the guest's close (`EPIPE`,
+`ECONNRESET`) is followed by a read of what the guest said before it, the refusal, or the
+output and code of a command that stopped reading its input.
+
+After a command's end the guest shuts only its writing side, then reads the host's input left,
+up to 1 MiB or 10 s without a byte. Shut for reading as well, the connection no longer told the
+host it had room: a host still sending input to a command that had stopped reading waited on a
+closed window until the kernel dropped the connection, some 100 s later (Q-301). `run` counts
+its time from the start, input included, and sends the input in frames of 64 KiB, under the
+guest's 1 MiB per frame.
+
 The guest is PID 1's child (krun's `init.krun` is PID 1). It runs the image's command when
 asked, reaps orphans as a subreaper, and on the host's departure sends `SIGHUP` to the command's
 group, then `SIGKILL` after three seconds.

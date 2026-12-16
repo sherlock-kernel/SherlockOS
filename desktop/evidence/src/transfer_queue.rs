@@ -1,7 +1,9 @@
 //! The queue of transfers (lot E-40): copies and moves wait their turn and run one at a time,
 //! each with its progress; one under way can be paused (between two chunks, in the middle of a
 //! file too) and resumed, any can be called off, and one that failed or was stopped can be
-//! tried again. What went wrong is kept in words. No iced here.
+//! tried again. What went wrong is kept in words. Tried again, a transfer goes on after the
+//! items it handled already; the ones left when Evidence closed are offered again at its next
+//! start (lot E-44, `transfer_saved`). No iced here.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,6 +20,8 @@ pub enum State {
     Failed(String),
     /// Called off by the user while under way.
     Stopped,
+    /// Left unfinished when Evidence closed: offered again at its next start (lot E-44).
+    Interrupted,
 }
 
 /// A copy or a move, with what it carries, where, and how taken names are handled.
@@ -30,6 +34,15 @@ pub struct Job {
     pub taken: Taken,
     pub progress: Arc<Progress>,
     pub state: State,
+    /// The first sources, handled already: tried again, the transfer starts after them.
+    pub done_items: usize,
+    /// A move on one disk, renamed at once: nothing to pause (lot E-44).
+    pub instant: bool,
+    /// Tried again or left from last time: a source moved already is passed over.
+    pub resumed: bool,
+    /// The item a copy was writing when Evidence closed: half-written, it goes to the trash
+    /// before the copy goes on.
+    pub partial: Option<PathBuf>,
 }
 
 impl Job {
@@ -40,7 +53,24 @@ impl Job {
 
     /// It can be tried again.
     pub fn retryable(&self) -> bool {
-        matches!(self.state, State::Failed(_) | State::Stopped)
+        matches!(
+            self.state,
+            State::Failed(_) | State::Stopped | State::Interrupted
+        )
+    }
+
+    /// The sources left to handle; under way (`running`), without the ones it handled so far.
+    pub fn left(&self, running: bool) -> &[PathBuf] {
+        let handled = match running {
+            true => self.done_items + self.progress.items(),
+            false => self.done_items,
+        };
+        &self.sources[handled.min(self.sources.len())..]
+    }
+
+    /// Renamed at once: neither its size nor a pause.
+    pub fn is_instant(&self) -> bool {
+        self.moving && (self.instant || self.progress.instant())
     }
 }
 
@@ -69,15 +99,30 @@ impl Queue {
             taken,
             progress: Arc::new(Progress::default()),
             state: State::Waiting,
+            done_items: 0,
+            instant: false,
+            resumed: false,
+            partial: None,
         });
         self.next
+    }
+
+    /// A transfer left from last time, offered again: « Reprendre » or « Abandonner ».
+    pub fn restore(&mut self, saved: crate::transfer_saved::Saved) -> u64 {
+        let id = self.push(saved.sources, saved.dest, saved.moving, saved.taken);
+        if let Some(job) = self.get_mut(id) {
+            job.state = State::Interrupted;
+            job.resumed = true;
+            job.partial = saved.partial;
+        }
+        id
     }
 
     pub fn get(&self, id: u64) -> Option<&Job> {
         self.jobs.iter().find(|j| j.id == id)
     }
 
-    fn get_mut(&mut self, id: u64) -> Option<&mut Job> {
+    pub fn get_mut(&mut self, id: u64) -> Option<&mut Job> {
         self.jobs.iter_mut().find(|j| j.id == id)
     }
 
@@ -102,6 +147,12 @@ impl Queue {
             return;
         };
         job.progress.set_paused(false);
+        // Stopped or failed, the copy removed what it was writing; the items handled are
+        // passed over next time.
+        job.partial = None;
+        if outcome.is_err() {
+            job.done_items = (job.done_items + job.progress.items()).min(job.sources.len());
+        }
         job.state = match outcome {
             Ok(()) => State::Done,
             Err(_) if job.progress.stopped() => State::Stopped,
@@ -131,17 +182,21 @@ impl Queue {
         }
     }
 
-    /// A transfer failed or stopped waits its turn again, from the start.
+    /// A transfer failed, stopped or left from last time waits its turn again, after the
+    /// items it handled already (lot E-44).
     pub fn retry(&mut self, id: u64) {
         if let Some(job) = self.get_mut(id).filter(|j| j.retryable()) {
             job.progress = Arc::new(Progress::default());
             job.state = State::Waiting;
+            job.resumed = true;
         }
     }
 
-    /// Takes a transfer that is over out of the list.
+    /// Takes a transfer that is over out of the list, or one left from last time given up
+    /// (« Abandonner »).
     pub fn remove(&mut self, id: u64) {
-        self.jobs.retain(|j| j.id != id || !j.finished());
+        self.jobs
+            .retain(|j| j.id != id || !(j.finished() || j.state == State::Interrupted));
     }
 
     /// Takes every transfer that is over out of the list.
@@ -149,9 +204,12 @@ impl Queue {
         self.jobs.retain(|j| !j.finished());
     }
 
-    /// The transfers not over yet.
+    /// The transfers not over yet, not counting the ones left from last time.
     pub fn active(&self) -> usize {
-        self.jobs.iter().filter(|j| !j.finished()).count()
+        self.jobs
+            .iter()
+            .filter(|j| !j.finished() && j.state != State::Interrupted)
+            .count()
     }
 
     /// The transfers that failed, to be said.
@@ -231,5 +289,69 @@ mod tests {
         assert_eq!(queue.jobs.len(), 1);
         queue.remove(ids[2]);
         assert_eq!(queue.jobs.len(), 1, "only a finished one is taken out");
+    }
+    /// Lot E-44: a move that failed after its first item goes on after it; one left from
+    /// last time is offered again, then given up or resumed, never counted as under way.
+    #[test]
+    fn a_transfer_goes_on_after_what_it_did() {
+        let tmp = crate::testing::TempDir::new("queue-resume");
+        let (src, dest) = (tmp.path().join("src"), tmp.path().join("dest"));
+        std::fs::create_dir_all(&src).expect("folder");
+        std::fs::create_dir_all(&dest).expect("folder");
+        std::fs::write(src.join("a"), "a").expect("write");
+        let sources = vec![src.join("a"), src.join("b"), src.join("c")];
+        let mut queue = Queue::default();
+        let id = queue.push(sources.clone(), dest.clone(), true, Taken::KeepBoth);
+        let job = queue.start_next().expect("started");
+        let outcome = crate::transfer_job::move_(
+            job.left(false),
+            &dest,
+            job.taken,
+            None,
+            job.progress.clone(),
+        );
+        assert!(outcome.is_err(), "b is not there");
+        assert!(dest.join("a").exists());
+        queue.finish(id, outcome.map(|_| ()).map_err(|e| e.to_string()));
+        let job = queue.get(id).expect("there");
+        assert_eq!(job.left(false), &sources[1..]);
+        // There now: tried again, it goes on with b and c, and a is not asked for again.
+        std::fs::write(src.join("b"), "b").expect("write");
+        std::fs::write(src.join("c"), "c").expect("write");
+        queue.retry(id);
+        let job = queue.start_next().expect("again");
+        assert!(job.resumed && job.progress.items() == 0);
+        crate::transfer_job::move_(
+            job.left(false),
+            &dest,
+            job.taken,
+            None,
+            job.progress.clone(),
+        )
+        .expect("moved");
+        queue.finish(id, Ok(()));
+        assert_eq!(queue.get(id).map(|j| j.state.clone()), Some(State::Done));
+        assert_eq!(std::fs::read_dir(&dest).expect("list").count(), 3);
+
+        // Left from last time: offered, not under way, given up or resumed.
+        let saved = |name: &str| crate::transfer_saved::Saved {
+            sources: vec![PathBuf::from(format!("/a/{name}"))],
+            dest: PathBuf::from("/b"),
+            moving: false,
+            taken: Taken::Skip,
+            partial: Some(PathBuf::from(format!("/b/{name}"))),
+        };
+        let mut queue = Queue::default();
+        let (kept, dropped) = (queue.restore(saved("x")), queue.restore(saved("y")));
+        let job = queue.get(kept).expect("there");
+        assert!(job.state == State::Interrupted && job.resumed && job.partial.is_some());
+        assert_eq!(queue.active(), 0);
+        assert!(queue.start_next().is_none(), "nothing starts by itself");
+        queue.clear_finished();
+        assert_eq!(queue.jobs.len(), 2, "not cleared with the finished ones");
+        queue.remove(dropped);
+        queue.retry(kept);
+        assert_eq!(queue.start_next().map(|j| j.id), Some(kept));
+        assert_eq!(queue.jobs.len(), 1);
     }
 }

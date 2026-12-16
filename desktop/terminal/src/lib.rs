@@ -4,6 +4,7 @@
 
 pub mod app;
 pub mod args;
+pub mod arrive;
 pub mod blocks;
 /// Typing in every pane of a tab at once (lot T-23).
 pub mod broadcast;

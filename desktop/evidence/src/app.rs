@@ -60,7 +60,7 @@ mod side;
 /// The queue of transfers (lot E-40).
 mod transfers;
 pub use here::ssh_terminal;
-pub use host_edit::{HOST_NAME_FIELD, HostField, HostMessage, HostSheet};
+pub use host_edit::{BOOKMARK_FIELD, HOST_NAME_FIELD, HostField, HostMessage, HostSheet};
 pub use servers::{
     ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PAGE_CARDS as SERVERS_CARDS,
     PAGE_SEARCH as SERVERS_SEARCH, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD, Section, ServerField,
@@ -319,6 +319,9 @@ pub enum Command {
     HostEdit,
     HostStar,
     HostRemove,
+    /// On the bookmark whose menu is open: renamed in place, or removed (lot E-43).
+    MarkRename,
+    MarkRemove,
     /// Sort by a column, from the « Trier par » submenu: the same column again reverses.
     SortBy(Column),
     /// Undo the last step done to the disk, or redo the last undone (lot E-10).
@@ -850,6 +853,15 @@ pub struct App {
     /// The transfers asked, one under way at a time, and whether their list is open (E-40).
     pub(crate) queue: crate::transfer_queue::Queue,
     pub(crate) transfers_open: bool,
+    /// The file the transfers left unfinished are kept in for the next start (lot E-44): the
+    /// window started without a folder only, as for its tabs; none in the tests.
+    pub(crate) transfers_file: Option<PathBuf>,
+    /// What was written there last (`None`: no file), the number of the last write, and the
+    /// mark of the transfer under way when it was written, with its time.
+    transfers_saved: Option<Option<String>>,
+    transfers_writes: u64,
+    transfers_mark: Option<(u64, usize, Option<PathBuf>)>,
+    transfers_saved_at: Option<Instant>,
     pub(crate) pending_paste: Option<(Vec<PathBuf>, PathBuf, bool, Vec<String>)>,
     /// The sheet that asks an archive's password (lot E-28).
     pub(crate) ask_password: Option<AskPassword>,
@@ -1009,6 +1021,11 @@ impl App {
             progress: None,
             queue: Default::default(),
             transfers_open: false,
+            transfers_file: None,
+            transfers_saved: None,
+            transfers_writes: 0,
+            transfers_mark: None,
+            transfers_saved_at: None,
             pending_paste: None,
             ask_password: None,
             properties: None,
@@ -1081,6 +1098,12 @@ impl App {
                 app.restore_tabs(crate::session::read(&file));
             }
             app.tabs.file = Some(file);
+        }
+        // The transfers left unfinished last time, offered again (lot E-44).
+        if crate::session::enabled()
+            && let Some(dir) = desktop_config::session::state_dir(|v| std::env::var_os(v))
+        {
+            app.restore_transfers(crate::transfer_saved::path(&dir));
         }
         // The views chosen folder by folder (lot E-13), read the same way.
         app.views_file = app
@@ -1467,6 +1490,7 @@ impl App {
             self.presentation_menu = false;
             self.server_menu = None;
             self.remote.menu = None;
+            self.remote.mark_menu = None;
             self.tabs.menu = None;
             self.tabs.place_menu = None;
             // Closing the menu (or the chooser) forgets the "always" switch.
@@ -1840,7 +1864,8 @@ impl App {
             Message::Frame(now) => {
                 self.theme.tick(now);
                 let spring = self.dnd_spring();
-                return Task::batch([spring, self.frame(now)]);
+                let kept = self.save_running_transfer();
+                return Task::batch([spring, self.frame(now), kept]);
             }
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
             Message::Devices(volumes) => {
@@ -1974,6 +1999,7 @@ impl App {
             Message::Escaped => {
                 // In the picker, Escape in its name's field (or in the search, emptied) cancels.
                 let open = self.path_edit.is_some()
+                    || self.remote.renaming_mark.is_some()
                     || self.login.is_some()
                     || self.ask_password.is_some()
                     || self.properties.is_some();
@@ -1996,6 +2022,7 @@ impl App {
                 self.remote.confirm_delete = None;
                 self.remote.editing = None;
                 self.remote.confirm_remove = None;
+                self.remote.renaming_mark = None;
                 self.ask_password = None;
                 self.close_properties();
                 self.folded_menu(false);
@@ -2607,6 +2634,9 @@ impl App {
         if let Some(items) = self.host_menu_items() {
             return items;
         }
+        if let Some(items) = self.mark_menu_items() {
+            return items;
+        }
         if let Some(host) = &self.server_menu {
             let server = self.servers.iter().find(|s| &s.host == host);
             let mut items = vec![MenuItem::action(
@@ -3094,6 +3124,7 @@ impl App {
             && self.token_menu.is_none()
             && self.server_menu.is_none()
             && self.remote.menu.is_none()
+            && self.remote.mark_menu.is_none()
             && self.tabs.menu.is_none()
             && self.tabs.place_menu.is_none()
             && !self.presentation_menu;
@@ -3297,6 +3328,11 @@ impl App {
         }
         if self.menu.is_some() {
             return self.menu_key(&key);
+        }
+        // Escape gives up renaming a bookmark in the sidebar (lot E-43).
+        if self.remote.renaming_mark.is_some() && key == Key::Named(Named::Escape) {
+            self.remote.renaming_mark = None;
+            return Task::none();
         }
         // Escape closes the list of transfers (lot E-40).
         if self.transfers_open && key == Key::Named(Named::Escape) {
@@ -3688,6 +3724,7 @@ impl App {
             Command::HostOpen | Command::HostEdit | Command::HostStar | Command::HostRemove => {
                 return self.host_command(command);
             }
+            Command::MarkRename | Command::MarkRemove => return self.mark_command(command),
             Command::ChooseApp => {
                 self.chooser = Some(String::new());
                 return operation::focus(CHOOSER_SEARCH);

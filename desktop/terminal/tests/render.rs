@@ -85,7 +85,10 @@ mod tests {
     }
 
     fn capture_at(app: &App, name: &str, size: (f32, f32)) {
+        // What just opened is drawn in place, not on its way in (lot UX-11).
+        sherlock_ui::motion::set_thread_still(Some(true));
         let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
+        sherlock_ui::motion::set_thread_still(None);
         let snapshot = ui.snapshot(&theme::theme()).unwrap();
         let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
         // `matches_image` only writes a capture that is not there yet: one left by an older
