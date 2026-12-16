@@ -560,6 +560,29 @@ impl State {
     }
 }
 
+impl State {
+    /// The menu (xdg_popup) of a bottom or background anchored surface under `pos`: drawn in
+    /// front of the windows (`render::push_low_popups`, lot DK-02), it takes the pointer there.
+    pub(crate) fn low_popup_hit(&self, pos: Point<f64, Logical>) -> Option<Hit> {
+        let output = &self.input_output_under(pos)?;
+        let origin = self.space.output_geometry(output)?.loc;
+        let map = layer_map_for_output(output);
+        let local = pos - origin.to_f64();
+        [Layer::Bottom, Layer::Background].iter().find_map(|layer| {
+            map.layers_on(*layer).rev().find_map(|surface| {
+                let loc = map.layer_geometry(surface)?.loc - surface.bbox().loc;
+                let (hit, offset) =
+                    surface.surface_under(local - loc.to_f64(), WindowSurfaceType::POPUP)?;
+                Some(Hit::Layer(
+                    surface.wl_surface().clone(),
+                    hit,
+                    (origin + loc + offset).to_f64(),
+                ))
+            })
+        })
+    }
+}
+
 /// Maps again, after the last surface that reserves a zone, the surfaces with a neutral zone
 /// mapped before it (lot DK-01), and returns them. Smithay arranges the surfaces in the order
 /// they were mapped, each in the room the zones before it left: the desktop's icons, which

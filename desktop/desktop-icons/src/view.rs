@@ -3,24 +3,76 @@
 
 use evidence::icons::AppIcon;
 use evidence::listing::Entry;
-use iced::widget::{Column, Stack, column, container, pin, space, stack, text};
+use iced::widget::{
+    Column, Stack, button, column, container, mouse_area, pin, row, space, stack, text,
+};
 use iced::{Alignment, Element, Length, Point, Vector};
 use sherlock_ui::animated::reveal;
 use sherlock_ui::component as ui;
+use sherlock_ui::component::Trailing;
 use sherlock_ui::desktop as tokens;
 use sherlock_ui::motion::Appear;
+use sherlock_ui::surface::Elevation;
 use sherlock_ui::typography;
+use sherlock_ui::{color, metrics};
 
-use crate::app::{Desktop, Message};
+use crate::app::{Desktop, Message, OpenMenu, Toast};
 use crate::grid::Slot;
+use crate::menu::Line;
 use crate::pictures::Picture;
 
 /// Opacity of an item left in its place while it is dragged.
 const LEFT_BEHIND: f32 = 0.45;
 
 impl Desktop {
-    pub fn view(&self, _id: iced::window::Id) -> Element<'_, Message> {
+    pub fn view(&self, id: iced::window::Id) -> Element<'_, Message> {
+        if let Some(menu) = &self.menu {
+            if menu.popup == Some(id) {
+                return in_popup(self.menu_panel(menu));
+            }
+            if menu.sub.as_ref().is_some_and(|s| s.popup == Some(id)) {
+                return in_popup(self.submenu_panel(menu));
+            }
+        }
+        if let Some(shown) = self.toast.as_ref().filter(|t| t.popup == Some(id)) {
+            return in_popup(toast(shown));
+        }
+        if Some(id) != self.surface && self.surface.is_some() {
+            // A popup closing: nothing to draw any more.
+            return space().into();
+        }
         self.view_desktop()
+    }
+
+    /// The menu's box, as Evidence's context menus: glass, its lines, the one lit.
+    pub fn menu_panel<'a>(&self, menu: &'a OpenMenu) -> Element<'a, Message> {
+        let now = self.now();
+        let (opacity, scale) = (menu.motion.opacity(now), menu.motion.scale(now));
+        let open = menu.sub.as_ref().map(|s| s.from);
+        color::with_opacity(opacity, || {
+            let entries = menu.lines.iter().enumerate().map(|(i, line)| {
+                let lit = menu.lit == Some(i) && (menu.sub.is_none() || open == Some(i));
+                menu_line(line, lit, open == Some(i), false, i)
+            });
+            let panel = ui::floating_menu(entries, metrics::CONTEXT_MENU_WIDTH);
+            reveal(panel)
+                .opacity(opacity)
+                .scale(scale, (0.0, 0.0))
+                .into()
+        })
+    }
+
+    /// The open submenu's box, beside its line.
+    pub fn submenu_panel<'a>(&self, menu: &'a OpenMenu) -> Element<'a, Message> {
+        let Some(sub) = &menu.sub else {
+            return space().into();
+        };
+        let entries = sub
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| menu_line(line, sub.lit == Some(i), false, true, i));
+        ui::floating_menu(entries, crate::commands::sub_width(sub.sub))
     }
 
     /// The whole surface: the items, those moved with the pointer, the lasso.
@@ -81,6 +133,9 @@ impl Desktop {
                     layers.push(self.placed(entry, *slot, true, false, false, 0.9, 0.0, offset));
                 }
             }
+        }
+        if let Some(field) = self.rename_layer() {
+            layers.push(field);
         }
         if let Some(lasso) = self.lasso() {
             let rect = container(space())
@@ -158,11 +213,38 @@ impl Desktop {
             width,
             max,
         );
-        let label = self.label(lines, selected);
+        // The rename field is laid over the desktop on its own (`rename_layer`).
+        let label = match &self.renaming {
+            Some(rename) if rename.path == entry.path => space().into(),
+            _ => self.label(lines, selected),
+        };
         column![picture, label]
             .spacing(tokens::ICON_PADDING)
             .align_x(Alignment::Center)
             .width(self.grid.cell.width)
+            .into()
+    }
+
+    /// The field of a rename, in place of the name: a little wider than the cell, centred
+    /// under the icon, kept inside the screen.
+    fn rename_layer(&self) -> Option<Element<'_, Message>> {
+        let rename = self.renaming.as_ref()?;
+        let index = self.entries.iter().position(|e| e.path == rename.path)?;
+        let label = self.grid.label_box(*self.slots.get(index)?);
+        let width = self.grid.cell.width + tokens::RENAME_EXTRA_WIDTH;
+        let x = (label.center_x() - width / 2.0).clamp(0.0, (self.size.width - width).max(0.0));
+        let field = container(self.rename_field(&rename.text)).width(width);
+        Some(pin(field).position(Point::new(x, label.y)).into())
+    }
+
+    fn rename_field<'a>(&self, value: &'a str) -> Element<'a, Message> {
+        ui::text_field("", value, Some(Message::RenameInput))
+            .id(crate::commands::RENAME)
+            .size(self.grid.label)
+            .padding([2.0, 4.0])
+            .on_submit(Message::RenameSubmit)
+            .style(tokens::rename_field)
+            .width(Length::Fill)
             .into()
     }
 
@@ -233,4 +315,93 @@ impl Desktop {
             Picture::Glyph(glyph) => ui::icon(glyph, size, tokens::LABEL).into(),
         }
     }
+}
+
+/// A line of a menu: lit by the pointer or the keyboard, its submenu open.
+fn menu_line<'a>(
+    line: &'a Line,
+    lit: bool,
+    open: bool,
+    in_sub: bool,
+    index: usize,
+) -> Element<'a, Message> {
+    let light = |control: ui::Control<'a, Message>| {
+        if lit {
+            control.status(button::Status::Hovered)
+        } else {
+            control
+        }
+    };
+    match line {
+        Line::Separator => ui::menu_separator(),
+        Line::Action {
+            action,
+            label,
+            enabled,
+            checked,
+            shortcut,
+        } => {
+            let trailing = match (checked, shortcut) {
+                (true, _) => Trailing::Checked,
+                (false, Some(keys)) => Trailing::Shortcut(keys),
+                (false, None) => Trailing::None,
+            };
+            let control = ui::menu_item(
+                label,
+                trailing,
+                enabled.then_some(Message::MenuPick(*action)),
+            );
+            mouse_area(light(control))
+                .on_enter(Message::MenuHover(in_sub, index))
+                .into()
+        }
+        Line::Submenu { label, enabled, .. } => {
+            let mut control = ui::menu_item(
+                label,
+                Trailing::Submenu,
+                enabled.then_some(Message::MenuHover(in_sub, index)),
+            );
+            if open {
+                control = ui::open(control);
+            }
+            mouse_area(light(control))
+                .on_enter(Message::MenuHover(in_sub, index))
+                .into()
+        }
+    }
+}
+
+/// The toast: what was done, and « Annuler » when it can be undone.
+pub fn toast(toast: &Toast) -> Element<'_, Message> {
+    let words = text(toast.text.clone())
+        .font(typography::UI)
+        .size(typography::UI_SIZE)
+        .color(color::palette().text_primary)
+        .width(Length::Fill)
+        .wrapping(text::Wrapping::None);
+    let mut line = row![words]
+        .spacing(metrics::GAP_INLINE)
+        .align_y(Alignment::Center);
+    if toast.undo {
+        line = line.push(ui::secondary_button(
+            sherlock_ui::desktop::text::UNDO.get(),
+            Some(Message::ToastUndo),
+        ));
+    }
+    let card = container(line)
+        .width(tokens::TOAST_WIDTH)
+        .height(tokens::TOAST_HEIGHT)
+        .padding([0.0, metrics::MENU_ITEM_PADDING + metrics::MENU_PADDING])
+        .align_y(Alignment::Center)
+        .style(sherlock_ui::theme::menu);
+    sherlock_ui::surface::shadowed(card, metrics::MENU_RADIUS, Elevation::Menu).into()
+}
+
+/// A box in its popup, the room of its shadow around it.
+fn in_popup(panel: Element<'_, Message>) -> Element<'_, Message> {
+    container(panel)
+        .padding(Elevation::Menu.margins())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }

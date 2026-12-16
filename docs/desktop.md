@@ -62,8 +62,8 @@ takes, and in which lot.
 
 | | macOS | Windows 11 | GNOME (DING) | KDE (Folder View) | SherlockOS |
 | --- | --- | --- | --- | --- | --- |
-| On the background | New Folder, Get Info, Change Desktop Background, Use Stacks, Sort By, Clean Up, Show View Options | View, Sort by, Refresh, Paste, New, Display settings, Personalize | New Folder, New Document, Paste, Undo, Select All, Arrange, Show Desktop in Files, Open in Terminal, Change Background, Display Settings, Desktop Icons Settings | Create New, Paste, Undo, Refresh, Select All, Icons, Configure Desktop | « Nouveau dossier », « Nouveau document », « Coller », « Ranger par », « Aligner », « Afficher dans Evidence », « Changer le fond d'écran », « Réglages d'affichage », « Réglages du bureau » (DK-02) |
-| On items | Open, Open With, Move to Trash, Get Info, Rename, Compress, Duplicate, Quick Look, Copy, Share, Tags | Open, Open with, Cut, Copy, Rename, Share, Delete, Properties | Open, Open With, Cut, Copy, Rename, Move to Trash, Properties, Show in Files | Open, Open With, Cut, Copy, Rename, Move to Trash, Properties | « Ouvrir », « Ouvrir avec », « Renommer », « Copier », « Couper », « Mettre à la corbeille », « Partager » (AirDrop), « Envoyer à Sherlock », « Afficher dans Evidence », « Lire les informations » (DK-02) |
+| On the background | New Folder, Get Info, Change Desktop Background, Use Stacks, Sort By, Clean Up, Show View Options | View, Sort by, Refresh, Paste, New, Display settings, Personalize | New Folder, New Document, Paste, Undo, Select All, Arrange, Show Desktop in Files, Open in Terminal, Change Background, Display Settings, Desktop Icons Settings | Create New, Paste, Undo, Refresh, Select All, Icons, Configure Desktop | « Nouveau dossier », « Nouveau document », « Coller », « Ranger par », « Aligner », « Tout sélectionner », « Afficher dans Evidence », « Changer le fond d'écran… », « Réglages d'affichage… » (DK-02); « Réglages du bureau… » (DK-04) |
+| On items | Open, Open With, Move to Trash, Get Info, Rename, Compress, Duplicate, Quick Look, Copy, Share, Tags | Open, Open with, Cut, Copy, Rename, Share, Delete, Properties | Open, Open With, Cut, Copy, Rename, Move to Trash, Properties, Show in Files | Open, Open With, Cut, Copy, Rename, Move to Trash, Properties | « Ouvrir », « Ouvrir avec », « Renommer », « Copier », « Couper », « Mettre à la Corbeille », « Envoyer à un appareil Apple… », « Demander à Sherlock », « Afficher dans Evidence », « Lire les informations » (DK-02) |
 
 ### Reaching the desktop
 
@@ -161,6 +161,62 @@ paths; a file renamed by the desktop keeps its place (DK-02).
 200 ms; only the items on the screen are drawn, measured and given pictures. A desktop of 3,000
 files is laid at once (`tests/desktop.rs`).
 
+## Actions and menus (lot DK-02)
+
+The desktop does what Evidence does to the same files, with Evidence's own operations
+(`evidence::ops`, `trash`, `undo`, `transfer`), off the interface thread (`src/actions.rs`).
+
+| File | Role |
+| --- | --- |
+| `src/actions.rs` | Rename, the trash, paste (copied, or moved when cut, a taken name kept as « nom (copie) »), « Nouveau dossier », « Nouveau document », undo; each gives the step that undoes it |
+| `src/commands.rs` | Opening and the programs started, the rename, the toast, the clipboard, the menus and their popups |
+| `src/menu.rs` | The lines of the two menus and of their submenus, and the keyboard's way through them |
+| `sherlock-ui/locales/*/desktop.ftl` | The desktop's words |
+
+**Open.** A double click, Enter or Ctrl+O opens what is selected: a folder in Evidence, a file
+with the default application of its type (`mime-apps`, the same associations as Evidence and
+Control Room’s default applications page), the files sharing an application in one launch, a file
+of no known type with `xdg-open`. A program or a launcher is never run this way (audit I-14).
+Each program starts in a systemd scope of its own with an activation token of the desktop's
+surface: its window comes forward. « Ouvrir avec » lists the applications of the selection's
+type, the default first, at most eight.
+
+**Rename.** F2, or « Renommer », opens a field in place of the name, wider than the cell and
+kept inside the screen, the name selected without its extension; Enter or a click elsewhere
+gives the name, Escape leaves it. The item keeps its place on every grid shape: the places'
+file follows the new name (`Positions::rename`).
+
+**The trash.** Delete (or Ctrl+Backspace) puts the selection in the user's trash
+(freedesktop Trash 1.0, as Evidence); a toast at the bottom of the screen says what went, with
+« Annuler », for six seconds. Ctrl+Z undoes the last step (a rename, a trash, a paste, a new
+item) and Ctrl+Shift+Z does it again, fifty steps deep. Nothing is ever deleted for good: on a
+disk without a trash, the toast says so and nothing goes.
+
+**The clipboard.** Ctrl+C and Ctrl+X give the files to the session's clipboard as Evidence does
+(`x-special/gnome-copied-files`, `text/uri-list`, the paths as text), through Evidence's thread
+on the desktop's own Wayland connection (`evidence::dnd`); Evidence, Files, Dolphin and the
+applications paste them, and Ctrl+V on the desktop pastes what they copied. A toast says what was
+copied. A cut item is pasted once.
+
+**New items.** « Nouveau dossier » (Ctrl+Shift+N) and « Nouveau document » › « Document texte »
+or a template of `XDG_TEMPLATES_DIR` (`~/Modèles`, as GNOME's) make the item where the menu was
+opened, as macOS does, and open its rename at once.
+
+**The menus.** A right click on an item opens the items' menu (the item selected alone if it
+was not); beside the items, the desktop's menu. The menu key and Shift+F10 open them from the
+keyboard, at the item under the cursor. They are Evidence's context menus: glass, shortcuts on
+the right, submenus beside their line (« Ouvrir avec », « Demander à Sherlock », « Nouveau
+document », « Ranger par » with the order in effect checked), the arrows, Enter and Escape.
+« Changer le fond d'écran… » and « Réglages d'affichage… » open Control Room on « Apparence »
+and « Écrans »; « Afficher dans Evidence » and « Lire les informations » start Evidence with
+`--select` and `--properties` (`docs/evidence.md`, « Start »).
+
+**Over the windows.** The menus are `xdg_popup`s of the desktop's surface, which lies under the
+windows. The compositor draws the menus of the bottom and background anchored surfaces with the
+windows' menus, in front of the windows and the bar, and gives them the pointer there
+(`render::push_low_popups`, `State::low_popup_hit`): a menu opened on the desktop beside a
+window shows over it, as on macOS. The toast is a popup too, which does not take the keyboard.
+
 ## Accessibility
 
 - Every action of the pointer has its keys: the arrows, Home, End, Ctrl+A, type-select, Escape
@@ -182,6 +238,15 @@ files is laid at once (`tests/desktop.rs`).
   the fill order, clicks with Ctrl and Shift, a group pressed, the lasso, a move kept for the
   next session, a group dropped around another item, « Ranger par » and « Aligner », the
   keyboard, arrivals and departures, 3,000 files; and the captures.
+- `desktop/desktop-icons/src/actions.rs`, `menu.rs`: a rename and its undo, the trash and back,
+  a paste that keeps both names and a cut that moves, new items' names and the templates; the
+  lines each menu offers, the keyboard through them.
+- `desktop/desktop-icons/tests/desktop.rs` (DK-02): a double click and Enter open, F2 renames and
+  the item keeps its place, Delete and the toast's « Annuler », the menus on a right click and
+  their keys, a new folder where the menu was opened, Ctrl+C; and the captures of the menus, the
+  rename field and the toast.
+- `desktop/compositor/tests/window_menus.rs`,
+  `a_desktop_menu_over_a_window_is_drawn_in_front_and_takes_the_click`.
 - `desktop/compositor/tests/headless.rs`, `a_neutral_surface_mapped_first_leaves_the_bars_zone`:
   the desktop mapped before the bar is given the room the bar leaves.
 - `desktop/compositor/tests/session.rs`: the session starts `desktop-icons` with the desktop,
@@ -194,6 +259,9 @@ files is laid at once (`tests/desktop.rs`).
 | On a white wallpaper, light theme | ![](../desktop/visual-check/references/desktop-icons-white-light.png) |
 | The lasso | ![](../desktop/visual-check/references/desktop-icons-lasso.png) |
 | Two items dragged | ![](../desktop/visual-check/references/desktop-icons-drag.png) |
+| The items' menu, « Ouvrir avec » open (DK-02) | ![](../desktop/visual-check/references/desktop-icons-menu.png) |
+| The desktop's menu, « Ranger par » open, light theme | ![](../desktop/visual-check/references/desktop-icons-desktop-menu-light.png) |
+| A rename in place, and the toast with « Annuler » | ![](../desktop/visual-check/references/desktop-icons-rename.png) |
 
 ## The lots
 

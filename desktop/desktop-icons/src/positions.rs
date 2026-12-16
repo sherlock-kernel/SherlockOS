@@ -131,6 +131,12 @@ impl Positions {
         }
     }
 
+    /// The place of `name` on a grid of `shape`, the others kept: a new item where the menu
+    /// that made it was opened (lot DK-02).
+    pub fn put(&mut self, shape: &str, name: &OsStr, slot: Slot) {
+        self.shape_mut(shape).insert(name.as_bytes().to_vec(), slot);
+    }
+
     /// `from` renamed `to`: it keeps its places.
     pub fn rename(&mut self, from: &OsStr, to: &OsStr) {
         for (_, places) in &mut self.shapes {
