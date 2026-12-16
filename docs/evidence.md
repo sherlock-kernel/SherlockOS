@@ -643,6 +643,22 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   « Deux volets » (the toolbar's button on a server's folder or while shown, « Présentation »,
   Ctrl+Maj+D) puts the left pane away or brings it back. Captures:
   `evidence-two-panes-{dark,light}-{1366,720}`.
+- A server's folder (lot E-41, `app/here.rs`). « Ajouter aux signets » (the folder's menu,
+  the folder selected alone or the one shown; « Fichier »; Ctrl+Maj+B) keeps it among the
+  bookmarks of its saved server, `Host.bookmarks` in the vault Inquiry reads
+  (`hosts::bookmark`, its name the folder's, its path the server's own); the same entry, then
+  « Retirer des signets », takes it away. A server not saved has none. The page's card shows
+  the first two as chips (and how many more), the sidebar lists them under their server, a
+  step to the right; a click connects if needed and goes there (`SavedHost::at`). Captures:
+  `evidence-servers-bookmarks-{dark-1366,light-720}`. « Ouvrir un terminal ici » (the menu of
+  an SSH server's folder, and « Fichier ») starts Inquiry, `sherlockos-terminal -e ssh -t --
+  <alias> 'cd -- '<folder>' && exec "${SHELL:-/bin/sh}" -l'`, by the host's alias when the
+  vault has it (OpenSSH's file says its machine, keys and jump hosts), else `-p`, `-l` and
+  the machine; a local folder opens the desktop's terminal there, as before. A saved SSH host
+  is reached by its alias and its connection named after its machine: `connect_address`
+  knows them for the same server and never mounts it twice. `evidence sftp://nas/srv` (and
+  `ftp`, `ftps`, `dav`, `davs`, `smb`, `ssh`; never `http` nor `file`) connects at start
+  (`app::server_argument`) and shows that folder, home meanwhile.
 - Network machines with SFTP (lot E-35): « Réseau » also asks mDNS for `_sftp-ssh._tcp` and
   `_ssh._tcp`. A machine listed for SMB that announces SFTP too gets « Se connecter en
   SFTP… » in its menu; a machine that announces only SFTP is listed as well, and a click on it
@@ -663,9 +679,9 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   définitivement ? » first, then delete for good (`ops::delete_for_good`, a link and never
   what it points to), with no undo. « Remplacer », when a name is taken there, deletes the
   item replaced for good, and the question says so. « Ouvrir un terminal ici » on an SFTP
-  server opens Inquiry with `ssh -t [-p port] [-l user] -- host` and a shell in the same folder on the server
-  (`remote::ssh_command`, the folder quoted for the remote shell); on the other servers, a
-  local shell in gvfs's folder.
+  server opens Inquiry with `ssh -t [-p port] [-l user] -- host` (the host's alias since lot
+  E-41) and a shell in the same folder on the server (`remote::ssh_command`, the folder quoted
+  for the remote shell); on the other servers, a local shell in gvfs's folder.
 - Servers' tests (lot E-36, `tests/servers.rs`): throwaway servers on the loopback, with a name
   and a password: `rclone serve sftp`, `rclone serve webdav` and `pyftpdlib`, a private D-Bus
   session on which gvfs starts, its FUSE folder in a temporary folder; nothing leaves the

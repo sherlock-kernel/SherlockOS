@@ -231,6 +231,8 @@ pub struct ServerRow {
     /// Its group in the vault, and whether it is a favourite.
     pub group: Option<String>,
     pub favourite: bool,
+    /// Its bookmarks: each name, and the address a click connects to (lot E-41).
+    pub bookmarks: Vec<(String, Address)>,
 }
 
 impl ServerRow {
@@ -280,6 +282,11 @@ impl Servers {
                 target: host.target.clone(),
                 group: host.group.clone(),
                 favourite: host.favourite,
+                bookmarks: host
+                    .bookmarks
+                    .iter()
+                    .map(|b| (b.name.clone(), host.at(b)))
+                    .collect(),
             });
         }
         for (connected, taken) in self.connected.iter().zip(taken) {
@@ -292,6 +299,7 @@ impl Servers {
                     target: connected.address.clone(),
                     group: None,
                     favourite: false,
+                    bookmarks: Vec::new(),
                 });
             }
         }
@@ -505,16 +513,16 @@ impl App {
 
     /// Connects a saved server, or one of the network: the keyring's password, else the sheet.
     pub(super) fn connect_address(&mut self, address: Address) -> Task<Message> {
-        if let Some(connected) = self
-            .remote
-            .connected
-            .iter()
-            .find(|c| c.address.same_server(&address))
+        // A saved SSH host is reached by its alias, its connection named after its machine:
+        // the same server (lot E-41), never mounted twice.
+        let saved = self.remote.hosts.iter().find(|h| h.is(&address));
+        if let Some(connected) =
+            self.remote.connected.iter().find(|c| {
+                c.address.same_server(&address) || saved.is_some_and(|h| h.is(&c.address))
+            })
         {
-            let root = connected.root.clone();
-            let below = address.path.trim_start_matches('/');
-            let folder = root.join(below);
-            return self.show_server_folder(if folder.is_dir() { folder } else { root });
+            let folder = remote::folder_below(&address, &connected.root);
+            return self.show_server_folder(folder);
         }
         self.busy += 1;
         self.notice = Some(Notice {
