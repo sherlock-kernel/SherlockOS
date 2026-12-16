@@ -1,0 +1,41 @@
+#!/bin/sh
+# Lot Q-310, on systems whose fstab names the swap file that @swap does not hold: its swap unit
+# failed at every start (swapon: no such file), and nothing made it again, sherlockos-swapfile
+# saying it was in fstab already.
+# fstab lives in @, which a rollback takes back in time, and the file in @swap, which no rollback
+# touches (ADR 0071, docs/disk.md). The updated sherlockos-base checks the file at each start
+# (sherlockos-swapfile.service); this does it at once, with --now: a file that is not there, or
+# not a swap, is made again and turned on, or its line is removed when the disk has no room for
+# it (64 GiB free) or /swap is not @swap. A file that is there and a swap is left; a system whose
+# fstab names no swap file is not touched. Runs again without change, and never fails: zram is on
+# whatever happens to the file.
+#
+# SHERLOCKOS_ROOT, for the tests only: the folder that stands for /. SHERLOCKOS_SWAPFILE: the
+# program that checks the swap file, /usr/lib/sherlockos/sherlockos-swapfile by default.
+set -eu
+
+root="${SHERLOCKOS_ROOT:-}"
+fstab="$root/etc/fstab"
+swapfile="${SHERLOCKOS_SWAPFILE:-/usr/lib/sherlockos/sherlockos-swapfile}"
+
+if ! awk '$1 == "/swap/swapfile" && $3 == "swap" { found = 1 } END { exit !found }' "$fstab"; then
+	echo "no swap file in $fstab: nothing to check"
+	exit 0
+fi
+if [ ! -x "$swapfile" ]; then
+	echo "no $swapfile: sherlockos-base is not up to date, the swap file is checked at the next start"
+	exit 0
+fi
+# /swap mounted first, as at a start: the file is looked for in @swap, never in the folder of @
+# below the mount.
+if awk '$1 !~ /^#/ && $2 == "/swap" && $3 == "btrfs" && $4 ~ /(^|,)subvol=\/@swap(,|$)/ { found = 1 } END { exit !found }' "$fstab" &&
+	[ -z "$(findmnt -n -o FSTYPE,OPTIONS --mountpoint /swap || true)" ]; then
+	if mount /swap; then
+		echo "/swap mounted from the subvolume @swap"
+	else
+		echo "/swap could not be mounted"
+	fi
+fi
+if ! "$swapfile" --repair --now; then
+	echo "the swap file could not be made again: zram only"
+fi

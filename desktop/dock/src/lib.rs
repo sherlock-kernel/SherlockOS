@@ -23,6 +23,7 @@ pub mod previews;
 pub mod save;
 pub mod session;
 pub mod shell;
+pub mod spring;
 pub mod stack;
 pub mod trash;
 mod view;

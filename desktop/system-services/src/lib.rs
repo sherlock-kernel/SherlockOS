@@ -29,6 +29,7 @@ pub mod network;
 pub mod network_agent;
 pub mod notify;
 pub mod power;
+pub mod private_memory;
 pub mod prompter;
 pub mod saved_wifi;
 pub mod seats;

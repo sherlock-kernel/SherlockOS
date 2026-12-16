@@ -40,8 +40,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             .file_stem()
             .and_then(|s| s.to_str())
             .ok_or_else(|| format!("{}: name is not UTF-8", original.display()))?;
-        let image =
-            image::open(original).map_err(|err| format!("{}: {err}", original.display()))?;
+        // The right way up, as the EXIF tag of a photo asks (lot Q-304).
+        let image = image::ImageReader::open(original)
+            .and_then(|reader| reader.with_guessed_format())
+            .map_err(image::ImageError::from)
+            .and_then(|reader| sherlock_ui::photo::decode(reader, image::Limits::no_limits()))
+            .map_err(|err| format!("{}: {err}", original.display()))?;
         let dir = output.join(id);
         fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
         for size in SIZES {

@@ -197,10 +197,12 @@ pub enum Glyph {
     Pause,
     Previous,
     Next,
+    /// A pair of earbuds, the bar's earbuds battery (lot EB-10).
+    Earbuds,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Wifi,
         Self::Bluetooth,
         Self::Moon,
@@ -225,6 +227,7 @@ impl Glyph {
         Self::Pause,
         Self::Previous,
         Self::Next,
+        Self::Earbuds,
     ];
 
     /// Path on the 24 grid.
@@ -264,6 +267,10 @@ impl Glyph {
             Self::Pause => "M8.5 5.5v13M15.5 5.5v13",
             Self::Previous => "M18 6.5v11L9.5 12zM6 6v12",
             Self::Next => "M6 6.5v11l8.5-5.5zM18 6v12",
+            // Two buds seen from the front, each a head and a stem hanging on the inner side.
+            Self::Earbuds => {
+                "M7.5 4a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7zM10 10v9a1 1 0 0 1-2 0v-8M16.5 4a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7zM14 10v9a1 1 0 0 0 2 0v-8"
+            }
         }
     }
 
@@ -315,9 +322,12 @@ impl Colors {
         tile_on_line: Color::rgb(0x1E, 0x3A, 0x2A),
     };
 
-    /// The colors that go with `palette`.
+    /// The colors that go with `palette`: the light ones on a light window, told by its
+    /// luminance (lot UX-17a). An equality with `Palette::LIGHT` gave the dark veils to light
+    /// glass under « Augmenter le contraste », « Réduire la transparence », and halfway
+    /// through a theme's fade.
     pub fn of(palette: &Palette) -> &'static Self {
-        if *palette == Palette::LIGHT {
+        if palette.window.luminance() > 0.5 {
             &Self::LIGHT
         } else {
             &Self::DARK
@@ -446,6 +456,8 @@ pub mod text {
     pub const SOUND_DEVICES: Tr = Tr("panel-sound-devices");
     // What opens Control Room on the right page (D-20f).
     pub const WIFI_SETTINGS: Tr = Tr("panel-wifi-settings");
+    /// The address of the network in use, under it, with its copy button (lot UX-33b).
+    pub const IP_ADDRESS: Tr = Tr("panel-ip-address");
     pub const BLUETOOTH_SETTINGS: Tr = Tr("panel-bluetooth-settings");
     pub const SOUND_SETTINGS: Tr = Tr("panel-sound-settings");
     pub const OUTPUT: Tr = Tr("panel-output");
@@ -1139,6 +1151,22 @@ mod styles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lot UX-17a: a light palette changed by a setting keeps the light veils, a dark one
+    /// the dark ones, and a theme's fade changes side halfway.
+    #[test]
+    fn the_veils_follow_the_light_of_the_palette() {
+        let light = &Palette::LIGHT;
+        let dark = &Palette::DARK;
+        for palette in [light.contrasted(), light.opaque()] {
+            assert_eq!(Colors::of(&palette), &Colors::LIGHT);
+        }
+        for palette in [dark.contrasted(), dark.opaque()] {
+            assert_eq!(Colors::of(&palette), &Colors::DARK);
+        }
+        assert_eq!(Colors::of(&dark.mix(light, 0.1)), &Colors::DARK);
+        assert_eq!(Colors::of(&dark.mix(light, 0.9)), &Colors::LIGHT);
+    }
 
     #[test]
     fn the_panels_sit_where_the_board_puts_them() {

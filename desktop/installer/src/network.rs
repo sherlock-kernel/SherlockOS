@@ -388,8 +388,10 @@ impl NetPage {
             .height(Length::Fixed(ui::CHOICE_HEIGHT))
             .on_press_maybe(pick.clone())
             .style(move |_, status| crate::app::choice_style(chosen, status));
-        // Tab reaches it, Enter or Space picks it, as the other choices.
-        sherlock_ui::focus::Focusable::new(card, pick, ui::CHOICE_RADIUS).into()
+        // Tab reaches it, Enter or Space picks it, as the other choices; it sinks under a press.
+        let enabled = pick.is_some();
+        let card = sherlock_ui::focus::Focusable::new(card, pick, ui::CHOICE_RADIUS);
+        sherlock_ui::component::pressable(card, enabled)
     }
 
     /// The password of the network picked, or the name and password of a hidden one; its eye,

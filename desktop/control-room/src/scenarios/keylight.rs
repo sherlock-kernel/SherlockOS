@@ -40,7 +40,7 @@ fn the_keyboard_light_page_shows_only_with_a_device_and_drives_it() {
     // No device found yet: not in the sidebar, none of its settings found by the search.
     let all_but_light: Vec<Page> = Page::ALL
         .into_iter()
-        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
         .collect();
     assert_eq!(sidebar_pages(&app), all_but_light);
     let _ = app.update(Message::Search(String::from("éclairage")));
@@ -101,7 +101,10 @@ fn the_keyboard_light_page_shows_only_with_a_device_and_drives_it() {
         [t::KEYLIGHT_LAPTOP.get(), "Wooting One", "Razer Basilisk"],
         "the laptop's Aura is asusd's, not shown twice"
     );
-    let all_but_fans: Vec<Page> = Page::ALL.into_iter().filter(|p| *p != Page::Fans).collect();
+    let all_but_fans: Vec<Page> = Page::ALL
+        .into_iter()
+        .filter(|p| !matches!(p, Page::Fans | Page::Apple))
+        .collect();
     assert_eq!(
         sidebar_pages(&app),
         all_but_fans,

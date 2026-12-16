@@ -27,8 +27,10 @@ const SHELL_ONLY: [&str; 6] = [
     "vk_wsi_force_bgra8_unorm_first",
 ];
 
-/// The command to run: `args` is the program and its arguments. With a dedicated card,
-/// `offload` is set and the shell's restrictions are removed.
+/// The command to run: `args` is the program and its arguments. A shell program's renderer
+/// choice inherited (`sherlock_ui::gpu::MARKER`) is undone, as `for_child` does (lot Q-294).
+/// With a dedicated card, `offload` is set and the shell's restrictions are removed whoever set
+/// them.
 fn command(
     args: &[OsString],
     offload: Option<Vec<(&'static str, &'static str)>>,
@@ -36,6 +38,7 @@ fn command(
     let (program, rest) = args.split_first()?;
     let mut command = Command::new(program);
     command.args(rest);
+    sherlock_ui::gpu::for_child(&mut command);
     if let Some(offload) = offload {
         for name in SHELL_ONLY {
             command.env_remove(name);

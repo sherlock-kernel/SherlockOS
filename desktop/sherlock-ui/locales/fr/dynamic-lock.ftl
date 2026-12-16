@@ -28,7 +28,7 @@ dynamic-lock-state-not-paired = { $phone } n'est plus appairé. Appaire-le dans 
 dynamic-lock-state-forgotten = { $phone } ne reconnaît plus cet ordinateur. Appaire-le de nouveau dans Bluetooth.
 dynamic-lock-state-disconnected = Tu as déconnecté { $phone } de cet ordinateur. Reconnecte-le dans Bluetooth.
 dynamic-lock-state-stopped = Le service du verrouillage dynamique ne répond pas. Ferme ta session, puis rouvre-la.
-dynamic-lock-battery = Batterie du téléphone : { $percent } %
+dynamic-lock-battery = Batterie du téléphone : { $percent } %
 dynamic-lock-words = verrouillage dynamique téléphone portable bluetooth éloigné proximité absence
 
 # Bluetooth page (lot DL-05).

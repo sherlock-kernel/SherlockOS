@@ -238,6 +238,13 @@ pub const TEMPLATES: &[Template] = &[
     t("lire_fichier_bac", Family::File, &["chemin", "bac"]),
     t("ecrire_fichier_bac", Family::File, &["chemin", "bac"]),
     t("jeter_bac", Family::Trash, &["bac"]),
+    // The user's sandboxes of the Lab (lot L-32): listed, a command in one asked each time.
+    t("lister_bacs_labo", Family::Container, &[]),
+    t(
+        "executer_dans_bac_labo",
+        Family::Container,
+        &["commande", "bac"],
+    ),
     // The machine's state and its programs (lot A-31b).
     t("etat_systeme", Family::Service, &[]),
     t("lister_processus", Family::Service, &[]),

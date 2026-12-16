@@ -166,7 +166,7 @@ configure() {
         arch-chroot "$root" /usr/lib/sherlockos/sherlockos-migrate baseline
     fi
     # The keyring opens with the session (lot UX-04b): the two optional lines of greetd's PAM
-    # service, which the migration 0016-login-keyring puts on a system installed before.
+    # service, which the migration 0017-login-keyring puts on a system installed before.
     # Never an error: the program leaves the file as it is where it cannot do it.
     if [[ -x "$root/usr/lib/sherlockos/sherlockos-login-keyring" ]]; then
         arch-chroot "$root" /usr/lib/sherlockos/sherlockos-login-keyring apply || true

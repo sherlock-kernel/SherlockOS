@@ -38,6 +38,21 @@ pub enum Event {
     Receiver(Device),
 }
 
+impl Event {
+    /// Its name in Owly's output, for the logs.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Event::Ready => "ready",
+            Event::Request(_) => "request",
+            Event::Withdrawn { .. } => "withdrawn",
+            Event::Received { .. } => "received",
+            Event::Urls { .. } => "urls",
+            Event::Failed { .. } => "failed",
+            Event::Receiver(_) => "receiver",
+        }
+    }
+}
+
 /// A sender's request, cleaned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {

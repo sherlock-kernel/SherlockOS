@@ -234,6 +234,11 @@ pub const TOGGLE_KNOB_STRETCH: f32 = 4.0;
 /// to the bottom of the button.
 pub const OPEN_MARK: (f32, f32) = (14.0, 2.0);
 pub const OPEN_MARK_INSET: f32 = 2.0;
+/// A control pressed (lot UX-32): it sinks to this scale around its centre, its veil with it,
+/// over `motion::PRESS_FADE`; and no side moves in by more than `PRESS_INSET`, so that a row
+/// as wide as its window sinks as a button does. Not when nothing may move: the color says it.
+pub const PRESS_SCALE: f32 = 0.97;
+pub const PRESS_INSET: f32 = 3.0;
 /// Check box and radio button (UI-01, no board draws them): side of the box, radius of the
 /// box, width of its edge, diameter of the radio's dot.
 pub const CHECKBOX: f32 = 18.0;

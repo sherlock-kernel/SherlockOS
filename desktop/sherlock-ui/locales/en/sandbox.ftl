@@ -6,6 +6,9 @@ sandbox-isolation-container = container
 sandbox-ready-microvm = Sandboxes are microVMs: each has its own kernel.
 sandbox-fallback-nokvm = Reduced isolation. This computer does not offer KVM, so the sandbox shares the system's kernel.
 sandbox-fallback-nokrun = Reduced isolation. krun is not installed, so the sandbox shares the system's kernel. Reinstall the Development module in Control Room.
+sandbox-kvm-closed = For a real virtual machine: /dev/kvm exists but your account cannot open it. Add your account to the kvm group, then log in again.
+sandbox-kvm-firmware = For a real virtual machine: the processor can virtualise, but virtualisation is turned off. Turn on Intel VT-x (or AMD SVM) in the computer's UEFI settings, often under "Advanced" or "CPU Configuration", then restart.
+sandbox-kvm-nocpu = For a real virtual machine: the processor offers no virtualisation. If the computer allows it, turn on Intel VT-x (or AMD SVM) in its UEFI settings, then restart. If SherlockOS itself runs in a virtual machine, turn on nested virtualisation there.
 sandbox-no-podman = Podman is not installed. Add the Development module in Control Room, on the Modules page.
 sandbox-no-guest = The sandboxes' program is missing. Reinstall the Development module in Control Room.
 sandbox-no-subuid = Your account has no range of subordinate IDs, and Podman needs one to run without root. An administrator can add it with "sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 { $user }".
@@ -18,20 +21,30 @@ sandbox-invalid-memory = A sandbox has 256 MiB to 64 GiB of memory.
 sandbox-invalid-disk = A sandbox has 1 to 1,024 GiB of disk.
 sandbox-invalid-ports = Ports go from 1 to 65,535, 16 at most, without duplicates or port 7070.
 sandbox-invalid-domains = The allow-list holds 1 to 64 valid domain names.
+sandbox-invalid-variables = Each variable is NAME=value, on one line: a name of letters, digits and _, without the proxy's or the sandbox key's variables, 64 at most.
+sandbox-invalid-command = The start command fits on one line, of 4096 characters at most.
 sandbox-folder-missing = This folder does not exist.
 sandbox-folder-home = Your home folder is never shared whole. Choose a project's folder.
 sandbox-folder-secrets = This folder holds secrets ({ $place }). Choose a project's folder.
 sandbox-folder-system = A system folder is never shared. Choose a project's folder.
+sandbox-folder-link = { $path } became a link since the folder was given: a link is never followed. Give the folder itself again.
 sandbox-not-running = This sandbox is not running. Start it first.
 sandbox-podman-refused = Podman refused. { $message }
 sandbox-podman-timeout = Podman did not answer in time. Try again in a moment.
 sandbox-guest-silent = The sandbox does not answer ({ $message }). Stop it, then start it again.
+sandbox-exited = The virtual machine stopped as it started. It wrote: "{ $message }"
+sandbox-exited-silent = The virtual machine stopped as it started, without a word. Check that the image has /bin/sh.
 sandbox-io = Could not read or write a file. { $message }
+sandbox-exported = Sandbox "{ $name }" exported to { $file }.
+sandbox-not-export = This file is not an exported sandbox.
 
 sandbox-step-pulling = Downloading the image…
+sandbox-step-pulling-percent = Downloading the image… { $percent }%
 sandbox-step-network = Preparing the network…
 sandbox-step-creating = Creating…
 sandbox-step-starting = Starting the virtual machine…
+sandbox-prepared-none = The presets' images are already there.
+sandbox-preparing = Preparing the preset "{ $preset }"…
 sandbox-made = Sandbox "{ $name }" ready ({ $isolation }).
 sandbox-stopped = Sandbox "{ $name }" stopped.
 sandbox-thrown = Sandbox "{ $name }" deleted.
@@ -67,6 +80,7 @@ sandbox-usage = Usage: sherlockos-sandbox <command> …
     status                      What sandboxes offer on this computer
     ls                          The sandboxes
     presets                     The ready-made presets
+    prepare [--all | <preset>…]  Downloads the presets' images ahead
     create <name> [options]     Creates a sandbox and starts it
         --preset <id>  --image <image>  --cpus <n>  --memory <MiB>  --disk <GiB>
         --network cut|open|<domain>,<domain>…  --folder <folder>[:rw]
@@ -76,6 +90,8 @@ sandbox-usage = Usage: sherlockos-sandbox <command> …
     start|stop|freeze|thaw|rm <name>
     snapshot <name> [note]   snapshots <name>   restore <name> <snapshot>
     clone <name> <new name> [snapshot]
+    export <name> <file>        Exports the sandbox to a file
+    import <file>               Makes an exported sandbox again
     open <file>                 Examines a file in a throwaway sandbox
     quick <preset>              A throwaway sandbox of the preset, erased on exit
     copy <name> <file>          Copies a file into /suspect
@@ -89,9 +105,24 @@ sandbox-preset-node = Node
 sandbox-preset-node-line = Node.js 22, npm and GitHub, port 3000 published.
 sandbox-preset-rust = Rust
 sandbox-preset-rust-line = Stable Rust, crates.io and GitHub, your project mounted.
+sandbox-preset-go = Go
+sandbox-preset-go-line = Go and its module proxy, your project mounted, port 8080 published.
 sandbox-preset-agent = AI agent
 sandbox-preset-agent-line = Claude Code, Codex and the others, your project mounted writable, only their services reachable.
 sandbox-preset-browser = Throwaway browser
 sandbox-preset-browser-line = Firefox in a virtual machine, shown in a page, deleted when closed.
 sandbox-preset-suspect = Test a suspicious file
 sandbox-preset-suspect-line = The file copied into a virtual machine without network, deleted when closed.
+
+# A model built from a Dockerfile (lot L-36).
+sandbox-build-no-file = This file is not a readable Dockerfile. Choose a project's Dockerfile.
+sandbox-build-parse = Line { $line } of the Dockerfile: { $what }. Fix it, then try again.
+sandbox-build-base = The base image { $image } is not found, or its registry asks for a login. Check the FROM line.
+sandbox-build-base-unnamed = The base image is not found, or its registry asks for a login. Check the FROM line.
+sandbox-build-network = No network to download the base image or the packages. Check the connection, then try again.
+sandbox-build-copy = The file { $file } to copy is not in the Dockerfile's folder.
+sandbox-build-step = Step { $step } failed (code { $code }): { $instruction }. Its last lines:
+sandbox-build-step-stopped = Step { $step } was stopped: { $instruction }. Its last lines:
+sandbox-build-disk = The disk is full: free some space, then try again.
+sandbox-build-other = The build failed: { $message }
+sandbox-build-at = Step { $step } of { $total }: { $instruction }

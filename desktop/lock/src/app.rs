@@ -19,6 +19,7 @@ use iced::{
 };
 use iced_exwlshell::to_exwlshell_message;
 use sherlock_3d::Model;
+use sherlock_ui::caps_lock::{self, CapsLock};
 use sherlock_ui::color::{self, Color};
 use sherlock_ui::component;
 use sherlock_ui::focus::Focusable;
@@ -124,6 +125,8 @@ pub enum Message {
     /// A click on that surface: it may bring the form, and the field keeps the keyboard.
     Pressed(window::Id),
     Typed(Secret),
+    /// A key released: Caps Lock may have gone off (lot D-80d).
+    KeyReleased,
     Submit,
     Checked(Result<(), AuthError>),
     /// The eye: shows or hides the password.
@@ -272,6 +275,8 @@ pub struct Lock {
     admin_check: Option<Arc<dyn Admin>>,
     /// The administrator's password asked, other sessions being open.
     admin: Option<admin::Form>,
+    /// « Verr. Maj activé » under the pill while Caps Lock is on (lot D-80d).
+    caps_lock: CapsLock,
 }
 
 impl Lock {
@@ -321,6 +326,7 @@ impl Lock {
             switch_notice: None,
             admin_check: None,
             admin: None,
+            caps_lock: CapsLock::default(),
         }
         .with_form()
     }
@@ -343,6 +349,12 @@ impl Lock {
         if !name.is_empty() {
             self.shown = name.to_owned();
         }
+        self
+    }
+
+    /// Caps Lock followed in the compositor's file (lot D-80d); never on without it.
+    pub fn with_caps_lock(mut self, caps_lock: CapsLock) -> Self {
+        self.caps_lock = caps_lock;
         self
     }
 
@@ -615,7 +627,14 @@ impl Lock {
                     return self.focus_field();
                 }
             }
-            Message::Input(id, input) => return self.input(id, input),
+            Message::Input(id, input) => {
+                // A key may be Caps Lock; the form showing reads it too.
+                self.caps_lock.refresh();
+                return self.input(id, input);
+            }
+            Message::KeyReleased => {
+                self.caps_lock.refresh();
+            }
             Message::Pressed(id) => {
                 let task = self.input(id, Input::Pointer);
                 if self.form.shown() && matches!(self.phase, Phase::Typing | Phase::Refused(..)) {
@@ -1227,7 +1246,7 @@ impl Lock {
 
     fn field_button(&self, icon: Icon, message: Message, colors: &Colors) -> Element<'_, Message> {
         let tint = fade(colors.text, self.presence(3));
-        let hover = colors.button_hover;
+        let (hover, held) = (colors.button_hover, colors.button_pressed);
         // Tab reaches it; Enter or Space presses it (`sherlock_ui::focus`).
         let pressed = button(
             container(component::icon(icon, ui::FIELD_ICON, color_of(tint)))
@@ -1236,15 +1255,21 @@ impl Lock {
         .on_press(message.clone())
         .padding(0)
         .style(move |_, status| button::Style {
-            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then(|| Background::Color(hover.into())),
+            background: match status {
+                button::Status::Hovered => Some(Background::Color(hover.into())),
+                button::Status::Pressed => Some(Background::Color(held.into())),
+                _ => None,
+            },
             border: Border::default().rounded(ui::FIELD_BUTTON / 2.0),
             ..button::Style::default()
         });
-        Focusable::new(pressed, Some(message), ui::FIELD_BUTTON / 2.0).into()
+        // It sinks under a press, as the kit's controls do (lot UX-32c).
+        let focusable = Focusable::new(pressed, Some(message), ui::FIELD_BUTTON / 2.0);
+        component::pressable(focusable, true)
     }
 
-    /// The line under the pill: why the password was refused.
+    /// The line under the pill: why the password was refused, else « Verr. Maj activé » while
+    /// Caps Lock is on (lot D-80d).
     fn hint(&self, colors: &Colors) -> Element<'_, Message> {
         let words = match self.phase {
             Phase::Refused(_, Refusal::Wrong) => ui::WRONG.get(),
@@ -1257,6 +1282,12 @@ impl Lock {
                 _ => "",
             },
         };
+        if words.is_empty() && self.caps_lock.on() {
+            return container(caps_lock::hint(ui::HINT_SIZE, colors.secondary))
+                .height(ui::HINT_SIZE * typography::LINE_HEIGHT)
+                .align_y(Alignment::Center)
+                .into();
+        }
         text(words)
             .size(ui::HINT_SIZE)
             .height(ui::HINT_SIZE * typography::LINE_HEIGHT)
@@ -1298,9 +1329,10 @@ impl Lock {
         colors: &Colors,
     ) -> Element<'_, Message> {
         let presence = self.presence(4);
-        let (fill, hover, edge) = (
+        let (fill, hover, held, edge) = (
             fade(if armed { colors.armed } else { colors.button }, presence),
             fade(colors.button_hover, presence),
+            fade(colors.button_pressed, presence),
             fade(colors.field_border, presence),
         );
         let round = button(
@@ -1315,7 +1347,8 @@ impl Lock {
         .padding(0)
         .style(move |_, status| button::Style {
             background: Some(Background::Color(match status {
-                button::Status::Hovered | button::Status::Pressed => hover,
+                button::Status::Hovered => hover,
+                button::Status::Pressed => held,
                 _ => fill,
             })),
             border: Border::default()
@@ -1329,7 +1362,7 @@ impl Lock {
             round = round.id(switch_user_button());
         }
         column![
-            round,
+            component::pressable(round, true),
             text(label)
                 .size(ui::MACHINE_LABEL_SIZE)
                 .color(fade(colors.secondary, presence)),
@@ -1372,6 +1405,8 @@ fn on_event(event: Event, _status: iced::event::Status, id: window::Id) -> Optio
             let text = text.map(|t| Secret::new(t.to_string()));
             Some(Message::Input(id, Input::Key { key, text }))
         }
+        // Caps Lock goes off at its release (lot D-80d).
+        Event::Keyboard(keyboard::Event::KeyReleased { .. }) => Some(Message::KeyReleased),
         _ => None,
     }
 }

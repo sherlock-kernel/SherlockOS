@@ -115,7 +115,7 @@ pub mod screen {
     pub const FIELD_BUTTON: f32 = 28.0;
     pub const FIELD_ICON: f32 = 16.0;
     pub const FIELD_TEXT_SIZE: f32 = 14.0;
-    /// The line under the pill: the error, or the caps lock.
+    /// The line under the pill: the error, or « Verr. Maj activé » (`caps_lock`).
     pub const HINT_SIZE: f32 = 13.0;
     pub const HINT_GAP: f32 = 10.0;
 
@@ -222,6 +222,8 @@ pub mod screen {
         pub bubble_border: Color,
         pub button: Color,
         pub button_hover: Color,
+        /// A button under a press, a step past its hover (lot UX-32c).
+        pub button_pressed: Color,
         pub armed: Color,
         pub error: Color,
         /// The warning before a power off with other sessions open (ADR 0056).
@@ -241,6 +243,7 @@ pub mod screen {
                 bubble_border: palette.mascot_bubble_border,
                 button: palette.glass,
                 button_hover: palette.hover,
+                button_pressed: palette.pressed,
                 armed: palette.amber_soft,
                 error: palette.salmon_text,
                 warning: palette.amber_text,
@@ -258,7 +261,6 @@ pub mod screen {
     pub const UNAVAILABLE: Tr = Tr("lock-unavailable");
     /// The previous check of the password still runs (lot D-25m).
     pub const BUSY: Tr = Tr("lock-busy");
-    pub const CAPS_LOCK: Tr = Tr("lock-caps-lock");
     pub const SLEEP: Tr = Tr("lock-sleep");
     pub const REBOOT: Tr = Tr("lock-reboot");
     pub const POWER_OFF: Tr = Tr("lock-power-off");

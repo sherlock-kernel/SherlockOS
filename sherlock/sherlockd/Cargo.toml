@@ -48,7 +48,11 @@ notifications-config = { path = "../../desktop/notifications-config" }
 settings-files = { path = "../../desktop/settings-files" }
 system-services = { path = "../../desktop/system-services" }
 # The texts of the alerts (A-22), with the rest of the interface texts: tokens only, without iced.
-sherlock-ui = { path = "../../desktop/sherlock-ui", default-features = false }
+# `photo`: a photo attached is given to the model the right way up (lot Q-304).
+sherlock-ui = { path = "../../desktop/sherlock-ui", default-features = false, features = ["photo"] }
+# The photo attached whose EXIF tag asks for a turn, decoded, turned and written again (lot
+# Q-304): JPEG, PNG and WebP read, JPEG and PNG written, the version the desktop pins.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 # The games server (A-18): the visual effects (the light mode), read as every program of the
 # desktop reads them (workspace crate, already under settings-files).
 appearance-config = { path = "../../desktop/appearance-config" }
@@ -58,6 +62,9 @@ games = { path = "../../desktop/games" }
 # The store's catalog (ST-07): the applications the packages server searches, reads and
 # plans (workspace crate).
 app-catalog = { path = "../../desktop/app-catalog" }
+# The user's sandboxes of the Lab (L-32, ADR 0069): listed, a command run in one, through the
+# engine the Lab uses (workspace crate); it answers « not installed » without Podman.
+sandbox-engine = { path = "../../desktop/sandbox-engine" }
 # Sherlock's single state, which its presences follow (A-24): standard library only.
 sherlock-state = { path = "../sherlock-state" }
 # The local memory's file (A-23), shared with Control Room (workspace crate).
@@ -66,6 +73,19 @@ sherlock-memory = { path = "../sherlock-memory" }
 # Super + V panel reads it (workspace crate), on the version of wayland-client the shell pins.
 shell-protocol = { path = "../../desktop/shell-protocol", features = ["client"] }
 wayland-client = "=0.31.15"
+# The user's MCP servers at an address (lot A-57, ADR 0075): HTTP over rustls, no default
+# feature (no system proxy settings, no HTTP/2, no charset tables), TLS without reqwest's own
+# crypto provider: rustls on aws-lc-rs, given ready (`remote::client`).
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
+# TLS 1.2 and 1.3 on aws-lc-rs, with the post-quantum key exchange first (X25519MLKEM768):
+# what is recorded today is not read once quantum computers break X25519. Not `ring`, whose
+# provider rustls deprecated for lacking it (0.23.48).
+rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+# The certificates checked against the system's roots (`/etc/ssl/certs`, kept by
+# `ca-certificates` and by the owner), not a list frozen in the binary (`webpki-roots`); the
+# version reqwest uses, so that its check and ours are one.
+# check-language: allow-next-line: the crate's own name
+rustls-platform-verifier = "=0.7.1"
 # The pictures attached to a request, given to Claude Code in base64 (lot A-58): the version
 # the workspace already builds.
 base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
