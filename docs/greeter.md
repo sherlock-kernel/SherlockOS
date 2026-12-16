@@ -76,6 +76,13 @@ Sherlock's moods, the machine buttons and the pieces of the view from the `lock`
   never writes: places, modes and refresh, the main screen plugged in first, where the pointer and
   the form start ("Saved per screen" in `docs/compositor.md`). Until a session has handed it once
   (the first boot, or the first login after this update), the screens keep the card's order.
+- **Num Lock as the session left it** (lot D-80b): the password can be typed on the keypad. The
+  session hands the state its next start will have (« Verr. Num au démarrage », or Num Lock's
+  last state when it is automatic) to `sherlockos-login-numlock` through `pkexec` (polkit action
+  `org.sherlockos.login-numlock`, the active session only, no password), a few seconds after it
+  changes; the helper keeps `on` or `off` in `/var/lib/sherlockos/numlock`, which this compositor
+  reads at its start. Until a session has handed it, on with a keypad on a computer that is not a
+  laptop, off otherwise (« Num Lock at the start » in `docs/media-keys.md`).
 - **Sizes follow the screen** (`lock::screen::fit`): tried on 1366 × 768 and 1920 × 1080.
 
 

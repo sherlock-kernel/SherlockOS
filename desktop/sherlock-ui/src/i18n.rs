@@ -121,6 +121,7 @@ pub const SOURCES: &[(Language, &str, &str)] = domains![
     "sandbox",
     "store",
     "auth",
+    "earbuds",
     "access",
     "share",
     "dynamic-lock",

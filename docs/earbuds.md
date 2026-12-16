@@ -139,6 +139,80 @@ later, nothing published for it. `compositor/tests/session.rs`: the session star
 **Not tried for real.** The service in a real session against the real BlueZ, the reconnection
 after the earbuds go into their case and out, and two pairs at once.
 
+## The control centre (lot EB-04a)
+
+In the control centre's Bluetooth devices, under the line of connected earbuds the service talks
+to: the batteries of the parts it knows (« Gauche », « Droite », « Boîtier », or « Casque » for a
+single one), each with the kit's battery gauge, a bolt while it charges and its percentage, amber
+at 20 % and under when it does not charge; then « Mode d'écoute » with the current mode's full
+name, and the modes offered as a segmented control with short names (« Désactivé »,
+« Réduction », « Transparence », « Adaptatif »). A part the earbuds do not report is not shown;
+nothing is shown for a device the service does not talk to, nor when the service is absent: the
+line stays what BlueZ says.
+
+The drawing is shared with Control Room (`sherlock_ui::earbuds`: `batteries`, `modes`, the texts
+in `locales/<lang>/earbuds.ftl`). The bar reads `Devices()` when the panel opens and at each
+`Changed`, or when the service starts or stops, while the control centre is open
+(`bar::quick::earbuds::watch`). A mode chosen is shown at once and sent with `SetMode`; the
+segments wait until the earbuds confirm it or report another; refused, the mode goes back and
+the line says « Impossible de changer le mode d'écoute. Vérifie que les écouteurs sont dans tes
+oreilles. ».
+
+**Tests.** `bar/tests/render.rs`: `bluetooth-earbuds` and `bluetooth-earbuds-light`, earbuds
+connected with the left at 82 %, the right at 15 % (amber), the case charging at 60 %, four
+modes and « Transparence ». `sherlock-ui`: every text in both languages.
+
+**Not tried for real.** The panel against the real service and real earbuds: how fast a mode
+chosen shows as confirmed, and the levels as the earbuds report them.
+
+## Control Room's Bluetooth page (lot EB-04b)
+
+Under a connected paired device the service talks to, between its name and its buttons: the same
+batteries as in the control centre, then « Mode d'écoute » over the segmented control with the
+modes' full names. The page reads `Devices()` when it opens and follows `Changed` (and the service
+starting or stopping) while it is open, beside BlueZ's changes; a mode is asked as in the
+control centre, and a refusal shows in red under the control.
+
+**Tests.** `control-room` scenario `captures_of_the_bluetooth_page`:
+`control-room-bluetooth-earbuds-wide-dark`, and a click on « Réduction de bruit » asks that mode
+of the right device.
+
+**Not tried for real.** As for the control centre.
+
+## Wear detection (lot EB-05a)
+
+When the earbuds report that one left the ear (the number of earbuds in an ear falls: from two to
+one, or from the only one to none), the service pauses the players whose sound goes to these
+earbuds; when it is back to what it was, within 5 minutes, it resumes them, those still paused
+only. Both earbuds put in the case, or 5 minutes gone, forget the pause: nothing is resumed. The
+first report of a channel decides nothing: earbuds already out when they connect pause nothing.
+`earbuds::wear::Detection` decides; `earbuds::playback` acts.
+
+**Which players.** The earbuds' sinks are found in `pactl list short sinks`
+(`bluez_output.<address>…`), their streams in `pactl list sink-inputs` (the C locale), the
+players of the session among the names `org.mpris.MediaPlayer2.*` that are `Playing`. A player is
+a stream's when its process (`GetConnectionUnixProcessID`) is the stream's
+(`application.process.id`), or its parent, or its child (a browser plays from a child process).
+Only for a stream no player is found for that way: the same program (`/proc/<pid>/exe`), or the
+same Flatpak application (MPRIS's `DesktopEntry` against `pipewire.access.portal.app_id`). A player
+whose sound goes elsewhere, or a stream of no player (a game), is not touched. `Pause` and `Play`
+go to those players only; before `Play`, `PlaybackStatus` must still be `Paused`: a player the
+user stopped, played again or closed is left alone.
+
+**The setting.** `pause-on-removal = on|off` in `~/.config/sherlockos/earbuds.conf`
+(`desktop_config::earbuds`), on by default, read at each change of wear: switched off, nothing is
+paused. Control Room's switch comes with lot EB-05b.
+
+**Tests.** `wear`: one earbud out and back, a single one worn, too late, both in the case,
+earbuds put in. `playback`: the sinks and streams read from `pactl`'s output, the players chosen
+by process, by program only without a process, by Flatpak id, a player already paused or playing
+elsewhere left out. `tests/service.rs`: fake AirPods report the wear; the fake playback is asked
+to pause the right address, then to resume the players it paused; switched off in
+`earbuds.conf`, nothing; both in the case, nothing resumed.
+
+**Not tried for real.** No real player was paused: the processes of Firefox, Chromium, mpv, VLC
+and Spotify (Flatpak) against their streams, and how fast the pause follows the earbud.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
@@ -160,3 +234,32 @@ what must be seen.
   7. Put both earbuds in the case and close it: the entry goes. Take them out again: it comes
      back without restarting anything.
   8. `~/.local/state/sherlockos/session.log`: no line about the earbuds repeated in a loop.
+- EB-04a, the control centre:
+  1. With the AirPods in the ears, open the control centre, then « Bluetooth »: under the
+     AirPods' line, « Gauche » and « Droite » with their levels, the same as step 3 above.
+  2. Put one earbud in the case with the lid open: « Boîtier » appears with its level, and a
+     bolt on the earbud that charges.
+  3. Click « Réduction »: it is chosen at once, the noise cancellation comes on, and « Mode
+     d'écoute » says « Réduction de bruit ». Change the mode from the stem: the control follows
+     within about a second, the panel open.
+  4. Stop the service (`pkill sherlockos-earbud`): the batteries and the modes go, the line
+     stays; it comes back by itself once the session restarts the service.
+- EB-04b, Control Room:
+  1. With the AirPods in the ears, open Control Room › Bluetooth: under the AirPods, their
+     batteries as in the control centre, then the four modes with their full names.
+  2. Click « Réduction de bruit »: the noise cancellation comes on; change the mode from the
+     stem: the page follows within about a second.
+  3. Disconnect the AirPods from the page: the batteries and the modes go with the connection.
+- EB-05a, wear detection:
+  1. Play a video in Firefox with the AirPods as the output. Take one earbud out: the video
+     pauses within about a second. Put it back: it plays again.
+  2. Take one out, then press play on the video yourself, then put the earbud back: nothing
+     changes (it was not paused any more). Take one out, wait 6 minutes, put it back: it stays
+     paused.
+  3. Play music in mpv on the laptop's speakers (`mpv --audio-device=pulse/<speakers>`) and the
+     video in Firefox on the AirPods: an earbud out pauses the video only.
+  4. Spotify (Flatpak) on the AirPods: an earbud out pauses it; back, it plays.
+  5. `pause-on-removal = off` in `~/.config/sherlockos/earbuds.conf`: an earbud out pauses
+     nothing. Remove the line: it pauses again.
+  6. `~/.local/state/sherlockos/session.log`: one `paused` and one `resumed` line per earbud
+     out and back, naming the player.
