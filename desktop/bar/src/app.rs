@@ -72,6 +72,8 @@ pub struct Bar {
     pub user: String,
     /// Surface of the bar, which the menu attaches to.
     surface: Option<Id>,
+    /// What the log was told about that surface (lot Q-300).
+    lifecycle: crate::lifecycle::Lifecycle,
     /// Name of the screen each surface is on, as iced_exwlshell reports it.
     outputs: HashMap<Id, Option<String>>,
     /// Where iced_exwlshell reports the screens of the surfaces.
@@ -154,6 +156,10 @@ pub struct Bar {
     /// shows while there is one, and fades in and out (`share_unfold`).
     pub sharing: Vec<String>,
     share_unfold: Unfold,
+    /// Files with Apple devices (lot AD-05): the sharing agent's state; its indicator shows
+    /// while devices may send, and fades in and out (`apple_unfold`).
+    pub apple: crate::apple::Apple,
+    apple_unfold: Unfold,
     /// The menus of the active application (lot D-36).
     pub global: GlobalMenu,
     /// The name of each application by its `app_id`, from its desktop entry: `None` while it
@@ -229,6 +235,10 @@ pub enum Message {
     Sharing(Vec<String>),
     /// « Arrêter le partage ».
     StopSharing,
+    /// The sharing agent's state changed.
+    Apple(crate::apple::Apple),
+    /// The indicator of Apple devices: stop receiving.
+    StopApple,
     ToggleMenu,
     MenuKey(menu::Key),
     Hover(usize),
@@ -245,6 +255,8 @@ pub enum Message {
     Closed(Id),
     /// The width of a surface, when it is configured.
     Resized(Id, f32),
+    /// The size of a surface, when it is configured: for the log (lot Q-300).
+    Configured(Id, iced::Size),
     /// Opens a panel, or closes it when it is open.
     TogglePanel(Panel),
     ClosePanel,
@@ -428,6 +440,7 @@ impl Bar {
             || (self.menu.is_some() && self.menu_unfold.running())
             || self.global.running()
             || self.share_unfold.running()
+            || self.apple_unfold.running()
             || self.tray.running()
             || self.head.running()
             || (self.panel.is_some()
@@ -456,8 +469,13 @@ impl Bar {
             Some(Panel::Calendar) => {
                 Subscription::run(history::watch).map(|()| Message::HistoryChanged)
             }
-            Some(Panel::Control) => Subscription::run(quick::watch)
-                .map(|service| Message::Quick(quick::Message::Changed(service))),
+            Some(Panel::Control) => Subscription::batch([
+                Subscription::run(quick::watch)
+                    .map(|service| Message::Quick(quick::Message::Changed(service))),
+                Subscription::run(quick::earbuds::watch).map(|()| {
+                    Message::Quick(quick::Message::Earbuds(quick::earbuds::Event::Changed))
+                }),
+            ]),
             None => Subscription::none(),
         };
         let app_menu = match &self.global.address {
@@ -493,6 +511,7 @@ impl Bar {
                 Subscription::none()
             },
             Subscription::run(crate::screen_share::watch).map(Message::Sharing),
+            Subscription::run(crate::apple::watch).map(Message::Apple),
             Subscription::run(|| watch(Auto::default(), "workspaces")).map(Message::Desktop),
             Subscription::run(crate::tray::watch).map(Message::Tray),
             Subscription::run(crate::head::watch).map(|(state, shown)| Message::Head(state, shown)),
@@ -506,6 +525,7 @@ impl Bar {
             iced::event::listen_with(on_pointer),
             iced::event::listen_with(pins::on_pointer),
             iced::event::listen_with(on_resize),
+            iced::event::listen_with(on_configure),
         ])
     }
 
@@ -567,7 +587,18 @@ impl Bar {
             {
                 return self.pick_entry(level, index).chain(self.close_tray());
             }
-            Message::Surface(id) => self.surface = Some(id),
+            Message::Surface(id) => {
+                self.surface = Some(id);
+                let output = self.outputs.get(&id).and_then(Option::as_deref);
+                self.lifecycle.created(output).log();
+            }
+            Message::Configured(id, size) => {
+                if self.surface == Some(id)
+                    && let Some(note) = self.lifecycle.configured(size.width, size.height)
+                {
+                    note.log();
+                }
+            }
             Message::Clock(time) => {
                 let minute = |t: &LocalTime| (t.day, t.hour, t.minute);
                 let new_minute = self.clock.as_ref().map(minute) != Some(minute(&time));
@@ -609,6 +640,29 @@ impl Bar {
                 }
                 self.sharing = apps;
             }
+            Message::Apple(apple) => {
+                let now = animated::clock();
+                match (self.apple.phase.listening(), apple.phase.listening()) {
+                    (false, true) => self.apple_unfold = Unfold::opening(now),
+                    (true, false) => self.apple_unfold.fold(now, false),
+                    _ => {}
+                }
+                self.apple = apple;
+                self.quick.apple = apple;
+                // The tile's light follows.
+                return self
+                    .quick
+                    .update(quick::Message::AppleCalled(None))
+                    .map(Message::Quick);
+            }
+            Message::StopApple => {
+                return Task::perform(crate::apple::stop(), |done| {
+                    if let Err(error) = done {
+                        tracing::warn!(%error, "cannot stop receiving from Apple devices");
+                    }
+                    Message::Pointer
+                });
+            }
             Message::StopSharing => {
                 return Task::perform(crate::screen_share::stop_all(), |done| {
                     if let Err(error) = done {
@@ -622,6 +676,11 @@ impl Bar {
                 return self.reshape(Instant::now()).chain(self.follow_app_menu());
             }
             Message::Output(id, name, size) => {
+                if self.surface == Some(id)
+                    && let Some(note) = self.lifecycle.output(name.as_deref())
+                {
+                    note.log();
+                }
                 self.outputs.insert(id, name);
                 match size {
                     Some((width, height)) => {
@@ -839,6 +898,7 @@ impl Bar {
                 self.unfold.tick(at);
                 self.menu_unfold.tick(at);
                 self.share_unfold.tick(at);
+                self.apple_unfold.tick(at);
                 self.quick.tick(at);
                 self.media.settle(at);
                 if let Some((_, motion)) = &mut self.swap {
@@ -862,6 +922,11 @@ impl Bar {
                 // The compositor closes the menu and the panels on a click elsewhere
                 // (popup_done).
                 self.outputs.remove(&id);
+                // The bar's own surface: the program stops with it, and the session starts it
+                // again (lot Q-300).
+                if self.surface == Some(id) {
+                    self.lifecycle.closed().log();
+                }
                 self.leaving.retain(|(other, _)| *other != id);
                 self.app_menu_closed(id);
                 self.tray_closed(id);
@@ -1649,6 +1714,10 @@ impl Bar {
         if !self.sharing.is_empty() || fading {
             buttons = buttons.push(self.view_sharing());
         }
+        let fading = self.apple_unfold.folding() && !self.apple_unfold.folded();
+        if self.apple.phase.listening() || fading {
+            buttons = buttons.push(self.view_apple());
+        }
         if let Some(pinned) = self.view_pinned() {
             buttons = buttons.push(pinned);
         }
@@ -1711,6 +1780,43 @@ impl Bar {
         let opacity = self.share_unfold.opacity();
         let scale = screen_share::INDICATOR_SCALE
             + (1.0 - screen_share::INDICATOR_SCALE) * self.share_unfold.settled();
+        animated::reveal(button)
+            .opacity(opacity)
+            .scale(scale, (0.5, 0.5))
+            .into()
+    }
+
+    /// Files with Apple devices: the time left, or « Réception… », after an accent dot, while
+    /// devices may send; a click stops it (the agent asks first when a file is under way).
+    fn view_apple(&self) -> Element<'static, Message> {
+        use sherlock_ui::share::text as share;
+        let p = color::palette();
+        let dot = ui::body(screen_share::text::DOT).color(p.accent);
+        let label = match self.apple.phase {
+            crate::apple::Phase::Open => {
+                let left = self
+                    .apple
+                    .left(std::time::SystemTime::now())
+                    .unwrap_or_default();
+                share::indicator(&crate::apple::clock(left))
+            }
+            crate::apple::Phase::Receiving | crate::apple::Phase::Finishing => {
+                share::TILE_RECEIVING.get().to_owned()
+            }
+            _ => share::INDICATOR_STARTING.get().to_owned(),
+        };
+        let line = row![dot, ui::body(label).color(p.text_primary)]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+        let button = panels::bar_button(line, false, Some(Message::StopApple));
+        let button = iced::widget::tooltip(
+            button,
+            ui::body(share::INDICATOR_STOP.get()),
+            iced::widget::tooltip::Position::Bottom,
+        );
+        let opacity = self.apple_unfold.opacity();
+        let scale = screen_share::INDICATOR_SCALE
+            + (1.0 - screen_share::INDICATOR_SCALE) * self.apple_unfold.settled();
         animated::reveal(button)
             .opacity(opacity)
             .scale(scale, (0.5, 0.5))
@@ -1962,6 +2068,14 @@ fn load_history() -> Task<Message> {
 fn on_resize(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
     match event {
         iced::Event::Window(window::Event::Resized(size)) => Some(Message::Resized(id, size.width)),
+        _ => None,
+    }
+}
+
+/// The size of a surface configured, for the log (lot Q-300).
+fn on_configure(event: iced::Event, _: iced::event::Status, id: Id) -> Option<Message> {
+    match event {
+        iced::Event::Window(window::Event::Resized(size)) => Some(Message::Configured(id, size)),
         _ => None,
     }
 }

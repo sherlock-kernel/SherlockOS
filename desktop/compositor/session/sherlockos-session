@@ -154,6 +154,27 @@ note() {
 	printf 'session: %s\n' "$*" >>"$log"
 }
 
+# The renderer choice of the shell programs (sherlock_ui::gpu, ADR 0018) is theirs alone (lot
+# Q-294): never in this session's environment nor in the user's systemd manager, whose services
+# and the applications D-Bus starts would see only the chip that drives the screen, the RTX of a
+# hybrid laptop hidden from their Vulkan. It is told by its mark, SHERLOCKOS_SHELL_GPU, or by
+# Mesa's option that nothing else sets; a VK_DRIVER_FILES the user set without them stays.
+shell_gpu="SHERLOCKOS_SHELL_GPU VK_DRIVER_FILES vk_wsi_force_bgra8_unorm_first WGPU_BACKEND WGPU_POWER_PREF"
+if [ -n "${SHERLOCKOS_SHELL_GPU+x}" ] || [ -n "${vk_wsi_force_bgra8_unorm_first+x}" ]; then
+	note "the shell's renderer choice was in the session's environment: removed"
+	# shellcheck disable=SC2086 # plain words
+	unset $shell_gpu
+fi
+if command -v systemctl >/dev/null 2>&1; then
+	case "$(systemctl --user show-environment 2>/dev/null)" in
+	*SHERLOCKOS_SHELL_GPU=* | *vk_wsi_force_bgra8_unorm_first=*)
+		note "the shell's renderer choice was in the user's systemd manager: removed"
+		# shellcheck disable=SC2086 # plain words
+		systemctl --user unset-environment $shell_gpu 2>/dev/null || true
+		;;
+	esac
+fi
+
 # Secrets (lot D-35b): applications keep their passwords through the Secret Service on the
 # session bus. gnome-keyring-daemon serves it, started here on the bus of this session; it
 # prints the variables that lead to it. Without it, kwalletd6 starts once the display is there
@@ -369,6 +390,9 @@ keep "$0/sherlockos-apps" --resident &
 # The conversations of Sherlock (lot A-28h, ADR 0058): the service that runs his requests and
 # keeps them, for his application and the launcher. A second one finds the first and stops.
 [ -x "$0/sherlock-conversations" ] && keep "$0/sherlock-conversations" --serve &
+# Wireless earbuds (ADR 0073): the battery, the listening mode and wear of AirPods, published on
+# the session bus for the bar and Control Room. A second one finds the first and stops.
+[ -x "$0/sherlockos-earbuds" ] && keep "$0/sherlockos-earbuds" &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its

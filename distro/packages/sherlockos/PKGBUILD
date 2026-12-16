@@ -74,10 +74,11 @@ _target="${SHERLOCKOS_CARGO_TARGET_DIR:-target}"
 
 # The binaries of the workspace that the packages ship.
 _programs=(
-  compositor bar dock launcher apps clipboard-panel companion auth-agent notifications lock
-  autostart dynamic-lock
+  compositor bar dock launcher apps clipboard-panel companion auth-agent share-agent
+  notifications lock autostart dynamic-lock
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
+  earbuds
 )
 
 prepare() {
@@ -156,9 +157,13 @@ package_sherlockos-shell() {
   backup=(etc/pam.d/sherlockos-lock)
   cd "sherlockos-$pkgver"
   _install_programs bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
-    sherlockos-auth sherlockos-dynamic-lock \
+    sherlockos-auth sherlockos-share sherlockos-dynamic-lock \
     notifications sherlockos-lock sherlockos-autostart sherlock-app sherlock-conversations \
-    sherlockos-games
+    sherlockos-games sherlockos-earbuds
+  # The sharing agent (ADR 0072), started by the session bus when the bar first asks it; it
+  # offers nothing unless Owly (sherlockos-hardware) says the card can.
+  install -Dm644 desktop/share-agent/session/org.sherlockos.Share1.service \
+    "$pkgdir/usr/share/dbus-1/services/org.sherlockos.Share1.service"
   install -Dm755 desktop/compositor/session/sherlockos-session \
     "$pkgdir/usr/lib/sherlockos/sherlockos-session"
   install -Dm755 desktop/compositor/session/sherlockos-mode \
@@ -691,7 +696,7 @@ package_sherlockos-greeter() {
     "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-numlock.policy"
   # The keyring opens with the session (lot UX-04b): the program that adds two optional lines
   # to greetd's PAM service, and takes them out. The install recipe runs it on a new system,
-  # the migration 0016-login-keyring on one installed before; pacman keeps the file as it is
+  # the migration 0017-login-keyring on one installed before; pacman keeps the file as it is
   # changed (greetd lists it in its backup).
   install -Dm755 distro/packages/sherlockos/greeter/sherlockos-login-keyring \
     "$pkgdir/usr/lib/sherlockos/sherlockos-login-keyring"

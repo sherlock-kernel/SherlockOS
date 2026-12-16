@@ -64,6 +64,13 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
         program: tmp.0.join("no-sherlockos-update").into_os_string(),
         systemctl: tmp.0.join("no-systemctl").into_os_string(),
     };
+    // Never the sharing agent's file of this session (lot AD-07).
+    app.apple = crate::apple::Apple {
+        marker: Some(tmp.0.join("share-available")),
+        available: false,
+        read: None,
+        name: String::from("bench"),
+    };
     // Never the user's MCP servers nor Claude Desktop's (lot A-44).
     app.mcp = crate::mcp::Mcp::at(
         Some(tmp.0.join("config").join(sherlock_mcp::FILE)),
@@ -684,7 +691,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
             // « Éclairage du clavier » waits for a lit device (lot H-10): scenarios/keylight.rs.
             let shown: Vec<Page> = Page::ALL
                 .into_iter()
-                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
+                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
                 .collect();
             assert_eq!(entries.len(), shown.len(), "one entry per page shown");
             assert!(
@@ -755,7 +762,7 @@ fn in_theme(which: Theme) -> MutexGuard<'static, ()> {
 fn shown_pages() -> Vec<Page> {
     Page::ALL
         .into_iter()
-        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
         .collect()
 }
 
@@ -790,7 +797,8 @@ const SIZES: [((f32, f32), &str); 2] = [((1920.0, 1032.0), "wide"), ((520.0, 760
 
 /// The Bluetooth page (lot D-26o) with what BlueZ would give: a headset connected at 80 %, a
 /// mouse paired, a speaker around while the scan runs; then the question of a pairing. Both
-/// sizes, both themes: `bluetooth-<size>-<theme>`, `bluetooth-pairing-wide-dark`.
+/// sizes, both themes: `bluetooth-<size>-<theme>`, `bluetooth-pairing-wide-dark`; the headset
+/// as earbuds with their batteries and modes, `bluetooth-earbuds-wide-dark` (lot EB-04b).
 #[test]
 fn captures_of_the_bluetooth_page() {
     use crate::bluetooth::Msg;
@@ -847,6 +855,41 @@ fn captures_of_the_bluetooth_page() {
             assert!(path.exists(), "{}", path.display());
         }
         if which == Theme::Dark {
+            // Lot EB-04b: the headset connected is earbuds the session service talks to, the
+            // left at 82 %, the right at 15 %, the case charging; four modes, « Transparence ».
+            let entry = earbuds::bus::Entry {
+                device: String::from("/dev/1"),
+                family: String::from("apple"),
+                batteries: vec![
+                    (String::from("left"), 82, false),
+                    (String::from("right"), 15, false),
+                    (String::from("case"), 60, true),
+                ],
+                modes: ["off", "noise-cancellation", "transparency", "adaptive"]
+                    .map(String::from)
+                    .to_vec(),
+                mode: String::from("transparency"),
+                wear: (String::from("in-ear"), String::from("in-ear")),
+            };
+            let _ = app.update(Message::Bluetooth(Msg::Earbuds(vec![entry])));
+            app.settle();
+            let path = capture(&app, "bluetooth-earbuds-wide-dark", SIZES[0].0);
+            assert!(path.exists());
+            let messages: Vec<Message> = {
+                let mut ui = simulator(&app, SIZES[0].0);
+                ui.click("Réduction de bruit").expect("a mode is chosen");
+                ui.into_messages().collect()
+            };
+            assert!(
+                matches!(
+                    messages.as_slice(),
+                    [Message::Bluetooth(Msg::Mode(path, sherlock_ui::earbuds::Mode::NoiseCancellation))]
+                        if path == "/dev/1"
+                ),
+                "{messages:?}"
+            );
+            let _ = app.update(Message::Bluetooth(Msg::Earbuds(Vec::new())));
+            app.settle();
             let messages: Vec<Message> = {
                 let mut ui = simulator(&app, SIZES[0].0);
                 ui.click(t::CONNECT.get()).expect("the mouse connects");

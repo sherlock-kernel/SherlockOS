@@ -225,6 +225,66 @@ pub mod evidence {
     pub const FORGET_SERVER: Tr = Tr("evidence-forget-server");
     /// A network machine's menu, when it announces SFTP (lot E-35).
     pub const CONNECT_SFTP: Tr = Tr("evidence-connect-sftp");
+    /// The « Serveurs » page (lot E-38): its entry, search, headings, cards and empty state.
+    pub const ALL_SERVERS: Tr = Tr("evidence-all-servers");
+    pub const SERVERS_HINT: Tr = Tr("evidence-servers-hint");
+    pub const SERVERS_SEARCH: Tr = Tr("evidence-servers-search");
+    pub const SERVERS_FAVOURITES: Tr = Tr("evidence-servers-favourites");
+    pub const SERVERS_OTHERS: Tr = Tr("evidence-servers-others");
+    pub const SERVERS_CONNECTED: Tr = Tr("evidence-servers-connected");
+    pub const SERVERS_OPEN: Tr = Tr("evidence-servers-open");
+    pub const SERVERS_DISCONNECT: Tr = Tr("evidence-servers-disconnect");
+    pub const SERVERS_EMPTY_TITLE: Tr = Tr("evidence-servers-empty-title");
+    pub const SERVERS_EMPTY_LINE: Tr = Tr("evidence-servers-empty-line");
+    pub const SERVERS_KEYS: Tr = Tr("evidence-servers-keys");
+    pub fn servers_count(count: usize) -> String {
+        crate::t!("evidence-servers-count", count = count)
+    }
+    pub fn servers_no_match(query: &str) -> String {
+        crate::t!("evidence-servers-no-match", query = query)
+    }
+    /// The two panes (lot E-39).
+    pub const TWO_PANES: Tr = Tr("evidence-two-panes");
+    pub const COPY_ACROSS: Tr = Tr("evidence-copy-across");
+    pub const SIDE_UNREADABLE: Tr = Tr("evidence-side-unreadable");
+    pub const SIDE_KEYS: Tr = Tr("evidence-side-keys");
+    /// A server's folder (lot E-41).
+    pub const ADD_BOOKMARK: Tr = Tr("evidence-add-bookmark");
+    pub const REMOVE_BOOKMARK: Tr = Tr("evidence-remove-bookmark");
+    pub const OPEN_TERMINAL_HERE: Tr = Tr("evidence-open-terminal-here");
+    pub fn bookmarks_more(count: usize) -> String {
+        crate::t!("evidence-bookmarks-more", count = count)
+    }
+    /// The queue of transfers (lot E-40).
+    pub const TRANSFERS: Tr = Tr("evidence-transfers");
+    pub const TRANSFERS_NONE: Tr = Tr("evidence-transfers-none");
+    /// « Copie de 3 éléments vers « Documents » »: `what`, the items' count or the one's name.
+    pub fn transfer(moving: bool, what: &str, folder: &str) -> String {
+        match moving {
+            true => crate::t!("evidence-transfer-move", what = what, folder = folder),
+            false => crate::t!("evidence-transfer-copy", what = what, folder = folder),
+        }
+    }
+    /// « 12 Mo sur 40 Mo ».
+    pub fn transfer_bytes(done: u64, total: u64) -> String {
+        crate::t!(
+            "evidence-transfer-bytes",
+            done = super::size(done),
+            total = super::size(total)
+        )
+    }
+    pub const TRANSFER_WAITING: Tr = Tr("evidence-transfer-waiting");
+    pub const TRANSFER_PAUSED: Tr = Tr("evidence-transfer-paused");
+    pub const TRANSFER_DONE: Tr = Tr("evidence-transfer-done");
+    pub const TRANSFER_STOPPED: Tr = Tr("evidence-transfer-stopped");
+    pub const TRANSFER_FAILED: Tr = Tr("evidence-transfer-failed");
+    pub const PAUSE: Tr = Tr("evidence-pause");
+    pub const RESUME: Tr = Tr("evidence-resume");
+    pub const RETRY: Tr = Tr("evidence-retry");
+    pub const REMOVE_TRANSFER: Tr = Tr("evidence-remove-transfer");
+    pub const CLEAR_FINISHED: Tr = Tr("evidence-clear-finished");
+    /// A server gone in the middle of a transfer: gvfs answers « not connected ».
+    pub const SERVER_LOST: Tr = Tr("evidence-server-lost");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");

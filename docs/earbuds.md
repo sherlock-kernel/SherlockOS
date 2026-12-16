@@ -115,9 +115,104 @@ device goes. `src/bus.rs`: an entry there and back, and one whose fields do not 
 the entry read; a mode offered reaching its device's driver; a mode not offered, an unknown device,
 a device gone, refused with nothing sent.
 
+## The session service (`sherlockos-earbuds`, lot EB-03c)
+
+Started and kept by `sherlockos-session` in the desktop mode, like the bar; installed in
+`/usr/lib/sherlockos` by the package `sherlockos-shell`. It runs as the user, with no privilege,
+and logs to the session's log. A second one finds the name `org.sherlockos.Earbuds` taken and
+stops.
+
+**Its loop** (`earbuds::service::serve`): BlueZ's objects read at the start, then again at each
+change BlueZ announces (`system_services::bluetooth::changes`), 300 ms after the first of a burst
+(`candidates_of`); BlueZ absent means no candidates. For each `Open` of the supervisor, a thread
+opens the channel (`link::l2cap`) and drives it; each state it reports becomes the device's entry,
+with `Changed`; when it ends, the entry goes, with `Changed`, and the supervisor says when to try
+again. A thread of a channel closed before is never taken for the one opened after it to the same
+device. The candidates and the way to open a channel are given to `serve`, so that the tests give
+their own.
+
+**Tests.** `tests/service.rs`: the service on its own `dbus-daemon`, candidates given by the test,
+fake AirPods behind each channel: the entry published with its signal; a mode taken, one refused;
+the earbuds leaving: the entry gone, the channel closed. A channel that fails tried again 2 s
+later, nothing published for it. `compositor/tests/session.rs`: the session starts it.
+
+**Not tried for real.** The service in a real session against the real BlueZ, the reconnection
+after the earbuds go into their case and out, and two pairs at once.
+
+## The control centre (lot EB-04a)
+
+In the control centre's Bluetooth devices, under the line of connected earbuds the service talks
+to: the batteries of the parts it knows (« Gauche », « Droite », « Boîtier », or « Casque » for a
+single one), each with the kit's battery gauge, a bolt while it charges and its percentage, amber
+at 20 % and under when it does not charge; then « Mode d'écoute » with the current mode's full
+name, and the modes offered as a segmented control with short names (« Désactivé »,
+« Réduction », « Transparence », « Adaptatif »). A part the earbuds do not report is not shown;
+nothing is shown for a device the service does not talk to, nor when the service is absent: the
+line stays what BlueZ says.
+
+The drawing is shared with Control Room (`sherlock_ui::earbuds`: `batteries`, `modes`, the texts
+in `locales/<lang>/earbuds.ftl`). The bar reads `Devices()` when the panel opens and at each
+`Changed`, or when the service starts or stops, while the control centre is open
+(`bar::quick::earbuds::watch`). A mode chosen is shown at once and sent with `SetMode`; the
+segments wait until the earbuds confirm it or report another; refused, the mode goes back and
+the line says « Impossible de changer le mode d'écoute. Vérifie que les écouteurs sont dans tes
+oreilles. ».
+
+**Tests.** `bar/tests/render.rs`: `bluetooth-earbuds` and `bluetooth-earbuds-light`, earbuds
+connected with the left at 82 %, the right at 15 % (amber), the case charging at 60 %, four
+modes and « Transparence ». `sherlock-ui`: every text in both languages.
+
+**Not tried for real.** The panel against the real service and real earbuds: how fast a mode
+chosen shows as confirmed, and the levels as the earbuds report them.
+
+## Control Room's Bluetooth page (lot EB-04b)
+
+Under a connected paired device the service talks to, between its name and its buttons: the same
+batteries as in the control centre, then « Mode d'écoute » over the segmented control with the
+modes' full names. The page reads `Devices()` when it opens and follows `Changed` (and the service
+starting or stopping) while it is open, beside BlueZ's changes; a mode is asked as in the
+control centre, and a refusal shows in red under the control.
+
+**Tests.** `control-room` scenario `captures_of_the_bluetooth_page`:
+`control-room-bluetooth-earbuds-wide-dark`, and a click on « Réduction de bruit » asks that mode
+of the right device.
+
+**Not tried for real.** As for the control centre.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
 what must be seen.
 
-- EB-02, EB-03a, EB-03b: nothing to try by hand, no program of their own yet.
+- EB-02, EB-03a, EB-03b: nothing to try by hand, no program of their own.
+- EB-03c, the service:
+  1. Install the update, log out and in. `pgrep -a sherlockos-earbud` shows one process.
+  2. Put the AirPods in the ears; wait for the connection sound.
+  3. `busctl --user call org.sherlockos.Earbuds /org/sherlockos/Earbuds org.sherlockos.Earbuds Devices`:
+     one entry, `apple`, the left and right batteries as an iPhone shows them, the case absent,
+     the current mode, `in-ear` twice.
+  4. `busctl --user monitor org.sherlockos.Earbuds` in a terminal; take one earbud out: a
+     `Changed` within a second, the entry says `out` for one of them.
+  5. `busctl --user call org.sherlockos.Earbuds /org/sherlockos/Earbuds org.sherlockos.Earbuds SetMode ss <path> noise-cancellation`
+     (`<path>` from step 3): the noise cancellation comes on, and the entry says so within
+     about a second.
+  6. Change the mode from the stem: the entry follows.
+  7. Put both earbuds in the case and close it: the entry goes. Take them out again: it comes
+     back without restarting anything.
+  8. `~/.local/state/sherlockos/session.log`: no line about the earbuds repeated in a loop.
+- EB-04a, the control centre:
+  1. With the AirPods in the ears, open the control centre, then « Bluetooth »: under the
+     AirPods' line, « Gauche » and « Droite » with their levels, the same as step 3 above.
+  2. Put one earbud in the case with the lid open: « Boîtier » appears with its level, and a
+     bolt on the earbud that charges.
+  3. Click « Réduction »: it is chosen at once, the noise cancellation comes on, and « Mode
+     d'écoute » says « Réduction de bruit ». Change the mode from the stem: the control follows
+     within about a second, the panel open.
+  4. Stop the service (`pkill sherlockos-earbud`): the batteries and the modes go, the line
+     stays; it comes back by itself once the session restarts the service.
+- EB-04b, Control Room:
+  1. With the AirPods in the ears, open Control Room › Bluetooth: under the AirPods, their
+     batteries as in the control centre, then the four modes with their full names.
+  2. Click « Réduction de bruit »: the noise cancellation comes on; change the mode from the
+     stem: the page follows within about a second.
+  3. Disconnect the AirPods from the page: the batteries and the modes go with the connection.

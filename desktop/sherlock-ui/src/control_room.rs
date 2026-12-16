@@ -390,6 +390,11 @@ pub mod texts {
     pub const MCP_COMMAND: Tr = Tr("cr-mcp-command");
     pub const MCP_ENV: Tr = Tr("cr-mcp-env");
     pub const MCP_ENV_PLACEHOLDER: Tr = Tr("cr-mcp-env-placeholder");
+    pub const MCP_TOKEN: Tr = Tr("cr-mcp-token");
+    pub const MCP_TOKEN_PLACEHOLDER: Tr = Tr("cr-mcp-token-placeholder");
+    pub const MCP_BAD_ADDRESS: Tr = Tr("cr-mcp-bad-address");
+    pub const MCP_BAD_TOKEN: Tr = Tr("cr-mcp-bad-token");
+    pub const MCP_TOKEN_NOT_KEPT: Tr = Tr("cr-mcp-token-not-kept");
     pub const MCP_SAVE: Tr = Tr("cr-mcp-save");
     pub const MCP_BAD_COMMAND: Tr = Tr("cr-mcp-bad-command");
     pub const MCP_BAD_ENV: Tr = Tr("cr-mcp-bad-env");
@@ -408,9 +413,10 @@ pub mod texts {
         crate::t!("cr-mcp-failed", error = error)
     }
 
-    /// A remote server, kept and not started.
-    pub fn mcp_url(url: &str) -> String {
-        crate::t!("cr-mcp-url", url = url)
+    /// The label of a server's token in the keyring (lot A-57), as the keyring's own window
+    /// shows it.
+    pub fn mcp_token_label(name: &str) -> String {
+        crate::t!("cr-mcp-token-label", name = name)
     }
 
     /// What « Importer de Claude Desktop » took.
@@ -901,6 +907,34 @@ pub mod texts {
     /// A point of a curve: a temperature and the speed asked.
     pub fn fan_point(temp: u32, percent: u32) -> String {
         crate::t!("cr-fan-point", temp = temp, percent = percent)
+    }
+
+    // The « Appareils Apple » page (lot AD-07).
+    pub const APPLE: Tr = Tr("cr-apple");
+    pub const APPLE_ABOUT: Tr = Tr("cr-apple-about");
+    pub const APPLE_NONE: Tr = Tr("cr-apple-none");
+    pub const APPLE_RECEIVE_CARD: Tr = Tr("cr-apple-receive-card");
+    pub const APPLE_THIS_CARD: Tr = Tr("cr-apple-this-card");
+    pub const APPLE_RECEIVE: Tr = Tr("cr-apple-receive");
+    pub const APPLE_RECEIVE_NOW: Tr = Tr("cr-apple-receive-now");
+    pub const APPLE_STOP: Tr = Tr("cr-apple-stop");
+    pub const APPLE_CLOSED: Tr = Tr("cr-apple-closed");
+    pub const APPLE_BUSY: Tr = Tr("cr-apple-busy");
+    pub const APPLE_WIFI_CUT: Tr = Tr("cr-apple-wifi-cut");
+    pub const APPLE_WIFI_KEPT: Tr = Tr("cr-apple-wifi-kept");
+    pub const APPLE_NAME: Tr = Tr("cr-apple-name");
+    pub const APPLE_NAME_HELP: Tr = Tr("cr-apple-name-help");
+    pub const APPLE_WHO: Tr = Tr("cr-apple-who");
+    pub const APPLE_WHO_HELP: Tr = Tr("cr-apple-who-help");
+    pub const APPLE_EVERYONE: Tr = Tr("cr-apple-everyone");
+    pub const APPLE_FOLDER: Tr = Tr("cr-apple-folder");
+    pub const APPLE_FOLDER_HELP: Tr = Tr("cr-apple-folder-help");
+    pub const APPLE_DOWNLOADS: Tr = Tr("cr-apple-downloads");
+    pub const APPLE_WORDS: Tr = Tr("cr-apple-words");
+
+    /// The receiving window, open for `minutes` more.
+    pub fn apple_open(minutes: u64) -> String {
+        crate::t!("cr-apple-open", minutes = minutes)
     }
 
     /// A fan the chip does not name: its number.

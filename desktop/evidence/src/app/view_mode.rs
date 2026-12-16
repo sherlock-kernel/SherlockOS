@@ -112,10 +112,7 @@ impl App {
     /// Width of the listing's content.
     pub fn content_width(&self) -> f32 {
         let panes = self.panes();
-        (self.size.width
-            - panes.sidebar_width()
-            - panes.preview_width()
-            - 2.0 * metrics::LIST_PADDING)
+        (self.size.width - panes.left_width() - panes.preview_width() - 2.0 * metrics::LIST_PADDING)
             .max(0.0)
     }
 
