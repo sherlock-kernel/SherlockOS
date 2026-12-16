@@ -300,7 +300,10 @@ pub fn menu_item(theme: &Theme, status: button::Status) -> button::Style {
 /// What a pressed menu entry lies on. On a light menu, a deeper selection blue: the press veil
 /// is as light as the selection there and would not say the press. On a dark menu, the press
 /// veil: a deeper blue would drop the shortcut's grey below a 4.5 contrast.
-fn menu_pressed(p: &Palette) -> Color {
+///
+/// Also what a selected row of a list lies on under a press (the launcher, the applications'
+/// grid), lot UX-32c: the selection's color would not say it.
+pub fn menu_pressed(p: &Palette) -> Color {
     match p.window.luminance() > 0.5 {
         true => deeper(p.selected_row),
         false => p.pressed,
@@ -311,7 +314,9 @@ fn menu_pressed(p: &Palette) -> Color {
 pub fn menu_item_open(theme: &Theme, status: button::Status) -> button::Style {
     let p = palette(theme);
     match status {
-        button::Status::Disabled => menu_item(theme, status),
+        // Opened by the pointer that is over it (the bar's menus), it still says a press
+        // (lot UX-32c).
+        button::Status::Disabled | button::Status::Pressed => menu_item(theme, status),
         _ => button_style(
             Some(p.selected_row),
             p.text_primary,

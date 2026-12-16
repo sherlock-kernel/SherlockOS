@@ -342,10 +342,26 @@ palette's rows and its « Modifier », the new tab's button and its menu, the ho
 rows, the servers' button of the tab bar, a host's « Aucune » color; in Supplies, the cards
 and the tiles; in the clipboard's panel, its rows, the pin and the bin of a row, its
 clearing button (still when there is nothing to clear); in Sherlock's application, the conversation's title and a
-folded step; in Evidence, a server's card and its star. Left as they are: a tab (it is a
-selection: its color says it), a link drawn as a text, the launcher's rows (the launcher
-closes on the click), and the programs that are not windows of an application (the bar, the
-lock, the login screen, the game mode with its own focus scale).
+folded step; in Evidence, a server's card and its star.
+
+The rest, lot UX-32c (« every click gives feedback »):
+
+| Where | What sinks, and its color under a press |
+| --- | --- |
+| The lock screen, the login screen | The field's eye and arrow, « Revenir à ta session », the round buttons (sleep, restart, power off, switch user), the users' pills, the way back, the sessions' segments, the keyboard's pill, the administrator's arrow; « Annuler » and « Autres sessions » as links. Each takes `lock::screen::Colors::button_pressed` (the palette's press veil), where its press was its hover |
+| The bar | The notification centre's entries (`pressable_area`), « 2 de plus » (`text_link`), the media card's player dots and its picture and title, the account's header of the menu. A menu entry under the pointer (`ui::open`) says a press now: `theme::menu_item_open` takes the press color as `menu_item` does |
+| The notifications | A pile's « 2 autres notifications » and « Afficher moins » (`text_link`); the actions already sank (UX-32) |
+| The dock | An application's icon under the button: dimmed to `dock::PRESS_OPACITY` (0.65), as the Dock of macOS darkens it, and sunk to `decorations::PRESS_SCALE` from its edge; shown for `dock::PRESS_HELD` (180 ms) at least, so that a quick click is seen; dimmed only under « Réduire les animations ». The items of a fanned stack (`pressable_area`) |
+| The launcher, the applications' grid | A result's row; a cell and a row of the grid. A selected row under a press takes `theme::menu_pressed`, where it kept the selection's color |
+| The others | Evidence's tag dots, the authorization sheet's « Détails », the installer's choices (a chosen one says the press too) and its networks, « Ouvrir avec »'s entries, the share sheet's devices, Supplies' line of an update and the homepage's link |
+
+Two helpers for what has no press color of its own: `component::pressable_area(content,
+radius)` (the sink and the palette's press veil, nothing drawn at rest) for a `mouse_area`
+around a picture and a title, and `component::text_link(text, message)` for a line of text
+that acts (secondary grey, primary under the pointer, back to grey and sunk under a press).
+
+Left as they are: a tab (it is a selection: its color says it), a file of Evidence (the
+selection says it, as in Finder), the companion (it is dragged), and the game mode, lot UX-32d.
 
 **The states told apart.** `tests/press.rs` holds, for ten styles in both themes, that at
 rest, hovered, pressed and disabled never look the same, and that the press changes the fill
