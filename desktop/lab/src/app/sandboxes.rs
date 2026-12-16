@@ -121,6 +121,10 @@ pub enum Bac {
     Send,
     SendChosen(Result<Option<PathBuf>, String>),
     Sent(Result<String, Failure>),
+    /// Files dropped on the window from Evidence (lot L-33), sent into the open folder; how
+    /// many went, when more than one.
+    Dropped(Vec<PathBuf>),
+    SentMany(Result<usize, Failure>),
     Download(String),
     Downloaded(Result<PathBuf, Failure>),
     /// « Exporter » (lot L-29): the sandbox written to the downloads folder, and where.
@@ -594,6 +598,19 @@ impl Sandboxes {
 
     pub fn get(&self, name: &str) -> Option<&Sandbox> {
         self.listed()?.iter().find(|s| s.name() == name)
+    }
+
+    /// Whether files dropped on the window go somewhere now (lot L-33): a running sandbox's
+    /// « Fichiers » shows a folder, and no copy is under way.
+    pub fn takes_files(&self) -> bool {
+        let Some(page) = &self.page else {
+            return false;
+        };
+        page.tab == Tab::Files
+            && page.files.as_ref().is_some_and(|f| f.copying.is_none())
+            && self
+                .get(&page.name)
+                .is_some_and(|b| b.state == State::Running)
     }
 
     /// The engine can make sandboxes (a microVM, or a container said as such).
@@ -1248,21 +1265,11 @@ impl App {
                     |chosen| Message::Sandbox(Bac::SendChosen(chosen)),
                 );
             }
-            Bac::SendChosen(Ok(Some(file))) => {
-                let Some((name, files)) = page_files(s) else {
-                    return Task::none();
-                };
-                if files.copying.is_some() {
-                    return Task::none();
-                }
-                files.copying = Some(Transfer::Send);
-                files.said = None;
-                let dir = files.dir.clone();
-                let engine = s.engine.clone();
-                return Task::perform(async move { engine.put(&name, &file, &dir) }, |sent| {
-                    Message::Sandbox(Bac::Sent(sent))
-                });
+            Bac::SendChosen(Ok(Some(file))) => return self.send(vec![file]),
+            Bac::Dropped(paths) if s.takes_files() && !paths.is_empty() => {
+                return self.send(paths);
             }
+            Bac::Dropped(_) => {}
             Bac::Export(name) => {
                 if s.busy.is_some() || s.get(&name).is_none() {
                     return Task::none();
@@ -1349,20 +1356,10 @@ impl App {
                 );
             }
             Bac::Sent(sent) => {
-                let user = self.user.clone();
-                let Some((_, files)) = page_files(s) else {
-                    return Task::none();
-                };
-                files.copying = None;
-                let read = sent.is_ok();
-                files.said = Some(
-                    sent.map(|path| sherlock_ui::lab::text::sbx_sent(&path))
-                        .map_err(|f| sandbox_engine::text::failure(&f, &user)),
-                );
-                if read {
-                    let dir = files.dir.clone();
-                    return self.open_dir(dir);
-                }
+                return self.sent(sent.map(|path| sherlock_ui::lab::text::sbx_sent(&path)));
+            }
+            Bac::SentMany(sent) => {
+                return self.sent(sent.map(sherlock_ui::lab::text::sbx_sent_many));
             }
             Bac::Downloaded(taken) => {
                 let user = self.user.clone();
@@ -1433,6 +1430,53 @@ impl App {
             },
             |(name, read)| Message::Sandbox(Bac::Logs(name, read)),
         )
+    }
+
+    /// `paths` of the machine sent, one after the other, into the open folder of the page's
+    /// files tab, off the interface thread: one copy at a time.
+    fn send(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
+        let s = &mut self.sandboxes;
+        let engine = s.engine.clone();
+        let Some((name, files)) = page_files(s) else {
+            return Task::none();
+        };
+        if files.copying.is_some() {
+            return Task::none();
+        }
+        files.copying = Some(Transfer::Send);
+        files.said = None;
+        let dir = files.dir.clone();
+        if let [file] = &paths[..] {
+            let file = file.clone();
+            return Task::perform(async move { engine.put(&name, &file, &dir) }, |sent| {
+                Message::Sandbox(Bac::Sent(sent))
+            });
+        }
+        Task::perform(
+            async move {
+                for file in &paths {
+                    engine.put(&name, file, &dir)?;
+                }
+                Ok(paths.len())
+            },
+            |sent| Message::Sandbox(Bac::SentMany(sent)),
+        )
+    }
+
+    /// A copy into the sandbox done: what it did, said; its folder read again.
+    fn sent(&mut self, sent: Result<String, Failure>) -> Task<Message> {
+        let user = self.user.clone();
+        let Some((_, files)) = page_files(&mut self.sandboxes) else {
+            return Task::none();
+        };
+        files.copying = None;
+        let read = sent.is_ok();
+        files.said = Some(sent.map_err(|f| sandbox_engine::text::failure(&f, &user)));
+        if !read {
+            return Task::none();
+        }
+        let dir = files.dir.clone();
+        self.open_dir(dir)
     }
 
     /// The page's files tab on `dir`, read off the interface thread while the sandbox runs.

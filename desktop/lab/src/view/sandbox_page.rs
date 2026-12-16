@@ -240,7 +240,8 @@ impl App {
         facts.into()
     }
 
-    /// « Fichiers »: the folder's path, « Dossier parent » and « Envoyer un fichier… »; its
+    /// « Fichiers »: the folder's path, « Dossier parent » and « Envoyer un fichier… », or files
+    /// dropped from Evidence (lot L-33); its
     /// entries, folders first: a folder opens on a click, each entry has « Télécharger »
     /// (copied to the downloads folder); what the last copy did. A stopped sandbox is started
     /// first.
@@ -278,7 +279,10 @@ impl App {
         ]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);
-        let mut lines = column![bar].spacing(metrics::GAP_ICON);
+        // Files dragged from Evidence onto the window go into this folder (lot L-33): said
+        // under the bar, so the drop is found without being guessed.
+        let mut lines =
+            column![bar, ui::description(t::SBX_DROP_HINT.get())].spacing(metrics::GAP_ICON);
         match (&files.copying, &files.said) {
             (Some(copying), _) => {
                 let said = match copying {

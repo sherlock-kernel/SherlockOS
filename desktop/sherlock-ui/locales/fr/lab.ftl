@@ -206,10 +206,15 @@ lab-sbx-files-more = Et { $count } de plus, non affichés.
 lab-sbx-up = Dossier parent
 lab-sbx-send = Envoyer un fichier…
 lab-sbx-send-title = Fichier à envoyer dans le bac à sable
+lab-sbx-drop-hint = Ou glisse des fichiers ici depuis Evidence : ils sont copiés dans ce dossier.
 lab-sbx-download = Télécharger
 lab-sbx-sending = Envoi…
 lab-sbx-downloading = Copie…
 lab-sbx-sent = Envoyé dans { $path }.
+lab-sbx-sent-many = { $count ->
+    [one] 1 fichier envoyé dans ce dossier.
+   *[other] { $count } fichiers envoyés dans ce dossier.
+}
 lab-sbx-downloaded = Copié dans { $path }.
 lab-sbx-folder-entry = Dossier
 

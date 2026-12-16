@@ -217,6 +217,8 @@ pub mod text {
     pub const SBX_UP: Tr = Tr("lab-sbx-up");
     pub const SBX_SEND: Tr = Tr("lab-sbx-send");
     pub const SBX_SEND_TITLE: Tr = Tr("lab-sbx-send-title");
+    /// Under « Fichiers »'s bar: files dragged from Evidence are taken (lot L-33).
+    pub const SBX_DROP_HINT: Tr = Tr("lab-sbx-drop-hint");
     pub const SBX_DOWNLOAD: Tr = Tr("lab-sbx-download");
     pub const SBX_SENDING: Tr = Tr("lab-sbx-sending");
     pub const SBX_DOWNLOADING: Tr = Tr("lab-sbx-downloading");
@@ -317,6 +319,11 @@ pub mod text {
     /// « Envoyé dans /projet/notes.txt. »
     pub fn sbx_sent(path: &str) -> String {
         crate::t!("lab-sbx-sent", path = path)
+    }
+
+    /// « 3 fichiers envoyés dans ce dossier. »: files dropped from Evidence (lot L-33).
+    pub fn sbx_sent_many(count: usize) -> String {
+        crate::t!("lab-sbx-sent-many", count = count)
     }
 
     /// « Copié dans ~/Téléchargements/notes.txt. »
