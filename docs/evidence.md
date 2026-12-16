@@ -455,9 +455,25 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   needs no help from gvfs; « Reprendre » goes on where it was. « Annuler » takes a waiting one
   out of the list, or stops the one under way (nothing half-written left). A failed one says
   why under its title (« Le serveur ne répond plus. » for a server gone, « Ce fichier n'existe
-  plus. »…) and « Réessayer » puts it back in the queue, from the start; « Retirer » and
-  « Effacer les terminés » clear the list. A rename on the same disk is not paused: it is
-  instant. Captures: `evidence-transfers-{dark-1366,light-720}`.
+  plus. »…) and « Réessayer » puts it back in the queue; « Retirer » and « Effacer les
+  terminés » clear the list. Captures: `evidence-transfers-{dark-1366,light-720}`.
+- What the queue keeps (lot E-44, `transfer_saved`, `transfer_job`). Tried again, a transfer
+  goes on after what it did: the items handled are counted one by one, and a move passes over
+  an item no longer in its place whose name is in the destination, so a move called off
+  partway no longer fails on the items it moved with « Ce fichier n'existe plus. ». A move on
+  one disk is a rename, instant: its sizes are not counted, its row says « Même disque : déplacé
+  d'un coup, sans pause possible. » and « En cours », without « Pause » (« Annuler » stops it
+  before its next item). The transfers not over (waiting, under way, left from last time) are
+  kept in `$XDG_STATE_HOME/sherlockos/evidence-transfers`, rewritten atomically
+  (`mime_apps::file`) at each change of the queue and, while one runs, at most once a second
+  as its items are handled; the file goes when nothing is left. One block per transfer: `copy`
+  or `move`, how taken names are handled, the destination's address, then the addresses of
+  the items left, as `text/uri-list` writes them; for a copy cut in the middle of an item,
+  `partial` and that item, which goes to the trash before the copy goes on (on a server, which
+  has no trash, it is deleted: only the copy wrote it). At the next start they are in the list,
+  open, « Interrompu à la fermeture », with « Reprendre » and « Abandonner »; nothing starts by
+  itself. Only the window started without a folder keeps the file, as for its tabs. Capture:
+  `evidence-transfers-resume-{dark-1366,light-720}`.
 - Views (lot E-13a), as in the Finder: four buttons of icons in the toolbar, after back and
   forward (« Icônes », « Liste », « Colonnes », « Galerie », a thumb sliding to the one
   shown), the « Vue » submenu, and Ctrl+1 to Ctrl+4 choose how the folder shows. The grid of

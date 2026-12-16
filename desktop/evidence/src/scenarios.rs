@@ -5524,6 +5524,159 @@ fn transfers_wait_their_turn_and_a_failed_one_is_tried_again() {
     assert_eq!(left, [under_way]);
 }
 
+/// Lot E-44: a move called off partway goes on without the items it moved, where it failed
+/// on them with « Ce fichier n'existe plus. »; a move on one disk says it is instant, without
+/// « Pause »; the transfers left when Evidence closes are kept in their file and offered again
+/// at the next start, resumed (the half-written item to the trash) or given up.
+#[test]
+fn transfers_go_on_after_what_they_did_and_outlive_the_window() {
+    use crate::app::TransferMessage;
+    use crate::transfer_job::Taken;
+    use crate::transfer_queue::State;
+
+    let mut bench = Bench::new("transfers-resume");
+    let (project, src) = (bench.path("projet"), bench.path("projet/src"));
+    let names = ["un.txt", "deux.txt", "trois.txt"];
+    for name in names {
+        fs::write(project.join(name), name).expect("write");
+    }
+    let sources: Vec<PathBuf> = names.iter().map(|n| project.join(n)).collect();
+    // Called off after its first item. In the queue directly: the move here ends before it
+    // could be called off.
+    let id = bench
+        .app
+        .queue
+        .push(sources.clone(), src.clone(), true, Taken::KeepBoth);
+    let job = bench.app.queue.start_next().expect("started");
+    fs::rename(&sources[0], src.join("un.txt")).expect("moved");
+    job.progress.stop();
+    bench.send(Message::Transfers(TransferMessage::Over(
+        id,
+        Err("Interrompu".into()),
+        None,
+    )));
+    assert_eq!(
+        bench.app.queue.get(id).map(|j| j.state.clone()),
+        Some(State::Stopped)
+    );
+    bench.send(Message::Transfers(TransferMessage::Retry(id)));
+    assert_eq!(
+        bench.app.queue.get(id).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    for name in names {
+        assert_eq!(read(&src.join(name)), name);
+    }
+    assert!(!src.join("un (copie).txt").exists());
+
+    // Back on the same disk: a rename, said instant.
+    bench.send(Message::Taken(
+        vec![src.join("un.txt")],
+        project.clone(),
+        true,
+        Vec::new(),
+    ));
+    let back = bench.app.queue.jobs.last().expect("the move");
+    assert!(back.instant && back.state == State::Done);
+    bench.send(Message::Transfers(TransferMessage::ClearFinished));
+
+    // Evidence closes while a copy writes a.txt, another copy waiting: both kept.
+    let file = bench.path("state/sherlockos/evidence-transfers");
+    bench.app.transfers_file = Some(file.clone());
+    let a = project.join("a.txt");
+    let local = bench
+        .app
+        .queue
+        .push(vec![a.clone()], src.clone(), false, Taken::KeepBoth);
+    let photos: Vec<PathBuf> = ["vacances.jpg", "plage.jpg", "port.jpg"]
+        .iter()
+        .map(|n| PathBuf::from("/home/moi/Images").join(n))
+        .collect();
+    let nas = PathBuf::from("/run/user/1000/gvfs/sftp:host=nas/srv/photos");
+    bench
+        .app
+        .queue
+        .push(photos.clone(), nas.clone(), false, Taken::KeepBoth);
+    let running = bench.app.queue.start_next().expect("the copy");
+    assert_eq!(running.id, local);
+    fs::write(src.join("a.txt"), "cont").expect("half-written");
+    running.progress.writing_for_tests(Some(&src.join("a.txt")));
+    // Kept when the queue changes, and while a transfer runs.
+    bench.send(Message::Frame(std::time::Instant::now()));
+    let kept = crate::transfer_saved::read(&file);
+    assert_eq!(kept.len(), 2);
+    assert_eq!(
+        kept[0].partial.as_deref(),
+        Some(src.join("a.txt").as_path())
+    );
+    assert_eq!(kept[1].sources, photos);
+
+    // The next start: both offered, the list open; a move on one disk under way beside.
+    let mut next = Bench::new("transfers-next");
+    next.app.restore_transfers(file.clone());
+    assert!(next.app.transfers_open);
+    let left: Vec<State> = next
+        .app
+        .queue
+        .jobs
+        .iter()
+        .map(|j| j.state.clone())
+        .collect();
+    assert_eq!(left, [State::Interrupted, State::Interrupted]);
+    let (resumed, dropped) = (next.app.queue.jobs[0].id, next.app.queue.jobs[1].id);
+    let report = PathBuf::from("/home/moi/Documents/rapport annuel.pdf");
+    let renaming = next.app.queue.push(
+        vec![report],
+        PathBuf::from("/home/moi/Archives"),
+        true,
+        Taken::KeepBoth,
+    );
+    next.app.queue.get_mut(renaming).expect("there").instant = true;
+    let moving = next.app.queue.start_next().expect("the move");
+    next.app.progress = Some(moving.progress.clone());
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        next.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        next.app.settle();
+        let _ = capture_at(
+            &next.app,
+            &format!("evidence-transfers-resume-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // The move on one disk: no « Pause » to press.
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let view = next.app.transfers_layer().expect("open");
+    let mut ui = simulator::Simulator::with_size(settings, (720.0, 460.0), view);
+    use sherlock_ui::texts::evidence as t;
+    assert!(ui.find(t::TRANSFER_INSTANT.get()).is_ok());
+    assert!(ui.find(t::ABANDON.get()).is_ok());
+    assert!(ui.find(t::PAUSE.get()).is_err(), "nothing to pause");
+    drop(ui);
+    next.app.queue.finish(renaming, Ok(()));
+    next.app.progress = None;
+    // « Reprendre »: the half-written a.txt to the trash, the copy whole, under its name.
+    next.send(Message::Transfers(TransferMessage::Retry(resumed)));
+    assert_eq!(
+        next.app.queue.get(resumed).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    assert_eq!(read(&src.join("a.txt")), "contenu de a");
+    assert!(!src.join("a (copie).txt").exists());
+    // « Abandonner »: nothing left, the file goes.
+    next.send(Message::Transfers(TransferMessage::Remove(dropped)));
+    assert!(next.app.queue.get(dropped).is_none());
+    assert!(!file.exists());
+}
+
 /// Lot E-43: a saved server changed, starred and removed from « Serveurs », in the vault and
 /// OpenSSH's file Inquiry reads; Evidence's connections in the vault's history.
 #[test]

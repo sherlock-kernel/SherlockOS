@@ -1,6 +1,8 @@
 //! The list of transfers (lot E-40): over the window's bottom right corner, above the status
 //! bar; each copy or move with what it carries and where, its bar and its bytes, its state in
 //! words, and its buttons: « Pause » or « Reprendre », « Annuler », « Réessayer », « Retirer ».
+//! A move on one disk says it is instant, without « Pause »; one left when Evidence closed
+//! offers « Reprendre » and « Abandonner » (lot E-44).
 
 use iced::widget::{Column, column, container, mouse_area, opaque, row, space, stack};
 use iced::{Alignment, Element, Length, Padding};
@@ -41,7 +43,7 @@ fn small<'a>(content: impl Into<String>, tint: color::Color) -> Element<'a, Mess
 
 impl App {
     /// The list over the window, a press outside closing it; `None` while closed.
-    pub(super) fn transfers_layer(&self) -> Option<Element<'_, Message>> {
+    pub(crate) fn transfers_layer(&self) -> Option<Element<'_, Message>> {
         if !self.transfers_open {
             return None;
         }
@@ -103,11 +105,14 @@ fn transfer_row(job: &Job) -> Element<'_, Message> {
     let paused = job.progress.paused();
     let state = match &job.state {
         State::Running if paused => t::TRANSFER_PAUSED.get().to_owned(),
+        // A rename has no bytes to count.
+        State::Running if job.is_instant() => t::TRANSFER_RUNNING.get().to_owned(),
         State::Running => format!("{}\u{a0}%", (fraction * 100.0).round()),
         State::Waiting => t::TRANSFER_WAITING.get().to_owned(),
         State::Done => t::TRANSFER_DONE.get().to_owned(),
         State::Stopped => t::TRANSFER_STOPPED.get().to_owned(),
         State::Failed(_) => t::TRANSFER_FAILED.get().to_owned(),
+        State::Interrupted => t::TRANSFER_INTERRUPTED.get().to_owned(),
     };
     let state_tint = match job.state {
         State::Failed(_) => palette.salmon_text,
@@ -120,7 +125,11 @@ fn transfer_row(job: &Job) -> Element<'_, Message> {
     .spacing(metrics::GAP_ICON)
     .align_y(Alignment::Center);
     let mut rows = Column::new().push(top).spacing(metrics::GAP_ICON);
-    if job.state == State::Running {
+    let instant = job.is_instant();
+    if instant && matches!(job.state, State::Waiting | State::Running) {
+        rows = rows.push(small(t::TRANSFER_INSTANT.get(), palette.text_tertiary));
+    }
+    if job.state == State::Running && !instant {
         let done = job.progress.done.load(std::sync::atomic::Ordering::Relaxed);
         let total = job
             .progress
@@ -140,6 +149,10 @@ fn transfer_row(job: &Job) -> Element<'_, Message> {
     let id = job.id;
     let button = |label: &'static str, message| ui::secondary_button(label, Some(send(message)));
     let buttons: Vec<Element<'_, Message>> = match job.state {
+        // Renamed at once: nothing to pause.
+        State::Running if instant => {
+            vec![button(t::CANCEL.get(), TransferMessage::Cancel(id)).into()]
+        }
         State::Running => vec![
             match paused {
                 true => button(t::RESUME.get(), TransferMessage::Pause(id, false)),
@@ -147,6 +160,10 @@ fn transfer_row(job: &Job) -> Element<'_, Message> {
             }
             .into(),
             button(t::CANCEL.get(), TransferMessage::Cancel(id)).into(),
+        ],
+        State::Interrupted => vec![
+            button(t::ABANDON.get(), TransferMessage::Remove(id)).into(),
+            button(t::RESUME.get(), TransferMessage::Retry(id)).into(),
         ],
         State::Waiting => vec![button(t::CANCEL.get(), TransferMessage::Cancel(id)).into()],
         State::Failed(_) | State::Stopped => vec![
