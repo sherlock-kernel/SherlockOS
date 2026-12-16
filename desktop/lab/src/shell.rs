@@ -35,12 +35,20 @@ fn window() -> IcedXdgWindowSettings {
 
 /// Runs the Lab until its window closes.
 pub fn run() -> Result<(), iced_exwlshell::Error> {
+    // One Wayland connection for the whole program (lot L-33), as Control Room's: the runtime's,
+    // which the text clipboard and the files dropped from Evidence use too, on a queue of
+    // their own (`sherlock_ui::text_clipboard`).
+    let connection = wayland_client::Connection::connect_to_env().ok();
+    if let Some(connection) = &connection {
+        sherlock_ui::text_clipboard::share(connection.clone());
+        iced_exwlshell::set_text_clipboard(sherlock_ui::text_clipboard::session);
+    }
     let boot = || {
         let (mut app, task) = App::new(docker_engine::Paths::default());
         let open = app.open_window(window());
         (app, Task::batch([open, task]))
     };
-    iced_exwlshell::daemon(boot, namespace, App::update, App::view_window)
+    iced_exwlshell::daemon(boot, namespace, update, App::view_window)
         .title(|app: &App, _| Some(app.title()))
         .theme(|_: &App, _| Some(theme::window_theme()))
         .style(|_: &App, _| iced::theme::Style {
@@ -55,10 +63,19 @@ pub fn run() -> Result<(), iced_exwlshell::Error> {
                 start_mode: StartMode::Background,
                 ..LayerShellSettings::default()
             },
+            with_connection: connection.map(Into::into),
             gestures: true,
             ..ExWlSettings::default()
         })
         .run()
+}
+
+/// The window's update, then whether it takes files dropped on it now: the clipboard's thread
+/// accepts a drag from Evidence only then, refused otherwise (the compositor glides it back).
+fn update(app: &mut App, message: crate::app::Message) -> Task<crate::app::Message> {
+    let task = app.update(message);
+    sherlock_ui::text_clipboard::welcome_files(app.takes_files());
+    task
 }
 
 fn namespace() -> String {

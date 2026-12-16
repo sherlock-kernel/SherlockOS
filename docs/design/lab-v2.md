@@ -71,7 +71,7 @@ Read on their own sites and documentation on 2026-12-15; they are data here, not
 | The time: images pulled with their progress, stop at once, the guest's first answer without its 100 ms wait, budgets in CI | L-21, L-22 | Done (`docs/sandboxes.md`, « How long it takes ») |
 | The creation's steps and the presets prepared ahead, « Prête » or « À télécharger » on each | L-22 | Done |
 | A page per sandbox: « Vue d'ensemble », « Réglages » (processors, memory, disk, network, folder) applied, « Instantanés » | L-23 | Done |
-| « Fichiers »: browse, send, download | L-24 | Done; a drop from Evidence is not |
+| « Fichiers »: browse, send, download; a drop from Evidence | L-24, L-33 | Done |
 | « Journal » live, « Dupliquer », no KVM said with its cause and the way | L-25 | Done |
 | Projects in sandboxes, the Go preset and template | L-26 | Done |
 | A container's terminal, details and removal | L-27 | Done |
