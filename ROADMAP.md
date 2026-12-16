@@ -426,7 +426,7 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | ID | Item | State |
 | --- | --- | --- |
 | SH-01 | Sherlock v2 designed: the application, Inquiry and Evidence compared with Claude Desktop, Codex, Cursor and Zed, the gaps ranked, the target drawn (`docs/design/sherlock-v2.md`) | Done |
-| SH-02 | The application in three zones: the list the whole height, folded by Ctrl + B; the header as the title bar; the column and the composer at 720; the context panel (project, plan as a checklist, files, journal), beside or over the conversation | Planned |
+| SH-02 | The application in three zones: the list the whole height, folded by Ctrl + B; the header as the title bar; the column and the composer at 720; the context panel (project, plan as a checklist, files, journal), beside or over the conversation | Done |
 | SH-03 | The composer: its row (« + » through the portal's file chooser, the model, send and stop), two lines at rest, the keys; the welcome around it with suggestions from the machine | Planned |
 | SH-04 | Messages: no header per answer, code cards with colours, « Copier » and « Insérer », the writing caret, tables | Planned |
 | SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Planned |
@@ -489,7 +489,8 @@ Arch's `linux` and `linux-lts`, copied unchanged with our NVIDIA and Broadcom mo
 
 | ID | Item | State |
 | --- | --- | --- |
-| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | In review |
+| K-04 | The kernel set follows Arch by itself: a daily workflow opens the pull request that moves `distro/kernels/set` when Arch's `linux`, `linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps them; the CI builds the modules and boots both kernels; merged by hand once green | Done (#1243) |
+| K-05 | The next kernel tried before Arch ships it: every Monday, NVIDIA's and Broadcom's modules of the set built against Linus's latest release candidate, configured as Arch's `linux`; one issue when they no longer build; never a required check | In review |
 
 ## J7 and J8: NVIDIA, Steam and game mode
 
@@ -647,8 +648,8 @@ screenshots.
 | AD-01 | ADR 0072: Owly packaged and driven through its JSON interface, in the base; the modes onto the owner's rules; the Wi-Fi always given back; the name | Done (#1148) |
 | AD-02 | The `owly` package (pinned, upstream pull request 149, the preview in JSON, the MT7921 tested) with `hostapd`, in `sherlockos-hardware`; nothing enabled, the radio for the active local session only; merged once green with the owner's go, his test on the reference laptop after the update (`docs/apple-devices-test-plan.md`) | Done (#1149); his test to come |
 | AD-03 | `owly-session`: the card, the events, the processes and their time limits, tested against a fake `owly` | Done: AD-03a the card, the events and the cleaning (#1153), AD-03b the processes (#1155), AD-03c the receiving window (#1158) |
-| AD-04 | `sherlockos-share`, the sharing agent: receiving, the confirmation and request sheets, the notifications | In review (#1171) |
-| AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | Planned |
+| AD-04 | `sherlockos-share`, the sharing agent: receiving, the confirmation and request sheets, the notifications | Done (#1171) |
+| AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | In review (#1192) |
 | AD-06 | Sending: the device picker and the progress, from Evidence, the launcher and the screenshots | Planned |
 | AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Planned |
 | AD-08 | The documentation and the manual test plan for the reference laptop | Planned |
