@@ -97,6 +97,30 @@ engine refuses the home folder and its ancestors, a folder of secrets (`.ssh`, `
 `.config`, `.local/share`, `.mozilla`, `.var/app`, `.aws`, `.kube`, `.claude`, `.codex`, …) or
 anything inside one, and the system's folders.
 
+ADR 0061's guarantees for Sherlock's sandboxes, in the engine (lot L-34):
+
+- **No link followed.** The folder is canonical when given (`places::check`); right before each
+  mount (`create`, `start`, a rebuild by `change` or `restore`), `places::unlinked` checks that
+  no part of its path became a link since, and refuses the start (« … est devenu un lien
+  depuis que le dossier a été donné ») instead of letting Podman follow it. A link inside the
+  folder leads nowhere out of it: virtiofs gives it to the VM as a link, which the VM's kernel
+  resolves among its own files, never the machine's. What is left: the instant between that
+  check and Podman's mount, where bubblewrap mounts a descriptor (`--bind-fd`).
+- **`.git` read only.** `Folder::git_read_only` (set by Sherlock, not by the Lab, whose user may
+  commit inside): its `.git` (a folder, or a worktree's file; a link refused) is mounted read
+  only over the writable folder, and `SHERLOCKOS_SANDBOX_FIXED_MOUNTS=1` tells the guest to
+  drop `CAP_SYS_ADMIN` from its bounding set (with `no_new_privs`) before anything runs:
+  root in the VM can no longer unmount it, and a user namespace made by a command inherits it
+  locked. A guest that holds the capability and cannot drop it stops: no sandbox rather than a
+  `.git` that could be unmounted. As with bubblewrap, a folder without `.git` gets none
+  protected: a command could make one.
+
+Tests: `places` (a folder or a parent swapped for a link, `.git` a folder, a file or a link),
+`tests.rs` (the arguments; a start refused, never asked of Podman, when the folder or its
+`.git` became a link), the guest's reading of `CapEff`, and `tests/microvm.rs` in a real VM
+(a hook and `HEAD` not written through `umount`, `umount -l`, a remount nor `unshare -m`; an
+absolute and a relative link of the folder do not reach a file of the machine).
+
 ## The guest
 
 krun refuses `podman exec`: an exec would run beside the VM, on the host. The guest is the way
@@ -304,7 +328,7 @@ reason is given.
 | `sandbox-guest` | The wire, the agent in-process (output, codes, stdin, terminal and resize, signals, the key refused, timeouts), the proxy's allow-list, parsing and a real forward and tunnel on loopback, the DNS parser | `verify` |
 | `sandbox-engine` `src/tests.rs` | Against a fake `podman` script that writes its calls, with a real guest agent in-process: the order of the calls to make, start, stop, snapshot, restore, clone and copy; the arguments (VM size, proxy, folder, ports, labels); every refusal; usage from cgroup files. Podman itself is **mocked** here | `verify` |
 | `sandbox-engine` `tests/boot_time.rs` | A **real microVM** timed: each preset of `SHERLOCKOS_SANDBOX_BENCH` made (each step's time), stopped, started again; its image removed first with `SHERLOCKOS_SANDBOX_BENCH_COLD=1`; the budgets above | `CI sandbox` |
-| `sandbox-engine` `tests/microvm.rs` | A **real microVM**: its kernel is not the host's, the folder read only, the network cut, the allow-list (one domain through, another refused, nothing around the proxy), a snapshot restored, a throwaway gone, a port answering on the host. Skipped unless `SHERLOCKOS_SANDBOX_VM=1` | `CI sandbox` (below) |
+| `sandbox-engine` `tests/microvm.rs` | A **real microVM**: its kernel is not the host's, the folder read only, the network cut, the allow-list (one domain through, another refused, nothing around the proxy), a snapshot restored, a throwaway gone, a port answering on the host, a writable folder's `.git` kept read only and its links not followed out of it. Skipped unless `SHERLOCKOS_SANDBOX_VM=1` | `CI sandbox` (below) |
 
 The workflow `.github/workflows/ci-sandbox.yml`, job `sandbox-vm`, runs when the sandboxes
 change: it builds the static guest and the test on the runner, opens `/dev/kvm`, then runs

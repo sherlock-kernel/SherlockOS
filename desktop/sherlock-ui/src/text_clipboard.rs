@@ -9,17 +9,30 @@
 //! (`ExWlSettings::with_connection`), and names `session` to `iced_exwlshell::set_text_clipboard`.
 //! The thread sleeps until the compositor writes or a field asks (a pipe wakes it): the bar,
 //! which runs all session long, pays nothing while no one types.
+//!
+//! The same thread takes files dropped on the window (lot L-33: the Lab's « Fichiers »), for a
+//! program that asks: winit, under iced, receives no drop on Wayland, and `iced_exwlshell`
+//! neither. The program says when its window takes files (`welcome_files`): a drag that carries
+//! a `text/uri-list` is then accepted as a copy, read when dropped (bounded, off this thread),
+//! and its local files handed to `dropped_files`. Otherwise the drag is refused, as before, and
+//! the compositor glides it back to where it came from. The thread still reads the socket only
+//! through `prepare_read`, as the runtime does: whichever reads, the events land in their queue.
 
+use std::ffi::OsString;
 use std::io::{PipeReader, PipeWriter, Read as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
+use std::os::unix::ffi::OsStringExt as _;
+use std::path::{Component, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use iced::advanced::clipboard::Kind;
+use iced::futures::channel::mpsc as stream;
 use wayland_client::protocol::{
     wl_data_device::{self, WlDataDevice},
-    wl_data_device_manager::WlDataDeviceManager,
+    wl_data_device_manager::{DndAction, WlDataDeviceManager},
     wl_data_offer::{self, WlDataOffer},
     wl_data_source::{self, WlDataSource},
     wl_keyboard::{self, WlKeyboard},
@@ -41,8 +54,14 @@ use wayland_protocols::wp::primary_selection::zv1::client::{
 const TEXTS: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 /// How long a field waits for the clipboard's text: iced's clipboard reads at once.
 const PATIENCE: Duration = Duration::from_millis(400);
-/// Most bytes read from the clipboard.
+/// Most bytes read from the clipboard, or from the list of a drop.
 const MAX_BYTES: usize = 1 << 20;
+/// The list of files a file manager drags (RFC 2483): Evidence offers it with its text.
+pub const URI_LIST: &str = "text/uri-list";
+/// Most files taken from one drop.
+pub const MAX_FILES: usize = 10_000;
+/// How long a drop's list may take to come: a file manager writes it at once.
+const DROP_PATIENCE: Duration = Duration::from_secs(5);
 
 /// What the fields ask of the thread.
 enum Command {
@@ -59,6 +78,48 @@ static LINK: Mutex<Option<Link>> = Mutex::new(None);
 struct Link {
     commands: mpsc::Sender<Command>,
     wake: PipeWriter,
+}
+
+/// Whether the window takes the files dropped on it now (`welcome_files`).
+static WELCOME: AtomicBool = AtomicBool::new(false);
+/// Where the thread hands the files dropped, and where the window takes them from, once.
+static DROPS: Mutex<Option<Drops>> = Mutex::new(None);
+
+struct Drops {
+    sender: stream::UnboundedSender<Vec<PathBuf>>,
+    receiver: Option<stream::UnboundedReceiver<Vec<PathBuf>>>,
+}
+
+/// Whether the window takes files dropped on it now (the Lab: while a running sandbox shows
+/// its « Fichiers »). A drag over the window is accepted only then; said again at each motion.
+pub fn welcome_files(welcome: bool) {
+    WELCOME.store(welcome, Ordering::Relaxed);
+}
+
+/// The local files dropped on the window, a list per drop, for its subscription
+/// (`Subscription::run(dropped_files)`). Taken once: a second call waits forever.
+pub fn dropped_files() -> impl iced::futures::Stream<Item = Vec<PathBuf>> {
+    use iced::futures::StreamExt as _;
+    let receiver = drops_sender()
+        .and_then(|_| DROPS.lock().ok())
+        .and_then(|mut d| d.as_mut().and_then(|d| d.receiver.take()));
+    match receiver {
+        Some(receiver) => receiver.left_stream(),
+        None => iced::futures::stream::pending().right_stream(),
+    }
+}
+
+/// The sender of the drops, made on first use.
+fn drops_sender() -> Option<stream::UnboundedSender<Vec<PathBuf>>> {
+    let mut drops = DROPS.lock().ok()?;
+    let drops = drops.get_or_insert_with(|| {
+        let (sender, receiver) = stream::unbounded();
+        Drops {
+            sender,
+            receiver: Some(receiver),
+        }
+    });
+    Some(drops.sender.clone())
 }
 
 /// The program runs on `iced_exwlshell` with this connection: the clipboard uses it too.
@@ -121,9 +182,13 @@ fn start(connection: Connection) -> Option<Link> {
             return None;
         }
     };
+    let Ok(read_wake) = wake.try_clone() else {
+        tracing::warn!("no clipboard");
+        return None;
+    };
     let spawned = thread::Builder::new()
         .name("sherlock-clipboard".into())
-        .spawn(move || run(&connection, &received, &woken));
+        .spawn(move || run(&connection, &received, &woken, read_wake));
     match spawned {
         Ok(_) => Some(Link { commands, wake }),
         Err(error) => {
@@ -149,12 +214,28 @@ struct Worker {
     primary_device: Option<PrimaryDevice>,
     primary_offers: Vec<(PrimaryOffer, Vec<String>)>,
     primary: Option<PrimaryOffer>,
+    /// A drag over the window: its offer and the serial of its entry.
+    over: Option<(WlDataOffer, u32)>,
+    /// Drops whose list is being read.
+    reading: Vec<WlDataOffer>,
+    /// Where the reading threads hand the lists, and the pipe that wakes this thread then.
+    reads: Option<(mpsc::Sender<Read>, PipeWriter)>,
 }
 
-fn run(connection: &Connection, commands: &mpsc::Receiver<Command>, woken: &PipeReader) {
+/// A drop's list, read: its offer and its files (`None`: nothing could be read).
+type Read = (WlDataOffer, Option<Vec<PathBuf>>);
+
+fn run(
+    connection: &Connection,
+    commands: &mpsc::Receiver<Command>,
+    woken: &PipeReader,
+    read_wake: PipeWriter,
+) {
     let mut queue = connection.new_event_queue();
     let qh = queue.handle();
     let mut worker = Worker::default();
+    let (reads, read) = mpsc::channel::<Read>();
+    worker.reads = Some((reads, read_wake));
     let registry = connection.display().get_registry(&qh, ());
     if let Err(error) = queue.roundtrip(&mut worker) {
         tracing::warn!(%error, "no clipboard");
@@ -196,11 +277,15 @@ fn run(connection: &Connection, commands: &mpsc::Receiver<Command>, woken: &Pipe
                 Err(mpsc::TryRecvError::Disconnected) => return,
             }
         }
+        while let Ok((offer, files)) = read.try_recv() {
+            worker.finish_drop(&offer, files);
+        }
         if connection.flush().is_err() {
             return;
         }
         if let Some(guard) = queue.prepare_read() {
-            // Asleep until the compositor writes or a field asks. The runtime's thread reads
+            // Asleep until the compositor writes, a field asks or a drop's list is read. The
+            // runtime's thread reads
             // the same socket: whichever reads, the events of this queue land in it.
             let (socket, asked) = wait(guard.connection_fd().as_raw_fd(), woken.as_raw_fd());
             if socket {
@@ -216,6 +301,89 @@ fn run(connection: &Connection, commands: &mpsc::Receiver<Command>, woken: &Pipe
 }
 
 impl Worker {
+    fn types_of(&self, offer: &WlDataOffer) -> &[String] {
+        self.offers
+            .iter()
+            .find(|o| o.0 == *offer)
+            .map(|o| o.1.as_slice())
+            .unwrap_or_default()
+    }
+
+    fn forget(&mut self, offer: &WlDataOffer) {
+        self.offers.retain(|o| o.0 != *offer);
+        offer.destroy();
+    }
+
+    /// Whether the window takes the drag of `offer` now: files, while it welcomes them.
+    fn takes(&self, offer: &WlDataOffer) -> bool {
+        WELCOME.load(Ordering::Relaxed) && self.types_of(offer).iter().any(|t| t == URI_LIST)
+    }
+
+    /// Tells the source whether the window takes the drag where it is: a copy of its files, or
+    /// nothing. Said again at each motion, as the protocol asks.
+    fn answer(&self) {
+        let Some((offer, serial)) = &self.over else {
+            return;
+        };
+        let taken = self.takes(offer);
+        offer.accept(*serial, taken.then(|| URI_LIST.to_owned()));
+        if offer.version() >= 3 {
+            let action = match taken {
+                true => DndAction::Copy,
+                false => DndAction::empty(),
+            };
+            offer.set_actions(action, action);
+        }
+    }
+
+    /// The drop of `offer`: its list is asked for, read off this thread.
+    fn start_drop(&mut self, offer: WlDataOffer) {
+        let Some((reads, wake)) = &self.reads else {
+            return self.forget(&offer);
+        };
+        if !self.takes(&offer) {
+            return self.forget(&offer);
+        }
+        let (Ok((reader, writer)), Ok(mut wake)) = (std::io::pipe(), wake.try_clone()) else {
+            return self.forget(&offer);
+        };
+        offer.receive(URI_LIST.to_owned(), writer.as_fd());
+        drop(writer);
+        self.reading.push(offer.clone());
+        let reads = reads.clone();
+        let spawned = thread::Builder::new()
+            .name("sherlock-drop".into())
+            .spawn(move || {
+                let files = read_bounded(OwnedFd::from(reader), DROP_PATIENCE)
+                    .map(|bytes| local_files(&bytes))
+                    .filter(|files| !files.is_empty());
+                let _ = reads.send((offer, files));
+                let _ = wake.write(&[1]);
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "a drop not read");
+        }
+    }
+
+    /// A drop's list read: the source is told it is done, the window what it holds.
+    fn finish_drop(&mut self, offer: &WlDataOffer, files: Option<Vec<PathBuf>>) {
+        let Some(index) = self.reading.iter().position(|o| o == offer) else {
+            return;
+        };
+        let offer = self.reading.remove(index);
+        if offer.version() >= 3 && files.is_some() {
+            offer.finish();
+        }
+        self.forget(&offer);
+        match (files, drops_sender()) {
+            (Some(files), Some(sender)) => {
+                tracing::info!(count = files.len(), "files dropped");
+                let _ = sender.unbounded_send(files);
+            }
+            _ => tracing::info!("the drop held no local file"),
+        }
+    }
+
     fn command(&mut self, command: Command, qh: &QueueHandle<Self>) {
         match command {
             Command::Write(Kind::Primary, text) => {
@@ -284,20 +452,20 @@ fn receive(reply: mpsc::Sender<Option<String>>, ask: impl FnOnce(std::os::fd::Bo
     let _ = thread::Builder::new()
         .name("sherlock-paste".into())
         .spawn(move || {
-            let text = read_bounded(OwnedFd::from(reader))
+            let text = read_bounded(OwnedFd::from(reader), PATIENCE)
                 .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
             let _ = reply.send(text);
         });
 }
 
-/// Up to `MAX_BYTES`, each piece awaited `PATIENCE` at most.
-fn read_bounded(fd: OwnedFd) -> Option<Vec<u8>> {
+/// Up to `MAX_BYTES`, within `patience`.
+fn read_bounded(fd: OwnedFd, patience: Duration) -> Option<Vec<u8>> {
     let mut file = std::fs::File::from(fd);
     let start = Instant::now();
     let mut data = Vec::new();
     let mut piece = [0; 16 << 10];
     loop {
-        if start.elapsed() > PATIENCE || !readable(file.as_raw_fd(), PATIENCE) {
+        if start.elapsed() > patience || !readable(file.as_raw_fd(), patience) {
             return None;
         }
         match file.read(&mut piece) {
@@ -348,6 +516,63 @@ fn libc_poll(fd: i32) -> libc::pollfd {
         events: libc::POLLIN,
         revents: 0,
     }
+}
+
+/// The local files of a `text/uri-list` (RFC 2483), in its order: its other addresses (a
+/// web page's, another machine's) are left out.
+pub fn local_files(list: &[u8]) -> Vec<PathBuf> {
+    String::from_utf8_lossy(list)
+        .split(['\r', '\n'])
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(local_path)
+        .take(MAX_FILES)
+        .collect()
+}
+
+/// The path of a local `file://` address: no other host than this one, absolute, decoded,
+/// without `..`.
+pub fn local_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let path = if rest.starts_with('/') {
+        rest
+    } else {
+        // `file://localhost/…`, or this machine's name.
+        let slash = rest.find('/')?;
+        let host = &rest[..slash];
+        let here = host.eq_ignore_ascii_case("localhost")
+            || std::fs::read_to_string("/etc/hostname").is_ok_and(|h| h.trim() == host);
+        if !here {
+            return None;
+        }
+        &rest[slash..]
+    };
+    // A fragment or a query is not part of a file's path.
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let path = PathBuf::from(OsString::from_vec(decoded(path)?));
+    let clean = path.is_absolute()
+        && path
+            .components()
+            .all(|c| !matches!(c, Component::ParentDir | Component::CurDir));
+    clean.then_some(path)
+}
+
+/// `text` with its `%XX` turned back into bytes; `None` when it hides a NUL.
+fn decoded(text: &str) -> Option<Vec<u8>> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    (!out.contains(&0)).then_some(out)
 }
 
 /// The text a source of the thread holds.
@@ -431,17 +656,40 @@ impl Dispatch<WlDataDevice, ()> for Worker {
         match event {
             wl_data_device::Event::DataOffer { id } => worker.offers.push((id, Vec::new())),
             wl_data_device::Event::Selection { id } => {
-                if let Some(old) = std::mem::replace(&mut worker.selection, id) {
-                    worker.offers.retain(|o| o.0 != old);
-                    old.destroy();
+                if let Some(old) = std::mem::replace(&mut worker.selection, id)
+                    && worker.over.as_ref().is_none_or(|o| o.0 != old)
+                    && !worker.reading.contains(&old)
+                {
+                    worker.forget(&old);
                 }
             }
-            // A drag over the window: not this thread's, its offer goes.
+            // A drag over the window: kept while the window may take its files, answered at
+            // each motion (the window may welcome them on the way); its offer goes otherwise.
             wl_data_device::Event::Enter {
-                id: Some(offer), ..
+                serial,
+                id: Some(offer),
+                ..
             } => {
-                worker.offers.retain(|o| o.0 != offer);
-                offer.destroy();
+                if let Some((old, _)) = worker.over.take() {
+                    worker.forget(&old);
+                }
+                if worker.types_of(&offer).iter().any(|t| t == URI_LIST) && worker.reads.is_some() {
+                    worker.over = Some((offer, serial));
+                    worker.answer();
+                } else {
+                    worker.forget(&offer);
+                }
+            }
+            wl_data_device::Event::Motion { .. } => worker.answer(),
+            wl_data_device::Event::Leave => {
+                if let Some((offer, _)) = worker.over.take() {
+                    worker.forget(&offer);
+                }
+            }
+            wl_data_device::Event::Drop => {
+                if let Some((offer, _)) = worker.over.take() {
+                    worker.start_drop(offer);
+                }
             }
             _ => {}
         }
@@ -583,4 +831,35 @@ fn write_off_thread(fd: OwnedFd, text: String) {
         .spawn(move || {
             let _ = std::fs::File::from(fd).write_all(text.as_bytes());
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dropped_list_gives_its_local_files_in_order() {
+        let list = b"# from Evidence\r\nfile:///home/ada/notes%20de%20cours.txt\r\n\
+            file://localhost/home/ada/projet\r\nhttps://example.org/page\r\n\
+            file://elsewhere.example/etc/passwd\r\nfile:///home/ada/../root\r\n";
+        assert_eq!(
+            local_files(list),
+            [
+                PathBuf::from("/home/ada/notes de cours.txt"),
+                PathBuf::from("/home/ada/projet"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_address_hiding_a_nul_or_a_relative_path_is_no_file() {
+        assert_eq!(local_path("file:///tmp/a%00b"), None);
+        assert_eq!(local_path("file:///tmp/a%zz"), None);
+        assert_eq!(local_path("file://localhost"), None);
+        assert_eq!(local_path("/home/ada/notes.txt"), None);
+        assert_eq!(
+            local_path("file:///home/ada/caf%C3%A9.txt#ligne"),
+            Some(PathBuf::from("/home/ada/café.txt"))
+        );
+    }
 }

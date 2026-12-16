@@ -1174,9 +1174,9 @@ impl App {
                 };
                 row![
                     small(state, color::palette().text_tertiary),
-                    iced::widget::progress_bar(0.0..=1.0, fraction)
-                        .length(metrics::SEARCH_WIDTH)
-                        .girth(metrics::BORDER_WIDTH * 4.0),
+                    // The kit's bar (lot UX-13): its fill follows the share on a spring, as
+                    // an update's or a game's download does.
+                    container(ui::progress_bar(fraction)).width(metrics::SEARCH_WIDTH),
                     ui::secondary_button(t::STOP.get(), Some(Message::StopTransfer)),
                 ]
                 .spacing(metrics::GAP_ICON)

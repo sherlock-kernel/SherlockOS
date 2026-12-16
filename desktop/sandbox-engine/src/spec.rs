@@ -61,6 +61,11 @@ pub enum Network {
 pub struct Folder {
     pub host: PathBuf,
     pub writable: bool,
+    /// Its `.git` read only even when the folder is writable (Sherlock's sandboxes, ADR 0061,
+    /// lot L-34): no hook nor configuration planted for a later `git` of the user's. The VM
+    /// then keeps its mounts as they are made (`wire::FIXED_MOUNTS_VAR`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub git_read_only: bool,
 }
 
 /// Where a shared folder is, in the sandbox.
@@ -580,6 +585,7 @@ mod tests {
         spec.folder = Some(Folder {
             host: "/home/ana/Projets/site".into(),
             writable: true,
+            git_read_only: false,
         });
         spec.owner = Owner::Lab;
         let label = serde_json::to_string(&spec).unwrap();

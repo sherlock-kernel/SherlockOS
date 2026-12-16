@@ -313,7 +313,10 @@ fn command(request: &Request) -> Command {
         false => request.argv.clone(),
     };
     let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]).env_remove(wire::KEY_VAR);
+    command
+        .args(&argv[1..])
+        .env_remove(wire::KEY_VAR)
+        .env_remove(wire::FIXED_MOUNTS_VAR);
     if request.tty.is_some() {
         command.env("TERM", "xterm-256color");
     }
@@ -487,6 +490,42 @@ struct Reaped {
     started: u64,
 }
 
+/// `CAP_SYS_ADMIN` (`linux/capability.h`): mount, unmount, and much else.
+const CAP_SYS_ADMIN: libc::c_ulong = 21;
+
+/// Keeps the sandbox's mounts as they were made (lot L-34): `CAP_SYS_ADMIN` dropped from the
+/// bounding set, so that neither the agent nor any command it starts, root in the VM, may
+/// unmount the read-only `.git` to write beneath it, nor mount anything. A user namespace
+/// made by a command gets the capability back only over mounts it cannot take away (the
+/// kernel locks those it inherits). Said in the journal: done, or why not.
+pub fn fix_mounts() -> io::Result<()> {
+    // SAFETY: prctl with integer arguments.
+    let dropped = unsafe { libc::prctl(libc::PR_CAPBSET_DROP, CAP_SYS_ADMIN, 0, 0, 0) };
+    if dropped != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: as above; a later execve gives no capability back.
+    unsafe {
+        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    }
+    Ok(())
+}
+
+/// Whether this process holds `CAP_SYS_ADMIN` now (`CapEff` of `/proc/self/status`): a user
+/// of the image without it cannot unmount anything, the drop refused or not.
+pub fn holds_sys_admin() -> bool {
+    std::fs::read_to_string("/proc/self/status").is_ok_and(|status| effective(&status, 21))
+}
+
+/// Whether capability `bit` is in the `CapEff` line of `status`.
+pub fn effective(status: &str, bit: u32) -> bool {
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("CapEff:"))
+        .and_then(|hex| u64::from_str_radix(hex.trim(), 16).ok())
+        .is_some_and(|caps| caps >> bit & 1 == 1)
+}
+
 enum WaitsMode {
     PerCommand,
     Reaper(Mutex<Reaped>, Condvar),
@@ -611,7 +650,10 @@ pub fn run_service(argv: &[String], waits: &Waits) -> io::Result<()> {
         return Ok(());
     };
     let mut command = Command::new(program);
-    command.args(args).env_remove(wire::KEY_VAR);
+    command
+        .args(args)
+        .env_remove(wire::KEY_VAR)
+        .env_remove(wire::FIXED_MOUNTS_VAR);
     let (_, ended) = waits.spawn(&mut command)?;
     let program = program.clone();
     thread::spawn(move || {

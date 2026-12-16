@@ -419,6 +419,12 @@ impl App {
         )
     }
 
+    /// Whether files dropped on the window go somewhere now (lot L-33): the shell tells the
+    /// clipboard's thread after each update, which accepts a drag from Evidence only then.
+    pub fn takes_files(&self) -> bool {
+        self.section == Section::Sandboxes && self.sandboxes.takes_files()
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
         let appearance = match appearance_config::path() {
             Some(path) => {
@@ -443,6 +449,8 @@ impl App {
             close,
             Subscription::run_with((), crate::shell::ticks).map(|()| Message::Tick),
             window::close_events().map(Message::WindowClosed),
+            Subscription::run(sherlock_ui::text_clipboard::dropped_files)
+                .map(|files| Message::Sandbox(sandboxes::Bac::Dropped(files))),
             self.tools.subscription(),
         ])
     }
