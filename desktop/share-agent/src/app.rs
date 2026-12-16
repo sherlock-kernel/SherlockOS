@@ -1,0 +1,576 @@
+//! The sheets of the agent (ADR 0072): before a window that cuts the Wi-Fi, for each request
+//! (who sends, what, the preview, « Accepter » / « Refuser »), and before stopping with a file
+//! under way. They are drawn as the password sheet is (`sherlock_ui::access`): glass over a
+//! veil, a disc, a title, two buttons. One shows at a time; the others wait under it.
+//!
+//! Nothing is accepted by accident: « Accepter » and « Activer » answer only once the sheet has
+//! shown for `access::ARMING`; Escape and the other button refuse at any time; a sheet that goes
+//! (its request withdrawn, its time over) is a refusal, said by the agent.
+
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+
+use iced::keyboard::{self, key::Named};
+use iced::widget::{Space, column, container, image, row, text};
+use iced::window::{self, Id};
+use iced::{Alignment, Element, Event, Length, Subscription, Task, event};
+use iced_exwlshell::to_layer_message;
+use owly_session::clean;
+use owly_session::event::Request;
+use sherlock_ui::access as look;
+use sherlock_ui::animated::reveal;
+use sherlock_ui::component as ui;
+use sherlock_ui::focus;
+use sherlock_ui::icon::Icon;
+use sherlock_ui::motion::{self, Animation, Ease, Fade};
+use sherlock_ui::share::{self as shown, text as texts};
+use sherlock_ui::surface::{Elevation, shadowed};
+use sherlock_ui::{color, metrics, typography};
+
+use crate::controller::{Command, Show};
+
+#[to_layer_message(multi)]
+#[derive(Debug, Clone)]
+pub enum Message {
+    /// What the agent asks to show.
+    Show(Show),
+    /// A surface iced_exwlshell made.
+    Surface(Id),
+    /// « Activer », « Accepter », « Arrêter ».
+    Primary,
+    /// « Annuler », « Refuser », « Continuer », and Escape.
+    Secondary,
+    Focus(focus::Direction),
+    Frame(Instant),
+    Theme(color::Theme),
+}
+
+/// The preview of a request.
+#[derive(Debug, Clone)]
+pub enum Preview {
+    /// Being decoded.
+    Coming,
+    Shown(image::Handle),
+    /// None was sent, or it did not decode.
+    Unavailable,
+}
+
+/// A sheet.
+#[derive(Debug, Clone)]
+pub enum Card {
+    Confirm { minutes: u64 },
+    Request { request: Request, preview: Preview },
+    AskStop,
+}
+
+impl Card {
+    /// The answers of its two buttons, the main one first.
+    fn answers(&self) -> (Option<Command>, Option<Command>) {
+        match self {
+            Card::Confirm { .. } => (Some(Command::Confirm(true)), Some(Command::Confirm(false))),
+            Card::Request { request, .. } => (
+                Some(Command::Answer {
+                    id: request.id,
+                    accept: true,
+                }),
+                Some(Command::Answer {
+                    id: request.id,
+                    accept: false,
+                }),
+            ),
+            // « Continuer »: nothing to say.
+            Card::AskStop => (Some(Command::StopConfirmed), None),
+        }
+    }
+
+    fn same(&self, other: &Card) -> bool {
+        match (self, other) {
+            (Card::Request { request: a, .. }, Card::Request { request: b, .. }) => a.id == b.id,
+            (Card::Confirm { .. }, Card::Confirm { .. }) | (Card::AskStop, Card::AskStop) => true,
+            _ => false,
+        }
+    }
+}
+
+/// The sheets' surface and what it shows.
+pub struct Sheet {
+    commands: Sender<Command>,
+    pub surface: Option<Id>,
+    /// The surface has no alpha (software rendering): a plain background.
+    pub opaque: bool,
+    warming: Option<(Id, u8)>,
+    /// The sheets, the one shown last.
+    pub cards: Vec<Card>,
+    /// When the sheet on top showed: its main button answers `ARMING` after.
+    shown_at: Duration,
+    opened: Animation,
+    closing: Option<Fade>,
+    origin: Instant,
+    now: Duration,
+}
+
+impl Sheet {
+    pub fn new(commands: Sender<Command>) -> Sheet {
+        Sheet {
+            commands,
+            surface: None,
+            opaque: false,
+            warming: None,
+            cards: Vec::new(),
+            shown_at: Duration::ZERO,
+            opened: Animation::new(look::OPEN_SPRING, 1.0, 1.0, Duration::ZERO),
+            closing: None,
+            origin: Instant::now(),
+            now: Duration::ZERO,
+        }
+    }
+
+    pub fn warm_up(&mut self) -> Task<Message> {
+        let (id, task) = Message::layershell_open(launcher::warm_surface(crate::NAMESPACE));
+        self.warming = Some((id, 0));
+        task
+    }
+
+    fn clock(&mut self) -> Duration {
+        self.now = self.now.max(self.origin.elapsed());
+        self.now
+    }
+
+    /// The clock set by a test.
+    pub fn at(&mut self, now: Duration) {
+        self.now = now;
+    }
+
+    pub fn presence(&self) -> f32 {
+        let opened = self.opened.value(self.now).clamp(0.0, 1.0) as f32;
+        self.closing
+            .map_or(opened, |fade| opened * fade.value(self.now))
+    }
+
+    pub fn scale(&self) -> f32 {
+        match self.closing {
+            Some(fade) => look::CLOSE_SCALE + (1.0 - look::CLOSE_SCALE) * fade.value(self.now),
+            None => {
+                let opened = self.opened.value(self.now) as f32;
+                look::OPEN_SCALE + (1.0 - look::OPEN_SCALE) * opened
+            }
+        }
+    }
+
+    /// Whether the main button answers yet.
+    pub fn armed(&self) -> bool {
+        self.now.saturating_sub(self.shown_at) >= look::ARMING
+    }
+
+    fn animating(&self) -> bool {
+        self.warming.is_some()
+            || (self.surface.is_some()
+                && (self.closing.is_some()
+                    || !self.opened.is_done(self.now, look::PRECISION)
+                    || !self.armed()))
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        let frames = match self.animating() {
+            true => window::frames().map(Message::Frame),
+            false => Subscription::none(),
+        };
+        Subscription::batch([
+            Subscription::run(crate::shown).map(Message::Show),
+            event::listen_with(on_event),
+            frames,
+            Subscription::run(launcher::appearance).map(Message::Theme),
+        ])
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Show(show) => return self.show(show),
+            Message::Surface(id) if Some(id) == self.surface => {
+                let now = self.clock();
+                let from = if motion::reduced() { 1.0 } else { 0.0 };
+                self.opened = Animation::new(look::OPEN_SPRING, from, 1.0, now);
+                self.shown_at = now;
+            }
+            Message::Primary => {
+                self.clock();
+                if self.armed()
+                    && let Some(card) = self.cards.pop()
+                {
+                    if let Some(command) = card.answers().0 {
+                        let _ = self.commands.send(command);
+                    }
+                    return self.changed();
+                }
+            }
+            Message::Secondary => {
+                if let Some(card) = self.cards.pop() {
+                    if let Some(command) = card.answers().1 {
+                        let _ = self.commands.send(command);
+                    }
+                    return self.changed();
+                }
+            }
+            Message::Focus(direction) => return focus::advance(direction),
+            Message::Frame(at) => return self.frame(at),
+            Message::Theme(theme) => color::set_active(theme),
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// What the agent asks.
+    pub fn show(&mut self, show: Show) -> Task<Message> {
+        match show {
+            Show::Confirm { minutes } => self.push(Card::Confirm { minutes }),
+            Show::AskStop => self.push(Card::AskStop),
+            Show::Request(request) => self.push(Card::Request {
+                request,
+                preview: Preview::Coming,
+            }),
+            Show::Preview(id, picture) => {
+                for card in &mut self.cards {
+                    if let Card::Request { request, preview } = card
+                        && request.id == id
+                    {
+                        *preview = match &picture {
+                            Some(p) => Preview::Shown(image::Handle::from_rgba(
+                                p.width,
+                                p.height,
+                                p.rgba.clone(),
+                            )),
+                            None => Preview::Unavailable,
+                        };
+                    }
+                }
+                Task::none()
+            }
+            Show::CloseConfirm => self.remove(|card| matches!(card, Card::Confirm { .. })),
+            Show::CloseRequest(id) => self
+                .remove(|card| matches!(card, Card::Request { request, .. } if request.id == id)),
+        }
+    }
+
+    fn push(&mut self, card: Card) -> Task<Message> {
+        self.cards.retain(|kept| !kept.same(&card));
+        self.cards.push(card);
+        self.changed()
+    }
+
+    fn remove(&mut self, gone: impl Fn(&Card) -> bool) -> Task<Message> {
+        let before = self.cards.len();
+        self.cards.retain(|card| !gone(card));
+        if self.cards.len() == before {
+            return Task::none();
+        }
+        self.changed()
+    }
+
+    /// The sheet on top changed: it arms again; the surface comes or goes.
+    fn changed(&mut self) -> Task<Message> {
+        let now = self.clock();
+        self.shown_at = now;
+        if self.cards.is_empty() {
+            if self.surface.is_none() {
+                return Task::none();
+            }
+            if motion::reduced() {
+                return self.remove_surface();
+            }
+            if self.closing.is_none() {
+                self.closing = Some(Fade::eased(1.0, 0.0, now, look::CLOSE, Ease::InQuad));
+            }
+            return Task::none();
+        }
+        self.closing = None;
+        if self.surface.is_some() {
+            return Task::none();
+        }
+        let (id, open) = Message::layershell_open(crate::surface());
+        self.surface = Some(id);
+        self.opaque = sherlock_ui::surface::gpu_drawn() == Some(false);
+        open
+    }
+
+    fn remove_surface(&mut self) -> Task<Message> {
+        self.closing = None;
+        self.surface
+            .take()
+            .map_or_else(Task::none, |id| Task::done(Message::RemoveWindow(id)))
+    }
+
+    fn frame(&mut self, at: Instant) -> Task<Message> {
+        self.now = self.now.max(at.saturating_duration_since(self.origin));
+        if let Some((id, seen)) = self.warming {
+            if seen >= 1 {
+                self.warming = None;
+                return Task::done(Message::RemoveWindow(id));
+            }
+            self.warming = Some((id, seen + 1));
+        }
+        if self.closing.is_some_and(|fade| fade.is_done(self.now)) && self.cards.is_empty() {
+            return self.remove_surface();
+        }
+        Task::none()
+    }
+
+    pub fn view(&self, id: Id) -> Element<'_, Message> {
+        if self.warming.is_some_and(|(warm, _)| warm == id) {
+            return view_warm_up();
+        }
+        self.view_sheet()
+    }
+
+    pub fn view_sheet(&self) -> Element<'_, Message> {
+        let shown = self.presence();
+        let card: Element<'_, Message> = match self.cards.last() {
+            Some(card) => self.view_card(card),
+            None => Space::new().into(),
+        };
+        let card = reveal(card).opacity(shown).scale(self.scale(), (0.5, 0.5));
+        let opaque = self.opaque;
+        let backdrop = move |_: &iced::Theme| {
+            let p = color::palette();
+            let fill = if opaque {
+                p.desktop
+            } else {
+                color::Color {
+                    a: p.scrim.a * shown,
+                    ..p.scrim
+                }
+            };
+            container::Style {
+                background: Some(iced::Background::Color(fill.exact())),
+                ..container::Style::default()
+            }
+        };
+        container(card)
+            .center(Length::Fill)
+            .padding(look::ROOM)
+            .style(backdrop)
+            .into()
+    }
+
+    pub fn view_card<'a>(&'a self, card: &'a Card) -> Element<'a, Message> {
+        let armed = self.armed();
+        let (glyph, title, mut body, main, other) = match card {
+            Card::Confirm { minutes } => (
+                Icon::Network,
+                texts::CONFIRM_TITLE.get().to_owned(),
+                vec![ui::description(texts::confirm_body(*minutes)).into()],
+                texts::ACTIVATE.get(),
+                texts::CANCEL.get(),
+            ),
+            Card::Request { request, preview } => (
+                Icon::Download,
+                texts::request_title(&request.sender, request.items.len() + request.more),
+                vec![view_preview(preview), view_items(request)],
+                texts::ACCEPT.get(),
+                texts::REFUSE.get(),
+            ),
+            Card::AskStop => (
+                Icon::Download,
+                texts::STOP_TITLE.get().to_owned(),
+                vec![ui::description(texts::STOP_BODY.get()).into()],
+                texts::STOP.get(),
+                texts::CONTINUE.get(),
+            ),
+        };
+        if let Card::Request { .. } = card {
+            body.push(ui::description(texts::WHERE.get()).into());
+        }
+        let p = color::palette();
+        let disc = container(ui::icon(glyph, look::GLYPH, p.accent_text))
+            .center(look::ICON)
+            .style(move |_: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(p.field.into())),
+                border: iced::border::rounded(look::ICON / 2.0),
+                ..container::Style::default()
+            });
+        let title = text(title)
+            .font(typography::TITLE)
+            .size(typography::TITLE_SMALL_SIZE)
+            .align_x(Alignment::Center)
+            .width(Length::Fill);
+        let mut content = column![container(disc).center_x(Length::Fill), title]
+            .spacing(look::TITLE_GAP)
+            .align_x(Alignment::Center);
+        for part in body {
+            content = content.push(container(part).center_x(Length::Fill));
+        }
+        let buttons = row![
+            Space::new().width(Length::Fill),
+            ui::secondary_button(other, Some(Message::Secondary)),
+            ui::primary_button(main, armed.then_some(Message::Primary)),
+        ]
+        .spacing(metrics::BUTTON_STACK_GAP)
+        .align_y(Alignment::Center);
+        let content = column![content, buttons].spacing(look::GAP);
+        let card = container(content)
+            .width(look::WIDTH)
+            .padding(look::PADDING)
+            .style(sherlock_ui::theme::glass);
+        let glass = sherlock_ui::glass::glass(card, metrics::PANEL_RADIUS);
+        shadowed(glass, metrics::PANEL_RADIUS, Elevation::Panel).into()
+    }
+}
+
+/// The preview, or the room it takes with what stands for it.
+fn view_preview<'a>(preview: &Preview) -> Element<'a, Message> {
+    let p = color::palette();
+    let inside: Element<'a, Message> = match preview {
+        Preview::Shown(handle) => image(handle.clone())
+            .width(shown::PREVIEW)
+            .height(shown::PREVIEW)
+            .content_fit(iced::ContentFit::Contain)
+            .into(),
+        Preview::Coming => ui::spinner(metrics::ICON_SIZE_SMALL),
+        Preview::Unavailable => ui::description(texts::NO_PREVIEW.get())
+            .align_x(Alignment::Center)
+            .into(),
+    };
+    container(inside)
+        .center(shown::PREVIEW)
+        .clip(true)
+        .style(move |_: &iced::Theme| container::Style {
+            background: Some(iced::Background::Color(p.field.into())),
+            border: iced::border::rounded(shown::PREVIEW_RADIUS),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The names of the items, one a line, the others counted.
+fn view_items<'a>(request: &Request) -> Element<'a, Message> {
+    let mut list = column![]
+        .spacing(metrics::GAP_TIGHT)
+        .align_x(Alignment::Center);
+    for item in request.items.iter().take(shown::ITEMS_SHOWN) {
+        list =
+            list.push(ui::body(clean::cut(item, shown::ITEM_LINE)).wrapping(text::Wrapping::None));
+    }
+    let more = request.items.len().saturating_sub(shown::ITEMS_SHOWN) + request.more;
+    if more > 0 {
+        list = list.push(ui::description(texts::more(more)));
+    }
+    list.into()
+}
+
+/// What the surface that readies the renderer draws.
+pub fn view_warm_up<'a>() -> Element<'a, Message> {
+    let p = color::palette();
+    let content = row![
+        ui::icon(Icon::Download, look::GLYPH, p.accent_text),
+        text(texts::CONFIRM_TITLE.get())
+            .font(typography::TITLE)
+            .size(typography::TITLE_SMALL_SIZE),
+        ui::description(texts::ACCEPT.get()),
+    ];
+    shadowed(content, 0.0, Elevation::Flat).into()
+}
+
+/// Escape is the other button, whatever has the focus; Tab moves the focus.
+pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
+    let Event::Keyboard(event) = event else {
+        return None;
+    };
+    if let keyboard::Event::KeyPressed {
+        key: keyboard::Key::Named(Named::Escape),
+        ..
+    } = event
+    {
+        return Some(Message::Secondary);
+    }
+    focus::tab(event).map(Message::Focus)
+}
+
+/// How long a test waits past the arming.
+#[cfg(test)]
+const ARMED: Duration = Duration::from_secs(1);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn request(id: u64) -> Request {
+        Request {
+            id,
+            sender: String::from("iPhone"),
+            items: vec![String::from("photo.jpg")],
+            more: 0,
+            timeout: Duration::from_secs(15),
+            icon: None,
+        }
+    }
+
+    fn sheet() -> (Sheet, mpsc::Receiver<Command>) {
+        let (commands, answers) = mpsc::channel();
+        (Sheet::new(commands), answers)
+    }
+
+    #[test]
+    fn accepting_waits_for_the_sheet_to_have_shown() {
+        let (mut sheet, answers) = sheet();
+        sheet.at(Duration::from_secs(10));
+        let _ = sheet.show(Show::Request(request(7)));
+        sheet.shown_at = Duration::from_secs(10);
+        // A click already on its way accepts nothing.
+        let _ = sheet.update(Message::Primary);
+        assert!(answers.try_recv().is_err());
+        assert_eq!(sheet.cards.len(), 1);
+        sheet.at(Duration::from_secs(10) + ARMED);
+        sheet.origin = Instant::now() - Duration::from_secs(10) - ARMED;
+        let _ = sheet.update(Message::Primary);
+        assert_eq!(
+            answers.try_recv(),
+            Ok(Command::Answer {
+                id: 7,
+                accept: true
+            })
+        );
+        assert!(sheet.cards.is_empty());
+    }
+
+    #[test]
+    fn escape_refuses_at_once() {
+        let (mut sheet, answers) = sheet();
+        let _ = sheet.show(Show::Confirm { minutes: 1 });
+        let _ = sheet.update(Message::Secondary);
+        assert_eq!(answers.try_recv(), Ok(Command::Confirm(false)));
+        let _ = sheet.show(Show::Request(request(2)));
+        let _ = sheet.update(Message::Secondary);
+        assert_eq!(
+            answers.try_recv(),
+            Ok(Command::Answer {
+                id: 2,
+                accept: false
+            })
+        );
+        // « Continuer » says nothing: the window goes on.
+        let _ = sheet.show(Show::AskStop);
+        let _ = sheet.update(Message::Secondary);
+        assert!(answers.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_withdrawn_request_leaves_and_the_one_under_it_shows() {
+        let (mut sheet, _answers) = sheet();
+        let _ = sheet.show(Show::Request(request(1)));
+        let _ = sheet.show(Show::AskStop);
+        let _ = sheet.show(Show::Preview(1, None));
+        assert!(matches!(
+            sheet.cards.first(),
+            Some(Card::Request {
+                preview: Preview::Unavailable,
+                ..
+            })
+        ));
+        let _ = sheet.show(Show::CloseRequest(1));
+        assert_eq!(sheet.cards.len(), 1);
+        assert!(matches!(sheet.cards.last(), Some(Card::AskStop)));
+        // The same sheet twice shows once.
+        let _ = sheet.show(Show::AskStop);
+        assert_eq!(sheet.cards.len(), 1);
+    }
+}

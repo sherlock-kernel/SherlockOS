@@ -1470,6 +1470,16 @@ pub fn spinner<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
     crate::controls::spinner(size).into()
 }
 
+/// Something read or done that is not there yet: the turning arc and what is under way, on one
+/// line (lot UX-13). A page never shows « Chargement… » as a bare text: the arc says that the
+/// program works, the words say at what.
+pub fn busy_line<'a, Message: 'a>(what: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    row![spinner(metrics::SPINNER), description(what)]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 /// An entry of a list (UI-01): its icon, its title (cut with « … »), a second line, and what
 /// follows on the right. Clickable, it is veiled on hover like a menu entry.
 pub fn list_item<'a, Message: Clone + 'a>(

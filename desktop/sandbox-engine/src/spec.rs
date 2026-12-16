@@ -196,6 +196,11 @@ pub struct Preset {
     pub takes_file: bool,
     /// Commands offered once it runs, each `(id, command)`: the AI agents' installs.
     pub installs: &'static [(&'static str, &'static str)],
+    /// Its image is prepared (pulled) ahead, in the background, as the Lab opens: the small
+    /// ones (lot L-21). The others are prepared when asked, or at their first sandbox.
+    pub light: bool,
+    /// Raised when its image changes: the image is prepared again once.
+    pub version: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,6 +248,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: false,
         installs: &[],
+        light: true,
+        version: 1,
     },
     Preset {
         id: "python",
@@ -256,6 +263,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: false,
         installs: &[],
+        light: true,
+        version: 1,
     },
     Preset {
         id: "node",
@@ -269,6 +278,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: false,
         installs: &[],
+        light: true,
+        version: 1,
     },
     Preset {
         id: "rust",
@@ -282,6 +293,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: false,
         installs: &[],
+        light: false,
+        version: 1,
     },
     Preset {
         id: "agent",
@@ -298,6 +311,8 @@ pub const PRESETS: [Preset; 7] = [
             ("claude-code", "npm install -g @anthropic-ai/claude-code"),
             ("codex", "npm install -g @openai/codex"),
         ],
+        light: false,
+        version: 1,
     },
     Preset {
         id: "browser",
@@ -311,6 +326,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: true,
         takes_file: false,
         installs: &[],
+        light: false,
+        version: 1,
     },
     Preset {
         id: "suspect",
@@ -324,6 +341,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: true,
         installs: &[],
+        light: true,
+        version: 1,
     },
 ];
 
