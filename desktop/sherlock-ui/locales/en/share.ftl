@@ -1,0 +1,68 @@
+# The texts of the sharing agent, files with Apple devices (ADR 0072, lot AD-04). AirDrop is
+# Apple's trademark: it is named only to say what the feature is compatible with.
+
+share-app = Apple devices
+share-received = { $count ->
+    [one] File received
+   *[other] { $count } files received
+}
+share-show = Show in Evidence
+share-links = { $count ->
+    [one] Link received
+   *[other] { $count } links received
+}
+share-links-not-opened = Links are not opened automatically.
+# Under the names listed in a notification.
+share-more = { $count ->
+    [one] and { $count } more
+   *[other] and { $count } more
+}
+share-failed = Receiving interrupted
+share-failed-body = The file was not received in full. Ask the device to send it again.
+share-not-started = Cannot receive files
+share-not-started-body = The Wi-Fi card did not answer. Try again in a moment.
+share-interrupted = Receiving stopped
+share-interrupted-body = Receiving stopped before the end. The file under way was not received.
+share-wifi-back = Wi-Fi restored
+share-wifi-back-body = Receiving is over and the Wi-Fi is connected again.
+share-wifi-not-back = The Wi-Fi did not reconnect
+share-wifi-not-back-body = Receiving is over. Choose your network in the top bar to reconnect.
+
+# The sheet before a window that cuts the Wi-Fi.
+share-confirm-title = Receive from an Apple device?
+share-confirm-body = { $minutes ->
+    [one] Your Wi-Fi card cannot do both at once: the Wi-Fi will be off while receiving, one minute for a device to send you something, then it reconnects by itself.
+   *[other] Your Wi-Fi card cannot do both at once: the Wi-Fi will be off while receiving, { $minutes } minutes for a device to send you something, then it reconnects by itself.
+}
+share-cancel = Cancel
+share-activate = Turn on
+# A request. $sender is the name the device gives.
+share-request-title = { $count ->
+    [one] { $sender } wants to send you an item
+   *[other] { $sender } wants to send you { $count } items
+}
+share-request-someone = An Apple device
+share-request-where = Accepted files go to Downloads.
+share-no-preview = No preview
+share-refuse = Decline
+share-accept = Accept
+# Stopping while a file is under way.
+share-stop-title = Stop receiving?
+share-stop-body = The file under way will be lost.
+share-continue = Continue
+share-stop = Stop
+
+# The bar (lot AD-05): the tile of the control centre, its line, the indicator, the Wi-Fi.
+share-tile = Apple devices
+share-tile-off = Off
+share-tile-asking = Confirming…
+share-tile-starting = Turning on…
+# $time is what is left of the window, as 0:42.
+share-tile-open = Visible · { $time }
+share-tile-receiving = Receiving…
+share-tile-restoring = Reconnecting Wi-Fi…
+share-indicator = Apple devices · { $time }
+share-indicator-starting = Apple devices
+share-indicator-stop = Stop receiving
+share-wifi-cut = Wi-Fi off while receiving
+share-wifi-cut-short = Off while receiving
