@@ -206,9 +206,11 @@ fn wear(data: &[u8]) -> Result<Frame, Malformed> {
     let [primary, secondary, ..] = data else {
         return Err(Malformed::Length);
     };
+    // 0x03: the earbud is not connected (LibrePods reads it so): not in an ear. The frame is
+    // kept, so that the other earbud's change still counts.
     let placement = |byte: u8| match byte {
         0x00 => Ok(Placement::InEar),
-        0x01 => Ok(Placement::OutOfEar),
+        0x01 | 0x03 => Ok(Placement::OutOfEar),
         0x02 => Ok(Placement::InCase),
         other => Err(Malformed::UnknownPlacement(other)),
     };
@@ -437,6 +439,21 @@ mod tests {
             Ok(Change::Mode)
         );
         assert!(tracker.state.modes.contains(&Mode::Adaptive));
+    }
+
+    #[test]
+    fn an_earbud_not_connected_is_out_of_the_ear() {
+        assert_eq!(
+            parse(&hex("04 00 04 00 06 00 00 03")),
+            Ok(Frame::Wear(Wear {
+                primary: Placement::InEar,
+                secondary: Placement::OutOfEar,
+            }))
+        );
+        assert_eq!(
+            parse(&hex("04 00 04 00 06 00 00 07")),
+            Err(Malformed::UnknownPlacement(7))
+        );
     }
 
     #[test]
