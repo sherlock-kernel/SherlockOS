@@ -109,6 +109,8 @@ pub mod probe;
 #[cfg(feature = "iced")]
 pub mod raster;
 #[cfg(feature = "iced")]
+pub mod rows;
+#[cfg(feature = "iced")]
 pub mod scroll;
 #[cfg(feature = "iced")]
 pub mod surface;

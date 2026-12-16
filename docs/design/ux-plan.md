@@ -50,6 +50,7 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-13a | A page that reads says so with the spinner and its words on one line (`component::busy_line`): the Lab and Supplies no longer show a bare « Lecture… » or « Chargement… ». Left of UX-13: the skeletons, Evidence's folder and transfer, the notification center |
 | UX-13b | Evidence's copy or move under way shows its share on the kit's progress bar. Left of UX-13: the skeletons, Evidence's folder after 150 ms, the notification center |
 | UX-11b | Inquiry's palette, cards and menus no longer appear at once: a sheet grows into place in 250 ms, a menu unfolds from its corner in 150 ms (`docs/terminal.md`, « Drawing »). They still close at once |
+| UX-12a | The kit has a list whose rows arrive and leave (`sherlock_ui::rows`); a Bluetooth device found slides into Control Room's list and one that is gone folds (`docs/sherlock-ui.md`) |
 | UX-11d | The Lab's sections, a container's logs and a sandbox's page no longer appear at once: the page rises into place in 250 ms (`docs/lab.md`) |
 | UX-31 | Evidence's captures hold still: no date of the run, no process number in the picture, and no tolerance left in `references/tolerances.txt` (`docs/evidence.md`) |
 | UX-11c | The game mode's sheets and its toast no longer appear at once: the sheet grows into place with its veil in 250 ms, the toast rises into place (`docs/games.md`) |
@@ -60,8 +61,9 @@ Still as the audit says: the keyring that does not follow a password that change
 a saved Wi-Fi network that fails alone and a list of the VPNs (UX-05b), the
 screenshot portal and a share that is remembered (UX-07), a destructive tool of Sherlock
 granted from the keyboard (UX-09d, which waits for the owner), the skeletons and the other
-blanks of UX-13, the glossary and the English sentence case of UX-15, and the lots not
-started: UX-11, UX-12, UX-14 and everything from UX-16 on.
+blanks of UX-13, the glossary and the English sentence case of UX-15, the lists of UX-12
+that are not on `sherlock_ui::rows` yet, and the lots not started: UX-14 and everything from
+UX-16 on.
 
 Open after UX-03: the login screen reads no appearance file (nobody is logged in), so it
 stays dark and moving; a machine-wide copy of the Accessibility settings, written with the
