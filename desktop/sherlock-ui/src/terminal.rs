@@ -141,6 +141,8 @@ pub const OS_BADGE: f32 = 36.0;
 pub const TAB_HOST_BADGE: f32 = 18.0;
 /// The width of the panel of a host's files, on the right of the panes (lot T-22).
 pub const FILES_WIDTH: f32 = 300.0;
+/// The side padding of the band over a tab whose panes all get what is typed (lot T-23).
+pub const BROADCAST_PADDING: f32 = 14.0;
 pub const OS_BADGE_RADIUS: f32 = 9.0;
 pub const STATUS_DOT: f32 = 8.0;
 pub const SERVERS_PADDING: f32 = 24.0;
@@ -685,6 +687,32 @@ mod styles {
         container::Style {
             background: Some(Background::Color(color::palette().accent.into())),
             border: border::rounded(super::TAB_LINE / 2.0),
+            ..container::Style::default()
+        }
+    }
+
+    /// A pane of a tab that types in all its panes (lot T-23): an amber ring, thicker on the
+    /// one with the keyboard.
+    pub fn pane_broadcast(focused: bool) -> impl Fn(&Theme) -> container::Style {
+        move |_| {
+            let p = color::palette();
+            container::Style {
+                background: Some(Background::Color(super::colors().background.into())),
+                border: Border {
+                    color: p.amber.into(),
+                    width: if focused { 2.0 } else { 1.0 } * metrics::BORDER_WIDTH,
+                    radius: 0.0.into(),
+                },
+                ..container::Style::default()
+            }
+        }
+    }
+
+    /// The band that says a tab types in all its panes: the amber's soft fill.
+    pub fn broadcast_band(_: &Theme) -> container::Style {
+        let p = color::palette();
+        container::Style {
+            background: Some(Background::Color(p.amber_soft.into())),
             ..container::Style::default()
         }
     }

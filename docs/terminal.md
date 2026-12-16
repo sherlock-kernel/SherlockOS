@@ -315,6 +315,18 @@ from, with « Serveurs ».
 
 ![A host's files](terminal/terminal-files-dark.png)
 
+### Typing in every pane of a tab (lot T-23)
+
+As Termius's and iTerm2's broadcast input: the same command on three servers side by side.
+Ctrl + Shift + M, « Diffuser la saisie » in the palette and in the bar's « Fichier » menu turn
+it on for the active tab. What is typed or pasted in the pane with the keyboard also goes
+to the others; a band over the panes says to how many, with « Arrêter », and
+their borders turn amber. Only keys and pastes are sent: what Inquiry writes itself (a snippet,
+a recipe, `cd` from the files' panel, a drop) stays in its pane. A tab of one pane says to split
+it first; a tab left with one pane stops.
+
+![Broadcast input](terminal/terminal-broadcast-dark.png)
+
 ## Saved hosts (lot T-05)
 
 ![The saved hosts' quick connect](terminal/terminal-hosts.png)
@@ -471,6 +483,7 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+Shift+H | « Serveurs », the saved hosts |
 | Ctrl+Shift+I | Insert a snippet |
 | Ctrl+Shift+O | The files of the tab's host |
+| Ctrl+Shift+M | Type in every pane of the tab |
 | Ctrl+Shift+Up / Down | The block of the command before / after, down to the prompt |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
@@ -766,6 +779,7 @@ ordinary terminal, by lots:
 | T-20 | Snippets: « Extraits » in « Serveurs », their form; Ctrl+Shift+I offers them in the palette, those used on the tab's host first, the one chosen waiting on the line | Done |
 | T-21 | A shell tab of a host holds its connection (OpenSSH master, a minute after the last tab), for its files | Done |
 | T-22 | A host's files beside its terminal: Ctrl+Shift+O or the title bar's button, the folder entered and left (keyboard too), a file fetched to the downloads, files dropped sent, a folder made, `cd` there on the line; errors said with « Réessayer » | Done |
+| T-23 | Broadcast input: Ctrl+Shift+M, keys and pastes go to every pane of the tab, a band with « Arrêter », amber borders | Done |
 
 ## Not yet
 
