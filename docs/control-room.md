@@ -230,6 +230,12 @@ them already). Each has the kit's copy button, which says it copied (`confirm`),
 TCP/IP and Hardware lines of macOS's network details can be copied. Test:
 `the_network_in_use_shows_its_addresses_to_copy`.
 
+**The networks around arrive and leave (lot UX-12c).** Read again every 5 seconds, a network
+that comes in reach opens its place in the list while it fades in, one that goes out of reach
+folds where it was, inert and without a label of its own; the networks read as the page opens
+are there whole, and under « Réduire les animations » a network is there or not at once
+(`sherlock_ui::rows`; test `a_network_out_of_reach_folds_and_one_in_reach_arrives`).
+
 **The saved networks (lot UX-30).** The networks around come in the parts the bar shows them
 in (`network::arranged`): the one in use, « Réseaux connus » (the saved ones around), then
 « Autres réseaux » by signal. Under them, « Réseaux enregistrés » lists every Wi-Fi connection
