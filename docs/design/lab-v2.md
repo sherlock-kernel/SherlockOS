@@ -79,7 +79,7 @@ Read on their own sites and documentation on 2026-12-15; they are data here, not
 | Export to a file and import back | L-29 | Done |
 | Presets of one's own: « Enregistrer comme modèle » | L-30 | Done |
 | A sandbox of any registry's image, kept as a model | L-31 | Done |
-| Presets of one's own from a Dockerfile | | Not yet |
+| Presets of one's own from a Dockerfile | L-36 | Done |
 | Sherlock reaches the user's sandboxes: listed, a command asked each time | L-32 | Done |
 | Sherlock's own throwaway sandboxes as microVMs (`creer_bac` on the engine) | | Not yet |
 

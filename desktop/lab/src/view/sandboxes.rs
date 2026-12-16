@@ -64,7 +64,8 @@ impl App {
                 if s.form.is_none() {
                     content = content
                         .push(ui::description(t::NO_SANDBOX.get()))
-                        .push(presets(s, None, true));
+                        .push(presets(s, None, true))
+                        .push(self.prepare_line());
                 }
             }
             Some(Ok(list)) => {
@@ -191,6 +192,23 @@ impl App {
     fn prepare_line(&self) -> Element<'_, Message> {
         let s = &self.sandboxes;
         let p = color::palette();
+        // A model's build that failed (lot L-36), said in plain words, its last lines in the
+        // code font.
+        if let Some(failed) = &s.build_failed {
+            let mut lines = failed.lines();
+            let mut said =
+                column![ui::description(lines.next().unwrap_or_default()).color(p.salmon_text)]
+                    .spacing(2);
+            for line in lines {
+                said = said.push(
+                    ui::ellipsis(line)
+                        .font(typography::CODE)
+                        .size(typography::CODE_SMALL_SIZE)
+                        .color(p.text_secondary),
+                );
+            }
+            return said.into();
+        }
         if let Some((id, failed)) = &s.prepare_failed {
             let name = preset_texts(id).map_or(*id, |(name, _)| name);
             return ui::description(t::sbx_prepare_failed(name, failed))
@@ -731,7 +749,64 @@ fn presets<'a>(s: &'a Sandboxes, form: Option<&Form>, free: bool) -> Element<'a,
             free.then(|| bac(Bac::FromModel(model.id.clone()))),
         ));
     }
-    tiles.wrap().vertical_spacing(metrics::GAP_ICON).into()
+    tiles
+        .push(dockerfile_tile(s, free))
+        .wrap()
+        .vertical_spacing(metrics::GAP_ICON)
+        .into()
+}
+
+/// « Depuis un Dockerfile… » (lot L-36): a model built from a project's Dockerfile; while it
+/// builds, its name, the step under way (« Étape 2 sur 5 : RUN apt-get install… ») and its
+/// bar.
+fn dockerfile_tile(s: &Sandboxes, free: bool) -> Element<'_, Message> {
+    let p = color::palette();
+    let content = match &s.building {
+        Some(building) => {
+            let (line, share) = match &building.step {
+                Some(step) => (
+                    sandbox_engine::text::build_step(step),
+                    step.step.saturating_sub(1) as f32 / step.total.max(1) as f32,
+                ),
+                None => (t::SBX_BUILD_STARTING.get().to_owned(), 0.0),
+            };
+            column![
+                row![
+                    ui::ellipsis(building.name.as_str())
+                        .font(typography::UI_SEMIBOLD)
+                        .width(Length::Fill),
+                    ui::spinner(metrics::ICON_SIZE),
+                ]
+                .spacing(metrics::GAP_TIGHT)
+                .align_y(Alignment::Center),
+                ui::ellipsis(line).size(typography::SMALL_SIZE),
+                space::vertical(),
+                ui::progress_bar(share),
+            ]
+            .spacing(2)
+        }
+        None => column![
+            ui::ellipsis(t::SBX_DOCKERFILE.get()).font(typography::UI_SEMIBOLD),
+            ui::description(t::SBX_DOCKERFILE_LINE.get()).size(typography::SMALL_SIZE),
+            space::vertical(),
+            ui::ellipsis("podman build")
+                .font(typography::CODE)
+                .size(typography::SMALL_SIZE)
+                .color(p.text_tertiary),
+        ]
+        .spacing(2),
+    };
+    let content = container(content)
+        .padding(metrics::GAP_ICON)
+        .width(look::PRESET_WIDTH)
+        .height(look::PRESET_HEIGHT)
+        .style(theme::list_row(false));
+    ui::picture_choice(
+        content,
+        metrics::LIST_ROW_RADIUS,
+        (free && s.building.is_none()).then(|| bac(Bac::Dockerfile)),
+    )
+    .into()
 }
 
 /// « Réseau coupé », « Réseau ouvert », « Liste autorisée »: a preset's network.

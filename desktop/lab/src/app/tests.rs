@@ -1651,6 +1651,83 @@ fn a_sandbox_is_kept_as_a_model_and_a_sandbox_made_from_it() {
 }
 
 #[test]
+fn a_model_is_built_from_a_dockerfile_each_step_said_and_a_failure_explained() {
+    use sandbox_engine::build::{BuildError, BuildStep};
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::New));
+    assert!(shows(&app, "Depuis un Dockerfile…"));
+    let mut ui = simulator(&app);
+    ui.click("Depuis un Dockerfile…").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        matches!(&messages[..], [Message::Sandbox(Bac::Dockerfile)]),
+        "{messages:?}"
+    );
+    // The file chosen: built under its folder's name, each step said as it starts.
+    let _ = app.update(bac(Bac::DockerfileChosen(Ok(Some(
+        "/home/alex/Projets/api/Dockerfile".into(),
+    )))));
+    assert_eq!(app.sandboxes.building.as_ref().unwrap().name, "api");
+    assert!(shows(&app, "Préparation de la construction…"));
+    let _ = app.update(bac(Bac::BuildStep(BuildStep {
+        step: 2,
+        total: 5,
+        instruction: "RUN apt-get install -y python3".into(),
+    })));
+    assert!(shows(
+        &app,
+        "Étape 2 sur 5\u{a0}: RUN apt-get install -y python3"
+    ));
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("sandbox-dockerfile-{said}-1080p"),
+            (1920.0, 1080.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    // A step that failed: what to do, its last lines.
+    let _ = app.update(bac(Bac::Built(Box::new(Err(
+        sandbox_engine::Failure::Build(BuildError::Step {
+            step: 2,
+            instruction: "RUN apt-get install -y pyton3".into(),
+            code: Some(100),
+            last: vec!["E: Unable to locate package pyton3".into()],
+        }),
+    )))));
+    assert!(app.sandboxes.building.is_none());
+    assert!(shows(
+        &app,
+        "L'étape 2 a échoué (code 100)\u{a0}: RUN apt-get install -y pyton3. Ses dernières lignes\u{a0}:"
+    ));
+    assert!(shows(&app, "E: Unable to locate package pyton3"));
+    // Built: among the presets, chosen in the open form.
+    let _ = app.update(bac(Bac::DockerfileChosen(Ok(Some(
+        "/home/alex/Projets/api/Dockerfile".into(),
+    )))));
+    let sandbox = app.sandboxes.get("agent-site").unwrap().clone();
+    let model = sandbox_engine::models::Model {
+        id: "api".into(),
+        name: "api".into(),
+        spec: sandbox_engine::spec::Spec {
+            image: "localhost/sherlockos-model/api:1".into(),
+            base: None,
+            ..sandbox.spec.clone()
+        },
+        made: 0,
+    };
+    let _ = app.update(bac(Bac::Built(Box::new(Ok(model)))));
+    assert!(app.sandboxes.build_failed.is_none());
+    assert!(shows(
+        &app,
+        "Modèle «\u{a0}api\u{a0}» construit\u{a0}: il est parmi les modèles de «\u{a0}Nouveau bac à sable\u{a0}»."
+    ));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.model.as_ref().map(|m| m.id.as_str()), Some("api"));
+}
+
+#[test]
 fn the_downloads_folder_is_the_user_s() {
     let home = folder("downloads");
     assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");

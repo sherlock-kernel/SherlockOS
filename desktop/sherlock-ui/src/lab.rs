@@ -235,6 +235,11 @@ pub mod text {
     pub const SBX_MODEL_NAME: Tr = Tr("lab-sbx-model-name");
     pub const SBX_MODEL_KEEP: Tr = Tr("lab-sbx-model-keep");
     pub const SBX_MODEL_BADGE: Tr = Tr("lab-sbx-model-badge");
+    /// « Depuis un Dockerfile… »: a model built from a project's Dockerfile (lot L-36).
+    pub const SBX_DOCKERFILE: Tr = Tr("lab-sbx-dockerfile");
+    pub const SBX_DOCKERFILE_LINE: Tr = Tr("lab-sbx-dockerfile-line");
+    pub const SBX_DOCKERFILE_TITLE: Tr = Tr("lab-sbx-dockerfile-title");
+    pub const SBX_BUILD_STARTING: Tr = Tr("lab-sbx-build-starting");
     pub const SBX_MODEL_LINE: Tr = Tr("lab-sbx-model-line");
     pub const SBX_MODEL_REMOVE: Tr = Tr("lab-sbx-model-remove");
 
@@ -244,6 +249,11 @@ pub mod text {
     }
 
     /// « Modèle « Mon API » enregistré : il est parmi les modèles de « Nouveau bac à sable ». »
+    /// « Modèle « api » construit : … »: a model built from a Dockerfile (lot L-36).
+    pub fn sbx_model_built(name: &str) -> String {
+        crate::t!("lab-sbx-model-built", name = name)
+    }
+
     pub fn sbx_model_saved(name: &str) -> String {
         crate::t!("lab-sbx-model-saved", name = name)
     }
