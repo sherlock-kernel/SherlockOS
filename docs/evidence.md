@@ -561,6 +561,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   host or a user that `ssh` would read as an option (`-oProxyCommand=…`), a port out of range
   or a host with spaces is refused with a sentence that says why (`remote::AddressError`). A
   password written in the address goes to the password field, never into the address kept.
+  `%XX` is read back wherever it is, the last two characters included; a `%` not followed by
+  two hexadecimal digits (`100%`, `%4`, `%+5`) stays as it was typed (lot E-45).
   « Se connecter » mounts the server through gvfs (`src/remote.rs`): `gio mount` runs on a
   pseudo-terminal, in the C locale, off the interface thread, for 30 s at most; its questions
   are answered as they come (the name, the domain, the password once; a second question means

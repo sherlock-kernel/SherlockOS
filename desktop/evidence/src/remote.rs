@@ -436,9 +436,12 @@ fn decode(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
+        // Two hexadecimal digits, the last two of the text included; never a sign, which
+        // `from_str_radix` would take (`%+5`), lot E-45.
         if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Some(byte) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Some(hex) = bytes.get(i + 1..i + 3)
+            && hex.iter().all(u8::is_ascii_hexdigit)
+            && let Some(byte) = std::str::from_utf8(hex)
                 .ok()
                 .and_then(|h| u8::from_str_radix(h, 16).ok())
         {
@@ -1119,6 +1122,25 @@ mod tests {
         let a = parse("dav://h/Mes%20documents");
         assert_eq!(a.path, "/Mes documents");
         assert_eq!(a.uri(), "dav://h/Mes%20documents");
+    }
+
+    /// Lot E-45: `%XX` read back wherever it is, the end of the text included; what is not
+    /// two hexadecimal digits after `%` kept as it was typed.
+    #[test]
+    fn percent_escapes_are_read_to_the_last_one() {
+        assert_eq!(decode("/a%41"), "/aA");
+        assert_eq!(decode("%41"), "A");
+        assert_eq!(decode("/notes%20"), "/notes ");
+        assert_eq!(decode("/l%C3%A9a"), "/léa");
+        assert_eq!(decode("/100%"), "/100%");
+        assert_eq!(decode("/a%4"), "/a%4");
+        assert_eq!(decode("/a%zz"), "/a%zz");
+        assert_eq!(decode("/a%+5b"), "/a%+5b");
+        assert_eq!(decode("/a%%41"), "/a%A");
+        assert_eq!(
+            Address::parse("sftp://nas/srv/a%41").expect("ok").0.path,
+            "/srv/aA"
+        );
     }
 
     #[test]
