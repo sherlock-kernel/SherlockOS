@@ -1197,7 +1197,7 @@ the shape of Claude Desktop's `claude_desktop_config.json`, read at each request
 | Its output | Its error output in `$XDG_STATE_HOME/sherlock/mcp/<name>.log`, 0600, started again past 256 KiB |
 | A server that fails | Left with a warning; Sherlock answers with the others |
 | Bounds | 32 servers, a file of 256 KiB, 60 s a request (`USER_TIMEOUT`); a name of 32 characters, never one of his own servers' (`sherlock_mcp::OURS`), never `__` |
-| Remote servers | An entry with `url` is kept and shown, not started: the client speaks stdio only |
+| Servers at an address | An entry with `url` is spoken to over HTTP (lot A-57, ADR 0075, below) |
 
 The file is written by its owner alone: `sherlock_mcp::Config::write` makes it 0600 in a 0700
 folder, whole, renamed over the old one, and keeps whatever it holds besides the servers.
@@ -1207,12 +1207,39 @@ or not, asks its tools, those switched off included, by its own names, and print
 `{"ok": true, "server", "tools": [{"name", "description"}]}` or `{"ok": false, "server",
 "error"}`: what Control Room's « Serveurs MCP » page shows (lot A-44).
 
+**Servers at an address** (lot A-57, ADR 0075). An entry `{"url": "https://…"}` is an
+`McpClient` like a program's, spoken to over HTTP by `src/remote.rs`; it is third-party, so every
+call still asks. Streamable HTTP first (MCP 2025-06-18):
+
+- each message is POSTed with `Accept: application/json, text/event-stream`;
+- the answer is JSON, one message or a batch, or an event stream read event by event (a `ping`
+  answered while it streams); 202 for a notification;
+- the session `Mcp-Session-Id` given at `initialize` goes with every message after, with
+  `MCP-Protocol-Version`, and is closed by a `DELETE`.
+
+A server that refuses the POST of `initialize` (400, 404, 405) speaks the older HTTP with SSE
+(MCP 2024-11-05): the address is opened by a GET, its event `endpoint` says where to POST (on
+the same origin, or refused), and every answer comes on that stream.
+
+| Rule | How |
+| --- | --- |
+| Where | `https://`, or `http://` to this computer only (`localhost`, `127.0.0.0/8`, `::1`); no user in the address; 2048 characters (`sherlock_mcp::check_address`) |
+| No redirect | `redirect::Policy::none()`: the token goes to the address given and nowhere else; a 3xx is an error |
+| TLS | rustls 0.23 on aws-lc-rs, the post-quantum key exchange first, the certificates checked against the system's roots (`/etc/ssl/certs`, kept by `ca-certificates` and by the owner) as reqwest's own platform check does, not `webpki-roots` frozen in the binary; reqwest 0.13 without its default features |
+| Its token | `Authorization: Bearer`, read from the Secret Service keyring when sherlockd connects (`sherlock_mcp::token`, schema `org.sherlockos.McpServer`, attribute `server`), on the blocking pool; never in `mcp.json`, never in a log (`mcp::Token`'s `Debug`), marked sensitive. Without a keyring, none is sent and a 401 says « jeton absent, expiré ou refusé » |
+| Bounds | `MAX_MESSAGE_BYTES` for a body and for an event, 10 s to connect, the request's own timeout (`USER_TIMEOUT`), 2 s for the `DELETE`; a session identifier of 256 visible characters |
+| OAuth | Not yet: its own lot (ADR 0075) |
+
 Tests: `sherlock-mcp`'s own (Claude Desktop's shape read, the switches written and the rest
 kept, a name refused, the import taken once, the file 0600 in a 0700 folder, the names of the
 tools, a log's tail); `tests/user_servers.rs` (the test server as the user's: its tools
 destructive and named after it, a call asked under that name and made under the server's, a tool
 switched off neither offered nor callable, its log written; the check's tools, of a server
-switched off too, and its failures).
+switched off too, and its failures); `tests/remote.rs`, against small HTTP servers on
+127.0.0.1 (Streamable HTTP: JSON and an event stream with a `ping`, the session and the token on
+every request, the `DELETE`; the older HTTP with SSE; a token never in `Debug`; refused: http to
+another computer, a redirect, a 401, a body too long, a type neither JSON nor events, an
+endpoint on another origin).
 
 ## What will come next
 

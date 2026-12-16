@@ -1435,6 +1435,70 @@ fn the_bluetooth_devices_render_in_both_themes() {
     }
 }
 
+/// Earbuds among the Bluetooth devices (ADR 0073, lot EB-04a), in each theme: `bluetooth-earbuds`
+/// (« Écouteurs » connected, the left, right and case batteries, the case charging, the listening
+/// mode « Transparence » among four) and its `-light` version. Every device is fictitious.
+#[test]
+fn the_earbuds_render_in_both_themes() {
+    use bar::quick::earbuds::Event;
+    use bar::system::bluetooth::{Device, Kind};
+    use earbuds::bus::Entry;
+    let device = |path: &str, name: &str, kind, connected| Device {
+        path: format!("/org/bluez/hci0/{path}"),
+        name: String::from(name),
+        kind,
+        paired: true,
+        connected,
+        battery: None,
+        apple: false,
+    };
+    let entry = Entry {
+        device: String::from("/org/bluez/hci0/dev_1"),
+        family: String::from("apple"),
+        batteries: vec![
+            (String::from("left"), 82, false),
+            (String::from("right"), 15, false),
+            (String::from("case"), 60, true),
+        ],
+        modes: ["off", "noise-cancellation", "transparency", "adaptive"]
+            .map(String::from)
+            .to_vec(),
+        mode: String::from("transparency"),
+        wear: (String::from("in-ear"), String::from("in-ear")),
+    };
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            state.panel_margins = panel::margins(false);
+            board_quick(&mut state);
+            let _ = state
+                .quick
+                .update(quick::Message::Bluetooth(Load::Ready(Bluetooth {
+                    adapter: String::from("/org/bluez/hci0"),
+                    powered: true,
+                    connected: 1,
+                    devices: vec![
+                        device("dev_1", "Écouteurs", Kind::Audio, true),
+                        device("dev_2", "Souris", Kind::Mouse, false),
+                    ],
+                    beacons: Default::default(),
+                })));
+            let _ = state
+                .quick
+                .update(quick::Message::Earbuds(Event::Read(vec![entry.clone()])));
+            let _ = state.quick.update(quick::Message::ShowDevices(true));
+            state.quick.tick(state.quick.now + Duration::from_secs(5));
+            let size = panel_size(&state, Panel::Control);
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            for text in ["Écouteurs", "Gauche", "Droite", "Boîtier", "Mode d'écoute"] {
+                assert!(ui.find(text).is_ok(), "{text} missing from the earbuds");
+            }
+            assert_written(capture(ui, &format!("bluetooth-earbuds{suffix}")));
+        });
+    }
+}
+
 /// Six steps of a closing, from 0 to `motion::POPUP_CLOSE`, side by side on the desktop's color:
 /// the panel's last image shrunk and faded as the compositor draws it when a click elsewhere
 /// closes it (lot UI-06, `compositor/src/popup_anim.rs`).

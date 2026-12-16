@@ -1928,6 +1928,107 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Lot T-22: Ctrl + Shift + O shows the files of the tab's host beside its terminal: its
+    /// folder read over the tab's connection, entered and left with the keyboard; a local
+    /// tab says where the files come from; an error says what to do.
+    #[test]
+    fn the_files_of_a_tab_s_host_beside_its_terminal() {
+        use remote_hosts::sftp::{Entry, Error, Listing};
+        use terminal::files_panel::{FilesMsg, text};
+        use terminal::input::Action;
+        let _turn = theme_turn();
+        let files = |m: FilesMsg| Message::Files(m);
+        let entry = |name: &str, folder: bool, size: u64| Entry {
+            name: name.into(),
+            folder,
+            link: false,
+            size,
+            mode: String::new(),
+        };
+        let listing = |path: &str| Listing {
+            path: path.into(),
+            entries: vec![
+                entry("conf.d", true, 4096),
+                entry("sites-enabled", true, 4096),
+                entry("nginx.conf", false, 2_656),
+                entry("acces.log", false, 48_211_330),
+                entry(".htpasswd", false, 44),
+            ],
+        };
+        let mut app = app_with("$ ");
+        let (dir, hosts) = home_hosts("files");
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        // A tab of this machine: the panel says where a server's files come from.
+        let _ = app.update(Message::Action(Action::Files));
+        assert!(app.files.shown && app.files.alias.is_none());
+        assert!(found_at(&app, text::LOCAL.get(), BOARD));
+        let mut pane = fed(2, "lea@vps:/etc/nginx$ ");
+        pane.inside = Some(terminal::pane::Inside::Remote(terminal::remote::Remote {
+            alias: "vps".into(),
+            name: "VPS de production".into(),
+            color: Some(remote_hosts::Color::Salmon),
+            env: Vec::new(),
+        }));
+        app.add_tab(pane);
+        // The panel follows the tab: the host's files are asked for.
+        let _ = app.update(Message::Nothing);
+        assert_eq!(app.files.alias.as_deref(), Some("vps"));
+        assert!(app.files.loading);
+        let _ = app.update(files(FilesMsg::Listed(
+            "vps".into(),
+            Ok(listing("/etc/nginx")),
+        )));
+        // Another host's late answer is not shown.
+        let _ = app.update(files(FilesMsg::Listed(
+            "nas".into(),
+            Ok(Listing::default()),
+        )));
+        assert_eq!(app.files.path.as_deref(), Some("/etc/nginx"));
+        for words in [
+            "VPS de production",
+            "/etc/nginx",
+            "nginx.conf",
+            "48,2\u{a0}Mo",
+        ] {
+            assert!(found_at(&app, words, BOARD), "{words}");
+        }
+        let _ = app.update(files(FilesMsg::Move(1)));
+        assert_eq!(app.files.chosen, Some(1));
+        for theme in [Theme::Dark, Theme::Light] {
+            color::set_active(theme);
+            let name = match theme {
+                Theme::Dark => "terminal-files-dark",
+                Theme::Light => "terminal-files-light",
+            };
+            capture_at(&app, name, BOARD);
+        }
+        color::set_active(Theme::Dark);
+        // Enter on a folder reads it; Escape gives the keyboard back to the terminal.
+        let _ = app.update(files(FilesMsg::OpenChosen));
+        assert!(app.files.loading);
+        let _ = app.update(files(FilesMsg::Release));
+        assert!(!app.files.keys && app.files.shown);
+        // The tab not connected yet: what to do, and « Réessayer ».
+        let _ = app.update(files(FilesMsg::Listed("vps".into(), Err(Error::Login))));
+        assert!(found_at(&app, text::RETRY.get(), BOARD));
+        // An empty folder says so.
+        let _ = app.update(files(FilesMsg::Listed(
+            "vps".into(),
+            Ok(Listing {
+                path: "/srv/vide".into(),
+                entries: Vec::new(),
+            }),
+        )));
+        assert!(found_at(&app, text::EMPTY.get(), BOARD));
+        // Ctrl + Shift + O with the keyboard in the terminal gives it to the panel; again, hides.
+        let _ = app.update(Message::Action(Action::Files));
+        assert!(app.files.shown && app.files.keys);
+        let _ = app.update(Message::Action(Action::Files));
+        assert!(!app.files.shown);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Lot T-20: « Extraits » lists the snippets and makes one in its form; Ctrl + Shift + I
     /// offers them in a tab connected to a host, those used there first; the one chosen waits
     /// on the line and remembers the host.

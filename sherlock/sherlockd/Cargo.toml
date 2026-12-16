@@ -69,6 +69,19 @@ sherlock-memory = { path = "../sherlock-memory" }
 # Super + V panel reads it (workspace crate), on the version of wayland-client the shell pins.
 shell-protocol = { path = "../../desktop/shell-protocol", features = ["client"] }
 wayland-client = "=0.31.15"
+# The user's MCP servers at an address (lot A-57, ADR 0075): HTTP over rustls, no default
+# feature (no system proxy settings, no HTTP/2, no charset tables), TLS without reqwest's own
+# crypto provider: rustls on aws-lc-rs, given ready (`remote::client`).
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
+# TLS 1.2 and 1.3 on aws-lc-rs, with the post-quantum key exchange first (X25519MLKEM768):
+# what is recorded today is not read once quantum computers break X25519. Not `ring`, whose
+# provider rustls deprecated for lacking it (0.23.48).
+rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+# The certificates checked against the system's roots (`/etc/ssl/certs`, kept by
+# `ca-certificates` and by the owner), not a list frozen in the binary (`webpki-roots`); the
+# version reqwest uses, so that its check and ours are one.
+# check-language: allow-next-line: the crate's own name
+rustls-platform-verifier = "=0.7.1"
 # The pictures attached to a request, given to Claude Code in base64 (lot A-58): the version
 # the workspace already builds.
 base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }

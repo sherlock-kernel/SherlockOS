@@ -31,6 +31,7 @@ under Plasma): the compositor never changes the sound of the session it runs in.
 | `desktop/compositor/src/media_keys.rs` | The keys: which keysym is which, the worker thread, the repeat |
 | `desktop/compositor/src/osd.rs` | The on-screen display: its state, its springs, its drawing |
 | `desktop/compositor/src/lock_keys.rs` | The lock keys: the keyboards' LEDs, the pill of a lock that changed, the locks kept across a new keymap |
+| `desktop/compositor/src/num_lock.rs` | Num Lock at the start: the setting, the memory, the machine, the login screen's copy |
 | `desktop/sherlock-ui/src/osd.rs` | Its sizes, colors, springs and texts; the icons `Microphone`, `MicrophoneMuted`, `Brightness`, `KeyboardBrightness`, `CapsLock`, `NumLock` and `ScrollLock` |
 
 - **Sound.** `pactl` when it is in `PATH`, else `wpctl` (WirePlumber), the same commands the bar
@@ -87,6 +88,26 @@ Lot D-80a. Caps Lock, Num Lock and Scroll Lock (`desktop/compositor/src/lock_key
   no one, and goes back to the first layout, set again).
 - Scroll Lock shows only where the keymap lights its LED: xkeyboard-config's keymaps mostly give
   its key no lock.
+
+### Num Lock at the start
+
+Lot D-80b (`desktop/compositor/src/num_lock.rs`). `numlock` in `keyboard.conf`, « Verr. Num au
+démarrage » in Control Room: `on`, `off`, or `auto` by default.
+
+- **Automatique** is the state Num Lock had last, remembered in
+  `$XDG_STATE_HOME/sherlockos/numlock` (`~/.local/state/sherlockos/numlock`) each time it
+  changes. The first time, it is on when a keyboard has a keypad (`KEY_KP5`, asked of libinput)
+  on a computer that is not a laptop (`/sys/class/dmi/id/chassis_type` other than portable,
+  laptop, notebook, hand held, sub notebook, tablet, convertible or detachable), off otherwise.
+  The keypad alone cannot tell: every PS/2 keyboard, and most USB ones, say they have the
+  keypad's keys, and a laptop's keyboard often hides a keypad under its letters, typing digits
+  instead of « u i o » with Num Lock on. A keyboard with a keypad that comes in the first 5 s
+  (`KEYPAD_WAIT`) turns it on; one plugged in later changes nothing.
+- **The login screen** starts with what the last session handed it (`docs/greeter.md`): the
+  setting, or the last state when it is automatic, kept by `sherlockos-login-numlock` in
+  `/var/lib/sherlockos/numlock`, else as above. The session hands it 3 s after a change
+  (`HAND_AFTER`), once for several presses, and not when the copy already says it.
+- Set at the start, Num Lock lights the LEDs and shows no pill.
 
 ### « Verr. Maj activé » under the password fields
 
@@ -170,6 +191,11 @@ No board draws it: its measures come from the panel and dock tokens, to review w
   `State::keyboard_key`: one pill for a press and its release, with the state; the LEDs given to
   the keyboards; no pill at the start, for a letter, nor for a new keymap, which keeps both
   locks. `--lib lock_keys`: which lock changed, Caps Lock first.
+- `cargo test -p compositor --test num_lock`: Num Lock at the start against a fake state folder,
+  chassis and `pkexec`: the last state, then remembered and handed once; a laptop the first
+  time; the setting over the memory; the login screen from its copy. `--lib num_lock`: the
+  policy, the chassis, the memory's place. `distro/packages/sherlockos/greeter/tests/test-login-numlock.sh`:
+  the helper keeps `on` and `off` only.
 - `cargo test -p compositor --test lock_keys -- the_password_fields`: the file written at once,
   then at the press of Caps Lock, before the window reads it. `sherlock-ui` `caps_lock`: the
   file's lines, off without it. « Verr. Maj activé » shows on, goes at the release, and gives way

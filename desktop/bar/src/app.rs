@@ -469,8 +469,13 @@ impl Bar {
             Some(Panel::Calendar) => {
                 Subscription::run(history::watch).map(|()| Message::HistoryChanged)
             }
-            Some(Panel::Control) => Subscription::run(quick::watch)
-                .map(|service| Message::Quick(quick::Message::Changed(service))),
+            Some(Panel::Control) => Subscription::batch([
+                Subscription::run(quick::watch)
+                    .map(|service| Message::Quick(quick::Message::Changed(service))),
+                Subscription::run(quick::earbuds::watch).map(|()| {
+                    Message::Quick(quick::Message::Earbuds(quick::earbuds::Event::Changed))
+                }),
+            ]),
             None => Subscription::none(),
         };
         let app_menu = match &self.global.address {
