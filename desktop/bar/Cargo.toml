@@ -40,7 +40,8 @@ notifications-config = { path = "../notifications-config" }
 # prctl(PR_SET_PDEATHSIG) and kill(2): the monitoring commands must die with the bar.
 libc = "=0.2.191"
 # `layer-shell`: its glass asks the compositor for the blur behind it (lot D-37).
-sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# `photo`: the picture of a track the right way up (lot Q-304).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell", "photo"] }
 # Sherlock's head (lot A-24): its single state, and whether it shows (`sherlock.conf`).
 sherlock-state = { path = "../../sherlock/sherlock-state" }
 desktop-config = { path = "../desktop-config" }

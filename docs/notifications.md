@@ -140,7 +140,9 @@ interface thread, and iced only ever gets bytes (`picture.rs`). The file is open
 only a regular file, so no device (`/dev/zero`), no FIFO, and a link to one is refused the same
 way. A PNG is at most 512 KiB, starts with its signature and declares at most 512 pixels per
 side in its header, so that its decoding stays small; it is drawn through an SVG that embeds it
-as a `data:` URI. An SVG is at most 256 KiB, in UTF-8, with no document type (no entity) and
+as a `data:` URI. A PNG whose `eXIf` chunk asks for a turn (lot Q-304) is turned by that SVG
+(`picture::exif_orientation`, its chunks walked up to its pixels, then
+`sherlock_ui::photo::unit_box_transform`): resvg does not read the tag. An SVG is at most 256 KiB, in UTF-8, with no document type (no entity) and
 every `href` pointing inside itself (`#…`): it cannot make resvg read a file or a picture of its
 own. It also holds 4,096 elements and 16 `<use>` at most (`picture::MAX_SVG_ELEMENTS`,
 `MAX_SVG_USES`, Q-38): `<use>` copies what it names, and a few kibibytes of nested `<use>` make

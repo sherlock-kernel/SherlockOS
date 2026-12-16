@@ -290,7 +290,7 @@ fn resolve(choice: Choice, dirs: &[PathBuf]) -> Source {
 
 /// Decodes an image within `MAX_SIDE` and `MAX_ALLOC`.
 fn decode(path: &Path) -> Result<image::RgbaImage, String> {
-    let mut reader = image::ImageReader::open(path)
+    let reader = image::ImageReader::open(path)
         .map_err(|err| err.to_string())?
         .with_guessed_format()
         .map_err(|err| err.to_string())?;
@@ -298,8 +298,8 @@ fn decode(path: &Path) -> Result<image::RgbaImage, String> {
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_ALLOC);
-    reader.limits(limits);
-    let image = reader.decode().map_err(|err| err.to_string())?;
+    // A photo the right way up, as its EXIF tag asks (lot Q-304).
+    let image = sherlock_ui::photo::decode(reader, limits).map_err(|err| err.to_string())?;
     Ok(image.into_rgba8())
 }
 
