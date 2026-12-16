@@ -369,6 +369,7 @@ pub enum Setting {
     OutputVolume,
     InputDevice,
     InputVolume,
+    CallMicrophone,
     MicrophoneGuard,
     LockAfter,
     LockWarning,
@@ -452,7 +453,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 153] = [
+    pub const ALL: [Self; 154] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -521,6 +522,7 @@ impl Setting {
         Self::OutputVolume,
         Self::InputDevice,
         Self::InputVolume,
+        Self::CallMicrophone,
         Self::MicrophoneGuard,
         Self::LockAfter,
         Self::LockWarning,
@@ -692,6 +694,11 @@ impl Setting {
             Self::OutputVolume => (Sound, t::OUTPUT_VOLUME.get(), t::SOUND_WORDS.get()),
             Self::InputDevice => (Sound, t::INPUT_DEVICE.get(), t::MICROPHONE_WORDS.get()),
             Self::InputVolume => (Sound, t::INPUT_VOLUME.get(), t::MICROPHONE_WORDS.get()),
+            Self::CallMicrophone => (
+                Sound,
+                t::CALL_MICROPHONE.get(),
+                t::CALL_MICROPHONE_WORDS.get(),
+            ),
             Self::MicrophoneGuard => (
                 Sound,
                 t::MICROPHONE_GUARD.get(),
@@ -932,10 +939,13 @@ impl Setting {
                 Self::PauseOnRemoval => File::Earbuds,
                 _ => return None,
             },
+            Page::Sound => match self {
+                Self::CallMicrophone => File::Earbuds,
+                _ => return None,
+            },
             Page::Displays
             | Page::Containers
             | Page::Modules
-            | Page::Sound
             | Page::Apple
             | Page::Network
             | Page::About

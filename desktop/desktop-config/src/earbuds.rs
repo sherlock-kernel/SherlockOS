@@ -1,10 +1,13 @@
 //! The settings of the earbuds, `<config dir>/earbuds.conf` (ADR 0073): whether the playback
-//! pauses when an earbud leaves the ear (lot EB-05). The earbuds' service reads it at each
-//! change of wear; Control Room's Bluetooth page writes it.
+//! pauses when an earbud leaves the ear (lot EB-05), and the microphone of calls (lot EB-06).
+//! The earbuds' service reads it; Control Room's Bluetooth and Sound pages write it.
 //!
 //! ```text
 //! # Pause the playback when an earbud leaves the ear, resume it when it is back.
 //! pause-on-removal = on
+//! # The microphone of calls: the computer's (the earbuds keep their listening quality) or the
+//! # earbuds' (WirePlumber switches them to the call profile).
+//! call-microphone = computer
 //! ```
 
 use std::{
@@ -25,17 +28,46 @@ pub enum Error {
     Line { line: usize, reason: String },
 }
 
+/// « Micro pour les appels » (lot EB-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CallMicrophone {
+    /// « Micro de l'ordinateur », when it has one: the earbuds keep their listening quality.
+    #[default]
+    Computer,
+    /// « Micro des écouteurs »: WirePlumber switches them to the call profile.
+    Earbuds,
+}
+
+impl CallMicrophone {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Computer => "computer",
+            Self::Earbuds => "earbuds",
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "computer" => Ok(Self::Computer),
+            "earbuds" => Ok(Self::Earbuds),
+            _ => Err(format!("expected computer or earbuds, not {value:?}")),
+        }
+    }
+}
+
 /// The earbuds' settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     /// « Mettre en pause quand tu retires un écouteur », on by default.
     pub pause_on_removal: bool,
+    pub call_microphone: CallMicrophone,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             pause_on_removal: true,
+            call_microphone: CallMicrophone::Computer,
         }
     }
 }
@@ -70,6 +102,9 @@ impl Config {
         for (line, pair) in crate::conf::pairs(text) {
             let taken = pair.and_then(|(key, value)| match key {
                 "pause-on-removal" => switch(value).map(|on| config.pause_on_removal = on),
+                "call-microphone" => {
+                    CallMicrophone::parse(value).map(|choice| config.call_microphone = choice)
+                }
                 key => Err(format!("unknown key {key:?}")),
             });
             if let Err(reason) = taken {
@@ -95,7 +130,12 @@ impl Config {
     /// `text`, the file as it is, with what changed set again; everything else stays.
     pub fn write_into(&self, text: &str) -> String {
         let (read, _) = Self::parse_lenient(text);
-        let values = |c: &Self| [("pause-on-removal", word(c.pause_on_removal))];
+        let values = |c: &Self| {
+            [
+                ("pause-on-removal", word(c.pause_on_removal)),
+                ("call-microphone", c.call_microphone.word().to_owned()),
+            ]
+        };
         crate::conf::update(text, &values(self), &values(&read))
     }
 }
@@ -117,6 +157,10 @@ mod tests {
         assert!(!off.pause_on_removal);
         assert!(Config::parse("pause-on-removal = maybe\n").is_err());
         assert!(Config::parse("volume = 3\n").is_err());
+        assert_eq!(Config::default().call_microphone, CallMicrophone::Computer);
+        let earbuds = Config::parse("call-microphone = earbuds\n").unwrap();
+        assert_eq!(earbuds.call_microphone, CallMicrophone::Earbuds);
+        assert!(Config::parse("call-microphone = headset\n").is_err());
         let missing = std::env::temp_dir().join("desktop-config-no-earbuds.conf");
         assert_eq!(Config::read(&missing).unwrap(), Config::default());
     }
@@ -125,6 +169,7 @@ mod tests {
     fn what_control_room_writes_reads_back_and_keeps_the_rest() {
         let off = Config {
             pause_on_removal: false,
+            call_microphone: CallMicrophone::Earbuds,
         };
         let written = off.write_into("# mine\n");
         assert!(written.starts_with("# mine\n"), "{written}");
