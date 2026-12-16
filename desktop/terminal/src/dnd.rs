@@ -10,16 +10,25 @@
 //! and the primary selection (`iced_exwlshell::set_text_clipboard`), instead of
 //! smithay-clipboard's second state of the protocol over the same socket, which would mix up
 //! the offers the compositor creates.
+//!
+//! The thread never reads the socket (lot Q-314, as Evidence's since Q-297): the runtime reads
+//! it, and puts this thread's events in its queue, which wakes it. Two readers of one
+//! connection lose events: the runtime looks at its queue, then waits on the socket; when the
+//! thread read the socket in between, the runtime's events lay in its queue while it waited on
+//! a socket with nothing more to say, and Inquiry showed no window.
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
-use std::sync::{Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::task::{self, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use iced::advanced::clipboard::Kind;
 use iced::futures::channel::mpsc as stream;
 use wayland_client::protocol::{
+    wl_callback::{self, WlCallback},
     wl_data_device::{self, WlDataDevice},
     wl_data_device_manager::{DndAction, WlDataDeviceManager},
     wl_data_offer::{self, WlDataOffer},
@@ -49,6 +58,9 @@ const TEXT_PATIENCE: Duration = Duration::from_millis(400);
 const PATIENCE: Duration = Duration::from_secs(5);
 /// Most bytes read from the clipboard or a drop (a screenshot's picture fits).
 const MAX_BYTES: usize = 32 << 20;
+/// Pace of the thread when nothing comes: its commands, the drops read. The events wake it at
+/// once.
+const TICK: Duration = Duration::from_millis(16);
 
 /// A drop, once read: where it landed in the window (logical pixels) and what it holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -163,6 +175,12 @@ struct Worker {
     primary_device: Option<PrimaryDevice>,
     primary_offers: Vec<(PrimaryOffer, Vec<String>)>,
     primary: Option<PrimaryOffer>,
+    /// The text this thread put on the clipboard, and on the primary selection, while they are
+    /// still its own: read back without the compositor. The interface waits for that answer,
+    /// and the compositor's request to write it would come through the interface's own reading
+    /// of the socket (lot Q-314).
+    clipped: Option<(WlDataSource, String)>,
+    selected: Option<(PrimarySource, String)>,
 }
 
 /// A drop read off the protocol's thread: its offer, what it held.
@@ -177,7 +195,9 @@ fn run(
     let qh = queue.handle();
     let mut worker = Worker::default();
     let registry = connection.display().get_registry(&qh, ());
-    if let Err(error) = queue.roundtrip(&mut worker) {
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let mut cx = task::Context::from_waker(&waker);
+    if let Err(error) = roundtrip(connection, &mut queue, &mut cx, &mut worker) {
         tracing::warn!(%error, "no drag and drop, no clipboard");
         return;
     }
@@ -208,7 +228,7 @@ fn run(
     let (reads, read) = mpsc::channel::<Read>();
     worker.reads = Some(reads);
     loop {
-        if let Err(error) = queue.dispatch_pending(&mut worker) {
+        if let Err(error) = dispatch(&mut queue, &mut cx, &mut worker) {
             tracing::warn!(%error, "drag and drop and clipboard stopped");
             return;
         }
@@ -225,13 +245,55 @@ fn run(
         if connection.flush().is_err() {
             return;
         }
-        if let Some(guard) = queue.prepare_read() {
-            if readable(guard.connection_fd().as_raw_fd(), Duration::from_millis(16)) {
-                let _ = guard.read();
-            }
-        } else {
-            thread::sleep(Duration::from_millis(1));
+        // Until an event comes into the queue (its waker), or the next tick.
+        thread::park_timeout(TICK);
+    }
+}
+
+/// Wakes the thread when the runtime puts an event in its queue.
+struct Unpark(thread::Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Dispatches the events the runtime read for this queue, and asks to be woken by the next one.
+/// Never reads the socket: the runtime is its only reader (lot Q-314).
+fn dispatch(
+    queue: &mut wayland_client::EventQueue<Worker>,
+    cx: &mut task::Context,
+    worker: &mut Worker,
+) -> Result<(), wayland_client::DispatchError> {
+    match queue.poll_dispatch_pending(cx, worker) {
+        task::Poll::Ready(Err(error)) => Err(error),
+        task::Poll::Ready(Ok(never)) => match never {},
+        task::Poll::Pending => Ok(()),
+    }
+}
+
+/// The globals, read with a `wl_display.sync` whose answer the runtime reads:
+/// `wayland-client`'s `roundtrip` would read the socket itself.
+fn roundtrip(
+    connection: &Connection,
+    queue: &mut wayland_client::EventQueue<Worker>,
+    cx: &mut task::Context,
+    worker: &mut Worker,
+) -> Result<(), wayland_client::DispatchError> {
+    let synced = Arc::new(AtomicBool::new(false));
+    connection.display().sync(&queue.handle(), synced.clone());
+    loop {
+        dispatch(queue, cx, worker)?;
+        if synced.load(Ordering::SeqCst) {
+            return Ok(());
         }
+        connection.flush()?;
+        thread::park_timeout(TICK);
     }
 }
 
@@ -366,11 +428,17 @@ impl Worker {
                 else {
                     return;
                 };
-                let source = manager.create_source(qh, Given(text));
+                let source = manager.create_source(qh, Given(text.clone()));
                 OFFERED.iter().for_each(|t| source.offer((*t).to_owned()));
                 device.set_selection(Some(&source), serial);
+                self.selected = Some((source, text));
             }
             Command::Read(Kind::Primary, reply) => {
+                // Its own text, without asking the compositor to have it written (`selected`).
+                if let Some((_, text)) = &self.selected {
+                    let _ = reply.send(Some(text.clone()));
+                    return;
+                }
                 let found = self.primary.as_ref().and_then(|offer| {
                     let types = self.primary_offers.iter().find(|o| o.0 == *offer)?;
                     Some((offer.clone(), text_type(&types.1)?))
@@ -394,11 +462,17 @@ impl Worker {
                     tracing::debug!(keyed = ?self.keyed, "nothing copied: no keyboard serial yet");
                     return;
                 };
-                let source = manager.create_data_source(qh, Given(text));
+                let source = manager.create_data_source(qh, Given(text.clone()));
                 OFFERED.iter().for_each(|t| source.offer((*t).to_owned()));
                 device.set_selection(Some(&source), serial);
+                self.clipped = Some((source, text));
             }
             Command::Read(Kind::Standard, reply) => {
+                // Its own text, as for the primary selection (`clipped`).
+                if let Some((_, text)) = &self.clipped {
+                    let _ = reply.send(Some(text.clone()));
+                    return;
+                }
                 let found = self
                     .selection
                     .as_ref()
@@ -520,6 +594,22 @@ fn readable(fd: i32, wait: Duration) -> bool {
 
 /// The text a source of the thread holds.
 struct Given(String);
+
+/// The answer to `roundtrip`'s `wl_display.sync`.
+impl Dispatch<WlCallback, Arc<AtomicBool>> for Worker {
+    fn event(
+        _: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        synced: &Arc<AtomicBool>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            synced.store(true, Ordering::SeqCst);
+        }
+    }
+}
 
 impl Dispatch<WlRegistry, ()> for Worker {
     fn event(
@@ -698,7 +788,7 @@ impl Dispatch<WlDataOffer, ()> for Worker {
 
 impl Dispatch<WlDataSource, Given> for Worker {
     fn event(
-        _: &mut Self,
+        worker: &mut Self,
         source: &WlDataSource,
         event: wl_data_source::Event,
         given: &Given,
@@ -711,7 +801,17 @@ impl Dispatch<WlDataSource, Given> for Worker {
             {
                 write_off_thread(fd, given.0.clone());
             }
-            wl_data_source::Event::Cancelled => source.destroy(),
+            wl_data_source::Event::Cancelled => {
+                // Another selection replaced this one.
+                if worker
+                    .clipped
+                    .as_ref()
+                    .is_some_and(|(own, _)| own == source)
+                {
+                    worker.clipped = None;
+                }
+                source.destroy();
+            }
             _ => {}
         }
     }
@@ -768,7 +868,7 @@ impl Dispatch<PrimaryOffer, ()> for Worker {
 
 impl Dispatch<PrimarySource, Given> for Worker {
     fn event(
-        _: &mut Self,
+        worker: &mut Self,
         source: &PrimarySource,
         event: zwp_primary_selection_source_v1::Event,
         given: &Given,
@@ -781,7 +881,17 @@ impl Dispatch<PrimarySource, Given> for Worker {
             {
                 write_off_thread(fd, given.0.clone());
             }
-            zwp_primary_selection_source_v1::Event::Cancelled => source.destroy(),
+            zwp_primary_selection_source_v1::Event::Cancelled => {
+                // Another selection replaced this one.
+                if worker
+                    .selected
+                    .as_ref()
+                    .is_some_and(|(own, _)| own == source)
+                {
+                    worker.selected = None;
+                }
+                source.destroy();
+            }
             _ => {}
         }
     }

@@ -232,7 +232,9 @@ The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field 
   question can be written, and « Arrêter » stays beside it. The field empties of the request
   accepted only if it still holds it: what was written meanwhile is never lost.
 - **Under each answer**, quiet buttons: « Copier la réponse » (his texts, one paragraph each,
-  never his steps; `Thread::answer_after`), and under the last one, once it ended or failed,
+  never his steps; `Thread::answer_after`; its two sheets turn into a check for a moment once
+  pressed, as a code block's « Copier » says « Copié », and Ctrl + Maj + C is said by a pill
+  at the bottom of the window: lot UX-33, `sherlock_ui::confirm`), and under the last one, once it ended or failed,
   « Réessayer », which sends the last request again with the conversation's files.
 - **His mark** is his head, as in the launcher, not the colour logo that read as a spinner.
 - **A code block** has a header: its language (« Code » without one) and « Copier »; no empty
@@ -352,7 +354,15 @@ it. It shows as a chip above the field, by its name, with a button « Retirer »
   before it. The application speaks `wl_data_device` itself on the runtime's connection, as
   Inquiry does since lot T-03 (`dnd.rs` and `dropped.rs` are its modules, their names changed),
   and serves the text clipboard on it too, so that two states of the protocol never mix the
-  compositor's offers.
+  compositor's offers. That thread never reads the socket (lot Q-312, as Evidence's since
+  Q-297): the runtime is the connection's only reader, its reads put the thread's events in
+  the thread's queue and wake it. When the thread read too, it could take the runtime's
+  answers off the socket between the runtime's look at its queue and its wait, and the window
+  never came (main's user journey, `sherlock-app: no window within 45 s`, the main thread in
+  `poll`). The text the application itself copied is read back from the thread, not through
+  the compositor, whose request to write it would wait for the runtime's next read.
+  `tests/startup.rs`: the runtime's answer is still in the socket 500 ms after a compositor
+  without globals sent it, and the runtime's way of reading runs 30,000 rounds.
 - Pasted in the field (lot A-58): Ctrl + V takes what a drop takes, a picture first
   (`dropped::pasted`). A copied picture (a screenshot, an image copied from a browser) is saved
   in the same folder and attached; copied files (Evidence's « Copier ») are attached; addresses

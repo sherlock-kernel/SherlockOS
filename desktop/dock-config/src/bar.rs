@@ -6,6 +6,7 @@
 //! ShowDate=true
 //! ShowSeconds=false
 //! BatteryPercent=true
+//! EarbudsBattery=true
 //! ```
 //!
 //! Every key is optional; a value other than `true` or `false` gives the default and a
@@ -22,6 +23,7 @@ pub const GROUP: &str = "Bar";
 const SHOW_DATE: &str = "ShowDate";
 const SHOW_SECONDS: &str = "ShowSeconds";
 const BATTERY_PERCENT: &str = "BatteryPercent";
+const EARBUDS_BATTERY: &str = "EarbudsBattery";
 
 /// What the bar shows beside its icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +34,8 @@ pub struct BarConfig {
     pub show_seconds: bool,
     /// The battery's charge in figures beside its gauge.
     pub battery_percent: bool,
+    /// The connected earbuds' battery among the indicators (lot EB-10).
+    pub earbuds_battery: bool,
 }
 
 impl Default for BarConfig {
@@ -41,6 +45,7 @@ impl Default for BarConfig {
             show_date: true,
             show_seconds: false,
             battery_percent: true,
+            earbuds_battery: true,
         }
     }
 }
@@ -70,6 +75,7 @@ impl BarConfig {
             show_date: flag(SHOW_DATE, defaults.show_date),
             show_seconds: flag(SHOW_SECONDS, defaults.show_seconds),
             battery_percent: flag(BATTERY_PERCENT, defaults.battery_percent),
+            earbuds_battery: flag(EARBUDS_BATTERY, defaults.earbuds_battery),
         };
         (config, problems)
     }
@@ -84,6 +90,7 @@ impl BarConfig {
             (SHOW_DATE, self.show_date, read.show_date),
             (SHOW_SECONDS, self.show_seconds, read.show_seconds),
             (BATTERY_PERCENT, self.battery_percent, read.battery_percent),
+            (EARBUDS_BATTERY, self.earbuds_battery, read.earbuds_battery),
         ] {
             if now != before {
                 file.set(GROUP, key, if now { "true" } else { "false" });
@@ -115,6 +122,7 @@ mod tests {
             "# mine\n[Tray]\nPinned=discord;steam\n\n[Bar]\nShowDate=false\nShowSeconds=maybe\n";
         let (config, problems) = BarConfig::parse(text);
         assert!(!config.show_date && !config.show_seconds && config.battery_percent);
+        assert!(config.earbuds_battery, "shown by default");
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].key, SHOW_SECONDS);
         // Nothing changed: the text stays as it is, its wrong line too.
@@ -138,6 +146,19 @@ mod tests {
         assert_eq!(
             fresh.write_into("[Tray]\nPinned=vpn\n"),
             "[Tray]\nPinned=vpn\n[Bar]\nShowSeconds=true\n"
+        );
+        // The earbuds' battery hidden, then shown again (lot EB-10).
+        let hidden = BarConfig {
+            earbuds_battery: false,
+            ..BarConfig::default()
+        };
+        let written = hidden.write_into("");
+        assert!(written.contains("EarbudsBattery=false\n"), "{written}");
+        assert_eq!(BarConfig::parse(&written).0, hidden);
+        assert!(
+            BarConfig::parse(&BarConfig::default().write_into(&written))
+                .0
+                .earbuds_battery
         );
     }
 }

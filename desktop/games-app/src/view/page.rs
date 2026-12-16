@@ -11,7 +11,7 @@ use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::i18n::Tr;
 use sherlock_ui::typography;
 
-use super::{Part, Style, fraction, label, muted, overline, title, when};
+use super::{Part, Style, fraction, label, muted, overline, pressing_if, title, when};
 use crate::app::page::EARLY_END;
 use crate::app::{App, Message, Picture, Tab, Target};
 use crate::offload::Card;
@@ -392,15 +392,15 @@ impl App {
         } else {
             words.into()
         };
-        button(
+        let held = self.shows_press(&target);
+        let button = button(
             container(content)
                 .height(Length::Fill)
                 .align_y(Alignment::Center),
         )
         .height(look::PLAY_HEIGHT)
         .padding([0.0, padding[1]])
-        .on_press_maybe((!busy).then_some(Message::Activate(target)))
-        .style(style)
-        .into()
+        .on_press_maybe((!busy).then_some(Message::Activate(target)));
+        pressing_if(!busy, held, button, style)
     }
 }

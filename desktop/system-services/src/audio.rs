@@ -1,7 +1,8 @@
 //! Sound of the default output and of the default microphone through `pactl`, which PipeWire
 //! answers through its PulseAudio server, or else through `wpctl`, WirePlumber's own command:
 //! PipeWire has no D-Bus interface. The quick settings of the bar read and set the output
-//! (`Pactl`); the media keys step it and mute it, and mute the microphone (`Mixer`).
+//! (`Pactl`); the media keys step it and mute it, and mute the microphone (`Mixer`). `guard`
+//! keeps the applications' gain control off the microphone's level (lot Q-296).
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -10,6 +11,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::{Problem, Result};
+
+pub mod guard;
 
 /// Longest wait for `pactl` or `wpctl`: past it, the command is killed and the sound reads as
 /// unavailable.
@@ -86,6 +89,12 @@ fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8
     })
 }
 
+/// Runs `program` (`wpctl`, `pw-metadata`) with `args` in the C locale and returns its standard
+/// output, killing it past `TIMEOUT`: for the earbuds' microphone policy (ADR 0073).
+pub fn run_command(program: &str, args: &[&str]) -> Result<String> {
+    run(&OsString::from(program), args)
+}
+
 /// Runs `program` with `args` and returns its standard output, killing it past `TIMEOUT`.
 fn run(program: &OsString, args: &[&str]) -> Result<String> {
     let shown = Path::new(program).file_name().unwrap_or(program).to_owned();
@@ -157,6 +166,14 @@ impl Default for Pactl {
 impl Pactl {
     fn run(&self, args: &[&str]) -> Result<String> {
         run(&self.program, args)
+    }
+
+    /// The output of `pactl list <what>` (`short sinks`, `sink-inputs`, …) in the C locale, as
+    /// it is: for the earbuds' service, which finds the streams that go to them (ADR 0073).
+    pub fn list(&self, what: &str) -> Result<String> {
+        let mut args = vec!["list"];
+        args.extend(what.split_whitespace());
+        self.run(&args)
     }
 
     /// The volume and the mute switch of the default output, or of the default microphone.

@@ -140,6 +140,11 @@ pub const ATTENTION_HOPS: u32 = 3;
 pub const DRAG_THRESHOLD: f32 = 4.0;
 /// Opacity of an icon dragged out of the dock, where letting it go removes it.
 pub const DRAG_OUT_OPACITY: f32 = 0.5;
+/// An icon under a press (lot UX-32c): dimmed, as the Dock of macOS darkens it while the
+/// button is down, and sunk to `decorations::PRESS_SCALE` unless nothing may move. A quick
+/// click shows it for `PRESS_HELD` at least, so that a tap is seen.
+pub const PRESS_OPACITY: f32 = 0.65;
+pub const PRESS_HELD: std::time::Duration = std::time::Duration::from_millis(180);
 
 /// A pinned application let go out of the dock goes up in a puff of smoke, as on macOS (lot
 /// D-21d): its duration, its puffs set around the icon, how far they drift and how big they
@@ -444,6 +449,80 @@ pub const FAN_MAX: usize = 10;
 /// An icon that refuses the files dragged over it (lot D-21n): dimmed to this opacity. One that
 /// takes them wears the focus ring.
 pub const DROP_REFUSED_OPACITY: f32 = 0.4;
+
+// Spring-loading (lot D-81): during a drag, the icon of an open application held under the
+// pointer brings its window forward, as macOS's Dock and Windows 11's taskbar do.
+
+/// How long the drag rests on an icon before its window comes: within the half second to one
+/// second of macOS and Windows, long enough for a drag that only crosses the dock.
+pub const SPRING_DELAY: Duration = Duration::from_millis(600);
+/// The ring that fills around the icon meanwhile: its thickness, and the opacity of the track
+/// it fills, which says from the start that something will happen.
+pub const SPRING_RING_WIDTH: f32 = 3.0;
+pub const SPRING_TRACK_OPACITY: f32 = 0.3;
+/// The ring is drawn in this many steps of its fill: as many pictures at most for each size.
+pub const SPRING_STEPS: f32 = 32.0;
+/// Once the window comes, the full ring flashes out: it grows this far past its place and
+/// fades, in this long. Nothing may move: it only fades.
+pub const SPRING_FLASH: Duration = Duration::from_millis(260);
+pub const SPRING_FLASH_GROWTH: f32 = 6.0;
+
+/// Room around an icon for the spring ring, on each side.
+pub const fn spring_pad() -> f32 {
+    crate::metrics::FOCUS_RING_GAP + SPRING_RING_WIDTH
+}
+
+/// The ring of an icon of `side` that springs: an SVG document as large as the icon and its
+/// `spring_pad`, its track at `SPRING_TRACK_OPACITY` and the share `fill` of its length drawn
+/// from the top middle clockwise, in `color` at `opacity`. `fill` goes by `SPRING_STEPS`, and
+/// the side by whole pixels, so that a ring filling is drawn from a few pictures kept.
+pub fn spring_ring(side: f32, fill: f32, color: Color, opacity: f32) -> String {
+    let side = side.max(1.0).round();
+    let width = SPRING_RING_WIDTH;
+    let pad = spring_pad();
+    let full = side + 2.0 * pad;
+    let inset = width / 2.0;
+    let (low, high) = (inset, full - inset);
+    // Concentric with the icon's corner, half the stroke out from the focus ring's gap.
+    let radius = (side * crate::metrics::DOCK_ICON_RADIUS_RATIO + pad - inset)
+        .min((high - low) / 2.0)
+        .max(0.0);
+    let straight = high - low - 2.0 * radius;
+    let length = 4.0 * straight + 2.0 * std::f32::consts::PI * radius;
+    let fill = (fill.clamp(0.0, 1.0) * SPRING_STEPS).floor() / SPRING_STEPS;
+    let middle = full / 2.0;
+    let (a, b) = (low + radius, high - radius);
+    let path = format!(
+        "M{middle:.2} {low:.2}H{b:.2}A{radius:.2} {radius:.2} 0 0 1 {high:.2} {a:.2}\
+         V{b:.2}A{radius:.2} {radius:.2} 0 0 1 {b:.2} {high:.2}H{a:.2}\
+         A{radius:.2} {radius:.2} 0 0 1 {low:.2} {b:.2}V{a:.2}\
+         A{radius:.2} {radius:.2} 0 0 1 {a:.2} {low:.2}Z"
+    );
+    let ink = hex(color);
+    let alpha = (color.a * opacity).clamp(0.0, 1.0);
+    let track = alpha * SPRING_TRACK_OPACITY;
+    let drawn = fill * length;
+    let filled = if fill <= 0.0 {
+        String::new()
+    } else if fill >= 1.0 {
+        format!(
+            "<path d=\"{path}\" fill=\"none\" stroke=\"{ink}\" stroke-opacity=\"{alpha:.3}\" \
+             stroke-width=\"{width}\"/>"
+        )
+    } else {
+        format!(
+            "<path d=\"{path}\" fill=\"none\" stroke=\"{ink}\" stroke-opacity=\"{alpha:.3}\" \
+             stroke-width=\"{width}\" stroke-linecap=\"round\" \
+             stroke-dasharray=\"{drawn:.2} {length:.2}\"/>"
+        )
+    };
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{full}\" height=\"{full}\" \
+         viewBox=\"0 0 {full} {full}\"><path d=\"{path}\" fill=\"none\" stroke=\"{ink}\" \
+         stroke-opacity=\"{track:.3}\" stroke-width=\"{width}\"/>{filled}</svg>"
+    )
+}
+
 pub const FAN_ROW: f32 = 56.0;
 pub const FAN_ICON: f32 = 48.0;
 /// Half the width of the fan: its surface is centred on the icon, the items' icons over it, their
@@ -668,6 +747,34 @@ mod tests {
         assert_eq!(super::stack_size(48), super::stack_size(16));
         assert!(super::fan_size(3).1 < super::fan_size(10).1);
         assert_eq!(super::fan_size(30), super::fan_size(10));
+    }
+
+    #[test]
+    fn the_spring_ring_fills_by_steps_and_is_drawn() {
+        let green = crate::color::ACCENT;
+        let empty = super::spring_ring(52.0, 0.0, green, 1.0);
+        assert_eq!(empty.matches("<path").count(), 1, "the track alone");
+        let half = super::spring_ring(52.0, 0.5, green, 1.0);
+        assert!(half.contains("stroke-dasharray"), "{half}");
+        // Steps: a ring filling is drawn from a few documents.
+        assert_eq!(
+            super::spring_ring(52.0, 0.501, green, 1.0),
+            half,
+            "the same step"
+        );
+        assert_eq!(
+            super::spring_ring(52.2, 0.5, green, 1.0),
+            half,
+            "whole pixels"
+        );
+        let full = super::spring_ring(52.0, 1.0, green, 1.0);
+        assert!(!full.contains("stroke-dasharray") && full.matches("<path").count() == 2);
+        // Drawn, around the icon and its gap: the top middle is ringed, the middle is not.
+        let side = (52.0 + 2.0 * super::spring_pad()) as u32;
+        let pixels = crate::raster::rasterize(full.as_bytes(), side).expect("drawn");
+        let alpha = |x: u32, y: u32| pixels[((y * side + x) * 4 + 3) as usize];
+        assert!(alpha(side / 2, 1) > 200, "the ring at the top");
+        assert_eq!(alpha(side / 2, side / 2), 0, "nothing over the icon");
     }
 
     #[test]

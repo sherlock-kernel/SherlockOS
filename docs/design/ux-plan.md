@@ -28,6 +28,8 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | --- | --- |
 | UX-01 | The administrator's password is asked by our sheet (`sherlockos-auth`, `docs/auth-agent.md`), no longer by KDE's dialog |
 | UX-07a | The microphone, the camera, the speakers and the position are asked by our access sheet (`sherlock-portal --ask`, `docs/portal.md`), no longer by a GTK dialog; the account's information, « Ouvrir avec » and screenshots are the rest of UX-07 |
+| UX-07b | An application that asks who the user is (the name and the picture) is asked by our access sheet, which shows what would be told before anything is (`docs/portal.md`). |
+| UX-07c | « Ouvrir avec » is our access sheet with a list: the applications that can open a file or a link, with their icons and names, chosen by a click or the arrows (`docs/portal.md`). Left of UX-07: screenshots, the share remembered |
 | UX-02 | The motion system exists (`motion::tempo`, `Appear`, `shake`, `stagger`, `breath`; `docs/sherlock-ui.md`); the four shakes are one; windows open and close at once under « Réduire les animations »; Supplies' pages arrive |
 | UX-03a | « Réduire les animations » and « Effets visuels : Aucun » stop every spring and fade of the kit (`Animation`, `Fade`), so every program that follows the appearance file, and the whole compositor: snap, workspaces, Mission Control, on-screen display, arrival, curtain. The movements written by hand in the programs, and the five programs that do not read the setting, are UX-03b |
 | UX-03b | The rest of UX-03: the game mode and the companion follow the appearance file (theme and Accessibility settings; Sherlock's application does since lot A-50), the screen-share picker reads it when it opens; the movements written by hand are still too (the dock's bounce, whose dot says an application starts, and its smoke; the game mode's tweens; the lock screen's fades; the launcher's and Control Room's rows). The login screen is left: it has no user's file to read |
@@ -40,16 +42,40 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-09c | Sliders, dropdowns and list buttons take the keyboard in every program: Tab stops on them, the arrows change them. A dropdown changes in place and does not open at the keyboard (iced's menu reads no key): a menu of our own is left to do. Left of UX-09: the consent's hold (UX-09d) |
 | UX-30a | The bar's Wi-Fi list is in parts: the network in use, « Réseaux connus », « Autres réseaux » by signal, then « Réglages Wi-Fi… » (`docs/bar.md`). |
 | UX-30b | Control Room lists every saved Wi-Fi network, around or not, in the order NetworkManager tries them, and each is managed: joined automatically or not, metered or not, its password shown after polkit, forgotten after a question (`docs/control-room.md`). Not tried against a real NetworkManager |
+| UX-32b | The buttons the programs build themselves sink as the kit's do: Inquiry, Supplies, the clipboard's panel, Sherlock's application, Evidence's servers |
+| UX-32 | A button answers the click: it sinks a little and takes its press color, a tap and the keyboard included; hovered, pressed and disabled are told apart in both themes (`docs/sherlock-ui.md`, « Pressed ») |
+| UX-33 | A copy says that it is done: « Copier » becomes « Copié » with a check for 1.5 s, and a pill says what a shortcut or a menu entry copied; in the kit, used by Sherlock's answers, Inquiry and Evidence (`docs/sherlock-ui.md`, « Done ») |
 | UX-09d | Not written, waits for the owner: a destructive tool of Sherlock granted by Enter held 1.5 s. ADR 0031 decided that Enter does not grant it; a held key changes that guard against the model, so it is an amendment to decide, not a detail of the keyboard. To check first: no tool of Sherlock may press or hold a key while the window is shown |
 | UX-15a | Every French text keeps its punctuation on its line: a non-breaking space before « : ; ? ! % » and inside the quotes, in every file, held by a test that reads them all (`docs/writing-style.md`). Left of UX-15: what the code builds itself, the glossary, English sentence case |
+| UX-15b | A percent is no longer built by hand: Evidence's copy under way and the game mode's volume, brightness and Wi-Fi signal take the language's form (« 55 % » with its space, « 55% » in English), and the check of the interface's texts refuses a hand-built one. Left of UX-15: the glossary, English sentence case |
 | UX-10 | In the light theme, what shows a control and its state reads at 3 to 1 at least (WCAG 1.4.11): an edge around a field, an empty check box and the track of a toggle that is off; a deeper green for a toggle that is on, a slider and a progress bar. « Augmenter le contraste » strengthens these edges in both themes. Tested (`every_control_is_seen_at_3_to_1`). Left to the author: the same four edges in the dark theme, which stay as the boards draw them without that setting |
 | UX-13a | A page that reads says so with the spinner and its words on one line (`component::busy_line`): the Lab and Supplies no longer show a bare « Lecture… » or « Chargement… ». Left of UX-13: the skeletons, Evidence's folder and transfer, the notification center |
+| UX-13b | Evidence's copy or move under way shows its share on the kit's progress bar. Left of UX-13: the skeletons, Evidence's folder after 150 ms, the notification center |
+| UX-11b | Inquiry's palette, cards and menus no longer appear at once: a sheet grows into place in 250 ms, a menu unfolds from its corner in 150 ms (`docs/terminal.md`, « Drawing »). They still close at once |
+| UX-12a | The kit has a list whose rows arrive and leave (`sherlock_ui::rows`); a Bluetooth device found slides into Control Room's list and one that is gone folds (`docs/sherlock-ui.md`) |
+| UX-11d | The Lab's sections, a container's logs and a sandbox's page no longer appear at once: the page rises into place in 250 ms (`docs/lab.md`) |
+| UX-31 | Evidence's captures hold still: no date of the run, no process number in the picture, and no tolerance left in `references/tolerances.txt` (`docs/evidence.md`) |
+| UX-11c | The game mode's sheets and its toast no longer appear at once: the sheet grows into place with its veil in 250 ms, the toast rises into place (`docs/games.md`) |
+| UX-11a | Evidence's dialogs no longer appear at once: each grows into place with its veil in 250 ms, as every sheet of the desktop (`docs/evidence.md`, « Animations »). They still close at once. Left of UX-11: Inquiry, the game mode, the Lab |
 | UX-08a | The installer says its failures in our words: a closed password question (it was « exit status: 126 ») and a refused authorization, with « Réessayer » since nothing started; a step's failure by its cause (no room, a disk that answers with an error, busy, gone, read-only, the network), which the engine's `failed` event now carries. The program's line is under « Détails » (`component::failure`, for every program). Evidence and the Lab are the rest of UX-08 |
 | UX-08b | Evidence and the Lab no longer show a tool's line as their sentence: a server that is not reached, an archive that is not read, a refusal of the system and a refusal of Docker are each said by what the line means (`sherlock_ui::said`), with a plain sentence for the rest. The Lab folds Docker's words under « Détails »; Evidence's status bar has no room for it, its line goes to the journal |
+| UX-32c | Every click gives feedback, wherever it lands: the lock and login screens, the bar's entries and menus, the dock's icons, the launcher's rows, the applications' grid, Evidence's tags, the authorization sheet, the installer, « Ouvrir avec », the share sheet (`docs/sherlock-ui.md`, « Pressed ») |
+| UX-32d | The game mode shows a press: its buttons sink as the kit's do, and A or Enter shows the same press as the mouse for 180 ms (`docs/games.md`) |
+| UX-33b | What is worth copying has its button that says « Copié »: Control Room's IP, router and MAC addresses, a Bluetooth device's address, each card of « À propos », the Lab's container identifier, the bar's Wi-Fi IP address. No screen reader can hear it yet: iced 0.14 has no live region (`docs/sherlock-ui.md`). Left of UX-33: what is saved, sent or applied without a word |
+| UX-14a | The scales are guarded: `just check-tokens` refuses a new bare size, spacing, radius or sidebar width beside the kit's scales, with ceilings that only go down (`docs/sherlock-ui.md`, « Tokens »). Left of UX-14: the scales closed and the constants moved to them |
+| UX-12b | More lists arrive and leave: the bar's notification centre (a notification cleared folds, its card with it when it was the last), the clipboard's panel, Control Room's other accounts |
+| UX-16a | Only the window with the keyboard draws its title and its buttons at full strength; the others' are a step quieter, as on macOS and Windows (`docs/compositor.md`) |
+| UX-17a | The veils and hovers of the compositor's own panels follow the palette: Sherlock's consent window and the projection chooser read in the light theme (`docs/compositor.md`) |
+| UX-18a | A notification that carries a progress (the `value` hint) shows the kit's progress bar and its percent (`docs/notifications.md`) |
 
 Still as the audit says: the keyring that does not follow a password that changes (UX-04c),
-the portals' other questions (UX-07), « Réduire les animations » in the rest of the compositor,
-the shell and the applications (UX-03), and everything from UX-08 on.
+a saved Wi-Fi network that fails alone and a list of the VPNs (UX-05b), the
+screenshot portal and a share that is remembered (UX-07), a destructive tool of Sherlock
+granted from the keyboard (UX-09d, which waits for the owner), the skeletons and the other
+blanks of UX-13, the glossary and the English sentence case of UX-15, the lists of UX-12
+that are not on `sherlock_ui::rows` yet (the conversations), the scales of UX-14 themselves,
+the window switcher of UX-16, the rest of UX-17 and UX-18, and the lots not started:
+UX-19 to UX-29.
 
 Open after UX-03: the login screen reads no appearance file (nobody is logged in), so it
 stays dark and moving; a machine-wide copy of the Accessibility settings, written with the
@@ -427,6 +453,8 @@ the programs it touches and its row in `ROADMAP.md`. « Captures » are referenc
 | Lot | Scope | Done when |
 | --- | --- | --- |
 | **UX-30** | The saved Wi-Fi networks apart from the others (15 December: « les wifi enregistrés gérés, ils sont pas séparés »). The bar's list: the network in use, « Réseaux connus », « Autres réseaux » by signal, « Réglages Wi-Fi… ». Control Room: the same parts in the networks around, and « Réseaux enregistrés », every saved connection whether around or not, each forgotten (confirmed), joined automatically or not, metered or not, its password shown after polkit, in the order NetworkManager tries them (`autoconnect-priority`, then the last one used) | A saved network out of reach is in « Réseaux enregistrés » and not in the networks around; tests on a stand-in for NetworkManager |
+| **UX-32** | A control says that it is pressed (16 December: « quand on clic sur un bouton il faudrait un petit retour, enfoncement, ou autre »). In the kit, for every program: a sink to 0.97 and the press color in 90 ms, a quick click and the keyboard shown whole, no sink under « Réduire les animations »; hover, pressed, focused and disabled told apart in both themes | A test holds the timing, reduced motion and the states; captures of pressed controls in both themes |
+| **UX-33** | What a click did is said (« on sait pas si c'est bien copié quand on clique sur copier »). « Copier » becomes « Copié » with a check for 1.5 s, then goes back: a kit component, used wherever something is copied (Inquiry, Evidence, the screenshot tool, Control Room, the Lab, Sherlock's answers, the clipboard); an inline check or a toast for what has no visible result | Every copy action found by `git grep` uses the component; tests of its timing and of reduced motion |
 
 ### Order
 

@@ -252,7 +252,11 @@ fn start_service() {
         .map(|dir| PathBuf::from(dir).join("sherlock-conversations"))
         .filter(|path| path.is_file())
         .unwrap_or_else(|| PathBuf::from("sherlock-conversations"));
-    let spawned = std::process::Command::new(program)
+    let mut command = std::process::Command::new(program);
+    // The environment the program that asks started with, not its renderer choice: Claude Code
+    // runs the user's commands from the service (lot Q-294).
+    sherlock_ui::gpu::for_child(&mut command);
+    let spawned = command
         .arg("--serve")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

@@ -23,7 +23,7 @@ use sherlock_ui::{dock, wallpapers};
 
 use mime_apps::Catalog;
 use system_services::Problem;
-use system_services::audio::{Device, Pactl};
+use system_services::audio::{Device, Pactl, guard};
 
 use crate::apps::{self, Choice, Kind};
 use crate::displays;
@@ -401,6 +401,8 @@ pub enum Change {
     BarDate(bool),
     BarSeconds(bool),
     BarPercent(bool),
+    /// The earbuds' battery in the bar (lot EB-10).
+    BarEarbuds(bool),
     Click(Click),
     TapToClick(bool),
     NaturalScroll(bool),
@@ -415,6 +417,8 @@ pub enum Change {
     RepeatRate(u8),
     /// The keys Discord under XWayland hears behind another window (lot J-16b).
     X11Keys(keyboard_config::X11Keys),
+    /// « Verr. Num au démarrage » (lot D-80c).
+    NumLock(keyboard_config::NumLock),
     LockAfter(Delay),
     LockWarning(Warning),
     /// « Verrouiller quand mon téléphone s'éloigne » (lot DL-04), with the phone to take when
@@ -433,6 +437,10 @@ pub enum Change {
     Presence(Presence),
     /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944, `games.conf`).
     GamesOnDesktop(bool),
+    /// « Mettre en pause quand tu retires un écouteur » (ADR 0073, `earbuds.conf`).
+    PauseOnRemoval(bool),
+    /// « Micro pour les appels » (ADR 0073, lot EB-06, `earbuds.conf`).
+    CallMicrophone(desktop_config::earbuds::CallMicrophone),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
     ReduceTransparency(bool),
@@ -486,6 +494,10 @@ pub enum Message {
     SetSound(sound::Change),
     /// `pactl` made the change at the head of the queue, and read the devices again.
     SoundSet(Result<Audio, Problem>),
+    /// The switch that keeps the applications off the microphone's level (lot Q-296).
+    MicrophoneGuard(bool),
+    /// Whether the microphone's guard was written.
+    MicrophoneGuardWritten(bool),
     Catalog(Arc<Catalog>),
     SetApp(Kind, Choice),
     /// A settings file changed elsewhere.
@@ -518,9 +530,14 @@ pub enum Message {
     Energy(crate::energy::Msg),
     KeyLight(crate::keylight::Msg),
     Fans(crate::fans::Msg),
+    /// The « Appareils Apple » page (lot AD-07).
+    Apple(crate::apple::Msg),
     /// « À propos »: the system and the machine read (lot D-26e); its link to the release notes.
     About(Box<crate::about::About>),
     OpenReleaseNotes,
+    /// A value copied to the clipboard: an address, a version (lot UX-33b). The button that
+    /// sent it says « Copié » itself.
+    Copy(String),
     /// « Mises à jour » (lot D-26k): the settings and the state read, a change, an action of
     /// the service asked.
     Updates(crate::updates::Msg),
@@ -637,6 +654,7 @@ pub struct App {
     pub(crate) keylight: crate::keylight::KeyLight,
     /// The fans and the cooling modes found (lot Q-242): the page shows only when there are some.
     pub(crate) fans: crate::fans::Fans,
+    pub(crate) apple: crate::apple::Apple,
     /// The system and the machine, once read (« À propos », lot D-26e), and where from.
     pub(crate) about: Option<crate::about::About>,
     pub(crate) security: crate::security::View,
@@ -666,6 +684,9 @@ pub struct App {
     /// whether it is busy: one call at a time, as the media keys do.
     pub(crate) sound_queue: Vec<sound::Change>,
     pub(crate) sound_busy: bool,
+    /// Whether the applications are kept off the microphone's level (lot Q-296,
+    /// `system_services::audio::guard`).
+    pub(crate) microphone_guard: bool,
     /// What was typed in the field where the keyboard is tried.
     pub(crate) trial: String,
     save_at: Option<Instant>,
@@ -730,7 +751,7 @@ impl App {
     pub fn new(config: Config) -> (Self, Task<Message>) {
         let (settings, locked) = Settings::load(&config.paths);
         let dirs = config.paths.wallpaper_dirs.clone();
-        let app = Self {
+        let mut app = Self {
             main: None,
             sherlock_socket: sherlock_ui::ask::session_socket(),
             list: None,
@@ -754,6 +775,7 @@ impl App {
             energy: crate::energy::Energy::default(),
             keylight: crate::keylight::KeyLight::default(),
             fans: crate::fans::Fans::default(),
+            apple: crate::apple::Apple::default(),
             about: None,
             security: crate::security::View::default(),
             recommendations: crate::recommendations::Recommendations::default(),
@@ -767,6 +789,7 @@ impl App {
             locked,
             sound_queue: Vec::new(),
             sound_busy: false,
+            microphone_guard: false,
             trial: String::new(),
             pending: Vec::new(),
             volumes: Vec::new(),
@@ -795,10 +818,10 @@ impl App {
         let load = Task::perform(async move { thumbnails::load(&dirs) }, |found| {
             Message::Thumbnails(Arc::new(found))
         });
+        app.microphone_guard = guard::enabled(&app.guard_file());
         let pactl = app.pactl();
         let audio = Task::perform(async move { sound::read(&pactl) }, Message::Audio);
         let catalog = app.load_catalog();
-        let mut app = app;
         let bluetooth = match app.page {
             Page::Bluetooth => app.bluetooth.open().map(Message::Bluetooth),
             Page::Lock => app.dynamic_lock.open().map(Message::DynamicLock),
@@ -857,6 +880,7 @@ impl App {
     pub(crate) fn page_shown(&self, page: Page) -> bool {
         (page != Page::KeyLight || self.keylight.found())
             && (page != Page::Fans || self.fans.found())
+            && (page != Page::Apple || self.apple.found())
     }
 
     /// The sidebar's sections with the pages shown.
@@ -875,6 +899,11 @@ impl App {
         Pactl {
             program: self.paths.pactl.clone(),
         }
+    }
+
+    /// The microphone's guard in the user's drop-ins of `pipewire-pulse`.
+    pub(crate) fn guard_file(&self) -> std::path::PathBuf {
+        guard::path(&self.paths.apps.config_home)
     }
 
     /// Reads the applications and their associations off the interface thread.
@@ -962,6 +991,9 @@ impl App {
             || self.save_at.is_some()
             || self.displays.confirm.is_some()
             || self.network.arriving(now)
+            || self.network.around.moving(now)
+            || self.bluetooth.rows_moving(now)
+            || self.users.others.moving(now)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1037,6 +1069,12 @@ impl App {
                 .map(|()| Message::Fans(crate::fans::Msg::Tick)),
             false => Subscription::none(),
         };
+        // The sharing agent, read again while its page is open (lot AD-07).
+        let apple = match self.page == Page::Apple {
+            true => Subscription::run_with((), crate::energy::ticks)
+                .map(|()| Message::Apple(crate::apple::Msg::Tick)),
+            false => Subscription::none(),
+        };
         // The settings and the state of the updates, read again while their page is open.
         let updates = match self.page == Page::Updates {
             true => Subscription::run_with((), crate::energy::ticks)
@@ -1066,7 +1104,7 @@ impl App {
         let closed = window::close_events().map(Message::WindowClosed);
         Subscription::batch([
             frames, tab, keys, appearance, screens, files, sound, bluetooth, network, energy, fans,
-            updates, containers, graphics, modules, asked, closed,
+            apple, updates, containers, graphics, modules, asked, closed,
         ])
     }
 
@@ -1083,6 +1121,10 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let before = self.page;
         let task = self.handle(message);
+        // The devices listed arrive and leave (lot UX-12).
+        self.bluetooth.sync_rows(self.now());
+        self.network.sync_rows(self.now());
+        self.users.sync_rows(self.now());
         // The Bluetooth page reads BlueZ and scans while it is open, and stops when it is left.
         let follow = match (before == Page::Bluetooth, self.page == Page::Bluetooth) {
             (false, true) => self.bluetooth.open(),
@@ -1119,6 +1161,7 @@ impl App {
             }
             Message::Network(change) => return self.update_network(change),
             Message::About(about) => self.about = Some(*about),
+            Message::Copy(text) => return iced::clipboard::write(text),
             Message::OpenReleaseNotes => {
                 let home = self.about.as_ref().and_then(|a| a.home.clone());
                 if let Some((program, args)) = self.browser_for(home.as_deref()) {
@@ -1136,6 +1179,9 @@ impl App {
             }
             Message::Fans(message) => {
                 return self.fans.update(message).map(Message::Fans);
+            }
+            Message::Apple(message) => {
+                return self.apple.update(message).map(Message::Apple);
             }
             Message::KeyLight(message) => {
                 return self.keylight.update(message).map(Message::KeyLight);
@@ -1268,6 +1314,9 @@ impl App {
             Message::Frame(instant) => {
                 self.theme.tick(instant);
                 self.tick_displays(instant);
+                self.bluetooth.tick_rows(now);
+                self.network.around.tick(now);
+                self.users.others.tick(now);
                 if self
                     .leaving
                     .is_some_and(|(_, at)| now >= at + cr::PAGE_FADE)
@@ -1357,6 +1406,26 @@ impl App {
                     return next;
                 }
                 return self.update(Message::Audio(read));
+            }
+            Message::MicrophoneGuard(on) => {
+                self.microphone_guard = on;
+                let file = self.guard_file();
+                return Task::perform(
+                    async move {
+                        guard::set(&file, on)
+                            .inspect_err(|error| {
+                                tracing::warn!(%error, "the microphone's guard is not written");
+                            })
+                            .is_ok()
+                    },
+                    Message::MicrophoneGuardWritten,
+                );
+            }
+            Message::MicrophoneGuardWritten(written) => {
+                // Not written: the switch shows the file as it is.
+                if !written {
+                    self.microphone_guard = guard::enabled(&self.guard_file());
+                }
             }
             Message::Audio(read) => {
                 self.sound = match read {
@@ -1504,6 +1573,14 @@ impl App {
                 let tick = crate::energy::Msg::Tick;
                 return self.energy.update(tick).map(Message::Energy);
             }
+            // The sharing agent, read as the page opens (lot AD-07).
+            if page == Page::Apple {
+                self.sidebar.show(now, false);
+                return self
+                    .apple
+                    .update(crate::apple::Msg::Tick)
+                    .map(Message::Apple);
+            }
             // The fans, read as the page opens (lot Q-242).
             if page == Page::Fans {
                 self.sidebar.show(now, false);
@@ -1636,6 +1713,10 @@ impl App {
         self.sidebar = Slide::at_rest(self.sidebar.shown());
         self.spotlight = None;
         self.network.opened_at = None;
+        self.network.around.settle();
+        self.bluetooth.mine.settle();
+        self.bluetooth.around.settle();
+        self.users.others.settle();
     }
 }
 
@@ -1727,7 +1808,10 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::StackView(_)
         | Change::StackDisplay(_)
         | Change::StackSort(_) => File::Dock,
-        Change::BarDate(_) | Change::BarSeconds(_) | Change::BarPercent(_) => File::Bar,
+        Change::BarDate(_)
+        | Change::BarSeconds(_)
+        | Change::BarPercent(_)
+        | Change::BarEarbuds(_) => File::Bar,
         Change::ShowClicks(_) => File::Pointer,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
@@ -1736,6 +1820,7 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::RepeatDelay(_)
         | Change::RepeatRate(_)
         | Change::X11Keys(_)
+        | Change::NumLock(_)
         | Change::AddKeyboard(_)
         | Change::RemoveKeyboard(_)
         | Change::MoveKeyboard(..) => File::Keyboard,
@@ -1744,6 +1829,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::Alert(_) => File::Alerts,
         Change::Presence(_) => File::Sherlock,
         Change::GamesOnDesktop(_) => File::Games,
+        Change::PauseOnRemoval(_) | Change::CallMicrophone(_) => File::Earbuds,
         Change::MainCard(_) => File::Graphics,
         _ => File::Touchpad,
     }
@@ -1784,6 +1870,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::BarDate(on) => s.bar.show_date = on,
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,
+        Change::BarEarbuds(on) => s.bar.earbuds_battery = on,
         Change::Click(click) => s.touchpad.click = click,
         Change::TapToClick(on) => s.touchpad.tap_to_click = on,
         Change::NaturalScroll(on) => s.touchpad.natural_scroll = on,
@@ -1854,6 +1941,7 @@ fn apply(s: &mut Settings, change: Change) {
         }
         Change::RepeatRate(v) => s.keyboard.repeat_rate = from_share(v, RATES).round() as u32,
         Change::X11Keys(keys) => s.keyboard.x11_keys = keys,
+        Change::NumLock(numlock) => s.keyboard.numlock = numlock,
         Change::LockAfter(Delay(minutes)) => s.lock.idle_minutes = minutes,
         Change::DynamicLock(on, first) => {
             s.dynamic_lock.enabled = on;
@@ -1875,6 +1963,8 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Presence(Presence::Bar(on)) => s.sherlock.bar = on,
         Change::Presence(Presence::Seasons(on)) => s.sherlock.seasons = on,
         Change::GamesOnDesktop(on) => s.games.desktop = on,
+        Change::PauseOnRemoval(on) => s.earbuds.pause_on_removal = on,
+        Change::CallMicrophone(choice) => s.earbuds.call_microphone = choice,
         Change::ClipboardKeep(on) => s.clipboard.keep_on_disk = on,
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,

@@ -84,6 +84,11 @@ mod tests {
         iconic_seen: u32,
         /// The times of the `WM_TAKE_FOCUS` received.
         take_focus: Vec<u32>,
+        /// Since it was last minimized, it took the focus on a `WM_TAKE_FOCUS` that carried the
+        /// server's time. Not the last message's time: smithay also sends one with
+        /// `CurrentTime`, on its own connection to the X server, which orders the requests of
+        /// one connection, not those of two, so it may come before or after the compositor's.
+        focused_on_time: bool,
     }
 
     fn atom(conn: &RustConnection, name: &str) -> Atom {
@@ -184,6 +189,7 @@ mod tests {
                             conn.set_input_focus(InputFocus::PARENT, window, time)
                                 .unwrap();
                             conn.flush().unwrap();
+                            seen.focused_on_time |= time != 0;
                         }
                     }
                     _ => {}
@@ -191,7 +197,9 @@ mod tests {
             }
             let state = match commands.recv_timeout(Duration::from_millis(5)) {
                 Ok(Command::Iconify) => {
-                    seen.lock().unwrap().minimized = true;
+                    let mut seen = seen.lock().unwrap();
+                    seen.minimized = true;
+                    seen.focused_on_time = false;
                     3
                 }
                 Ok(Command::Restore) => 1,
@@ -343,10 +351,7 @@ mod tests {
     fn playing(state: &State, window: &Window, seen: &Mutex<Seen>, x: &RustConnection) -> bool {
         let seen = seen.lock().unwrap();
         let focus = x.get_input_focus().unwrap().reply().unwrap().focus;
-        in_front(state, window)
-            && !seen.minimized
-            && focus == seen.window
-            && seen.take_focus.last().is_some_and(|time| *time != 0)
+        in_front(state, window) && !seen.minimized && focus == seen.window && seen.focused_on_time
     }
 
     #[test]

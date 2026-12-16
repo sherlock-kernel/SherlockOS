@@ -105,6 +105,8 @@ impl State {
         while presses.len() > PRESSES {
             presses.pop_front();
         }
+        // Whoever gets the press must answer (lot UX-16b).
+        self.ping_after_input(surface);
     }
 
     /// Whether `serial` is a recent press given to `client`.

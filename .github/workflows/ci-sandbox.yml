@@ -1,6 +1,8 @@
 # The sandboxes' microVM (ADR 0069, docs/sandboxes.md): a real VM booted by Podman and krun, on
 # a GitHub machine, which has KVM. The other tests of sandbox-engine run against a fake Podman
-# in `verify`; this one alone proves the isolation itself. Only when the sandboxes change.
+# in `verify`; this one alone proves the isolation itself, and holds the time to a usable shell
+# under its budgets (lot L-21, tests/boot_time.rs), and Sherlock's sandboxes on it (lot L-35,
+# sherlockd's tests/sandboxes_vm.rs). Only when the sandboxes change.
 name: CI sandbox
 
 on:
@@ -8,6 +10,8 @@ on:
     paths:
       - desktop/sandbox-engine/**
       - desktop/sandbox-guest/**
+      - sherlock/sherlockd/src/sandboxes_*.rs
+      - sherlock/sherlockd/tests/sandboxes_vm.rs
       - .github/workflows/ci-sandbox.yml
       - .github/scripts/sandbox-vm.sh
   push:
@@ -15,6 +19,8 @@ on:
     paths:
       - desktop/sandbox-engine/**
       - desktop/sandbox-guest/**
+      - sherlock/sherlockd/src/sandboxes_*.rs
+      - sherlock/sherlockd/tests/sandboxes_vm.rs
       - .github/workflows/ci-sandbox.yml
       - .github/scripts/sandbox-vm.sh
   workflow_dispatch:
@@ -57,6 +63,15 @@ jobs:
             | jq -r 'select(.reason == "compiler-artifact" and .target.name == "microvm"
                      and .executable != null) | .executable' | tail -n 1)
           cp "$test" out/microvm
+          timing=$(cargo test -p sandbox-engine --test boot_time --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "boot_time"
+                     and .executable != null) | .executable' | tail -n 1)
+          cp "$timing" out/boot_time
+          # Sherlock's sandboxes on the engine (lot L-35), through sherlockd's tools.
+          sherlock=$(cargo test -p sherlockd --test sandboxes_vm --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "sandboxes_vm"
+                     and .executable != null) | .executable' | tail -n 1)
+          cp "$sherlock" out/sandboxes_vm
 
       # /dev/kvm exists on GitHub machines, but only the kvm group opens it.
       - name: Open KVM

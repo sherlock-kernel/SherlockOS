@@ -21,6 +21,13 @@ pub async fn read() -> Result<Wifi> {
     network::read(&bus).await
 }
 
+/// The address, the router and the hardware address of the network `device` is on (lot
+/// UX-33b).
+pub async fn details(device: String) -> Result<network::Details> {
+    let bus = bus::system().await?;
+    network::details(&bus, &device).await
+}
+
 pub async fn enable(on: bool) -> Result<()> {
     let bus = bus::system_for_actions().await?;
     network::enable(&bus, on).await

@@ -177,6 +177,9 @@ pub const GLYPH_SHAPE: f32 = 17.0;
 pub const GLYPH_SIZE: f32 = 13.0;
 /// How long a destructive action is held, its frame's fill.
 pub const HOLD: Duration = Duration::from_millis(1200);
+/// How long a part chosen with A or Enter is drawn pressed (lot UX-32d): the kit's whole
+/// press, down and back (`motion::PRESS_FADE` each way), as a quick click shows it.
+pub const PRESS_HELD: Duration = Duration::from_millis(180);
 /// The on-screen keyboard: its width, a key's height and radius, the field's height.
 pub const KEYBOARD_WIDTH: f32 = 900.0;
 pub const KEY_HEIGHT: f32 = 52.0;
@@ -453,6 +456,15 @@ mod style {
         Color { a, ..color }
     }
 
+    /// A veil one step deeper: what a part whose hover is `veil` lies on under a press (lot
+    /// UX-32d).
+    fn deeper(veil: Color) -> Color {
+        Color {
+            a: (veil.a * 1.5).min(1.0),
+            ..veil
+        }
+    }
+
     fn ring(focused: bool, radius: f32) -> Border {
         if focused {
             border::width(RING)
@@ -471,7 +483,8 @@ mod style {
                 Some(p.cream)
             } else {
                 match status {
-                    button::Status::Hovered | button::Status::Pressed => Some(p.hover),
+                    button::Status::Pressed => Some(p.pressed),
+                    button::Status::Hovered => Some(p.hover),
                     _ if focused => Some(p.hover),
                     _ => None,
                 }
@@ -492,8 +505,14 @@ mod style {
 
     /// The header's way back to the desktop.
     pub fn back(focused: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-        move |theme, _| button::Style {
-            background: Some(Background::Color(palette(theme).neutral_soft.into())),
+        move |theme, status| button::Style {
+            background: Some(Background::Color(
+                match status {
+                    button::Status::Pressed => deeper(palette(theme).chip_hover),
+                    _ => palette(theme).neutral_soft,
+                }
+                .into(),
+            )),
             text_color: palette(theme).text_primary.into(),
             border: ring(focused, TAB_RADIUS),
             ..button::Style::default()
@@ -624,7 +643,8 @@ mod style {
         move |theme, status| {
             let p = palette(theme);
             let fill = match status {
-                button::Status::Hovered | button::Status::Pressed => p.chip_hover,
+                button::Status::Pressed => deeper(p.chip_hover),
+                button::Status::Hovered => p.chip_hover,
                 _ if focused => p.chip_hover,
                 _ => p.neutral_soft,
             };
@@ -708,7 +728,8 @@ mod style {
         move |theme, status| {
             let p = palette(theme);
             let fill = match status {
-                button::Status::Hovered | button::Status::Pressed => p.chip_hover,
+                button::Status::Pressed => deeper(p.chip_hover),
+                button::Status::Hovered => p.chip_hover,
                 _ => p.neutral_soft,
             };
             button::Style {
@@ -878,7 +899,8 @@ mod style {
         move |theme, status| {
             let p = palette(theme);
             let fill = match status {
-                button::Status::Hovered | button::Status::Pressed => p.chip_hover,
+                button::Status::Pressed => deeper(p.chip_hover),
+                button::Status::Hovered => p.chip_hover,
                 _ => p.neutral_soft,
             };
             button::Style {
@@ -920,7 +942,13 @@ mod style {
     pub fn choice(chosen: bool, focused: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
         move |theme, status| {
             let p = palette(theme);
-            let fill = if chosen {
+            let fill = if status == button::Status::Pressed {
+                Some(if chosen {
+                    crate::theme::menu_pressed(p)
+                } else {
+                    p.pressed
+                })
+            } else if chosen {
                 Some(p.selected_row)
             } else if matches!(status, button::Status::Hovered) || focused {
                 Some(p.hover)
@@ -1733,5 +1761,47 @@ mod tests {
         crate::i18n::set_thread_language(Some(crate::i18n::Language::English));
         assert_eq!(bytes(12_400_000_000), "12.4 GB");
         crate::i18n::set_thread_language(None);
+    }
+
+    /// Lot UX-32d: a press of the game mode changes the fill, a step past the hover, in both
+    /// themes, for every button the interface draws; a chosen choice says it too.
+    #[cfg(feature = "iced")]
+    #[test]
+    fn a_press_of_the_game_mode_changes_the_fill() {
+        use iced::Background;
+        use iced::widget::button::{Status, Style};
+        type Of = Box<dyn Fn(&iced::Theme, Status) -> Style>;
+        let styles: Vec<(&str, Of)> = vec![
+            ("action", Box::new(action(false))),
+            ("danger", Box::new(danger(false))),
+            ("row", Box::new(row(false))),
+            ("panel_row", Box::new(panel_row(false))),
+            ("key", Box::new(key(false))),
+            ("back", Box::new(back(false))),
+            ("tab", Box::new(tab(false, false))),
+            ("choice", Box::new(choice(false, false))),
+            ("chosen choice", Box::new(choice(true, false))),
+            ("play", Box::new(play(false))),
+        ];
+        let mut same = Vec::new();
+        for which in [crate::color::Theme::Dark, crate::color::Theme::Light] {
+            let theme = crate::theme::theme_for(which);
+            let p = crate::theme::palette(&theme);
+            let fill = |style: &Of, status| match style(&theme, status).background {
+                Some(Background::Color(c)) => {
+                    let byte = |v: f32| (v * 255.0).round() as u8;
+                    Color::rgba(byte(c.r), byte(c.g), byte(c.b), c.a).over(p.game)
+                }
+                _ => p.game,
+            };
+            for (name, style) in &styles {
+                let hover = fill(style, Status::Hovered);
+                let pressed = fill(style, Status::Pressed);
+                if hover.contrast(pressed) < 1.04 {
+                    same.push(format!("{which:?} {name}: {hover:?} and {pressed:?}"));
+                }
+            }
+        }
+        assert!(same.is_empty(), "{}", same.join("\n"));
     }
 }
