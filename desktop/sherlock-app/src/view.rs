@@ -60,6 +60,8 @@ impl App {
         if place == PanelPlace::Over {
             layers = layers.push(row![veil(Message::Panel), self.context_panel()]);
         }
+        // What a shortcut just did (lot UX-33): « Copié », for a moment.
+        layers = layers.push(sherlock_ui::confirm::layer(&self.said));
         container(layers)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -850,6 +852,10 @@ fn action(
     label: &'static str,
     message: Message,
 ) -> Element<'static, Message> {
+    // The one that copies turns into a check for a moment (lot UX-33).
+    if glyph == sherlock_ui::icon::Icon::Copy {
+        return sherlock_ui::confirm::copy_icon_button(label, Some(message)).into();
+    }
     ui::icon_button(glyph, label, Some(message)).into()
 }
 

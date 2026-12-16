@@ -231,6 +231,12 @@ fn copy_paste_then_cut_paste_with_the_keyboard() {
     let mut bench = Bench::new("clipboard");
     bench.select("a.txt");
     bench.ctrl("c");
+    // Nothing on screen changes when a file is copied: the status bar says it (lot UX-33).
+    let said = bench.app.notice.clone().expect("the copy is said");
+    assert_eq!(
+        (said.text.as_str(), said.error),
+        ("1 élément copié.", false)
+    );
     bench.select("src");
     bench.press(Named::Enter);
     bench.ctrl("v");

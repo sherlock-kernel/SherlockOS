@@ -238,6 +238,9 @@ pub struct App {
     pub panel: Option<Panel>,
     client: Option<Client>,
     pub notice: Option<String>,
+    /// What a shortcut or a menu entry just did, said for a moment at the bottom of the
+    /// window (lot UX-33): « Copié ».
+    pub said: sherlock_ui::confirm::Notice,
     theme: ThemeFade,
     main: Option<window::Id>,
     /// The window's size, in logical pixels.
@@ -306,6 +309,7 @@ impl App {
             panel: None,
             client,
             notice: None,
+            said: sherlock_ui::confirm::Notice::new(),
             theme: ThemeFade::default(),
             main: None,
             size: iced::Size::new(look::WINDOW.0, look::WINDOW.1),
@@ -972,7 +976,7 @@ impl App {
                         Some(session.block(session.chosen?)?.output.text())
                     })
                 {
-                    return iced::clipboard::write(text);
+                    return self.copied(text);
                 }
             }
             Action::Paste => return iced::clipboard::read().map(Message::Pasted),
@@ -1094,8 +1098,8 @@ impl App {
             }
             Action::CopyOutput => {
                 let block = self.focused().and_then(|p| p.session.chosen_or_last());
-                if let Some(block) = block {
-                    return iced::clipboard::write(block.output.text());
+                if let Some(text) = block.map(|block| block.output.text()) {
+                    return self.copied(text);
                 }
             }
             Action::Rerun => {
@@ -1116,6 +1120,13 @@ impl App {
         Task::none()
     }
 
+    /// Copies `text` and says so: for what has no button left on screen to say it (a
+    /// shortcut, a menu entry, the palette).
+    fn copied(&mut self, text: String) -> Task<Message> {
+        self.said.say(sherlock_ui::confirm::COPIED.get());
+        iced::clipboard::write(text)
+    }
+
     fn menu_action(&mut self, action: MenuAction) -> Task<Message> {
         match action {
             MenuAction::Copy => self.action(Action::Copy),
@@ -1127,7 +1138,7 @@ impl App {
                 }
                 Task::none()
             }
-            MenuAction::CopyLink(url) => iced::clipboard::write(url),
+            MenuAction::CopyLink(url) => self.copied(url),
             MenuAction::SplitRight => self.action(Action::SplitRight),
             MenuAction::SplitDown => self.action(Action::SplitDown),
             MenuAction::Search => self.action(Action::Search),

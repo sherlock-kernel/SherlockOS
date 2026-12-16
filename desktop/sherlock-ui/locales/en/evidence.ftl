@@ -183,6 +183,11 @@ evidence-replace = Replace
 evidence-keep-both = Keep both
 evidence-skip = Skip
 evidence-path-copied = Path copied.
+# After « Copy » on files (lot UX-33): the status bar says that it is done.
+evidence-items-copied = { $count ->
+    [one] 1 item copied.
+   *[other] { $count } items copied.
+}
 evidence-trash-emptied = The Trash is empty.
 evidence-empty-trash-question = Empty the Trash?
 evidence-cancel = Cancel

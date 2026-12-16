@@ -81,6 +81,8 @@ pub mod animated;
 #[cfg(feature = "iced")]
 pub mod component;
 #[cfg(feature = "iced")]
+pub mod confirm;
+#[cfg(feature = "iced")]
 pub mod controls;
 #[cfg(feature = "iced")]
 pub mod ellipsis;
