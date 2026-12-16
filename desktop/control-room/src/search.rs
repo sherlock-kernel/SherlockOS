@@ -454,7 +454,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 154] = [
+    pub const ALL: [Self; 155] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,

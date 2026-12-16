@@ -696,7 +696,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | Done (#1208) |
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Done (#1214) |
 | EB-09 | Wear detection on real AirPods: a log line at each step, the earbuds' sink in every naming, a fallback to the players that play on the default earbuds, the minimum handshake for AirPods without the adaptive mode | Done (#1288) |
-| EB-10 | The earbuds' battery in the bar: the lowest earbud's level or each one's, a popup with the case's, a click to their settings, « Afficher la batterie des écouteurs » in Control Room › « Barre » | In review |
+| EB-10 | The earbuds' battery in the bar: the lowest earbud's level or each one's, a popup with the case's, a click to their settings, « Afficher la batterie des écouteurs » in Control Room › « Barre » | Done (#1290) |
 
 ## Files with Apple devices
 
