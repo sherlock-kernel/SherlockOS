@@ -453,7 +453,7 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
 | SH-09a | Sherlock in Inquiry: a panel per tab (the title bar's head, Ctrl + Maj + S) with its own field and conversation; the last command joins a question only when the user checks it | Done |
 | SH-09b | Sherlock in Inquiry: « Demander à Sherlock » on a selection, masked and removable; « Exécuter » on a one-line shell block, run only on « Lancer » | Done |
-| SH-09c | Sherlock in Inquiry: « Corriger » and `#` shown in the tab's panel, their proposals there | Planned |
+| SH-09c | Sherlock in Inquiry: « Expliquer », « Corriger » and `#` ask in the tab's conversation, the block's command read from the fix's own answer | Done |
 | SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Planned |
 | SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Planned |
 
@@ -835,8 +835,8 @@ Control Room and « Afficher le bureau ».
 
 | ID | Item | State |
 | --- | --- | --- |
-| DK-01 | ADR 0076 and the benchmark; `desktop-icons` on the background layer of the main screen, started with the session: `~/Bureau` read and watched, type icons and thumbnails, names on two lines, the grid filled from the top right with the places kept, « Ranger par » and « Aligner » in the code, click, Ctrl, Shift, lasso, keyboard with a focus ring, icons moved by hand, arrivals animated; the compositor gives it the room the bar and the dock leave | In review |
-| DK-02 | Actions and menus: open and « Ouvrir avec », rename in place (F2), the trash with « Annuler », cut, copy and paste with Evidence, « Nouveau dossier », « Nouveau document »; the desktop's menu and the items' menu | To do |
+| DK-01 | ADR 0076 and the benchmark; `desktop-icons` on the background layer of the main screen, started with the session: `~/Bureau` read and watched, type icons and thumbnails, names on two lines, the grid filled from the top right with the places kept, « Ranger par » and « Aligner » in the code, click, Ctrl, Shift, lasso, keyboard with a focus ring, icons moved by hand, arrivals animated; the compositor gives it the room the bar and the dock leave | Done (#1320) |
+| DK-02 | Actions and menus: open on a double click or Enter and « Ouvrir avec », rename in place (F2) with the place kept, the trash with a toast and « Annuler » (Ctrl+Z), cut, copy and paste through the session's clipboard shared with Evidence, « Nouveau dossier » and « Nouveau document » (templates) where the menu was opened; the desktop's menu and the items' menu in popups drawn over the windows | Done (#1323) |
 | DK-03 | Drag and drop out of the desktop and into it, with Evidence, the dock and the applications; onto a folder and the trash | To do |
 | DK-04 | Control Room › Bureau: icons on or off (on by default), icon size, label size, home, trash, disks and servers on the desktop | To do |
 | DK-05 | AirDrop and downloads landing on the desktop, when the user chooses it | To do |

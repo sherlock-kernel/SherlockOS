@@ -572,7 +572,7 @@ erreur » becomes a place of its own to talk with Sherlock.
   is checked do the command and its output go, bounded, masked and fenced as for « Expliquer »
   (above). With nothing asked yet, the panel says what he sees and that he runs nothing.
 - **« Corriger »** still follows its conversation without the panel; the title bar's button
-  shows it.
+  shows it. Since SH-09c the conversation is the tab's own (below).
 - The palette's question field (lot T-01) is replaced by the panel.
 - Tests: `each_tab_has_its_sherlock_panel_and_joins_only_what_is_chosen`; capture
   `terminal-sherlock-panel`.
@@ -599,6 +599,20 @@ erreur » becomes a place of its own to talk with Sherlock.
   panel draws « Exécuter » (`sherlock_app::view::thread`).
 - Tests: `a_selection_is_asked_about_and_his_command_waits_for_the_user`; captures
   `terminal-sherlock-selection` and `terminal-sherlock-run`.
+
+## One conversation per tab: « Expliquer », « Corriger » and `#` in it (lot SH-09c)
+
+- Once the tab's panel has a conversation, « Expliquer », « Corriger » and a `#` line ask in it
+  (the service's `ask`) rather than starting another. Everything said in the tab stays in its
+  panel, and the user can ask on from there. A new conversation starts only when the tab has
+  none, or while Sherlock still answers in it.
+- « Expliquer » shows the panel. « Corriger » and `#` leave it as it is: their command still
+  shows in the block or at the prompt, with « Lancer » or « Insérer ».
+- The block's command is read only from the answer to the fix's own request (`Panel::fix_after`,
+  the requests before it), and only once. His earlier answers, and those to the user's next
+  questions, are not taken for it. A fix that cannot be asked (`Followed` with an error) says so
+  in its block, as before.
+- Test: `a_fix_goes_on_in_the_tabs_conversation`.
 
 ## A command asked in words (lot T-10)
 

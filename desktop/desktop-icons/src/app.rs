@@ -1,4 +1,5 @@
-//! The desktop's state, messages and update (lot DK-01). The view is in `view.rs`.
+//! The desktop's state, messages and update (lots DK-01, DK-02). The view is in `view.rs`, the
+//! actions and menus in `commands.rs`.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -19,9 +20,12 @@ use sherlock_ui::desktop as tokens;
 use sherlock_ui::folder::Folder;
 use sherlock_ui::motion::{self, Appear};
 
+use crate::actions::Done;
+use crate::commands::Launch;
 use crate::grid::{self, Arrow, Grid, Slot};
 use crate::items::{self, Arrange};
 use crate::label;
+use crate::menu::{Action, Line, Sub};
 use crate::pictures::{self, Found, Pictures};
 use crate::positions::{self, Positions};
 
@@ -40,6 +44,17 @@ pub struct Sources {
     pub home: Option<PathBuf>,
     /// The faces of the user's folders (Documents, Downloads…), as Evidence draws them.
     pub faces: Vec<(PathBuf, Folder)>,
+    /// The user's trash; none refuses to delete anything (lot DK-02).
+    pub trash: Option<evidence::trash::Trash>,
+    /// The templates of « Nouveau document » (`XDG_TEMPLATES_DIR`).
+    pub templates: Option<PathBuf>,
+    /// Where the applications and their associations are read; none leaves « Ouvrir avec »
+    /// empty and opens with `xdg-open`.
+    pub xdg: Option<mime_apps::Dirs>,
+    /// The file that says the sharing agent can send (lot AD-06).
+    pub share_marker: Option<PathBuf>,
+    /// Programs are started; off, they are only written down (`Desktop::launched`, tests).
+    pub launch: bool,
 }
 
 impl Sources {
@@ -57,6 +72,19 @@ impl Sources {
                 .as_deref()
                 .map(|home| evidence::places::faces(home, user_dirs.as_deref()))
                 .unwrap_or_default(),
+            trash: evidence::trash::Trash::user(),
+            templates: home.as_deref().and_then(|home| {
+                user_dirs
+                    .as_deref()
+                    .and_then(|dirs| evidence::places::user_dir(dirs, "XDG_TEMPLATES_DIR", home))
+                    .filter(|dir| dir != home)
+            }),
+            xdg: home.as_deref().map(mime_apps::Dirs::from_env),
+            share_marker: std::env::var_os("XDG_RUNTIME_DIR")
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .map(|dir| dir.join("sherlockos-share").join("available")),
+            launch: true,
             home,
         }
     }
@@ -98,6 +126,71 @@ pub enum Message {
     Theme(Theme),
     /// The places' file written.
     Saved,
+    /// The applications and their associations, read (lot DK-02).
+    Catalog(Arc<mime_apps::Catalog>),
+    /// A program started from the desktop, or not.
+    Launched(bool),
+    /// An operation on the files is over.
+    Done(Result<Done, String>),
+    /// A step undone, or redone (`true`).
+    Undone(Result<(evidence::undo::Step, Vec<PathBuf>), String>, bool),
+    /// The menu's line under the pointer, in its submenu with `true`; a line chosen.
+    MenuHover(bool, usize),
+    MenuPick(Action),
+    /// The rename field: typed, Enter.
+    RenameInput(String),
+    RenameSubmit,
+    /// « Annuler » in the toast; the toast of this number has stayed long enough.
+    ToastUndo,
+    ToastExpired(u64),
+    /// The surface's Wayland handles, and what the clipboard's thread says.
+    DndReady(Option<evidence::dnd::Handles>),
+    Dnd(evidence::dnd::Event),
+    /// A surface closed: a popup the compositor dismissed.
+    Closed(Id),
+}
+
+/// The menu open, at the point it was asked.
+#[derive(Debug, Clone)]
+pub struct OpenMenu {
+    pub at: Point,
+    /// The items' menu; the desktop's otherwise.
+    pub on_items: bool,
+    pub lines: Vec<Line>,
+    /// The line lit by the pointer or the keyboard.
+    pub lit: Option<usize>,
+    pub sub: Option<OpenSub>,
+    pub popup: Option<Id>,
+    /// The cell under the point: where a new item goes.
+    pub slot: Option<Slot>,
+    pub motion: evidence::menu::MenuMotion,
+}
+
+/// A submenu open beside line `from` of its menu.
+#[derive(Debug, Clone)]
+pub struct OpenSub {
+    pub sub: Sub,
+    pub lines: Vec<Line>,
+    pub lit: Option<usize>,
+    pub popup: Option<Id>,
+    pub from: usize,
+}
+
+/// An item being renamed, by its path, and the name typed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Renaming {
+    pub path: PathBuf,
+    pub text: String,
+}
+
+/// What was done, said at the bottom of the screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toast {
+    pub text: String,
+    /// « Annuler » shows.
+    pub undo: bool,
+    pub number: u64,
+    pub popup: Option<Id>,
 }
 
 /// A pointer event on the desktop's surface, in its coordinates.
@@ -118,6 +211,24 @@ pub enum KeyPress {
     All,
     Escape,
     Letter(String),
+    /// Enter: opens (lot DK-02).
+    Open,
+    /// F2.
+    Rename,
+    /// Delete, or Ctrl+Backspace.
+    Trash,
+    Copy,
+    Cut,
+    Paste,
+    /// Ctrl+Z, and Ctrl+Shift+Z.
+    Undo,
+    Redo,
+    /// Ctrl+Shift+N.
+    NewFolder,
+    /// Ctrl+I: « Lire les informations ».
+    Info,
+    /// The menu key, or Shift+F10.
+    Menu,
 }
 
 /// The desktop.
@@ -156,6 +267,29 @@ pub struct Desktop {
     start: Instant,
     /// The clock of the tests, which do not wait.
     pub clock: Option<Duration>,
+    /// The applications and associations, once read (lot DK-02).
+    pub catalog: Option<Arc<mime_apps::Catalog>>,
+    /// The applications of « Ouvrir avec » for the menu open.
+    pub applications: Vec<mime_apps::DesktopEntry>,
+    /// The templates of « Nouveau document » for the menu open.
+    pub templates: Vec<PathBuf>,
+    pub menu: Option<OpenMenu>,
+    pub renaming: Option<Renaming>,
+    pub toast: Option<Toast>,
+    pub(crate) toasts: u64,
+    pub history: evidence::undo::History,
+    /// The files copied or cut here; the session's clipboard holds files (`session_files`).
+    pub clipboard: Option<(evidence::transfer::Mode, Vec<PathBuf>)>,
+    pub session_files: bool,
+    /// The thread of the clipboard of files, on the runtime's connection.
+    pub dnd: Option<evidence::dnd::Link>,
+    /// After the next read: the items to select, the one to rename.
+    pub select_after: Vec<PathBuf>,
+    pub rename_after: Option<PathBuf>,
+    /// Where the item being made goes: the cell the menu was opened on.
+    pub place_at: Option<Slot>,
+    /// The programs started, when `Sources::launch` is off.
+    pub launched: Vec<Launch>,
 }
 
 impl Desktop {
@@ -194,6 +328,21 @@ impl Desktop {
             shown: false,
             start: Instant::now(),
             clock: None,
+            catalog: None,
+            applications: Vec::new(),
+            templates: Vec::new(),
+            menu: None,
+            renaming: None,
+            toast: None,
+            toasts: 0,
+            history: evidence::undo::History::default(),
+            clipboard: None,
+            session_files: false,
+            dnd: None,
+            select_after: Vec::new(),
+            rename_after: None,
+            place_at: None,
+            launched: Vec::new(),
         }
     }
 
@@ -206,7 +355,24 @@ impl Desktop {
             ),
             None => Task::none(),
         };
-        Task::batch([self.read_folder(), finder])
+        let catalog = match self.sources.xdg.clone() {
+            Some(dirs) => crate::commands::load_catalog(dirs),
+            None => Task::none(),
+        };
+        // The clipboard's thread, started with the connection (`lib::run`).
+        let dnd = match evidence::dnd::early() {
+            Some((link, events)) => {
+                self.dnd = Some(link);
+                Task::run(events, Message::Dnd)
+            }
+            None => Task::none(),
+        };
+        Task::batch([self.read_folder(), finder, catalog, dnd])
+    }
+
+    /// The number of the last read of the folder asked: its answer is the one taken.
+    pub fn reads(&self) -> u64 {
+        self.read
     }
 
     /// The time since the desktop started.
@@ -214,7 +380,7 @@ impl Desktop {
         self.clock.unwrap_or_else(|| self.start.elapsed())
     }
 
-    fn read_folder(&mut self) -> Task<Message> {
+    pub(crate) fn read_folder(&mut self) -> Task<Message> {
         let Some(dir) = self.sources.folder.clone() else {
             return Task::none();
         };
@@ -234,7 +400,10 @@ impl Desktop {
         match message {
             Message::Surface(id) => {
                 self.surface = Some(id);
-                return window::size(id).map(Message::Resized);
+                // The clipboard's thread gets the surface, which its drags will start from.
+                let handles =
+                    window::run(id, |window| evidence::dnd::handles(window)).map(Message::DndReady);
+                return Task::batch([window::size(id).map(Message::Resized), handles]);
             }
             Message::Resized(size) if size.width > 1.0 && size.height > 1.0 => {
                 self.size = size;
@@ -247,7 +416,14 @@ impl Desktop {
             }
             Message::Read(_, Ok(entries)) => {
                 self.take(entries.as_ref().clone());
-                return self.relayout();
+                // A renamed item gone from the folder: its rename ends.
+                if let Some(rename) = &self.renaming
+                    && !self.entries.iter().any(|e| e.path == rename.path)
+                {
+                    self.renaming = None;
+                }
+                let laid = self.relayout();
+                return Task::batch([laid, self.after_read()]);
             }
             Message::Changed => return self.read_folder(),
             Message::Finder(finder) => {
@@ -277,6 +453,31 @@ impl Desktop {
             }
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
             Message::Saved => {}
+            Message::Catalog(catalog) => self.catalog = Some(catalog),
+            Message::Launched(started) => {
+                if !started {
+                    tracing::warn!("a program could not be started from the desktop");
+                }
+            }
+            Message::Done(result) => return self.done(result),
+            Message::Undone(result, redo) => return self.undone(result, redo),
+            Message::MenuHover(in_sub, index) => return self.menu_hover(in_sub, index),
+            Message::MenuPick(action) => return self.menu_pick(action),
+            Message::RenameInput(text) => {
+                if let Some(rename) = &mut self.renaming {
+                    rename.text = text;
+                }
+            }
+            Message::RenameSubmit => return self.finish_rename(),
+            Message::ToastUndo => return self.undo(false),
+            Message::ToastExpired(number) => return self.toast_expired(number),
+            Message::DndReady(handles) => {
+                if let (Some(link), Some(handles)) = (&self.dnd, handles) {
+                    link.send(evidence::dnd::Command::Surface(handles));
+                }
+            }
+            Message::Dnd(event) => return self.dnd_event(event),
+            Message::Closed(id) => self.popup_closed(id),
             _ => {}
         }
         Task::none()
@@ -507,18 +708,29 @@ impl Desktop {
                 }
             }
             Pointer::Left => self.hovered = None,
+            Pointer::Pressed(mouse::Button::Right) => {
+                self.keyboard = false;
+                let at = self.pointer;
+                return self.open_menu(at, self.item_at(at));
+            }
             Pointer::Pressed(mouse::Button::Left) => {
                 self.keyboard = false;
                 let at = self.pointer;
                 let on = self.item_at(at);
+                // A click beside the field gives the name typed, as the Finder does.
+                let mut tasks = vec![self.close_menu()];
+                if self.renaming.as_ref().is_some_and(|r| {
+                    on.and_then(|i| self.entries.get(i))
+                        .is_none_or(|e| e.path != r.path)
+                }) {
+                    tasks.push(self.finish_rename());
+                }
+                let mut open = false;
                 let (ctrl, shift) = (self.modifiers.control(), self.modifiers.shift());
                 let mut alone_at_release = false;
                 match on {
                     Some(i) => {
-                        if self.double.press(i, (at.x, at.y), self.now()) {
-                            // Opening comes with the actions (lot DK-02).
-                            tracing::debug!(item = i, "double click");
-                        }
+                        open = self.double.press(i, (at.x, at.y), self.now()) && !ctrl && !shift;
                         if !ctrl && !shift && self.selection.contains(i) {
                             alone_at_release = self.selection.len() > 1;
                             self.selection.point(i);
@@ -536,6 +748,12 @@ impl Desktop {
                     alone_at_release,
                     base: self.selection.clone(),
                 });
+                if open {
+                    // A double click opens what is selected, as everywhere.
+                    self.press = None;
+                    tasks.push(self.open_selected());
+                }
+                return Task::batch(tasks);
             }
             Pointer::Released(mouse::Button::Left) => {
                 let Some(press) = self.press.take() else {
@@ -592,7 +810,7 @@ impl Desktop {
     }
 
     /// Writes the places, off the interface thread.
-    fn save(&self) -> Task<Message> {
+    pub(crate) fn save(&self) -> Task<Message> {
         let Some(path) = self.sources.positions.clone() else {
             return Task::none();
         };
@@ -621,6 +839,41 @@ impl Desktop {
     }
 
     fn key(&mut self, key: KeyPress) -> Task<Message> {
+        if self.menu.is_some() {
+            return self.menu_key(key);
+        }
+        // The rename field has the keys; Escape leaves it as it was.
+        if self.renaming.is_some() {
+            if key == KeyPress::Escape {
+                self.renaming = None;
+            }
+            return Task::none();
+        }
+        match key {
+            KeyPress::Open => return self.open_selected(),
+            KeyPress::Rename => return self.start_rename(),
+            KeyPress::Trash => return self.trash_selected(),
+            KeyPress::Copy => return self.clip(evidence::transfer::Mode::Copy),
+            KeyPress::Cut => return self.clip(evidence::transfer::Mode::Cut),
+            KeyPress::Paste => return self.paste(),
+            KeyPress::Undo => return self.undo(false),
+            KeyPress::Redo => return self.undo(true),
+            KeyPress::NewFolder => return self.menu_pick(Action::NewFolder),
+            KeyPress::Info => return self.menu_pick(Action::GetInfo),
+            KeyPress::Menu => {
+                // At the item under the keyboard's cursor, else at the pointer.
+                let on = self
+                    .selection
+                    .cursor()
+                    .filter(|&i| self.selection.contains(i));
+                let at = match on.and_then(|i| self.slots.get(i)) {
+                    Some(slot) => self.grid.icon_box(*slot).center(),
+                    None => self.pointer,
+                };
+                return self.open_menu(at, on);
+            }
+            _ => {}
+        }
         let count = self.entries.len();
         if count == 0 {
             return Task::none();
@@ -645,6 +898,17 @@ impl Desktop {
             KeyPress::End => go(&mut self.selection, count - 1),
             KeyPress::All => self.selection.all(count),
             KeyPress::Escape => self.selection.clear(),
+            KeyPress::Open
+            | KeyPress::Rename
+            | KeyPress::Trash
+            | KeyPress::Copy
+            | KeyPress::Cut
+            | KeyPress::Paste
+            | KeyPress::Undo
+            | KeyPress::Redo
+            | KeyPress::NewFolder
+            | KeyPress::Info
+            | KeyPress::Menu => {}
             KeyPress::Letter(letter) => {
                 let now = self.now();
                 if now.saturating_sub(self.typed.1) > TYPE_AHEAD {
@@ -671,7 +935,11 @@ impl Desktop {
 
     /// Whether the desktop needs frames: an arrival, a departure, a theme's fade.
     pub fn animating(&self) -> bool {
-        !self.arrived.is_empty() || !self.leaving.is_empty() || self.theme.running()
+        let menu = self
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.motion.running(self.now()));
+        !self.arrived.is_empty() || !self.leaving.is_empty() || self.theme.running() || menu
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -680,11 +948,15 @@ impl Desktop {
         } else {
             Subscription::none()
         };
+        // The pointer of the desktop's surface; the keys of its popups too (the menu has the
+        // keyboard while it is open).
         let events = iced::event::listen_with(on_event)
             .with(self.surface)
             .filter_map(|(surface, (id, message))| {
-                (Some(id) == surface || matches!(message, Message::Modifiers(_))).then_some(message)
+                let any = matches!(message, Message::Modifiers(_) | Message::Key(_));
+                (Some(id) == surface || any).then_some(message)
             });
+        let closed = window::close_events().map(Message::Closed);
         let watch = match &self.sources.folder {
             Some(dir) => Subscription::run_with(evidence::watch::Watched(dir.clone()), |watched| {
                 evidence::watch::changes(watched)
@@ -696,7 +968,7 @@ impl Desktop {
             Some(path) => Subscription::run_with(path, |path| appearance(path)).map(Message::Theme),
             None => Subscription::none(),
         };
-        Subscription::batch([frames, events, watch, appearance])
+        Subscription::batch([frames, events, watch, appearance, closed])
     }
 
     /// When the item at `i` arrived, if it is still arriving.
@@ -763,6 +1035,11 @@ fn on_event(event: iced::Event, status: iced::event::Status, id: Id) -> Option<(
         }) if status == iced::event::Status::Ignored => {
             Message::Key(key_press(&key, modifiers, text.as_deref())?)
         }
+        // Escape, taken by the rename field: it still leaves it.
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Escape),
+            ..
+        }) => Message::Key(KeyPress::Escape),
         Event::Window(window::Event::Resized(size) | window::Event::Opened { size, .. }) => {
             Message::Resized(size)
         }
@@ -785,7 +1062,23 @@ pub fn key_press(
         Key::Named(Named::Home) => KeyPress::Home,
         Key::Named(Named::End) => KeyPress::End,
         Key::Named(Named::Escape) => KeyPress::Escape,
+        Key::Named(Named::Enter) if !modifiers.command() => KeyPress::Open,
+        Key::Named(Named::F2) => KeyPress::Rename,
+        Key::Named(Named::Delete) => KeyPress::Trash,
+        Key::Named(Named::Backspace) if modifiers.command() => KeyPress::Trash,
+        Key::Named(Named::ContextMenu) => KeyPress::Menu,
+        Key::Named(Named::F10) if modifiers.shift() => KeyPress::Menu,
         Key::Character("a") if modifiers.command() => KeyPress::All,
+        Key::Character("c") if modifiers.command() => KeyPress::Copy,
+        Key::Character("x") if modifiers.command() => KeyPress::Cut,
+        Key::Character("v") if modifiers.command() => KeyPress::Paste,
+        Key::Character("z" | "Z") if modifiers.command() && modifiers.shift() => KeyPress::Redo,
+        Key::Character("z") if modifiers.command() => KeyPress::Undo,
+        Key::Character("n" | "N") if modifiers.command() && modifiers.shift() => {
+            KeyPress::NewFolder
+        }
+        Key::Character("i") if modifiers.command() => KeyPress::Info,
+        Key::Character("o") if modifiers.command() => KeyPress::Open,
         _ if modifiers.command() || modifiers.alt() || modifiers.logo() => return None,
         _ => {
             let text = text?.trim();

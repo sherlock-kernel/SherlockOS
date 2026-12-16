@@ -4,13 +4,16 @@
 //! draws the wallpaper behind it. Its file operations, icons, thumbnails and watching are
 //! Evidence's. See `docs/desktop.md`.
 
+pub mod actions;
 pub mod app;
+pub mod commands;
 pub mod grid;
 pub mod items;
 pub mod label;
+pub mod menu;
 pub mod pictures;
 pub mod positions;
-mod view;
+pub mod view;
 
 use iced::Settings;
 use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize};
@@ -51,9 +54,18 @@ pub fn settings() -> Settings {
 
 /// Runs the desktop until the session ends.
 pub fn run() -> Result<(), iced_exwlshell::Error> {
-    // No text field yet: no clipboard thread.
-    iced_exwlshell::disable_clipboard();
     sherlock_ui::raster::draw_in_background();
+    // One Wayland connection, on the shell socket: the runtime's, which the clipboard of
+    // files shared with Evidence and the text of the rename field use too (lot DK-02), on a
+    // queue of their own, as in Evidence (lot Q-63).
+    let connection = shell_protocol::connect().ok();
+    match &connection {
+        Some(connection) => {
+            evidence::dnd::share(connection.clone());
+            iced_exwlshell::set_text_clipboard(|| Box::new(evidence::dnd::SessionText));
+        }
+        None => iced_exwlshell::disable_clipboard(),
+    }
     if let Some(path) = appearance_config::path() {
         color::set_active(appearance_config::theme_now(&path));
     }
@@ -75,7 +87,7 @@ pub fn run() -> Result<(), iced_exwlshell::Error> {
         .settings(settings())
         .wl_settings(ExWlSettings {
             // On the shell socket, the only one that offers anchored surfaces (lot D-46).
-            with_connection: Some(shell_protocol::connect.into()),
+            with_connection: connection.map(Into::into),
             layer_settings: surface(),
             ..ExWlSettings::default()
         })

@@ -43,6 +43,72 @@ pub const SHADOW_OFFSET: f32 = 1.0;
 /// How far a press moves before it drags the icons under it, or draws a lasso.
 pub const DRAG_THRESHOLD: f32 = 4.0;
 
+/// How long the toast of an action that can be undone stays (lot DK-02): long enough to read it
+/// and reach « Annuler », as GNOME's.
+pub const TOAST_SHOWN: std::time::Duration = std::time::Duration::from_secs(6);
+/// Width of that toast, and its room from the bottom of the desktop's area.
+pub const TOAST_WIDTH: f32 = 380.0;
+pub const TOAST_HEIGHT: f32 = metrics::TOOLBAR_HEIGHT;
+pub const TOAST_MARGIN: f32 = 2.0 * metrics::PREVIEW_GAP;
+/// The field that renames an item, under its icon: wider than the cell, as the Finder's.
+pub const RENAME_EXTRA_WIDTH: f32 = CELL_EXTRA_WIDTH - 2.0 * metrics::GAP_TIGHT;
+
+/// The desktop's words (`locales/<lang>/desktop.ftl`).
+pub mod text {
+    use crate::i18n::Tr;
+
+    pub const NEW_DOCUMENT: Tr = Tr("desktop-new-document");
+    pub const NEW_TEXT: Tr = Tr("desktop-new-text");
+    /// The name of a new document: « Nouveau document », then « Nouveau document 2 »…
+    pub fn new_document_name(n: usize) -> String {
+        match n {
+            0 | 1 => crate::t!("desktop-new-document-name"),
+            n => crate::t!("desktop-new-document-numbered", n = n),
+        }
+    }
+    pub const ARRANGE_BY: Tr = Tr("desktop-arrange-by");
+    pub const ARRANGE_NAME: Tr = Tr("desktop-arrange-name");
+    pub const ARRANGE_KIND: Tr = Tr("desktop-arrange-kind");
+    pub const ARRANGE_DATE: Tr = Tr("desktop-arrange-date");
+    pub const ARRANGE_SIZE: Tr = Tr("desktop-arrange-size");
+    pub const ALIGN: Tr = Tr("desktop-align");
+    pub const SHOW_IN_EVIDENCE: Tr = Tr("desktop-show-in-evidence");
+    pub const CHANGE_WALLPAPER: Tr = Tr("desktop-change-wallpaper");
+    pub const DISPLAY_SETTINGS: Tr = Tr("desktop-display-settings");
+    pub const SELECT_ALL: Tr = Tr("desktop-select-all");
+    pub const NO_APPLICATION: Tr = Tr("desktop-no-application");
+    pub const GET_INFO: Tr = Tr("desktop-get-info");
+    pub const UNDO: Tr = Tr("desktop-undo");
+    pub const UNDONE: Tr = Tr("desktop-undone");
+    pub const NO_TRASH: Tr = Tr("desktop-no-trash");
+
+    /// Items put in the trash: « « notes.txt » placé dans la Corbeille. », or their count.
+    pub fn trashed(count: usize, name: &str) -> String {
+        crate::t!("desktop-trashed", count = count, name = name)
+    }
+    /// Items pasted, moved or copied onto the desktop.
+    pub fn moved(count: usize, name: &str) -> String {
+        crate::t!("desktop-moved", count = count, name = name)
+    }
+    pub fn copied(count: usize, name: &str) -> String {
+        crate::t!("desktop-copied", count = count, name = name)
+    }
+    /// Items copied or cut to the clipboard.
+    pub fn items_copied(count: usize) -> String {
+        crate::t!("desktop-items-copied", count = count)
+    }
+    pub fn items_cut(count: usize) -> String {
+        crate::t!("desktop-items-cut", count = count)
+    }
+    /// An action that failed, with the reason.
+    pub fn failed(reason: &str) -> String {
+        crate::t!("desktop-failed", reason = reason)
+    }
+    pub fn open_failed(name: &str) -> String {
+        crate::t!("desktop-open-failed", name = name)
+    }
+}
+
 /// A selected label's text, on the accent's pill.
 pub const LABEL: Color = Color::rgb(255, 255, 255);
 
@@ -117,6 +183,25 @@ mod styles {
                 ..Border::default()
             },
             ..container::Style::default()
+        }
+    }
+
+    /// The field of a rename on the wallpaper: opaque, so that the name reads on any picture,
+    /// its edge the focus ring's colour (lot DK-02).
+    pub fn rename_field(
+        theme: &Theme,
+        status: iced::widget::text_input::Status,
+    ) -> iced::widget::text_input::Style {
+        let base = crate::theme::text_field(theme, status);
+        let p = palette();
+        iced::widget::text_input::Style {
+            background: Background::Color(p.window.into()),
+            border: Border {
+                color: p.focus_ring.into(),
+                width: metrics::FOCUS_RING_WIDTH,
+                radius: LABEL_RADIUS.into(),
+            },
+            ..base
         }
     }
 
