@@ -370,6 +370,7 @@ test-update:
     distro/arch/container.sh distro/kernels/tests/test-versions.sh
     distro/update/tests/test-advance.sh
     distro/update/tests/test-check-migrations.sh
+    distro/update/tests/test-migration-numbers.sh
     distro/update/tests/test-migrate.sh
     distro/update/tests/test-migration-containers.sh
     distro/update/tests/test-migration-swap.sh
