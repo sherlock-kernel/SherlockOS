@@ -1821,10 +1821,12 @@ fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
     assert_eq!(back.command, "npm run dev");
     for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
         color::set_active(theme);
+        // Tall enough for the variables and the start command, under the sizes and the
+        // network (lot L-37): a small window showed only the top of « Réglages ».
         capture(
             &app,
-            &format!("sandbox-variables-{said}-small"),
-            (900.0, 700.0),
+            &format!("sandbox-variables-{said}-tall"),
+            (900.0, 1150.0),
         );
     }
     color::set_active(Theme::Dark);
