@@ -76,7 +76,7 @@ impl Engine {
         models
     }
 
-    fn write_models(&self, models: &[Model]) -> Result<(), Failure> {
+    pub(crate) fn write_models(&self, models: &[Model]) -> Result<(), Failure> {
         let io = |e: std::io::Error| Failure::Io(e.to_string());
         let text = serde_json::to_vec_pretty(models).map_err(|e| Failure::Io(e.to_string()))?;
         std::fs::create_dir_all(&self.data).map_err(io)?;

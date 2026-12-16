@@ -113,3 +113,16 @@ sandbox-preset-browser = Throwaway browser
 sandbox-preset-browser-line = Firefox in a virtual machine, shown in a page, deleted when closed.
 sandbox-preset-suspect = Test a suspicious file
 sandbox-preset-suspect-line = The file copied into a virtual machine without network, deleted when closed.
+
+# A model built from a Dockerfile (lot L-36).
+sandbox-build-no-file = This file is not a readable Dockerfile. Choose a project's Dockerfile.
+sandbox-build-parse = Line { $line } of the Dockerfile: { $what }. Fix it, then try again.
+sandbox-build-base = The base image { $image } is not found, or its registry asks for a login. Check the FROM line.
+sandbox-build-base-unnamed = The base image is not found, or its registry asks for a login. Check the FROM line.
+sandbox-build-network = No network to download the base image or the packages. Check the connection, then try again.
+sandbox-build-copy = The file { $file } to copy is not in the Dockerfile's folder.
+sandbox-build-step = Step { $step } failed (code { $code }): { $instruction }. Its last lines:
+sandbox-build-step-stopped = Step { $step } was stopped: { $instruction }. Its last lines:
+sandbox-build-disk = The disk is full: free some space, then try again.
+sandbox-build-other = The build failed: { $message }
+sandbox-build-at = Step { $step } of { $total }: { $instruction }

@@ -577,6 +577,7 @@ to 7.3 bring and what SherlockOS does with each: `docs/kernel-features.md`.
 | L-30 | Models of one's own: « Enregistrer comme modèle » keeps a sandbox's disk and settings under a name; the models among the presets of « Nouveau bac à sable », « Retirer ce modèle » | Done |
 | L-31 | An image of one's own: « Image » in « Options avancées » of « Nouveau bac à sable », any registry's image named as Docker names it, its program started | Done |
 | L-32 | Sherlock reaches the user's sandboxes of the Lab: `lister_bacs_labo` (a read), `executer_dans_bac_labo` (an action asked each time, shown whole), through `sandbox-engine` | Done |
+| L-36 | Models from a Dockerfile: « Depuis un Dockerfile… » builds one with `podman build` (its `RUN` in microVMs), each step said as it starts, a failure said in plain words with the step's last lines | Done |
 | L-37 | The capture of a sandbox's variables shows them: a window tall enough for « Variables d'environnement » and « Commande de démarrage » (`lab-sandbox-variables-*-tall`) | Done |
 | L-38 | The Lab at the keyboard, every page: the sandbox's pages and the containers' details reached whole, the focus seen and going down as the page reads, shortcuts (Ctrl + 1 to 4, Ctrl + N, Ctrl + T, Ctrl + Page Down or Up, F5) said in tooltips | Done |
 | L-33 | Files dropped from Evidence on a sandbox's « Fichiers » are sent into its folder: the shared clipboard thread (`sherlock_ui::text_clipboard`) takes a `text/uri-list` drop while the window welcomes files; the Lab opens its own Wayland connection | Done |
