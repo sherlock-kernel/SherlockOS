@@ -239,6 +239,16 @@ the page. Three tabs:
   ~/Téléchargements/notes.txt. » or the refusal. The guest lists the folder with the image's
   `stat` (`Engine::files`, 2000 entries at most, 300 shown); a stopped sandbox says « Démarre
   le bac à sable pour parcourir ses fichiers. » with « Démarrer ».
+- Files dropped from Evidence (lot L-33), said under the bar: « Ou glisse des fichiers ici
+  depuis Evidence : ils sont copiés dans ce dossier. » A drag that carries a `text/uri-list` is
+  accepted as a copy while a running sandbox shows its « Fichiers » and no copy is under way
+  (`App::takes_files`, told to the thread after each update), refused otherwise: the compositor
+  glides it back. Its local files (`file://`, decoded, no `..`, 10 000 at most) are sent one
+  after the other (`Engine::put`), then « 2 fichiers envoyés dans ce dossier. » or the refusal,
+  and the folder is read again. winit, under iced, receives no drop on Wayland, nor
+  `iced_exwlshell`: the Lab now opens its own Wayland connection, gives it to the runtime and to
+  `sherlock_ui::text_clipboard`, whose thread holds the data device (the text clipboard of
+  Control Room and the bar, which the Lab's fields now use too).
 - « Journaux » (lot L-25): what the VM and the image's program wrote (`Engine::logs`: `podman
   logs --timestamps`, its output and errors put back in order), the last 200 lines in the code
   font, each its time, the errors in red; read again with each read of the engine, every 3 s,
