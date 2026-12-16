@@ -266,7 +266,9 @@ Firefox, Chromium or a native application keeps the A2DP profile with the switch
 the built-in microphone; how fast the earbuds' microphone appears once the switch is back; the
 quality of the call profile WirePlumber then picks (mSBC on the AirPods per ADR 0073). **This
 lot changes every call of every machine: it is merged only after the owner's test below.**
+
 ## The case opening: what is read (lot EB-07a)
+
 **The pair's key.** Once the channel speaks, after the notifications, the driver asks the keys
 (`aap::KEYS_REQUEST`, answered by `0x31`), at each connection so that a key changed by a reset is
 followed. The service keeps the identity resolving key (IRK) only, in
@@ -274,6 +276,7 @@ followed. The service keeps the identity resolving key (IRK) only, in
 aside then renamed, 0600 in a folder 0700, and only when it changed (`earbuds::keys`). The
 encryption key that comes with it is not kept: nothing reads the encrypted end of the
 advertisement. The key is never logged (`Keys` prints `Keys(…)`).
+
 **The advertisement.** `earbuds::proximity::parse` reads Apple's `ManufacturerData` (0x004C) of
 type 0x07, with LibrePods' layout (`linux/ble/blemanager.cpp`, read, not copied; table in the
 module): a paired pair (byte 2 = 0x01) gives its product (bytes 3 and 4, byte-swapped: 0x2420
@@ -282,13 +285,16 @@ primary earbud's nibble first, bit 5 of byte 5 saying which one is the left), an
 is open (bit 3 of byte 8, meaningful only when the earbud advertising is in the case, bit 6 of
 byte 5). Byte 2 = 0x00 is a pair in pairing mode: its layout differs and is not documented, so
 nothing more is read of it than that. At most 64 bytes are read; a short one is refused.
+
 **The address.** The case advertises from a resolvable private address.
 `earbuds::proximity::resolves` checks it against a key kept (Bluetooth Core, Vol 3, Part H,
 2.2.2, `ah`: AES-128 of the address's random part under the key, its low 24 bits against the
 address's hash), with the key as AAP gives it (least significant octet first, as LibrePods reads
 it). AES-128 is RustCrypto's `aes` crate, not written by hand.
+
 What the service does with an advertisement (the monitor, « Connecter », « Appairer ») is lot
 EB-07b.
+
 **Tests.** `proximity`: the specification's example (appendix D.7: IRK `ec0234a3…7d9b`,
 `70:81:94:0D:FB:AA`), an address of another key or not private, not an address; a case open
 read (product, batteries, charging, lid) with either earbud primary, out of the case, unknown
@@ -296,6 +302,7 @@ levels; pairing mode, other kinds, short and long ones, every prefix. `keys`: ke
 alone (0600, 0700), the same key not written again, a new one replacing it, no path out of the
 folder, a broken file ignored. `driver`: the keys asked after the notifications and reported.
 `tests/service.rs`: the key kept once the fake AirPods give it.
+
 **Not tried for real.** No real AirPods were asked for their keys, so neither the order of the
 IRK's octets in AAP's answer nor the resolution of a real case's address was checked; the
 advertisement's layout was not checked against a real case either.
