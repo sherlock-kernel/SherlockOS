@@ -54,6 +54,7 @@ pub mod project;
 pub mod proxy;
 pub mod remote;
 pub mod sandboxes_server;
+pub mod sandboxes_vm;
 pub mod scripted;
 pub mod services_server;
 pub mod settings_server;
