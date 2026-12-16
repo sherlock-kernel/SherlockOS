@@ -145,6 +145,13 @@ run builds, boots, installs and upgrades everything before it publishes: a failu
 `main`'s, and the next pull request fixes it. The user's journey of lot Q-110, which runs in
 `install`, therefore checks a change of the desktop on `main` only.
 
+That journey fails when a program of the desktop stops or crashes while it runs (lot Q-305,
+`docs/user-journey.md`): the session starting a program it keeps again or giving it up, the bar's
+watchdog stopping the bar, the lock program started again, a Rust panic, a segfault or a core, in
+`session.log`, the journal of the boot, the applications' output and `coredumpctl`. Before it, the
+bar's watchdog of Q-300 (#1252) stopped the bar every 30 s on every machine, `main`'s journeys
+passed with it (run 49728906312, among others), and it was published.
+
 `changes.sh` keeps a second list, `distro_paths`, wider: what the packages and the images are made
 of, the `push` paths of `ci-distro.yml` on `main` (a commit of `main` that only changes the docs
 builds nothing). Its self-test checks that each path of the first list is in the second, and the

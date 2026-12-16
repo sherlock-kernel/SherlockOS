@@ -73,10 +73,30 @@ In order, each step reported on the serial port as `journey: …`:
 7. **Evidence on Documents**: Evidence's `Exec` given the documents folder, as the launcher gives
    a folder; its inotify watch (`/proc/<pid>/fdinfo`) must be on that folder, not on the home
    folder it falls back to.
-8. **`session.log`**: no line at the `ERROR` level, but those listed in `expected_errors` (none
+8. **No program of the desktop stopped** (lot Q-305): `session.log` (and `session.log.old`), the
+   journal of this boot (`journalctl -b`) and the output of the applications the journey started
+   must have no line that says a program stopped or crashed, and `coredumpctl list` no core since
+   the boot. Those lines (`stop_lines` in the script) are the session starting one of the programs
+   it keeps again, `session: <program> stopped (status N), started again in N s`, or giving it up,
+   `session: <program> stopped 5 times within 60 s (…): given up` (the bar, the dock, the
+   notifications, the launcher, the applications view, Sherlock's services, the polkit agent, the
+   toolkits' theme: `sherlockos-session`'s `keep`); the bar's watchdog stopping the bar
+   (`bar watchdog: … stopped`, Q-300); the compositor starting the lock program again
+   (`next lock program`) or showing its rescue (`lock: every lock program failed`); a Rust panic
+   (`panicked at`), a segfault (`segfault at`) or a core dumped (`dumped core`). Each line found
+   is written `journey: stopped: <where>: <line>`. `expected_stops` lists those that are expected
+   in the virtual machine, each with why: none yet. Without this step the journey passed while the
+   watchdog of Q-300 (#1252) stopped the bar every 30 s on every machine: its windows came all the
+   same (run 49710700211, the second attempt, on #1202; fixed by #1277).
+9. **`session.log`**: no line at the `ERROR` level, but those listed in `expected_errors` (none
    yet).
 
-`visible.py --self-test` checks the comparison on made-up screens first.
+`visible.py --self-test` checks the comparison on made-up screens first, and
+`guest-journey.sh --self-test` (also in `just test-update`, the `scripts` job) checks step 8 on
+lines of the bench's logs: the 9 kinds it must catch, the watchdog's lines of a bar that is merely
+watched and other ordinary ones it must not. `guest-journey.sh --scan <serial.log>...` reads a log
+of the bench (the artifact `install`, `install/journey/serial.log`) again with the same rules; there
+the journey printed only the last 120 lines of `session.log`.
 
 Every failure is listed at the end (`journey: FAILED: …`, then the list), with the last 120 lines
 of `session.log`. One failure is enough: the boot marker writes no `BOOT-OK`, and the bench stops
