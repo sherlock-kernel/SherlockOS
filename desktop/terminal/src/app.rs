@@ -62,6 +62,9 @@ pub enum Message {
     OpenInSherlock,
     OpenLink(String),
     CopyText(String),
+    /// A code block's « Insérer » in Sherlock's panel (lot SH-04): typed on the prompt of the
+    /// pane with the keyboard, pasted, never run.
+    InsertCommand(String),
     Theme(Theme),
     Frame(Instant),
     /// The window's new size, where the menu must fit.
@@ -748,6 +751,11 @@ impl App {
             }
             Message::OpenLink(url) => sherlock_app::outside::open_link(&url),
             Message::CopyText(text) => return iced::clipboard::write(text),
+            Message::InsertCommand(code) => {
+                if let Some(pane) = self.focused() {
+                    pane.paste(&code);
+                }
+            }
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
             Message::WindowSize(size) => self.size = size,
             Message::Frame(now) => {

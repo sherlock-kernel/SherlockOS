@@ -1035,9 +1035,12 @@ in the picture. `references/tolerances.txt` is empty.
 on its standard input and reads the answer on its standard output (`desktop/file-chooser`, a few
 tab-separated lines, every byte of a path kept). The window is Evidence's: its sidebar and
 places, its views, its search, its theme and its texts (`src/app/pick.rs`,
-`src/view/pick.rs`), without menus in the bar, with its own app id (`evidence-picker`, so that
-it is not taken for Evidence in the dock) and a smaller first size. It opens above the
-application's window when the portal gives one (`wayland:<handle>`, xdg-foreign).
+`src/view/pick.rs`), without menus in the bar, with its own app id (`evidence-picker`) and a
+smaller first size. It opens above the application's window when the portal gives one
+(`wayland:<handle>`, xdg-foreign), and belongs to that application (lot Q-316): the compositor
+tells it to the dock as the application's window, under its icon, never as Evidence; without a
+Wayland parent, the portal's claim names the application (`docs/portal.md`, « Whose window the
+picker is »).
 
 - **Title.** The application's, else « Ouvrir un fichier », « Ouvrir des fichiers », « Choisir un
   dossier », « Enregistrer le fichier » or « Choisir où enregistrer les fichiers »; then « pour

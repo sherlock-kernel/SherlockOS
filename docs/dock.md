@@ -56,6 +56,7 @@ Surface):
 | `anim.rs` | The animations of each icon, kept by identity: size, arrival and departure, offset, bounce (D-21b) |
 | `drag.rs` | A press on an icon: click, or drag to reorder or unpin (D-21b) |
 | `previews.rs` | When the previews of an application's windows are asked for, over its icon (D-50) |
+| `spring.rs` | During a drag: the dock comes up, and an icon held under it brings its window forward (D-81) |
 
 Every color, size and text comes from `sherlock-ui`: `metrics::DOCK_*` (already there since
 D-01), the palette (`dock_glass`, `dock_backing`, `dock_border`, `dock_separator`,
@@ -296,6 +297,10 @@ nothing; a screen not known yet counts as uncovered.
   never reaches the band. Its input region reaches the screen
   edge, the gap of 8 included: the pointer that brought it back, resting against the edge,
   keeps it.
+- **A drag reaches the edge** (lot D-81): the band takes it as it takes the pointer, whatever
+  is dragged, and the dock comes back after the same `REVEAL_DELAY`; it stays while the drag is
+  over it, and hides `HIDE_DELAY` after the drag left, was dropped or cancelled. See
+  Spring-loading.
 - **The pointer leaves it.** It hides again `dock::HIDE_DELAY` (300 ms) later, unless the
   pointer came back, a menu is open or an icon is held. While a menu is open or an icon held,
   nothing counts and no frame is asked for; the delay starts when the menu closes or the icon
@@ -848,6 +853,15 @@ never `_NET_WM_PID`, which a Flatpak gives in its own namespace; asked once per 
    interpreter or a runtime many applications share (`python*`, `electron*`, `java*`, shells,
    `flatpak`, `wine`…); an interpreter's window is its script's.
 
+**A dialog is its owner's** (lot Q-316). The file picker Evidence draws for Firefox ran in
+Evidence's process, so rule 7 gave it an Evidence icon of its own beside Firefox's. The
+compositor now tells a dialog that belongs to another window (its parent through xdg-foreign or
+its own program, its X11 `WM_TRANSIENT_FOR`, or the portal's claim) with that window's
+`app_id`, instance and process (`docs/compositor.md`, « Dialogs over their parent »): the dock
+changes nothing, the picker lands under the application's icon, in its count of windows and its
+previews, as on macOS (a sheet is its window's) and Windows (an owned window has no taskbar
+button of its own).
+
 `identity::Identities` keeps the answers by window (its names and pid), 256 at most, and starts
 again with each new catalog. Every question about a window asks it: which icon owns it, its dots,
 the clicks and the requests that bring it forward or close it, the attention bounce, the
@@ -1105,6 +1119,61 @@ that takes or refuses them, the drop, the action and each file.
 ![Text over the editor, which opens it](../desktop/dock/screenshots/drop-takes.png)
 ![Over an application that does not say it opens it](../desktop/dock/screenshots/drop-refuses.png)
 ![Over the trash](../desktop/dock/screenshots/drop-trash.png)
+
+## Spring-loading: a drag brings a window forward (D-81)
+
+The author's request: « quand on veut drag and drop un truc le dock s'ouvre pas pour changer de
+fenêtre, comme sur Windows, pour ouvrir la fenêtre là où on veut aller ». Now, during any drag
+(a file, text, a picture, from any application, X11 ones included), the dock is the way to the
+window the drop is for:
+
+1. **The dock comes up.** A hidden dock's band takes the drag at the screen edge as it takes
+   the pointer (the compositor offers it the drag, `wl_data_device.enter`): resting there
+   `REVEAL_DELAY` (150 ms) brings the dock up. It stays while the drag is over it, the icons
+   growing under it as under the pointer, and hides `HIDE_DELAY` after the drag left. The
+   compositor tells a surface nothing when it slides under a drag held still: the dock moves the
+   drag's place with its margin (`Dock::follow_drag`), so a drag pushed against the edge is on
+   the icon of its column once the dock is up, as the pointer is (D-21f).
+2. **An icon springs.** Held `dock::SPRING_DELAY` (600 ms) on the icon of an application that
+   has a window, its most recent window comes forward with the keyboard, restored if it was
+   minimized (`activate` of `sherlock_shell_v1`); the drag then goes up into it and is dropped
+   there. Held longer, the ring fills again and brings the next window, in the order of the
+   first spring, and so on round: any window of the application can be reached. An application
+   with one window springs once. Sherlock, the trash, the stack, the Applications button and an
+   application without a window do not spring.
+3. **The cue.** Meanwhile a ring fills around the icon, from the top, clockwise, over its faint
+   track (`dock::spring_ring`, the green of the icons, `logo_ring`, readable on both glasses);
+   when the window comes it grows out and fades (`SPRING_FLASH`, 260 ms). With « Réduire les
+   animations » or « Effets visuels : Aucun », nothing moves: the whole ring shows at once and
+   its colour deepens through the wait, then it fades.
+4. **Dropped on the icon** instead, files still open with the application when it declares their
+   types, as before (D-21n): the ring then sits over the focus ring that says so.
+5. **Cancelled.** Escape (the compositor ends the drag, `docs/compositor.md`), a drop elsewhere,
+   or the drag leaving the dock: nothing springs any more, the ring goes.
+
+An application dragged from the Applications view (D-41d) brings the dock up too, but springs
+nothing: it is dropped among the icons to be pinned. What the dock does not take (text, a
+picture) is still refused to the source: the dock follows that drag without accepting it.
+
+![Half the wait, dark theme](../desktop/dock/screenshots/dock-spring-dark.png)
+![Half the wait, light theme](../desktop/dock/screenshots/dock-spring-light.png)
+![Nothing may move: the colour deepens](../desktop/dock/screenshots/dock-spring-still.png)
+
+**Compared with macOS and Windows 11.**
+
+| | macOS Dock | Windows 11 taskbar (22H2 and later) | SherlockOS dock |
+| --- | --- | --- | --- |
+| A hidden bar during a drag | The Dock shows when the drag reaches its edge | The taskbar shows when the drag reaches its edge | Comes up after 150 ms at the edge, stays while the drag is over it |
+| Hovering an open application | Spring-loading: after the spring-loading delay (Accessibility, Pointer Control, adjustable), the application comes forward, its windows in App Expose when it has several; Space springs at once | Its window comes forward after a short hover; with several, their thumbnails show, and hovering one brings that window | After 600 ms its most recent window comes, restored if minimized; held longer, the next ones in turn |
+| What shows the wait | The icon blinks before springing | Nothing but the window coming | A ring that fills, then flashes out; with reduced motion, a colour that deepens |
+| Dropping on the icon | Opens the files with the application when it takes their type, the icon highlighted | Not an « open with »: the drop goes into the window | Opens the files with the application when it declares their types (D-21n), ringed, or dimmed when it does not |
+| A window switcher during the drag | Cmd + Tab works | Alt + Tab works, a way Microsoft gave while the taskbar did not take drags | None yet (Alt + Tab is left of UX-16); Super + Tab opens Mission Control, which takes no drop |
+
+**Left for later.** The previews of an application's windows (D-50) do not open during a drag:
+the compositor draws them and keeps the pointer over them, so a drag would have nothing under
+it there and could not be dropped on them; the dock brings the windows one after the other
+instead. The delay is not a setting, and no key springs at once (Space on macOS): the keyboard
+stays with the application the drag started from.
 
 ## Games and the dedicated card (ADR 0062, lot J-22)
 
@@ -1410,6 +1479,21 @@ X focus): the keyboard steps were checked in the nested KWin.
   before, a menu holds it; `always` hidden from the start, `never` never; the icon rectangles
   on the screen, Sherlock owning no window, unchanged while the pointer magnifies or the dock
   hides, sent again when an icon comes.
+- **Spring-loading** (lot D-81): `spring.rs` (an icon springs after the delay, the same icon
+  keeps its wait and another starts one, the most recent window first then the others in the
+  order of the first spring, a window closed meanwhile skipped, a single window once, everything
+  stopped by the drag leaving); `tests/hide.rs` (a drag held still on the band of the hidden
+  dock brings it up and, the surface slid under it, waits on the icon of its column; past the
+  delay the most recent window, minimized, is activated, then the other, then the first again,
+  the dock staying all along and hiding after the drag left; a drag that leaves before the
+  delay, crosses an icon, carries an application to pin, or meets windows the dock cannot act
+  on brings nothing); `tests/render.rs` (`dock-spring-dark`, `dock-spring-light`,
+  `dock-spring-still`, references of `visual-check`); `sherlock-ui` (the ring by steps and whole
+  pixels, drawn around the icon and its gap). The compositor's side is in its `tests/shell.rs`
+  (`docs/compositor.md`, Towards the dock): a drag from an application reaches the band of the
+  hidden dock, keeps it as the dock comes up, the window the dock activates is restored and put
+  in front during the drag, which goes into it and is dropped there; Escape ends a drag over the
+  dock, which hears it leave.
 - **Bounce room** (`layout.rs`, lot D-18d): on the four edges, with icons of 52 magnified 1.7
   times, of 96 magnified 2 times and of 32 without magnification, the icon under the pointer,
   its spring at its peak, at the top of its bounce, fits whole in the surface; the input

@@ -548,6 +548,9 @@ their states); « Ouvrir dans Sherlock » continues it there.
 
 - **Nothing runs by itself.** Sherlock is asked to explain and to propose, not to act. Among
   blocks, « Corriger » proposes his command in the block, run only on « Lancer » (above).
+- **« Insérer »** (lot SH-04): a code block of his answer has « Insérer » beside « Copier »: the
+  code is typed on the prompt of the pane with the keyboard, pasted (several lines are not run),
+  and runs only on the user's Enter. His code is coloured by the shared highlighter.
 
 ## A command asked in words (lot T-10)
 

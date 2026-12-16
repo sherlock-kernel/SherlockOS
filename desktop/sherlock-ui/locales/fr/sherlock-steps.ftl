@@ -116,3 +116,12 @@ sherlock-step-executer-dans-bac-labo = J'exécute { $commande } dans ton bac à 
 sherlock-step-etat-systeme = Je regarde l'état de la machine
 sherlock-step-lister-processus = Je regarde les programmes qui tournent
 sherlock-step-arreter-processus = J'arrête le programme { $nom }
+
+## The cards of the calls (lot SH-05): several calls of one tool, and how long they took.
+sherlock-steps-and-more = { $sentence } et { $count ->
+        [one] 1 autre
+       *[other] { $count } autres
+    }
+sherlock-steps-under-second = moins d'1 s
+sherlock-steps-seconds = { $count } s
+sherlock-steps-minutes = { $minutes } min { $seconds } s

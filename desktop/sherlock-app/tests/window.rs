@@ -537,6 +537,85 @@ mod tests {
         assert!(!app.panel && app.journal.is_none());
     }
 
+    /// Lot SH-04: no header above his answer; a code block in colour, with « Insérer », which
+    /// puts the code in the field without sending it, and « Copier ».
+    #[test]
+    fn a_code_block_is_inserted_in_the_field() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let answer = "Lance ceci pour voir ce qui prend la place :\n\n```sh\n# les plus gros dossiers\ndu -h --max-depth=1 ~ | sort -h | tail -n 5\n```\n\n| Dossier | Taille |\n|---|---|\n| ~/Vidéos | 41 Go |\n| ~/.cache | 6,2 Go |";
+        for event in [
+            json!({"event": "request", "text": "Qu'est-ce qui prend de la place ?"}),
+            json!({"event": "answer", "text": answer}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "Insérer") && found(&app, "Copier"));
+        assert!(!found(&app, "Sherlock réfléchit…"));
+        let _ = app.update(Message::Compose("Et ensuite".into()));
+        let _ = app.update(Message::Insert(
+            "du -h --max-depth=1 ~ | sort -h | tail -n 5".into(),
+        ));
+        assert_eq!(
+            app.composer,
+            "Et ensuite\ndu -h --max-depth=1 ~ | sort -h | tail -n 5"
+        );
+        assert!(app.thread.parts.len() == 2, "nothing was sent");
+        let _ = app.update(Message::Compose(String::new()));
+        capture(&mut app, "sherlock-app-code");
+    }
+
+    /// Lot SH-05: the calls of one tool that follow each other are one card with its
+    /// duration; a click opens it on what each call gave back; a call waiting for the consent
+    /// is an amber card of its own, without any button.
+    #[test]
+    fn the_calls_are_cards_opened_by_a_click() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let read = |id: &str, path: &str, at: i64| {
+            json!({"event": "step", "id": id, "tool": "lire_fichier",
+                "summary": format!("{{\"chemin\":\"{path}\"}}"), "state": "waiting", "at": at})
+        };
+        let done = |id: &str, at: i64, output: &str| json!({"event": "state", "id": id, "state": "done", "at": at, "output": output});
+        for event in [
+            json!({"event": "request", "text": "Pourquoi mon jeu ne se lance pas ?", "at": 100}),
+            read("a", "~/.steam/steam/logs/content_log.txt", 100),
+            done(
+                "a",
+                101,
+                "[2026-12-15 20:41:07] AppID 1091500 update canceled : Failed (Disk write failure)",
+            ),
+            read("b", "~/.steam/steam/logs/stderr.txt", 101),
+            done(
+                "b",
+                103,
+                "ld.so: object 'libgamemodeauto.so.0' cannot be preloaded",
+            ),
+            json!({"event": "step", "id": "c", "tool": "redemarrer_conteneur",
+                "summary": "{\"conteneur\":\"steam-runtime\"}", "state": "waiting", "at": 104}),
+            json!({"event": "live", "running": true}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "3\u{a0}s"));
+        assert!(!found(
+            &app,
+            "ld.so: object 'libgamemodeauto.so.0' cannot be preloaded"
+        ));
+        let _ = app.update(Message::Card(1, 0));
+        assert!(found(
+            &app,
+            "ld.so: object 'libgamemodeauto.so.0' cannot be preloaded"
+        ));
+        assert!(!found(&app, "Autoriser"), "no control for the consent");
+        capture(&mut app, "sherlock-app-cards");
+        let _ = app.update(Message::Card(1, 0));
+        assert!(!found(
+            &app,
+            "ld.so: object 'libgamemodeauto.so.0' cannot be preloaded"
+        ));
+    }
+
     #[test]
     fn a_request_runs_its_words_come_and_stop_shows() {
         let (mut app, _) = App::new(None, None);

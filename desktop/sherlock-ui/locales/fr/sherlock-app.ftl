@@ -124,3 +124,6 @@ sherlock-app-suggestion-install-line = Par son nom, ou par ce qu'elle doit faire
 sherlock-app-suggestion-install-request = Installe{" "}
 sherlock-app-suggestion-error = Explique la dernière erreur
 sherlock-app-suggestion-error-line = Ce que le journal du système a noté
+
+# A code block's button that puts the code in the field (lot SH-04).
+sherlock-app-insert = Insérer

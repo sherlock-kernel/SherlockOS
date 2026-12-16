@@ -709,7 +709,6 @@ pub fn thread_with(
             .wrapping(text::Wrapping::WordOrGlyph)
     };
     let mut parts = Column::new().spacing(look::PART_GAP).width(Length::Fill);
-    let mut marked = false;
     // The place of the request whose answer is shown.
     let mut asked: Option<usize> = None;
     for (place, part) in thread.parts.iter().enumerate() {
@@ -722,13 +721,10 @@ pub fn thread_with(
         }
         let born = thread.born.get(&place).copied();
         let t = stream::arrived(born, now);
-        // Sherlock's mark, once above what he says after a request.
-        if !matches!(part, Part::Request(_)) && !std::mem::replace(&mut marked, true) {
-            parts = parts.push(sherlock_ui::animated::reveal(mark()).opacity(t));
-        }
+        // No mark above his words (lot SH-04): his answer starts the turn, as in the
+        // assistants people know; his face stays on the welcome and beside his thinking.
         let shown: Element<'_, Message> = match part {
             Part::Request(asked) => {
-                marked = false;
                 let inside = match thread.rendered.get(&place) {
                     Some(rendered) => crate::markdown::view(rendered.items()),
                     None => words(asked).into(),
@@ -748,12 +744,14 @@ pub fn thread_with(
                 let open = thread.unfolded.contains(&place);
                 let line = folded_steps(steps, open, place);
                 match open {
-                    true => column![line, stream::view(steps, now)]
+                    true => column![line, work(thread, steps, place, now)]
                         .spacing(metrics::GAP_TIGHT)
                         .into(),
                     false => line,
                 }
             }
+            // Live, the plan's progress and the cards of the calls (lot SH-05).
+            Part::Steps(steps) if actions => work(thread, steps, place, now),
             Part::Steps(steps) => stream::view(steps, now),
             Part::Failed(failure) => failure_card(*failure, actions),
         };
@@ -763,9 +761,6 @@ pub fn thread_with(
                 .offset(0.0, stream::APPEAR_OFFSET * (1.0 - t)),
         );
     }
-    if thread.running && !marked {
-        parts = parts.push(mark());
-    }
     // A step that runs says it already: « Sherlock réfléchit… » only when none does.
     let busy = thread
         .parts
@@ -773,13 +768,24 @@ pub fn thread_with(
         .is_some_and(|part| matches!(part, Part::Steps(steps) if steps.busy(now)));
     if !thread.writing.is_empty() {
         let t = stream::arrived(thread.writing_born, now);
+        // The words being written, and under them a dot: more is coming (lot SH-04).
         parts = parts.push(
-            sherlock_ui::animated::reveal(crate::markdown::view(thread.writing_rendered.items()))
-                .opacity(t),
+            sherlock_ui::animated::reveal(
+                column![
+                    crate::markdown::view(thread.writing_rendered.items()),
+                    container(Space::new())
+                        .width(look::CARET_WIDTH)
+                        .height(look::CARET_HEIGHT)
+                        .style(look::caret),
+                ]
+                .spacing(metrics::GAP_TIGHT),
+            )
+            .opacity(t),
         );
     } else if thread.running && !busy {
         parts = parts.push(
             row![
+                mark(),
                 ui::spinner(stream::MARK),
                 words(t::THINKING.get()).color(p.text_tertiary),
             ]
@@ -870,6 +876,57 @@ impl App {
             false => t::SEND.get(),
         }
     }
+}
+
+/// The work of a request in the application (lot SH-05): how far its plan is, on one line
+/// that opens the context panel, then its calls as cards, each opened by a click.
+fn work<'a>(
+    thread: &'a Thread,
+    steps: &'a stream::Steps,
+    place: usize,
+    now: std::time::Duration,
+) -> Element<'a, Message> {
+    let p = color::palette();
+    let mut work = Column::new()
+        .spacing(metrics::GAP_TIGHT)
+        .width(Length::Fill);
+    let plan = steps.plan();
+    if !plan.is_empty() {
+        let done = plan
+            .iter()
+            .filter(|l| l.state == stream::State::Done)
+            .count();
+        let line = row![
+            ui::icon(sherlock_ui::icon::Icon::Rows, stream::MARK, p.text_tertiary),
+            text(format!(
+                "{} · {}",
+                t::PANEL_PLAN.get(),
+                t::plan_progress(done, plan.len())
+            ))
+            .size(stream::TEXT_SIZE)
+            .color(p.text_secondary),
+            ui::icon(
+                sherlock_ui::icon::Icon::Chevron,
+                stream::MARK,
+                p.text_tertiary
+            ),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        work = work.push(
+            button(line)
+                .padding([2.0, stream::LINE_PADDING])
+                .on_press(Message::Panel)
+                .style(theme::icon_button),
+        );
+    }
+    work.push(sherlock_ui::sherlock::cards::view(
+        steps,
+        now,
+        |index| thread.cards_open.contains(&(place, index)),
+        move |index| Message::Card(place, index),
+    ))
+    .into()
 }
 
 /// Whether a stream of steps folds into one line (lot A-51): it ended (none runs nor waits
@@ -990,22 +1047,13 @@ fn failure_card(failure: Failure, actions: bool) -> Element<'static, Message> {
         .into()
 }
 
-/// Sherlock's mark above his words: his logo and his name.
+/// Sherlock's head beside « Sherlock réfléchit… » (lot SH-04: no longer above each answer).
 fn mark() -> Element<'static, Message> {
-    // His head, as the launcher shows it (lot A-34): the colour logo read as a spinner.
     let head = AppIcon::Sherlock.at(look::MARK_SIZE, 1.0);
-    row![
-        svg(svg::Handle::from_memory(head.as_bytes()))
-            .width(look::MARK_SIZE)
-            .height(look::MARK_SIZE),
-        text(t::APP_NAME.get())
-            .font(typography::UI_SEMIBOLD)
-            .size(typography::SMALL_SIZE)
-            .color(color::palette().text_secondary),
-    ]
-    .spacing(metrics::GAP_TIGHT)
-    .align_y(Alignment::Center)
-    .into()
+    svg(svg::Handle::from_memory(head.as_bytes()))
+        .width(look::MARK_SIZE)
+        .height(look::MARK_SIZE)
+        .into()
 }
 
 impl App {

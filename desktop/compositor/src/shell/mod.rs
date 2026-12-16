@@ -14,12 +14,15 @@
 
 mod appmenu;
 mod clipboard;
+mod dialogs;
 mod gtk_shell;
 mod toplevels;
 mod workspaces;
 
 /// At most as many workspaces as there are shortcuts to reach them: Super + 1 to 9.
 pub const MAX_WORKSPACES: usize = workspaces::MAX_COUNT;
+
+pub(crate) use dialogs::Claim;
 
 use std::{
     cell::RefCell,
@@ -66,6 +69,8 @@ pub(crate) struct Shell {
     clipboards: Vec<
         shell_protocol::clipboard::server::sherlock_clipboard_history_v1::SherlockClipboardHistoryV1,
     >,
+    /// The processes whose windows are dialogs of an application (lot Q-316).
+    claims: dialogs::Claims,
 }
 
 /// Workspace of a window, by id: the active one when the window shows up.
@@ -79,6 +84,7 @@ impl Shell {
         appmenu::create_global(dh);
         gtk_shell::create_global(dh);
         clipboard::create_global(dh);
+        dialogs::create_global(dh);
         Self::default()
     }
 
@@ -340,6 +346,14 @@ impl State {
     /// and if it was the active window, the keyboard goes to the window that had it before.
     /// Nothing happens during a gesture, which would go on with a hidden window.
     pub fn move_to_workspace(&mut self, window: &Window, id: &str) {
+        // A window and its dialogs go together (lot Q-316).
+        let family = self.family(&self.root_owner(window));
+        for member in &family {
+            self.move_one_to_workspace(member, id);
+        }
+    }
+
+    fn move_one_to_workspace(&mut self, window: &Window, id: &str) {
         self.queue_redraw();
         if !self.shell.workspace_model.contains(id)
             || self.workspace_of(window) == id
@@ -447,6 +461,15 @@ impl State {
     /// becomes active.
     /// Nothing happens during a gesture, which would put the window back.
     pub fn minimize(&mut self, window: &Window) {
+        // A dialog minimizes with its owner, the owner with its dialogs, those first: the
+        // keyboard never goes to a dialog left alone on the screen (lot Q-316).
+        let family = self.family(&self.root_owner(window));
+        for member in family.iter().rev() {
+            self.minimize_one(member);
+        }
+    }
+
+    fn minimize_one(&mut self, window: &Window) {
         self.queue_redraw();
         // A companion in the game mode, which has no dock: hidden, never lost (ADR 0066).
         if !is_override_redirect(window) && self.hid_instead(window) {
@@ -487,6 +510,20 @@ impl State {
         if !self.space.elements().any(|w| w == window) {
             return;
         }
+        // Its owners and dialogs come back with it (lot Q-316); a modal dialog takes the
+        // keyboard in its place (`State::focus`).
+        for member in self.family(&self.root_owner(window)) {
+            self.restore_minimized(&member);
+        }
+        // Straight to the window: no other one of its workspace gets the keyboard on the way.
+        let workspace = self.workspace_of(window);
+        self.switch_workspace(&workspace);
+        self.focus(Some(window.clone()));
+        self.refresh_pointer_focus();
+    }
+
+    /// Shows `window` again if it is minimized.
+    fn restore_minimized(&mut self, window: &Window) {
         if self.is_minimized(window) {
             self.shell.minimized.retain(|w| w != window);
             self.start_minimize_effect(window, false);
@@ -499,11 +536,6 @@ impl State {
                 }
             }
         }
-        // Straight to the window: no other one of its workspace gets the keyboard on the way.
-        let workspace = self.workspace_of(window);
-        self.switch_workspace(&workspace);
-        self.focus(Some(window.clone()));
-        self.refresh_pointer_focus();
     }
 
     /// The player closes `window`: a companion's in the game mode is hidden, its application
@@ -559,7 +591,7 @@ impl State {
     /// the peer of its connection for a Wayland window, the X server's own view of its client
     /// (X-Resource) for an X11 one, never `_NET_WM_PID`, which a sandboxed client gives in its
     /// own namespace. 0 when unknown. Asked once per window.
-    fn client_pid(&self, window: &Window) -> u32 {
+    pub(crate) fn client_pid(&self, window: &Window) -> u32 {
         let data = window_data(window);
         if let Some(pid) = data.client_pid.get() {
             return pid;
@@ -591,6 +623,8 @@ impl State {
     /// Tells the clients of the shell what changed since the last call. Called after each loop
     /// iteration, before the replies are flushed.
     pub(crate) fn refresh_shell(&mut self) {
+        // The dialogs find their owner, or close with it (lot Q-316).
+        self.settle_dialogs();
         // A window destroyed, or withdrawn by its X11 client, while minimized is forgotten. A
         // withdrawn X11 window loses `_NET_WM_STATE_HIDDEN`: smithay keeps it for the life of the
         // surface, and the window mapped again would believe it is still minimized.
@@ -675,12 +709,14 @@ impl State {
                     (ToplevelState::Attention, self.needs_attention(window)),
                 ];
                 states.extend(flags.iter().filter(|f| f.1).map(|f| f.0 as u32));
+                // A dialog is told as a window of its owner's application (lot Q-316).
+                let owner = self.root_owner(window);
                 let snapshot = toplevels::Snapshot {
                     workspace: self.workspace_of(window),
                     title: State::title(window).unwrap_or_default(),
-                    app_id: app_id(window),
-                    instance: instance(window),
-                    pid: self.client_pid(window),
+                    app_id: app_id(&owner),
+                    instance: instance(&owner),
+                    pid: self.client_pid(&owner),
                     menu: State::app_menu(window),
                     gtk_menu: State::gtk_menu(window),
                     states,
