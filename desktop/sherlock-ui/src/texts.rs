@@ -243,6 +243,18 @@ pub mod evidence {
     pub fn servers_no_match(query: &str) -> String {
         crate::t!("evidence-servers-no-match", query = query)
     }
+    /// The two panes (lot E-39).
+    pub const TWO_PANES: Tr = Tr("evidence-two-panes");
+    pub const COPY_ACROSS: Tr = Tr("evidence-copy-across");
+    pub const SIDE_UNREADABLE: Tr = Tr("evidence-side-unreadable");
+    pub const SIDE_KEYS: Tr = Tr("evidence-side-keys");
+    /// A server's folder (lot E-41).
+    pub const ADD_BOOKMARK: Tr = Tr("evidence-add-bookmark");
+    pub const REMOVE_BOOKMARK: Tr = Tr("evidence-remove-bookmark");
+    pub const OPEN_TERMINAL_HERE: Tr = Tr("evidence-open-terminal-here");
+    pub fn bookmarks_more(count: usize) -> String {
+        crate::t!("evidence-bookmarks-more", count = count)
+    }
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");

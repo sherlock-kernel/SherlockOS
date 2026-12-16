@@ -415,6 +415,21 @@ evidence-servers-count = { $count ->
 }
 evidence-servers-no-match = Aucun serveur ne correspond à « { $query } ».
 
+# The two panes (lot E-39): a local folder beside a server's.
+evidence-two-panes = Deux volets
+evidence-copy-across = Copier dans l'autre volet
+evidence-side-unreadable = Ce dossier ne peut pas être lu.
+evidence-side-keys = Tab pour changer de volet, F6 pour copier dans l'autre
+
+# A server's folder (lot E-41): its bookmarks, a terminal there.
+evidence-add-bookmark = Ajouter aux signets
+evidence-remove-bookmark = Retirer des signets
+evidence-open-terminal-here = Ouvrir un terminal ici
+evidence-bookmarks-more = { $count ->
+    [one] et { $count } autre
+   *[other] et { $count } autres
+}
+
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Ouvrir un fichier
 evidence-pick-open-many-title = Ouvrir des fichiers

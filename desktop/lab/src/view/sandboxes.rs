@@ -30,10 +30,13 @@ impl App {
             None => return ui::busy_line(t::SBX_READING.get()),
             Some(Readiness::Ready(Isolation::MicroVm)) => {}
             Some(Readiness::Ready(Isolation::Container(fallback))) => {
-                content = content.push(
-                    ui::card(ui::warning(sandbox_engine::text::fallback(fallback)))
-                        .width(Length::Fill),
-                );
+                // What to do for a real microVM under it: the firmware's switch, the group.
+                let mut said = column![ui::warning(sandbox_engine::text::fallback(fallback))]
+                    .spacing(metrics::GAP_TIGHT);
+                if let Some(advice) = sandbox_engine::text::fallback_advice(fallback) {
+                    said = said.push(ui::description(advice).size(typography::SMALL_SIZE));
+                }
+                content = content.push(ui::card(said).width(Length::Fill));
             }
             Some(other) => {
                 return super::notice(
@@ -277,7 +280,19 @@ impl App {
                 );
             }
         }
-        card = card.push(self.sandbox_actions(sandbox));
+        card = card.push(self.sandbox_actions(sandbox, false));
+        card = card.extend(self.sandbox_failed(sandbox));
+        ui::card(card).width(Length::Fill).into()
+    }
+
+    /// What failed on `sandbox` last, its disk full, or its terminal that did not open.
+    pub(super) fn sandbox_failed<'a>(
+        &'a self,
+        sandbox: &'a Sandbox,
+    ) -> Option<Element<'a, Message>> {
+        let s = &self.sandboxes;
+        let p = color::palette();
+        let name = sandbox.name();
         let failed = s
             .failed
             .as_ref()
@@ -292,17 +307,11 @@ impl App {
             .or_else(|| {
                 (s.shell_failed.as_deref() == Some(name)).then(|| t::SHELL_FAILED.get().to_owned())
             });
-        if let Some(failed) = failed {
-            card = card.push(ui::description(failed).color(p.salmon_text));
-        }
-        if s.timeline.as_deref() == Some(name) {
-            card = card.push(ui::divider()).push(self.timeline(sandbox));
-        }
-        ui::card(card).width(Length::Fill).into()
+        failed.map(|failed| ui::description(failed).color(p.salmon_text).into())
     }
 
     /// A path under the home folder written from `~`.
-    fn shown_path(&self, path: &std::path::Path) -> String {
+    pub(super) fn shown_path(&self, path: &std::path::Path) -> String {
         match path.strip_prefix(&self.sandboxes.engine.home) {
             Ok(inside) => format!("~/{}", inside.display()),
             Err(_) => path.display().to_string(),
@@ -310,9 +319,14 @@ impl App {
     }
 
     /// « Terminal », « Figer », « Arrêter » while it runs; « Reprendre » frozen; « Démarrer »
-    /// stopped; « Instantanés » and « Supprimer » always, the last asking first. An agent's
-    /// installs while it runs.
-    fn sandbox_actions<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
+    /// stopped; « Détails » and « Supprimer » always, the last asking first. On the sandbox's
+    /// `page` (lot L-23): « Terminal » always (it starts the sandbox first), « Redémarrer »,
+    /// an agent's installs while it runs, no « Détails ».
+    pub(super) fn sandbox_actions<'a>(
+        &'a self,
+        sandbox: &'a Sandbox,
+        page: bool,
+    ) -> Element<'a, Message> {
         let s = &self.sandboxes;
         let name = sandbox.name();
         let buttons = Row::new()
@@ -346,23 +360,33 @@ impl App {
         let press =
             |label: &'a str, message: Bac| ui::secondary_button(label, free.then(|| bac(message)));
         let act = |act| Bac::Do(name.to_owned(), act);
-        let mut buttons = match sandbox.state {
-            State::Running => buttons
-                .push(ui::primary_button(
-                    t::TERMINAL.get(),
-                    free.then(|| bac(Bac::Shell(name.to_owned()))),
-                ))
-                .push(press(t::FREEZE.get(), act(Act::Freeze)))
-                .push(press(t::SBX_STOP.get(), act(Act::Stop))),
-            State::Frozen => buttons
-                .push(press(t::THAW.get(), act(Act::Thaw)))
-                .push(press(t::SBX_STOP.get(), act(Act::Stop))),
-            _ => buttons.push(ui::primary_button(
+        let terminal = ui::primary_button(
+            t::TERMINAL.get(),
+            free.then(|| bac(Bac::Shell(name.to_owned()))),
+        );
+        let mut buttons = match (sandbox.state, page) {
+            (State::Running, _) => buttons
+                .push(terminal)
+                .push(press(t::FREEZE.get(), act(Act::Freeze))),
+            (State::Frozen, _) => buttons
+                .extend(page.then(|| terminal.into()))
+                .push(press(t::THAW.get(), act(Act::Thaw))),
+            (_, true) => buttons
+                .push(terminal)
+                .push(press(t::SBX_START.get(), act(Act::Start))),
+            (_, false) => buttons.push(ui::primary_button(
                 t::SBX_START.get(),
                 free.then(|| bac(act(Act::Start))),
             )),
         };
-        if sandbox.state == State::Running
+        if matches!(sandbox.state, State::Running | State::Frozen) {
+            if page {
+                buttons = buttons.push(press(t::SBX_RESTART.get(), act(Act::Restart)));
+            }
+            buttons = buttons.push(press(t::SBX_STOP.get(), act(Act::Stop)));
+        }
+        if page
+            && sandbox.state == State::Running
             && let Some(preset) = sandbox
                 .spec
                 .preset
@@ -375,11 +399,13 @@ impl App {
                 }
             }
         }
+        match page {
+            true => buttons = buttons.push(press(t::SBX_DUPLICATE.get(), act(Act::Duplicate))),
+            false => {
+                buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())))
+            }
+        }
         buttons
-            .push(press(
-                t::SBX_SNAPSHOTS.get(),
-                Bac::Timeline(name.to_owned()),
-            ))
             .push(ui::danger_button(
                 t::SBX_REMOVE.get(),
                 free.then(|| bac(Bac::AskRemove(name.to_owned()))),
@@ -391,7 +417,7 @@ impl App {
 
     /// The note and « Prendre un instantané », then the snapshots, latest first, on a line:
     /// each its age, note and size, « Restaurer » and « Cloner ».
-    fn timeline<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
+    pub(super) fn timeline<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
         let s = &self.sandboxes;
         let p = color::palette();
         let name = sandbox.name();
@@ -505,7 +531,7 @@ impl App {
     }
 
     /// The time of the last read of Docker, else the clock's: the snapshots' ages.
-    fn now_or_clock(&self) -> i64 {
+    pub(super) fn now_or_clock(&self) -> i64 {
         match self.now {
             0 => appearance_config::epoch_now(),
             now => now,
@@ -514,7 +540,7 @@ impl App {
 }
 
 /// A badge of a text made here (`ui::badge` borrows its label).
-fn owned_badge<'a>(label: String, tone: theme::Tone) -> Element<'a, Message> {
+pub(super) fn owned_badge<'a>(label: String, tone: theme::Tone) -> Element<'a, Message> {
     let (vertical, horizontal) = metrics::BADGE_PADDING;
     container(
         iced::widget::text(label)
@@ -527,7 +553,7 @@ fn owned_badge<'a>(label: String, tone: theme::Tone) -> Element<'a, Message> {
 }
 
 /// What the engine is doing on a sandbox, said on its card meanwhile.
-fn acting(act: Act) -> &'static str {
+pub(super) fn acting(act: Act) -> &'static str {
     match act {
         Act::Start => t::SBX_STARTING.get(),
         Act::Stop => t::SBX_STOPPING.get(),
@@ -537,6 +563,9 @@ fn acting(act: Act) -> &'static str {
         Act::Snapshot => t::SBX_SNAPSHOTTING.get(),
         Act::Restore => t::SBX_RESTORING.get(),
         Act::Clone => t::SBX_CLONING.get(),
+        Act::Restart => t::SBX_RESTARTING.get(),
+        Act::Change => t::SBX_APPLYING.get(),
+        Act::Duplicate => t::SBX_DUPLICATING.get(),
     }
 }
 
@@ -631,7 +660,7 @@ fn network_word(preset: &Preset) -> &'static str {
 
 /// « Dossier partagé »: the folder chosen and whether it is writable, « Choisir un
 /// dossier… », « Retirer ».
-fn folder_line(form: &Form, free: bool) -> Element<'_, Message> {
+pub(super) fn folder_line(form: &Form, free: bool) -> Element<'_, Message> {
     let p = color::palette();
     let mut line = Row::new()
         .spacing(metrics::GAP_ICON)
@@ -698,7 +727,7 @@ fn file_line(form: &Form, free: bool) -> Element<'_, Message> {
 }
 
 /// The advanced panel: processors, memory, disk, network and its domains, ports, kept or not.
-fn advanced(form: &Form, free: bool) -> Element<'_, Message> {
+pub(super) fn advanced(form: &Form, free: bool) -> Element<'_, Message> {
     let sizes = row![
         field(
             t::SBX_CPUS.get(),
@@ -783,7 +812,7 @@ fn field<'a>(label: &'static str, control: impl Into<Element<'a, Message>>) -> R
 
 /// A sandbox's network on its card: « Réseau coupé », « Réseau ouvert », « Réseau limité à 10
 /// domaines ».
-fn network_line(network: &sandbox_engine::spec::Network) -> String {
+pub(super) fn network_line(network: &sandbox_engine::spec::Network) -> String {
     use sandbox_engine::spec::Network;
     match network {
         Network::Cut => t::NETWORK_CUT.get().to_owned(),
@@ -793,7 +822,7 @@ fn network_line(network: &sandbox_engine::spec::Network) -> String {
 }
 
 /// The presets of `sandbox-engine` (`sandbox.ftl`): each its name and line.
-const PRESET_TEXTS: [(&str, Tr, Tr); 7] = [
+const PRESET_TEXTS: [(&str, Tr, Tr); 8] = [
     (
         "linux",
         Tr("sandbox-preset-linux"),
@@ -814,6 +843,7 @@ const PRESET_TEXTS: [(&str, Tr, Tr); 7] = [
         Tr("sandbox-preset-rust"),
         Tr("sandbox-preset-rust-line"),
     ),
+    ("go", Tr("sandbox-preset-go"), Tr("sandbox-preset-go-line")),
     (
         "agent",
         Tr("sandbox-preset-agent"),

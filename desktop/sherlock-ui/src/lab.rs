@@ -44,6 +44,8 @@ pub const NETWORK_MENU_WIDTH: f32 = 180.0;
 pub const RAIL_WIDTH: f32 = 12.0;
 /// A sandbox's state, network and usage, on the right of its card.
 pub const FACTS_WIDTH: f32 = 300.0;
+/// The widest a fact of a sandbox's page reads, its bars included (lot L-23).
+pub const FACT_MAX_WIDTH: f32 = 520.0;
 /// Narrower than this, a tool's buttons go under its texts.
 pub const NARROW_TOOLS: f32 = 700.0;
 /// The field of a version, and the install's output: its height and the lines kept.
@@ -172,6 +174,102 @@ pub mod text {
     pub const SBX_SNAPSHOTTING: Tr = Tr("lab-sbx-snapshotting");
     pub const SBX_RESTORING: Tr = Tr("lab-sbx-restoring");
     pub const SBX_CLONING: Tr = Tr("lab-sbx-cloning");
+    /// A sandbox's page (lot L-23): its tabs, its facts, its settings.
+    pub const SBX_DETAILS: Tr = Tr("lab-sbx-details");
+    pub const SBX_TAB_OVERVIEW: Tr = Tr("lab-sbx-tab-overview");
+    pub const SBX_TAB_SETTINGS: Tr = Tr("lab-sbx-tab-settings");
+    pub const SBX_RESTART: Tr = Tr("lab-sbx-restart");
+    pub const SBX_RESTARTING: Tr = Tr("lab-sbx-restarting");
+    pub const SBX_APPLYING: Tr = Tr("lab-sbx-applying");
+    pub const SBX_APPLY: Tr = Tr("lab-sbx-apply");
+    pub const SBX_REVERT: Tr = Tr("lab-sbx-revert");
+    pub const SBX_SETTINGS_LINE: Tr = Tr("lab-sbx-settings-line");
+    pub const SBX_SETTINGS_SAME: Tr = Tr("lab-sbx-settings-same");
+    pub const SBX_FACT_STATE: Tr = Tr("lab-sbx-fact-state");
+    pub const SBX_FACT_ISOLATION: Tr = Tr("lab-sbx-fact-isolation");
+    pub const SBX_FACT_CPU: Tr = Tr("lab-sbx-fact-cpu");
+    pub const SBX_FACT_MEMORY: Tr = Tr("lab-sbx-fact-memory");
+    pub const SBX_FACT_DISK: Tr = Tr("lab-sbx-fact-disk");
+    pub const SBX_FACT_NETWORK: Tr = Tr("lab-sbx-fact-network");
+    pub const SBX_FACT_PORTS: Tr = Tr("lab-sbx-fact-ports");
+    pub const SBX_FACT_IMAGE: Tr = Tr("lab-sbx-fact-image");
+    pub const SBX_FACT_MADE: Tr = Tr("lab-sbx-fact-made");
+    pub const SBX_NO_PORT: Tr = Tr("lab-sbx-no-port");
+    pub const SBX_STOPPED_USAGE: Tr = Tr("lab-sbx-stopped-usage");
+    pub const SBX_ISOLATION_MICROVM: Tr = Tr("lab-sbx-isolation-microvm");
+    pub const SBX_ISOLATION_CONTAINER: Tr = Tr("lab-sbx-isolation-container");
+    /// A sandbox's files (lot L-24).
+    pub const SBX_TAB_FILES: Tr = Tr("lab-sbx-tab-files");
+    pub const SBX_FILES_STOPPED: Tr = Tr("lab-sbx-files-stopped");
+    pub const SBX_FILES_READING: Tr = Tr("lab-sbx-files-reading");
+    pub const SBX_FILES_EMPTY: Tr = Tr("lab-sbx-files-empty");
+    pub const SBX_UP: Tr = Tr("lab-sbx-up");
+    pub const SBX_SEND: Tr = Tr("lab-sbx-send");
+    pub const SBX_SEND_TITLE: Tr = Tr("lab-sbx-send-title");
+    pub const SBX_DOWNLOAD: Tr = Tr("lab-sbx-download");
+    pub const SBX_SENDING: Tr = Tr("lab-sbx-sending");
+    pub const SBX_DOWNLOADING: Tr = Tr("lab-sbx-downloading");
+    pub const SBX_FOLDER_ENTRY: Tr = Tr("lab-sbx-folder-entry");
+    /// A sandbox's journal and its copy (lot L-25).
+    pub const SBX_TAB_LOGS: Tr = Tr("lab-sbx-tab-logs");
+    pub const SBX_LOGS_READING: Tr = Tr("lab-sbx-logs-reading");
+    pub const SBX_LOGS_EMPTY: Tr = Tr("lab-sbx-logs-empty");
+    pub const SBX_LOGS_LINE: Tr = Tr("lab-sbx-logs-line");
+    pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
+    pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
+
+    /// « Et 120 de plus, non affichés. »: a folder's entries past those shown.
+    pub fn sbx_files_more(count: usize) -> String {
+        crate::t!("lab-sbx-files-more", count = count)
+    }
+
+    /// « Envoyé dans /projet/notes.txt. »
+    pub fn sbx_sent(path: &str) -> String {
+        crate::t!("lab-sbx-sent", path = path)
+    }
+
+    /// « Copié dans ~/Téléchargements/notes.txt. »
+    pub fn sbx_downloaded(path: &str) -> String {
+        crate::t!("lab-sbx-downloaded", path = path)
+    }
+
+    /// « 4 processeurs ».
+    pub fn sbx_cpus(count: u8) -> String {
+        crate::t!("lab-sbx-cpus-count", count = u32::from(count))
+    }
+
+    /// « 12 % d'un processeur »: a running sandbox's processor, once read twice.
+    pub fn sbx_cpu_now(cpu: f32) -> String {
+        let cpu = crate::i18n::Region::current().number(f64::from(cpu.round()), 0);
+        crate::t!("lab-sbx-cpu-now", cpu = cpu)
+    }
+
+    /// « 340 Mio sur 4 Gio »: `memory` and `total` in bytes.
+    pub fn sbx_memory_of(memory: u64, total: u64) -> String {
+        crate::t!(
+            "lab-sbx-memory-of",
+            memory = size_mib(memory >> 20),
+            total = size_mib(total >> 20)
+        )
+    }
+
+    /// « 1,2 Go écrits, 20 Gio au plus », or the limit alone while unread.
+    pub fn sbx_disk_of(used: Option<u64>, total_gib: u32) -> String {
+        let total = size_mib(u64::from(total_gib) * 1024);
+        match used {
+            Some(used) => crate::t!(
+                "lab-sbx-disk-of",
+                used = crate::texts::size(used),
+                total = total
+            ),
+            None => crate::t!("lab-sbx-disk-max", total = total),
+        }
+    }
+
+    /// « Il y a 3 j »: when a sandbox was made.
+    pub fn sbx_made_ago(seconds: i64) -> String {
+        crate::t!("lab-sbx-made-ago", age = age(seconds))
+    }
 
     /// « 43 % »: a download's share.
     pub fn percent(percent: u8) -> String {
@@ -371,6 +469,11 @@ pub mod text {
     pub const TEMPLATE_NODE: Tr = Tr("lab-template-node");
     pub const TEMPLATE_NODE_LINE: Tr = Tr("lab-template-node-line");
     pub const TEMPLATE_NODE_FOLDER: Tr = Tr("lab-template-node-folder");
+    pub const TEMPLATE_GO: Tr = Tr("lab-template-go");
+    pub const TEMPLATE_GO_LINE: Tr = Tr("lab-template-go-line");
+    pub const TEMPLATE_GO_FOLDER: Tr = Tr("lab-template-go-folder");
+    /// « Ouvrir dans un bac à sable »: a project made, in a sandbox of its language (L-26).
+    pub const OPEN_SANDBOX: Tr = Tr("lab-open-sandbox");
     pub const TEMPLATE_WEB: Tr = Tr("lab-template-web");
     pub const TEMPLATE_WEB_LINE: Tr = Tr("lab-template-web-line");
     pub const TEMPLATE_WEB_FOLDER: Tr = Tr("lab-template-web-folder");

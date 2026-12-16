@@ -13,10 +13,11 @@ pub mod app;
 pub mod bus;
 pub mod controller;
 pub mod notice;
+pub mod outgoing;
 pub mod preview;
 pub mod system;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -87,6 +88,7 @@ impl Sinks for Live {
 
     fn status(&mut self, status: &Status) {
         self.served.publish(status);
+        mark(status.available());
     }
 
     fn notify(&mut self, notice: Notice, folder: &Path) {
@@ -122,6 +124,12 @@ impl Sinks for Live {
             });
     }
 
+    fn sent(&mut self, ended: outgoing::Ended) {
+        if let Some(said) = notice::sent(&ended) {
+            notice::send(said);
+        }
+    }
+
     fn decode(&mut self, id: u64, bytes: Vec<u8>) {
         let ui = self.ui.clone();
         let _ = std::thread::Builder::new()
@@ -131,6 +139,49 @@ impl Sinks for Live {
                 let _ = ui.unbounded_send(Show::Preview(id, picture));
             });
     }
+}
+
+/// The file that says the feature is there, for the menus of Evidence and the launcher, which
+/// read it without waking the agent: `$XDG_RUNTIME_DIR/sherlockos-share/available`.
+pub fn marker() -> Option<PathBuf> {
+    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    runtime
+        .is_absolute()
+        .then(|| runtime.join("sherlockos-share").join("available"))
+}
+
+/// Writes or removes the marker.
+fn mark(available: bool) {
+    let Some(marker) = marker() else {
+        return;
+    };
+    if available {
+        if let Some(folder) = marker.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let _ = std::fs::write(&marker, b"");
+    } else {
+        let _ = std::fs::remove_file(&marker);
+    }
+}
+
+/// Asks the session's agent to send `files`, the bus starting it if needed: what Evidence, the
+/// launcher and the screenshots run (`sherlockos-share --send -- FILES`).
+pub fn ask_to_send(files: &[PathBuf]) -> zbus::Result<()> {
+    let paths: Vec<String> = files
+        .iter()
+        .filter_map(|path| std::path::absolute(path).ok())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    let bus = zbus::blocking::Connection::session()?;
+    bus.call_method(
+        Some(bus::NAME),
+        bus::PATH,
+        Some(bus::NAME),
+        "Send",
+        &(paths,),
+    )?;
+    Ok(())
 }
 
 /// The globals the sheets cannot open without.
@@ -230,6 +281,7 @@ pub fn run() -> Result<bool, iced_exwlshell::Error> {
     // The session is over, or the sheets cannot show: everything is given back.
     let _ = commands.send(Command::Quit);
     let _ = worker.join();
+    mark(false);
     ran.map(|()| true)
 }
 

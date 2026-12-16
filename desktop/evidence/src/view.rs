@@ -38,6 +38,7 @@ mod pick;
 mod search;
 mod servers;
 mod servers_page;
+mod side;
 
 /// An icon of the theme, `size` square, centered.
 fn themed<'a>(icon: &crate::icons::AppIcon, size: f32) -> Element<'a, Message> {
@@ -131,6 +132,10 @@ impl App {
         if self.remote.page.is_some() {
             body = body.push(self.servers_page());
         } else {
+            // The two panes: the local folder left of the listing (lot E-39).
+            if let Some(side) = self.side.as_ref().filter(|_| panes.local > 0.0) {
+                body = body.push(self.side_pane(side, panes.local));
+            }
             body = body.push(self.list(now, panes.columns));
         }
         let level = match self.remote.page {
@@ -349,7 +354,23 @@ impl App {
             Some(Message::PresentationMenu),
         );
         let trail = self.path_bar();
-        let mut line = row![back, forward, views, presentation, trail]
+        let mut line = row![back, forward, views, presentation];
+        // « Deux volets », on a server's folder or while they are shown (lot E-39).
+        let on_server =
+            matches!(&self.location, Location::Folder(dir) if crate::remote::is_remote(dir));
+        if self.dual() || on_server {
+            let mut two = ui::toolbar_button(
+                Icon::Sidebar,
+                t::TWO_PANES.get(),
+                Some(Message::Run(Command::ToggleDual)),
+            );
+            if self.dual() {
+                two = two.status(button::Status::Pressed);
+            }
+            line = line.push(two);
+        }
+        let mut line = line
+            .push(trail)
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
         if let Some(branch) = self.repo.as_ref().and_then(|r| r.branch.as_deref()) {
@@ -1156,6 +1177,10 @@ impl App {
             }
             None if self.remote.page.is_some() => {
                 small(t::SERVERS_KEYS.into(), color::palette().text_tertiary).into()
+            }
+            // The two panes: how to go from one to the other, and copy across (lot E-39).
+            None if self.dual() => {
+                small(t::SIDE_KEYS.into(), color::palette().text_tertiary).into()
             }
             None => small(t::HINT.into(), color::palette().text_tertiary).into(),
         };

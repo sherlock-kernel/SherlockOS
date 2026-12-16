@@ -31,6 +31,9 @@ case "$1" in
   inspect) echo '/user.slice/test.scope' ;;
   pull) printf 'Copying blob 15bd0a17d3ab [==>---] 1.0MiB / 4.0MiB | 9 MiB/s\r\n'
         printf '\033[1ACopying blob 15bd0a17d3ab done   |\r\n' ;;
+  logs) [ "$2" = --timestamps ] || exit 0
+        printf '2026-12-15T22:01:02.100000000+01:00 serveur prêt\n2026-12-15T22:01:04.000000000+01:00 GET /\n'
+        printf '2026-12-15T22:01:03.000000000+01:00 avertissement\n' >&2 ;;
   create) for a in "$@"; do case "$a" in sbx-*) touch "$FAKE/exists-$a"; break;; esac; done ;;
 esac
 exit 0
@@ -136,6 +139,28 @@ fn guest() -> u16 {
 
 fn spec(name: &str) -> Spec {
     Spec::new(name, "docker.io/library/debian:stable-slim")
+}
+
+#[test]
+fn without_kvm_the_way_to_a_microvm_is_said() {
+    use crate::engine::{KvmCause, kvm_cause};
+    let intel = "processor\t: 0\nflags\t\t: fpu vme vmx sse2\n";
+    let amd = "flags\t\t: fpu svm sse2\n";
+    let none = "flags\t\t: fpu sse2 hypervisor\n";
+    assert_eq!(kvm_cause(intel, true), KvmCause::Closed);
+    assert_eq!(kvm_cause(intel, false), KvmCause::Firmware);
+    assert_eq!(kvm_cause(amd, false), KvmCause::Firmware);
+    assert_eq!(kvm_cause(none, false), KvmCause::NoCpu);
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let said = crate::text::kvm_advice(KvmCause::Firmware);
+    assert!(
+        said.contains("Intel VT-x (ou AMD SVM)") && said.contains("redémarre"),
+        "{said}"
+    );
+    assert!(crate::text::kvm_advice(KvmCause::NoCpu).contains("virtualisation imbriquée"));
+    assert!(crate::text::kvm_advice(KvmCause::Closed).contains("groupe kvm"));
+    assert_eq!(crate::text::fallback_advice(Fallback::NoKrun), None);
+    sherlock_ui::i18n::set_thread_language(None);
 }
 
 #[test]
@@ -596,6 +621,116 @@ fn a_suspect_file_is_copied_in_never_shared() {
 }
 
 #[test]
+fn a_sandbox_s_files_are_listed_put_and_taken() {
+    use crate::files::{self, Entry, Kind};
+    let out = "directory\t4096\t1765790000\tsrc\n\
+               regular file\t12\t1765790100\tREADME.md\n\
+               regular empty file\t0\t1765790200\t.env\n\
+               symbolic link\t7\t1765790300\tlien\n\
+               garbage\n\
+               directory\t4096\t1765790000\tDocs\n";
+    let listed = files::parse(out);
+    let names: Vec<&str> = listed.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Docs", "src", ".env", "lien", "README.md"]);
+    assert_eq!(
+        listed[4],
+        Entry {
+            name: "README.md".into(),
+            kind: Kind::File,
+            size: 12,
+            modified: 1_765_790_100,
+        }
+    );
+    assert_eq!(listed[2].kind, Kind::File, "an empty file is a file");
+    assert_eq!(
+        files::inside("/projet/", "a.txt").as_deref(),
+        Some("/projet/a.txt")
+    );
+    for (dir, name) in [("projet", "a"), ("/p", ".."), ("/p", "a/b"), ("/p", "")] {
+        assert_eq!(files::inside(dir, name), None, "{dir} {name}");
+    }
+    assert_eq!(files::parent("/projet/src"), "/projet");
+    assert_eq!(files::parent("/projet"), "/");
+    assert_eq!(files::parent("/"), "/");
+
+    let fake = Fake::new("files");
+    let port = guest();
+    fake.lists(&spec("labo"), "running", port);
+    // The guest runs here: it lists a folder of this machine with this machine's `stat`.
+    let shown = fake.dir.join("shown");
+    std::fs::create_dir_all(shown.join("src")).unwrap();
+    std::fs::write(shown.join("notes.txt"), "bonjour").unwrap();
+    std::fs::write(shown.join(".cache"), "").unwrap();
+    let listed = fake.engine.files("labo", shown.to_str().unwrap()).unwrap();
+    let names: Vec<(&str, Kind, u64)> = listed
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind, e.size))
+        .collect();
+    assert_eq!(names[0].0, "src");
+    assert!(names.contains(&("notes.txt", Kind::File, 7)), "{names:?}");
+    assert!(names.contains(&(".cache", Kind::File, 0)), "{names:?}");
+    assert!(matches!(
+        fake.engine
+            .files("labo", shown.join("notes.txt").to_str().unwrap()),
+        Err(Failure::Io(_))
+    ));
+    assert!(matches!(
+        fake.engine.files("labo", "relatif"),
+        Err(Failure::Io(_))
+    ));
+
+    fake.clear();
+    let put = fake
+        .engine
+        .put("labo", &shown.join("notes.txt"), "/projet")
+        .unwrap();
+    assert_eq!(put, "/projet/notes.txt");
+    assert_eq!(
+        fake.call("cp"),
+        format!(
+            "cp|--|{}|sbx-labo:/projet/notes.txt",
+            shown.join("notes.txt").display()
+        )
+    );
+    // Taken out under a name free in the folder.
+    fake.clear();
+    let taken = fake
+        .engine
+        .take("labo", "/projet/notes.txt", &shown)
+        .unwrap();
+    assert_eq!(taken, shown.join("notes (2).txt"));
+    assert_eq!(
+        fake.call("cp"),
+        format!("cp|--|sbx-labo:/projet/notes.txt|{}", taken.display())
+    );
+    assert!(fake.engine.take("labo", "/projet/..", &shown).is_err());
+}
+
+#[test]
+fn a_sandbox_s_journal_is_its_output_and_errors_in_order() {
+    let fake = Fake::new("logs");
+    fake.lists(&spec("web"), "running", 4242);
+    let lines = fake.engine.logs("web", 2).unwrap();
+    let shown: Vec<(&str, &str, bool)> = lines
+        .iter()
+        .map(|l| (l.at.as_str(), l.text.as_str(), l.error))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("22:01:03", "avertissement", true),
+            ("22:01:04", "GET /", false)
+        ],
+        "the last two, errors among them"
+    );
+    assert_eq!(fake.call("logs"), "logs|--timestamps|--tail|2|sbx-web");
+    assert!(matches!(
+        fake.engine.logs("absent", 2),
+        Err(Failure::NotFound(_))
+    ));
+}
+
+#[test]
 fn the_list_and_the_images_are_read_from_podman() {
     let fake = Fake::new("list");
     let mut s = spec("plein");
@@ -683,7 +818,7 @@ fn the_presets_images_are_prepared_ahead_once_per_version() {
     );
     assert_eq!(
         ids(engine.to_prepare(&[], true)),
-        ["linux", "python", "node", "rust", "agent", "browser"]
+        ["linux", "python", "node", "rust", "go", "agent", "browser"]
     );
     // Prepared: the pull's progress read from Podman's bars, its version kept for the presets
     // of its image.
