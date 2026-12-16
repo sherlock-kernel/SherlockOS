@@ -346,7 +346,7 @@ machine), most of it through the recipe it shares with the engine,
 | --- | --- | --- |
 | The packages of `distro/disk/packages.x86_64` | pacman's database | migration (a package added there is never installed on older systems: put it in the dependencies of `sherlockos-base`, or of a module's meta-package, instead: ADR 0060) |
 | Subvolumes `@` (default), `@home`, `@log`, `@cache`, `@snapshots`, `@docker`, `@containerd`, `@swap` | btrfs | migration (one may be added; moving data needs care: `0009-containers` added `@docker` and `@containerd`, `0016-swap` added `@swap`) |
-| The swap file `/swap/swapfile` and its fstab line (the installer, not the image) | `@swap` | migration (`0016-swap`, through `sherlockos-swapfile`) |
+| The swap file `/swap/swapfile` and its fstab line (the installer, not the image) | `@swap` | migration (`0016-swap`, and `0019-swapfile` for a line without its file, through `sherlockos-swapfile`) |
 | `/etc/fstab` | `@` | migration |
 | `/etc/kernel/cmdline` | `@` | migration |
 | `HOOKS` and `SNAPPER_CONFIGS` of `/etc/mkinitcpio.conf.d/sherlockos.conf` (then `mkinitcpio -P`) | `distro/disk/rootfs` | migration (to move into `sherlockos-boot`) |

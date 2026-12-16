@@ -201,6 +201,11 @@ evidence-replace = Remplacer
 evidence-keep-both = Garder les deux
 evidence-skip = Ignorer
 evidence-path-copied = Chemin copié.
+# Après « Copier » sur des fichiers (lot UX-33) : la barre d'état dit que c'est fait.
+evidence-items-copied = { $count ->
+    [one] 1 élément copié.
+   *[other] { $count } éléments copiés.
+}
 evidence-trash-emptied = La Corbeille est vide.
 evidence-empty-trash-question = Vider la Corbeille ?
 evidence-cancel = Annuler
@@ -413,6 +418,82 @@ evidence-taken-detail-server = Ton choix s'applique à tous les éléments. Ce s
 evidence-not-connected = Déconnecté
 evidence-forget-server = Oublier ce serveur
 evidence-connect-sftp = Se connecter en SFTP…
+
+# The servers page (lot E-38): the servers of the desktop's vault as cards.
+evidence-all-servers = Tous les serveurs
+evidence-servers-hint = Les serveurs que tu enregistres ici, Inquiry les voit aussi.
+evidence-servers-search = Rechercher un serveur
+evidence-servers-favourites = Favoris
+evidence-servers-others = Sans groupe
+evidence-servers-connected = Connecté
+evidence-servers-open = Ouvrir
+evidence-servers-disconnect = Déconnecter
+evidence-servers-empty-title = Aucun serveur enregistré
+evidence-servers-empty-line = Enregistre un serveur SFTP, FTP, WebDAV ou SMB en t'y connectant : il t'attend ici, et dans Inquiry, qui partage la même liste.
+evidence-servers-keys = Flèches pour choisir, Entrée pour ouvrir, Échap pour revenir aux fichiers
+evidence-servers-count = { $count ->
+    [0] Aucun serveur
+    [one] { $count } serveur
+   *[other] { $count } serveurs
+}
+evidence-servers-no-match = Aucun serveur ne correspond à « { $query } ».
+
+# The two panes (lot E-39): a local folder beside a server's.
+evidence-two-panes = Deux volets
+evidence-copy-across = Copier dans l'autre volet
+evidence-side-unreadable = Ce dossier ne peut pas être lu.
+evidence-side-keys = Tab pour changer de volet, F6 pour copier dans l'autre
+
+# A server's folder (lot E-41): its bookmarks, a terminal there.
+evidence-add-bookmark = Ajouter aux signets
+evidence-remove-bookmark = Retirer des signets
+evidence-open-terminal-here = Ouvrir un terminal ici
+evidence-bookmarks-more = { $count ->
+    [one] et { $count } autre
+   *[other] et { $count } autres
+}
+
+# The queue of transfers (lot E-40): copies and moves one at a time, paused, called off, retried.
+evidence-transfers = Transferts
+evidence-transfers-none = Aucun transfert.
+evidence-transfer-copy = Copie de { $what } vers « { $folder } »
+evidence-transfer-move = Déplacement de { $what } vers « { $folder } »
+evidence-transfer-bytes = { $done } sur { $total }
+evidence-transfer-waiting = En attente
+evidence-transfer-paused = En pause
+evidence-transfer-done = Terminé
+evidence-transfer-stopped = Annulé
+evidence-transfer-failed = Échec
+evidence-pause = Pause
+evidence-resume = Reprendre
+evidence-retry = Réessayer
+evidence-remove-transfer = Retirer
+# Lot E-44: a move on one disk, and the transfers left when Evidence closed.
+evidence-transfer-instant = Même disque : déplacé d'un coup, sans pause possible.
+evidence-transfer-running = En cours
+evidence-transfer-interrupted = Interrompu à la fermeture
+evidence-abandon = Abandonner
+evidence-clear-finished = Effacer les terminés
+evidence-server-lost = Le serveur ne répond plus.
+
+# A saved server changed, starred, removed from Evidence (lot E-43), in the vault Inquiry reads.
+evidence-host-edit = Modifier…
+evidence-host-edit-title = Modifier « { $name } »
+evidence-host-edit-hint = Les changements valent aussi dans Inquiry.
+evidence-host-name = Nom
+evidence-host-group = Groupe
+evidence-host-favourite = Dans les favoris
+evidence-host-by-hand = Écrit à la main dans ~/.ssh/config : sa machine, son port et son utilisateur se changent dans ce fichier.
+evidence-host-bookmarks = Signets
+evidence-host-save = Enregistrer
+evidence-host-remove = Supprimer…
+evidence-host-remove-question = Supprimer « { $name } » ?
+evidence-host-remove-detail = Il disparaît aussi d'Inquiry, avec son mot de passe enregistré. Ses fichiers sur le serveur ne sont pas touchés.
+evidence-host-remove-confirm = Supprimer
+evidence-host-invalid = Ce champ ne peut pas être écrit ainsi : « { $field } ». Sans espace ni guillemet.
+evidence-host-not-saved = Le serveur n'a pas pu être enregistré.
+evidence-add-favourite = Ajouter aux favoris
+evidence-remove-favourite = Retirer des favoris
 
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Ouvrir un fichier

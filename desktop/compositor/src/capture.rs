@@ -690,9 +690,12 @@ fn read_region(
         None => whole,
     };
     let target = renderer.bind(&mut texture).ok()?;
-    // GL counts the rows from the bottom: the region upside down.
+    // The textures are drawn with `Transform::Normal`, which smithay turns over for GL: the
+    // top row of the picture is GL's row 0, so the region's rows are GL's rows as they are.
+    // Counted from the other end, an area low on the screen came back from high on it
+    // (lot Q-309).
     let rows = Rectangle::new(
-        (region.loc.x, size.h - region.loc.y - region.size.h).into(),
+        (region.loc.x, region.loc.y).into(),
         (region.size.w, region.size.h).into(),
     );
     let mapping = renderer
@@ -1021,6 +1024,41 @@ mod tests {
         state.forget_intercepted_keys();
         assert!(!state.picking_area());
         assert!(state.screenshot_area().is_none());
+    }
+
+    /// Lot Q-309: the pixels an area takes are the ones it outlines, counted from the top left
+    /// corner of its screen, at each scale, the screen away from the space's origin in both
+    /// directions. Both corners rounded: an edge between two pixels falls where the scene
+    /// draws it.
+    #[test]
+    fn an_area_takes_the_pixels_it_outlines_at_every_scale_and_place() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let event_loop = smithay::reexports::calloop::EventLoop::try_new().unwrap();
+            let mut state = State::new(&event_loop).unwrap();
+            state.add_output((800, 600).into(), 1.0);
+            let size = ((800.0 * scale) as i32, (600.0 * scale) as i32);
+            let second = state.add_output(size.into(), scale);
+            state.space.map_output(&second, (800, 240));
+            let screen = state.space.output_geometry(&second).unwrap();
+            assert_eq!(screen.loc, (800, 240).into());
+            let at = |x: f64, y: f64| (800.0 + x, 240.0 + y).into();
+            state.pointer_motion(at(400.0, 300.0), 1);
+            state.screenshot(Kind::Area);
+            assert!(state.picking_area());
+            // Drawn from the bottom right to the top left, between pixels.
+            let (x0, y0, x1, y1) = (91.3, 70.6, 471.7, 290.2);
+            state.tool_button(true, true, at(x1, y1));
+            state.tool_motion(at(x0, y0));
+            state.tool_button(true, false, at(x0, y0));
+            let area = state.screenshot_area().unwrap();
+            assert!((area.loc.x - 891.3).abs() < 1e-9 && (area.loc.y - 310.6).abs() < 1e-9);
+            let px = |v: f64| (v * scale).round() as i32;
+            let expected = Rectangle::new(
+                (px(x0), px(y0)).into(),
+                (px(x1) - px(x0), px(y1) - px(y0)).into(),
+            );
+            assert_eq!(state.screenshot_area_pixels(), Some(expected), "at {scale}");
+        }
     }
 
     #[test]

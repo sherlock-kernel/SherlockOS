@@ -51,6 +51,13 @@ impl fmt::Display for Error {
                 io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
                     f.write_str(texts::DISK_FULL.get())
                 }
+                // A server gone under a gvfs folder (lot E-40).
+                io::ErrorKind::NotConnected
+                | io::ErrorKind::TimedOut
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::HostUnreachable
+                | io::ErrorKind::NetworkUnreachable => f.write_str(texts::SERVER_LOST.get()),
                 _ => f.write_str(&texts::system_error(&error.to_string())),
             },
         }

@@ -101,7 +101,8 @@ with the last sheet, and a click in another application (`popup_done`) closes th
 | `probe` | `--measure`: smoothness measurement | no |
 | `log_file` | Its own log beside the session's, `evidence.log`, moved aside past 2 MiB (lot E-21) | no |
 | `remote` | Servers by address (lot E-33): addresses read and written, `gio mount` on a pseudo-terminal, its questions, the FUSE folder | no |
-| `saved_servers` | The servers saved, one address per line, no password | no |
+| `hosts` | The servers saved in the desktop's vault (`desktop/remote-hosts`), every protocol, shared with Inquiry (lots E-35, E-38) | no |
+| `saved_servers` | The old file of servers saved (one address per line), folded into the vault once (lot E-38) | no |
 | `selection` | Selected items, cursor and anchor; clicks with Ctrl and Shift, ranges, the lasso and its scrolling at the edges | no |
 | `app` | State, messages, keyboard, commands, animations | yes |
 | `view` | The window, after the design board | yes |
@@ -367,7 +368,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
 - The menu, as in Finder and Dolphin (lot E-01). On an item or a selection: « Ouvrir »,
   « Ouvrir avec » (for several files of one type, the application gets them all), « Copier »,
   « Couper », « Coller », « Renommer », « Dupliquer », « Compresser », « Copier le chemin »,
-  « Propriétés », « Mettre à la corbeille ». On the background: « Nouveau dossier », « Coller »,
+  « Propriétés », « Mettre à la corbeille ». A copy changes nothing on screen, so the status
+  bar says it: « 2 éléments copiés. », « Chemin copié. » (lot UX-33). On the background: « Nouveau dossier », « Coller »,
   « Fichiers cachés » (checked when shown), « Trier par » (name, modified, size, kind, git; the
   checked one again reverses the order, like a column header), « Vue » (« Liste » checked).
   « Coller » is greyed while nothing is copied. **Greyed because Evidence cannot do it yet**:
@@ -451,9 +453,40 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   thread, for the names already taken where it goes. If any, a dialog asks once for all of them:
   « Remplacer » (the item there goes to the trash, never deleted for good), « Garder les deux »
   (« nom (copie) »), « Ignorer », or « Annuler ». While it runs, the status bar shows its share
-  done and an « Arrêter » button: the size is counted first (200 000 entries at most), the
+  done, on the kit's progress bar (lot UX-13), and an « Arrêter » button: the size is counted first (200 000 entries at most), the
   files are copied by chunks of 1 MB that count and check for a stop, and a copy stopped or
   failed leaves nothing half-written behind.
+- The queue of transfers (lot E-40, `transfer_queue`, `app/transfers.rs`): a paste, a drop or
+  F6 asked while a copy runs waits its turn; one transfer runs at a time, its bar in the status
+  bar as before. « Transferts » (the status bar's button from the first one asked,
+  « Fenêtre », Ctrl+J) opens their list over the bottom right corner, Escape or a press
+  outside closing it: each with what it carries and where (« Copie de 3 éléments vers
+  « photos » »), its bar and its bytes (« 20,2 Mo sur 48 Mo ») while under way, its state in
+  words (« En attente », « En pause », « Terminé », « Annulé », « Échec ») and its buttons.
+  « Pause » holds the copy in the middle of its file, between two chunks of 1 MB: Evidence
+  reads and writes the bytes itself, through the folder gvfs shows a server in, so a pause
+  needs no help from gvfs; « Reprendre » goes on where it was. « Annuler » takes a waiting one
+  out of the list, or stops the one under way (nothing half-written left). A failed one says
+  why under its title (« Le serveur ne répond plus. » for a server gone, « Ce fichier n'existe
+  plus. »…) and « Réessayer » puts it back in the queue; « Retirer » and « Effacer les
+  terminés » clear the list. Captures: `evidence-transfers-{dark-1366,light-720}`.
+- What the queue keeps (lot E-44, `transfer_saved`, `transfer_job`). Tried again, a transfer
+  goes on after what it did: the items handled are counted one by one, and a move passes over
+  an item no longer in its place whose name is in the destination, so a move called off
+  partway no longer fails on the items it moved with « Ce fichier n'existe plus. ». A move on
+  one disk is a rename, instant: its sizes are not counted, its row says « Même disque : déplacé
+  d'un coup, sans pause possible. » and « En cours », without « Pause » (« Annuler » stops it
+  before its next item). The transfers not over (waiting, under way, left from last time) are
+  kept in `$XDG_STATE_HOME/sherlockos/evidence-transfers`, rewritten atomically
+  (`mime_apps::file`) at each change of the queue and, while one runs, at most once a second
+  as its items are handled; the file goes when nothing is left. One block per transfer: `copy`
+  or `move`, how taken names are handled, the destination's address, then the addresses of
+  the items left, as `text/uri-list` writes them; for a copy cut in the middle of an item,
+  `partial` and that item, which goes to the trash before the copy goes on (on a server, which
+  has no trash, it is deleted: only the copy wrote it). At the next start they are in the list,
+  open, « Interrompu à la fermeture », with « Reprendre » and « Abandonner »; nothing starts by
+  itself. Only the window started without a folder keeps the file, as for its tabs. Capture:
+  `evidence-transfers-resume-{dark-1366,light-720}`.
 - Views (lot E-13a), as in the Finder: four buttons of icons in the toolbar, after back and
   forward (« Icônes », « Liste », « Colonnes », « Galerie », a thumb sliding to the one
   shown), the « Vue » submenu, and Ctrl+1 to Ctrl+4 choose how the folder shows. The grid of
@@ -533,6 +566,25 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   the interface thread, three at a time, for the items in sight first (the grid's lines and
   the strip's tiles in sight, nearest first); what scrolled away is not asked. The last 600
   stay in memory; a file whose date changes gets a new one.
+  Since lot Q-304 a photo is shown the right way up, as GNOME's Files and the Finder do: its
+  EXIF tag `Orientation` (a photo taken upright on an iPhone is stored on its side with the
+  value 6) is applied to the thumbnail, the preview, Quick Look and the picture of a drag, by
+  `sherlock_ui::photo` (`docs/sherlock-ui.md`). The thumbnails Evidence keeps now carry the
+  `Software` key, `SherlockOS Evidence 2`: one without the key (written before Q-304, maybe on
+  its side) or of an earlier making is made again once; another program's (GNOME's, KDE's) is
+  used as it is. In the preview panel a picture higher than wide stays within a square, so that
+  « Ouvrir » and « Copier le chemin » stay in sight below a portrait photo. Tests:
+  `thumbs::a_photo_on_its_side_gets_its_thumbnail_turned_and_an_old_one_is_made_again`,
+  `preview::a_photo_on_its_side_is_previewed_the_right_way_up`, and the scenario
+  `a_photo_of_a_phone_is_shown_the_right_way_up` (grid, preview, the capture
+  `evidence-photo-upright-dark`, a visual reference).
+  Since lot Q-307 an iPhone's HEIC (`.heic`, `.heif`, `.hif`, or a HEIF under another name,
+  known by its first bytes) has its thumbnail, its preview and Quick Look, and its picture in a
+  drag: libheif's `heif-dec` decodes it in a process of its own, within the preview's 2 s, and
+  turns it itself by its `irot` and `imir`; its EXIF tag is not applied again
+  (`sherlock_ui::photo::heif`, `docs/sherlock-ui.md`). Without `heif-dec` (the package `libheif`
+  missing) a HEIC keeps its icon. Tests: `thumbs::a_heic_gets_its_thumbnail_upright`,
+  `preview::a_heic_is_previewed_the_right_way_up`.
 - Network (lot E-07): a « Réseau » section of the sidebar lists the file servers of the local
   network, found without any tool installed (`network`): a multicast DNS question for
   `_smb._tcp.local` (Samba, macOS and NAS boxes, announced by Avahi or mDNSResponder) and a
@@ -567,18 +619,25 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   host or a user that `ssh` would read as an option (`-oProxyCommand=…`), a port out of range
   or a host with spaces is refused with a sentence that says why (`remote::AddressError`). A
   password written in the address goes to the password field, never into the address kept.
+  `%XX` is read back wherever it is, the last two characters included; a `%` not followed by
+  two hexadecimal digits (`100%`, `%4`, `%+5`) stays as it was typed (lot E-45).
   « Se connecter » mounts the server through gvfs (`src/remote.rs`): `gio mount` runs on a
   pseudo-terminal, in the C locale, off the interface thread, for 30 s at most; its questions
   are answered as they come (the name, the domain, the password once; a second question means
-  a refusal and the sheet says so). Without a password, SFTP tries the user's SSH keys and
+  a refusal and the sheet says so). The password is written only once gio has turned the
+  terminal's echo off (lot Q-302): gio prints `Password: ` before it does, with `TCSAFLUSH`,
+  which throws away what was typed in between; written too soon, the password was lost and the
+  connection ran out of time (« délai dépassé ») with the right password, now and then on a
+  loaded machine, the CI's `servers_are_reached_browsed_and_left` failing so. Without a password, SFTP tries the user's SSH keys and
   agent. An SSH server seen for the first time, or a certificate that cannot be checked, is
   never accepted for the user: the sheet shows « Evidence ne connaît pas encore ce serveur »
   with the key's fingerprint, and « Se connecter quand même » answers gvfs's very question.
   Then Evidence opens the folder gvfs shows the server in (`gio info`, « local path »), and the
   server joins the sidebar's « Serveurs » section, where a click opens it and the eject button
   disconnects it (leaving its folder first). « Enregistrer le serveur et son mot de passe »
-  (on by default) keeps the address, never the password, in `$XDG_CONFIG_HOME/evidence/servers`
-  (`saved_servers`, one address per line), and the password in the Secret Service keyring under
+  (on by default) keeps the server, never the password, in the desktop's vault (since lot
+  E-38, below; before it, `$XDG_CONFIG_HOME/evidence/servers`), and the password of a server
+  that is not SFTP in the Secret Service keyring under
   gvfs's and Nautilus's schema (`org.gnome.keyring.NetworkPassword`: protocol, server, port
   when it is not the protocol's own, user, domain), so that they share it; the next connection
   reads it first. gvfs, gvfs-dnssd (WebDAV), gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP)
@@ -589,18 +648,122 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   file chooser, an earlier Evidence): gvfs's FUSE folder is looked at every 3 s on a thread of
   its own (`remote::mounts_stream`), as gvfs says nothing when another program mounts or
   unmounts. The SFTP servers saved are the desktop's SSH hosts, the very list Inquiry shows
-  (`desktop/remote-hosts`, `src/ssh_hosts.rs`): listed first, by the name given in Inquiry;
+  (`desktop/remote-hosts`, `src/hosts.rs`): listed by the name given in Inquiry;
   Evidence connects to `sftp://<alias>/`, which OpenSSH resolves (machine, port, user, key,
   jump host), with the password kept under the alias; a host mounted by its machine's address
   shows on its row. An SFTP server saved from the sheet becomes such a host (alias
   `ada-nas.local`, its password under it), and appears in Inquiry. The list is read again when
-  its file changes (every 3 s, on its own thread). The other servers saved are in
-  `$XDG_CONFIG_HOME/evidence/servers`. A click on a server opens its folder, connecting it
+  its file changes (every 3 s, on its own thread). The other servers saved are in the same
+  vault since lot E-38 (below). A click on a server opens its folder, connecting it
   first: with the password kept, else the sheet comes, filled, the password field focused.
   The sheet of a saved server that is not an SSH host offers « Oublier ce serveur » (out of
   the list, its password out of the keyring); SSH hosts are edited and removed in Inquiry. A
   server's address typed in the path field (Ctrl+L, Maj+Ctrl+G), `sftp://ada@nas/srv`,
   connects it as the sheet does.
+- One vault (lot E-38): every server saved, whatever its protocol, is a host of the desktop's
+  vault (`~/.config/sherlockos/remote-hosts.json`, `docs/remote-hosts.md`), with its
+  `protocol` (`ssh`, `ftp`, `ftps`, `webdav`, `webdavs`, `smb`), machine, port, user and
+  folder (`path`, an SMB server's share); `hosts::SavedHost::of` turns one into Evidence's
+  address. Only an SSH host goes through its alias (`sftp://<alias>/`); the others are
+  reached by their own address and never written for OpenSSH. An SMB login in a Windows
+  domain is kept as `DOMAINE;ada`, as gvfs writes it; an FTP or WebDAV login may be an e-mail
+  address. Saving a server from the sheet adds its host, under an alias after its address
+  (`ada-nas.local` for SFTP, `ftp-lea-ftp.example.org` for the others), and Inquiry lists it
+  in its vault (it opens a terminal only on SSH hosts). Passwords stay where they were: an
+  SSH host's under its alias (`org.sherlockos.RemoteHost`), the others' under gvfs's
+  `org.gnome.keyring.NetworkPassword`, because gvfs reads that schema itself when it mounts
+  the server and Nautilus and the file choosers share it; moving them would mean reading and
+  writing every secret at start, a prompt on a locked keyring. « Oublier ce serveur » takes a
+  server that is not SSH out of the vault and its password out of the keyring; an SSH host is
+  removed from the page or the sidebar since lot E-43 (below). The old file,
+  `$XDG_CONFIG_HOME/evidence/servers`, is folded into the vault once at start, off the
+  window's thread (`saved_servers::fold`): each address becomes a host unless the vault has
+  that server and user already (`Address::same_server`), the SFTP ones written for OpenSSH;
+  then the file is renamed `servers.migrated`, kept. Without the file nothing is done, so the
+  step runs at every start and works once; a vault a newer SherlockOS wrote leaves the file
+  as it is.
+- The « Serveurs » page (lot E-38), as Inquiry's « Serveurs » and Transmit's favourites:
+  « Tous les serveurs » at the top of the sidebar's « Serveurs » (always there, even with no
+  server), « Aller › Serveurs » in the bar's menu and Ctrl+Maj+K show it in place of the
+  files (`app.remote.page`, the preview hidden). Its header names it and says that Inquiry
+  sees the same servers, with « Se connecter à un serveur… » (the sheet) and a search; then
+  the servers as cards: the favourites first, each group of the vault by name
+  (`Travail › Clients`), the others last (« Sans groupe » when there is another section). A
+  card shows the protocol's square, the name, the machine (`ada@nas.local:2222`), the
+  protocol's badge (SFTP, FTP, FTPS, WebDAV, SMB) and its state: « Déconnecté », or a dot,
+  « Connecté », « Déconnecter » and « Ouvrir ». A click on a card connects the server if
+  needed (the keyring's password, else the sheet) and shows its folder, which leaves the page.
+  The search keeps the cards whose name, machine, protocol or group hold each word typed. The
+  keyboard: down from the search chooses the first card, the arrows go from card to card
+  (up and down a line, the cards of a section starting a line), up from the first line goes
+  back to the search, Enter opens the card chosen (or the first found), Escape leaves the
+  page; any place, Back, Forward or tab leaves it too. Empty, the page says what it is for
+  and offers the sheet. Captures: `evidence-servers-page-{dark,light}-{1366,720}`,
+  `evidence-servers-empty-{dark-1366,light-720}`.
+- A saved server changed, starred and removed from Evidence (lot E-43, `app/host_edit.rs`,
+  `view/host_edit.rs`), in the vault Inquiry reads, as Inquiry's own form saves it
+  (`terminal/src/hosts.rs`): `hosts::edit` keeps the alias, `Store::upsert` checks the host,
+  and an SSH host is written again for OpenSSH (`ssh_config::install`, the managed
+  `~/.ssh/sherlockos-hosts`). A right click on a server of the sidebar or on its card opens
+  its menu: « Ouvrir », « Modifier… » (F2 on the card chosen), « Ajouter aux favoris » or
+  « Retirer des favoris », « Supprimer… » (Suppr on the card chosen). The sheet « Modifier… »
+  has its name, its group, for an SSH host saved here its machine, port and user (one written
+  by hand in `~/.ssh/config` says they change in that file), its bookmarks' names beside
+  their paths, and « Dans les favoris »; Enter in any field saves, Escape gives up, a field
+  OpenSSH could not read is named in words (« Ce champ ne peut pas être écrit ainsi :
+  « Serveur » »). The star of a saved server's card, amber when it is a favourite, toggles it.
+  « Supprimer… » asks first (« Il disparaît aussi d'Inquiry, avec son mot de passe
+  enregistré »), then takes the host out of the vault, OpenSSH's file and the keyring. Each
+  connection to a saved server goes in the vault's history as Inquiry's do, `by: "evidence"`,
+  failed or not (`hosts::record`; a question about the server's identity is no outcome yet):
+  Inquiry's « Historique » shows it. Since lot E-43b, a long name in the sidebar (a server's,
+  a bookmark's) is cut with « … » to its room (`ellipsis::fit`, its state and eject button
+  counted), whole in a tooltip on hover. A bookmark of the sidebar has its menu,
+  « Renommer » and « Retirer des signets »: renamed in place, its row a field, Enter keeps the
+  name (`hosts::rename_bookmark`), Escape gives up. Captures:
+  `evidence-host-edit-{dark-1366,light-720}`, `evidence-host-remove-dark-1366`.
+- The two panes (lot E-39), as Transmit's: a server opened from the « Serveurs » page (a card,
+  its « Ouvrir », Enter) comes with a local folder on its left (`app.side`, `app/side.rs`,
+  `view/side.rs`): the folder shown before, else the last local one of the history, else
+  home. Opened from the sidebar, a server comes alone, as before. The right pane is the
+  listing itself, everything it does kept (views, search, menus, preview's room given to the
+  panes); the left one is a compact list of its own, read off the window's thread: its path as
+  segments up to home (the last three, and the parent's button), then its items, folders
+  first, with their sizes or counts. Single listing kept on purpose: a second full listing
+  would have doubled the application's state. The window's width is shared
+  (`layout::Panes::dual`): half each beside the sidebar, the listing's columns and then the
+  sidebar folding as before. Tab goes from one pane to the other (the pane with the keyboard
+  has the accent's line under its path; a click on a pane gives it the keyboard). In the left
+  pane: the arrows, Home and End choose, Enter or → opens a folder (a file opens in its
+  application), Backspace, ← or Alt+↑ go up with the folder left chosen, F5 reads it again,
+  Escape chooses nothing. F6, « Présentation › Copier dans l'autre volet », copies what the
+  active pane chose into the other's folder, through `bring` (the names taken asked about,
+  the progress, Ctrl+Z). A drag from one pane to the other copies, as in Transmit, whatever
+  the disks (Shift still moves); the left pane is a drop place (`drag::Place::Folder`, id
+  `side-pane`) and lights up under files. A copy done reads the left pane again.
+  « Deux volets » (the toolbar's button on a server's folder or while shown, « Présentation »,
+  Ctrl+Maj+D) puts the left pane away or brings it back. Captures:
+  `evidence-two-panes-{dark,light}-{1366,720}`.
+- A server's folder (lot E-41, `app/here.rs`). « Ajouter aux signets » (the folder's menu,
+  the folder selected alone or the one shown; « Fichier »; Ctrl+Maj+B) keeps it among the
+  bookmarks of its saved server, `Host.bookmarks` in the vault Inquiry reads
+  (`hosts::bookmark`, its name the folder's, its path the server's own); the same entry, then
+  « Retirer des signets », takes it away. A server not saved has none. The page's card shows
+  the first two as chips (and how many more), the sidebar lists them under their server, a
+  step to the right; a click connects if needed and goes there (`SavedHost::at`). Captures:
+  `evidence-servers-bookmarks-{dark-1366,light-720}`. « Ouvrir un terminal ici » (the menu of
+  an SSH server's folder, and « Fichier ») starts Inquiry on that host's tab in the folder
+  (lot E-42, Inquiry's options of lot T-25): `sherlockos-terminal --host <alias> --cwd
+  <folder>` when the vault has the host, which Inquiry connects as its « Serveurs » does (the
+  key checked, the secret from the keyring, the host's colour on the tab, its files beside
+  it); else `sherlockos-terminal ssh://[user@]machine[:port]/<folder>`, the folder
+  percent-encoded, what ssh knows by that name, in a remote tab all the same. An IPv6 machine,
+  which that address cannot name, still gets `-e ssh -t …` in a plain tab. A local folder
+  opens the desktop's terminal there, as before. A saved SSH host
+  is reached by its alias and its connection named after its machine: `connect_address`
+  knows them for the same server and never mounts it twice. `evidence sftp://nas/srv` (and
+  `ftp`, `ftps`, `dav`, `davs`, `smb`, `ssh`; never `http` nor `file`) connects at start
+  (`app::server_argument`) and shows that folder, home meanwhile.
 - Network machines with SFTP (lot E-35): « Réseau » also asks mDNS for `_sftp-ssh._tcp` and
   `_ssh._tcp`. A machine listed for SMB that announces SFTP too gets « Se connecter en
   SFTP… » in its menu; a machine that announces only SFTP is listed as well, and a click on it
@@ -621,9 +784,9 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   définitivement ? » first, then delete for good (`ops::delete_for_good`, a link and never
   what it points to), with no undo. « Remplacer », when a name is taken there, deletes the
   item replaced for good, and the question says so. « Ouvrir un terminal ici » on an SFTP
-  server opens Inquiry with `ssh -t [-p port] [-l user] -- host` and a shell in the same folder on the server
-  (`remote::ssh_command`, the folder quoted for the remote shell); on the other servers, a
-  local shell in gvfs's folder.
+  server opens Inquiry with `ssh -t [-p port] [-l user] -- host` (the host's alias since lot
+  E-41) and a shell in the same folder on the server (`remote::ssh_command`, the folder quoted
+  for the remote shell); on the other servers, a local shell in gvfs's folder.
 - Servers' tests (lot E-36, `tests/servers.rs`): throwaway servers on the loopback, with a name
   and a password: `rclone serve sftp`, `rclone serve webdav` and `pyftpdlib`, a private D-Bus
   session on which gvfs starts, its FUSE folder in a temporary folder; nothing leaves the
@@ -719,6 +882,24 @@ the handles, came back well after: a press in between was not a press that may d
 drag never began, with nothing in the log (`a_file_is_dragged_onto_a_place_of_the_sidebar`
 failing in CI). Before the window's surface reaches the thread, a drag starts from the surface
 the button was pressed on, which the thread's own `wl_pointer` knows from its `enter`.
+
+The thread never reads the socket (lot Q-297): the runtime is the connection's only reader.
+The runtime looks at its queue, then waits on the socket (`blocking_dispatch` in `exwlshellev`
+as it starts, its calloop source afterwards). The thread read the socket too, every 16 ms, and
+when it took the runtime's events off it between that look and that wait, they lay in the
+runtime's queue while the runtime waited on a socket with nothing more to say: no window, the
+log stopping at `drag and drop: the pointer is followed` (main's user journey, 15/12, run
+49600442235). Now the runtime's reads put the thread's events in its queue, whose waker wakes it
+(`poll_dispatch_pending`); between two events it wakes every 16 ms for its commands. Under
+winit, winit reads, and the same dispatch moves the events of the display's own state into the
+queue. The interface waits for the text of the clipboard (`SessionText::read`) while it does
+not read the socket: the text Evidence put on the clipboard or the primary selection itself is
+answered by the thread from what it keeps (`clipped`, `selected`, forgotten when another
+selection replaces it), without the compositor's request to write it. `tests/startup.rs` checks
+that the runtime's answer waits in the socket while the thread lives, and reads the runtime's
+way 30 000 times without a wait on a silent socket (it waited forever after some 17 000 when the
+thread read too). The user's journey says where each thread of a program that showed no window
+waits (`waiting`).
 
 One connection on Wayland (lot Q-63). Under `iced_exwlshell` (lot E-02a), Evidence opens the
 Wayland connection itself and gives it to the runtime (`ExWlSettings::with_connection`); the
@@ -859,6 +1040,16 @@ The sheet's captures (`evidence-properties-*`) hold still (lot E-31): the items'
 dates are a fixed day of 2025, and the creation date, the bench's folder (named after the
 test's process) and the owner are set in the test, so that the references take no tolerance.
 
+Every capture of Evidence holds still the same way since lot UX-31. The benches date what
+they write of that fixed day (`testing::still`, 3 March 2025: a day of another year is written
+whole, « 3 mars 2025 », where a date of the run reads « aujourd'hui, 14:07 »), and a scenario
+that writes more dates it again before the folder is read (`Bench::still`). A capture refuses a
+listing with an item dated of the run and names it, so that a new one cannot bring the clock
+back. The scenario whose capture shows the folder's path (the archive's password, beside the
+preview pane's « Emplacement ») works in a folder whose path is the same at every run
+(`TempDir::at_fixed_path`, a lock makes two runs take turns): the process's number is no longer
+in the picture. `references/tolerances.txt` is empty.
+
 ## File picker of the portal (lot D-75)
 
 `evidence --choose` is the open and save dialog of every application that asks the portal
@@ -866,9 +1057,12 @@ test's process) and the owner are set in the test, so that the references take n
 on its standard input and reads the answer on its standard output (`desktop/file-chooser`, a few
 tab-separated lines, every byte of a path kept). The window is Evidence's: its sidebar and
 places, its views, its search, its theme and its texts (`src/app/pick.rs`,
-`src/view/pick.rs`), without menus in the bar, with its own app id (`evidence-picker`, so that
-it is not taken for Evidence in the dock) and a smaller first size. It opens above the
-application's window when the portal gives one (`wayland:<handle>`, xdg-foreign).
+`src/view/pick.rs`), without menus in the bar, with its own app id (`evidence-picker`) and a
+smaller first size. It opens above the application's window when the portal gives one
+(`wayland:<handle>`, xdg-foreign), and belongs to that application (lot Q-316): the compositor
+tells it to the dock as the application's window, under its icon, never as Evidence; without a
+Wayland parent, the portal's claim names the application (`docs/portal.md`, « Whose window the
+picker is »).
 
 - **Title.** The application's, else « Ouvrir un fichier », « Ouvrir des fichiers », « Choisir un
   dossier », « Enregistrer le fichier » or « Choisir où enregistrer les fichiers »; then « pour
@@ -1017,6 +1211,7 @@ its animations runs (or during `--measure`), never at rest.
 | Opening a folder | The rows rise 8 px and fade in over 150 ms |
 | Context menu | Unfolds from its corner and folds back when it closes (lot E-01): scale from `panels::OPEN_SCALE` to 1 on `panels::OPEN_SPRING`, and a 150 ms fade, like the bar's panels. Its last entries are drawn while it folds back, without answering |
 | Preview | Fades in over 150 ms when its content arrives |
+| Dialogs (lot UX-11) | « Vider la corbeille ? », « Supprimer définitivement ? », the archive's password, « Propriétés », a name already taken, « Ouvrir avec une autre application » and the picker's « existe déjà » grow from 0.96 into place while they fade in with their veil, in 250 ms (`motion::Appear::SHEET`, `view/sheets.rs`). Only the dialog that just opened moves; a message that leaves it open does not start it again. They close at once. Under « Réduire les animations » they are there at once and no frame is asked |
 
 iced 0.14 has no group opacity. A fade is a veil of the background colour laid over the
 content and fading out. The context menu cannot use that trick (it floats over the list):

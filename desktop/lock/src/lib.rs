@@ -25,17 +25,13 @@ use sherlock_ui::{color, theme, typography};
 
 use crate::app::{Lock, Mascot, Message};
 
-/// Keeps the memory of this program to itself (lot D-25k, ADR 0023): no other process of the
-/// user may trace it nor read `/proc/<pid>/mem`, where the password passes, and no core dump is
-/// written, by the kernel nor by systemd-coredump, even when it aborts on a panic.
-pub fn keep_memory_private() -> rustix::io::Result<()> {
-    use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
-    set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
-    let none = Rlimit {
-        current: Some(0),
-        maximum: Some(0),
-    };
-    setrlimit(Resource::Core, none)
+/// Keeps the memory of this program to itself (lot D-25k, ADR 0023, amended by lot Q-293): no
+/// other process of the user may trace it nor read `/proc/<pid>/mem`, where the password passes,
+/// and no core dump is written, by the kernel nor by systemd-coredump, even when it aborts on a
+/// panic. An error when it could not, or when a process traced it before: `main` then stops, and
+/// the compositor keeps the session locked.
+pub fn keep_memory_private() -> Result<(), system_services::private_memory::Problem> {
+    system_services::private_memory::keep()
 }
 
 /// Runs `work` on a thread of its own once the runtime runs the task (never in the tests, which
@@ -132,7 +128,9 @@ pub fn run(rescue: bool) -> Result<(), Error> {
         // Other sessions open: an administrator's password before a power off (ADR 0056).
         .with_admin(Arc::new(admin::Logind {
             preferred: Some(rustix::process::getuid().as_raw()),
-        }));
+        }))
+        // « Verr. Maj activé » under the pill (lot D-80d).
+        .with_caps_lock(sherlock_ui::caps_lock::CapsLock::session());
         if rescue { lock.rescue() } else { lock }
     };
     let first = Mutex::new(Some(make(user.clone())));

@@ -360,6 +360,8 @@ impl App {
             return Task::none();
         };
         let mut command = std::process::Command::new(program);
+        // Its own renderer choice, made from the user's environment (lot Q-294).
+        sherlock_ui::gpu::for_child(&mut command);
         match &location {
             Location::Folder(dir) => command.arg(dir),
             Location::Trash => command.arg("trash:///"),

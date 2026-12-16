@@ -453,7 +453,8 @@ impl App {
     }
 }
 
-/// « Ajouter un serveur »: its name, its command line, its variables.
+/// « Ajouter un serveur »: its name, its command line and its variables, or its address and
+/// its token (lot A-57).
 fn mcp_form(form: &crate::mcp::Form) -> Element<'_, Message> {
     use iced::widget::{column, row, space, text, text as label};
     use iced::{Alignment, Length};
@@ -480,14 +481,35 @@ fn mcp_form(form: &crate::mcp::Form) -> Element<'_, Message> {
             "npx -y @modelcontextprotocol/server-github",
             |s| mcp_change(McpChange::Command(s))
         ),
-        field(
+    ]
+    .spacing(metrics::GAP_ICON);
+    // A server at an address takes a token, kept in the keyring; a command, its variables.
+    form_rows = if form.address() {
+        form_rows.push(
+            row![
+                label(t::MCP_TOKEN.get())
+                    .font(typography::UI)
+                    .size(typography::UI_SIZE)
+                    .width(Length::Fixed(FORM_LABEL)),
+                ui::text_field(
+                    t::MCP_TOKEN_PLACEHOLDER.get(),
+                    &form.token,
+                    Some(|s| mcp_change(McpChange::Token(s)))
+                )
+                .secure(true)
+                .width(Length::Fill),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center),
+        )
+    } else {
+        form_rows.push(field(
             t::MCP_ENV.get(),
             &form.env,
             t::MCP_ENV_PLACEHOLDER.get(),
-            |s| mcp_change(McpChange::Env(s))
-        ),
-    ]
-    .spacing(metrics::GAP_ICON);
+            |s| mcp_change(McpChange::Env(s)),
+        ))
+    };
     if let Some(problem) = form.problem {
         form_rows = form_rows.push(
             text(problem)

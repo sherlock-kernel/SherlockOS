@@ -833,6 +833,13 @@ fn screen_items(
         animating |= window_data(window).motion.borrow().is_animating();
         animating |= popups_appearing(window);
         let bar = state.decoration_bar_at(window, now);
+        // Not answering: dimmed, its card in front (lot UX-16b).
+        animating |= crate::unresponsive::push_items(
+            &mut items,
+            state,
+            (window, *visual, bar.is_some()),
+            view,
+        );
         push_window_alone(&mut items, (window, bar), *visual, view, *own);
         if behind && fullscreen.as_ref() == Some(window) {
             animating |= push_layers(

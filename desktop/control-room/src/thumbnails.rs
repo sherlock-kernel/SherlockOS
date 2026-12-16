@@ -60,7 +60,9 @@ fn read(id: &'static str, folder: &Path) -> Result<Thumbnail, image::ImageError>
         .into_iter()
         .next()
         .ok_or_else(|| std::io::Error::other("no variant"))?;
-    let picture = image::open(&smallest.path)?.to_rgba8();
+    // A photo the right way up, as its EXIF tag asks (lot Q-304).
+    let reader = image::ImageReader::open(&smallest.path)?.with_guessed_format()?;
+    let picture = sherlock_ui::photo::decode(reader, image::Limits::default())?.to_rgba8();
     let (width, height) = size();
     let small = image::imageops::thumbnail(&picture, width, height);
     Ok(Thumbnail {

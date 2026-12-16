@@ -29,10 +29,12 @@ pub struct Control<'a, Message> {
     pub(crate) label: Option<&'a str>,
     /// Whether what it opens is open: a veil and a mark that fade (`bar_button`).
     pub(crate) open: Option<bool>,
-    /// Scale the content shrinks to while pressed.
+    /// Scale the control sinks to while pressed (`animated::press_scale_for`).
     pub(crate) press_scale: f32,
     /// A toggle, rebuilt when the gallery forces its state.
     toggle: Option<bool>,
+    /// Drawn sunk, as under a press (`held`).
+    sunk: bool,
 }
 
 impl<'a, Message: Clone + 'a> Control<'a, Message> {
@@ -51,8 +53,9 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
             ring: false,
             label: None,
             open: None,
-            press_scale: 1.0,
+            press_scale: metrics::PRESS_SCALE,
             toggle: None,
+            sunk: false,
         }
     }
 
@@ -64,6 +67,13 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
         self
     }
 
+    /// Words shown on hover, as an icon-only button's label: the key that does the same
+    /// (lot L-38).
+    pub fn tooltip(mut self, words: &'a str) -> Self {
+        self.label = Some(words);
+        self
+    }
+
     pub fn status(mut self, status: button::Status) -> Self {
         self.forced = Some(status);
         if let Some(on) = self.toggle {
@@ -71,6 +81,14 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
             self.button = toggle_button(on, enabled, Some(status), self.on_press.clone());
         }
         self
+    }
+
+    /// Drawn as under a press: its press color, and sunk. For the gallery and a capture.
+    /// `status(Pressed)` alone gives the color, which a program also uses for a button whose
+    /// panel is open: that one does not stay sunk.
+    pub fn held(mut self) -> Self {
+        self.sunk = true;
+        self.status(button::Status::Pressed)
     }
 
     /// Draws the focus ring without focus. For the gallery.
@@ -101,29 +119,42 @@ impl<'a, Message: Clone + 'a> From<Control<'a, Message>> for Element<'a, Message
             open,
             press_scale,
             toggle: _,
+            sunk,
         } = control;
         // A component without a background at rest (menu entry, icon button, secondary
         // button…) fades its hover and press veils in: the button no longer draws them,
         // `Hoverable` lays them underneath. A forced state (gallery) is still drawn as is.
         // A filled one (primary, chip) fades from its color to its hover and press colors
         // the same way (UI-01): `Hoverable` draws all three.
+        // Every enabled control shows its press (lot UX-32): by its press color when its
+        // style has one, and by sinking a little. A control `held` (the gallery, a capture)
+        // is drawn sunk too; a forced state is drawn as it is, its color and no sink: a
+        // button drawn pressed while its panel is open stays at its size.
+        let live = forced.is_none() && on_press.is_some();
+        let held = sunk && forced == Some(button::Status::Pressed);
         let hover = hover_fill(&style, forced.is_some(), on_press.is_some());
-        let pressed = hover.and_then(|_| fill_of(&style, button::Status::Pressed));
-        let rest = hover.and_then(|_| fill_of(&style, button::Status::Active));
+        let pressed = live
+            .then(|| fill_of(&style, button::Status::Pressed))
+            .flatten();
+        let veils = hover.is_some() || pressed.is_some();
+        let rest = veils
+            .then(|| fill_of(&style, button::Status::Active))
+            .flatten();
         let styled = button.style(move |theme, status| {
             let mut s = style(theme, forced.unwrap_or(status));
-            if hover.is_some() && status != button::Status::Disabled {
+            if veils && status != button::Status::Disabled {
                 s.background = None;
             }
             s
         });
-        let content: Element<'a, Message> = match (hover, open) {
-            (None, None) => styled.into(),
-            (hover, open) => {
+        let content: Element<'a, Message> = match (live || held, open) {
+            (false, None) => styled.into(),
+            (_, open) => {
                 let p = color::palette();
                 let fill = hover.map_or(color::TRANSPARENT, Color::from);
                 let mut veiled = crate::animated::hoverable(styled, fill, radius)
-                    .press_scale(if forced.is_some() { 1.0 } else { press_scale });
+                    .press_scale(press_scale)
+                    .held(held);
                 if let Some(rest) = rest {
                     veiled = veiled.rest(rest.into());
                 }
@@ -168,6 +199,62 @@ fn hover_fill(style: &StyleFn<'_>, forced: bool, enabled: bool) -> Option<iced::
         return None;
     }
     fill_of(style, button::Status::Hovered)
+}
+
+/// A button of a program's own, with its own style, that sinks when pressed as the kit's
+/// controls do (lot UX-32): `metrics::PRESS_SCALE`, a quick click and a key shown whole, no
+/// shrink under « Réduire les animations ». Its colors stay its style's. A disabled one is
+/// left as it is.
+pub fn pressable<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    enabled: bool,
+) -> Element<'a, Message> {
+    if !enabled {
+        return content.into();
+    }
+    crate::animated::hoverable(content, color::TRANSPARENT, 0.0)
+        .press_scale(metrics::PRESS_SCALE)
+        .into()
+}
+
+/// A clickable area that has no press color of its own (a `mouse_area` around a picture and
+/// a title, a menu's header), lot UX-32c: it sinks as `pressable` does and takes the press
+/// veil of the palette over its corners of `radius`, so that a click is seen under « Réduire
+/// les animations » too. Nothing is drawn until a press.
+pub fn pressable_area<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    radius: f32,
+) -> Element<'a, Message> {
+    let veil = color::palette().pressed;
+    // No hover veil: the press fades in from its own color, clear.
+    crate::animated::hoverable(content, Color { a: 0.0, ..veil }, radius)
+        .pressed(veil)
+        .press_scale(metrics::PRESS_SCALE)
+        .into()
+}
+
+/// A line of text that acts when clicked (« 2 autres notifications », « Afficher moins »),
+/// lot UX-32c: in the secondary grey, the primary text under the pointer, back to its grey
+/// and sunk under a press (`pressable`), so that a click is seen under « Réduire les
+/// animations » too. `label` takes its color from here: give it none of its own.
+pub fn text_link<'a, Message: Clone + 'a>(
+    label: Text<'a>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let link = button(label)
+        .padding(0)
+        .on_press(on_press)
+        .style(|theme, status| {
+            let p = theme::palette(theme);
+            button::Style {
+                text_color: match status {
+                    button::Status::Hovered => p.text_primary.into(),
+                    _ => p.text_secondary.into(),
+                },
+                ..button::Style::default()
+            }
+        });
+    pressable(link, true)
 }
 
 /// Body text of the interface.
@@ -240,6 +327,22 @@ fn handle(glyph: Icon, size: f32) -> svg::Handle {
 }
 
 /// Line icon, in the given color. It fades with what is around it (`color::icon_opacity`).
+/// A round dot of `color` (lot UX-24a), before what is live in the bar: a screen shared, files
+/// with Apple devices. Drawn, not the « ● » of a font, whose size and place in its line change
+/// from one font to the next.
+pub fn dot<'a, Message: 'a>(color: Color) -> Element<'a, Message> {
+    container(iced::widget::Space::new().width(DOT).height(DOT))
+        .style(move |_| container::Style {
+            background: Some(iced::Color::from(color).into()),
+            border: iced::Border::default().rounded(DOT / 2.0),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The side of `dot`.
+pub const DOT: f32 = 8.0;
+
 pub fn icon<'a>(icon: Icon, size: f32, tint: Color) -> Svg<'a> {
     svg(handle(icon, size))
         .width(size)
@@ -1118,7 +1221,7 @@ pub fn failure<'a, Message: Clone + 'a>(
     .padding([metrics::GAP_TIGHT, metrics::GAP_TIGHT * 2.0])
     .style(theme::icon_button);
     all = all.push(Focusable::new(
-        details,
+        pressable(details, true),
         Some(toggle),
         metrics::ICON_BUTTON_RADIUS,
     ));
