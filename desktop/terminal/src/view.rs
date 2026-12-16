@@ -5,8 +5,8 @@
 //! without marks, or a program on the other screen (vim, htop), shows the classic grid.
 
 use iced::widget::{
-    Column, Row, Space, button, column, container, mouse_area, pane_grid, pin, responsive, row,
-    space, stack, svg, text,
+    Column, Row, Space, button, column, container, mouse_area, pane_grid, responsive, row, space,
+    stack, svg, text,
 };
 use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::component::{self as ui, Trailing};
@@ -19,6 +19,7 @@ use crate::app::{
     App, BlockAction, Entry, Menu, MenuAction, Message, PALETTE_FIELD, PaletteMode, SEARCH_FIELD,
     WindowAction,
 };
+use crate::arrive::Overlay;
 use crate::blocks::Block;
 use crate::grid::{self, Highlights};
 use crate::help::Help;
@@ -1217,10 +1218,7 @@ impl App {
         )
         .on_press(Message::ClosePalette);
         let x = ((self.size.width - look::PALETTE_WIDTH) / 2.0).max(0.0);
-        stack![veil, pin(panel).x(x).y(look::PALETTE_TOP)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        self.arriving(Overlay::Palette, veil, panel, (x, look::PALETTE_TOP))
     }
 
     fn search_bar(&self, search: &crate::app::Search) -> Element<'_, Message> {
@@ -1378,10 +1376,7 @@ impl App {
             .y
             .min(self.size.height - height - metrics::MENU_PADDING)
             .max(0.0);
-        stack![veil, pin(menu_panel).x(x).y(y)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        self.arriving(Overlay::Menu, veil, menu_panel, (x, y))
     }
 }
 
