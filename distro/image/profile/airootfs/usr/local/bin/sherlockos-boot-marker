@@ -462,9 +462,9 @@ fi
 
 # NTSYNC (lot K-02, docs/games.md), on a system with sherlockos-base's file: the module loaded at
 # the start, /dev/ntsync a character device open to everyone, as the kernel makes it, and opened
-# by a user who is not root, as Wine opens it.
+# by a user who is not root, as Wine opens it. stat in English: an installed system speaks French.
 if [ -f /usr/lib/modules-load.d/sherlockos-ntsync.conf ]; then
-	ntsync=$(stat -c '%F %a' /dev/ntsync 2>&1)
+	ntsync=$(LC_ALL=C stat -c '%F %a' /dev/ntsync 2>&1)
 	opened=no
 	setpriv --reuid=65534 --regid=65534 --clear-groups sh -c 'exec 3<>/dev/ntsync' 2>/dev/null && opened=yes
 	printf 'sherlockos: ntsync: %s; opened by nobody: %s\n' "$ntsync" "$opened" >"$serial"
