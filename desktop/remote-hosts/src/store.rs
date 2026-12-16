@@ -245,10 +245,17 @@ impl Host {
         if !word(&self.hostname) || self.hostname.contains(['%', '@']) {
             return Err(Invalid::Hostname);
         }
+        // An FTP or WebDAV login is often an e-mail address: `@` is refused only where
+        // OpenSSH reads the user (`ssh_config`).
+        let refused: &[char] = if self.protocol.has_shell() {
+            &['%', '@']
+        } else {
+            &['%']
+        };
         if self
             .user
             .as_deref()
-            .is_some_and(|u| !word(u) || u.contains(['%', '@']))
+            .is_some_and(|u| !word(u) || u.contains(refused))
         {
             return Err(Invalid::User);
         }
@@ -683,6 +690,12 @@ mod tests {
         h.identity_file = Some("relative/key".into());
         assert_eq!(h.check(), Err(Invalid::IdentityFile));
         h.identity_file = Some("~/.ssh/id_ed25519".into());
+        assert_eq!(h.check(), Ok(()));
+        // An e-mail address logs into an FTP server, never into OpenSSH.
+        let mut h = host("maison");
+        h.user = Some("lea@example.org".into());
+        assert_eq!(h.check(), Err(Invalid::User));
+        h.protocol = Protocol::Ftp;
         assert_eq!(h.check(), Ok(()));
     }
 

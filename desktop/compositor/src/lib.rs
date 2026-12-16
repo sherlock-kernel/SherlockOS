@@ -7,6 +7,7 @@ mod activation;
 pub mod anim;
 pub mod arrival;
 pub mod background_effect;
+pub mod bar_watchdog;
 pub mod blur;
 pub mod capture;
 pub mod card;
@@ -240,6 +241,11 @@ pub struct State {
     /// Anchored surfaces unmapped by a null buffer, with their screen: their next commit maps
     /// them again.
     unmapped_layers: Vec<(smithay::desktop::LayerSurface, smithay::output::Output)>,
+    /// The bar, the dock and the notifications while no screen is lit (lot Q-300): kept, not
+    /// closed, and placed on the main screen once one comes (`State::unpark_layers`).
+    parked_layers: Vec<smithay::desktop::LayerSurface>,
+    /// Starts the bar again when it shows nothing on a lit screen (lot Q-300).
+    bar_watchdog: bar_watchdog::Watchdog,
     /// Screens and where they draw in the host frame.
     screens: Vec<output::Screen>,
     /// The screen the pointer was centred on, while nothing has moved it since (lot Q-162).
@@ -524,6 +530,8 @@ impl State {
 
             reveals: fullscreen::Reveals::default(),
             unmapped_layers: Vec::new(),
+            parked_layers: Vec::new(),
+            bar_watchdog: bar_watchdog::Watchdog::default(),
             screens: Vec::new(),
             pointer_home: None,
             displays: displays::Displays::default(),
@@ -969,6 +977,7 @@ impl State {
         self.refresh_pointer_constraint();
         self.refresh_reveals();
         self.unmapped_layers.retain(|(layer, _)| layer.alive());
+        self.parked_layers.retain(IsAlive::alive);
         if self.popup_grab.as_ref().is_some_and(|g| !g.popup.alive()) {
             self.popup_grab = None;
         }
