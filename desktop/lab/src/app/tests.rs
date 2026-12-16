@@ -1518,6 +1518,53 @@ fn a_sandbox_s_journal_is_read_live_and_it_can_be_duplicated() {
 }
 
 #[test]
+fn a_sandbox_is_exported_to_the_downloads_and_an_export_imported() {
+    let mut app = with_sandboxes();
+    let home = app.sandboxes.engine.home.clone();
+    let _ = app.update(bac(Bac::Open("navigateur".into())));
+    let mut ui = simulator(&app);
+    ui.click("Exporter").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.sandboxes.busy, Some(("navigateur".into(), Act::Export)));
+    assert!(shows(&app, "Exportation…"));
+    let _ = app.update(bac(Bac::Export("essai".into())));
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("navigateur".into(), Act::Export)),
+        "one at a time"
+    );
+    let _ = app.update(bac(Bac::Exported(
+        "navigateur".into(),
+        Ok(home.join("Téléchargements/navigateur.sandbox.tar")),
+    )));
+    assert_eq!(app.sandboxes.busy, None);
+    let _ = app.update(bac(Bac::Close));
+    assert!(shows(
+        &app,
+        "Exporté dans ~/Téléchargements/navigateur.sandbox.tar. Ce fichier refait le bac à sable sur un autre ordinateur avec «\u{a0}Importer…\u{a0}»."
+    ));
+    // « Importer… » beside « Nouveau bac à sable »: the portal, then the engine.
+    let mut ui = simulator(&app);
+    ui.click("Importer…").unwrap();
+    assert!(matches!(
+        ui.into_messages().collect::<Vec<_>>()[..],
+        [Message::Sandbox(Bac::Import)]
+    ));
+    let _ = app.update(bac(Bac::ImportChosen(Ok(Some(
+        home.join("site.sandbox.tar"),
+    )))));
+    assert!(app.sandboxes.importing);
+    assert!(shows(&app, "Importation du bac à sable…"));
+    let _ = app.update(bac(Bac::Imported(Ok("site-2".into()))));
+    assert!(!app.sandboxes.importing);
+    assert!(shows(&app, "Bac à sable «\u{a0}site-2\u{a0}» importé."));
+    let _ = app.update(bac(Bac::Imported(Err(sandbox_engine::Failure::NotExport))));
+    assert!(shows(&app, "Ce fichier n'est pas un bac à sable exporté."));
+}
+
+#[test]
 fn the_downloads_folder_is_the_user_s() {
     let home = folder("downloads");
     assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");
@@ -1606,7 +1653,8 @@ fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
-    let mut ui = simulator(&app);
+    // A tall window: the variables are under the sizes and the network.
+    let mut ui = Simulator::with_size(settings(), (1280.0, 1400.0), app.view());
     ui.click("Ajouter une variable").unwrap();
     for message in ui.into_messages() {
         let _ = app.update(message);

@@ -29,6 +29,8 @@ sherlockos-sandbox snapshot trial "before the upgrade"
 sherlockos-sandbox snapshots trial
 sherlockos-sandbox restore trial s1765790000
 sherlockos-sandbox clone trial trial-2
+sherlockos-sandbox export trial ~/trial.sandbox.tar
+sherlockos-sandbox import ~/trial.sandbox.tar   # trial, or trial-2 when trial exists
 sherlockos-sandbox freeze trial               # « Figer »: paused, memory kept
 sherlockos-sandbox thaw trial
 sherlockos-sandbox ports trial                # 3000 → http://127.0.0.1:41234
@@ -149,6 +151,20 @@ The start command runs beside the guest at each start as `/bin/sh -c <command>`,
 image's own command (`run_image_command`): a server of one's own, its output in the journal
 (lot L-25). One line of 4 KiB at most (`Invalid::Command`). Both are changed by
 `Engine::change` with the disk kept, as the other settings.
+
+## Export and import (lot L-29)
+
+`Engine::export` commits the sandbox's disk (paused while it is copied when it runs) to
+`localhost/sherlockos-sandbox/<name>:export` with its spec in the label
+`org.sherlockos.sandbox.export`, in hexadecimal (a label goes through `--change`, where JSON's
+quotes would need escaping), `podman save`s it to the file and removes that image. The file holds
+every layer, the base image's too: it makes the sandbox again on a machine that never pulled it.
+
+`Engine::import` `podman load`s the file, reads the spec from the label (else « Ce fichier n'est
+pas un bac à sable exporté. » and the image loaded is removed), names it after the export or the
+first free `<name>-2`…, tags the image `…/<name>:origin` as its base, keeps its folder only when
+it is one of this account's (`places::check`), and makes it as `create` does: started. Its key is
+a new one; its snapshots are not in the file.
 
 ## How long it takes (lot L-21)
 

@@ -180,10 +180,17 @@ impl App {
             (Section::Sandboxes, _) => {
                 let s = &self.sandboxes;
                 let new = (s.ready() && s.form.is_none() && s.listed().is_some()).then(|| {
-                    ui::primary_button(
-                        t::NEW_SANDBOX.get(),
-                        Some(Message::Sandbox(crate::app::Bac::New)),
-                    )
+                    row![
+                        ui::secondary_button(
+                            t::SBX_IMPORT.get(),
+                            (!s.importing).then_some(Message::Sandbox(crate::app::Bac::Import)),
+                        ),
+                        ui::primary_button(
+                            t::NEW_SANDBOX.get(),
+                            Some(Message::Sandbox(crate::app::Bac::New)),
+                        ),
+                    ]
+                    .spacing(metrics::GAP_ICON)
                     .into()
                 });
                 (

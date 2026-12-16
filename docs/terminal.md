@@ -289,6 +289,32 @@ notes the host (the last eight).
 
 ![Snippets](terminal/terminal-servers-snippets.png)
 
+### A host's files beside its terminal (lot T-22)
+
+Ctrl + Shift + O, the folder button of the title bar, « Fichiers du serveur » in the palette
+and in the bar's « Fichier » menu show the files of the focused tab's host on the right of the
+panes, as Termius's SFTP panel. (Ctrl + Shift + F is the search's already.) They go through the
+connection the tab holds (`remote_hosts::sftp`, lot T-21): a shell tab of a host is an OpenSSH
+master, so no password is asked a second time. The panel follows the tab with the keyboard:
+another host's tab shows that host; a tab of this machine says where a server's files come
+from, with « Serveurs ».
+
+- **Moving.** A click on a folder enters it; « Dossier parent » leaves it; « Relire le
+  dossier » reads it again. Shown with the keyboard, the panel takes the arrows, Enter (a folder
+  entered, a file fetched) and Backspace (up); Escape, or a click in the terminal, gives the
+  keyboard back. Ctrl + Shift + O again then hides it.
+- **Fetching and sending.** A file clicked goes to the downloads folder (`XDG_DOWNLOAD_DIR`,
+  else `~/Downloads`). Files and folders dropped on the panel go to the folder
+  shown (`put -pR`). « Nouveau dossier » asks for its name in the panel. The foot of the panel
+  says what is running, then what was done or why it failed.
+- **The terminal there.** « Aller ici dans le terminal » writes `cd -- '<folder>'` on the tab's
+  line (whatever was typed is replaced); the user presses Enter.
+- **Errors.** Said in words, with « Réessayer »: the server does not answer, the tab's
+  connection is not open yet (its password not typed: `BatchMode`, nothing is asked), the
+  folder no longer exists, access refused.
+
+![A host's files](terminal/terminal-files-dark.png)
+
 ## Saved hosts (lot T-05)
 
 ![The saved hosts' quick connect](terminal/terminal-hosts.png)
@@ -444,6 +470,7 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+Shift+B | Project sidebar |
 | Ctrl+Shift+H | « Serveurs », the saved hosts |
 | Ctrl+Shift+I | Insert a snippet |
+| Ctrl+Shift+O | The files of the tab's host |
 | Ctrl+Shift+Up / Down | The block of the command before / after, down to the prompt |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
@@ -737,6 +764,8 @@ ordinary terminal, by lots:
 | T-18 | « Serveurs »'s keys, identities and known hosts: identities shared by hosts, their passphrase in the keyring; the keys of `~/.ssh` with their fingerprints, copied, installed on a host, a new ed25519 one; `known_hosts` listed and a line forgotten | Done |
 | T-19 | Port forwards set in a host's form, started with its connection or alone from « Redirections »; its group and startup command in the form; the host's square on its tab | Done |
 | T-20 | Snippets: « Extraits » in « Serveurs », their form; Ctrl+Shift+I offers them in the palette, those used on the tab's host first, the one chosen waiting on the line | Done |
+| T-21 | A shell tab of a host holds its connection (OpenSSH master, a minute after the last tab), for its files | Done |
+| T-22 | A host's files beside its terminal: Ctrl+Shift+O or the title bar's button, the folder entered and left (keyboard too), a file fetched to the downloads, files dropped sent, a folder made, `cd` there on the line; errors said with « Réessayer » | Done |
 
 ## Not yet
 

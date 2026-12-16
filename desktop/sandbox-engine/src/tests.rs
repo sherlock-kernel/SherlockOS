@@ -21,12 +21,17 @@ for a in "$@"; do if [ $first = 1 ]; then first=0; else line="$line|$a"; fi; don
 printf '%s\n' "$line" >> "$FAKE/calls"
 if [ -f "$FAKE/fail-$1" ]; then cat "$FAKE/fail-$1" >&2; exit 125; fi
 case "$1" in
-  ps) cat "$FAKE/ps.json" 2>/dev/null || echo '[]' ;;
+  ps) if [ -f "$FAKE/created" ] && [ -f "$FAKE/ps-made.json" ]; then cat "$FAKE/ps-made.json"
+      else cat "$FAKE/ps.json" 2>/dev/null || echo '[]'; fi ;;
   images) cat "$FAKE/images.json" 2>/dev/null || echo '[]' ;;
   container) [ -f "$FAKE/exists-$3" ] || exit 1 ;;
   image)
     if [ "$2" = exists ]; then [ -f "$FAKE/image-present" ] || exit 1; fi
-    if [ "$2" = inspect ]; then echo 'null'; echo '["/init"]'; fi ;;
+    if [ "$2" = inspect ] && [ -f "$FAKE/export-label" ] && [ "${4#*Labels}" != "$4" ]; then
+      cat "$FAKE/export-label"
+    elif [ "$2" = inspect ]; then echo 'null'; echo '["/init"]'; fi ;;
+  save) : > "$4" ;;
+  load) echo 'Getting image source signatures'; echo 'Loaded image: localhost/sherlockos-sandbox/site:export' ;;
   network) [ "$2" = inspect ] && echo '10.89.7.0/24 ' ;;
   inspect) echo '/user.slice/test.scope' ;;
   pull) printf 'Copying blob 15bd0a17d3ab [==>---] 1.0MiB / 4.0MiB | 9 MiB/s\r\n'
@@ -34,7 +39,8 @@ case "$1" in
   logs) [ "$2" = --timestamps ] || exit 0
         printf '2026-12-15T22:01:02.100000000+01:00 serveur prêt\n2026-12-15T22:01:04.000000000+01:00 GET /\n'
         printf '2026-12-15T22:01:03.000000000+01:00 avertissement\n' >&2 ;;
-  create) for a in "$@"; do case "$a" in sbx-*) touch "$FAKE/exists-$a"; break;; esac; done ;;
+  create) touch "$FAKE/created"
+          for a in "$@"; do case "$a" in sbx-*) touch "$FAKE/exists-$a"; break;; esac; done ;;
 esac
 exit 0
 "#;
@@ -127,6 +133,81 @@ impl Drop for Fake {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+#[test]
+fn a_sandbox_is_exported_to_a_file_and_made_again_from_it() {
+    use crate::archive;
+    let fake = Fake::new("export");
+    let port = guest();
+    let mut s = spec("site");
+    s.throwaway = false;
+    s.folder = Some(Folder {
+        host: fake.dir.join("home/Projets/site"),
+        writable: true,
+    });
+    fake.lists(&s, "running", port);
+    let file = fake.dir.join("site.sandbox.tar");
+    fake.engine.export("site", &file).unwrap();
+    // Its disk committed, paused, with its spec in a label; saved; the image made removed.
+    let commit = fake.call("commit|");
+    assert!(commit.contains("|--pause=true|"), "{commit}");
+    let label = commit
+        .split('|')
+        .find_map(|a| a.strip_prefix(&format!("LABEL {}=", archive::LABEL_EXPORT)))
+        .unwrap()
+        .to_owned();
+    assert_eq!(archive::spec_of(&label).as_ref(), Some(&s));
+    assert_eq!(
+        fake.call("save|"),
+        format!(
+            "save|-q|-o|{}|localhost/sherlockos-sandbox/site:export",
+            file.display()
+        )
+    );
+    assert!(file.exists());
+    assert!(
+        fake.calls()
+            .contains(&"rmi|localhost/sherlockos-sandbox/site:export".to_owned())
+    );
+
+    // Imported where « site » exists: « site-2 », from the image loaded, its folder kept.
+    fake.clear();
+    std::fs::write(fake.dir.join("export-label"), &label).unwrap();
+    let mut made = s.clone();
+    made.name = "site-2".into();
+    made.base = Some("localhost/sherlockos-sandbox/site-2:origin".into());
+    let ps = std::fs::read_to_string(fake.dir.join("ps.json")).unwrap();
+    fake.lists(&made, "running", port);
+    std::fs::rename(fake.dir.join("ps.json"), fake.dir.join("ps-made.json")).unwrap();
+    std::fs::write(fake.dir.join("ps.json"), ps).unwrap();
+    std::fs::write(fake.dir.join("image-present"), "").unwrap();
+    let imported = fake.engine.import(&file).unwrap();
+    assert_eq!(imported.spec.name, "site-2");
+    assert_eq!(fake.call("load|"), format!("load|-i|{}", file.display()));
+    assert!(fake.calls().contains(
+        &"tag|localhost/sherlockos-sandbox/site:export|localhost/sherlockos-sandbox/site-2:origin"
+            .to_owned()
+    ));
+    let create = fake.call("create|");
+    assert!(
+        create.contains("localhost/sherlockos-sandbox/site-2:origin|agent"),
+        "{create}"
+    );
+    assert!(
+        create.contains(":/projet:rw"),
+        "the folder is this account's: kept"
+    );
+
+    // A file that is no export: said, nothing made.
+    fake.clear();
+    std::fs::write(fake.dir.join("export-label"), "<no value>").unwrap();
+    assert_eq!(fake.engine.import(&file).err(), Some(Failure::NotExport));
+    assert!(!fake.calls().iter().any(|c| c.starts_with("create|")));
+    assert!(
+        fake.calls()
+            .contains(&"rmi|localhost/sherlockos-sandbox/site:export".to_owned())
+    );
 }
 
 /// A real guest on the loopback, as the sandbox's VM would run it.
