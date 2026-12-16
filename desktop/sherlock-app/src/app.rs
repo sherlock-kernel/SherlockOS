@@ -60,6 +60,8 @@ pub enum Message {
     /// A link of Sherlock's words clicked, and a code block's « Copier » (lot A-28d2).
     Link(String),
     Copy(String),
+    /// A code block's « Insérer » (lot SH-04): the code in the field, at its end, never sent.
+    Insert(String),
     Window(WindowAction),
     WindowClosed(window::Id),
     Instance(Asked),
@@ -573,6 +575,17 @@ impl App {
             }
             Message::Link(url) => crate::outside::open_link(&url),
             Message::Copy(text) => crate::outside::copy(&text),
+            Message::Insert(code) => {
+                use iced::widget::text_editor::{Action, Edit, Motion};
+                self.field.perform(Action::Move(Motion::DocumentEnd));
+                if !self.composer.trim().is_empty() {
+                    self.field.perform(Action::Edit(Edit::Enter));
+                }
+                self.field
+                    .perform(Action::Edit(Edit::Paste(std::sync::Arc::new(code))));
+                self.composer = self.field.text();
+                return iced::widget::operation::focus(crate::view::FIELD);
+            }
             Message::Instance(Asked::Open(id)) => return self.update(Message::Open(id)),
             Message::Instance(Asked::New) => return self.update(Message::New),
             Message::Instance(Asked::Show) => {

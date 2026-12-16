@@ -537,6 +537,34 @@ mod tests {
         assert!(!app.panel && app.journal.is_none());
     }
 
+    /// Lot SH-04: no header above his answer; a code block in colour, with « Insérer », which
+    /// puts the code in the field without sending it, and « Copier ».
+    #[test]
+    fn a_code_block_is_inserted_in_the_field() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let answer = "Lance ceci pour voir ce qui prend la place :\n\n```sh\n# les plus gros dossiers\ndu -h --max-depth=1 ~ | sort -h | tail -n 5\n```\n\n| Dossier | Taille |\n|---|---|\n| ~/Vidéos | 41 Go |\n| ~/.cache | 6,2 Go |";
+        for event in [
+            json!({"event": "request", "text": "Qu'est-ce qui prend de la place ?"}),
+            json!({"event": "answer", "text": answer}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(found(&app, "Insérer") && found(&app, "Copier"));
+        assert!(!found(&app, "Sherlock réfléchit…"));
+        let _ = app.update(Message::Compose("Et ensuite".into()));
+        let _ = app.update(Message::Insert(
+            "du -h --max-depth=1 ~ | sort -h | tail -n 5".into(),
+        ));
+        assert_eq!(
+            app.composer,
+            "Et ensuite\ndu -h --max-depth=1 ~ | sort -h | tail -n 5"
+        );
+        assert!(app.thread.parts.len() == 2, "nothing was sent");
+        let _ = app.update(Message::Compose(String::new()));
+        capture(&mut app, "sherlock-app-code");
+    }
+
     #[test]
     fn a_request_runs_its_words_come_and_stop_shows() {
         let (mut app, _) = App::new(None, None);

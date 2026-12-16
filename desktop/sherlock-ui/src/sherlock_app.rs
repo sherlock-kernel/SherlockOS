@@ -85,8 +85,11 @@ pub const INLINE_CODE_PADDING: f32 = 2.0;
 pub const HEADER_HEIGHT: f32 = 52.0;
 pub const HEADER_PADDING: f32 = 12.0;
 pub const HEADER_TITLE_SIZE: f32 = 14.5;
-/// Sherlock's mark above his words (lot A-31): his head, as in the launcher (lot A-34).
-pub const MARK_SIZE: f32 = 22.0;
+/// Sherlock's head beside his thinking (lots A-31, A-34, SH-04), where the spinner was.
+pub const MARK_SIZE: f32 = crate::metrics::SPINNER;
+/// The dot under the words being written (lot SH-04): they are still coming.
+pub const CARET_WIDTH: f32 = 8.0;
+pub const CARET_HEIGHT: f32 = 8.0;
 /// The excerpt under a conversation found.
 pub const EXCERPT_SIZE: f32 = 12.0;
 /// A project's settings (lot A-28g): their width at most, and the instructions' height.
@@ -155,6 +158,8 @@ pub mod text {
     pub const SHOW_LIST: Tr = Tr("sherlock-app-show-list");
     /// The button of a code block (lot A-28d2).
     pub const COPY: Tr = Tr("sherlock-app-copy");
+    /// A code block's « Insérer » (lot SH-04): the code put in the field, never run.
+    pub const INSERT: Tr = Tr("sherlock-app-insert");
     /// Under an answer (lot A-34): its words copied, the request sent again; a code block
     /// without a language.
     pub const COPY_ANSWER: Tr = Tr("sherlock-app-copy-answer");
@@ -528,6 +533,16 @@ mod styles {
                 .color(p.amber)
                 .rounded(super::FAILURE_RADIUS),
             text_color: Some(p.text_primary.into()),
+            ..container::Style::default()
+        }
+    }
+
+    /// The dot under the words being written (lot SH-04), in the accent.
+    pub fn caret(theme: &Theme) -> container::Style {
+        let p = theme::palette(theme);
+        container::Style {
+            background: Some(Background::Color(p.accent.into())),
+            border: border::rounded(super::CARET_HEIGHT / 2.0),
             ..container::Style::default()
         }
     }

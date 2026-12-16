@@ -709,7 +709,6 @@ pub fn thread_with(
             .wrapping(text::Wrapping::WordOrGlyph)
     };
     let mut parts = Column::new().spacing(look::PART_GAP).width(Length::Fill);
-    let mut marked = false;
     // The place of the request whose answer is shown.
     let mut asked: Option<usize> = None;
     for (place, part) in thread.parts.iter().enumerate() {
@@ -722,13 +721,10 @@ pub fn thread_with(
         }
         let born = thread.born.get(&place).copied();
         let t = stream::arrived(born, now);
-        // Sherlock's mark, once above what he says after a request.
-        if !matches!(part, Part::Request(_)) && !std::mem::replace(&mut marked, true) {
-            parts = parts.push(sherlock_ui::animated::reveal(mark()).opacity(t));
-        }
+        // No mark above his words (lot SH-04): his answer starts the turn, as in the
+        // assistants people know; his face stays on the welcome and beside his thinking.
         let shown: Element<'_, Message> = match part {
             Part::Request(asked) => {
-                marked = false;
                 let inside = match thread.rendered.get(&place) {
                     Some(rendered) => crate::markdown::view(rendered.items()),
                     None => words(asked).into(),
@@ -763,9 +759,6 @@ pub fn thread_with(
                 .offset(0.0, stream::APPEAR_OFFSET * (1.0 - t)),
         );
     }
-    if thread.running && !marked {
-        parts = parts.push(mark());
-    }
     // A step that runs says it already: « Sherlock réfléchit… » only when none does.
     let busy = thread
         .parts
@@ -773,13 +766,24 @@ pub fn thread_with(
         .is_some_and(|part| matches!(part, Part::Steps(steps) if steps.busy(now)));
     if !thread.writing.is_empty() {
         let t = stream::arrived(thread.writing_born, now);
+        // The words being written, and under them a dot: more is coming (lot SH-04).
         parts = parts.push(
-            sherlock_ui::animated::reveal(crate::markdown::view(thread.writing_rendered.items()))
-                .opacity(t),
+            sherlock_ui::animated::reveal(
+                column![
+                    crate::markdown::view(thread.writing_rendered.items()),
+                    container(Space::new())
+                        .width(look::CARET_WIDTH)
+                        .height(look::CARET_HEIGHT)
+                        .style(look::caret),
+                ]
+                .spacing(metrics::GAP_TIGHT),
+            )
+            .opacity(t),
         );
     } else if thread.running && !busy {
         parts = parts.push(
             row![
+                mark(),
                 ui::spinner(stream::MARK),
                 words(t::THINKING.get()).color(p.text_tertiary),
             ]
@@ -990,22 +994,13 @@ fn failure_card(failure: Failure, actions: bool) -> Element<'static, Message> {
         .into()
 }
 
-/// Sherlock's mark above his words: his logo and his name.
+/// Sherlock's head beside « Sherlock réfléchit… » (lot SH-04: no longer above each answer).
 fn mark() -> Element<'static, Message> {
-    // His head, as the launcher shows it (lot A-34): the colour logo read as a spinner.
     let head = AppIcon::Sherlock.at(look::MARK_SIZE, 1.0);
-    row![
-        svg(svg::Handle::from_memory(head.as_bytes()))
-            .width(look::MARK_SIZE)
-            .height(look::MARK_SIZE),
-        text(t::APP_NAME.get())
-            .font(typography::UI_SEMIBOLD)
-            .size(typography::SMALL_SIZE)
-            .color(color::palette().text_secondary),
-    ]
-    .spacing(metrics::GAP_TIGHT)
-    .align_y(Alignment::Center)
-    .into()
+    svg(svg::Handle::from_memory(head.as_bytes()))
+        .width(look::MARK_SIZE)
+        .height(look::MARK_SIZE)
+        .into()
 }
 
 impl App {

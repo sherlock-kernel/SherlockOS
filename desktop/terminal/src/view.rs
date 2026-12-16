@@ -1314,6 +1314,7 @@ impl App {
             |message| match message {
                 sherlock_app::app::Message::Link(url) => Message::OpenLink(url),
                 sherlock_app::app::Message::Copy(text) => Message::CopyText(text),
+                sherlock_app::app::Message::Insert(code) => Message::InsertCommand(code),
                 _ => Message::Nothing,
             },
         );

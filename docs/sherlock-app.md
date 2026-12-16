@@ -47,6 +47,26 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## Messages (lot SH-04)
+
+`docs/design/sherlock-v2.md`, gap 3.
+
+- **No header per answer.** Sherlock's mark and name no longer stand above each answer: his words
+  follow the request, as in the assistants people know. His head stays on the welcome and beside
+  « Sherlock réfléchit… ».
+- **Code in colour.** `sherlock_ui::sherlock::highlight`, our own small highlighter (no grammar
+  engine): keywords, strings, comments and numbers for shell, Rust, Python, JavaScript and
+  TypeScript, C and C++, JSON, TOML and INI, YAML; a diff's added, removed and hunk lines. An
+  unknown language stays plain; past 400 lines, the rest of a block is plain. The colours are the
+  theme's (`markdown::role_color`), in both themes.
+- **« Insérer ».** A code block's header holds its language, then « Insérer » and « Copier ».
+  « Insérer » puts the code at the end of the composer's field and focuses it: nothing is sent or
+  run. The launcher has no field for it and shows « Copier » only (`Actions::insert` is `None`
+  there).
+- **Still writing.** While the words come, a dot in the accent stands under them.
+- Tests: the highlighter's tests in `sherlock-ui`, `a_code_block_is_inserted_in_the_field`;
+  capture `sherlock-app-code`.
+
 ## The composer and the welcome (lot SH-03)
 
 `docs/design/sherlock-v2.md`, gaps 2 and 6.
