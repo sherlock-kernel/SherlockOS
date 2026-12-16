@@ -54,6 +54,7 @@ pub mod media_keys;
 pub mod mesa;
 pub mod mission_control;
 pub mod mode_switch;
+pub mod num_lock;
 pub mod options;
 pub mod osd;
 pub mod output;
@@ -262,6 +263,8 @@ pub struct State {
     touchpad: touchpad::Touchpad,
     /// The keyboards whose LEDs follow the lock keys (lot D-80a).
     lock_keys: lock_keys::LockKeys,
+    /// Num Lock at the start, remembered, handed to the login screen (lot D-80b).
+    num_lock: num_lock::NumLockStart,
     /// Keyboard layout and repeat of `keyboard.conf` (lot D-26c).
     keyboard_setting: keyboard::KeyboardSetting,
     /// While the keyboard goes to an X11 window that takes it by `SetInputFocus`: the window
@@ -541,6 +544,7 @@ impl State {
             _pointer_lock: pointer_lock::PointerLock::new(&dh),
             touchpad: touchpad::Touchpad::default(),
             lock_keys: lock_keys::LockKeys::default(),
+            num_lock: num_lock::NumLockStart::default(),
             keyboard_setting: keyboard::KeyboardSetting::default(),
             x11_handover: false,
             clicks: clicks::Clicks::default(),
