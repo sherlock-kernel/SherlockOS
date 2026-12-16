@@ -129,6 +129,19 @@ pub const HINT_PADDING: f32 = 16.0;
 /// The palette (Ctrl + K), the history (Ctrl + R) and the question to Sherlock: width, room
 /// from the top, an entry's height, entries shown.
 pub const PALETTE_WIDTH: f32 = 560.0;
+
+/// « Serveurs » (lot T-17): its sidebar, the cards of the hosts, the square of a system.
+pub const SERVERS_SIDEBAR: f32 = 220.0;
+pub const HOST_CARD_WIDTH: f32 = 268.0;
+pub const HOST_CARD_HEIGHT: f32 = 118.0;
+pub const HOST_CARD_RADIUS: f32 = 12.0;
+pub const HOST_CARD_GAP: f32 = 12.0;
+pub const OS_BADGE: f32 = 36.0;
+/// The square of a connected tab's host (lot T-19).
+pub const TAB_HOST_BADGE: f32 = 18.0;
+pub const OS_BADGE_RADIUS: f32 = 9.0;
+pub const STATUS_DOT: f32 = 8.0;
+pub const SERVERS_PADDING: f32 = 24.0;
 pub const PALETTE_TOP: f32 = 72.0;
 pub const PALETTE_ITEM_HEIGHT: f32 = 34.0;
 pub const PALETTE_ITEMS: usize = 9;
@@ -142,6 +155,9 @@ pub const EXPLAIN_BYTES: usize = 8 * 1024;
 pub const FLASK: &str =
     "M9 3h6M10 3v6.2L4.8 18a2 2 0 0 0 1.7 3h11a2 2 0 0 0 1.7-3L14 9.2V3M7.5 14.5h9";
 pub const PLUS: &str = "M12 5v14M5 12h14";
+/// A server: two units in a rack, a light on each (lot T-17).
+pub const SERVER: &str = "M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM7 7.5h.01M7 16.5h.01";
+pub const CHEVRON_DOWN: &str = "M6 9l6 6 6-6";
 
 /// An icon of `path` on the library's grid, stroked `stroke` wide in black (recolored when drawn).
 pub fn icon_svg(path: &str, stroke: f32) -> String {
@@ -567,6 +583,7 @@ pub mod keys {
     pub const HISTORY: Tr = Tr("terminal-key-history");
     pub const ASK: Tr = Tr("terminal-key-ask");
     pub const NEW_TAB: Tr = Tr("terminal-key-new-tab");
+    pub const HOSTS: Tr = Tr("terminal-key-hosts");
     pub const NEW_WINDOW: Tr = Tr("terminal-key-new-window");
     pub const SIDEBAR: Tr = Tr("terminal-key-sidebar");
     pub const CLEAR: Tr = Tr("terminal-key-clear");
@@ -952,6 +969,53 @@ mod styles {
                 width: metrics::BORDER_WIDTH,
                 radius: 0.0.into(),
             },
+            ..container::Style::default()
+        }
+    }
+
+    /// A host's card in « Serveurs » (lot T-17): the card's surface, the hover's veil, the
+    /// accent's edge when the keyboard chose it.
+    pub fn host_card(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+        move |_, status| {
+            let p = color::palette();
+            let fill = match status {
+                button::Status::Hovered => p.chip_hover,
+                button::Status::Pressed => p.pressed,
+                _ => p.card,
+            };
+            let (edge, width) = if chosen {
+                (p.accent, 2.0)
+            } else {
+                (p.card_border, metrics::BORDER_WIDTH)
+            };
+            button::Style {
+                background: Some(Background::Color(fill.into())),
+                text_color: p.text_primary.into(),
+                border: Border {
+                    color: edge.into(),
+                    width,
+                    radius: super::HOST_CARD_RADIUS.into(),
+                },
+                ..button::Style::default()
+            }
+        }
+    }
+
+    /// The square of a host's system: its tint, faint, behind its letters in the tint.
+    pub fn os_badge(tint: Color) -> impl Fn(&Theme) -> container::Style {
+        move |_| container::Style {
+            background: Some(Background::Color(Color { a: 0.16, ..tint }.into())),
+            text_color: Some(tint.into()),
+            border: border::rounded(super::OS_BADGE_RADIUS),
+            ..container::Style::default()
+        }
+    }
+
+    /// The home's own sidebar: the sidebar's color, a line on its right.
+    pub fn servers_sidebar(_: &Theme) -> container::Style {
+        let p = color::palette();
+        container::Style {
+            background: Some(Background::Color(p.sidebar.into())),
             ..container::Style::default()
         }
     }

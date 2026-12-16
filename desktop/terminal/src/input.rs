@@ -63,6 +63,10 @@ pub enum Action {
     Rerun,
     /// Ctrl + Shift + H: the saved SSH hosts (lot T-05).
     Hosts,
+    /// The palette of the hosts, to connect by typing a name (lot T-05).
+    QuickConnect,
+    /// The snippets, offered in the palette (lot T-20).
+    Snippets,
     /// Ctrl + Shift + Up and Down: the block of the command before, or after, down to the
     /// prompt (lot T-09).
     PreviousBlock,
@@ -147,6 +151,7 @@ pub fn shortcut(key: &Key, physical: Physical, modifiers: Modifiers) -> Option<A
             "s" => Some(Action::Ask),
             "b" => Some(Action::ToggleSidebar),
             "h" => Some(Action::Hosts),
+            "i" => Some(Action::Snippets),
             "+" | "=" => Some(Action::ZoomIn),
             _ => None,
         };

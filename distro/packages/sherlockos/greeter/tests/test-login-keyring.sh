@@ -11,7 +11,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=distro/packages/tests/fake-repo.sh
 . "$here/../../../tests/fake-repo.sh"
 tool="$here/../sherlockos-login-keyring"
-migration="$here/../../../../update/migrations/0016-login-keyring"
+migration="$here/../../../../update/migrations/0017-login-keyring"
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
 export SHERLOCKOS_ROOT="$root"
