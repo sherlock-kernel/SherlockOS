@@ -162,15 +162,20 @@ cr-mcp-checked = { $count ->
    *[other] { $count } outils, vérifiés en { $seconds } s
 }
 cr-mcp-failed = Ne démarre pas : { $error }
-cr-mcp-url = Serveur distant, pas encore pris en charge : { $url }
 cr-mcp-invalid-name = Nom invalide : des lettres, des chiffres, « - » ou « _ », 32 caractères au maximum.
 cr-mcp-reserved = Ce nom est celui d'un des serveurs de Sherlock.
 cr-mcp-invalid = Ni commande ni adresse lisibles.
 cr-mcp-too-many = 32 serveurs au maximum.
 cr-mcp-name = Nom
-cr-mcp-command = Commande
+cr-mcp-command = Commande ou adresse
 cr-mcp-env = Variables
 cr-mcp-env-placeholder = NOM=valeur, séparées par des espaces
+cr-mcp-token = Jeton
+cr-mcp-token-placeholder = Facultatif, gardé dans le trousseau
+cr-mcp-token-label = Jeton du serveur MCP { $name }
+cr-mcp-bad-address = Une adresse https, ou http sur cet ordinateur.
+cr-mcp-bad-token = Un jeton, sans espace ni accent.
+cr-mcp-token-not-kept = Jeton non enregistré : aucun trousseau ouvert. Le serveur est ajouté sans lui.
 cr-mcp-save = Ajouter
 cr-mcp-bad-command = Une commande et ses arguments, séparés par des espaces, entre guillemets s'ils en contiennent.
 cr-mcp-bad-env = Des variables NOM=valeur, séparées par des espaces.
