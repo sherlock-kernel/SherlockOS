@@ -346,6 +346,7 @@ pub enum Setting {
     BarDate,
     BarSeconds,
     BarPercent,
+    BarEarbuds,
     RightClick,
     TapToClick,
     NaturalScroll,
@@ -452,7 +453,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 153] = [
+    pub const ALL: [Self; 154] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -498,6 +499,7 @@ impl Setting {
         Self::BarDate,
         Self::BarSeconds,
         Self::BarPercent,
+        Self::BarEarbuds,
         Self::RightClick,
         Self::TapToClick,
         Self::NaturalScroll,
@@ -665,6 +667,7 @@ impl Setting {
             Self::BarDate => (Bar, t::BAR_DATE.get(), t::BAR_WORDS.get()),
             Self::BarSeconds => (Bar, t::BAR_SECONDS.get(), t::BAR_WORDS.get()),
             Self::BarPercent => (Bar, t::BAR_PERCENT.get(), t::BAR_WORDS.get()),
+            Self::BarEarbuds => (Bar, t::BAR_EARBUDS.get(), t::BAR_WORDS.get()),
             Self::RightClick => (Touchpad, t::RIGHT_CLICK.get(), t::CLICK_WORDS.get()),
             Self::TapToClick => (Touchpad, t::TAP_TO_CLICK.get(), t::CLICK_WORDS.get()),
             Self::NaturalScroll => (Touchpad, t::NATURAL_SCROLL.get(), t::SCROLL_WORDS.get()),

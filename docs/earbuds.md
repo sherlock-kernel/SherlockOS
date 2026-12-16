@@ -165,6 +165,14 @@ modes and « Transparence ». `sherlock-ui`: every text in both languages.
 **Not tried for real.** The panel against the real service and real earbuds: how fast a mode
 chosen shows as confirmed, and the levels as the earbuds report them.
 
+## In the bar (lot EB-10)
+
+The connected earbuds' battery shows before the bar's indicators: the lowest earbud's level, or
+each one's when they are far apart, a popup with the case's on hover, and a click on it opens the
+control centre's Bluetooth devices. Hidden by « Afficher la batterie des écouteurs » in Control
+Room › « Barre ». The bar now follows the service at all times, not only while the control centre is
+open. Details, benchmark and captures: `docs/bar.md`, « The earbuds' battery ».
+
 ## Control Room's Bluetooth page (lot EB-04b)
 
 Under a connected paired device the service talks to, between its name and its buttons: the same
@@ -482,3 +490,13 @@ what must be seen.
      AirPods pause by themselves then (their own AVRCP pause, as before the service).
   4. Play music in a player on the speakers while the AirPods are connected but not the default
      output: an earbud out pauses nothing; the log says `NotOnEarbuds`.
+- EB-10, the earbuds' battery in the bar:
+  1. Connect the AirPods: their glyph and the lowest earbud's level show before the Wi-Fi within
+     a few seconds; disconnect them: it goes.
+  2. Hover it: a popup under it with « Gauche », « Droite » and « Boîtier »; move the pointer
+     away quickly: it closes.
+  3. Click it: the control centre opens on its Bluetooth devices, the AirPods' line with its
+     batteries.
+  4. Put one earbud in the case and use the other until they are 20 points apart: « G … D … ».
+  5. Control Room › « Barre », « Afficher la batterie des écouteurs » off: it goes at once; on: it
+     comes back.

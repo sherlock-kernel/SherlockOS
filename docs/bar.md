@@ -124,6 +124,58 @@ on each `PropertiesChanged` of a device, and the battery is read again then: no 
 ![The battery at 5, 50 and 100 %, charging, plugged in and low](../desktop/bar/screenshots/battery.png)
 ![The same in the light theme](../desktop/bar/screenshots/battery-light.png)
 
+## The earbuds' battery (lot EB-10)
+
+While earbuds the earbuds' service talks to are connected (`docs/earbuds.md`), their battery
+shows before the indicators, as its own button: the earbuds' glyph (`panels::Glyph::Earbuds`)
+and the lowest earbud's level, « 78 % », or each one's when they are 20 points apart or more
+(`app::earbuds::APART`), « G 40 % D 90 % ». Amber when the lowest is at 20 % or under and does
+not charge, as in the control centre. A headset shows its single battery; the case alone shows
+nothing.
+
+- **Hover.** A small popup under it, on the panels' glass, gives each part's gauge and name:
+  « Gauche », « Droite », « Boîtier » (`sherlock_ui::earbuds::batteries`, the control centre's).
+  The bar's surface is 36 high, too low for a tooltip, so the popup is an `xdg_popup` of its
+  own, without grab and without input: the pointer stays the bar's, and leaving the button
+  closes it. It does not open over a panel or a menu.
+- **Click, or Tab then Enter.** The control centre opens on its Bluetooth devices, where the
+  earbuds' line has the batteries and the listening modes.
+- **Hidden** by « Afficher la batterie des écouteurs » in Control Room › « Barre »
+  (`EarbudsBattery=false`).
+- **Live.** The bar follows the service's `Changed` signal, and its start and stop, at all times
+  (`app::earbuds::watch`, a first read at the start), no longer only while the control centre
+  is open.
+
+**Benchmark.**
+- An iPhone shows the AirPods' levels only in its Batteries widget and when the case opens.
+- macOS shows them in the Bluetooth menu and Control Centre, not in the menu bar.
+- Android (8 and later) puts a small battery beside the Bluetooth icon in the status bar for a
+  headset that reports one, with no figures.
+
+Here the figure is in the bar, as for the computer's own battery, since earbuds run out in a few
+hours. It goes as soon as they disconnect, and can be hidden.
+
+| | Dark | Light |
+| --- | --- | --- |
+| The lowest earbud | ![](../desktop/visual-check/references/bar-earbuds.png) | ![](../desktop/visual-check/references/bar-earbuds-light.png) |
+| Far apart, the left one low | ![](../desktop/visual-check/references/bar-earbuds-apart.png) | ![](../desktop/visual-check/references/bar-earbuds-apart-light.png) |
+| The popup | ![](../desktop/visual-check/references/earbuds-tip.png) | ![](../desktop/visual-check/references/earbuds-tip-light.png) |
+
+**Tests.**
+- `app::earbuds`:
+  - the lowest earbud, each one far apart, low;
+  - one earbud in the case;
+  - the case alone or nothing showing nothing;
+  - the setting hiding it, with the popup going too;
+  - no popup without a surface or over the menu.
+- `tests/render.rs`:
+  - the six captures;
+  - a click opens the Bluetooth devices, not the indicators' panel;
+  - hidden by `bar.conf`, it is gone.
+
+**Not tried for real.** The popup on the compositor, without grab: where it shows, and whether it
+always closes when the pointer leaves quickly.
+
 ## Its settings (lot D-26s)
 
 What the bar shows beside its icons is in the group `[Bar]` of `$XDG_CONFIG_HOME/bar/bar.conf`,
@@ -135,6 +187,7 @@ Control Room's « Barre » page shares:
 ShowDate=true
 ShowSeconds=false
 BatteryPercent=true
+EarbudsBattery=true
 ```
 
 - `ShowDate`: the short date before the time (« mar. 24 nov. »), on by default.
@@ -142,6 +195,8 @@ BatteryPercent=true
   second instead of each minute (`source::clock::SECONDS`); Do not disturb is still read again
   once a minute only. The 12 or 24 hour format follows the region (`Region::clock_seconds`).
 - `BatteryPercent`: the charge in figures beside the battery's gauge, on by default.
+- `EarbudsBattery`: the connected earbuds' battery before the indicators (lot EB-10), on by
+  default.
 
 Every key is optional; a value other than `true` or `false` gives the default and a line in the
 log. The file is followed live (`source::settings`): its modification time and length are looked
