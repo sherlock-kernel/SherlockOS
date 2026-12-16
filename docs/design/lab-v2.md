@@ -78,6 +78,7 @@ Read on their own sites and documentation on 2026-12-15; they are data here, not
 | Environment variables and the start command in « Réglages » | L-28 | Done |
 | Export to a file and import back | L-29 | Done |
 | Presets of one's own: « Enregistrer comme modèle » | L-30 | Done |
-| Presets of one's own from an image or a Dockerfile | | Not yet |
+| A sandbox of any registry's image, kept as a model | L-31 | Done |
+| Presets of one's own from a Dockerfile | | Not yet |
 | Sherlock's sandbox tools on the engine (ADR 0061's consent kept) | | Not yet |
 

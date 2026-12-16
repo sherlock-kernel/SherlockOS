@@ -202,6 +202,8 @@ pub mod text {
     pub const SBX_FACT_NETWORK: Tr = Tr("lab-sbx-fact-network");
     pub const SBX_FACT_PORTS: Tr = Tr("lab-sbx-fact-ports");
     pub const SBX_FACT_IMAGE: Tr = Tr("lab-sbx-fact-image");
+    /// Under the new sandbox's image (lot L-31).
+    pub const SBX_IMAGE_LINE: Tr = Tr("lab-sbx-image-line");
     pub const SBX_FACT_MADE: Tr = Tr("lab-sbx-fact-made");
     pub const SBX_NO_PORT: Tr = Tr("lab-sbx-no-port");
     pub const SBX_STOPPED_USAGE: Tr = Tr("lab-sbx-stopped-usage");
