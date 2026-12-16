@@ -230,6 +230,11 @@ impl State {
                 tracing::warn!("anchored surface: {err}");
             }
             map.arrange();
+            for moved in neutral_after_exclusive(&mut map) {
+                if moved != layer && sized(&moved) {
+                    moved.layer_surface().send_pending_configure();
+                }
+            }
             if !sized(&layer) {
                 // Never a configure of 0 × 0 (lot Q-300): the client would wait for a size
                 // forever. The next arrangement gives it one.
@@ -479,6 +484,15 @@ impl State {
         })
     }
 
+    /// The anchored surface lies on `layer`.
+    fn is_on_layer(&self, surface: &WlSurface, layer: Layer) -> bool {
+        self.space.outputs().any(|output| {
+            layer_map_for_output(output)
+                .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                .is_some_and(|l| l.layer() == layer)
+        })
+    }
+
     /// The anchored surface is the bar or the dock, the strips along the edges of the screen
     /// that a window can slide under (namespaces of `arrival::Part`). Layer-shell is offered on
     /// the shell socket only (lot D-46): no other client can take these names.
@@ -505,6 +519,11 @@ impl State {
     /// gives the keyboard to that menu (lot Q-51): a client such as the bar reads the keys of
     /// the surface that has the focus, and the Wi-Fi password field is in its panel, a popup.
     pub(crate) fn click_layer(&mut self, surface: &WlSurface, hit: &WlSurface) {
+        // The desktop's icons, under the windows (lot DK-01): a click there is a click on the
+        // desktop, which leaves every window inactive, as before they covered it.
+        if self.is_on_layer(surface, Layer::Background) && self.exclusive_layer().is_none() {
+            self.focus(None);
+        }
         if !self.layer_wants_keyboard(surface) || self.exclusive_layer().is_some() {
             return;
         }
@@ -539,6 +558,34 @@ impl State {
             ))
         })
     }
+}
+
+/// Maps again, after the last surface that reserves a zone, the surfaces with a neutral zone
+/// mapped before it (lot DK-01), and returns them. Smithay arranges the surfaces in the order
+/// they were mapped, each in the room the zones before it left: the desktop's icons, which
+/// start with the bar and the dock and take the room they leave, would otherwise lie under
+/// them when they map first.
+fn neutral_after_exclusive(map: &mut smithay::desktop::LayerMap) -> Vec<LayerSurface> {
+    let layers: Vec<LayerSurface> = map.layers().cloned().collect();
+    let zone = |layer: &LayerSurface| layer.cached_state().exclusive_zone;
+    let Some(last) = layers
+        .iter()
+        .rposition(|l| matches!(zone(l), ExclusiveZone::Exclusive(_)))
+    else {
+        return Vec::new();
+    };
+    let early: Vec<LayerSurface> = layers[..last]
+        .iter()
+        .filter(|l| zone(l) == ExclusiveZone::Neutral)
+        .cloned()
+        .collect();
+    for layer in &early {
+        map.unmap_layer(layer);
+        if let Err(err) = map.map_layer(layer) {
+            tracing::warn!("anchored surface: {err}");
+        }
+    }
+    early
 }
 
 /// Checks the anchored surfaces of a screen of `screen` points before smithay places them:

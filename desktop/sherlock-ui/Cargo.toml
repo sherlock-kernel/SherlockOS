@@ -111,6 +111,9 @@ iced_test = "=0.14.0"
 iced_runtime = "=0.14.0"
 # The gallery follows the theme of the appearance file, like the shell programs.
 appearance-config = { path = "../appearance-config" }
+# The compositor of the clipboard's startup test (lot Q-313): a `wayland-server` without any
+# global. The version smithay and the dock's tests already pull: nothing new is built.
+wayland-server = "=0.31.14"
 
 [[example]]
 name = "gallery"
@@ -147,6 +150,10 @@ required-features = ["iced", "layer-shell"]
 [[test]]
 name = "scroll"
 required-features = ["iced"]
+
+[[test]]
+name = "startup"
+required-features = ["layer-shell"]
 
 # `apply` changes the process environment: one thread, so no libtest harness.
 [[test]]

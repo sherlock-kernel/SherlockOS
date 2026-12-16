@@ -1422,8 +1422,16 @@ captured), so that it lands where the button was pressed. A password's dots are 
 The clipboard is the runtime's: Evidence serves it on Wayland, Control Room and the bar through
 `text_clipboard` (feature `layer-shell`, lot Q-288): a thread with a data device of its own on
 the program's connection, given to the runtime (`ExWlSettings::with_connection`) and named to
-`iced_exwlshell::set_text_clipboard`; it sleeps in `poll` on the socket and a pipe the fields
-write to when they ask. The same thread takes files dropped on the window for a program that
+`iced_exwlshell::set_text_clipboard`; it sleeps in `poll` on a pipe the fields write to when
+they ask. It never reads the socket (lot Q-313, as Evidence's thread since Q-297): the runtime
+is the connection's only reader, and its reads put the thread's events in the thread's queue,
+whose waker writes to the same pipe. When the thread read too, it could take the runtime's
+answers off the socket between the runtime's look at its queue and its wait, and the window
+never came. The text the program copied itself is read back from the thread, not through the
+compositor, whose request to write it would wait for the runtime's next read while the runtime
+waits for the text. `tests/startup.rs`: the runtime's answer is still in the socket 500 ms after
+a compositor without globals sent it, and the runtime's way of reading runs 30,000 rounds. The
+same thread takes files dropped on the window for a program that
 asks (lot L-33, the Lab): `welcome_files(true)` while the window takes them, `dropped_files` in
 its subscription. A drag that carries a `text/uri-list` is then accepted as a copy (answered at
 each motion), its list read off the thread when dropped (1 Mio, 5 s at most; a reading thread

@@ -17,6 +17,7 @@ members = [
     "desktop/control-room",
     "desktop/cursor-theme",
     "desktop/desktop-config",
+    "desktop/desktop-icons",
     "desktop/dock",
     "desktop/dock-config",
     "desktop/dynamic-lock",
