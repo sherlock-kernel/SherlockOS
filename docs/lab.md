@@ -119,7 +119,7 @@ side (`/containers/{id}/stats?stream=false&one-shot=true`): their row says « Pr
 340 Mio sur 2 Gio » once read twice, the memory without the page cache that can be dropped, as
 `docker stats`.
 
-## The sandboxes (lots L-12, L-18, L-22 to L-24)
+## The sandboxes (lots L-12, L-18, L-22 to L-25)
 
 Since lot L-18, « Bacs à sable » shows the sandboxes of `sandbox-engine` (ADR 0069,
 `docs/sandboxes.md`): microVMs made by rootless Podman with `krun`, from any OCI image. The view
@@ -187,7 +187,8 @@ sizes are not read while an image comes down.
 closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
 kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a
 stopped sandbox (or thaws a frozen one) and opens its shell once it runs; « Figer » or
-« Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Supprimer ».
+« Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Dupliquer »
+(lot L-25: a new sandbox, `<name>-2`, from its disk now), « Supprimer ».
 The list's cards keep the first actions and « Détails »; the installs and the snapshots are on
 the page. Three tabs:
 
@@ -207,6 +208,10 @@ the page. Three tabs:
   ~/Téléchargements/notes.txt. » or the refusal. The guest lists the folder with the image's
   `stat` (`Engine::files`, 2000 entries at most, 300 shown); a stopped sandbox says « Démarre
   le bac à sable pour parcourir ses fichiers. » with « Démarrer ».
+- « Journaux » (lot L-25): what the VM and the image's program wrote (`Engine::logs`: `podman
+  logs --timestamps`, its output and errors put back in order), the last 200 lines in the code
+  font, each its time, the errors in red; read again with each read of the engine, every 3 s,
+  while the tab is open.
 - « Instantanés »: the timeline below, read as the tab opens.
 - « Réglages »: the folder and the advanced panel of the form, filled from the sandbox. The
   fields are the form's own messages, taken by the page while it is open. « Appliquer » and

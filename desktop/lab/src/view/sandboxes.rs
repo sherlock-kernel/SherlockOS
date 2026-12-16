@@ -30,10 +30,13 @@ impl App {
             None => return ui::busy_line(t::SBX_READING.get()),
             Some(Readiness::Ready(Isolation::MicroVm)) => {}
             Some(Readiness::Ready(Isolation::Container(fallback))) => {
-                content = content.push(
-                    ui::card(ui::warning(sandbox_engine::text::fallback(fallback)))
-                        .width(Length::Fill),
-                );
+                // What to do for a real microVM under it: the firmware's switch, the group.
+                let mut said = column![ui::warning(sandbox_engine::text::fallback(fallback))]
+                    .spacing(metrics::GAP_TIGHT);
+                if let Some(advice) = sandbox_engine::text::fallback_advice(fallback) {
+                    said = said.push(ui::description(advice).size(typography::SMALL_SIZE));
+                }
+                content = content.push(ui::card(said).width(Length::Fill));
             }
             Some(other) => {
                 return super::notice(
@@ -396,8 +399,11 @@ impl App {
                 }
             }
         }
-        if !page {
-            buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())));
+        match page {
+            true => buttons = buttons.push(press(t::SBX_DUPLICATE.get(), act(Act::Duplicate))),
+            false => {
+                buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())))
+            }
         }
         buttons
             .push(ui::danger_button(
@@ -559,6 +565,7 @@ pub(super) fn acting(act: Act) -> &'static str {
         Act::Clone => t::SBX_CLONING.get(),
         Act::Restart => t::SBX_RESTARTING.get(),
         Act::Change => t::SBX_APPLYING.get(),
+        Act::Duplicate => t::SBX_DUPLICATING.get(),
     }
 }
 

@@ -60,6 +60,7 @@ impl App {
                 let label = match tab {
                     Tab::Overview => t::SBX_TAB_OVERVIEW.get(),
                     Tab::Files => t::SBX_TAB_FILES.get(),
+                    Tab::Logs => t::SBX_TAB_LOGS.get(),
                     Tab::Snapshots => t::SBX_SNAPSHOTS.get(),
                     Tab::Settings => t::SBX_TAB_SETTINGS.get(),
                 };
@@ -68,6 +69,7 @@ impl App {
         let open = match page.tab {
             Tab::Overview => self.overview(sandbox),
             Tab::Files => self.files(page, sandbox),
+            Tab::Logs => logs(page),
             Tab::Snapshots => self.timeline(sandbox),
             Tab::Settings => self.settings(page, sandbox),
         };
@@ -363,6 +365,68 @@ impl App {
         .spacing(metrics::GAP_ICON)
         .into()
     }
+}
+
+/// « Journaux »: what it is, then its last lines in the code font, each its time; the errors
+/// in red.
+fn logs(page: &Page) -> Element<'_, Message> {
+    let p = color::palette();
+    let lines = column![ui::description(t::SBX_LOGS_LINE.get()).size(typography::SMALL_SIZE)]
+        .spacing(metrics::GAP_ICON);
+    let read = match &page.logs {
+        None => {
+            return lines
+                .push(
+                    row![
+                        ui::spinner(metrics::ICON_SIZE),
+                        ui::description(t::SBX_LOGS_READING.get())
+                    ]
+                    .spacing(metrics::GAP_ICON)
+                    .align_y(Alignment::Center),
+                )
+                .into();
+        }
+        Some(Err(failed)) => {
+            return lines
+                .push(ui::description(failed.as_str()).color(p.salmon_text))
+                .into();
+        }
+        Some(Ok(read)) if read.is_empty() => {
+            return lines.push(ui::description(t::SBX_LOGS_EMPTY.get())).into();
+        }
+        Some(Ok(read)) => read,
+    };
+    let code = |said: &'_ str| {
+        iced::widget::text(said.to_owned())
+            .font(typography::CODE)
+            .size(typography::CODE_SMALL_SIZE)
+            .line_height(iced::widget::text::LineHeight::Absolute(
+                typography::CODE_LINE_HEIGHT.into(),
+            ))
+    };
+    let mut journal = Column::new();
+    for line in read {
+        let tint = match line.error {
+            true => p.salmon_text,
+            false => p.text_code,
+        };
+        journal = journal.push(
+            row![
+                code(&line.at).color(p.text_tertiary),
+                code(&line.text).color(tint).width(Length::Fill),
+            ]
+            .spacing(metrics::GAP_ICON),
+        );
+    }
+    let (vertical, horizontal) = metrics::CODE_BLOCK_PADDING;
+    lines
+        .push(
+            iced::widget::container(journal)
+                .width(Length::Fill)
+                .padding([vertical, horizontal])
+                .style(theme::code_block),
+        )
+        .into()
 }
 
 /// A fact of the overview: its label, then what it is.

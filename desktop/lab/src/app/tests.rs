@@ -1375,6 +1375,50 @@ fn a_sandbox_s_files_are_browsed_sent_and_downloaded() {
 }
 
 #[test]
+fn a_sandbox_s_journal_is_read_live_and_it_can_be_duplicated() {
+    use sandbox_engine::logs::Line;
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("navigateur".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Logs)));
+    assert!(shows(&app, "Lecture des journaux…"));
+    let line = |at: &str, text: &str, error| Line {
+        at: at.into(),
+        text: text.into(),
+        error,
+    };
+    let _ = app.update(bac(Bac::Logs(
+        "navigateur".into(),
+        Ok(vec![
+            line("22:01:02", "[app] Firefox prêt", false),
+            line("22:01:03", "avertissement : GPU absent", true),
+        ]),
+    )));
+    for said in [
+        "22:01:02",
+        "[app] Firefox prêt",
+        "avertissement : GPU absent",
+    ] {
+        assert!(shows(&app, said), "{said} missing");
+    }
+    // Another sandbox's answer is not this page's.
+    let _ = app.update(bac(Bac::Logs("essai".into(), Ok(Vec::new()))));
+    assert!(shows(&app, "[app] Firefox prêt"));
+    let _ = app.update(bac(Bac::Logs("navigateur".into(), Ok(Vec::new()))));
+    assert!(shows(&app, "Rien n'a été écrit pour l'instant."));
+    // « Dupliquer »: a copy under a free name, from its disk now.
+    let mut ui = simulator(&app);
+    ui.click("Dupliquer").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("navigateur".into(), Act::Duplicate))
+    );
+    assert!(shows(&app, "Duplication…"));
+}
+
+#[test]
 fn the_downloads_folder_is_the_user_s() {
     let home = folder("downloads");
     assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");

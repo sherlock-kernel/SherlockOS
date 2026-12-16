@@ -204,6 +204,14 @@ lab-sbx-sent = Envoyé dans { $path }.
 lab-sbx-downloaded = Copié dans { $path }.
 lab-sbx-folder-entry = Dossier
 
+# A sandbox's journal and its copy (lot L-25).
+lab-sbx-tab-logs = Journaux
+lab-sbx-logs-reading = Lecture des journaux…
+lab-sbx-logs-empty = Rien n'a été écrit pour l'instant.
+lab-sbx-logs-line = Ce que la machine virtuelle et le programme de l'image écrivent : les 200 dernières lignes, relues toutes les 3 secondes. Les erreurs en rouge.
+lab-sbx-duplicate = Dupliquer
+lab-sbx-duplicating = Duplication…
+
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Conteneurs
 lab-dk-images = Images

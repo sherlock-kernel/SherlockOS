@@ -31,6 +31,9 @@ case "$1" in
   inspect) echo '/user.slice/test.scope' ;;
   pull) printf 'Copying blob 15bd0a17d3ab [==>---] 1.0MiB / 4.0MiB | 9 MiB/s\r\n'
         printf '\033[1ACopying blob 15bd0a17d3ab done   |\r\n' ;;
+  logs) [ "$2" = --timestamps ] || exit 0
+        printf '2026-12-15T22:01:02.100000000+01:00 serveur prêt\n2026-12-15T22:01:04.000000000+01:00 GET /\n'
+        printf '2026-12-15T22:01:03.000000000+01:00 avertissement\n' >&2 ;;
   create) for a in "$@"; do case "$a" in sbx-*) touch "$FAKE/exists-$a"; break;; esac; done ;;
 esac
 exit 0
@@ -136,6 +139,28 @@ fn guest() -> u16 {
 
 fn spec(name: &str) -> Spec {
     Spec::new(name, "docker.io/library/debian:stable-slim")
+}
+
+#[test]
+fn without_kvm_the_way_to_a_microvm_is_said() {
+    use crate::engine::{KvmCause, kvm_cause};
+    let intel = "processor\t: 0\nflags\t\t: fpu vme vmx sse2\n";
+    let amd = "flags\t\t: fpu svm sse2\n";
+    let none = "flags\t\t: fpu sse2 hypervisor\n";
+    assert_eq!(kvm_cause(intel, true), KvmCause::Closed);
+    assert_eq!(kvm_cause(intel, false), KvmCause::Firmware);
+    assert_eq!(kvm_cause(amd, false), KvmCause::Firmware);
+    assert_eq!(kvm_cause(none, false), KvmCause::NoCpu);
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let said = crate::text::kvm_advice(KvmCause::Firmware);
+    assert!(
+        said.contains("Intel VT-x (ou AMD SVM)") && said.contains("redémarre"),
+        "{said}"
+    );
+    assert!(crate::text::kvm_advice(KvmCause::NoCpu).contains("virtualisation imbriquée"));
+    assert!(crate::text::kvm_advice(KvmCause::Closed).contains("groupe kvm"));
+    assert_eq!(crate::text::fallback_advice(Fallback::NoKrun), None);
+    sherlock_ui::i18n::set_thread_language(None);
 }
 
 #[test]
@@ -679,6 +704,30 @@ fn a_sandbox_s_files_are_listed_put_and_taken() {
         format!("cp|--|sbx-labo:/projet/notes.txt|{}", taken.display())
     );
     assert!(fake.engine.take("labo", "/projet/..", &shown).is_err());
+}
+
+#[test]
+fn a_sandbox_s_journal_is_its_output_and_errors_in_order() {
+    let fake = Fake::new("logs");
+    fake.lists(&spec("web"), "running", 4242);
+    let lines = fake.engine.logs("web", 2).unwrap();
+    let shown: Vec<(&str, &str, bool)> = lines
+        .iter()
+        .map(|l| (l.at.as_str(), l.text.as_str(), l.error))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("22:01:03", "avertissement", true),
+            ("22:01:04", "GET /", false)
+        ],
+        "the last two, errors among them"
+    );
+    assert_eq!(fake.call("logs"), "logs|--timestamps|--tail|2|sbx-web");
+    assert!(matches!(
+        fake.engine.logs("absent", 2),
+        Err(Failure::NotFound(_))
+    ));
 }
 
 #[test]
