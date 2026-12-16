@@ -225,6 +225,24 @@ pub mod evidence {
     pub const FORGET_SERVER: Tr = Tr("evidence-forget-server");
     /// A network machine's menu, when it announces SFTP (lot E-35).
     pub const CONNECT_SFTP: Tr = Tr("evidence-connect-sftp");
+    /// The « Serveurs » page (lot E-38): its entry, search, headings, cards and empty state.
+    pub const ALL_SERVERS: Tr = Tr("evidence-all-servers");
+    pub const SERVERS_HINT: Tr = Tr("evidence-servers-hint");
+    pub const SERVERS_SEARCH: Tr = Tr("evidence-servers-search");
+    pub const SERVERS_FAVOURITES: Tr = Tr("evidence-servers-favourites");
+    pub const SERVERS_OTHERS: Tr = Tr("evidence-servers-others");
+    pub const SERVERS_CONNECTED: Tr = Tr("evidence-servers-connected");
+    pub const SERVERS_OPEN: Tr = Tr("evidence-servers-open");
+    pub const SERVERS_DISCONNECT: Tr = Tr("evidence-servers-disconnect");
+    pub const SERVERS_EMPTY_TITLE: Tr = Tr("evidence-servers-empty-title");
+    pub const SERVERS_EMPTY_LINE: Tr = Tr("evidence-servers-empty-line");
+    pub const SERVERS_KEYS: Tr = Tr("evidence-servers-keys");
+    pub fn servers_count(count: usize) -> String {
+        crate::t!("evidence-servers-count", count = count)
+    }
+    pub fn servers_no_match(query: &str) -> String {
+        crate::t!("evidence-servers-no-match", query = query)
+    }
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");

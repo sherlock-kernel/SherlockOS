@@ -37,6 +37,17 @@ pub fn secret_kind(host: &Host) -> Option<Kind> {
     }
 }
 
+/// The keyring entry ssh's helper reads for `host`: its identity's when the identity gives
+/// its key (lot T-18), else its own.
+pub fn secret_alias(store: &remote_hosts::Store, host: &Host) -> String {
+    match host.identity.as_deref().and_then(|id| store.identity(id)) {
+        Some(identity) if host.identity_file.is_none() && identity.key_file.is_some() => {
+            identity.keyring_alias()
+        }
+        _ => host.alias.clone(),
+    }
+}
+
 /// What a new tab runs for `host`. `checked`: its key is known or the user trusted it, so ssh
 /// may refuse any other. `helper`: this program, when the keyring holds the host's secret.
 pub fn launch(host: &Host, checked: bool, helper: Option<&Path>) -> Launch {

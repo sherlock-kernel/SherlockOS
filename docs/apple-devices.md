@@ -130,10 +130,11 @@ sheets nothing could be accepted.
 | Member | What |
 | --- | --- |
 | `Receive()` | Opens a window; a sheet asks first when the mode cuts the Wi-Fi |
-| `Stop()` | Stops it; a sheet asks first when a file is under way |
+| `Stop()` | Stops it; a sheet asks first when a file is under way; stops a sending |
+| `Send(as)` | Sends these files: the picker of the devices nearby, then the progress (AD-06) |
 | `Refresh()` | Asks the card again (not within 10 s of the last time, nor during a window) |
 | `Available` (b) | The card can: the desktop shows the feature only then |
-| `State` (s) | `checking`, `unavailable`, `closed`, `asking`, `starting`, `open`, `receiving`, `finishing`, `restoring` |
+| `State` (s) | `checking`, `unavailable`, `closed`, `asking`, `starting`, `open`, `receiving`, `finishing`, `restoring`, `sending` |
 | `Until` (t) | The end of the window, seconds since the epoch, while `open` or `receiving`; 0 otherwise |
 | `WifiCut` (b) | The Wi-Fi is cut because of the window (the bar's Wi-Fi menu says so) |
 | `Card` (s) | `checking`, `ready`, `no-card`, `wifi-off`, `not-connected`, `network`, `service`, `unreadable` (Control Room) |
@@ -160,6 +161,25 @@ where they go, « Refuser » and « Accepter »; before stopping with a file und
 réception ? ». The main button answers only once the sheet has shown for
 `access::ARMING`; Escape and the other button refuse at once. One sheet shows at a time.
 
+**Sending** (`outgoing.rs`, lot AD-06). `Send(as)` on the bus, or `sherlockos-share --send --
+FILES`, which calls it and ends: what Evidence's « Envoyer à un appareil Apple… » (files only,
+not in the trash nor on a server) and the launcher's action on a file run. Only absolute paths
+of regular files are kept, 100 at most; nothing starts while a window is under way or the card
+cannot. The radio is held for 6 minutes at most (`SEND_BOUND`), the sleep inhibited; `owly
+browse` looks for 45 s and the picker lists the devices as they answer, « Chercher de
+nouveau » once it ends; the device picked is sent the files with `owly send --seconds 30`, its
+progress shown (« En attente de l'accord de … », then a bar); « Annuler » stops everything. The
+end is a notification (sent, declined, failed; nothing when cancelled), then, in a mode that cut
+the Wi-Fi, the Wi-Fi's return. In a mode that cuts the Wi-Fi the picker says so: choosing a
+file to send is already the user's request, so no other sheet asks. `State` is `sending`
+meanwhile, `WifiCut` true in such a mode.
+
+**Where the menus look.** Evidence and the launcher read
+`$XDG_RUNTIME_DIR/sherlockos-share/available`, which the agent writes while the card can and
+removes otherwise: they never wake the agent, and show the entry only then. The screenshot
+thumbnail has no menu to put the entry in, and the desktop has no share target yet: neither
+offers it.
+
 **The preview** (`preview.rs`) comes from anyone nearby: it is decoded in a process of its own,
 `sherlockos-share --preview`, bounded to 512 MiB of address space and 3 s of processor, killed
 after 2 s, 4096 pixels a side at most, JPEG, PNG or JPEG 2000 (`hayro-jpeg2000`, pure Rust),
@@ -169,6 +189,28 @@ then made 256 pixels at most. Anything else is « Aperçu indisponible ».
 a click shows the first in Evidence; only files really in the downloads folder are named or
 opened. Links received, shown as text, never opened. A transfer failed, receiving interrupted
 or that could not start, the Wi-Fi back or not.
+
+## The bar
+
+`desktop/bar/src/apple.rs` (lot AD-05) follows the agent: its properties read with `GetAll`
+only when the agent runs (`NameHasOwner` first), then `PropertiesChanged` and
+`NameOwnerChanged`. The bar never starts the agent by following it. Opening the quick settings
+calls `Refresh()`, which starts the agent through the bus, only on a machine with a Wi-Fi
+interface (`/sys/class/net/*/wireless`): a machine without one never runs the agent nor
+`owlyd`; a machine with a card Owly cannot use runs them once for one report, and `owlyd`
+holds nothing (it has no idle exit).
+
+- **The tile.** « Appareils Apple », in the half slot beside « Ne pas déranger », only while
+  `Available`: « Désactivé », « Confirmation… », « Activation… », « Visible · m:ss »,
+  « Réception… », « Reconnexion du Wi-Fi… », « Envoi… » while files go to a device (AD-06). A
+  click calls `Receive()`, or `Stop()` when lit (which also stops a sending).
+- **The indicator.** While devices may send (`starting`, `open`, `receiving`, `finishing`): a
+  dot and « Appareils Apple · m:ss » (« Réception… » while a file comes), before the pinned
+  item, unfolding as the screen-share indicator; a click calls `Stop()`.
+- **The Wi-Fi.** While `WifiCut`, the Wi-Fi tile's line is « Coupé pendant la réception » and
+  its menu says « Wi-Fi coupé pendant la réception ».
+
+The time is rounded up to the second, from `Until`.
 
 ## Tests
 
@@ -194,7 +236,10 @@ back; the card never asked without a Wi-Fi interface, nor during a window. The s
 button waiting for the arming, Escape refusing, sheets in turn. The preview: PNG, an
 `opj_compress` JPEG 2000 (`tests/fixtures/preview.jp2`), what is not a picture, too big, and
 the decoder's output checked. The notifications: names escaped, files outside the folder
-neither shown nor opened, links as text.
+neither shown nor opened, links as text. Sending: files sent to the device picked, the radio
+given back and the Wi-Fi's return told; relative and missing files left out; nothing received
+meanwhile; a sending cancelled; the picker picking once armed, « Chercher de nouveau » keeping
+it, « Annuler » at once; the end of a sending told unless cancelled.
 
 ## What only a real card and an Apple device can confirm
 

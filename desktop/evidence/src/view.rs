@@ -37,6 +37,7 @@ mod path;
 mod pick;
 mod search;
 mod servers;
+mod servers_page;
 
 /// An icon of the theme, `size` square, centered.
 fn themed<'a>(icon: &crate::icons::AppIcon, size: f32) -> Element<'a, Message> {
@@ -126,9 +127,17 @@ impl App {
         // Right of the sidebar, the window's body is painted; the sidebar is glass, the desktop
         // blurred behind it, as the Finder's (lot UI-12).
         let mut body = Row::new();
-        body = body.push(self.list(now, panes.columns));
+        // The « Serveurs » page in place of the files, without their preview (lot E-38).
+        if self.remote.page.is_some() {
+            body = body.push(self.servers_page());
+        } else {
+            body = body.push(self.list(now, panes.columns));
+        }
+        let level = match self.remote.page {
+            Some(_) => 0.0,
+            None => self.preview_level(),
+        };
         // The preview slides in and out from the right edge (lot E-08).
-        let level = self.preview_level();
         if level > 0.0 {
             let width = (metrics::PREVIEW_WIDTH * level).round();
             let panel = container(self.preview_panel(now))
@@ -1111,6 +1120,11 @@ impl App {
         let (left, tint) = match &self.notice {
             Some(notice) if notice.error => (notice.text.clone(), color::palette().salmon_text),
             Some(notice) => (notice.text.clone(), color::palette().text_tertiary),
+            // On the « Serveurs » page, its servers rather than the folder's items (E-38).
+            None if self.remote.page.is_some() => (
+                t::servers_count(self.remote.page_rows().len()),
+                color::palette().text_tertiary,
+            ),
             None => (
                 t::status(self.entries.len(), self.selection.len()),
                 color::palette().text_tertiary,
@@ -1139,6 +1153,9 @@ impl App {
                 .spacing(metrics::GAP_ICON)
                 .align_y(Alignment::Center)
                 .into()
+            }
+            None if self.remote.page.is_some() => {
+                small(t::SERVERS_KEYS.into(), color::palette().text_tertiary).into()
             }
             None => small(t::HINT.into(), color::palette().text_tertiary).into(),
         };
