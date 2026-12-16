@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "sherlockos-dynamic-lock"
+path = "src/main.rs"
+
 [dependencies]
 # The setting `dynamic-lock.conf` (workspace crate).
 desktop-config = { path = "../desktop-config" }
@@ -21,6 +25,12 @@ tracing = "=0.1.44"
 system-services = { path = "../system-services" }
 # The notification's texts (workspace crate), without iced.
 sherlock-ui = { path = "../sherlock-ui", default-features = false }
+# The service's log on its error output, which sherlockos-session writes to the session log: the
+# version the programs that log already pin.
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
 
 [lints]
 workspace = true

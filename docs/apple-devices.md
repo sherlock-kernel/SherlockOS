@@ -117,6 +117,80 @@ request waiting past its time when its turn comes is refused without a sheet. `l
 the time shown in the tile and the bar, `receiving()` is « Réception… », `wifi_cut()` the Wi-Fi
 menu's line.
 
+## `sherlockos-share`
+
+The sharing agent of the session (`desktop/share-agent`), as `sherlockos-auth` is its polkit
+agent. The session bus starts it on the first call (`session/org.sherlockos.Share1.service`);
+it ends with the session, its Wayland connection gone. It exits at once, offering nothing, when
+there is no compositor to show its sheets on or another agent holds the name: without its
+sheets nothing could be accepted.
+
+**On the bus** (`bus.rs`), `org.sherlockos.Share1` at `/org/sherlockos/Share1`:
+
+| Member | What |
+| --- | --- |
+| `Receive()` | Opens a window; a sheet asks first when the mode cuts the Wi-Fi |
+| `Stop()` | Stops it; a sheet asks first when a file is under way |
+| `Refresh()` | Asks the card again (not within 10 s of the last time, nor during a window) |
+| `Available` (b) | The card can: the desktop shows the feature only then |
+| `State` (s) | `checking`, `unavailable`, `closed`, `asking`, `starting`, `open`, `receiving`, `finishing`, `restoring` |
+| `Until` (t) | The end of the window, seconds since the epoch, while `open` or `receiving`; 0 otherwise |
+| `WifiCut` (b) | The Wi-Fi is cut because of the window (the bar's Wi-Fi menu says so) |
+| `Card` (s) | `checking`, `ready`, `no-card`, `wifi-off`, `not-connected`, `network`, `service`, `unreadable` (Control Room) |
+
+Each property is announced by `PropertiesChanged` when it changes.
+
+**Its thread** (`controller.rs`) holds the `Window` and runs `owly`: `radio up` then `receive`
+into the user's downloads folder (`XDG_DOWNLOAD_DIR`, « Téléchargements », where the dock's
+downloads stack shows what comes), named with the host name. `radio up` must be ready within
+30 s and `receive` within 15 s, or receiving « could not start ». Stopping gives the receiver
+2 s and the radio 10 s, then kills them; the processes die with the agent
+(`PR_SET_PDEATHSIG`). While the radio is lent it holds a logind delay inhibitor: the window
+ends before sleep. After a window that cut the Wi-Fi it follows NetworkManager for 60 s, then
+says whether the Wi-Fi is back.
+
+The card is asked once the agent starts, then on `Refresh()`. **Without any Wi-Fi interface**
+(`/sys/class/net/*/wireless`) it is never asked, so `owlyd` is never started: the card is
+`no-card`.
+
+**The sheets** (`app.rs`), drawn as the password sheet (`sherlock_ui::access`): before a window
+that cuts the Wi-Fi, « Recevoir d'un appareil Apple ? » with « Annuler » and « Activer »; for
+each request, who sends how many items, the preview, the first four names and how many more,
+where they go, « Refuser » and « Accepter »; before stopping with a file under way, « Arrêter la
+réception ? ». The main button answers only once the sheet has shown for
+`access::ARMING`; Escape and the other button refuse at once. One sheet shows at a time.
+
+**The preview** (`preview.rs`) comes from anyone nearby: it is decoded in a process of its own,
+`sherlockos-share --preview`, bounded to 512 MiB of address space and 3 s of processor, killed
+after 2 s, 4096 pixels a side at most, JPEG, PNG or JPEG 2000 (`hayro-jpeg2000`, pure Rust),
+then made 256 pixels at most. Anything else is « Aperçu indisponible ».
+
+**The notifications** (`notice.rs`): files received, listed (three names and how many more),
+a click shows the first in Evidence; only files really in the downloads folder are named or
+opened. Links received, shown as text, never opened. A transfer failed, receiving interrupted
+or that could not start, the Wi-Fi back or not.
+
+## The bar
+
+`desktop/bar/src/apple.rs` (lot AD-05) follows the agent: its properties read with `GetAll`
+only when the agent runs (`NameHasOwner` first), then `PropertiesChanged` and
+`NameOwnerChanged`. The bar never starts the agent by following it. Opening the quick settings
+calls `Refresh()`, which starts the agent through the bus, only on a machine with a Wi-Fi
+interface (`/sys/class/net/*/wireless`): a machine without one never runs the agent nor
+`owlyd`; a machine with a card Owly cannot use runs them once for one report, and `owlyd`
+holds nothing (it has no idle exit).
+
+- **The tile.** « Appareils Apple », in the half slot beside « Ne pas déranger », only while
+  `Available`: « Désactivé », « Confirmation… », « Activation… », « Visible · m:ss »,
+  « Réception… », « Reconnexion du Wi-Fi… ». A click calls `Receive()` or `Stop()`.
+- **The indicator.** While devices may send (`starting`, `open`, `receiving`, `finishing`): a
+  dot and « Appareils Apple · m:ss » (« Réception… » while a file comes), before the pinned
+  item, unfolding as the screen-share indicator; a click calls `Stop()`.
+- **The Wi-Fi.** While `WifiCut`, the Wi-Fi tile's line is « Coupé pendant la réception » and
+  its menu says « Wi-Fi coupé pendant la réception ».
+
+The time is rounded up to the second, from `Until`.
+
 ## Tests
 
 `cargo test -p owly-session`: the reports of each mode and of each missing reason, the
@@ -134,10 +208,19 @@ requests in turn and expiring, the radio kept through a transfer past the window
 new requests then, the bound cutting even a transfer, a stop asked during a transfer, the sleep,
 a broken start, links notified.
 
+`cargo test -p share-agent`: against the same fake `owly`, a request shown, answered and its
+files announced, then the radio given back and the Wi-Fi followed; a mode that keeps the Wi-Fi
+opening without a sheet; a radio late; the sleep and the end of the session giving the radio
+back; the card never asked without a Wi-Fi interface, nor during a window. The sheets: the main
+button waiting for the arming, Escape refusing, sheets in turn. The preview: PNG, an
+`opj_compress` JPEG 2000 (`tests/fixtures/preview.jp2`), what is not a picture, too big, and
+the decoder's output checked. The notifications: names escaped, files outside the folder
+neither shown nor opened, links as text.
+
 ## What only a real card and an Apple device can confirm
 
 The tests use Owly's documented output, never a radio. Only the reference laptop with an
 iPhone, an iPad or a Mac shows: that the card is heard and in what time; what format the
 preview really is (JPEG 2000 expected); the names an iPhone sends; how the transfers end; that
-the Wi-Fi always comes back. The manual plan comes with lot AD-08; the package's own steps are in
-its pull request (#1149).
+the Wi-Fi always comes back. The manual plan for the reference laptop is
+`docs/apple-devices-test-plan.md`.

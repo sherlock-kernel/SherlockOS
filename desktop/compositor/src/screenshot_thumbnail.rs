@@ -57,6 +57,9 @@ pub(crate) struct Thumbnail {
     press: Option<Press>,
     leaving: bool,
     serial: u64,
+    /// Sherlock's button (lot A-49), drawn at the scale of its screen: only when the image
+    /// was written to a file, which his application attaches.
+    ask: Option<Picture>,
 }
 
 const TRANSPARENT: [f32; 4] = [0.0; 4];
@@ -90,6 +93,10 @@ impl State {
     pub(crate) fn show_thumbnail(&mut self, output: Output, taken: Taken) {
         let now = self.now();
         let serial = self.capture.thumbnail.as_ref().map_or(1, |t| t.serial + 1);
+        let ask = taken
+            .path
+            .as_ref()
+            .and_then(|_| ask_button(output.current_scale().fractional_scale()));
         self.capture.thumbnail = Some(Thumbnail {
             output,
             taken,
@@ -99,6 +106,7 @@ impl State {
             press: None,
             leaving: false,
             serial,
+            ask,
         });
         self.hide_thumbnail_after(serial);
         self.queue_redraw();
@@ -197,6 +205,14 @@ impl State {
     pub(crate) fn thumbnail_button(&mut self, pressed: bool, location: Point<f64, Logical>) {
         let now = self.now();
         let p = (location.x, location.y);
+        // Where Sherlock's button is, when it shows.
+        let ask = self
+            .capture
+            .thumbnail
+            .as_ref()
+            .filter(|t| t.ask.is_some())
+            .and_then(|t| t.rect(self, now))
+            .map(|r| ui::thumbnail_ask(&r));
         let Some(thumb) = &mut self.capture.thumbnail else {
             return;
         };
@@ -214,9 +230,12 @@ impl State {
         };
         if !press.sliding {
             let path = thumb.taken.path.clone();
+            let asked = ask.is_some_and(|a| a.contains(press.from));
             self.dismiss_thumbnail(false);
-            if let Some(path) = path {
-                open(path);
+            match path {
+                Some(path) if asked => self.attach_to_sherlock(&path),
+                Some(path) => open(path),
+                None => {}
             }
             return;
         }
@@ -291,6 +310,20 @@ impl State {
     }
 }
 
+/// Sherlock's button at `scale`: his logo on the windows' color, ringed as a menu.
+fn ask_button(scale: f64) -> Option<Picture> {
+    let palette = color::palette();
+    let scale = scale as f32;
+    let side = (ui::THUMBNAIL_ASK * scale).round() as u32;
+    let logo = sherlock_ui::logo::Logo::bare_in(palette);
+    crate::picture::sherlock_button(
+        side,
+        (&logo, ui::THUMBNAIL_ASK_LOGO * scale),
+        palette.window,
+        (palette.menu_border, scale),
+    )
+}
+
 /// `path` with the characters a URI cannot carry escaped.
 fn uri_path(path: &std::path::Path) -> String {
     let mut out = String::new();
@@ -347,6 +380,16 @@ pub fn push_item(items: &mut Vec<Item>, state: &State, (output, view): (&Output,
         return moving;
     };
     let rect = view.rect(Rectangle::new((r.x, r.y).into(), (r.w, r.h).into()));
+    // Sherlock's button, in front of the image (lot A-49).
+    if let Some(picture) = &thumb.ask {
+        let a = ui::thumbnail_ask(&r);
+        items.push(Item::Picture {
+            key: Key::of(None, Part::CaptureThumbnailAsk),
+            rect: view.rect(Rectangle::new((a.x, a.y).into(), (a.w, a.h).into())),
+            picture: picture.clone(),
+            alpha,
+        });
+    }
     if let Some(picture) = &thumb.taken.picture {
         items.push(Item::Picture {
             key: Key::of(None, Part::CaptureThumbnail),

@@ -160,13 +160,80 @@ pub const ICON_SLIDER_WIDTH: f32 = 140.0;
 /// Changing the view fades the new one in.
 pub const VIEW_SWITCH: std::time::Duration = std::time::Duration::from_millis(180);
 
+/// The « Serveurs » page (lot E-38), as Inquiry's (lot T-17): its padding, the widest its
+/// search is, its cards, their gaps and padding, the square of a protocol, the dot of a server
+/// connected.
+pub const SERVERS_PADDING: f32 = 24.0;
+pub const SERVERS_SEARCH_WIDTH: f32 = 320.0;
+pub const SERVER_CARD_WIDTH: f32 = 304.0;
+pub const SERVER_CARD_HEIGHT: f32 = 116.0;
+pub const SERVER_CARD_RADIUS: f32 = 12.0;
+pub const SERVER_CARD_GAP: f32 = 12.0;
+pub const SERVER_CARD_PADDING: f32 = 14.0;
+pub const SERVER_MARK: f32 = 36.0;
+pub const SERVER_MARK_RADIUS: f32 = 9.0;
+pub const SERVER_DOT: f32 = 8.0;
+/// The empty page's square, and the widest its words are.
+pub const SERVERS_EMPTY_MARK: f32 = 56.0;
+pub const SERVERS_EMPTY_WIDTH: f32 = 440.0;
+
 #[cfg(feature = "iced")]
-pub use style::lasso;
+pub use style::{lasso, server_card, server_dot, server_mark};
 
 #[cfg(feature = "iced")]
 mod style {
     use iced::widget::container;
     use iced::{Background, Theme, border};
+
+    /// A server's card on the « Serveurs » page (lot E-38): the card's surface, the hover's
+    /// veil, the accent's edge when the keyboard chose it.
+    pub fn server_card(
+        chosen: bool,
+    ) -> impl Fn(&Theme, iced::widget::button::Status) -> iced::widget::button::Style {
+        use iced::widget::button::{Status, Style};
+        move |_, status| {
+            let p = crate::color::palette();
+            let fill = match status {
+                Status::Hovered => p.chip_hover,
+                Status::Pressed => p.pressed,
+                _ => p.card,
+            };
+            let (edge, width) = if chosen {
+                (p.accent, 2.0)
+            } else {
+                (p.card_border, crate::metrics::BORDER_WIDTH)
+            };
+            Style {
+                background: Some(Background::Color(fill.into())),
+                text_color: p.text_primary.into(),
+                border: border::width(width)
+                    .color(edge)
+                    .rounded(super::SERVER_CARD_RADIUS),
+                ..Style::default()
+            }
+        }
+    }
+
+    /// The square of a server's protocol: its tint, faint, behind the glyph in the tint.
+    pub fn server_mark(tint: crate::color::Color) -> impl Fn(&Theme) -> container::Style {
+        move |_| container::Style {
+            background: Some(Background::Color(
+                crate::color::Color { a: 0.16, ..tint }.into(),
+            )),
+            text_color: Some(tint.into()),
+            border: border::rounded(super::SERVER_MARK_RADIUS),
+            ..container::Style::default()
+        }
+    }
+
+    /// The dot of a server connected.
+    pub fn server_dot(tint: crate::color::Color) -> impl Fn(&Theme) -> container::Style {
+        move |_| container::Style {
+            background: Some(Background::Color(tint.into())),
+            border: border::rounded(super::SERVER_DOT / 2.0),
+            ..container::Style::default()
+        }
+    }
 
     /// The lasso: a light fill of the selection's blue, with a border.
     pub fn lasso(_: &Theme) -> container::Style {
