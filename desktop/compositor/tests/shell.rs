@@ -158,6 +158,12 @@ mod tests {
         offers: Vec<(WlDataOffer, Vec<String>)>,
         /// Its clipboard was read: what it held went into the pipe.
         sent: bool,
+        /// A drag over its surfaces (lot D-81): the surface entered, its offer and the serial of
+        /// its entry; the motions over it; the leaves; the surface a drop came on.
+        drag_over: Option<(WlSurface, WlDataOffer, u32)>,
+        drag_motions: usize,
+        drag_leaves: usize,
+        drag_dropped: Option<WlSurface>,
     }
 
     fn values(bytes: &[u8]) -> Vec<u32> {
@@ -502,6 +508,20 @@ mod tests {
             match event {
                 wl_data_device::Event::DataOffer { id } => client.offers.push((id, Vec::new())),
                 wl_data_device::Event::Selection { id } => client.selection = id,
+                wl_data_device::Event::Enter {
+                    serial,
+                    surface,
+                    id: Some(offer),
+                    ..
+                } => client.drag_over = Some((surface, offer, serial)),
+                wl_data_device::Event::Motion { .. } => client.drag_motions += 1,
+                wl_data_device::Event::Leave => {
+                    client.drag_over = None;
+                    client.drag_leaves += 1;
+                }
+                wl_data_device::Event::Drop => {
+                    client.drag_dropped = client.drag_over.as_ref().map(|o| o.0.clone());
+                }
                 _ => {}
             }
         }
@@ -2677,5 +2697,160 @@ mod tests {
             h.turn();
         }
         assert_eq!(h.state.closing_popups(), 0);
+    }
+
+    /// What a drag towards the dock needs (lot D-81): two windows of the application, `Cible`
+    /// minimized and `Source` in front; the shell client's data device, as the dock's; a dock
+    /// hidden as the real one hides (no zone, 2 of its 76 on the screen); and a drag of text
+    /// started from `Source` by a press on it. Returns the dock's surface and layer, `Cible`'s
+    /// id for the shell and its surface.
+    fn drag_towards_the_hidden_dock(
+        h: &mut Harness,
+    ) -> (WlSurface, ZwlrLayerSurfaceV1, u32, WlSurface, WlDataSource) {
+        use wayland_client::protocol::wl_data_device_manager::DndAction;
+        h.bind_manager();
+        let (_target, target_surface) = h.open_window("Cible");
+        let (_source, source_surface) = h.open_window("Source");
+        h.run_until("both windows listed", |h| {
+            h.shell
+                .client
+                .toplevels
+                .iter()
+                .filter(|t| t.1.id.is_some())
+                .count()
+                == 2
+        });
+        let target_id = id_of(h, "Cible");
+        h.shell.client.handle(target_id).minimize();
+        h.next_done("Cible minimized");
+        assert!(h.shell.client.has(target_id, Flag::Minimized));
+        // The dock's data device, and the dock hidden at the bottom.
+        let shell_manager: WlDataDeviceManager = h.shell.bind();
+        let shell_seat: WlSeat = h.shell.bind();
+        let _ = shell_manager.get_data_device(&shell_seat, &h.shell.queue.handle(), ());
+        let (dock_surface, dock) = h.dock();
+        dock.set_exclusive_zone(-1);
+        dock.set_margin(0, 0, 2 - 76, 0);
+        dock_surface.commit();
+        // The application's data device and pointer.
+        let qh = h.app.queue.handle();
+        let manager: WlDataDeviceManager = h.app.bind();
+        let seat: WlSeat = h.app.bind();
+        let device = manager.get_data_device(&seat, &qh, ());
+        let _pointer = seat.get_pointer(&qh, ());
+        for _ in 0..10 {
+            h.turn();
+        }
+        // A press on Source, then a drag of text from it.
+        let place = h.state.space.element_geometry(&h.titled("Source")).unwrap();
+        let center = place.loc.to_f64() + place.size.to_f64().downscale(2.0).to_point();
+        h.state.pointer_motion(center, 1);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 2);
+        h.run_until("the press on Source", |h| h.app.client.pressed.is_some());
+        let serial = h.app.client.pressed.unwrap();
+        let source = manager.create_data_source(&qh, String::from("Bonjour"));
+        source.offer(String::from(TEXT));
+        source.set_actions(DndAction::Copy);
+        device.start_drag(Some(&source), &source_surface, None, serial);
+        h.run_until("the drag", |h| h.state.dragging());
+        (dock_surface, dock, target_id, target_surface, source)
+    }
+
+    /// Lot D-81: during a drag started by an application, the band of a hidden dock along the
+    /// screen edge gets the drag (`wl_data_device.enter`): the dock comes up as for the pointer,
+    /// and keeps getting the drag as it slides; the window its icon brings forward meanwhile
+    /// (`activate`, as the dock's spring sends it) is restored from minimized, put in front with
+    /// the keyboard while the drag goes on; the drag then goes into it and is dropped there.
+    #[test]
+    fn a_drag_reaches_the_hidden_dock_and_drops_in_the_window_its_icon_brings_forward() {
+        use wayland_client::protocol::wl_data_device_manager::DndAction;
+        let mut h = Harness::start();
+        let (dock_surface, dock, target_id, target_surface, _source) =
+            drag_towards_the_hidden_dock(&mut h);
+        // Against the bottom edge: the band of the hidden dock gets the drag.
+        h.state.pointer_motion((400.0, 599.0).into(), 3);
+        h.run_until("the drag over the dock's band", |h| {
+            h.shell
+                .client
+                .drag_over
+                .as_ref()
+                .is_some_and(|o| o.0 == dock_surface)
+        });
+        assert!(h.app.client.drag_over.is_none(), "Source left");
+        // The dock comes up: still under the drag, which moves over it.
+        dock.set_margin(0, 0, 0, 0);
+        dock_surface.commit();
+        for _ in 0..5 {
+            h.turn();
+        }
+        let motions = h.shell.client.drag_motions;
+        h.state.pointer_motion((400.0, 560.0).into(), 4);
+        h.run_until("the drag moving over the dock", |h| {
+            h.shell.client.drag_motions > motions
+        });
+        assert!(h.state.dragging());
+        // Its icon springs: the dock brings Cible forward, minimized until then.
+        h.shell.client.handle(target_id).activate();
+        h.next_done("Cible activated");
+        assert!(h.shell.client.has(target_id, Flag::Activated));
+        assert!(!h.shell.client.has(target_id, Flag::Minimized));
+        assert_eq!(h.focused_title().as_deref(), Some("Cible"));
+        assert!(h.state.dragging(), "the drag goes on");
+        // Up into Cible: it gets the drag, takes the text, and the drop.
+        let cible = h.titled("Cible");
+        assert!(h.state.is_visible(&cible));
+        let place = h.state.space.element_geometry(&cible).unwrap();
+        let center = place.loc.to_f64() + place.size.to_f64().downscale(2.0).to_point();
+        h.state.pointer_motion(center, 5);
+        h.run_until("the drag over Cible", |h| {
+            h.app
+                .client
+                .drag_over
+                .as_ref()
+                .is_some_and(|o| o.0 == target_surface)
+        });
+        assert!(h.shell.client.drag_over.is_none(), "the dock left");
+        let (_, offer, serial) = h.app.client.drag_over.clone().unwrap();
+        offer.accept(serial, Some(String::from(TEXT)));
+        offer.set_actions(DndAction::Copy, DndAction::Copy);
+        for _ in 0..5 {
+            h.turn();
+        }
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 6);
+        h.run_until("the drop in Cible", |h| {
+            h.app.client.drag_dropped.as_ref() == Some(&target_surface)
+        });
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        offer.receive(String::from(TEXT), writer.as_fd());
+        drop(writer);
+        h.run_until("the text sent", |h| h.app.client.sent);
+        let mut text = String::new();
+        reader.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "Bonjour");
+        offer.finish();
+        h.run_until("the drag over", |h| !h.state.dragging());
+    }
+
+    /// Lot D-81: Escape during a drag over the dock ends it: the dock hears it leave (the dock
+    /// then stops waiting to spring, and hides again), nothing is dropped, and the minimized
+    /// window stays so.
+    #[test]
+    fn escape_ends_a_drag_over_the_dock() {
+        let mut h = Harness::start();
+        let (dock_surface, _dock, target_id, _target, _source) =
+            drag_towards_the_hidden_dock(&mut h);
+        h.state.pointer_motion((400.0, 599.0).into(), 3);
+        h.run_until("the drag over the dock's band", |h| {
+            h.shell
+                .client
+                .drag_over
+                .as_ref()
+                .is_some_and(|o| o.0 == dock_surface)
+        });
+        h.keys(&[], KEY_ESC);
+        h.run_until("the drag cancelled", |h| !h.state.dragging());
+        h.run_until("the dock told", |h| h.shell.client.drag_leaves > 0);
+        assert!(h.shell.client.drag_dropped.is_none());
+        assert!(h.shell.client.has(target_id, Flag::Minimized));
     }
 }

@@ -13,7 +13,8 @@ use crate::app::{App, Config};
 
 /// Desktop identifier of the application, as in `evidence.desktop`.
 pub const APP_ID: &str = "evidence";
-/// The file picker's (lot D-75): a window of its own, not one of Evidence's in the dock.
+/// The file picker's (lot D-75): a window of its own, never one of Evidence's in the dock. The
+/// compositor tells it as a window of the application that asked (lot Q-316).
 pub const PICKER_APP_ID: &str = "evidence-picker";
 /// The picker's first size: room for the sidebar, a listing and its bar, smaller than
 /// Evidence's window as dialogs are.
